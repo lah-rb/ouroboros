@@ -6496,3 +6496,96 @@ the way Inkling 2 Small's repairs did.
 - **The clock is not rewound.** The arm resumed at 89 minutes consumed, of which about 22 are the blind cycle and
   2 the drain. Its rate and its time to the first inspection carry that; read them with it.
 - The resumed leg's diagnosis seed shows the type check's two lines and says a repair "did not reach the gate".
+
+**Addendum, 2026-12-18 15:10: the arm was killed with the editor at 14:56 and is resumed from the start of the
+interrupted cycle. The cause was mine.**
+
+- **What happened.** At 14:52 I started DeepSeek-V4.1-Flash-1214's Engram rewrite beside this arm: CPU and disk
+  only, in a systemd scope capped at 10 GiB. The machine had 7–8 GiB free beside the server's 96 GiB expert cache.
+  The rewrite stalled in memory reclaim (5.5 GB written in four minutes; 155 s of stall in its cgroup).
+  `systemd-oomd` read 53 % memory pressure in the user session for over 20 s, against its limit of 50 %, and killed
+  the largest cgroup under it: the editor's scope, 100.4 GiB, which held this arm's server, runner and agent because
+  they had been launched from the editor's terminal. No memory ran out and the kernel's own killer did not act. The
+  second the server was gone the rewrite ran 25 times faster, under the same cap.
+- **Attribution.** Operations, mine. Not the model's and not the harness's.
+- **What was done.** The workspace as killed is kept as `tier_work/mimo-v2.6-flash-lean1.oomkill_20261218`.
+  `history rollback --to-commit fbc27cb45c` (the start of the leg's cycle 12; it restored `mission.json` and no
+  code). The mission parked `paused` with 21 cycles charged: 9 before, and the 12 the killed leg completed. A killed
+  run is not resumable, so the runner's `STATE.json` was written by hand as a pause at 150 minutes would have left
+  it, with a note in `batch.log`. `tier resume` at 15:09, this time inside a systemd scope of its own
+  (`tier-flash-lean1-resume2.scope`), so it no longer lives or dies with the editor.
+- **What is discarded:** cycle 12 of that leg, a play test of the status screen begun at 14:51, five minutes
+  before the kill. It changed no file. **What the resumed arm inherits:** 18 goals complete and a nineteenth with
+  its passing report attached, and 9 of its 30 cycles.
+- **The clock.** Resumed at 150 minutes consumed (89 + 61). The five minutes of the lost cycle are in it; the 14
+  minutes the arm was down are not. From 14:52 to 14:56 the arm also ran on a machine starved of memory, so that
+  stretch's speed is not the model's.
+- **Since.** A run is launched in a scope of its own, and nothing that churns memory runs beside a serving model:
+  DeepSeek's pack was finished while the rig was idle, before the resume.
+
+**Correction, 2026-12-18 16:06: the blind diagnosis happened twice, and the first time it left a change in the
+artifact.** The 13:54 addendum says "`combat.py` was repaired by cycle 7". That is wrong.
+
+- `combat.py` failed the same type check as `save_load.py` (`Game` declares no `boss_phase` or
+  `combat_monster_id`), its triage named the same right change under the same wrong file, and its patch of cycle 5
+  could not be applied either. Cycle 6 then re-diagnosed it blind: the seed reads "fails its validation gate (see
+  output)" with no finding in it, seventeen turns.
+- With nothing to go on the model found a cause of its own: the five phase constants in `combat.py` were declared
+  and never used. Cycle 7 threaded a `phase` variable through `run_combat`. The change is small and the fights that
+  have been play-tested since all pass, but it did not answer the gate, and it would not have been made had the
+  model been shown the finding.
+- The goal was then marked complete: a structural repair is checked for syntax, import, lint and a boot, and the
+  cross-module type check that had failed the file is not run again. The finding was only resolved when
+  `save_load.py`'s repair declared the two attributes on `Game`, in the leg after the rewind.
+- I rewound cycle 9 and not cycles 6 and 7, because I read the first as a repair. So the artifact carries one edit
+  made under the harness fault, and the arm was charged two cycles for it. `5357c78a` covers both cases.
+- Open, the operator's: whether a structural repair should have to pass the check that failed its file.
+
+---
+
+## 2026-12-18 — PLACEMENT ARM: MiMo-V2.6-Flash at routing lean 1, top phase functional, parked by the cycle cap at 213 minutes with 27 of 39 goals — RUNNABLE and WON in the smoke
+
+**Record:** `dev/blind_panel/records/smoke_20261218_mimo_flash_lean1_functional.md`. Batch
+`~/ouroboros-runs/tier_20261218-121743` arm01, config `mimo-v2.6-flash-lean1`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What it did.** 213 minutes, 30 cycles (8.5 an hour). A design turn of 6,445 tokens; ONE build turn of 59,301
+tokens in 28.6 minutes (34.6 tok/s) that wrote all nine files; two type-check failures and two lint findings
+repaired; then eighteen functional goals play-tested, one a cycle, every one passing on the first try. The cap
+parked it with twelve functional goals never tested. 205,804 tokens generated; no degenerate generation.
+
+**What of that was not the model's** (the addenda above): two blind diagnoses from a harness fault (cycles 6 and 9,
+22 minutes each; cycle 9 rewound, cycles 6 and 7 found late and left in, with one edit to `combat.py`), and a kill
+by `systemd-oomd` that I caused (one cycle rolled back). About 50 minutes and two cycles.
+
+**The smoke.** "THE SUNSTONE WARDEN" is WON three ways, the shortest in eleven commands. Against the exact
+structural arm's artifact: fights now narrate as they happen; guards still do not guard, though one door is locked.
+Its one state defect is new: the save holds no room contents, so taken items lie in their rooms again after a
+load. The save and load goals were among the twelve untested.
+
+**Expectation outcome** (the pending section above): held on the build turn, the cap, the four-hour mark, the
+cycle rate, starting, WON and live narration. Missed on "no gate fails after the build turn" (four did) and on
+generation speed (29–35 tok/s on long turns against a registered 22–28).
+
+**What the arm does not show.** Whether the functional sweep catches a fault and repairs it: it met none in
+eighteen tests, and the faults the smoke found sit in goals it never reached.
+
+**Tier.** Not placed by the smoke. The GUARDIAN flight is the next section.
+
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT (pending): MiMo-V2.6-Flash lean 1, top phase functional, vs the GUARDIAN — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_lean1_functional_vs_guardian.md` (flight 19, one
+Opus judge, the candidate on side B, packet `~/tier_flights/20261218_flight19`, the key outside it).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the candidate, ~92 %.**
+- **Delivery: the candidate 4–0, ~60 %;** state integrity the axis at risk.
+- **Character: the candidate 6–0, ~55 %;** otherwise 5–1 with documentation the one at risk.
+- **Completability: the candidate WON, the GUARDIAN UNWINNABLE.**
+- **What would surprise:** the GUARDIAN taking either panel; a CLOSE flag (~8 %); a judge who does not find the
+  duplicated items after a load.

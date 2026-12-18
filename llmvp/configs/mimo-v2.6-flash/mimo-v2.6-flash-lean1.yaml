@@ -10,4 +10,7 @@ model:
 # config_league reads THIS file (it does not follow extends), so the stub is repeated here.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-12-18"  # tier_20261218-121743 arm01, lean 1, top phase FUNCTIONAL: the cycle cap parked it at 30 cycles with 27 of 39 goals (functional 18 of 30); RUNNABLE and WON in the smoke (dev/blind_panel/records/smoke_20261218_mimo_flash_lean1_functional.md). About 50 of its minutes and two cycles were a harness fault and an operations kill. GUARDIAN flight 19 pending
+  run_minutes: 213
+  machine: "Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # as the runner wrote it into the batch

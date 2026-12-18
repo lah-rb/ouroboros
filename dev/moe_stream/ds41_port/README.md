@@ -84,3 +84,22 @@ Each run compares streamed logits against resident logits on the same 1,536-toke
   - 24 slots, 4,096 context, tensor split, prod environment with the pack.
   - 64 greedy tokens, coherent: the plain prompt read as a quiz and was continued as one.
   - Generation 11.3 tok/s, cold.
+
+## DeepSeek-V4.1-Flash-1214 (2026-12-18): the weights and the CPU steps
+
+The operator: "Deepseek released another version of v4.1 flash (1214), it scores class leading intelligence at the cost of tokens at max thinking. It might be worth seeing if its character has improved for Ouroboros too". Then: "can you start the deepseek download and any needed pre-run steps like compression?" Nothing here needed a change to the tree. Config: `llmvp/configs/deepseek-v4.1-flash-1214/deepseek-v4.1-flash-1214.yaml`.
+
+- **Headers, read before the pull.** Architecture `deepseek41` with 1017's geometry: 40 MoE layers × 384 experts, 6 used, 18.8 MB an expert, 288.8 GB of experts, the same Engram table shape, 129,280 tokens.
+- **Weights:** unsloth UD-Q8_K_XL, the build 1017 ran from, 508.4 GB in 9 parts, every part sha256-verified, in `/mnt/rockolmo2/deepseek-v4.1-flash-1214/UD-Q8_K_XL/`. No token sent.
+- **Template.** The GGUF's template (19,061 characters) is not the banked 1017 one (17,565). The two render identically on 80 of 85 cases (five conversations, seventeen settings: integer efforts, chat mode, the default). The five that differ are the named level "medium", 62 in 1017 and 75 here, which LLMVP never writes: family `deepseek41` renders the effort as its integer. The family stands as banked.
+- **Engram:** rewritten to BF16 as for 1017 (`../ds41_engram_bf16.py`, restored from history): 202.76 GB in, 393.23 GB out, 685 s on four workers, 64 sampled blocks match. The set to load is `split-bf16engram/`: the new part 8 beside links to the other eight.
+- **Pack:** `llmvp.py --pack-experts --model <split-bf16engram> --out /mnt/stream/deepseek-v4.1-flash-1214-pack3 --threads 24`: 40 layers, 288.8 GB raw, 263.9 GB packed (0.9139; 1017 packed to 0.9105), 3.3 minutes. `--model` is the DIRECTORY of the split; given its first part the packer found no expert and died on a division by zero, which is now a refusal with the reason (`llmvp/tests/test_expert_pack.py`).
+
+### Two things that went wrong, neither the model's
+
+- **The download took two and a half hours where an hour was due.** The rig's wired link had lost its carrier the day before and it was on Wi-Fi: one connection held about 20 MB/s and parallel ones made the total worse (two gave 8, four gave 5). The read token and the `hf` client changed nothing. With the cable back the same script ran at 60 to 140 MB/s. Check `ip -br link` before the host.
+- **The rewrite, started beside a running tier arm, got that arm killed.** MiMo-V2.6-Flash was serving with a 96 GiB expert cache, 7 to 8 GiB free. I ran the rewrite in a systemd scope capped at 10 GiB, thinking the cap would protect the arm. It stalled in memory reclaim (5.5 GB written in four minutes), `systemd-oomd` read 53 % memory pressure in the user session against its limit of 50 %, and killed the largest cgroup under it: the editor's, which held the arm because the arm had been launched from the editor's terminal. The moment the server was gone the rewrite ran 25 times faster under the same cap. Not separated: whether the cap or huge-page compaction on a full machine made the stall. Since then: disk-heavy preparation runs on an idle rig, and a run is launched in a scope of its own (`systemd-run --user --scope`). The arm's side is in `llmvp/configs/archive/TIER_JUDGEMENTS.md`, 2026-12-18.
+
+### Still owed before an arm
+
+The stream gate, the serving point (1017's was 31 slots at 114,688), what a lean costs on this checkpoint (1017's lean speeds were never checked for loops, and a lean's cost is per model), the lean variant's config, and the scenario check. Runs use a lean (`llmvp/configs/reference.yaml`, S8).
