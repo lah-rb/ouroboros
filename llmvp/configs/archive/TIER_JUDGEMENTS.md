@@ -6429,3 +6429,47 @@ panel's: the overall and "within one axis of level" held; "at least two CLOSE fl
 **Two rulings left to the operator.** Whether a judge's disclosed slip that exposes nothing (the system interpreter
 used once) voids a verdict as flight 16's exposure did; the result here does not depend on it. And whether the line
 I added to the flight prompt after flight 16 stands as worded.
+
+---
+
+## 2026-12-18 — PLACEMENT ARM (pending): MiMo-V2.6-Flash at routing lean 1, CONTEMPLATOR protocol, top_phase FUNCTIONAL — pre-registered expectation
+
+The operator (2026-12-18), on the FRONTIER panel's result: "With this result, the most sensible follow up is Mimo
+Flash under contemplator rules under a lean of 1 and a top_phase of functional." Config `mimo-v2.6-flash-lean1`, bare
+label, `--top-phase functional`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What this arm is.**
+- **Routing lean 1**, not exact: +2.0 +/- 0.6 % perplexity (2026-12-03), 27.8 tok/s generating against 13.4 and 134
+  reading against 98 (2026-12-18, this bundle). The first run under the operator's rule of this day that runs use a
+  lean.
+- **The protocol's own wall** (four hours, an inspection and not an end) and the 30-cycle cap.
+- **Top phase functional:** past the structural phase and the environment step, the sweep plays the artifact against
+  its functional goals and repairs what fails. No test suite, quality or polish phase.
+- Serving shape as the exact arm's: tensor split, 58 slots, 114,688 context, windowed caches, bundle
+  `moe-stream-ds41`.
+- A fresh arm with its own design, not a continuation of the structural arm's artifact. It runs the agent at the
+  commit this section lands in.
+- While it runs, DeepSeek-V4.1-Flash-1214 is downloaded to `/mnt/rockolmo2` and its experts packed onto the stripe,
+  on the operator's instruction. Both share drives with this arm's weights, so its speed figures may carry a dent.
+
+**What the exact structural arm left to test.** Its one-turn artifact was won, and lost the FRONTIER scorecard on two
+defects a played fight shows at once: narration printed only when the fight ends, and monsters that guard nothing.
+The question this arm answers is whether the functional sweep catches that kind of defect, or breaks a working game
+the way Inkling 2 Small's repairs did.
+
+**Pre-registered (written before launch, never revised):**
+- **The build turn finishes in one generation, ~80 %,** at 45–65k tokens, in 30–45 minutes.
+- **No gate fails after the build turn, ~55 %.**
+- **The arm ends on its own before the 30-cycle cap, ~45 %;** the cap parks it with functional goals still untested,
+  ~55 %. About one goal a cycle is what Inkling 2 Small's sweep did.
+- **It ends, either way, before the first inspection at four hours, ~60 %.**
+- **6–14 cycles an hour, a contemplator (under 20), ~85 %.**
+- **Generation over the arm at 22–28 tok/s, ~75 %.**
+- **The artifact starts and accepts a command, ~85 %; WON in the smoke, ~55 %.**
+- **A fight's narration is live in this artifact, ~65 %.** The exact arm's deferral was a choice made in one build
+  turn's reasoning, not a fixed habit.
+- **Risks named:** a repair that makes a check pass and takes a working line with it (Inkling 2 Small's cycle 3),
+  ~25 %; an out-of-memory abort with 536 MiB free on card 0, ~10 %; a degenerate or looping generation under the
+  lean, ~10 %.
