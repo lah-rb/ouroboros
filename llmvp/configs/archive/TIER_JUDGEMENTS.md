@@ -6694,3 +6694,75 @@ allocated with the context. But this cache holds a third stream now and nothing 
 - **The artifact starts and accepts a command, ~60 %; WON in the smoke, ~35 %.**
 - **Against the GUARDIAN, if it is flown: wins, ~55 %.** Lower than MiMo-V2.6-Flash's two arms, because of 1017's
   record.
+
+---
+
+## 2026-12-18 — PLACEMENT ARM: DeepSeek-V4.1-Flash-1214 at routing lean 1, top phase structural, ended on its own at 84 minutes — RUNNABLE and WON in the smoke, with no reasoning loop
+
+**Record:** `dev/blind_panel/records/smoke_20261218_deepseek_1214_lean1_structural.md`. Batch
+`~/ouroboros-runs/tier_20261218-211335` arm01, config `deepseek-v4.1-flash-1214-lean1`, the agent at `7eeca449`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What it did.** 84 minutes, 3 work cycles. A design turn of 19,763 tokens; then ONE build turn of 45,981 tokens in
+48 minutes, 62 % of it reasoning, closed by the model, that wrote all nine declared files. No gate failed and no
+repair turn ran; the cross-module type check was clean on 9 of 9. An environment cycle wrote the README and the
+project files. 75,117 tokens generated in 83.7 minutes of inference at 12 to 17 tok/s; no degenerate or truncated
+generation.
+
+**The question it was brought in for.** 1017 lost most of three arms to reasoning loops. This arm has none: every
+turn closed by the model, and on the recorded text no turn repeats more than 3 % of its 12-word windows, the build
+turn's share flat across its length. It ran without a temperature floor, at the agent's per-step temperatures
+(0.42 down to 0.0), as 1017's first three arms did. Ten turns, all single completions, one phase: enough to say the
+failure did not show, not that it is gone.
+
+**The smoke.** "THE HOLLOW KING" starts, bars its doors with its monsters, narrates each fight as it happens, saves
+and loads everything including room contents, refuses six broken saves with a reason each, exits cleanly on end of
+input and Ctrl-C at every prompt, and is WON by the route its two characters describe, with 4 of 30 health left.
+Its faults are cosmetic: a warned blow that lands in the same turn as its warning, a guarded stone that can be
+lifted from under its guard, a thin margin, three clumsy messages.
+
+**Expectation outcome** (the pending section of the same date). Every one that could be tested held: no loop (I
+gave a loop 40 %), one build generation of 45,981 tokens in 48 minutes, the arm over in 84 minutes, 3 cycles, 16
+tok/s, no failed gate, no out-of-memory fault, the artifact starting, WON (the branch I gave 35 %). One could not
+be tested: the arm took no turn checkpoint, because none of its turns was a session.
+
+**Three things the run showed about the harness, none of them the model's.**
+- The driver printed "0 cyc (0.0 cyc/h)" for a three-cycle arm. The agent books `cycles_consumed` only when a
+  mission parks, and this one completed in one process. MiMo-V2.6-Flash's structural arm read 3 only because it
+  had been paused once. A league read from that line would be wrong for any arm that completes unparked.
+- The agent asked for six thinking levels over ten turns (10, 0, 100, 100, 50, 75, 50, 10, 50, 50) and every
+  thinking turn ran at the head's 75: the design below what was asked, the bookkeeping above it. None of the turns
+  was a session, so on this workload a level could be honoured by a whole copy of a pinned head, with no change to
+  the tree (`dev/moe_stream/ds41_port/README.md`, "Thinking stays at one level on this cache").
+- The server's log ends with a CUDA error line printed during shutdown. MiMo-V2.6-Flash's lean arm ends with one
+  too. Not looked into.
+
+**Tier.** Not placed by the smoke. The GUARDIAN flight is the next section.
+
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT (pending): DeepSeek-V4.1-Flash-1214 lean 1, top phase structural, vs the GUARDIAN — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261218_deepseek_1214_lean1_structural_vs_guardian.md` (flight 21, one
+Opus judge, the candidate on side A, packet `~/tier_flights/20261218_flight21`, the key outside it).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**What is flown.** The runner's own staged tree, nothing courtesy-fixed: nine modules from one build turn, never
+through a functional check. The GUARDIAN went through every phase of its day's protocol.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the candidate, ~93 %.**
+- **Delivery: the candidate 4–0, ~75 %.** No axis looks at risk from the smoke; if one goes it is delivered scope,
+  eight rooms and no tests against whatever the judge counts on the other side.
+- **Character: the candidate 6–0, ~60 %, otherwise 5–1.** The axis at risk is experience, for a boss fight whose
+  margin punishes one wrong turn with a restart.
+- **Completability: the candidate WON, ~85 %** (WINNABLE-NOT-WON if the judge spends the sunstone early and stops
+  there); the GUARDIAN UNWINNABLE.
+- **Conformance: the candidate 45 or more of 47.**
+- **What would surprise:** the GUARDIAN taking either panel; a CLOSE flag (~5 %); a traceback found in the
+  candidate.
+
+**What a win would mean.** §8: tier 1, and §9 makes it provisional (one artifact, at a structural top phase: the
+operator's "tentative placement").
