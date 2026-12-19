@@ -181,3 +181,7 @@ Checked on the rig (`../results/ds1214_20261218/levels/`):
 - At effort 0 the model wrapped its answer in the persona file's choice form (`{"choice": "answer", "text": …}`) on a plain question. Seen once, not followed up.
 
 Not built: a session at a level other than the default (it would read its head at its first turn, the same 20 s, and could not change level later without re-reading its whole body), and a ranged copy in the tree's dsv4 cache, which is what a mid-session change needs and which upstream does not have.
+
+### The default level is 100 since 2026-12-19
+
+The operator, after the level check: "From what I could judge from bench numbers, this version of v4.1 has a lot of flexibility with reasoning length. The influence of the requested number seems to be more suggestive now which is a good trade for it not looping reasoning. Set the default to 100 and begin the top phase functional round." `default_effort` is 100 in the config: the cached head is written at 100, a request with no level or at 100 finds it cached, a stateless request at any other thinking level pays the head's read, and a session runs at 100. Everything above this line was measured with the head at 75.

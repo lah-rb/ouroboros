@@ -6861,3 +6861,59 @@ found neither. It is added to the smoke record's corrections.
 MiMo-V2.6-Flash's functional artifact did, and above where Flash's structural one did (four overalls of four
 lost). It wins on workmanship and loses on the game: its world is smaller, its save does not hold a fight, and
 its margin makes the player find one exact line.
+
+---
+
+## 2026-12-19 — PLACEMENT ARM (pending): DeepSeek-V4.1-Flash-1214 at routing lean 1, CONTEMPLATOR protocol, top_phase FUNCTIONAL, default effort 100 — pre-registered expectation
+
+The operator (2026-12-19, 00:05), on the FRONTIER flight's result and the level check: "From what I could judge from
+bench numbers, this version of v4.1 has a lot of flexibility with reasoning length. The influence of the requested
+number seems to be more suggestive now which is a good trade for it not looping reasoning. Set the default to 100
+and begin the top phase functional round." Config `deepseek-v4.1-flash-1214-lean1`, bare label,
+`--top-phase functional`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What this arm is.**
+- **The model's second arm,** the shape of MiMo-V2.6-Flash's second of 2026-12-18: past the structural phase and the
+  environment step, the sweep plays the artifact against its functional goals and repairs what fails. No test suite,
+  quality or polish phase. The protocol's own wall (four hours, an inspection and not an end) and the 30-cycle cap
+  stand. A fresh arm with its own design, not a continuation of the structural arm's artifact. It runs the agent at
+  the commit this section lands in.
+- **Routing lean 1**, as the structural arm: perplexity -0.32 +/- 0.49 %.
+- **Two things the structural arm did not have.** The cached head is written at effort 100, where it was 75
+  (`default_effort`, the operator's ruling above). And a stateless request's level reaches the model
+  (`model.reasoning_head_swap`, `aae95958`): a turn that asks another thinking level empties its seat and reads the
+  head at that level with its own tokens, about 20 seconds more than a turn at 100, and a turn at 0 answers with the
+  gate closed on the head at 100. The structural arm's agent asked 10, 0, 100, 100, 50, 75, 50, 10, 50, 50 and was
+  served 75 every time. A session, if the agent opens one, runs at 100 throughout.
+- **No temperature floor,** as the structural arm: the agent's per-step temperatures are in force.
+- **Its stream gate reads DIFFERENT** on the gate's own prompt and is accepted by the operator with a note in the
+  config.
+- **While it runs,** levels inside a session are being built for this cache on the operator's instruction ("While it
+  runs, can you start the implementation?"): edits, single test files and small compiles on the CPU, nothing on the
+  cards. The arm's speed figures may carry a dent from it.
+- **The operator is asleep** and left the night to my management. If the arm reaches its four-hour inspection I read
+  the report and answer it (`tier judge`), and say so in the result.
+
+**What is not known going in.** Whether this checkpoint loops over many turns: the structural arm had ten turns and
+no loop, and 1017 lost most of three walls to loops. What effort 100 does to turn length across an arm: on one
+question, exact, 100 wrote 699 tokens of reasoning where 75 wrote 1,020. How many of the agent's turns ask a level
+other than 100, which sets what the head's read costs over the arm.
+
+**Pre-registered (written before launch, never revised):**
+- **At least one turn ends in a reasoning loop** (cut as degenerate, or run to its budget on verbatim cycles),
+  **~30 %.** More than half the arm's time lost to loops, **~8 %.**
+- **The build turn finishes in one generation, ~70 %,** at 40–80k tokens, in 40–80 minutes.
+- **No gate fails after the build turn, ~45 %.**
+- **The cycle cap parks it with functional goals untested, ~65 %;** it ends on its own before the cap, ~35 %.
+- **It ends, either way, before the four-hour inspection, ~30 %.** MiMo-V2.6-Flash's functional arm took 213 minutes
+  at close to twice this model's generation speed.
+- **4–9 cycles an hour, ~70 %;** under 20, a contemplator, ~92 %.
+- **Generation over the arm at 13–18 tok/s, ~65 %.**
+- **At least a third of the arm's thinking turns read a head** (ask a thinking level other than 100), **~70 %.**
+  **Every one of them is served the level it asked, ~90 %.**
+- **No turn checkpoint fails to restore, ~92 %.** No out-of-memory fault, ~85 %.
+- **The artifact starts and accepts a command, ~85 %; WON in the smoke, ~55 %.**
+- **Against the GUARDIAN, if it is flown: wins, ~80 %.** Against the FRONTIER, if it is flown: the FRONTIER takes the
+  scorecard, ~65 %.

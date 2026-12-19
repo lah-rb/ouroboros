@@ -114,8 +114,12 @@ model:
   flow_kv_cache: false
   thinking_available: true
   # effort 0 -> chat mode (</think>); 1-100 -> thinking at that effort, written natively (formats/deepseek41.yaml).
-  # The effort line lives in the cached head. default_effort is the head every seat is given: 75, the template's
-  # own default ("high"). Operator, 2026-12-04: "75 for default".
+  # The effort line lives in the cached head. default_effort is the head every seat is given and the level every
+  # session runs at: 100 since 2026-12-19, the operator: "From what I could judge from bench numbers, this version
+  # of v4.1 has a lot of flexibility with reasoning length. The influence of the requested number seems to be more
+  # suggestive now which is a good trade for it not looping reasoning. Set the default to 100". Until then 75, the
+  # template's own default ("high"; the operator, 2026-12-04: "75 for default"): every measurement in the header
+  # above and the arm and flights of 2026-12-18 ran at 75.
   # reasoning_head_swap (2026-12-18, the operator: "implement the no body option"): a STATELESS request that asks
   # another thinking level reads the head at that level (the seat is emptied, the head and the request's own
   # tokens are read together, the default head is forked back afterwards). Exact; it costs reading the head,
@@ -124,7 +128,7 @@ model:
   # the gate closed (chat-mode prefill), which the template never pairs (dev/effort_line/QUESTIONS.md A4).
   # Set it false and every thinking turn runs at default_effort again.
   reasoning_head_swap: true
-  default_effort: 75
+  default_effort: 100
   thinking: "per_request"
 
 prompt:
