@@ -7109,3 +7109,32 @@ Opus judge, the candidate on side A). The scorecard flight; it moves no position
   imagination or felt play to it as well, ~40 %.
 - **A CLOSE flag, ~45 %. Completability: both WON, ~80 %.**
 - **What would surprise:** either side taking both panels without losing an axis; a traceback in the candidate.
+
+---
+
+## 2026-12-19 — FRONTIER FLIGHT: DeepSeek-V4.1-Flash-1214's lean 1, functional artifact takes the scorecard from the FRONTIER (Delivery level 2–2 · Character 5–1, one judge, no CLOSE flag, five axes called narrow) — no position moves; tier 1 stands
+
+**Record:** `dev/blind_panel/records/flight_20261219_deepseek_1214_lean1_functional_vs_frontier.md` (flight 26, one Opus
+judge, the candidate on side A). **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The candidate overall, not flagged CLOSE, no PANEL SPLIT. It took robustness (no traceback anywhere
+against the FRONTIER's at the title, the quit confirmation and two malformed saves), delivered scope, imagination,
+felt play, craft, workability and documentation; the FRONTIER working surface, state integrity and ambition. Both
+WON without the source, both 47/47; the candidate with 2 health left. The wall is clean.
+
+**What it is and is not.** By the ladder's scorecards, the first single-judge flight in which a candidate takes the
+overall from the FRONTIER (MiMo-V2.6-Pro took its card 2–1 across a panel of three).
+The judge called five axes narrow (working surface, delivered scope, ambition, felt play, documentation) and four
+of those went to the candidate. It moves no position and gates no tier. Whether it is read as it stands, re-judged
+by a panel of three, or followed by a flight against the league's top artifact is the operator's call.
+
+**Expectation outcome** (the pending section above): missed on the overall (I gave the FRONTIER ~55 %); Delivery
+level, which I gave ~30 %; Character at five of six where I gave "at least three" ~70 %; no CLOSE flag where I gave
+~45 %; the three named Delivery axes fell as written.
+
+**What the model's two artifacts show together.** The structural one (84 minutes, effort 75) lost this card 1–3 /
+3–3 on a save taken inside a fight, eight rooms and a margin with one winning line. This one (814 minutes, a design
+phase of two hours at effort 100, a sweep that tested 26 goals and repaired none) refuses that save, has ten rooms
+and a boss fight each of today's two judges lost once and won once. Both artifacts took robustness, craft, workability and
+documentation from the FRONTIER; this one added delivered scope, imagination and felt play. What it still loses on
+is what no goal asked: a flee that leaves the player beside the guard, three items that do nothing.
