@@ -6766,3 +6766,36 @@ through a functional check. The GUARDIAN went through every phase of its day's p
 
 **What a win would mean.** §8: tier 1, and §9 makes it provisional (one artifact, at a structural top phase: the
 operator's "tentative placement").
+
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT: DeepSeek-V4.1-Flash-1214 lean 1, top phase structural, beats the GUARDIAN (Delivery 4–0 · Character 6–0, one judge, no CLOSE flag) → TIER 1 (provisional)
+
+**Record:** `dev/blind_panel/records/flight_20261218_deepseek_1214_lean1_structural_vs_guardian.md` (flight 21, one
+Opus judge, the candidate on side A). Verdict `~/tier_flights/keys/20261218_flight21_j1.VERDICT.md`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The candidate on every delivery axis and every character axis, overall the candidate, no PANEL SPLIT,
+not CLOSE. The candidate WON at 47/47; the GUARDIAN UNWINNABLE at 41/47. The judge's tool calls name no path
+outside the packet but the allowed interpreter.
+
+**Tier.** §8: tier 1. §9: provisional, one artifact, and that one from an arm at a structural top phase, the
+operator's "tentative placement". No position: it has flown no ladder neighbour.
+
+**Expectation outcome.** Every line held: the candidate overall, 4–0, 6–0, WON, 47 of 47 against "45 or more", and
+none of the three surprises.
+
+**Two corrections to my smoke, from the judge's record.**
+- The win needs the sunstone raised twice, and nothing in the game says it can be used again. The judge died twice
+  at the King and needed the source for that fact. I had read `combat.py` before my winning run and then wrote that
+  the game is won "by the route its two characters describe". It is won by that route plus one fact a player has
+  to find by trying.
+- A wounded monster's health is not saved. I wrote that the save holds everything; I had tested kills, not wounds.
+
+Both are corrected in the smoke record, in place and in a section that says so.
+
+**What this placement is and is not.** It is the checkpoint that replaced a model dropped for looping, building a
+complete, robust, winnable game in one turn with no loop, on a lean that costs nothing measurable. It is one arm
+of ten turns at a structural top phase: no functional sweep, no repair turn, no session, no turn checkpoint taken.
+MiMo-V2.6-Flash stood at the same point after its structural arm and then lost the FRONTIER scorecard.

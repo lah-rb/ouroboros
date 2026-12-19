@@ -58,18 +58,22 @@ was exercised; the number of them was not, and neither was any phase past the st
 
 1. **Does the program start and accept one command?** Yes. `printf "\nlook\nquit\n" | python main.py` shows the
    title, "Press Enter to begin...", the Village Gate with Elder Mara and its exit, and "Farewell."
-2. **What is broken?** Nothing that stops play. **The game is WON** by the route its two characters describe: the
-   sword and the salve from the smithy, the armour from the well, the goblin, the spider, the sunstone and the herb,
-   the bone knight, both heals, then four blows on the King and the sunstone twice once his mask has split.
-   VICTORY with 4 of 30 health left. Without the gear the bone knight kills the player, and with it a sunstone
-   raised one turn too early costs exactly the health the fight needs.
+2. **What is broken?** Nothing that stops play. **The game is WON:** the sword and the salve from the smithy, the
+   armour from the well, the goblin, the spider, the sunstone and the herb, the bone knight, both heals, then four
+   blows on the King and the sunstone TWICE once his mask has split. VICTORY with 4 of 30 health left. The two
+   characters describe that route up to the stone's first use; that it can be raised again is said nowhere, and
+   with one use and then the sword the same line ends with the King at 5 and the player dead (corrected after the
+   flight, below). Without the gear the bone knight kills the player, and with it a sunstone raised one turn too
+   early costs exactly the health the fight needs.
 3. **Severity:** cosmetic, nothing structural and no robustness fault found. In order of weight:
    - **The bone knight's warning cannot be acted on.** "raises its greatsword high above its head — a crushing blow
      is coming!" and the blow itself are printed in the same turn. It can be counted (every third turn), not seen.
    - **The spider guards the door, not the stone.** Elder Mara says the sunstone lies "past the spider that guards
      it"; it and the herb can be picked up with the spider alive, and a flee that succeeds (one chance in two)
      carries them out unfought.
-   - **The margin is thin.** The whole pool is 30 health and 20 of healing, and the intended line spends 46 of it.
+   - **The win needs the sunstone twice and the game does not say so.** It stays in the pack after its first use,
+     which is the only hint.
+   - **The margin is thin.** The whole pool is 30 health and 20 of healing, and the winning line spends 46 of it.
      The spider dodges one blow in four, so the same commands can end one fight longer.
    - After a defeat the prompt takes `restart` or `quit` only. A player with a save has to restart, then `load`.
    - Wording: "You don't see a everything here."; `equip salve` with the salve on the floor answers "You don't see
@@ -91,8 +95,9 @@ was exercised; the number of them was not, and neither was any phase past the st
   the second struck for 20 and stunned by the sunstone.
 - **A fight is narrated as it happens:** every command inside one answers with the blow, the monster's health and
   its reply.
-- **Save and load hold everything:** the room, health, gear, pack, kills, each room's contents and each
-  character's dialogue stage. Checked in a new process (the sunstone taken before the save is in the pack and not
+- **Save and load hold nearly everything:** the room, health, gear, pack, kills, each room's contents and each
+  character's dialogue stage; not a wounded monster's health (corrected after the flight, below). Checked in a new
+  process (the sunstone taken before the save is in the pack and not
   on the moss) and in the same process (a salve taken and a goblin killed after the save are back where they
   were).
 - **Six broken saves refused, each with its reason, no traceback:** text that is not JSON and an empty file
@@ -135,3 +140,14 @@ was exercised; the number of them was not, and neither was any phase past the st
 | no out-of-memory fault, ~88 % | held |
 | the artifact starts and accepts a command, ~60 %; WON in the smoke, ~35 % | held, both; WON is the branch I gave the short odds |
 | against the GUARDIAN, if it is flown: wins, ~55 % | the flight is next |
+
+## Corrected after the flight (2026-12-18, flight 21)
+
+Two statements of mine above were wrong as first written, and the judge's record is what showed it.
+
+- I wrote that the game is won "by the route its two characters describe". I had read `combat.py` to work out
+  whether the King could be beaten before I played the winning line, and so raised the sunstone twice. The
+  characters say when to raise it, not that it can be raised again. The judge, playing blind, died twice and
+  needed the source for the same fact.
+- I wrote "Save and load hold everything". A wounded monster's health is not in the save: the judge's bone knight
+  at 17 of 24 was back at 24 after a load. I had tested kills, not wounds.
