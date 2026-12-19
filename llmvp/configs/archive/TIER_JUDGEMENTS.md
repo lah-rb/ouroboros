@@ -7261,3 +7261,38 @@ back to before its survey turn (`~/ouroboros-runs/rewind_survey2_20261219/work` 
   derivation, ~60 %.**
 - **The repair derivation runs, ~40 %.**
 - **The session's own save file is in the workspace after the survey, as the session left it, ~90 %.**
+## 2026-12-19 — TEST ARM (pending): muse-glimmer-30b-cuda on the rig, GRINDER protocol, functional goals with a pass description — pre-registered expectation
+
+The operator (2026-12-19), after I showed him that functional goals are one-line headlines and that muse's run of
+2026-12-15 passed several on their narrowest reading: "With the muse run in hand I think it would be worth testing a
+tweek to the functional goals derivative. I think the focus should split between a headline expected behavior like
+'Player can FLEE from combat' then have a detailed description of what qualifies as a pass according to the
+arcitectural plan. Since muse also showed this behavior, it should be much cheaper to test than deepseek." Config
+`muse-glimmer-30b-cuda`, bare label, default top phase, the functional survey off (its league's default).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB), the machine and config of the run it is read
+against.
+
+**What this arm is.**
+- **The "after" of one change:** `2c2ef55d` on the side branch `goal-pass-criteria` (each functional goal carries
+  a pass description, which the play test's brief, its evaluator and the regression check all read). The runner is
+  started from that branch's worktree; LLMVP's code there is the main line's. The clean-export check has NOT run.
+- **The "before" is the run of 2026-12-15** (`tier_20261215-113115` arm01, the agent at `f6166f35`): 88 minutes, 36
+  of 36 goals, 28 of them functional, five of which failed their first test and were repaired. Its artifact was won
+  by its smoke and four judges, with these faults: in a fight `use` refuses every item name the game prints; the
+  boss's second phase changes nothing and he falls without the weakness item; a chosen dialogue option answers only
+  on the next `talk`; a dropped weapon stays equipped; a flee leaves the player free to walk past the monster. The
+  agent has changed between `f6166f35` and `a47aee98`, so this is one new arm against an older one, not a paired
+  test.
+- **If it is still running at its two-hour inspection I stop it there** and read what it had completed.
+
+**Pre-registered (written before launch, never revised):**
+- **Every functional goal comes back with a pass description, ~85 %.**
+- **More functional goals fail their first play test than the five of 2026-12-15, ~75 %.**
+- **The mission completes inside the two-hour wall, ~35 %** (it took 88 minutes with the one-line goals).
+- **The mid-fight healing goal's pass description asks for the name the game shows, ~70 %; a flee goal's
+  description says something about what the monster still guards, ~40 %.**
+- **Of the five faults above, the new artifact is free of at least three, ~50 %.**
+- **At least one goal is failed or repaired for something that worked** (a pass description that misreads the
+  plan), **~50 %.**
+- **The artifact starts and accepts a command, ~95 %; WON in the smoke, ~65 %.**
