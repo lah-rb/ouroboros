@@ -1059,7 +1059,7 @@ def test_the_cost_arm_fails_on_an_error_or_no_recall_and_notes_a_server_from_bef
 
 
 def test_the_cost_client_reads_the_history_fields_only_where_the_server_has_them(
-    monkeypatch,
+    monkeypatch, tmp_path
 ):
     calls = []
 
@@ -1121,6 +1121,36 @@ def test_the_cost_client_reads_the_history_fields_only_where_the_server_has_them
             [] if history else list(gate.HISTORY_FIELDS)
         )
         assert rec["server"]["health"]["missing"] == list(gate.CHECKPOINT_HEALTH)
+
+    # A session cut short by --turns never reaches the question that asks for the facts, and a server log
+    # that was not given was not read. 2026-12-18: a 12-turn run on DeepSeek-V4.1-Flash-1214 reported three
+    # facts "False" and "no spare-band boot line in the server's log", of a log nobody had opened.
+    assert rec["summary"]["recall"] == {} and "boot_line" not in rec["server"]
+    assert not any("recall_answer" in row for row in rec["turns"])
+    res = gate.judge_cost(rec)
+    assert res["status"] == gate.PASSED
+    asked = f"recall: not asked (2 of {len(gate.COST_TASKS)} turns"
+    assert any(ln.startswith(asked) for ln in res["lines"]), res["lines"]
+    assert any("boot line was not read (no --server-log" in ln for ln in res["lines"])
+    assert not any("no spare-band boot line" in ln for ln in res["lines"])
+    # the whole script with the server's log: the last answer is read for the facts, the log for its line
+    log = tmp_path / "server.log"
+    log.write_text("a server that logged nothing about spares\n")
+    full = gate.run_cost(
+        "http://x/graphql",
+        effort=100,
+        turns=len(gate.COST_TASKS),
+        max_tokens=64,
+        temperature=None,
+        label="t",
+        server_log=log,
+    )
+    assert full["summary"]["recall"] == {"BRASS-41": True, "EXP-7": True, "06:15": True}
+    assert "recall_answer" in full["turns"][-1] and full["server"]["boot_line"] is None
+    lines = gate.judge_cost(full)["lines"]
+    assert any(ln.startswith("recall: BRASS-41 True") for ln in lines), lines
+    assert any("no spare-band boot line in the server's log" in ln for ln in lines)
+    assert not any("was not read" in ln for ln in lines)
 
 
 def test_the_boot_line_is_read_from_what_the_backend_logs(tmp_path, caplog):

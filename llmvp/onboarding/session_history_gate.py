@@ -1330,7 +1330,10 @@ def summarize(rows: Sequence[dict], **meta) -> dict:
         "truncated_turns": sum(1 for r in ok if r.get("truncated")),
         "history_tokens_dropped": total("historyTokensDropped"),
         "history_replay_tokens": total("historyReplayTokens"),
-        "recall": recall(last.get("recall_answer", "")) if last else {},
+        # {} = the recall question was not asked (no turn carries its answer)
+        "recall": (
+            recall(last["recall_answer"]) if last and "recall_answer" in last else {}
+        ),
     }
 
 
@@ -1389,7 +1392,9 @@ def run_cost(
             row["depth"] = (
                 c["cachedPrefixTokens"] + c["freshPrefillTokens"] + c["generatedTokens"]
             )
-            if i + 1 == n:
+            if i + 1 == len(COST_TASKS):
+                # the last task asks for the facts: a session cut short by --turns never asked (2026-12-18: a
+                # 12-turn run read "recall: BRASS-41 False, EXP-7 False, 06:15 False" and passed)
                 row["recall_answer"] = text[:400]
             rows.append(row)
     finally:
@@ -1409,8 +1414,10 @@ def run_cost(
         "history_fields": extra,
         "history_fields_missing": [f for f in HISTORY_FIELDS if f not in have],
         "health": server_health(url),
-        "boot_line": boot_line(server_log) if server_log else None,
     }
+    if server_log:
+        # the key is there only when a log was read: None then means the log has no such line
+        server["boot_line"] = boot_line(server_log)
     return {"summary": summary, "turns": rows, "server": server}
 
 
@@ -1631,7 +1638,11 @@ def judge_cost(record: dict) -> dict:
         f"turn {_n(s['depth_last_turn'])}, decode {s['decode_tok_s_first5']} -> {s['decode_tok_s_last5']} tok/s "
         f"(first / last {EDGE} turns)",
         f"history dropped {_n(s['history_tokens_dropped'])}, replayed {_n(s['history_replay_tokens'])}",
-        f"recall: {', '.join(f'{k} {v}' for k, v in s['recall'].items())}",
+        (
+            f"recall: {', '.join(f'{k} {v}' for k, v in s['recall'].items())}"
+            if s["recall"]
+            else f"recall: not asked ({s['turns_done']} of {len(COST_TASKS)} turns; the last turn asks for the facts)"
+        ),
     ]
     if server.get("history_fields_missing"):
         lines.append(
@@ -1664,6 +1675,10 @@ def judge_cost(record: dict) -> dict:
     elif boot is None and "boot_line" in server:
         lines.append(
             "no spare-band boot line in the server's log (no spares, or a server from before)"
+        )
+    elif "boot_line" not in server and server:
+        lines.append(
+            "the spares' boot line was not read (no --server-log: the server's log was not given)"
         )
     if s["errors"]:
         return {
