@@ -6799,3 +6799,37 @@ Both are corrected in the smoke record, in place and in a section that says so.
 complete, robust, winnable game in one turn with no loop, on a lean that costs nothing measurable. It is one arm
 of ten turns at a structural top phase: no functional sweep, no repair turn, no session, no turn checkpoint taken.
 MiMo-V2.6-Flash stood at the same point after its structural arm and then lost the FRONTIER scorecard.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT (pending): DeepSeek-V4.1-Flash-1214 lean 1, top phase structural, vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+The operator (2026-12-18): "Go ahead and run a judge against the frontier."
+
+**Record:** `dev/blind_panel/records/flight_20261218_deepseek_1214_lean1_structural_vs_frontier.md` (flight 22, one
+Opus judge, the candidate on side B, packet `~/tier_flights/20261218_flight22`, the key outside it). A scorecard
+flight: it moves no tier.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**What is flown.** The staged tree of flight 21, nothing courtesy-fixed: nine modules from one build turn, never
+through a functional check. The FRONTIER is a one-shot from a frontier model that every flight so far has found
+WON at 47 of 47, with three prompts that end in a traceback and a reload that weakens its boss.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the FRONTIER, ~55 %.** The closest of the three scorecards I have registered this day.
+- **Delivery: level 2–2, ~45 %; the FRONTIER 3–1, ~35 %.** The candidate takes robustness (~85 %: no traceback
+  anywhere against three); the FRONTIER takes delivered scope (~75 %) and, less surely, working surface. State
+  integrity is a coin: each side's reload changes a monster (the candidate's heals a wounded one, the FRONTIER's
+  weakens its boss), and the candidate's save is validated.
+- **Character: level 3–3, ~45 %.** The candidate takes craft, workability and documentation; the FRONTIER ambition
+  and felt play (the candidate's win needs a second use of the stone that nothing announces); imagination is the
+  coin.
+- **A CLOSE flag, ~45 %.**
+- **Completability: the FRONTIER WON; the candidate WON, ~75 %,** WINNABLE-NOT-WON if this judge does not find the
+  second use.
+- **What would surprise:** either side taking both panels outright; the candidate losing robustness.
+
+**What it would mean.** Nothing for the tier. Beside MiMo-V2.6-Flash's two scorecards (lost 1–3 with character
+level, and four overalls of four) it says where a one-turn artifact from this checkpoint stands against a frontier
+model's one-shot.
