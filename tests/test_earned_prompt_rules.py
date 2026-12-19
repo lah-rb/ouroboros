@@ -881,6 +881,21 @@ RULES = [
             "and returned no checks; 8 of 15 goals completed with zero checks."
         ),
     ),
+    EarnedRule(
+        rule="survey derive, the repair: a dropped check's script follows the session's own inputs",
+        source=_SURVEY_DERIVE,
+        anchors=(
+            "CHECKS THAT DID NOT PASS",
+            "follow the session's own",
+            "every prompt the program puts before",
+        ),
+        evidence=(
+            "gpt-oss-120b-a5 on the Mac, tier_20261219-101910 (2026-12-19): the "
+            "survey confirmed twelve goals and every derived check piped its "
+            "commands in without the title menu's choice, died there, and was "
+            "dropped; no check was stored."
+        ),
+    ),
     # ── the environment, the design, the build ──
     EarnedRule(
         rule="env brief: the test-install example uses the install style",

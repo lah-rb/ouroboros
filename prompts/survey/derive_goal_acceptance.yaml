@@ -17,6 +17,12 @@
 # Pre-computed: confirmed_goal_list (goal_id, description, the turn and the
 # lines that confirmed it), session_tail (the transcript, fitted to the
 # window).
+#
+# The same template serves the survey's ONE repair derivation (survey.cue
+# repair_checks): the goals are then only those whose every check was
+# dropped, and failed_check_list (each dropped check, its exit code and what
+# it printed) renders the section that says so. On the first derivation the
+# key is absent and the section does not render.
 
 id: survey/derive_goal_acceptance
 description: "Derive per-goal acceptance checks for every goal a survey session confirmed"
@@ -43,6 +49,24 @@ sections:
       ---WHAT THE SESSION HAS SHOWN (the live program's actual behavior)---
       {context.session_tail}
       ---END SESSION---
+
+  - id: failed_checks
+    when: context.failed_check_list
+    content: |
+      ---CHECKS THAT DID NOT PASS (each ran just now against the program as it stands)---
+      {context.failed_check_list}
+      ---END CHECKS THAT DID NOT PASS---
+      These were written for the goals above and dropped. The session
+      shows the program doing what each goal asks, so each of these checks
+      failed on its own account, not the program's. For each, read its exit
+      code and what it printed, find what the check got wrong, and write
+      the goal's check again so that it passes for that reason. A scripted
+      run that died or was refused before it reached the behaviour did not
+      send the program what the session sent it: follow the session's own
+      inputs from its first turn, every prompt the program puts before
+      play included. An assertion on text the program did not print was
+      not copied from the session. Return a check only where you can say
+      why it now passes; no check for a goal remains a valid answer.
 
   - id: instructions
     content: |

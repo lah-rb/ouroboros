@@ -424,6 +424,60 @@ survey: #FlowDefinition & {
 			action:      "store_survey_acceptance"
 			description: "Run each derived check now, keep the passing ones on their goal"
 			context: required: ["inference_response", "survey_verified"]
+			params: goals: {$ref: "context.survey_verified"}
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.unarmed > 0", transition: "repair_checks"},
+					{condition: "true", transition: "book_results"},
+				]
+			}
+			publishes: ["survey_unarmed", "survey_failed_checks"]
+		}
+
+		// ONE more derivation, for the goals whose every check was dropped:
+		// the same prompt, those goals only, and what each dropped check
+		// printed. interact gets this second derivation after the goal's
+		// next pass; a surveyed goal is completed below and has none. No
+		// step leads back here.
+		repair_checks: #StepDefinition & {
+			fit: {session_tail: "tail"}
+			action:      "inference"
+			description: "Derive again for the goals left with no check, shown why each check failed"
+			context: {
+				required: ["survey_unarmed", "survey_failed_checks"]
+				optional: ["terminal_output"]
+			}
+			prompt_template: {
+				template: "survey/derive_goal_acceptance"
+				output:   "parsed"
+				context_keys: ["session_tail", "confirmed_goal_list", "failed_check_list"]
+			}
+			pre_compute: [
+				{formatter: "format_session_tail", output_key: "session_tail"
+					params: {source: {$ref: "context.terminal_output"}}},
+				{formatter: "format_survey_goals", output_key: "confirmed_goal_list"
+					params: {source: {$ref: "context.survey_unarmed"}}},
+				{formatter: "format_failed_checks", output_key: "failed_check_list"
+					params: {source: {$ref: "context.survey_failed_checks"}}},
+			]
+			config: effort:      75
+			config: temperature: "t*0.1"
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.tokens_generated > 0", transition: "store_repaired_checks"},
+					{condition: "true", transition: "book_results"},
+				]
+			}
+			publishes: ["inference_response"]
+		}
+
+		store_repaired_checks: #StepDefinition & {
+			action:      "store_survey_acceptance"
+			description: "Run each repaired check now, keep the passing ones on their goal"
+			context: required: ["inference_response", "survey_unarmed"]
+			params: goals: {$ref: "context.survey_unarmed"}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "book_results"}]

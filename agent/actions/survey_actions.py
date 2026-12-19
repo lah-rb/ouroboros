@@ -185,21 +185,32 @@ async def action_check_survey_evidence(step_input: StepInput) -> StepOutput:
 
 
 async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
-    """Store the regression checks derived for the confirmed goals, one goal
-    at a time through interact's own store body
+    """Store the regression checks one derivation wrote, one goal at a time
+    through interact's own store body
     (pipeline_actions.ground_goal_acceptance): each candidate runs now and is
     dropped unless it passes, the survivors union-merge into the goal's
     acceptance_checks, and the goal is grounded or its attempt counted. A
     goal the single path would not derive for (acceptance_needs_derive) is
     left as it is.
 
-    The derivation is one reply for every confirmed goal:
+    The derivation is one reply for every goal it was asked for:
     {"checks": [{"goal_id", "command", "description"}]}. A check whose
-    goal_id names no confirmed goal is dropped; a confirmed goal with no
-    check counts an attempt, as an empty single derivation does.
+    goal_id names none of those goals is dropped; a goal with no check
+    counts an attempt, as an empty single derivation does.
 
-    Context: inference_response, survey_verified.
-    Result: grounded (the goals now carrying at least one check).
+    A goal left with no check whose candidates were dropped is handed on
+    with them (survey_unarmed, survey_failed_checks): the flow asks once
+    more, showing what each dropped check printed. The single path gets that
+    second derivation after the goal's next pass; a surveyed goal is
+    completed here and has no next pass. Found on the survey's first run
+    against a model (2026-12-19): twelve goals confirmed, every derived
+    check dropped for one cause the checks' own output showed, and no check
+    stored.
+
+    Params: goals (the confirmed entries this derivation was asked for).
+    Context: inference_response.
+    Result: grounded (goals now carrying a check), unarmed (goals handed on).
+    Publishes: survey_unarmed, survey_failed_checks.
     """
     from agent.actions.operations_actions import criteria_from_items
     from agent.actions.pipeline_actions import (
@@ -208,7 +219,8 @@ async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
     )
 
     effects = step_input.effects
-    confirmed = [str(v["id"]) for v in step_input.context.get("survey_verified") or []]
+    asked = [g for g in step_input.params["goals"] if isinstance(g, dict)]
+    asked_ids = [str(g["id"]) for g in asked]
     parsed = parse_llm_json(str(step_input.context.get("inference_response") or ""))
     items = parsed.get("checks") if isinstance(parsed, dict) else parsed
     by_goal: dict[str, list] = {}
@@ -216,26 +228,35 @@ async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
         if isinstance(item, dict):
             gid = str(item.get("goal_id") or "").strip()
             by_goal.setdefault(gid, []).append(item)
-    stray = sorted(gid for gid in by_goal if gid not in confirmed)
+    stray = sorted(gid for gid in by_goal if gid not in asked_ids)
     if stray:
-        logger.warning("survey: checks for goals not confirmed dropped: %s", stray)
+        logger.warning("survey: checks for goals not asked for dropped: %s", stray)
 
     mission = await effects.load_mission()
     observed = []
     grounded = 0
-    for gid in confirmed:
+    unarmed: list[dict] = []
+    failed_checks: list[dict] = []
+    for entry in asked:
+        gid = str(entry["id"])
         goal = next((g for g in mission.goals if g.id == gid), None)
         if goal is None or not acceptance_needs_derive(goal):
             continue
         candidates = criteria_from_items(by_goal.get(gid, []))
-        observed.append(
-            f"{gid}: {await ground_goal_acceptance(effects, goal, candidates)}"
-        )
+        grounding = await ground_goal_acceptance(effects, goal, candidates)
+        observed.append(f"{gid}: {grounding.observation}")
         grounded += int(bool(goal.acceptance_grounded))
+        if not goal.acceptance_grounded and grounding.dropped:
+            unarmed.append(entry)
+            failed_checks.extend({"goal_id": gid, **d} for d in grounding.dropped)
     await effects.save_mission(mission)
     return StepOutput(
-        result={"grounded": grounded},
-        observations="; ".join(observed) or "survey: no confirmed goal to derive for",
+        result={"grounded": grounded, "unarmed": len(unarmed)},
+        observations="; ".join(observed) or "survey: no goal to derive for",
+        context_updates={
+            "survey_unarmed": unarmed,
+            "survey_failed_checks": failed_checks,
+        },
     )
 
 

@@ -297,6 +297,34 @@ def format_survey_goals(params: dict, namespaces: dict) -> str:
     return "\n\n".join(blocks)
 
 
+def format_failed_checks(params: dict, namespaces: dict) -> str:
+    """The survey's dropped regression checks, one block per check: the goal
+    it was written for, the command, its exit code and everything it printed
+    (survey_actions.action_store_survey_acceptance's survey_failed_checks).
+    The repair derivation reads why each failed off these."""
+    blocks = []
+    for c in params.get("source") or []:
+        if not isinstance(c, dict):
+            continue
+        printed = "\n".join(
+            str(s).rstrip("\n")
+            for s in (c.get("stdout"), c.get("stderr"))
+            if str(s or "").strip()
+        )
+        block = [
+            f"- goal_id: {c.get('goal_id', '')}",
+            f"  check: {c.get('command', '')}",
+            f"  exit code: {c.get('return_code')}",
+        ]
+        if printed:
+            block.append("  it printed:")
+            block.append("\n".join(f"    {line}" for line in printed.splitlines()))
+        else:
+            block.append("  it printed nothing")
+        blocks.append("\n".join(block))
+    return "\n\n".join(blocks)
+
+
 def format_mission_meta(params: dict, namespaces: dict) -> str:
     mission = params.get("mission")
     field = params.get("field", "")
@@ -1344,6 +1372,7 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_feedback_block": format_feedback_block,
     "format_workspace_ledger": format_workspace_ledger,
     "format_session_tail": format_session_tail,
+    "format_failed_checks": format_failed_checks,
     "strip_test_guidance": strip_test_guidance,
     "format_existing_goals": format_existing_goals,
     "format_survey_goals": format_survey_goals,

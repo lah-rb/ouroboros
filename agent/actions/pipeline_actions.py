@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import sys
+from dataclasses import dataclass
 from typing import Any
 
 from agent import check_policy, languages, pytest_output
@@ -2187,7 +2188,7 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
     candidates = _parse_completion_criteria(
         str(step_input.context.get("inference_response", ""))
     )
-    obs = await ground_goal_acceptance(effects, goal, candidates)
+    obs = (await ground_goal_acceptance(effects, goal, candidates)).observation
     if effects:
         await effects.save_mission(mission)
     merged = goal.acceptance_checks
@@ -2198,10 +2199,23 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
     )
 
 
-async def ground_goal_acceptance(effects: Any, goal: Any, candidates: list) -> str:
+@dataclass(frozen=True)
+class Grounding:
+    """What ground_goal_acceptance did with one goal's candidates: the
+    observation for the step, and each candidate it dropped with what the
+    check printed and returned (the survey's repair derivation shows those
+    to the model; interact derives again after the goal's next pass)."""
+
+    observation: str
+    dropped: tuple[dict, ...] = ()
+
+
+async def ground_goal_acceptance(
+    effects: Any, goal: Any, candidates: list
+) -> Grounding:
     """Validate a goal's derived checks against the just-passed state and
     merge the survivors onto it (TIGHTEN-ONLY union by command); returns the
-    observation. The one body behind interact's single store
+    observation and the dropped candidates (Grounding). The one body behind interact's single store
     (action_store_goal_acceptance) and the survey's per-goal batch store
     (survey_actions.action_store_survey_acceptance). The caller saves.
 
@@ -2226,6 +2240,7 @@ async def ground_goal_acceptance(effects: Any, goal: Any, candidates: list) -> s
     # Validate-on-create: probe each candidate against the known-good state.
     survivors = list(candidates)
     dropped = 0
+    failed: list[dict] = []
     if candidates and effects:
         probe_strategy = format_completion_criteria(
             {"source": [{**c, "required": False} for c in candidates]}, {}
@@ -2245,6 +2260,14 @@ async def ground_goal_acceptance(effects: Any, goal: Any, candidates: list) -> s
                 survivors.append(cand)
             else:
                 dropped += 1
+                failed.append(
+                    {
+                        "command": str(cand.get("command", "")),
+                        "return_code": (row or {}).get("return_code"),
+                        "stdout": str((row or {}).get("stdout") or ""),
+                        "stderr": str((row or {}).get("stderr") or ""),
+                    }
+                )
                 logger.warning(
                     "goal-acceptance: dropped non-passing check (rc=%s): %s | %s",
                     (row or {}).get("return_code"),
@@ -2283,7 +2306,7 @@ async def ground_goal_acceptance(effects: Any, goal: Any, candidates: list) -> s
             f"evaluator judges alone this pass"
         )
         logger.warning(obs)
-    return obs
+    return Grounding(observation=obs, dropped=tuple(failed))
 
 
 _ACCEPTANCE_DISARM_K = 2  # behavior-refutes-check disarm threshold (cf _SHAPE_REFUTE_K)

@@ -118,11 +118,11 @@ def _sweep(mission) -> tuple[StepInput, MockEffects]:
     )
 
 
-def _si(fx=None, inputs=None, **context) -> StepInput:
+def _si(fx=None, inputs=None, params=None, **context) -> StepInput:
     return StepInput(
         context=context,
         inputs=inputs or {},
-        params={},
+        params=params or {},
         meta=FlowMeta(flow_name="survey", step_id="x"),
         effects=fx if fx is not None else MockEffects(),
     )
@@ -480,7 +480,12 @@ def _probe_fx(mission) -> MockEffects:
         mission=mission,
         commands={
             f"/bin/sh -c {_GOOD}": CommandResult(0, "", "", "good"),
-            f"/bin/sh -c {_BAD}": CommandResult(1, "", "", "bad"),
+            f"/bin/sh -c {_BAD}": CommandResult(
+                1,
+                "Choose: 1) New 2) Load\n",
+                "EOFError: EOF when reading a line\n",
+                "bad",
+            ),
         },
     )
 
@@ -497,11 +502,11 @@ async def test_the_batch_store_grounds_each_confirmed_goal_as_the_single_store_d
         {"goal_id": "elsewhere", "command": _GOOD, "description": "not confirmed"},
         {"command": _GOOD, "description": "names no goal"},
     )
-    await action_store_survey_acceptance(
+    out = await action_store_survey_acceptance(
         _si(
             fx,
+            params={"goals": [{"id": "g1"}, {"id": "g2"}, {"id": "g3"}]},
             inference_response=reply,
-            survey_verified=[{"id": "g1"}, {"id": "g2"}, {"id": "g3"}],
         )
     )
 
@@ -528,6 +533,81 @@ async def test_the_batch_store_grounds_each_confirmed_goal_as_the_single_store_d
     # g3: past the derivation cap, the single path would not derive: untouched.
     assert spent.acceptance_checks == [] and spent.acceptance_derive_attempts == 2
     assert fx._state["mission"] is m and fx.call_count("save_mission") == 1
+    # Nothing is handed on for a repair: g1 kept a check, and g2 had no
+    # candidate whose failure could be shown.
+    assert out.result == {"grounded": 1, "unarmed": 0}
+    assert out.context_updates == {"survey_unarmed": [], "survey_failed_checks": []}
+
+
+@pytest.mark.asyncio
+async def test_a_goal_whose_every_check_was_dropped_is_handed_on_with_what_each_printed():
+    """The survey's first run against a model (2026-12-19) confirmed twelve
+    goals and stored no check: every derived check skipped the program's
+    title menu, each died there, and the survey had no second derivation."""
+    g1, g2 = _goal("g1"), _goal("g2")
+    fx = _probe_fx(_mission([g1, g2]))
+    entry = {"id": "g1", "description": "d", "turn": 1, "output_quote": _QUOTE}
+    out = await action_store_survey_acceptance(
+        _si(
+            fx,
+            params={"goals": [entry, {"id": "g2"}]},
+            inference_response=_checks(
+                {"goal_id": "g1", "command": _BAD, "description": "dies at the menu"},
+                {"goal_id": "g2", "command": _GOOD, "description": "kept"},
+            ),
+        )
+    )
+    assert out.result == {"grounded": 1, "unarmed": 1}
+    assert out.context_updates["survey_unarmed"] == [entry]
+    assert out.context_updates["survey_failed_checks"] == [
+        {
+            "goal_id": "g1",
+            "command": _BAD,
+            "return_code": 1,
+            "stdout": "Choose: 1) New 2) Load\n",
+            "stderr": "EOFError: EOF when reading a line\n",
+        }
+    ]
+    assert g1.acceptance_derive_attempts == 1 and g1.acceptance_grounded is False
+
+
+def test_the_dropped_checks_are_shown_with_their_exit_code_and_output():
+    from agent.formatters import format_failed_checks
+
+    shown = format_failed_checks(
+        {
+            "source": [
+                {
+                    "goal_id": "g1",
+                    "command": _BAD,
+                    "return_code": 1,
+                    "stdout": "Choose: 1) New 2) Load\n",
+                    "stderr": "EOFError: EOF when reading a line\n",
+                },
+                {
+                    "goal_id": "g2",
+                    "command": "true",
+                    "return_code": 3,
+                    "stdout": "",
+                    "stderr": "",
+                },
+            ]
+        },
+        {},
+    )
+    assert shown == (
+        "- goal_id: g1\n"
+        f"  check: {_BAD}\n"
+        "  exit code: 1\n"
+        "  it printed:\n"
+        "    Choose: 1) New 2) Load\n"
+        "    EOFError: EOF when reading a line\n"
+        "\n"
+        "- goal_id: g2\n"
+        "  check: true\n"
+        "  exit code: 3\n"
+        "  it printed nothing"
+    )
 
 
 # ── the booking ─────────────────────────────────────────────────────────
@@ -619,9 +699,11 @@ _DERIVED = _checks({"goal_id": "g1", "command": _GOOD, "description": "kept"})
 
 class _SurveyFx(MockEffects):
     """MockEffects whose terminal prints the to-do program's lines for
-    `add buy milk` (send_input outputs come from `commands` by text)."""
+    `add buy milk` (send_input outputs come from `commands` by text). Keeps
+    each stateless prompt whole (`prompts`; the call record keeps a head)."""
 
     def __init__(self, mission, replies):
+        self.prompts: list[str] = []
         super().__init__(
             mission=mission,
             inference_responses=replies,
@@ -630,8 +712,18 @@ class _SurveyFx(MockEffects):
                     0, "Added: buy milk (#1)\n1 task open\n", "", ""
                 ),
                 f"/bin/sh -c {_GOOD}": CommandResult(0, "", "", "good"),
+                f"/bin/sh -c {_BAD}": CommandResult(
+                    1,
+                    "Choose: 1) New 2) Load\n",
+                    "EOFError: EOF when reading a line\n",
+                    "bad",
+                ),
             },
         )
+
+    async def run_inference(self, prompt, *args, **kwargs):
+        self.prompts.append(prompt)
+        return await super().run_inference(prompt, *args, **kwargs)
 
 
 async def _run_survey(fx):
@@ -693,6 +785,98 @@ async def test_a_played_survey_books_what_it_confirmed_and_returns():
     assert [c["command"] for c in booked["g1"].acceptance_checks] == [_GOOD]
     assert (booked["g2"].status, booked["g2"].reports) == ("incomplete", [])
     assert _sessions_left_open(fx) == set()
+
+
+_DROPPED = _checks(
+    {"goal_id": "g1", "command": _BAD, "description": "dies at the menu"}
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("real_schema_registry")
+async def test_a_survey_whose_checks_were_all_dropped_derives_once_more_shown_why():
+    g1, g2 = _goal("g1"), _goal("g2")
+    fx = _SurveyFx(
+        _mission([_startup(), g1, g2]), [*_PLAYED, _CONFIRMS_G1, _DROPPED, _DERIVED]
+    )
+
+    result, flow, returned = await _run_survey(fx)
+
+    assert result.steps_executed[-7:] == [
+        "derive_checks",
+        "store_checks",
+        "repair_checks",
+        "store_repaired_checks",
+        "book_results",
+        "flush_transient_booked",
+        "report_booked",
+    ]
+    booked = {g.id: g for g in fx._state["mission"].goals}
+    assert booked["g1"].status == "complete"
+    assert [c["command"] for c in booked["g1"].acceptance_checks] == [_GOOD]
+    assert booked["g1"].acceptance_grounded is True
+    # The repair derivation is the last model call: it is asked for g1 only,
+    # and reads the dropped check, its exit code and what it printed.
+    first, repair = fx.prompts[-2:]
+    assert "CHECKS THAT DID NOT PASS" not in first
+    for shown in (
+        "CHECKS THAT DID NOT PASS",
+        f"check: {_BAD}",
+        "exit code: 1",
+        "EOFError: EOF when reading a line",
+        "Choose: 1) New 2) Load",
+        "- goal_id: g1",
+    ):
+        assert shown in repair, shown
+    assert "- goal_id: g2" not in repair
+    assert _sessions_left_open(fx) == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("real_schema_registry")
+async def test_the_repair_derivation_runs_once_and_the_goal_is_booked_either_way():
+    g1, g2 = _goal("g1"), _goal("g2")
+    fx = _SurveyFx(
+        _mission([_startup(), g1, g2]),
+        [*_PLAYED, _CONFIRMS_G1, _DROPPED, _DROPPED, _DERIVED],
+    )
+
+    result, _, returned = await _run_survey(fx)
+
+    assert result.steps_executed.count("repair_checks") == 1
+    assert result.steps_executed.count("store_repaired_checks") == 1
+    assert result.steps_executed[-3:] == [
+        "book_results",
+        "flush_transient_booked",
+        "report_booked",
+    ]
+    booked = {g.id: g for g in fx._state["mission"].goals}
+    assert booked["g1"].status == "complete"
+    assert booked["g1"].acceptance_checks == []
+    assert booked["g1"].acceptance_derive_attempts == 2
+    assert returned["last_status"] == "success"
+    # The fifth reply was never asked for.
+    assert fx._inference_index == len(_PLAYED) + 3
+
+
+@pytest.mark.asyncio
+async def test_the_repair_store_touches_only_the_goals_the_repair_was_asked_for():
+    """A goal the first derivation wrote nothing for was not put to the
+    repair, so the repair's store must not count a second attempt on it."""
+    g1, g2 = _goal("g1"), _goal("g2", acceptance_derive_attempts=1)
+    fx = _probe_fx(_mission([g1, g2]))
+    await action_store_survey_acceptance(
+        _si(
+            fx,
+            params={"goals": [{"id": "g1"}]},
+            inference_response=_checks(
+                {"goal_id": "g1", "command": _GOOD, "description": "kept"},
+                {"goal_id": "g2", "command": _GOOD, "description": "not asked for"},
+            ),
+        )
+    )
+    assert [c["command"] for c in g1.acceptance_checks] == [_GOOD]
+    assert g2.acceptance_checks == [] and g2.acceptance_derive_attempts == 1
 
 
 # Each give-up path: the replies after the charter that lead to it, and the
