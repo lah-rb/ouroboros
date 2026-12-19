@@ -3118,6 +3118,19 @@ class BatchedEngine:
                 "model with recurrent state (the backend refuses the head swap "
                 "on any other restricted cache at load)"
             )
+        if self.profile.seq_streams:
+            # llama.cpp reports this cache as recurrent state with no window,
+            # so the check above lets it through, and the body's ranged copy
+            # is an assertion in it ("DSV4 only supports full sequence
+            # copies"): the server would abort. The backend plans no
+            # reasoning band and no scratch there (2026-12-18).
+            raise RuntimeError(
+                "the stale-body splice copies a range between two sequences, "
+                "and this cache keeps a stream per sequence and takes whole "
+                "copies only: no head is spliced here (the backend pins no "
+                "level head on such a cache; a stateless request reads its "
+                "level's head)"
+            )
         scratch = self._seq_map.splice_scratch
         if scratch is None:
             raise RuntimeError(

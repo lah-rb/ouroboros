@@ -445,31 +445,125 @@ def test_the_load_refuses_the_swap_on_a_cache_it_was_not_measured_on(
     swap_backend(key=False)._refuse_a_head_swap_this_cache_cannot_take()
 
 
-@pytest.mark.parametrize("arch, refused", [("deepseek41", True), ("deepseek4", True), ("inkling2", False)])  # fmt: skip
-def test_the_load_refuses_the_swap_on_a_cache_that_keeps_a_stream_per_sequence(
-    monkeypatch, arch, refused
+@pytest.mark.parametrize("arch, streams", [("deepseek41", True), ("deepseek4", True), ("inkling2", False)])  # fmt: skip
+def test_a_cache_that_keeps_a_stream_per_sequence_gets_no_reasoning_band(
+    monkeypatch, ouro_test_binding, arch, streams
 ):
-    """llama.cpp reports DeepSeek-V4's cache as recurrent state with no window
-    (the server's health read recurrent_state true, swa_window 0 on
-    DeepSeek-V4.1-Flash-1214, 2026-12-18), so the readings of the test above
-    let it through, and the splice's ranged copy is an assertion in that
-    cache: the server would abort inside a session. Refused by the cache's
-    kind, with what to do instead."""
-    b = swap_backend()
+    """A pinned head there is one more set of the architecture's caches, and
+    the family that has such a cache writes a native range no band could
+    hold. So with the key on, that cache gets no band and no splice scratch,
+    and its load is not refused: nothing can be spliced on it. (llama.cpp
+    reports it as recurrent state with no window; until 2026-12-18 the two
+    readings of the test above let its splice through, and the ranged copy
+    would have aborted the server.)"""
+    ouro_test_binding.bundle.has = lambda cap: True
+    b = swap_backend(swa_full=True)
     b._is_hybrid, b._swa_window = True, 0  # as llama.cpp reports that cache
     monkeypatch.setattr(b, "_header_arch", lambda: arch)
-    if not refused:
-        b._refuse_a_head_swap_this_cache_cannot_take()
-        return
-    with pytest.raises(RuntimeError) as err:
-        b._refuse_a_head_swap_this_cache_cannot_take()
-    said = str(err.value)
-    assert "a stream per sequence" in said and arch in said
-    assert "model.default_effort" in said
-    # without the key there is nothing to refuse
-    off = swap_backend(key=False)
-    monkeypatch.setattr(off, "_header_arch", lambda: arch)
-    off._refuse_a_head_swap_this_cache_cannot_take()
+    b._refuse_a_head_swap_this_cache_cannot_take()
+    m = b._batched_seq_map()
+    assert b._reasoning_head_swap is True
+    assert bool(m.reasoning_seqs) is (not streams)
+    assert (m.splice_scratch is None) is streams
+    assert b._reasoning_band_levels() == ([] if streams else b._reasoning_pin_levels)
+
+
+def test_the_splice_refuses_a_cache_that_keeps_a_stream_per_sequence():
+    """Whatever the seat holds: the splice's second copy is ranged, and the
+    fake fails the test on one there, as llama.cpp asserts."""
+    from conftest import make_engine
+
+    ctx = CellCtx(recurrent=False, seq_streams=True)
+    eng, slots = make_engine(ctx, window=3)
+    # as llama.cpp reports DeepSeek-V4's cache: recurrent state, no window
+    eng.profile = CacheProfile(restricted=True, recurrent=True, seq_streams=True)
+    mark = len(ctx.ops)
+    with pytest.raises(RuntimeError, match="a stream per sequence"):
+        eng._splice_stale_body(slots[0], eng._persona_heads["default"])
+    assert ctx.ops[mark:] == []
+
+
+def test_a_native_range_carries_the_level_in_the_head():
+    """deepseek41 writes every integer of 1-100 into its head. Until
+    2026-12-18 only POINTS counted, the family's one point (0) made one line,
+    and the load refused the key there as having nothing to swap."""
+    from formats.effort import head_carries_level
+    from formats.registry import load_schema
+
+    schema = load_schema("deepseek41")
+
+    def model(thinking):
+        return SimpleNamespace(
+            thinking=thinking,
+            thinking_available=True,
+            default_effort=75,
+            effort_points=None,
+            post_system_line=None,
+        )
+
+    assert head_carries_level(schema, model("per_request")) is True
+    # "on" serves the default to every request: one line, nothing to follow
+    assert head_carries_level(schema, model("on")) is False
+    assert Config.model_validate(_raw("deepseek41")).model.reasoning_head_swap
+    with pytest.raises(ValueError, match="same head at every effort point"):
+        Config.model_validate(_raw("deepseek41", thinking="on"))
+
+
+def test_a_stateless_completion_reads_its_levels_head_on_a_cache_with_no_band(
+    monkeypatch, ouro_test_binding
+):
+    """The real backend over the real engine on a cache that keeps a stream
+    per sequence: a completion at a level other than the head's empties the
+    seat, its stream prefills the level's head and the request's own tokens
+    from position 0, and the persona head is forked back whole. No ranged
+    copy anywhere (the fake fails the test on one)."""
+    from inference.generate_options import GenerateOptions
+
+    ouro_test_binding.bundle.has = lambda cap: True
+    b = swap_backend(family="deepseek41")
+    monkeypatch.setattr(b, "_header_arch", lambda: "deepseek41")
+    b._ready_event.set()
+    ctx = CellCtx(recurrent=False, seq_streams=True)
+    eng, seats = swap_engine(b, ctx)
+    b._engine, b._is_hybrid = eng, True
+    seat = seats[0]
+    assert eng._reasoning_heads == {} and eng._seq_map.splice_scratch is None
+    # a head of another length than the persona's: nothing has to line up
+    monkeypatch.setattr(
+        b, "_level_head_tokens", lambda at, persona: [1, 2, 3, 1000 + at]
+    )
+    seen: list = []
+
+    def submit(req):
+        seen.append(
+            (
+                list(req.slot.input_ids),
+                ctx.positions(req.slot.seq),
+                list(req.prompt_tokens),
+                int(req.kv_base),
+            )
+        )
+        req.out.finish()
+        return "s"
+
+    eng.submit = submit
+    eng.cancel = lambda sid: None
+    out = asyncio.run(
+        b.generate_async(
+            seat,
+            head_of(75) + [77],
+            max_tokens=8,
+            temperature=0.0,
+            options=GenerateOptions(effort=100),
+        )
+    )
+    assert out == ""
+    assert seen == [([], [], [1, 2, 3, 1100, 77], 0)]
+    assert seat.input_ids == head_of(75) and seat._reasoning_current is None
+    assert ctx.positions(seat.seq) == [0, 1, 2]
+    health = b.get_health_status()
+    assert health["reasoning_head_reads"] == 1
+    assert health["reasoning_head_installs"] == 0
 
 
 def test_admission_counts_the_reasoning_band_on_the_restricted_profile():
@@ -824,6 +918,32 @@ def test_health_and_graphql_carry_every_swap_counter():
         assert health[key] == 0 and key in fields, key
 
 
+def test_the_graphql_health_query_answers_every_swap_counter_with_its_value(
+    monkeypatch,
+):
+    """A field the resolver never fills reads 0 for ever: each counter the
+    backend reports comes out of the health query with its own value."""
+    import asyncio
+
+    import api.graphql_api as gql
+    from inference.backends.llama_cpp_backend import REASONING_HEAD_HEALTH
+
+    def camel(key: str) -> str:
+        first, *rest = key.split("_")
+        return first + "".join(part.title() for part in rest)
+
+    counts = {key: n for n, key in enumerate(REASONING_HEAD_HEALTH, start=1)}
+    monkeypatch.setattr(
+        gql,
+        "get_health_status",
+        lambda: {"status": "ready", "pool_size": 1, "available_instances": 1, **counts},
+    )
+    query = "{ health { %s } }" % " ".join(camel(key) for key in counts)
+    result = asyncio.run(gql.schema.execute(query))
+    assert result.errors is None, result.errors
+    assert result.data["health"] == {camel(key): n for key, n in counts.items()}
+
+
 def test_a_stateless_completion_installs_the_level_whole_and_puts_the_persona_back():
     """A completion with an effort, on the restricted profile: the level's head
     forked onto the fresh seat for the request (exact), the persona head
@@ -887,9 +1007,11 @@ def test_a_session_follows_each_turns_effort(swap_rig):
         "reasoning_head_installs": 1,
         "reasoning_head_splices": 3,
         "reasoning_head_replays": 0,
+        "reasoning_head_reads": 0,
         "reasoning_head_kept_not_thinking": 1,
         "reasoning_head_kept_unequal_length": 0,
         "reasoning_head_kept_no_pin": 0,
+        "reasoning_head_kept_no_band": 0,
         "reasoning_head_kept_copy_failed": 0,
     }
 

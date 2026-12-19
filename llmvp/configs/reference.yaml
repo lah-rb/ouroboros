@@ -257,7 +257,11 @@
 #      in the cached system head (a family whose points render two or more
 #      distinct lines into its slot: harmony's inline line, muse's strength
 #      line, tekken's post_system). The default point (`default_effort`)
-#      reuses the persona head; only the others pin heads. A GATE family (points
+#      reuses the persona head; only the others pin heads. A native RANGE
+#      counts by its two ends (deepseek41's "Reasoning Effort: N" line); where
+#      the cache has no reasoning band (DeepSeek-V4.1's: a stream per
+#      sequence) no head is pinned and a stateless request READS its level's
+#      head with its own tokens (step 7's bullet). A GATE family (points
 #      that disagree on `think`: gemma, deepseek41, hy3, the binary
 #      families) switches thinking per turn in the generation prompt. Since
 #      2026-12-04 (dev/effort_line/HEAD_SWAP.md) a session turn's head follows
@@ -329,6 +333,12 @@
 #     the attention splice; the restricted one (hybrid_batched, 2026-12-15)
 #     by the stale-body splice, on recurrent state over a full-size attention
 #     cache only, and the load refuses it where the level lives in the turn.
+#     On a cache that keeps a stream per sequence (DeepSeek-V4.1) there is no
+#     band and no splice: a STATELESS request at another thinking level
+#     empties its seat, reads the head at that level with its own tokens and
+#     gets the default head forked back (exact; the head's read on every such
+#     request, no memory); a session keeps the head it started on
+#     (reasoning_head_kept_no_band).
 #   • snapshots: capture and HOT fork work everywhere; the COLD rebuild raises
 #     under batched.
 #
@@ -468,8 +478,11 @@
 #   (dev/moe_stream/results/ds1214_20261218/): here the tool and ouro agree on every prompt but the gate's
 #   own. S3's rule stands as written; what such a reading means for a model is the operator's ruling (1214:
 #   accepted with a note in its config, once the parting token was shown borderline for the model).
-# • On this architecture every thinking turn runs at model.default_effort: the level lives in the head and the
-#   head swap needs a ranged copy this cache refuses (the backend refuses model.reasoning_head_swap there).
+# • On this architecture the level lives in the head and no level head is pinned: each would be one more stream
+#   of the caches, and a session's body cannot move under another head (the ranged copy is refused). With
+#   model.reasoning_head_swap a STATELESS request at another thinking level reads that level's head with its own
+#   tokens (exact; 1,897 tokens, 20 s on lean 1, no memory) and the default head is forked back; a session keeps
+#   the head it started on. Without the key every thinking turn runs at model.default_effort.
 # • A measurement's speed column is void if anything else ran on the box while it timed. Say so beside it.
 #
 # What the MAC added (2026-12-09, MiMo-V2.6-Pro on Metal, dev/moe_stream/mac_port/):
@@ -1016,10 +1029,11 @@ model:
   # [O] Type: Optional[int] 0–100 — the effort an UNROUTED request gets AND
   # the point the static (cached) head is built at: the resting head. Under
   # thinking "on" it is the point EVERY request is served at. Without a
-  # resident head swap (DeepSeek-V4.1's windowed cache, any config with
-  # reasoning_head_swap off) only the per-turn generation prompt follows the
-  # request, so the head's line stays this point's (DeepSeek-V4.1's effort
-  # line lives there alone). Strict: an int, never a name or a digit string. Unset ->
+  # resident head swap (any config with reasoning_head_swap off) only the
+  # per-turn generation prompt follows the request, so the head's line stays
+  # this point's; with it, a SESSION on DeepSeek-V4.1's cache still keeps
+  # this point's head (its effort line lives there alone, and that cache
+  # moves no body under another head). Strict: an int, never a name or a digit string. Unset ->
   # 0, the family's cheapest point. Write the POINT you mean, not a value
   # that reaches it through the tie rule: gemma-4-31b rests at 100, the
   # <|think|> point, not at 50. Default: null
@@ -1048,7 +1062,9 @@ model:
   # inference/batched_engine.py HEAD SWAP ON THE RESTRICTED PROFILE). Warmup pins a system head per point whose line differs
   # from the default's, on a reserved seq band; sessions install at turn 0
   # and SPLICE mid-session; stateless completions swap the prompt head per
-  # request (zero re-prefill). The default point reuses SEQ_STATIC. Since
+  # request (zero re-prefill; on a cache with no reasoning band, DeepSeek-
+  # V4.1's, the request READS its level's head instead and sessions keep
+  # theirs: step 7). The default point reuses SEQ_STATIC. Since
   # 2026-12-04 a gate family keeps its non-thinking heads out of sessions
   # (the gate closes those turns; dev/effort_line/HEAD_SWAP.md §7). Actuator
   # for the adaptive-reasoning router (agent/reasoning_router.py).

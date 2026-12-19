@@ -407,25 +407,109 @@ def test_a_completion_on_a_gated_family_still_installs_the_off_head():
     ]
 
 
-def test_a_native_range_value_has_no_pinned_head(caplog):
-    """deepseek41 pins only its POINTS (0 here, beside the default's 75): a
-    value inside the range is served by the gate on the default head, never
-    by an invented pin, and is no warning (the gate applies its think). (Until
-    2026-12-04 the session path stood down on gate families; now it is the
-    pins that have nothing to fork for a native value.)"""
-    b = _backend("deepseek41", default_effort=75)
+def _range_backend(monkeypatch, **kw):
+    """deepseek41 as its own cache serves it: a native range, the swap on, no
+    band (no head pinned). ``read``: every head the backend had read."""
+    b = _backend("deepseek41", default_effort=75, **kw)
+    b._engine._reasoning_heads.clear()
+    read: list = []
+    monkeypatch.setattr(
+        b,
+        "_level_head_tokens",
+        lambda at, persona: read.append((at, persona)) or [8, at, at],
+    )
+    return b, read
+
+
+def test_a_native_range_value_reads_its_head_where_none_is_pinned(monkeypatch, caplog):
+    """deepseek41's levels are a native range, which no band could pin. With
+    the head swap on, a stateless request at a value inside the range empties
+    the seat (it holds no body), reads the head at that level with its own
+    tokens, and gets the persona head back afterwards. Until 2026-12-18 the
+    family was answered "nothing to swap" and every thinking turn ran at the
+    head's level (DeepSeek-V4.1-Flash-1214's arm of that day: six levels
+    asked over ten turns, every thinking one served at 75)."""
+    b, read = _range_backend(monkeypatch)
+    assert b._reasoning_head_swap is True  # the range's lines differ
     assert b._reasoning_default_line.startswith("Reasoning Effort: 75 (")
-    assert b._reasoning_pins == {"": 0}
-    assert b._reasoning_gated is True
+    assert b._reasoning_pins == {"": 0} and b._reasoning_gated is True
     seat = _seat(b)
     with caplog.at_level(logging.WARNING):
-        assert _complete(b, seat, [1, 2, 3, 4, 5], 37) == [1, 2, 3, 4, 5]
-        # the same with the swap in play: the native value has no pin
-        b._reasoning_head_swap = True
-        assert _complete(b, seat, [1, 2, 3, 4, 5], 37) == [1, 2, 3, 4, 5]
+        out = _complete(b, seat, [1, 2, 3, 4, 5], 37)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert read == [(37, "default")]
+    # the stream started on an EMPTY seat and prefilled the level's head, then
+    # the request's own tail
+    assert b._engine.submitted[-1] == ([], [8, 37, 37, 5])
+    assert out == [8, 37, 37, 5]
+    # the seat cleared for the read, the persona head forked back afterwards
+    assert b._engine.ops == [
+        ("rm", SEAT, 0, -1),
+        ("rm", SEAT, 0, -1),
+        ("cp", 1, SEAT, -1, -1),
+    ]
+    assert seat.input_ids == STATIC and seat.static_len == len(STATIC)
     assert _line(b, seat) == b._reasoning_default_line
-    assert b._engine.ops == []
+    assert b._h_reasoning_head_reads == 1 and b._h_reasoning_installs == 0
+
+
+def test_only_a_thinking_level_other_than_the_heads_is_read(monkeypatch):
+    """The default level and a request with no effort run on the persona head
+    as it is. A point that does not think keeps that head too, its gate
+    closed, as it does without the swap: reading the chat-mode head would
+    cost what the turn is meant to save."""
+    b, read = _range_backend(monkeypatch)
+    seat = _seat(b)
+    for effort in (75, None, 0):
+        assert _complete(b, seat, [1, 2, 3, 4, 5], effort) == [1, 2, 3, 4, 5]
+    assert read == [] and b._engine.ops == []
+    assert b._h_reasoning_head_reads == 0
+
+
+def test_a_seat_with_a_body_reads_no_head(monkeypatch):
+    b, read = _range_backend(monkeypatch)
+    seat = _seat(b, n_tokens=7)
+    out = _complete(b, seat, [1, 2, 3, 4, 5], 37)
+    assert out == STATIC + [50, 51, 52] + [5]
+    assert read == [] and b._engine.ops == []
+
+
+def test_a_native_range_value_stays_on_the_default_head_without_the_swap(
+    monkeypatch,
+):
+    b, read = _range_backend(monkeypatch, head_swap=False)
+    assert b._reasoning_head_swap is False
+    seat = _seat(b)
+    assert _complete(b, seat, [1, 2, 3, 4, 5], 37) == [1, 2, 3, 4, 5]
+    assert read == [] and b._engine.ops == []
+
+
+def test_a_session_keeps_its_head_on_a_model_that_pins_no_level(monkeypatch, caplog):
+    """A session's turn 0 and a later turn at a value inside the range: the
+    head stays, counted under its own reason (the design, at INFO), not as a
+    pin that failed."""
+    from inference.backends.llama_cpp_backend import HeadKept
+
+    b, read = _range_backend(monkeypatch)
+    with caplog.at_level(logging.INFO):
+        assert b._install_reasoning_head(_seat(b), 37) is False
+        assert b._splice_reasoning_head(_seat(b, n_tokens=10), 90) is False
+    assert b._h_reasoning_kept[HeadKept.NO_BAND] == 2
+    assert b._h_reasoning_kept[HeadKept.NO_PIN] == 0
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert read == [] and b._engine.ops == []
+
+
+def test_a_band_line_whose_head_is_missing_is_still_a_failed_pin(caplog):
+    from inference.backends.llama_cpp_backend import HeadKept
+
+    b = _backend("harmony", default_effort=50)
+    del b._engine._reasoning_heads["high"]
+    with caplog.at_level(logging.WARNING):
+        assert b._install_reasoning_head(_seat(b), 100) is False
+    assert b._h_reasoning_kept[HeadKept.NO_PIN] == 1
+    assert b._h_reasoning_kept[HeadKept.NO_BAND] == 0
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 # ── option (e): the head follows the turn, through the real SessionManager ──

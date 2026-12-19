@@ -1,0 +1,23 @@
+23:37:49 booting deepseek-v4.1-flash-1214 (active config was muse-glimmer-30b-cuda)
+23:38:57    boot: ✅ Server ready (1 seats)
+0, 23340 MiB 1, 22910 MiB 
+2026-12-18 23:28:52,073 INFO 🧷 turn checkpoints: 1 spare sequence(s) (seqs 2-2), each a whole copy of its seat in a stream of its own (deepseek41: one more set of this architecture's caches a spare, allocated with the context)
+2026-12-18 23:38:21,923 INFO ggml: llama_context: n_seq_max             = 3
+2026-12-18 23:38:22,083 INFO 🧬 hybrid batched: restricted memory profile (fork / append / clear seats; sessions full-replay; no window, flow pin or snapshot band; no reasoning band: a stateless request reads its level's head, a session keeps the head it starte
+2026-12-18 23:38:56,439 INFO 🧷 turn checkpoints: 1 spare sequence(s) (seqs 2-2), each a whole copy of its seat in a stream of its own (deepseek41: one more set of this architecture's caches a spare, allocated with the context)
+default 1              asked None served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   500 reasoning   500 decode  42.1 s | end  | answer ''
+default 2 (control: nothing between) asked None served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   500 reasoning   500 decode  40.3 s | end  | answer ''
+100                    asked  100 served  100 | prompt  1963 cached     0 fresh  1963 prefill  24.2 s | generated   500 reasoning   500 decode  48.1 s | end  | answer ''
+default 3 (after the read) asked None served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   500 reasoning   500 decode  40.3 s | end  | answer ''
+health: {"status": "ok", "reasoningHeadReads": 1, "reasoningHeadInstalls": 0, "reasoningHeadKeptNoBand": 0, "checkpointSpares": 1}
+the default-level answers are identical: True (3 of them)
+the two effort-100 answers are identical: True
+0, 23425 MiB 1, 22968 MiB 
+2026-12-18 23:29:35,733 INFO 🧠 completion head read → effort 100 -> 100 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:31:33,414 INFO 🧠 completion head read → effort 10 -> 10 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:32:37,538 INFO 🧠 completion head read → effort 50 -> 50 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:33:41,081 INFO 🧠 completion head read → effort 100 -> 100 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:40:20,974 INFO 🧠 completion head read → effort 100 -> 100 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+✅ Background server (PID: 46327) stopped
+23:42:20 active config restored: muse-glimmer-30b-cuda
+23:42:20 LEVELS EXACT DONE

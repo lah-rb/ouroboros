@@ -232,9 +232,12 @@ class HealthStatus:
     reasoning_head_installs: int = 0
     reasoning_head_splices: int = 0
     reasoning_head_replays: int = 0
+    # a level's head read by a seat that held no body (no head pinned for it)
+    reasoning_head_reads: int = 0
     reasoning_head_kept_not_thinking: int = 0
     reasoning_head_kept_unequal_length: int = 0
     reasoning_head_kept_no_pin: int = 0
+    reasoning_head_kept_no_band: int = 0
     reasoning_head_kept_copy_failed: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now. Optional so a client written against a newer schema
@@ -1257,9 +1260,11 @@ class Query:
                     "reasoning_head_installs",
                     "reasoning_head_splices",
                     "reasoning_head_replays",
+                    "reasoning_head_reads",
                     "reasoning_head_kept_not_thinking",
                     "reasoning_head_kept_unequal_length",
                     "reasoning_head_kept_no_pin",
+                    "reasoning_head_kept_no_band",
                     "reasoning_head_kept_copy_failed",
                 )
             },

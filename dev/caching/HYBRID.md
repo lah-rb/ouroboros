@@ -209,7 +209,11 @@ the boot line "reasoning band (restricted profile)" states the cost) only with
 `model.reasoning_head_swap` (2026-12-15), which the config refuses where the
 level does not live in the head (the GDN qwens) and the load refuses without
 recurrent state or on a windowed attention cache (where the splice was never
-measured).
+measured). On a cache that keeps a stream per sequence (DeepSeek-V4.1's, since
+2026-12-18) the key allocates no band and no scratch: a stateless request at
+another thinking level reads that level's head with its own tokens, and a
+session keeps the head it started on (`dev/moe_stream/ds41_port/README.md`,
+"Thinking levels on this cache").
 
 **Sessions.** The declared strategy is full replay, but a seat whose cells still
 match the history APPENDS the next turn without re-prefill (`session_kv_matches`

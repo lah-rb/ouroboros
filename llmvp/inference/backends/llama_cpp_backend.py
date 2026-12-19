@@ -80,6 +80,11 @@ class HeadKept(Enum):
     UNEQUAL_LENGTH = "unequal_length"
     #: No head is pinned for the point's line (a re-pin that failed).
     NO_PIN = "no_pin"
+    #: The line is one this model never pins: a value inside a native range,
+    #: or any level on a cache with no reasoning band (one that keeps a stream
+    #: per sequence). A stateless request reads such a head; a session keeps
+    #: the head it started on, by design (2026-12-18, DeepSeek-V4.1).
+    NO_BAND = "no_band"
     #: The restricted profile's copy did not verify: the seat was left as it
     #: was, or scrubbed and replayed on the head it held
     #: (BatchedEngine.splice_stale_body_sync).
@@ -96,6 +101,9 @@ REASONING_HEAD_HEALTH = (
     # a head taken whole by a seat cleared for it, its session's history
     # replayed under it (HeadSplice.REPLAYED: a pending ring cut)
     "reasoning_head_replays",
+    # a head READ by a seat that held no body, for a level with no pinned
+    # head (a native range's value, a cache with no reasoning band)
+    "reasoning_head_reads",
     *(f"reasoning_head_kept_{why.value}" for why in HeadKept),
 )
 
@@ -498,6 +506,7 @@ class LlamaCppBackend:
         self._h_reasoning_installs = 0
         self._h_reasoning_splices = 0
         self._h_reasoning_replays = 0
+        self._h_reasoning_head_reads = 0
         self._h_reasoning_kept: Dict[HeadKept, int] = {why: 0 for why in HeadKept}
         self._h_refresh_deferred = 0
         # One builder of the vision contexts at a time (_build_vision_pool).
@@ -1039,7 +1048,7 @@ class LlamaCppBackend:
             # their cost is logged at warmup, _log_reasoning_band).
             restricted = self.config.restricted_profile
             reserve = self._swa_reserve_ids(persona_names) if restricted else 0
-            levels = self._reasoning_pin_levels if self._reasoning_head_swap else []
+            levels = self._reasoning_band_levels()
             self._batched_map = plan_seq_map(
                 self._pool_size,
                 persona_names,
@@ -1058,6 +1067,27 @@ class LlamaCppBackend:
                 splice_scratch=restricted and bool(levels),
             )
         return self._batched_map
+
+    def _reasoning_band_levels(self) -> list:
+        """The lines whose heads are PINNED on the reasoning band: the effort
+        points' (other than the default's) where the head swap is on. None on
+        a cache that keeps a stream per sequence (_PER_SEQ_WINDOW_STREAM_ARCHS):
+        a pinned head there is one more set of that architecture's caches
+        (380 MiB of them a stream on DeepSeek-V4.1-Flash at 114,688, more with
+        the compute it adds), and its family's levels are a native range that
+        no band could hold. With no band there is no splice scratch either.
+        Such a model's level heads are read when a request asks for one
+        (_batched_stream)."""
+        if not self._reasoning_head_swap or self._per_seq_window_streams():
+            return []
+        return self._reasoning_pin_levels
+
+    def _level_head_tokens(self, at: int, persona: str) -> List[int]:
+        """The static head as ``persona`` renders it at effort ``at``: what a
+        seat reads when no head is pinned for that level."""
+        from preprocessing.builder import build_static_tokens
+
+        return list(build_static_tokens(self.config, effort=at, persona=persona))
 
     def _turn_spares(self) -> bool:
         """Whether the context gets a spare sequence per seat for turn
@@ -1129,24 +1159,16 @@ class LlamaCppBackend:
         both are known. (2026-12-15)
 
         A cache that keeps a stream per sequence (_PER_SEQ_WINDOW_STREAM_ARCHS,
-        DeepSeek-V4) is refused by its kind, 2026-12-18: llama.cpp reports it
-        as recurrent state with no window, so the two readings above let it
-        through, and the splice's ranged copy is an assertion in that cache
-        ("DSV4 only supports full sequence copies"): the server would abort
-        at the first session that changes level."""
-        if not self._reasoning_head_swap:
+        DeepSeek-V4) is not refused: it has no reasoning band and no scratch
+        (_reasoning_band_levels), so no head is ever spliced there. A seat
+        with no body reads its level's head (_batched_stream); a session keeps
+        the head it started on (HeadKept.NO_BAND). llama.cpp reports that cache
+        as recurrent state with no window, so the two readings below would
+        have let its splice through, and the splice's ranged copy is an
+        assertion in that cache: the engine refuses it by the cache's kind
+        (BatchedEngine._splice_stale_body). 2026-12-18."""
+        if not self._reasoning_head_swap or self._per_seq_window_streams():
             return
-        if self._per_seq_window_streams():
-            raise RuntimeError(
-                f"{self.config.model.name}: model.reasoning_head_swap on the "
-                f"restricted profile ({self.config.cache_strategy}) swaps a "
-                "session's head by the stale-body splice, a ranged copy between "
-                "two sequences, and this cache keeps a stream per sequence "
-                f"({self._header_arch()}): it takes whole-sequence copies only "
-                "and aborts on a ranged one. Remove the key: every thinking "
-                "turn then runs at the level of the cached head "
-                "(model.default_effort)"
-            )
         if not self._is_hybrid:
             why = (
                 "this model has no recurrent state (a sliding-window model on "
@@ -2540,15 +2562,33 @@ class LlamaCppBackend:
         )
         return True
 
+    def _keep_unpinned(self, inst: Any, point: Any) -> None:
+        """A session turn whose point has no pinned head keeps the head it
+        has. Two different things: a line the band should hold and does not
+        (HeadKept.NO_PIN, a re-pin that failed), and a line this model never
+        pins (HeadKept.NO_BAND: a native range's value, a cache with no
+        band), where only a stateless request reads its level's head."""
+        if point.line in self._reasoning_band_levels():
+            self._keep_head(inst, point, HeadKept.NO_PIN, "no pinned head")
+            return
+        self._keep_head(
+            inst,
+            point,
+            HeadKept.NO_BAND,
+            "this model pins no head for that level: a session keeps the head "
+            "it started on (a stateless request reads its level's head)",
+        )
+
     def _keep_head(self, inst: Any, point: Any, why: HeadKept, detail: str) -> None:
         """A session turn keeps the head its seat holds instead of ``point``'s
         (HeadKept ``why``): counted (health's reasoning_head_kept_<why>),
-        logged with the reason (INFO for option (b), which is the design;
-        WARNING otherwise), and the one edge (b) leaves warned
-        (_warn_thinking_lost)."""
+        logged with the reason (INFO for option (b) and for a model that pins
+        no level heads, which are the design; WARNING otherwise), and the one
+        edge (b) leaves warned (_warn_thinking_lost)."""
         self._h_reasoning_kept[why] += 1
+        by_design = why in (HeadKept.NOT_THINKING, HeadKept.NO_BAND)
         log.log(
-            logging.INFO if why is HeadKept.NOT_THINKING else logging.WARNING,
+            logging.INFO if by_design else logging.WARNING,
             "🧠 reasoning head kept for %s: %s; head %r stays (%s #%d)",
             point.describe(),
             detail,
@@ -2631,7 +2671,7 @@ class LlamaCppBackend:
         head = self._head_for_line(inst, line)
         if head is None:
             if session:
-                self._keep_head(inst, point, HeadKept.NO_PIN, "no pinned head")
+                self._keep_unpinned(inst, point)
             return False
         self._engine.install_head_sync(inst, head)
         self._stamp_line(inst, line)
@@ -2690,7 +2730,7 @@ class LlamaCppBackend:
             return False
         head = self._head_for_line(inst, line)
         if head is None:
-            self._keep_head(inst, point, HeadKept.NO_PIN, "no pinned head")
+            self._keep_unpinned(inst, point)
             return False
         unequal = (
             f"the seat refused the splice ({head.n_tokens}-token head vs its "
@@ -3230,10 +3270,15 @@ class LlamaCppBackend:
                 "clear seats; sessions full-replay; no window, flow pin or "
                 "snapshot band; %s)",
                 (
-                    "reasoning band: a level's head installed whole, swapped "
-                    "under a session's body by the stale-body splice"
-                    if self._reasoning_head_swap
-                    else "no reasoning band"
+                    "no reasoning band"
+                    if not self._reasoning_head_swap
+                    else (
+                        "no reasoning band: a stateless request reads its "
+                        "level's head, a session keeps the head it started on"
+                        if self._per_seq_window_streams()
+                        else "reasoning band: a level's head installed whole, "
+                        "swapped under a session's body by the stale-body splice"
+                    )
                 ),
             )
 
@@ -4606,6 +4651,48 @@ class LlamaCppBackend:
                     _level,
                     seat.seq,
                 )
+            elif (
+                self._reasoning_head_swap
+                and static_in_prompt
+                and _level_head is None
+                and _point.think
+                and _persona_head is not None
+                and int(seat.n_tokens or 0) == int(seat.static_len)
+                and len(prompt_tokens) >= seat.static_len
+            ):
+                # No head is pinned for this line (a value inside a native
+                # range; a cache with no reasoning band): the seat, which holds
+                # no body, READS the head at that level. It is emptied, the
+                # stream prefills [the level's head][the request's own tokens]
+                # from position 0, and the persona head is forked back
+                # afterwards. Exact, at the price of reading the head (on
+                # DeepSeek-V4.1-Flash-1214, 1,900 tokens: about 20 s).
+                # A point that does not think keeps the head it has, with its
+                # gate closed, as it does without the swap.
+                from inference.batched_engine import PersonaHead
+
+                _persona = getattr(seat, "persona", "default")
+                _read = self._level_head_tokens(_point.at, _persona)
+                _tail = list(prompt_tokens[int(seat.static_len) :])
+                self._engine.install_head_sync(
+                    seat,
+                    PersonaHead(
+                        name=f"effort@{_point.at} (read)",
+                        seq=-1,
+                        tokens=[],
+                        line=_point.line,
+                    ),
+                )
+                prompt_tokens = _read + _tail
+                _restore_head = _persona_head
+                self._h_reasoning_head_reads += 1
+                log.info(
+                    "🧠 completion head read → %s (seat seq %d: no head is "
+                    "pinned for it, %d tokens read with the request)",
+                    _level,
+                    seat.seq,
+                    len(_read),
+                )
             else:
                 log.debug("completion %s refused (batched preconditions)", _level)
 
@@ -4818,6 +4905,7 @@ class LlamaCppBackend:
         info["reasoning_head_installs"] = self._h_reasoning_installs
         info["reasoning_head_splices"] = self._h_reasoning_splices
         info["reasoning_head_replays"] = self._h_reasoning_replays
+        info["reasoning_head_reads"] = self._h_reasoning_head_reads
         for why, n in self._h_reasoning_kept.items():
             info[f"reasoning_head_kept_{why.value}"] = n
         counters = self._session_counters

@@ -1,0 +1,27 @@
+23:27:42 booting deepseek-v4.1-flash-1214-lean1 (active config was muse-glimmer-30b-cuda)
+23:28:52    boot: ✅ Server ready (1 seats)
+0, 23345 MiB 1, 22928 MiB 
+2026-12-18 20:08:38,612 INFO 🧷 turn checkpoints: 1 spare sequence(s) (seqs 2-2), each a whole copy of its seat in a stream of its own (deepseek41: one more set of this architecture's caches a spare, allocated with the context)
+2026-12-18 23:28:21,642 INFO ggml: llama_context: n_seq_max             = 3
+2026-12-18 23:28:21,803 INFO 🧬 hybrid batched: restricted memory profile (fork / append / clear seats; sessions full-replay; no window, flow pin or snapshot band; no reasoning band: a stateless request reads its level's head, a session keeps the head it starte
+2026-12-18 23:28:52,073 INFO 🧷 turn checkpoints: 1 spare sequence(s) (seqs 2-2), each a whole copy of its seat in a stream of its own (deepseek41: one more set of this architecture's caches a spare, allocated with the context)
+default (none asked)   asked None served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   674 reasoning   591 decode  42.2 s | end  | answer 'The shortest time is **36 minutes**. One optimal assignment is: **Dock'
+100                    asked  100 served  100 | prompt  1963 cached     0 fresh  1963 prefill  19.7 s | generated   858 reasoning   763 decode  57.1 s | end  | answer 'The shortest time is **36 minutes**. One optimal assignment is: dock C'
+default again          asked None served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   665 reasoning   569 decode  40.2 s | end  | answer 'The shortest possible time is **36 minutes**. One optimal assignment i'
+10                     asked   10 served   10 | prompt  1963 cached     0 fresh  1963 prefill  20.2 s | generated   622 reasoning   523 decode  43.5 s | end  | answer 'The minimum is **36 minutes**. Assign **3 trucks to dock A** (3 × 12 ='
+50                     asked   50 served   50 | prompt  1963 cached     0 fresh  1963 prefill  20.1 s | generated   403 reasoning   289 decode  30.0 s | end  | answer 'The shortest time is **36 minutes**. One optimal assignment is: **Dock'
+0                      asked    0 served    0 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   156 reasoning     0 decode  12.8 s | end  | answer '```json\n{"choice": "answer", "text": "The shortest total time is 36 mi'
+100 again              asked  100 served  100 | prompt  1963 cached     0 fresh  1963 prefill  20.2 s | generated   590 reasoning   511 decode  39.4 s | end  | answer 'The shortest time is **36 minutes**: dock C takes 3 trucks (27 minutes'
+75 asked               asked   75 served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   710 reasoning   622 decode  43.2 s | end  | answer 'The shortest time is **36 minutes**. Assign three trucks to dock A (3 '
+default last           asked None served   75 | prompt  1963 cached  1897 fresh    66 prefill   0.0 s | generated   515 reasoning   420 decode  31.5 s | end  | answer 'The shortest time is **36 minutes**. Assign **4 trucks to dock C** (4 '
+health: {"status": "ok", "reasoningHeadReads": 4, "reasoningHeadInstalls": 0, "reasoningHeadKeptNoBand": 0, "checkpointSpares": 1}
+the default-level answers are identical: False (3 of them)
+the two effort-100 answers are identical: False
+0, 23484 MiB 1, 23058 MiB 
+2026-12-18 23:29:35,733 INFO 🧠 completion head read → effort 100 -> 100 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:31:33,414 INFO 🧠 completion head read → effort 10 -> 10 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:32:37,538 INFO 🧠 completion head read → effort 50 -> 50 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+2026-12-18 23:33:41,081 INFO 🧠 completion head read → effort 100 -> 100 (native, think on) (seat seq 0: no head is pinned for it, 1897 tokens read with the request)
+✅ Background server (PID: 33126) stopped
+23:36:02 active config restored: muse-glimmer-30b-cuda
+23:36:02 LEVELS DONE

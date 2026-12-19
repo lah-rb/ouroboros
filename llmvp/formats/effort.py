@@ -286,14 +286,19 @@ def head_carries_level(schema: Any, model_cfg: Any) -> bool:
     model (its policy and effort_points applied). Where it does not, every
     point renders the same head and the level lives in each turn's
     generation prompt (the gate: the GDN qwens, dev/caching/HYBRID.md §6), so
-    a reasoning head swap has nothing to swap. A value inside a native range
-    is not a point and is never pinned (deepseek41). The one answer the
-    backend's head swap (llama_cpp_backend) and the config's load check
-    (core/config.py) both read."""
+    a reasoning head swap has nothing to swap. A native range counts by its
+    two ends (deepseek41: every integer of 1-100 writes its own line into the
+    head). A value inside it is not a point and is never pinned: its head is
+    READ, on a seat that holds no body, when a request asks for it
+    (llama_cpp_backend._batched_stream, 2026-12-18; until then a range family
+    was answered False here and every thinking turn ran at the head's level).
+    The one answer the backend's head swap (llama_cpp_backend) and the
+    config's load check (core/config.py) both read."""
     if not getattr(schema, "effort", None) or not schema.effort_slot:
         return False
     spec = effective_spec(schema, model_cfg)
-    lines = {
-        resolve_effort(schema, p.at, model_cfg=model_cfg).line for p in spec.points
-    }
+    ats = [p.at for p in spec.points]
+    if spec.range is not None:
+        ats += [spec.range.lo, spec.range.hi]
+    lines = {resolve_effort(schema, at, model_cfg=model_cfg).line for at in ats}
     return len(lines) > 1
