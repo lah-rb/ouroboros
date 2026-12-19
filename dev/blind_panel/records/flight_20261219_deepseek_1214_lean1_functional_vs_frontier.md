@@ -96,3 +96,17 @@ were narrow and four of them went to the candidate, so a second judge could retu
 panel did for MiMo-V2.6-Flash's structural artifact after one judge had it level. Whether this card is read as it
 stands, re-judged by a panel, or followed by the flight §6 allows against the league's top artifact is the
 operator's call.
+
+## A second judge (flight 27): registered 2026-12-19, before dispatch
+
+The operator (2026-12-19), on the question above: "Fly 2 opus judges on Deepseeks artifact, one against the frontier
+artifact the other against Mimo v2.6 pro's artifact." Flight 27 is the first of the two: the same pair as flight 26,
+one new Opus judge, its own packet (`~/tier_flights/20261219_flight27`), the sides mixed (the candidate on B, the
+FRONTIER on A), the prompt byte for byte flight 26's apart from the packet path. Key
+`~/tier_flights/keys/20261219_flight27.KEY.txt`.
+
+**Expectation.** Overall: the candidate again, ~55 %. Delivery: the FRONTIER takes the panel, ~40 %; level at 2–2
+again, ~35 %; robustness to the candidate, ~90 %. Character: the candidate with at least four of six, ~60 %; craft
+and workability to it, ~80 % each. A CLOSE flag, ~40 %. Both WON, ~85 %.
+
+**What would surprise:** the FRONTIER 4–0 on Delivery; a traceback in the candidate.

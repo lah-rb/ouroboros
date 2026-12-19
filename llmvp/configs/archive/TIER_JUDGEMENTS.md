@@ -7138,3 +7138,28 @@ phase of two hours at effort 100, a sweep that tested 26 goals and repaired none
 and a boss fight each of today's two judges lost once and won once. Both artifacts took robustness, craft, workability and
 documentation from the FRONTIER; this one added delivered scope, imagination and felt play. What it still loses on
 is what no goal asked: a flee that leaves the player beside the guard, three items that do nothing.
+
+---
+
+## 2026-12-19 — TWO MORE FLIGHTS (pending) for DeepSeek-V4.1-Flash-1214's lean 1, functional artifact, on the operator's word: a second judge against the FRONTIER, and one judge against MiMo-V2.6-Pro's — and "provisional" lifted
+
+The operator (2026-12-19): "Fly 2 opus judges on Deepseeks artifact, one against the frontier artifact the other
+against Mimo v2.6 pro's artifact." And on the tier: "Beating the guardian twice does not require my approval to lift
+provisional status, this can be noted for future approval".
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Tier.** `deepseek-v4.1-flash-1214-lean1` is **tier 1**, not provisional: two artifacts past a GUARDIAN (flights 21
+and 25). The rule stands for later placements: a second artifact past the GUARDIAN lifts "provisional" without a
+ruling.
+
+**Flight 27** (`records/flight_20261219_deepseek_1214_lean1_functional_vs_frontier.md`, its last section): the pair
+of flight 26, one new Opus judge, the candidate on side B. **Pre-registered:** the candidate overall again, ~55 %;
+the FRONTIER takes Delivery, ~40 %, level again, ~35 %; the candidate at least four of six on Character, ~60 %;
+CLOSE, ~40 %; both WON, ~85 %.
+
+**Flight 28** (`records/flight_20261219_deepseek_1214_lean1_functional_vs_mimo_pro.md`): against the head of the
+contemplator league, MiMo-V2.6-Pro lean 1's arm 1, one Opus judge, the candidate on side A by a random draw. §6(b)
+calls a panel where a league-top position is decided; this is one judge on the operator's word, and the standing
+stays his to rule. **Pre-registered:** the candidate overall, ~55 %; neither side 4–0 on Delivery, ~75 %; state
+integrity to MiMo, ~60 %; documentation to the candidate, ~85 %; CLOSE, ~45 %; both WON, ~85 %.
