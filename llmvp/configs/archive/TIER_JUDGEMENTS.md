@@ -6961,3 +6961,22 @@ label, `--functional-survey on`, default top phase (quality).
   30, ~55 %.
 - **The artifact starts and accepts a command, ~90 %; WON in the smoke, ~30 %.**
 - **Against the current GUARDIAN artifact, if it is flown: the new one wins, ~65 %.**
+
+---
+
+## 2026-12-19 — GUARDIAN RE-RUN: gpt-oss-120b-a5 on the Mac with the functional survey on, stopped at its two-hour inspection with 29 of 37 goals — RUNNABLE and WON in the smoke; and its flight against the anchor (pending)
+
+**Records:** `dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md` (the arm, the survey's first run against
+a model, and what was registered against what happened) and
+`dev/blind_panel/records/flight_20261219_gptoss_survey_vs_guardian.md` (flight 23, registered before dispatch).
+
+**Machine:** Mac.localdomain: Apple M1 Ultra, 128 GiB unified.
+
+**The arm.** 122 minutes, 58 cycles, structural 7 of 7 from one build turn, functional 22 of 30; I stopped it at its
+first inspection (`tier judge stop`), the anchor's two-hour protocol. The survey ran once (cycle 4): 29 goals in one
+session that reached the victory screen, 12 confirmed and kept by the evidence check, 17 reported as not exercised
+and left to the one-by-one sweep, no regression check stored for the 12. Eleven of the 12 hold in the game; one
+("Quit … from any state") is short of its wording.
+
+**Flight 23, pre-registered:** the candidate overall ~70 %; Delivery 3–1 or 4–0 to it ~65 %; at least three of six
+on Character ~50 %; the candidate WON ~85 %, the anchor UNWINNABLE ~90 %; CLOSE ~30 %.
