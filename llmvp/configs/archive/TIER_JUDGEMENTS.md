@@ -7296,3 +7296,40 @@ against.
 - **At least one goal is failed or repaired for something that worked** (a pass description that misreads the
   plan), **~50 %.**
 - **The artifact starts and accepts a command, ~95 %; WON in the smoke, ~65 %.**
+
+---
+
+## 2026-12-19 — TEST ARM: muse-glimmer-30b-cuda on the rig with a pass description under each functional goal, stopped at its two-hour inspection with 27 of 28 goals — RUNNABLE and WON in the smoke; the play test now holds to the plan, at a cost in time, and cannot reach what the plan lacks
+
+**Record:** `dev/blind_panel/records/smoke_20261219_muse_goal_pass_descriptions.md`. Batch
+`~/ouroboros-runs/tier_20261219-135111` arm01, the agent at `feb1cc3a` on the side branch `goal-pass-criteria`.
+No flight: the arm tests a framework change and places nothing.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**The arm.** 125 minutes, 81 cycles, stopped by me at the inspection as registered. Structural 7 of 7 from one build
+turn; functional 20 of 21, the defeat goal in repair at the stop; the later phases never began. The derivation
+wrote 20 functional goals, each with a pass description, where the run of 2026-12-15 wrote 27 one-line goals.
+**Seven of the 20 failed their first play test (five of 27 then).** 471,007 tokens; three degenerate cuts, all in
+diagnosis sessions.
+
+**What the descriptions caught.** A flee that always succeeded where the plan has an attempt; a title screen with no
+start command; a weakness item whose use wrote a health field the fight did not read; `help` missing from its own
+list. And two goals the tester had not shown: healing at full health, a defeat nobody reached.
+
+**Where the time went.** Three goals took 71 of 117 model minutes: flee 28 (three of four repairs dropped by a
+framework fault in lifting an import off a rewritten method, fixed since on `functional-survey`, `5abe588d`), win
+22, lose 21 and unfinished. The run of 2026-12-15 finished its whole mission in 88 minutes.
+
+**The five faults of the 2026-12-15 artifact.** Three absent (an item's printed name works in a fight; the boss's
+second form needs the conch; a dialogue choice answers at once). Two present: a dropped weapon stays equipped, and
+no monster bars anything, so a flee, or no fight at all, walks past each. Neither is in the plan, so neither is in
+a description.
+
+**Expectation outcome** (the pending section above). Held: every derived goal described; more first-test failures;
+free of at least three of the five; a goal repaired for something that worked; starts; WON. Missed: it did not
+finish inside the wall (I gave ~35 %); the healing description does not ask for the shown name (~70 %); the flee
+description says nothing of what a monster guards (~40 % given).
+
+**What is not settled.** One arm against an older agent and a new design. Whether the change goes to the main
+line, and whether the plan itself should be asked what a living monster bars, is the operator's call.
