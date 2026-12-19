@@ -6917,3 +6917,47 @@ other than 100, which sets what the head's read costs over the arm.
 - **The artifact starts and accepts a command, ~85 %; WON in the smoke, ~55 %.**
 - **Against the GUARDIAN, if it is flown: wins, ~80 %.** Against the FRONTIER, if it is flown: the FRONTIER takes the
   scorecard, ~65 %.
+
+---
+
+## 2026-12-19 — GUARDIAN RE-RUN (pending): gpt-oss-120b-a5 on the Mac, GRINDER protocol, the functional survey forced ON — pre-registered expectation
+
+The operator (2026-12-19), on whether the functional survey should be on by default (I had it on for the contemplator
+league only, on the hunch that a weaker evaluator confirms what its session did not show): "My suggestion for the
+default is a test. The mac is free right now, so you could pull Ouroboros and LLMvp's current state over there and
+start a mission with the guardian gpt-oss. If it handles it fine (say tries to move into a room can't and says so),
+then it should be default on, otherwise it is evidence to your hunch. Plus, we probably need to see if it can beat
+the current guardian artifact. We have seen a lot of changes since its last run." Config `gpt-oss-120b-a5`, bare
+label, `--functional-survey on`, default top phase (quality).
+
+**Machine:** the Mac (M1 Ultra, 128 GiB), as the runner writes it into the batch. The GUARDIAN's anchor
+(`anchors/v2.0/guardian-gptoss-20260803/`, run `tier_20260801-185254` arm 1) was made by this model.
+
+**What this arm is.**
+- **Two questions in one run.** Whether the survey is safe to leave on for a grinder: does it book only what the
+  session showed, and say so plainly where the session could not do something. And whether this model under the
+  framework of today beats its own artifact of 2026-08-01 (a 120-minute park at 20 of 30 goals, 147 cycles; six
+  judges: UNWINNABLE, 41 of 47).
+- **The agent runs at the commit this section lands in, on the side branch `functional-survey`** (the survey,
+  `6a04f637`, and this section), sent to the Mac directly and not yet on the main line. On the Mac its repo suite
+  reads 6,331 passed and 3 failed, the same three that fail there at `a47aee98` (no bare `python` on its path, and a
+  process-group test); LLMVP's reads 3,472 passed. The clean-export check on the rig has NOT run: the rig serves
+  DeepSeek-V4.1-Flash-1214's functional arm.
+- **The protocol the anchor was made under:** the grinder's two-hour wall. Under the runner of today the wall is an
+  inspection and the arm runs on until it is answered, so I answer its first inspection with `stop`, and say so in
+  the result.
+- **The survey has never run against a model.** Its tests drive the real flow on test doubles.
+
+**Pre-registered (written before launch, never revised):**
+- **The survey is dispatched** (the startup goal passes and at least two design goals wait), **~85 %.**
+- **Its evaluation comes back as entries the framework can read, ~80 %.**
+- **At least one confirmation survives the evidence check, ~60 %;** at least half of the confirmations it makes
+  survive, ~45 %. A smaller model paraphrases where it is asked to copy lines.
+- **Its session reaches the program's ending, ~20 %.**
+- **It books a goal that my smoke then finds broken** (the hunch), **~35 %.**
+- **It "handles it fine"** by the operator's test (a thing it could not do is reported as failed or not exercised,
+  none is booked as confirmed), **~55 %.**
+- **The arm is still running at its two-hour inspection, ~85 %,** with more goals complete than the anchor's 20 of
+  30, ~55 %.
+- **The artifact starts and accepts a command, ~90 %; WON in the smoke, ~30 %.**
+- **Against the current GUARDIAN artifact, if it is flown: the new one wins, ~65 %.**
