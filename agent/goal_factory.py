@@ -92,6 +92,7 @@ def functional_goal(
     repro_commands: list[str] | None = None,
     verification_evidence: str = "",
     capability_absent: bool = False,
+    pass_criteria: str = "",
 ) -> GoalRecord:
     """A user-facing behaviour to verify (or, capability_absent, to build).
 
@@ -100,10 +101,15 @@ def functional_goal(
     behaviour — but an explicit value keeps the next reader from having to
     prove that again. Pass "deterministic" only for goals the interact flow
     should route to run_commands (the startup goal).
+
+    description is the headline; pass_criteria what a session must show for
+    the goal to count as passed (GoalRecord.pass_criteria). Goal derivation
+    writes both; GoalRecord.statement() renders them for a model.
     """
     text = _validate(description, origin, finding_signature)
     return GoalRecord(
         description=text,
+        pass_criteria=str(pass_criteria or "").strip(),
         type="functional",
         status="incomplete",
         origin=origin,

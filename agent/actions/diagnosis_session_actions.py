@@ -2501,10 +2501,10 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
             )
         else:
             expected = (
-                f"A behavioural test session can observe this working: "
-                f"{goal.description.strip()} — or the specific defect or "
-                f"blocked step that keeps the play-tests from getting there is "
-                f"identified and named."
+                "A behavioural test session can observe this goal working — "
+                "or the specific defect or blocked step that keeps the "
+                "play-tests from getting there is identified and named. The "
+                f"goal:\n{goal.statement().strip()}"
             )
         return StepOutput(
             result={"should_search": True},
@@ -2559,7 +2559,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
         evidence += "Prior fix attempts:\n" + "\n".join(attempt_lines)
     expected = (
         f"A behavioural test session can observe this working: "
-        f"{goal.description.strip()}"
+        f"{goal.statement().strip()}"
     )
     return StepOutput(
         result={"should_search": True},
@@ -2772,7 +2772,9 @@ async def action_gate_author_test(step_input: StepInput) -> StepOutput:
 
     slug = _authored_test_slug(goal.description)
     brief = {
-        "goal_description": goal.description.strip(),
+        # The statement (headline and pass description): THE GOAL the test
+        # pins. The slug above keeps the headline.
+        "goal_description": goal.statement().strip(),
         "target_file": target_file,
         "target_symbol": str(ctx.get("target_symbol", "") or "").strip(),
         "change_spec": str(ctx.get("change_spec", "") or "").strip(),

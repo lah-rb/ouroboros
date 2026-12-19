@@ -91,6 +91,48 @@ def test_multiline_descriptions_survive_unnormalized():
     assert g.description == desc
 
 
+def test_pass_criteria_are_kept_beside_the_headline():
+    g = functional_goal(
+        description="Player can flee from combat",
+        origin="design",
+        pass_criteria="  the monster still guards its room afterwards  ",
+    )
+    assert g.description == "Player can flee from combat"
+    assert g.pass_criteria == "the monster still guards its room afterwards"
+    assert functional_goal(description="x", origin="design").pass_criteria == ""
+
+
+def test_a_goal_without_criteria_states_its_headline_alone():
+    for g in (
+        functional_goal(description="Player can look around", origin="design"),
+        quality_goal(
+            description="prose is warm",
+            origin="quality_gate",
+            finding_signature="q:prose",
+        ),
+        structural_goal(description="Implement engine", associated_files=["e.py"]),
+    ):
+        assert g.statement() == g.description
+
+
+def test_a_goal_with_criteria_states_its_headline_then_its_criteria():
+    criteria = (
+        "After `flee`, the guarded item cannot be taken.\nThe room stays guarded."
+    )
+    g = functional_goal(
+        description="Player can flee from combat",
+        origin="design",
+        pass_criteria=criteria,
+    )
+    text = g.statement()
+    assert text.startswith(g.description + "\n")
+    assert criteria in text
+    # the criteria are a labelled block: something stands between headline
+    # and criteria, and the block closes after them
+    assert text.index(criteria) > len(g.description) + 1
+    assert not text.endswith(criteria)
+
+
 def test_repro_commands_are_cleaned_not_dropped():
     g = functional_goal(
         description="Fix failing test: tests/test_x.py::test_y",

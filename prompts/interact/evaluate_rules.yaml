@@ -23,6 +23,17 @@ content: |
     feature did its job — and check the transcript for that too. (A
     shipped artifact passed three verification rounds on a command's
     message alone; the world-check would have failed every one.)
+  - When the objective carries a PASS DESCRIPTION block, that block is
+    what passing means for this goal, written from the project's design:
+    every part of it belongs to the named capability, none of it is
+    unrelated progress. The goal is met only if the session showed each
+    part it requires — what the user did through the program's own
+    interface, what the program answered, and the state afterwards,
+    including anything it says must no longer be possible. A part the
+    session did not show is a reason for `goal_met: false`, even when
+    everything else worked; name that part in the summary as the unmet
+    expectation. An instance the block names only by its kind may be
+    any instance of that kind.
   - A reproduction sequence in the objective names ONE route to the
     behavior, not the only acceptable one. If the session exercised the
     same capability with a different instance — another item, room, or

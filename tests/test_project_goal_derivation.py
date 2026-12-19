@@ -18,6 +18,15 @@ real anchor.
 These tests pin the CLASS, not the wording: any numeric goal-count band
 reintroduced into the prompt fails the first test, whatever phrasing carries
 it, and any downstream cap fails the second.
+
+Pass descriptions (operator, 2026-12-19). Each goal in the reply is an
+object: a headline (the expected behaviour) and a pass description (what a
+session must show for the goal to count as passed, read from the plan). The
+reply used to be a list of one-line strings, and play-tests passed on the
+headline's narrowest reading. The tests below pin that both fields reach the
+goal, that a headline without a pass description still makes one, that the
+old bare-string shape is refused, and that the prompt's own example is a
+reply the reader takes.
 """
 
 from __future__ import annotations
@@ -27,7 +36,12 @@ import re
 
 import pytest
 
-from agent.actions.mission_actions import action_derive_project_goals
+from agent.actions.mission_actions import (
+    _GOAL_HEADLINE_KEY as HEADLINE,
+    _GOAL_PASS_KEY as PASS,
+    _GOALS_KEY as GOALS,
+    action_derive_project_goals,
+)
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
@@ -121,17 +135,129 @@ async def test_every_derived_goal_is_recorded_however_many_come_back():
     would re-impose a shape ceiling without any prompt text to show for it.
     """
     descriptions = [f"User can perform capability {i}" for i in range(12)]
+    reply = [
+        {HEADLINE: d, PASS: f"The session shows capability {i} working."}
+        for i, d in enumerate(descriptions)
+    ]
     mission = _mission()
-    fx = _CapturingEffects(
-        mission=mission,
-        inference_responses=["```json\n" + json.dumps(descriptions) + "\n```"],
-    )
+    fx = _CapturingEffects(mission=mission, inference_responses=[_reply(reply)])
 
     await action_derive_project_goals(_si(mission, fx))
 
     functional = [g.description for g in mission.goals if g.type == "functional"]
     for desc in descriptions:
         assert desc in functional, f"derived goal dropped: {desc!r}"
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Headline + pass description per goal
+# ══════════════════════════════════════════════════════════════════════
+
+
+def _reply(entries) -> str:
+    """The derivation's reply: the goal entries under their key, fenced."""
+    return "```json\n" + json.dumps({GOALS: entries}) + "\n```"
+
+
+def _design_goals(mission: MissionState) -> list:
+    """The goals Pass 2 made (the synthetic startup goal is Pass 3's)."""
+    return [
+        g
+        for g in mission.goals
+        if g.type == "functional" and g.interaction_mode != "deterministic"
+    ]
+
+
+async def _derive(entries) -> MissionState:
+    mission = _mission()
+    fx = _CapturingEffects(mission=mission, inference_responses=[_reply(entries)])
+    await action_derive_project_goals(_si(mission, fx))
+    return mission
+
+
+@pytest.mark.asyncio
+async def test_each_goal_takes_its_headline_and_its_pass_description():
+    reply = [
+        {HEADLINE: "Player can flee from combat", PASS: "flee criteria"},
+        {HEADLINE: "Player can drop an item", PASS: "drop criteria"},
+    ]
+    goals = _design_goals(await _derive(reply))
+    assert [(g.description, g.pass_criteria) for g in goals] == [
+        ("Player can flee from combat", "flee criteria"),
+        ("Player can drop an item", "drop criteria"),
+    ]
+    assert all(g.origin == "design" for g in goals)
+
+
+@pytest.mark.asyncio
+async def test_a_headline_without_a_pass_description_still_makes_a_goal():
+    goals = _design_goals(await _derive([{HEADLINE: "Player can look around"}]))
+    assert [(g.description, g.pass_criteria) for g in goals] == [
+        ("Player can look around", "")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_pass_description_written_as_a_list_is_kept_line_by_line():
+    reply = [{HEADLINE: "Player can drop an item", PASS: ["first part", "second"]}]
+    goals = _design_goals(await _derive(reply))
+    assert [g.pass_criteria for g in goals] == ["first part\nsecond"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "Player can flee from combat",  # the old shape: a bare headline
+        {PASS: "criteria with no headline"},
+        {HEADLINE: "   ", PASS: "blank headline"},
+        {HEADLINE: "Player can flee", PASS: {"not": "a string"}},
+    ],
+)
+async def test_an_entry_that_is_not_a_goal_object_is_refused_loudly(entry, caplog):
+    """No fallback to the old shape: a bare string would hand the play-test
+    a headline to pass on its narrowest reading. The entry is refused with a
+    warning, as an unparseable reply is; the well-formed entry beside it
+    still makes its goal."""
+    good = {HEADLINE: "Player can drop an item", PASS: "drop criteria"}
+    with caplog.at_level("WARNING", logger="agent.actions.mission_actions"):
+        goals = _design_goals(await _derive([entry, good]))
+    assert [g.description for g in goals] == ["Player can drop an item"]
+    assert any(
+        r.levelname == "WARNING" and repr(entry)[:40] in r.getMessage()
+        for r in caplog.records
+    ), "a refused entry must be logged"
+
+
+@pytest.mark.asyncio
+async def test_the_prompts_correct_example_is_a_reply_the_reader_takes():
+    """The ✅ example is the first fenced json in the prompt. Fed back as the
+    reply, every entry must become a goal with its pass description — so the
+    example the model copies and the fields the reader takes cannot drift
+    apart."""
+    mission = _mission()
+    fx = _CapturingEffects(mission=mission)
+    await action_derive_project_goals(_si(mission, fx))
+    prompt = fx.first_prompt or ""
+    start = prompt.index("```json\n") + len("```json\n")
+    example = json.loads(prompt[start : prompt.index("\n```", start)])[GOALS]
+
+    goals = _design_goals(await _derive(example))
+    assert [g.description for g in goals] == [e[HEADLINE] for e in example]
+    assert [g.pass_criteria for g in goals] == [e[PASS] for e in example]
+    assert all(g.pass_criteria for g in goals)
+
+
+@pytest.mark.asyncio
+async def test_the_prompt_carries_each_files_specification():
+    """The pass description is read 'according to the architectural plan':
+    every structural goal's specification reaches the prompt whole."""
+    spec = "Combat loop. FLEE ends combat; the monster keeps guarding its room."
+    mission = _mission()
+    mission.architecture.modules[0].responsibility = spec
+    fx = _CapturingEffects(mission=mission)
+    await action_derive_project_goals(_si(mission, fx))
+    assert spec in (fx.first_prompt or "")
 
 
 # ══════════════════════════════════════════════════════════════════════

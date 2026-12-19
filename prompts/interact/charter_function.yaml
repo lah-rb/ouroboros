@@ -49,6 +49,13 @@ content: |
     steps into TEST STEPS essentially verbatim, keeping their counts and
     order. Guidance OVERRIDES the step-count cap and the simplest-instance
     rule above; expand to as many steps as the guidance needs.
+  - If the test objective carries a PASS DESCRIPTION block, the steps
+    reach everything it requires a tester to see: the action as it names
+    it (the commands and names the program shows the user, never an
+    internal id), the program's answer, a look at the state afterwards,
+    and a try at anything it says must no longer be possible. Where it
+    names only a kind of thing, the simplest-instance rule picks WHICH
+    one to use; that rule never drops a part of the pass description.
   - Every test step is something a player does in the running program.
     The project's automated tests are not test steps: the framework runs
     them itself, by their declared commands, before the verdict, and
@@ -57,24 +64,33 @@ content: |
     and leave those to the framework.
 
   ## PASS CRITERIA
-  One or two sentences: the capability is satisfied the moment it is
-  observed doing ITS JOB once — the response AND the consequence the
-  feature exists to produce (e.g. "examine returns a non-empty
-  description for the item"; "after removing an entry, the listing no
-  longer shows it and the place it was moved to does"). A command that
-  prints its message while leaving the world in a state that defeats the
-  feature's purpose has NOT passed — a cancel that deletes the record it
-  was cancelling, a consumable that is never consumed, a key that opens
-  nothing. Name the consequence the tester must see. Do not require
-  exhaustive coverage.
+  When the test objective carries a PASS DESCRIPTION block, draw this
+  part from it: restate, in the tester's terms, each thing it requires
+  the tester to see (the action, the program's answer, the state
+  afterwards, anything that must no longer be possible), and drop none
+  of them. The capability passes only when every one was observed.
+  Without a PASS DESCRIPTION, one or two sentences: the capability is
+  satisfied the moment it is observed doing ITS JOB once — the response
+  AND the consequence the feature exists to produce (e.g. "examine
+  returns a non-empty description for the item"; "after removing an
+  entry, the listing no longer shows it and the place it was moved to
+  does"). A command that prints its message while leaving the world in
+  a state that defeats the feature's purpose has NOT passed — a cancel
+  that deletes the record it was cancelling, a consumable that is never
+  consumed, a key that opens nothing. Name the consequence the tester
+  must see. Do not require exhaustive coverage.
 
   ## FAIL CRITERIA
-  One or two sentences naming a real failure of THIS capability (command
-  not recognized, error/traceback, wrong or empty output). A navigation
-  detour, an unrelated rough edge, or a deprecation warning is NOT a
-  failure of this capability — but anything that seems off along the way
-  still goes in the tester's summary ("I noticed X but that's okay" is
-  never okay: X gets written down, it just doesn't flip the verdict).
+  Name the real failures of THIS capability (command not recognized,
+  error/traceback, wrong or empty output). With a PASS DESCRIPTION, any
+  part of it the program does not do is one: the state afterwards does
+  not hold, something it says must no longer be possible still is, or
+  the action works only under a name the program never shows. A
+  navigation detour, an unrelated rough edge, or a deprecation warning
+  is NOT a failure of this capability — but anything that seems off
+  along the way still goes in the tester's summary ("I noticed X but
+  that's okay" is never okay: X gets written down, it just doesn't flip
+  the verdict).
 
   ## CONSTRAINT
   State explicitly: "Complete every TEST STEP in order before ending the

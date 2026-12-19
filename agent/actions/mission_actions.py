@@ -20,6 +20,7 @@ from agent.flow_facts import flow_role
 from agent.loader import load_prompt_text
 from agent.models import StepInput, StepOutput
 from agent.goal_factory import functional_goal, quality_goal, structural_goal
+from agent.persistence.models import GoalRecord
 from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
@@ -1035,6 +1036,111 @@ async def action_enter_idle(step_input: StepInput) -> StepOutput:
 # Goal Derivation (Context Contract Architecture)
 # ══════════════════════════════════════════════════════════════════════
 
+# The derivation's reply: an object whose _GOALS_KEY array holds one object
+# per functional goal. The prompt shows these names and the reader takes
+# them. The array rides inside an object because parse_llm_json reads a
+# list of objects as its first object (the first-dict rule,
+# tests/test_llm_json.py); the directive planner's reply is wrapped the
+# same way.
+_GOALS_KEY = "goals"
+_GOAL_HEADLINE_KEY = "headline"
+_GOAL_PASS_KEY = "pass_criteria"
+
+# The derivation prompt's examples, from an unrelated program (a to-do list)
+# so no mission's own domain is primed. Rendered with json.dumps, so they
+# are valid JSON with the exact field names the reader takes.
+_DERIVATION_CORRECT_GOALS = [
+    {
+        _GOAL_HEADLINE_KEY: "User can add a task and see it in the list",
+        _GOAL_PASS_KEY: (
+            "The user types `add` followed by the task's text; the program "
+            "confirms the task it added. Afterwards `list` shows the task "
+            "with that text, not done, under the number the program gave "
+            "it, and the tasks added before it keep their text and numbers."
+        ),
+    },
+    {
+        _GOAL_HEADLINE_KEY: "User can mark a task done",
+        _GOAL_PASS_KEY: (
+            "With tasks in the list, the user types `done` with the number "
+            "`list` shows for one of them (the number the program prints, "
+            "not the task's stored id); the program confirms by the task's "
+            "text. Afterwards `list` shows that task as done and every "
+            "other task as it was."
+        ),
+    },
+    {
+        _GOAL_HEADLINE_KEY: "User can archive the completed tasks",
+        _GOAL_PASS_KEY: (
+            "With at least one task done, the user types `archive`; the "
+            "program says how many tasks it archived. Afterwards `list` "
+            "shows only the open tasks, and `done` with an archived task's "
+            "old number no longer reaches it. The plan keeps archived tasks "
+            "in archive.json but does not say how the open tasks are "
+            "numbered afterwards; since a task's number is its place in "
+            "`list` everywhere else in the plan, this description reads it "
+            "as: the open tasks are numbered again from 1. That is the "
+            "implied reading, not a stated rule."
+        ),
+    },
+    {
+        _GOAL_HEADLINE_KEY: "Tasks and their done marks survive a restart",
+        _GOAL_PASS_KEY: (
+            "The user adds tasks, marks one of them done, quits with `quit` "
+            "and starts the program again. `list` then shows the same tasks "
+            "with the same text, numbers and done marks as before the "
+            "restart."
+        ),
+    },
+]
+_DERIVATION_CORRECT = {_GOALS_KEY: _DERIVATION_CORRECT_GOALS}
+_DERIVATION_WRONG_SHAPE = {
+    _GOALS_KEY: ["User can add a task", "User can mark a task done"]
+}
+_DERIVATION_WRONG_CONTENT = {
+    _GOALS_KEY: [
+        {
+            _GOAL_HEADLINE_KEY: "User can complete and archive tasks",
+            _GOAL_PASS_KEY: (
+                "mark_done(task_id) sets completed to True and archive() "
+                "moves the task."
+            ),
+        }
+    ]
+}
+
+
+def _design_functional_goal(entry: Any) -> GoalRecord | None:
+    """One entry of the functional-goal derivation's reply as a design goal.
+
+    An entry is an object with a headline and a pass description. A headline
+    without a pass description still makes a goal (empty criteria). Anything
+    else is refused with a warning, the way an unparseable reply is: a bare
+    string is the shape this reply had before pass descriptions, and taking
+    it would hand the play-test a headline to pass on its narrowest reading.
+    A pass description written as a list of strings is kept line by line.
+    """
+    if isinstance(entry, dict):
+        headline = entry.get(_GOAL_HEADLINE_KEY)
+        criteria = entry.get(_GOAL_PASS_KEY)
+        if isinstance(criteria, list) and all(isinstance(c, str) for c in criteria):
+            criteria = "\n".join(c.strip() for c in criteria if c.strip())
+        if isinstance(headline, str) and headline.strip():
+            if criteria is None or isinstance(criteria, str):
+                return functional_goal(
+                    description=headline,
+                    origin="design",
+                    pass_criteria=criteria or "",
+                )
+    logger.warning(
+        "Refusing a functional goal entry: each goal is an object with a "
+        "%r string and a %r string, got %s",
+        _GOAL_HEADLINE_KEY,
+        _GOAL_PASS_KEY,
+        repr(entry)[:200],
+    )
+    return None
+
 
 async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     """Derive project goals from architecture and mission objective.
@@ -1297,19 +1403,39 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     # promising fifteen capabilities will now produce fifteen goals and take
     # correspondingly longer — the intended trade (honest completeness over a
     # fixed budget), but the first thing to look at if phases run long.
+    #
+    # PASS DESCRIPTIONS (operator, 2026-12-19: "the focus should split between
+    # a headline expected behavior like 'Player can FLEE from combat' then
+    # have a detailed description of what qualifies as a pass according to
+    # the architectural plan"). The reply was a list of one-line strings, and
+    # play-tests passed on the headline's narrowest reading: "Healing items
+    # can be used mid-combat" on `use kelp_potion`, an internal id, while the
+    # game refused every item name it printed; "Boss has two phases" on the
+    # line "enters phase two!" while the phase changed nothing; a FLEE that
+    # left the guarded item free to take. The plan knew more than the
+    # headline carried, so each goal now carries
+    # its pass description beside the headline (GoalRecord.pass_criteria),
+    # and the play-test, its evaluator and its regression check read both
+    # (GoalRecord.statement()).
     if effects and objective:
         structural_summary = "\n".join(
             f"- {g.description} ({', '.join(g.associated_files)})" for g in goals
         )
+        correct = json.dumps(_DERIVATION_CORRECT, indent=2, ensure_ascii=False)
+        wrong_shape = json.dumps(_DERIVATION_WRONG_SHAPE, ensure_ascii=False)
+        wrong_content = json.dumps(_DERIVATION_WRONG_CONTENT, ensure_ascii=False)
         prompt = (
             f"You are a goal decomposition module in an automated coding pipeline. "
             f"Your output will be parsed by a JSON extractor. Return ONLY a JSON "
-            f"array inside a fenced code block — no explanation, no commentary.\n\n"
-            f"Given these structural goals:\n{structural_summary}\n\n"
-            f"And the mission objective:\n{objective}\n\n"
+            f"object inside a fenced code block — no explanation, no commentary.\n\n"
+            f"The architectural plan — the structural goals, each with the "
+            f"specification of its file:\n{structural_summary}\n\n"
+            f"The mission objective:\n{objective}\n\n"
             f"Derive the functional goals — user-facing capabilities the project "
-            f"must deliver. Each goal will be tested independently in an "
-            f"interactive session, so follow these rules:\n\n"
+            f"must deliver. Each goal is tested on its own in an interactive "
+            f"session: a tester runs the program against the goal, and an "
+            f"evaluator judges the session by the goal's pass description. "
+            f"Follow these rules:\n\n"
             f"GRANULARITY: Each goal must test exactly ONE capability that can "
             f"pass or fail on its own, without requiring other untested "
             f"capabilities to work. Do NOT combine multiple capabilities with "
@@ -1327,28 +1453,57 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
             f"capability to keep the list short, and do not pad the list with "
             f"work the objective never asked for. Let the objective's own "
             f"scope decide how many goals that is.\n\n"
-            f"Return the goals as a JSON array of strings.\n\n"
-            f"\u2705 CORRECT — for a calculator app (five capabilities because "
-            f"that is what THIS objective promises; a larger objective "
-            f"needs more, a smaller one fewer):\n"
-            f"```json\n"
-            f"[\n"
-            f'  "User can enter numbers and see them displayed",\n'
-            f'  "Basic arithmetic operations produce correct results",\n'
-            f'  "Error messages appear for invalid input like division by zero",\n'
-            f'  "Calculation history persists across multiple operations",\n'
-            f'  "User can recall and reuse previous results in new calculations"\n'
-            f"]\n"
-            f"```\n"
-            f"Each goal tests one thing, ordered from basic to advanced. "
-            f"The last goal implicitly requires earlier capabilities to work.\n\n"
-            f"\u274c WRONG — do not add explanation or combine capabilities:\n"
+            f"HEADLINE: one line naming the goal's ONE capability, the "
+            f'expected behaviour ("User can mark a task done"). The detail '
+            f"belongs in the pass description.\n\n"
+            f"PASS DESCRIPTION: what a tester must see in the running program "
+            f"for this goal to count as passed, according to the architectural "
+            f"plan above and the mission objective. It states, in this order:\n"
+            f"- what the user does, through the program's own interface: the "
+            f"commands it accepts and the names it shows the user, never an "
+            f"internal id, key, field or function name;\n"
+            f"- what the program must answer: what the answer says, not its "
+            f"exact wording unless the plan fixes the wording;\n"
+            f"- the state that must hold afterwards, the consequence the "
+            f"feature exists for, and how a tester sees it in the running "
+            f"program;\n"
+            f"- what must NOT be possible afterwards, where the plan implies "
+            f"it (a deleted record no longer shows up; a closed account takes "
+            f"no more deposits).\n"
+            f"Where the plan leaves a consequence open, state the reading the "
+            f"rest of the plan implies, and say that it is that reading. "
+            f'Describe an instance by its kind ("a task in the list") unless '
+            f"the plan ties the capability to one named instance. A pass "
+            f"description may use the capabilities of EARLIER goals to reach a "
+            f"state or to look at it; it judges only its own capability. Write "
+            f"it as plain prose, as long as these parts need.\n\n"
+            f'Return a JSON object whose "{_GOALS_KEY}" field is the array of '
+            f"goals, in order. Each goal is an object with these fields: "
+            f'"{_GOAL_HEADLINE_KEY}" (a string) and "{_GOAL_PASS_KEY}" (a '
+            f"string, the pass description).\n\n"
+            f"\u2705 CORRECT — for a command-line to-do list (as many goals as "
+            f"THIS objective promises capabilities; a larger objective needs "
+            f"more, a smaller one fewer):\n"
+            f"```json\n{correct}\n```\n"
+            f"Each goal tests one thing, ordered from basic to integrative; "
+            f"the last uses the earlier capabilities to reach its state. Each "
+            f"pass description names the command as the user types it, what "
+            f"the program answers and the state afterwards that a tester can "
+            f"see; the archive goal also says what is no longer possible and "
+            f"which reading it takes where the plan is silent.\n\n"
+            f"\u274c WRONG — prose outside the fence, and goals as bare strings:\n"
             f"Here are the functional goals based on the architecture:\n"
-            f"```json\n"
-            f'["Users can enter data and perform calculations and see history"]\n'
-            f"```\n"
-            f"This combines three capabilities into one goal.\n\n"
-            f"Return ONLY the fenced JSON array."
+            f"```json\n{wrong_shape}\n```\n"
+            f'Every goal is an object with a "{_GOAL_HEADLINE_KEY}" and a '
+            f'"{_GOAL_PASS_KEY}".\n\n'
+            f"\u274c WRONG — two capabilities in one goal, and a pass "
+            f"description in internal names:\n"
+            f"```json\n{wrong_content}\n```\n"
+            f"This combines two capabilities, and its pass description names "
+            f"functions and fields a user never sees and no state a tester "
+            f"could check afterwards: a session where `archive` prints a "
+            f"message and archives nothing would pass it.\n\n"
+            f"Return ONLY the fenced JSON object."
         )
 
         try:
@@ -1360,19 +1515,20 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
                 # RESULTS.md), was undeclared (served default_effort). A blind
                 # panel over muse at 10/50/75/100 scored the lists level
                 # (7.33-7.53; 50 against 75 +0.03 ± 0.30), and 50 costs 27 %
-                # fewer tokens than 75.
+                # fewer tokens than 75. Measured on the headline-only reply
+                # (before pass descriptions, 2026-12-19).
                 config_overrides={"temperature": 0.4, "effort": 50},
             )
             if result.text:
                 from agent.llm_json import parse_llm_json
 
-                functional_goals = parse_llm_json(result.text)
-                if isinstance(functional_goals, list):
-                    for desc in functional_goals:
-                        if isinstance(desc, str) and desc.strip():
-                            goals.append(
-                                functional_goal(description=desc, origin="design")
-                            )
+                reply = parse_llm_json(result.text)
+                entries = reply.get(_GOALS_KEY) if isinstance(reply, dict) else None
+                if isinstance(entries, list):
+                    for entry in entries:
+                        goal = _design_functional_goal(entry)
+                        if goal is not None:
+                            goals.append(goal)
                 else:
                     logger.warning(
                         "Could not parse functional goals from response: %s",
@@ -3125,7 +3281,7 @@ async def _sweep_first_test(
             dispatch_config = _goal_dispatch(
                 goal,
                 "interact",
-                "Verify this repair against the repo's own tests:\n" + goal.description,
+                "Verify this repair against the repo's own tests:\n" + goal.statement(),
                 interaction_mode="deterministic",
                 run_command=rt["command"],
                 interactive_prompt="",
@@ -3157,7 +3313,7 @@ async def _sweep_first_test(
             "This capability does not exist yet — it is a feature to "
             "BUILD, not a bug to reproduce. Explore the running program "
             "and the code to find where it fits, then describe what to "
-            "build:\n" + goal.description
+            "build:\n" + goal.statement()
         )
         dispatch_config = _goal_dispatch(
             goal,
@@ -3234,7 +3390,7 @@ async def _sweep_first_test(
     dispatch_config = _goal_dispatch(
         goal,
         "interact",
-        f"Test this capability: {goal.description}\n"
+        f"Test this capability: {goal.statement()}\n"
         f"Run the program and verify the described behavior works correctly — "
         f"in its intended role: the response AND the consequence the "
         f"feature exists to produce. The message is not the mechanic; "
@@ -3257,7 +3413,7 @@ async def _sweep_capability_build(goal: Any, last_report: Any) -> StepOutput:
     directive = (
         "Build this capability from the exploration and placement notes "
         "above. Diagnose what file and symbol to create or extend, and "
-        "how it connects to the existing structure:\n" + goal.description
+        "how it connects to the existing structure:\n" + goal.statement()
     )
     dispatch_config = _goal_dispatch(
         goal,
@@ -4097,7 +4253,7 @@ async def _sweep_after_diagnose(
     # dispatch directly — no file target needed.
     if recommended_flow == "project_ops":
         fix_directive = (
-            f"Fix the environment/dependency issue that prevents: {goal.description}\n"
+            f"Fix the environment/dependency issue that prevents: {goal.statement()}\n"
             f"Diagnosis: {diag_summary}"
         )
         dispatch_config = _goal_dispatch(
@@ -4134,7 +4290,7 @@ async def _sweep_after_diagnose(
         _regress_startup_goal(mission)
 
         fix_directive = (
-            f"Fix the issue in {fix_target} that prevents: {goal.description}\n"
+            f"Fix the issue in {fix_target} that prevents: {goal.statement()}\n"
             f"Diagnosis: {diag_summary}"
         )
         dispatch_config = _goal_dispatch(
@@ -4179,7 +4335,7 @@ async def _sweep_after_diagnose(
         dispatch_config = _goal_dispatch(
             goal,
             "file_ops",
-            f"Fix the issue that prevents: {goal.description}\n"
+            f"Fix the issue that prevents: {goal.statement()}\n"
             f"Diagnosis: {diag_summary}",
             files=[],
             diagnosis_summary=diag_summary,
@@ -4201,18 +4357,14 @@ def _functional_retest_dispatch(
 ) -> dict:
     """The interact dispatch a DIRECT retest sends — no diagnosis between
     the failed round and the next session."""
-    return {
-        "goal_id": goal.id,
-        "goal_description": goal.description,
-        "goal_type": "functional",
-        "goal_files": goal.associated_files or [],
-        "flow": "interact",
-        "target_file_path": "",
-        "flow_directive": _functional_retest_directive(goal, after=after),
-        "interaction_mode": goal_mode,
-        "run_command": run_command if goal_mode == "deterministic" else "",
-        "interactive_prompt": interactive_prompt,
-    }
+    return _goal_dispatch(
+        goal,
+        "interact",
+        _functional_retest_directive(goal, after=after),
+        interaction_mode=goal_mode,
+        run_command=run_command if goal_mode == "deterministic" else "",
+        interactive_prompt=interactive_prompt,
+    )
 
 
 async def _sweep_interact_failure(
@@ -4918,10 +5070,12 @@ def _goal_dispatch(
 ) -> dict:
     """A goal's dispatch_config: the seven keys every dispatched flow reads
     (`goal_files` defaults to the goal's associated files), then the flow's
-    own keys in `extra`."""
+    own keys in `extra`. `goal_description` is the goal's statement (its
+    headline and pass description): diagnosis seeds it as "## Goal", the
+    authored-test brief and fix-target resolution read it as the target."""
     return {
         "goal_id": goal.id,
-        "goal_description": goal.description,
+        "goal_description": goal.statement(),
         "goal_type": goal_type,
         "goal_files": (goal.associated_files or []) if files is None else files,
         "flow": flow,
@@ -4944,7 +5098,7 @@ def _dispatch_out(dispatch_config: dict, observations: str, flag: str) -> StepOu
 def _diagnose_confirmed_defect(goal: Any, preamble: str, label: str) -> StepOutput:
     """Dispatch an ALREADY-CONFIRMED defect straight to diagnose_issue: the
     directive is `preamble` + the goal's description + its repro block."""
-    directive = preamble + goal.description + _goal_repro_block(goal)
+    directive = preamble + goal.statement() + _goal_repro_block(goal)
     dispatch_config = _goal_dispatch(
         goal,
         "diagnose_issue",
@@ -4987,8 +5141,12 @@ def _functional_retest_directive(goal: Any, *, after: str) -> str:
     ("player can pick up items") — "verify the described behavior works" is
     right. A quality_gate-origin goal's description is a DEFECT report
     ("main.py crashes on startup") — verifying that "works correctly" is
-    nonsense and false-passes, so frame it as defect-resolution instead."""
-    desc = getattr(goal, "description", "")
+    nonsense and false-passes, so frame it as defect-resolution instead.
+
+    The goal is rendered by its statement (headline and pass description)
+    ahead of any TEST GUIDANCE block, so strip_test_guidance keeps the pass
+    description in the evaluator's objective."""
+    desc = goal.statement()
     # Retest verdict (2026-08-06): diagnosis-authored steps for reaching the
     # behavior. Appended to EVERY retest directive for the goal — once the
     # route to the untested state is known (e.g. "east, east, north, then

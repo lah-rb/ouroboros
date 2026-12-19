@@ -1368,6 +1368,32 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="evaluator: a goal with a pass description passes only on all of it",
+        source=Prompt("interact/evaluate_rules"),
+        anchors=("PASS DESCRIPTION", "is a reason for `goal_met: false`"),
+        evidence=(
+            "two runs (the operator's brief, 2026-12-19; the potion and the "
+            "boss are in tier_20261215-113115's artifact, A/B smoke of "
+            "2026-12-15): one-line goals passed on their narrowest reading, "
+            "'Healing items can be used mid-combat' on `use kelp_potion`, an "
+            "internal id, while the game refused every item name it printed, "
+            "and 'Boss has two phases' on 'enters phase two!' while the phase "
+            "changed nothing."
+        ),
+    ),
+    EarnedRule(
+        rule="charter: a pass description's every part becomes a step and a criterion",
+        source=Prompt("interact/charter_function"),
+        anchors=("PASS DESCRIPTION", "drop none"),
+        evidence=(
+            "the operator's brief of 2026-12-19: 'User can talk to NPCs and "
+            "receive dialogue' passed when the first line and the options "
+            "appeared, no option chosen, and a chosen option only answers on "
+            "the next `talk`; a dropped weapon stayed equipped after a pass "
+            "that dropped an unequipped sword."
+        ),
+    ),
+    EarnedRule(
         rule="gate evaluation: a thing that seems off is reported, never waved through",
         source=Prompt("interact/evaluate_rules"),
         anchors=("it is NOT okay",),

@@ -439,7 +439,21 @@ class GoalRecord(BaseModel):
     """
 
     id: str = Field(default_factory=_new_id)
+    # The HEADLINE: one line naming the expected behaviour. Logs, notes,
+    # dedup keys and one-line listings use it as it is.
     description: str
+    # What a session must show for a design goal to count as passed,
+    # written by goal derivation from the architectural plan and the
+    # objective: the user's input through the program's own interface, the
+    # program's answer, the state afterwards, and what must no longer be
+    # possible (operator, 2026-12-19: "the focus should split between a
+    # headline expected behavior ... then have a detailed description of
+    # what qualifies as a pass according to the architectural plan"). One-
+    # line headlines alone passed on their narrowest reading: a healing
+    # item usable only by an id the game never prints, a boss "phase two"
+    # that changed nothing. Empty for goals no derivation described.
+    # Put to a model through statement(), never on its own.
+    pass_criteria: str = ""
     # Archive counters (agent/persistence/archive.py): how many reports/
     # failed attempts were RELOCATED to .agent/archive/goals/<id>.jsonl on
     # completion. Additive defaults keep old mission.json files loading;
@@ -678,6 +692,27 @@ class GoalRecord(BaseModel):
     # that cannot write a red test twice will not on the third try, and each
     # attempt costs an in-session inference on the repair path.
     authored_test_attempts: int = 0
+
+    def statement(self) -> str:
+        """The goal as a model is given it to achieve or to judge: the
+        headline, and under it the labelled pass description when the goal
+        has one. A goal without one is its headline alone.
+
+        The play-test directive carries this whole, so the charter author,
+        the evaluator (interact's eval_objective) and the regression-check
+        derivation all read the same pass description. The block's label is
+        the name interact/charter_function and interact/evaluate_rules use
+        for it."""
+        criteria = self.pass_criteria.strip()
+        if not criteria:
+            return self.description
+        return (
+            f"{self.description}\n"
+            "---PASS DESCRIPTION (what a session must show for this goal "
+            "to count as passed)---\n"
+            f"{criteria}\n"
+            "---END PASS DESCRIPTION---"
+        )
 
 
 class FailedAttempt(BaseModel):
