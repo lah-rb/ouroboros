@@ -6986,3 +6986,8 @@ CLOSE; the candidate WON at 47 of 47 without the source, the anchor UNWINNABLE a
 expectation held. Side B's tree carried twelve `._*` files written by my copy from the Mac, charged lightly on an
 axis the candidate lost narrowly; the record says so. Whether this artifact replaces the anchor of 2026-08-03 as
 the GUARDIAN is the operator's call.
+
+**Flight 24, result (2026-12-19), a Fable judge on the operator's word, from a clean copy of the candidate with the
+sides mixed:** the candidate overall; Delivery 4–0, Character 3–3, no split, not CLOSE; WON at 47 of 47 against
+UNWINNABLE at 41 of 47. Every axis as flight 23, workability included, so the stray files of flight 23's packet did
+not decide it. The wall is clean. Replacing the anchor is the operator's call.

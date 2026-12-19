@@ -63,7 +63,7 @@ no CLOSE flag (~30 % that there would be one).
 
 ---
 
-# flight 24 (pending) — the same pair before a second judge, a Fable judge, on the operator's word for an anchor replacement
+# flight 24 — the same pair before a Fable judge, from a clean packet with the sides mixed: the candidate again, Delivery 4–0 · Character 3–3, not close, every axis as flight 23
 
 The operator (2026-12-19), asked whether this artifact replaces the anchor of 2026-08-03: "For an anchor replacement,
 I like to see it well vetted even if protocol does not demand it. Fix the fault in the packet and send the artifacts
@@ -87,3 +87,32 @@ artifacts' directories, hidden files included, before dispatch.
 - **A CLOSE flag, ~12 %.**
 - **What would surprise:** the anchor taking the overall; either judge's conformance tally for the candidate
   falling under 44 of 47.
+
+## Result (2026-12-19, verdict `~/tier_flights/keys/20261219_flight24_j1.VERDICT.md`)
+
+**The candidate overall. Delivery: the candidate 4–0. Character: 3–3** (the candidate: ambition, felt play,
+documentation; the anchor: imagination, and narrowly surface craft and workability). No PANEL SPLIT, not CLOSE.
+**Axis for axis the vote of flight 23**, from another judge model, with the sides the other way round.
+
+**Facts.** The candidate: WON without the source (eight commands at the shortest), 47 of 47, NEAR-FULL, nine rooms
+reachable, nothing unplaced. The anchor: UNWINNABLE, 41 of 47, SIGNIFICANTLY-DEVIATED on the core loop (no win path
+in the tree; the weakness gated on a slot its key cannot fill), the eighth judge to find it so.
+
+**The wall.** 79 tool calls, no path outside the packet or the allowed interpreter.
+
+**What the clean packet settles.** Workability went to the anchor again, narrowly, with no stray file in the
+candidate's tree: this judge's reasons are the anchor's one data file and its loader that runs from any directory,
+against the candidate's data split between YAML and Python and its ids hard-coded in the engine. So the twelve
+files my copy put into flight 23's packet did not decide that axis.
+
+**New on the candidate** (beyond flight 23): the opened secret wall is not saved, so a load closes it again; the
+parser accepts `restart` and the engine has no handler for it; an elixir used at full health is consumed; the
+README says `world.yaml` holds the items, people and monsters, and it holds only the rooms.
+
+**Against what was registered:** the overall (~88 %), Delivery 4–0 (~65 %), Character at three of six (~65 %),
+imagination staying with the anchor (~75 %), both completability classes and no CLOSE flag held. Workability going
+to the candidate (~45 %) did not.
+
+**Where it stands.** Two judges of two models, on packets with the sides mixed, give the same ten votes: the
+GUARDIAN's own model, under the framework of today, makes a game that can be won and beats its anchor of August on
+every Delivery axis. Replacing the anchor is the operator's call.
