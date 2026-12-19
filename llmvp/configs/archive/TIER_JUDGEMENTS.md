@@ -6991,3 +6991,76 @@ the GUARDIAN is the operator's call.
 sides mixed:** the candidate overall; Delivery 4–0, Character 3–3, no split, not CLOSE; WON at 47 of 47 against
 UNWINNABLE at 41 of 47. Every axis as flight 23, workability included, so the stray files of flight 23's packet did
 not decide it. The wall is clean. Replacing the anchor is the operator's call.
+
+---
+
+## 2026-12-19 — PLACEMENT ARM: DeepSeek-V4.1-Flash-1214 at routing lean 1, top phase functional, head at effort 100, parked by the cycle cap at 814 minutes with 34 of 41 goals — RUNNABLE and WON in the smoke, with one reasoning loop
+
+**Record:** `dev/blind_panel/records/smoke_20261219_deepseek_1214_lean1_functional.md`. Batch
+`~/ouroboros-runs/tier_20261219-001445` arm01, config `deepseek-v4.1-flash-1214-lean1`, the agent at `a47aee98`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What it did.** 814 minutes, 30 cycles (2.2 an hour), parked by the cycle cap. A design turn of 62,856 tokens in 62
+minutes at level 100, a critique (12,596) and a reconcile (31,711); ONE build turn of 55,536 tokens in 54 minutes at
+level 75 that wrote eight files with no gate failing; then 27 play-test cycles, one goal each, in about ten and a
+half hours. **Every one of the 26 functional goals it tested passed on its first test: no diagnosis and no fix ran
+in the arm.** 23 of the 26 carry a regression check. 563,235 tokens in 445 generations at 15.9 tok/s; 590 minutes
+generating, 218 reading prompts. Seven goals were never tested: RESTART, SAVE, LOAD, save and load blocked in a
+fight, the world's size, the NPC hints, the full playthrough.
+
+**The wall.** The four-hour inspection came at 04:17 with 12 of 41 goals. I answered `continue` under the operator's
+delegation of the night. Nineteen more inspections followed at thirty-minute steps, none answered, each of which
+lets an arm run on; the operator at 08:40, on my report: "We will let it run".
+
+**Loops.** One: at 05:03 the step that derives a goal's regression check ran 32,768 tokens in 32 minutes on a cycle
+of about 11,000 bytes before the long-cycle guard cut it (4 % of the arm; the goal kept its pass and got no check).
+It is the first reasoning loop on record for this checkpoint. Two more cuts, at 13:28 and 13:50, were not loops: the
+model was writing a scripted fight (`printf '…attack\nattack\nattack…'`, twelve lines) and the guard read the repeat
+as a token cycle. The second ended the RESTART goal's cycle, the arm's last.
+
+**Levels.** Stateless turns read 60 heads (level 10 three times, 50 thirty, 75 twenty-seven), each served as asked.
+380 session turns asked 10 or 75 and ran at 100: a session keeps its head on the code this arm ran.
+
+**The smoke** (taken at 09:03 on the operator's word while the arm ran; the staged tree is the same tree by hash).
+"THE SUNKEN KEEP" is WON on the second attempt without the source, at 7 of 30 health. Every monster has a behaviour
+a player sees, the boss has a second phase that matters, no probe gives a traceback. Its one large defect: a flee
+leaves the player in the monster's room out of combat, so the guarded item can be taken and the guarded exit walked.
+The flee goal was tested and passed; its one line asks only that a flee breaks off combat with a parting blow. A key
+that opens nothing, two items that do nothing.
+
+**Expectation outcome** (the pending section above). Held: a reasoning loop (I gave ~30 %), under half the arm lost
+to loops, the build in one generation inside the registered tokens and minutes, no gate failing after it (~45 %),
+the cap parking it with goals untested, generation at 13–18 tok/s, every head read served as asked, no checkpoint
+restore failure, no out-of-memory fault, starting, WON. Missed: it did not end before the four-hour inspection
+(~30 % given), it ran 2.2 cycles an hour against a registered 4–9 (~70 %), and under a third of its thinking turns
+read a head (~70 %). I had priced neither a two-hour design phase nor play-test deliberations of 30,000 tokens.
+
+**What the arm shows about the sweep.** Over the first 346 minutes of it the play itself took 47 minutes and the
+deliberation around it 264. A sweep that passes everything on the first test has repaired nothing, and here it
+passed a goal whose artifact defeats the design it was written for. Both observations went to the operator and led
+to the two changes under test today (the survey; the pass description under a goal's headline).
+
+**Tier.** Not placed by the smoke. The GUARDIAN changed on 2026-12-19 (`guardian-gptoss-20261219`); this arm's
+registered ~80 % was written against the anchor of August, and the flight in the next section registers its own.
+
+---
+
+## 2026-12-19 — PLACEMENT FLIGHT (pending): DeepSeek-V4.1-Flash-1214 lean 1, top phase functional, vs the GUARDIAN of 2026-12-19 — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261219_deepseek_1214_lean1_functional_vs_guardian.md` (flight 25, one
+Opus judge, the candidate on side B, packet `~/tier_flights/20261219_flight25`, the key outside it). The first
+flight of any candidate against the new anchor.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the candidate, ~88 %.**
+- **Delivery: the candidate 4–0, ~50 %;** otherwise 3–1 with state integrity the axis at risk (a wounded monster
+  whole again after a flee; a save made beside a living guard). Robustness to the candidate, ~90 %.
+- **Character: the candidate with at least four of six, ~85 %; 6–0, ~35 %.** At risk: craft (the wording slips),
+  workability, documentation.
+- **Completability: the candidate WON, ~80 %; the GUARDIAN WON, ~90 %.**
+- **The judge finds that a flee defeats a guard, ~60 %.**
+- **A CLOSE flag, ~10 %.**
+- **What would surprise:** the GUARDIAN taking either panel; a traceback in the candidate.
