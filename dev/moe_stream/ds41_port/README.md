@@ -130,7 +130,7 @@ The operator: "Deepseek released another version of v4.1 flash (1214), it scores
 
 `llmvp.py --stream-gate --model <part 1> --packed <pack>`: the tree's `llama-completion` wrote ": a) epidote b) olivine c) pyroxene…" and ouro ": a) olivine b) epidote c) pyroxene…". By `llmvp/configs/reference.yaml` S3 the text must be identical, so this is a failed gate, and whether 1214 goes on is the operator's ruling. 1017's gate read identical on 2026-12-04; its weights are gone, so it cannot be read again. Record: `../results/ds1214_20261218/`.
 
-- **It is not a near tie.** With the tool's tokens forced through ouro, ouro's own margin at the parting token is 0.65 logits.
+- **The parting token is borderline for this model, though past the session arm's allowance.** With the tool's tokens forced through ouro, ouro's own top-two margin at the parting token is 0.65 logits at the gate's 16 slots (the allowance for a near tie is 0.5), and at 31 slots the tool's token sits 0.37 under ouro's top. An earlier token of the same answer has a margin of 0.07 and did not flip. For scale: the same tokens decoded in two cold seats of this model differ by up to 1.3 to 2.0 logits among the top twenty (the session-history gate's records), and a change of batch shape or slot count alone moved ouro's top logit after this prompt between 17.7 and 19.2.
 - **These models' logits move by a small fixed amount under any change of arithmetic order or precision, at no cost in perplexity.** `llama-perplexity` against saved logits of the same text read one token a pass (mean KL divergence / same top token / perplexity ratio):
 
   | | DeepSeek-V4.1-Flash-1214, code | reasoning | MiMo-V2.6-Flash, code |
@@ -153,6 +153,12 @@ The operator: "Deepseek released another version of v4.1 flash (1214), it scores
 - **A session through the server, on the lean 1 variant** (`llmvp.py --session-history-gate --config deepseek-v4.1-flash-1214-lean1 --arms cost --effort 75 --url … --server-log logs/llmvp_server.log`: 24 scripted reasoning turns, three facts planted on the way and asked for by the last): PASSED. 22,801 tokens generated (2,130 of answer), 20,671 tokens of reasoning dropped from the history and 2,154 replayed, the seat 5,916 tokens deep at the end, all three facts recalled. 24 checkpoints taken, 24 restored, no failure. Generation 17.8 tok/s over the first five turns and 19.2 over the last five; card 0's memory did not move (23.4 GB used throughout).
   - A first run of 12 turns passed on its counters but never reached the question that asks for the facts, and its report read "recall: BRASS-41 False, EXP-7 False, 06:15 False"; without `--server-log` it also read "no spare-band boot line in the server's log". Both lines now say what happened: "recall: not asked (12 of 24 turns…)" and "the spares' boot line was not read".
 
-### Open, for the operator
+### The operator's ruling, 2026-12-18
 
-The stream gate's reading above. A tier arm (on the lean 1 variant) waits on his word.
+On the gate: "Largly agree. Did you check if the next token is simply boarderline enough to hit an inconsistant switch? After that, it should be fine with a note in the config." It was checked (the first point above) and the note is in the config's header. The model goes on with the gate's reading recorded, not passed.
+
+The same day: a tier arm on the lean 1 variant ("Yes"), and "Remove the floor for this model until it proves it needs it": `temperature_floor` is gone from the config, which leaves the agent's per-step temperatures in force (creates at 0.28, design at 0.14, the critic at 0.07), the regime 1017 looped in. The arm is registered in `llmvp/configs/archive/TIER_JUDGEMENTS.md`.
+
+### Thinking stays at one level on this cache
+
+Every thinking turn runs at `default_effort` (75). The level is a line at the top of the system block, so it lives in the cached head, and following a request's level means putting another head under a session's body. The engine does that with a ranged copy between two sequences (the stale-body splice), and this cache takes whole-sequence copies only: a ranged one is an assertion. `model.reasoning_head_swap` is therefore refused on this architecture at load (it used to pass the load checks, since llama.cpp reports this cache as recurrent state with no window, and would have aborted the server inside a session). What following the level would take here: a whole stream per pinned level (about a slot's memory each) and a full re-read of the session's body whenever the level changes, or a ranged copy in the tree's dsv4 cache, which upstream does not have.

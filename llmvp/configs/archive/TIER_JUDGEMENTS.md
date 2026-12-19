@@ -6645,3 +6645,52 @@ misnamed (documentation went to the candidate, imagination did not); no CLOSE fl
 after it ended; this one narrates live and loses on a save that duplicates or destroys items, a defect in the two
 goals its sweep never reached. In both, monsters guard nothing and the boss falls without its weakness: that is the
 model's design, twice, and no gate or functional goal asked for more.
+
+## 2026-12-18 — PLACEMENT ARM (pending): DeepSeek-V4.1-Flash-1214 at routing lean 1, CONTEMPLATOR protocol, top_phase STRUCTURAL — pre-registered expectation
+
+The operator (2026-12-18), asked whether to start a contemplator tier arm on `deepseek-v4.1-flash-1214-lean1`: "Yes,
+is the perplexity cost at 1 still reasonable?" Then: "When the arm starts, make its top_phase structural for the
+tentative placement." And, of the config: "Remove the floor for this model until it proves it needs it." Config
+`deepseek-v4.1-flash-1214-lean1`, bare label, `--top-phase structural`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What this arm is.**
+- **The checkpoint after 1017,** which was dropped on 2026-12-06: four arms, 80–90 % of three walls lost to
+  reasoning loops. The question is the operator's: has its character improved for Ouroboros.
+- **A tentative placement at a structural top phase,** the shape of MiMo-V2.6-Flash's first arm of this day: the arm
+  ends once every declared file is written and through its gates (syntax, import, lint, boot), with the environment
+  cycle that runs inside that phase. No play test, test suite, quality or polish phase. The protocol's own wall
+  (four hours, an inspection and not an end) and the 30-cycle cap stand.
+- **Routing lean 1**, not exact: perplexity -0.32 +/- 0.49 % pooled over reasoning, code and prose (code -0.41 +/-
+  1.09, prose +0.34 +/- 1.79, reasoning -0.37 +/- 0.58; one pass a text), against +2.0 +/- 0.6 % for
+  MiMo-V2.6-Flash's lean 1 and +0.75 +/- 0.54 % for 1017's. 15.4 tok/s generating against 9.96 exact in the sweep;
+  17.8 to 19.2 over a 24-turn session through the server.
+- **Three things 1017's arms did not have.** Its sessions hold the template's history: each turn's reasoning is put
+  back out of the seat from a turn checkpoint (built for this cache the same day, `8c15afe9`), where 1017's sessions
+  kept every turn's reasoning in context. No temperature floor: the agent's per-step temperatures are in force
+  (creates 0.28, design 0.14, the critic 0.07), which is what 1017's first three arms ran and its fourth did not.
+  And 29 expert slots, not 31: the checkpoint's spare is a third stream of the cache.
+- **One level of thinking:** every thinking turn runs at effort 75, the cached head's. A request's level does not
+  reach this model (`dev/moe_stream/ds41_port/README.md`).
+- **Its stream gate reads DIFFERENT** on the gate's own prompt and is accepted by the operator with a note in the
+  config. Its scenario check and a 24-turn session pass.
+- A fresh arm. It runs the agent at the commit this section lands in.
+
+**What is not known going in.** The serving point was measured to a depth of about 6,000 tokens. A build turn runs
+ten times deeper. Card 0 keeps 686 MiB at 29 slots, 1017's margin, and 1017's arms never ran out; the caches are
+allocated with the context. But this cache holds a third stream now and nothing has run it deep.
+
+**Pre-registered (written before launch, never revised):**
+- **At least one turn ends in a reasoning loop** (cut as degenerate, or run to its budget on verbatim cycles),
+  **~40 %.** More than half the arm's time lost to loops, 1017's outcome, **~20 %.**
+- **The build turn finishes in one generation, ~60 %,** at 40–70k tokens, in 40–70 minutes.
+- **The arm ends on its own before the four-hour inspection, ~70 %;** inside two and a half hours, ~45 %.
+  MiMo-V2.6-Flash's exact structural arm took 83 minutes at about the generation speed this one has.
+- **Two to six cycles in all, ~70 %.**
+- **Generation over the arm at 14–19 tok/s, ~70 %.**
+- **No gate fails after the build turn, ~40 %.**
+- **No turn checkpoint fails to restore, ~90 %.** No out-of-memory fault, ~88 %.
+- **The artifact starts and accepts a command, ~60 %; WON in the smoke, ~35 %.**
+- **Against the GUARDIAN, if it is flown: wins, ~55 %.** Lower than MiMo-V2.6-Flash's two arms, because of 1017's
+  record.

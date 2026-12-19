@@ -466,7 +466,10 @@
 #   no cost in perplexity (mean KL 0.005 on this model, 0.017 on MiMo-V2.6-Flash), so two programs agree to the
 #   token only where they run the same arithmetic. Then bisect by prompt and by batch size
 #   (dev/moe_stream/results/ds1214_20261218/): here the tool and ouro agree on every prompt but the gate's
-#   own. S3's rule stands as written; what that reading means for the model is the operator's ruling.
+#   own. S3's rule stands as written; what such a reading means for a model is the operator's ruling (1214:
+#   accepted with a note in its config, once the parting token was shown borderline for the model).
+# • On this architecture every thinking turn runs at model.default_effort: the level lives in the head and the
+#   head swap needs a ranged copy this cache refuses (the backend refuses model.reasoning_head_swap there).
 # • A measurement's speed column is void if anything else ran on the box while it timed. Say so beside it.
 #
 # What the MAC added (2026-12-09, MiMo-V2.6-Pro on Metal, dev/moe_stream/mac_port/):
