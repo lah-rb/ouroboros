@@ -36,7 +36,7 @@ ROLES = {
         "data_patch",
     },
     "environment": {"project_ops"},
-    "play_test": {"interact"},
+    "play_test": {"interact", "survey"},
     "diagnose": {"diagnose_issue", "diagnose_batch"},
     "build": {
         "build_structure",

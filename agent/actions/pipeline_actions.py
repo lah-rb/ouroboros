@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import sys
+from typing import Any
 
 from agent import check_policy, languages, pytest_output
 from agent.actions.check_result import check_line, check_result
@@ -2128,18 +2129,7 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
                 except Exception:  # noqa: BLE001 - never break the rung
                     logger.debug("goal-acceptance: save failed", exc_info=True)
             checks = list(goal.acceptance_checks or [])
-    # An AUTHORED test outranks derivation (v13): it was probed red against the
-    # broken code, so deriving a replay check on top of it would only re-add the
-    # brittle layer it replaced. Gated on authored_test rather than on
-    # acceptance_grounded because reconcile RESETS grounded on any disarm — an
-    # unrelated derived check wearing out would otherwise re-arm derivation on a
-    # goal that already has a real test.
-    needs = (
-        not bool(getattr(goal, "acceptance_grounded", False))
-        and not bool(getattr(goal, "authored_test", None))
-        and int(getattr(goal, "acceptance_derive_attempts", 0) or 0)
-        < _ACCEPTANCE_DERIVE_MAX
-    )
+    needs = acceptance_needs_derive(goal)
     return StepOutput(
         result={"has_checks": bool(checks), "needs_derive": needs},
         observations=(
@@ -2154,31 +2144,33 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
     )
 
 
+def acceptance_needs_derive(goal: Any) -> bool:
+    """Whether a goal's regression checks are derived after its next pass:
+    not yet grounded, no authored test, and derivation attempts left. Read by
+    interact's gate (action_gate_goal_acceptance) and, per goal, by the
+    survey's batch store (survey_actions.action_store_survey_acceptance)."""
+    # An AUTHORED test outranks derivation (v13): it was probed red against the
+    # broken code, so deriving a replay check on top of it would only re-add the
+    # brittle layer it replaced. Gated on authored_test rather than on
+    # acceptance_grounded because reconcile RESETS grounded on any disarm — an
+    # unrelated derived check wearing out would otherwise re-arm derivation on a
+    # goal that already has a real test.
+    return (
+        not bool(getattr(goal, "acceptance_grounded", False))
+        and not bool(getattr(goal, "authored_test", None))
+        and int(getattr(goal, "acceptance_derive_attempts", 0) or 0)
+        < _ACCEPTANCE_DERIVE_MAX
+    )
+
+
 async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
     """VALIDATE the derived acceptance checks against the just-passed state,
-    then merge the survivors onto the goal (TIGHTEN-ONLY union by command).
-
-    Runs only on the SUCCESS branch (the goal just passed goal_met AND
-    acceptance_ok), so a correct check MUST exit 0 against the current
-    working dir right now. Each candidate is probed via the SAME runner the
-    regression pass uses (format_completion_criteria + run_validation_checks,
-    so identical /bin/sh -c wrapping); any that does not pass NOW — a
-    SyntaxError command, a missing binary, a mis-grounded grep — is dropped
-    and logged. This is why no error-vs-fail classification is needed: a
-    broken/mis-grounded check simply fails the known-good state and never
-    gets armed. Grounding is claimed ONLY when at least one check armed:
-    an empty result counts an attempt instead, and derivation re-arms
-    after the next pass up to _ACCEPTANCE_DERIVE_MAX (grounding on empty
-    dressed verdict-only goals as verified — every goal the next consumer
-    entry re-reported on the qwen3.8 campaign was grounded-empty, and none
-    of the check-carrying ones were).
+    then merge the survivors onto the goal (ground_goal_acceptance).
 
     Context: mission, inference_response.  Inputs: goal_id.
     Publishes: mission, goal_acceptance_checks.
     """
     from agent.actions.operations_actions import _parse_completion_criteria
-    from agent.actions.refinement_actions import action_run_validation_checks
-    from agent.formatters import format_completion_criteria
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -2195,6 +2187,41 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
     candidates = _parse_completion_criteria(
         str(step_input.context.get("inference_response", ""))
     )
+    obs = await ground_goal_acceptance(effects, goal, candidates)
+    if effects:
+        await effects.save_mission(mission)
+    merged = goal.acceptance_checks
+    return StepOutput(
+        result={"criteria_count": len(merged)},
+        observations=obs,
+        context_updates={"mission": mission, "goal_acceptance_checks": merged},
+    )
+
+
+async def ground_goal_acceptance(effects: Any, goal: Any, candidates: list) -> str:
+    """Validate a goal's derived checks against the just-passed state and
+    merge the survivors onto it (TIGHTEN-ONLY union by command); returns the
+    observation. The one body behind interact's single store
+    (action_store_goal_acceptance) and the survey's per-goal batch store
+    (survey_actions.action_store_survey_acceptance). The caller saves.
+
+    Runs only after a genuine pass (interact: goal_met AND acceptance_ok; the
+    survey: a confirmation its quote proved), so a correct check MUST exit 0
+    against the current working dir right now. Each candidate is probed via
+    the SAME runner the regression pass uses (format_completion_criteria +
+    run_validation_checks, so identical /bin/sh -c wrapping); any that does
+    not pass NOW — a SyntaxError command, a missing binary, a mis-grounded
+    grep — is dropped and logged. This is why no error-vs-fail classification
+    is needed: a broken/mis-grounded check simply fails the known-good state
+    and never gets armed. Grounding is claimed ONLY when at least one check
+    armed: an empty result counts an attempt instead, and derivation re-arms
+    after the next pass up to _ACCEPTANCE_DERIVE_MAX (grounding on empty
+    dressed verdict-only goals as verified — every goal the next consumer
+    entry re-reported on the qwen3.8 campaign was grounded-empty, and none of
+    the check-carrying ones were).
+    """
+    from agent.actions.refinement_actions import action_run_validation_checks
+    from agent.formatters import format_completion_criteria
 
     # Validate-on-create: probe each candidate against the known-good state.
     survivors = list(candidates)
@@ -2256,13 +2283,7 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
             f"evaluator judges alone this pass"
         )
         logger.warning(obs)
-    if effects:
-        await effects.save_mission(mission)
-    return StepOutput(
-        result={"criteria_count": len(merged)},
-        observations=obs,
-        context_updates={"mission": mission, "goal_acceptance_checks": merged},
-    )
+    return obs
 
 
 _ACCEPTANCE_DISARM_K = 2  # behavior-refutes-check disarm threshold (cf _SHAPE_REFUTE_K)

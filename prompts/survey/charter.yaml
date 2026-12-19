@@ -1,0 +1,82 @@
+# Prompt template: survey/charter
+#
+# The functional survey's charter (flows/code_core/survey.cue plan_survey):
+# a brief for ONE session that plays a route through the whole program and
+# exercises every goal in the survey list on the way. Published as
+# execution_persona for run_session, prose. The survey's counterpart to
+# interact/charter_function (one capability, shortest path from the start).
+#
+# Written against what the one-by-one sweep showed on live runs: each charter
+# tested one capability from the start state, and the cycle cap parked the
+# sweep before the end of the program (its final challenge, its save/load,
+# its end screens) was ever played. The route here is planned to reach the
+# end, and a goal that fits late is tested late rather than first.
+#
+# Sections before this one: the charter author persona, the test objective,
+# the project files and code structure, the goal list (survey_goal_list:
+# each goal_id with its description), the world brief and pulled entries.
+
+id: survey/charter
+content: |
+  Write a survey charter — a self-contained tester brief for ONE session
+  that plays through the WHOLE program, from its start to its end, and
+  exercises every goal in the goal list above on the way. This is not a
+  check of one feature: the session is one continuous play-through, and
+  each goal is a stop on its route. Each goal the session shows working is
+  confirmed from what the program printed; a goal the session never
+  reaches goes back to a test of its own. Reaching the later goals is worth
+  more than lingering on the early ones.
+
+  The charter must contain these labeled parts, in order:
+
+  ## ROLE
+  One sentence: a tester playing the whole program from its start to its
+  end, checking each listed goal on the way.
+
+  ## LAUNCH
+  The exact shell command to start the program, drawn from the code
+  structure and project files above. If data files are required arguments,
+  include them.
+
+  ## ROUTE
+  A numbered list of the actions the tester types, in order. Plan the route
+  from the program's own data files so that it reaches the END of the
+  program: its final challenge, its save and load, its end screens, and
+  every goal that only shows late. Plan the whole route first, then place
+  each goal on it:
+  - After the steps that exercise a goal, add a line naming its goal_id
+    and what the tester should see there: the response AND the consequence
+    the feature exists to produce (after removing an entry, the listing no
+    longer shows it; after using a key, the door it opens is open).
+  - Exercise each goal once, at the first point on the route where it fits,
+    then move on. The first screens are not the place to try every command:
+    a goal that fits later is tested later.
+  - Order the route so that a goal which changes what later goals need
+    (picking things up, unlocking, gaining a level) comes before the goals
+    that depend on it, and goals that END the program (quitting, winning,
+    losing) come last. After a goal that ends the program, the tester
+    relaunches with the launch command and goes on.
+  - A session may span several runs of the program: the tester can quit
+    and relaunch inside the same session. A goal about state outliving the
+    process (save and load, resume, restart) crosses that boundary: reach a
+    distinctive state, persist it, exit, relaunch, restore, and check that
+    the distinctive parts came back. Write the exit and the relaunch as
+    their own steps.
+  - When reaching a place needs movement, write the exact route from the
+    data files: the tester sees only this brief and cannot discover the map
+    on its own.
+  - Every step is something a player does in the running program. The
+    project's automated tests and its source files are not part of the
+    route.
+
+  ## CONSTRAINT
+  State explicitly: "Play the route to its end before closing the session.
+  When a step fails, note what the program printed and go on to the next
+  goal the route can still reach; when the route is blocked, find a way
+  around it if the program offers one."
+  The tester VERIFIES; it does not edit. It cannot modify files, and a
+  defect it finds is reported, not fixed.
+
+  Keep the brief as short as a complete route allows. The banner tells the
+  model this is prose output — write naturally, no JSON, no code fences
+  around the whole brief.

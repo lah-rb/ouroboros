@@ -275,6 +275,28 @@ def format_existing_goals(params: dict, namespaces: dict) -> str:
     return "\n".join(lines)
 
 
+def format_survey_goals(params: dict, namespaces: dict) -> str:
+    """The functional survey's goals, one block per goal: its goal_id (every
+    survey reply names a goal by it) and its whole description. An entry the
+    survey confirmed (survey_actions.action_check_survey_evidence) also
+    carries the turn and the lines the program printed there, which the
+    regression-check derivation grounds its checks in."""
+
+    def _indented(text: str) -> str:
+        return "\n".join(f"    {line}" for line in str(text).splitlines())
+
+    blocks = []
+    for g in params.get("source") or []:
+        if not isinstance(g, dict):
+            continue
+        block = [f"- goal_id: {g.get('id', '')}", _indented(g.get("description", ""))]
+        if g.get("turn") is not None:
+            block.append(f"  confirmed at turn {g['turn']}, where the program printed:")
+            block.append(_indented(g.get("output_quote", "")))
+        blocks.append("\n".join(block))
+    return "\n\n".join(blocks)
+
+
 def format_mission_meta(params: dict, namespaces: dict) -> str:
     mission = params.get("mission")
     field = params.get("field", "")
@@ -1324,6 +1346,7 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_session_tail": format_session_tail,
     "strip_test_guidance": strip_test_guidance,
     "format_existing_goals": format_existing_goals,
+    "format_survey_goals": format_survey_goals,
     "format_mission_meta": format_mission_meta,
     "format_project_file_list": format_project_file_list,
     "format_project_listing": format_project_listing,

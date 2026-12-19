@@ -1036,6 +1036,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Grinder wall: the arm's first inspection point, not its end",
     )
     tier_run.add_argument("--top-phase", default=DEFAULT_TOP_PHASE)
+    # The functional survey (MissionConfig.functional_survey) for every arm
+    # the batch creates. Unset, the league decides: contemplator arms run it,
+    # the others do not (agent/tier/runner.py TierRun.arm_survey).
+    tier_run.add_argument(
+        "--functional-survey",
+        choices=("on", "off"),
+        default=None,
+        help="Run the functional survey on every arm (on) or none (off); "
+        "default: contemplator arms only",
+    )
     tier_run.add_argument(
         "--budget-h",
         type=float,
@@ -1135,6 +1145,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Default: the top phase the batch was started with",
     )
+    tier_resume.add_argument(
+        "--functional-survey",
+        choices=("on", "off"),
+        default=None,
+        help="Default: what the batch was started with (contemplator arms "
+        "only, unless it named on or off)",
+    )
     tier_resume.add_argument("--budget-h", type=float, default=11.0)
     tier_resume.add_argument(
         "--serve",
@@ -1192,6 +1209,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stackable-phase ceiling: highest phase to pursue before "
         f"'complete' (default {DEFAULT_TOP_PHASE} — the full pipeline). "
         "Experiments use structural/functional for clean phase-boundary stops.",
+    )
+    create_p.add_argument(
+        "--functional-survey",
+        dest="functional_survey",
+        action="store_true",
+        help="Before the one-by-one functional sweep, play-test the whole "
+        "program once and confirm the goals it shows working (default off; "
+        "the tier runner sets it by league or by its own --functional-survey)",
     )
 
     # mission status / pause

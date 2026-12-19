@@ -1,0 +1,77 @@
+{
+  "$id": "survey_evaluation",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Survey evaluation",
+  "description": "Per-goal verdicts from one play session that surveyed the whole program. Produced by survey.evaluate_in_session / survey.evaluate_outcome. A confirmed entry is booked only when every line of its output_quote is a line the named turn printed (survey_actions.check_survey_evidence); every other entry leaves its goal to the one-by-one functional sweep.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["headline", "summary", "goals"],
+  "properties": {
+    "headline": {
+      "type": "string",
+      "description": "One line (roughly 10-15 words): how far the session got and what held up."
+    },
+    "summary": {
+      "type": "string",
+      "description": "The route the session actually played, where it ended, and everything that seemed off on the way."
+    },
+    "goals": {
+      "type": "array",
+      "description": "One entry per goal in the survey list.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["goal_id", "verdict", "turn", "output_quote", "note"],
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "description": "The goal's id, copied exactly from the survey list."
+          },
+          "verdict": {
+            "enum": ["confirmed", "failed", "not_exercised"],
+            "description": "confirmed: a turn shows the goal doing its job. failed: the session exercised it and it did not work. not_exercised: the session never reached it, or what it saw cannot tell."
+          },
+          "turn": {
+            "type": ["integer", "null"],
+            "description": "The session turn whose output shows the goal working (its [Turn N] number). null unless confirmed."
+          },
+          "output_quote": {
+            "type": "string",
+            "description": "Lines the program printed at that turn, copied exactly, each a whole line. Empty unless confirmed."
+          },
+          "note": {
+            "type": "string",
+            "description": "One sentence: what the session did for this goal and what it saw."
+          }
+        }
+      }
+    }
+  },
+  "x-example": {
+    "headline": "Played to the final screen; adding and listing work, undo does nothing.",
+    "summary": "Launched the program, added two tasks, listed them, completed one, tried undo, then quit. Undo printed its confirmation but the completed task stayed completed. The help text lists an 'export' command the program does not recognise.",
+    "goals": [
+      {
+        "goal_id": "3f9a1c2d4e5b",
+        "verdict": "confirmed",
+        "turn": 4,
+        "output_quote": "Added: buy milk (#3)\n3 tasks open",
+        "note": "Added a task; the open count went from 2 to 3 in the same output."
+      },
+      {
+        "goal_id": "8b7e6d5c4a3f",
+        "verdict": "failed",
+        "turn": null,
+        "output_quote": "",
+        "note": "Typed 'undo' at turn 9; it printed 'Undone.' but the next listing still showed task #2 as done."
+      },
+      {
+        "goal_id": "0a1b2c3d4e5f",
+        "verdict": "not_exercised",
+        "turn": null,
+        "output_quote": "",
+        "note": "The session never opened the settings menu."
+      }
+    ]
+  }
+}

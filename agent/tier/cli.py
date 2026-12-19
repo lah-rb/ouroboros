@@ -135,6 +135,12 @@ def _contemplator_flags(cycles, wall) -> list[str]:
     )
 
 
+def _survey_flags(survey) -> list[str]:
+    """The batch's functional-survey override as a worker flag (none when the
+    league decides)."""
+    return ["--functional-survey", survey] if survey else []
+
+
 def cmd_tier(args) -> None:
     if args.tier_command == "run":
         _run(args)
@@ -226,9 +232,13 @@ def _resume(args) -> None:
             f"of its batch.log names the one it ran with"
         )
         raise SystemExit(1)
+    # The same for the survey override, which the batch may not have named
+    # (None: the league decides).
+    survey = getattr(args, "functional_survey", None) or data.get("functional_survey")
     print(f"resuming {base.name}")
     print(f"  arm    : {arm['config']} ({consumed_min}min already spent)")
     print(f"  phase  : up to {top_phase}")
+    print(f"  survey : {survey or 'by league'} (for the arms it creates)")
     if serve:
         print(f"  served : by {serve} from here on (its earlier legs keep theirs)")
     print(f"  queue  : {', '.join(queue)}")
@@ -248,6 +258,7 @@ def _resume(args) -> None:
             *_contemplator_flags(
                 data.get("contemplator_cycles"), data.get("contemplator_wall")
             ),
+            *_survey_flags(survey),
             "--resume-consumed-s",
             str(arm["consumed_s"]),
             "--resume-prior-elapsed-s",
@@ -272,6 +283,7 @@ def _tier_run(
         leave_server_up=args.leave_server_up,
         contemplator_cycles=getattr(args, "contemplator_cycles", None),
         contemplator_wall=getattr(args, "contemplator_wall", None),
+        functional_survey=getattr(args, "functional_survey", None),
         base=base,
         resume_from=resume,
     )
@@ -365,6 +377,7 @@ def _run(args) -> None:
                 getattr(args, "contemplator_cycles", None),
                 getattr(args, "contemplator_wall", None),
             ),
+            *_survey_flags(getattr(args, "functional_survey", None)),
             *(["--leave-server-up"] if args.leave_server_up else []),
         ],
     )
@@ -378,6 +391,10 @@ def _run(args) -> None:
         f" — the first inspection, not the end   budget: {args.budget_h}h"
     )
     print(f"  base   : {base}")
+    print(
+        f"  survey : "
+        f"{getattr(args, 'functional_survey', None) or 'by league (contemplator arms)'}"
+    )
     print(
         f"  server : {'left UP after the chain' if args.leave_server_up else 'DOWN after the chain'}"
     )
@@ -614,7 +631,10 @@ def _extend(args) -> None:
         [cand["arm"]],
         mission=state.get("mission", "game_challenge_tier"),
         wall=state.get("wall", "2h"),
-        extra=["--_extend"],
+        # The survey override rides along only to keep the batch's record:
+        # the extended arm resumes its mission, which keeps what it was
+        # created with.
+        extra=["--_extend", *_survey_flags(state.get("functional_survey"))],
     )
     if getattr(args, "foreground", False):
         raise SystemExit(subprocess.run(cmd, cwd=repo_root()).returncode)

@@ -776,6 +776,70 @@ class TestTheWorkerGetsTheArmBack:
         ]
         assert (work / "game.py").read_text() == "hours of work\n"
 
+    @staticmethod
+    def _survey_seen(monkeypatch) -> list:
+        """The arms the worker reaches, each with its batch's survey override
+        and whether the arm runs the survey (TierRun.arm_survey, by the arm's
+        league)."""
+        seen: list[tuple[str, object, bool]] = []
+
+        def run_arm(self, idx, config, resume=None):
+            seen.append(
+                (
+                    config,
+                    self.functional_survey,
+                    self.arm_survey(tr.arm_league(config)[1]),
+                )
+            )
+            raise _AtTheServer()
+
+        monkeypatch.setattr(TierRun, "_run_arm", run_arm)
+        return seen
+
+    @pytest.mark.parametrize(
+        "flag, override, surveyed",
+        [([], None, False), (["--functional-survey", "on"], "on", True)],
+        ids=["by-league", "told-on"],
+    )
+    def test_tier_run_hands_the_survey_override_to_the_worker(
+        self, cli, monkeypatch, flag, override, surveyed
+    ):
+        """A grinder arm runs the survey only when the batch says so."""
+        (cli.configs / "g.yaml").write_text("tier:\n  league: grinder\n")
+        seen = self._survey_seen(monkeypatch)
+
+        cli.main("tier", "run", "--models", "g", *flag)
+        cmd = cli.worker()
+
+        assert ("--functional-survey" in cmd) is bool(flag)
+        assert seen == [("g", override, surveyed)]
+
+    @pytest.mark.parametrize(
+        "recorded, flag, override",
+        [
+            ("on", [], "on"),
+            (None, [], None),
+            ("on", ["--functional-survey", "off"], "off"),
+        ],
+        ids=["keeps-on", "keeps-by-league", "told-off"],
+    )
+    def test_tier_resume_keeps_the_batchs_survey_override(
+        self, cli, tmp_path, monkeypatch, recorded, flag, override
+    ):
+        """The paused batch's override, unless this resume names another —
+        for the arms the resumed batch creates after the paused one."""
+        self._paused(tmp_path, top_phase="structural", functional_survey=recorded)
+        (cli.configs / "a.yaml").write_text("tier:\n  league: contemplator\n")
+        self._workspace("a", "M1")
+        seen = self._survey_seen(monkeypatch)
+
+        cli.main("tier", "resume", *flag)
+        cmd = cli.worker()
+
+        named = cmd[cmd.index("--functional-survey") + 1] if override else None
+        assert named == override
+        assert seen == [("a", override, override != "off")]
+
     def test_tier_run_starts_both_leagues_fresh(self, cli, tmp_path):
         """A league:both model runs as two labelled arms; a fresh arm starts
         from an empty workspace (here, one a previous batch left)."""

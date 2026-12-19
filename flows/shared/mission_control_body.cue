@@ -378,6 +378,7 @@ _mission_control: {
 				type: "rule"
 				rules: [
 					{condition: "result.sweep_complete == true", transition: "check_phase"},
+					{condition: "result.needs_survey == true", transition: "dispatch_functional_survey"},
 					{condition: "result.needs_test == true", transition: "dispatch_functional_test"},
 					{condition: "result.needs_fix == true", transition: "dispatch_functional_fix"},
 					{condition: "result.needs_target_resolution == true", transition: "resolve_fix_target"},
@@ -556,6 +557,27 @@ _mission_control: {
 					run_command:        {$ref: "context.dispatch_config.run_command", default: ""}
 					interactive_prompt: {$ref: "context.dispatch_config.interactive_prompt", default: ""}
 					charter_mode:       {$ref: "context.dispatch_config.charter_mode", default: ""}
+				}
+			}
+		}
+
+		// The functional survey (config.functional_survey; once per mission,
+		// _sweep_survey): one play session over the whole program for many
+		// goals. last_goal_id goes back empty (the survey has no goal_id
+		// input) — the survey books its per-goal results itself, as the
+		// structural batches do.
+		dispatch_functional_survey: #StepDefinition & {
+			action:      "noop"
+			description: "Play-test the whole program once for evidence of many goals"
+			context: required: ["dispatch_config", "mission"]
+			tail_call: {
+				flow: "survey"
+				input_map: {
+					mission_id:         {$ref: "input.mission_id"}
+					flow_directive:     {$ref: "context.dispatch_config.flow_directive"}
+					survey_goals:       {$ref: "context.dispatch_config.survey_goals"}
+					working_directory:  {$ref: "context.mission.config.working_directory"}
+					interactive_prompt: {$ref: "context.dispatch_config.interactive_prompt", default: ""}
 				}
 			}
 		}

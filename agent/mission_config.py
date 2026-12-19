@@ -127,6 +127,11 @@ class MissionYAMLConfig(BaseModel):
     # entry is one consumer session whose findings reopen functional work, so
     # the phase re-enters by design; this is the bound that makes it terminate.
     polish_max_entries: int = Field(default=1, ge=1)
+    # The functional survey (see MissionConfig.functional_survey): one play
+    # session confirms many functional goals before the one-by-one sweep.
+    # Default off; the tier runner sets it for contemplator arms unless the
+    # batch names on or off (TierRun.arm_survey).
+    functional_survey: bool = False
     # OPT-IN: design-phase domain research runs the deep_research sweep
     # instead of the one-shot search. Feasible as a daily only on batched
     # gpt-oss. Default off.
@@ -244,6 +249,7 @@ def mission_config_for(merged: MissionYAMLConfig, working_dir: str) -> MissionCo
         max_wall_clock_s=merged.max_wall_clock,
         corpus_target=merged.corpus_target,
         polish_max_entries=merged.polish_max_entries,
+        functional_survey=merged.functional_survey,
         llmvp_domains=dict(merged.llmvp_domains),
         fleet=dict(merged.fleet),
         knobs=dict(merged.knobs),

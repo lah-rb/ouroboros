@@ -82,6 +82,18 @@ class MissionConfig(BaseModel):
     # design and needs a bound, not a completion condition. 1 = one honest
     # consumer pass. See flow_sets.PhaseRule(kind="polish_pending").
     polish_max_entries: int = 1
+    # The functional SURVEY (flows/code_core/survey.cue): before the
+    # functional sweep tests its goals one per cycle, ONE play session runs a
+    # route through the whole program and confirms every goal it shows
+    # working, each by a quote of what the program printed. The goals it does
+    # not confirm go to the one-by-one sweep as before. Measured on a live
+    # run, the per-goal deliberation around each play test (charter,
+    # evaluation, check derivation) took 264 minutes beside 47 minutes of
+    # play. Off by default; the tier runner turns it on for contemplator arms
+    # unless the batch names on or off (agent/tier/runner.py
+    # TierRun.arm_survey), and a mission YAML or
+    # `mission create --functional-survey` sets it for any other mission.
+    functional_survey: bool = False
     effects_profile: EffectsProfile = "local"
     escalation_budget_usd: float | None = None
     escalation_tokens_used: int = 0
@@ -1356,6 +1368,11 @@ class MissionState(BaseModel):
     # and spend a replan each time. Plain list, appended in place (the
     # polish_entries pattern), never a CRDT set.
     polish_designed: list[str] = Field(default_factory=list)
+    # The functional survey has been dispatched (config.functional_survey).
+    # Set AT dispatch and saved before the survey flow runs, so a survey that
+    # crashes, is parked, or books nothing is never dispatched a second time:
+    # the one-by-one sweep takes every goal it did not confirm.
+    survey_dispatched: bool = False
     # Common-cause failure signatures the regression sweep has ALREADY
     # escalated (2026-08-28). One escalate session per signature: listed on
     # dispatch, un-listed when a wave contains no failure matching it

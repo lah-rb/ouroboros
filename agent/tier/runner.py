@@ -67,7 +67,9 @@ every pause would push the inspection back by the time already run, and arms
 would stop being comparable.
 
 It continues with the batch's own top phase (STATE.json records it; `tier
-resume --top-phase` names another), never a default. `tier resume --serve
+resume --top-phase` names another), never a default, and with the batch's
+functional-survey override in the same way (`--functional-survey on|off`;
+none recorded, the league decides: TierRun.arm_survey). `tier resume --serve
 <config>` boots a VARIANT of the arm's config for it from there on: the same
 model under other serving settings, a routing lean say (serve_refusal). The
 arm keeps its label, workspace and clock; its row's ``served`` names every
@@ -255,6 +257,25 @@ def arm_league(arm: str) -> tuple[str, str]:
         return arm[:-3], "grinder"
     league = config_league(arm)
     return arm, ("grinder" if league == "both" else league)
+
+
+def mission_create_argv(mission: str, work: Path, top_phase: str, survey: bool) -> list:
+    """The `mission create` command a fresh arm runs, after the interpreter;
+    ``survey`` adds --functional-survey (TierRun.arm_survey decides it)."""
+    argv = [
+        "ouroboros.py",
+        "mission",
+        "create",
+        "--mission_config",
+        mission,
+        "--working-dir",
+        str(work),
+        "--top-phase",
+        top_phase,
+    ]
+    if survey:
+        argv.append("--functional-survey")
+    return argv
 
 
 def _mission_doc(work: Path) -> dict:
@@ -826,6 +847,10 @@ class TierRun:
     # inspection. STATE.json records both, so a later reader can tell.
     contemplator_cycles: Optional[int] = None
     contemplator_wall: Optional[str] = None
+    # The functional survey for every arm this batch creates: "on" or "off"
+    # (`tier run|resume --functional-survey`), or None for the league's
+    # default (arm_survey). STATE.json records it, so a resumed batch keeps it.
+    functional_survey: Optional[str] = None
     base: Path = field(default_factory=Path)
     # The day this batch began (YYYY-MM-DD), stamped on every result row. Set
     # by execute() for a fresh base; a re-entry keeps the prior STATE.json's
@@ -852,6 +877,19 @@ class TierRun:
         if league == "contemplator":
             return self.contemplator_wall or CONTEMPLATOR_WALL
         return self.wall
+
+    def arm_survey(self, league: str) -> bool:
+        """Whether an arm in ``league`` runs the functional survey (one play
+        session that confirms many functional goals before the one-by-one
+        sweep; MissionConfig.functional_survey). The batch's override
+        (functional_survey "on"/"off") wins for every arm; without one a
+        contemplator arm runs it and any other does not. The league is the
+        arm's (arm_league), so by default the `[c]` arm of a league:both model
+        runs the survey and its `[g]` arm does not. Any other override value
+        is refused."""
+        if self.functional_survey is None:
+            return league == "contemplator"
+        return {"on": True, "off": False}[self.functional_survey]
 
     # Arms this base has EVER run, adopted from a prior STATE.json on
     # re-entry. `arms` narrows to the remaining queue on a resume, and
@@ -970,6 +1008,9 @@ class TierRun:
             "contemplator_wall": self.contemplator_wall,
             # What `tier resume` continues with unless told otherwise.
             "top_phase": self.top_phase,
+            # The survey override, None when the league decides (arm_survey);
+            # `tier resume` continues with it unless told otherwise.
+            "functional_survey": self.functional_survey,
             "run_date": self.run_date,
             "results": [r.__dict__ for r in self.results],
             **kw,
@@ -1609,19 +1650,14 @@ class TierRun:
         # league placement, and a number covering only the last leg would
         # inflate the rate of exactly the arms whose rate is in question.
         prior_elapsed = float((resume or {}).get("prior_elapsed_s", 0.0) or 0.0)
+        # A fresh arm's mission is created with it; a resumed one keeps what
+        # its mission was created with.
+        survey = self.arm_survey(league)
         if resume is None:
             create = subprocess.run(
                 [
                     sys.executable,
-                    "ouroboros.py",
-                    "mission",
-                    "create",
-                    "--mission_config",
-                    self.mission,
-                    "--working-dir",
-                    str(work),
-                    "--top-phase",
-                    self.top_phase,
+                    *mission_create_argv(self.mission, work, self.top_phase, survey),
                 ],
                 cwd=ROOT,
                 capture_output=True,
@@ -1693,8 +1729,8 @@ class TierRun:
             )
         else:
             self.log(
-                f"  mission running (league={league}, wall {wall} = first "
-                f"inspection"
+                f"  mission running (league={league}, functional survey "
+                f"{'on' if survey else 'off'}, wall {wall} = first inspection"
                 + (f", cap {self.cyc_cap} cycles" if remaining_cycles else "")
                 + ")"
             )
@@ -1974,7 +2010,9 @@ class TierRun:
         # class the later phases exist to catch.
         self.log(
             f"    mission={self.mission} rubric={_rubric_version()} "
-            f"top_phase={self.top_phase} base={self.base}"
+            f"top_phase={self.top_phase} "
+            f"functional_survey={self.functional_survey or 'by league'} "
+            f"base={self.base}"
         )
         t0 = self.clock.time()
 

@@ -686,6 +686,7 @@ def _last_turn_blocks() -> str:
 
 _AUTHOR = Prompt("diagnose/author_test")
 _DERIVE = Prompt("interact/derive_goal_acceptance")
+_SURVEY_DERIVE = Prompt("survey/derive_goal_acceptance")
 _SEED = Built("the diagnosis seed after an earlier round", _diagnosis_seed)
 _RECENT = Built("the charter's recent issues", _recent_issues_of_every_fate)
 _QG_RETEST = Built(
@@ -836,6 +837,42 @@ RULES = [
     EarnedRule(
         rule="derive: an interactive program is still checkable",
         source=_DERIVE,
+        anchors=("STILL CHECKABLE", "printf"),
+        absent=("NO robust shell-checkable end-state",),
+        evidence=(
+            "qwen3.8 polish campaign, 9dadc4c6 (2026-08-26): the model quoted the "
+            "closing hint 'NO robust shell-checkable end-state' in its reasoning "
+            "and returned no checks; 8 of 15 goals completed with zero checks."
+        ),
+    ),
+    # The functional survey's batch derivation restates the three rules above
+    # (its legacy section format cannot include the single prompt's text).
+    EarnedRule(
+        rule="survey derive: no check on a file the program writes at runtime",
+        source=_SURVEY_DERIVE,
+        anchors=("NEVER ASSERT ON A FILE THE PROGRAM WRITES AT RUNTIME",),
+        absent=("saves/slot1.json",),
+        evidence=(
+            "hy3, 58380bd6 (2026-08-09): a derived `test -f save.json` reopened "
+            "five goals per sweep wave and drove the quit goal to 51 retests."
+        ),
+    ),
+    EarnedRule(
+        rule="survey derive: pin the goal's invariant, not the session's walk",
+        source=_SURVEY_DERIVE,
+        anchors=(
+            "PIN THE GOAL'S INVARIANT, NEVER THIS SESSION'S FINGERPRINT",
+            "would this check pass for a different",
+        ),
+        evidence=(
+            "the quit goal, 304dcef3 (2026-08-07): the derived check "
+            "current_room_id=='room4' and inventory==['sword'] pinned one "
+            "session's walk and vetoed every later pass (8 needless diagnoses)."
+        ),
+    ),
+    EarnedRule(
+        rule="survey derive: an interactive program is still checkable",
+        source=_SURVEY_DERIVE,
         anchors=("STILL CHECKABLE", "printf"),
         absent=("NO robust shell-checkable end-state",),
         evidence=(
@@ -1318,6 +1355,25 @@ RULES = [
             "gpt-oss parallel run, 330d798c (2026-06-12): the CoT audit found "
             "cross-wired dialogue and no-op effects noticed in thinking and "
             "never reported."
+        ),
+    ),
+    EarnedRule(
+        rule="survey evaluation: a thing that seems off is reported, never waved through",
+        source=Prompt("survey/evaluate_rules"),
+        anchors=("it is NOT okay",),
+        evidence=(
+            "gpt-oss parallel run, 330d798c (2026-06-12): the CoT audit found "
+            "cross-wired dialogue and no-op effects noticed in thinking and "
+            "never reported."
+        ),
+    ),
+    EarnedRule(
+        rule="survey charter: the route reaches the end of the program",
+        source=Prompt("survey/charter"),
+        anchors=("reaches the END of the", "a goal that fits later is tested later"),
+        evidence=(
+            "the live runs behind the survey (operator, 2026-12-19): the cycle "
+            "cap parked the one-by-one sweep before the end game was ever tested."
         ),
     ),
     EarnedRule(

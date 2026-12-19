@@ -307,6 +307,14 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("mission_actions", ("functional_sweep_next", "harvest_quality_findings")),
     (
+        "survey_actions",
+        (
+            "check_survey_evidence",
+            "store_survey_acceptance",
+            "book_survey_results",
+        ),
+    ),
+    (
         "polish_actions",
         (
             "mark_quality_verified",

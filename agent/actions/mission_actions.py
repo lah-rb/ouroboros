@@ -4445,8 +4445,139 @@ async def _verify_only_recert(goal: Any, effects: Any) -> bool:
     return True
 
 
+def complete_functional_goal(goal: Any) -> None:
+    """Complete a functional goal a play test confirmed: the sweep's step for
+    an interact success, and the survey's booking for each goal it confirmed
+    (survey_actions.action_book_survey_results). The caller saves."""
+    goal.status = "complete"
+    # Bidirectional regression sweep: a genuine full-bar re-cert clears
+    # the sweep-provenance marker (MANDATORY — a later harvester/test-gate
+    # reopen must not inherit stale auto-complete eligibility) and re-arms
+    # the flip-flop guard (permissive: a future distinct break may
+    # auto-complete again after a real re-verification here).
+    goal.regression_reopened = False
+    goal.regression_autocompleted = False
+    goal.regression_check_failed = False
+    # The flag's claim — "this capability does not exist yet" — is
+    # discharged the moment the built feature passes verification.
+    # It was never cleared (2026-08-28), and the "only the first
+    # dispatch differs" guard reads goal.reports, which the archive
+    # sweep EMPTIES on completion — so a reopened built goal
+    # time-travelled back to "never built": explore charter with a
+    # false premise ("does not exist yet" about a verified feature),
+    # and _sweep_capability_build consuming even SUCCESSFUL
+    # verifications into diagnose (daac8ab: interact:success →
+    # diagnose ×8; escape only via an incidental edit re-arming the
+    # walk). Cleared here, every reopen path rides the verify
+    # charter and success completes normally.
+    if getattr(goal, "capability_absent", False):
+        goal.capability_absent = False
+        logger.info(
+            "Functional sweep: '%s' capability BUILT and verified — "
+            "clearing capability_absent (reopens verify, not explore)",
+            goal.description[:50],
+        )
+    # failed_attempts survive completion — the archive sweep
+    # relocates them (retry patterns are mining material).
+    logger.info("Functional sweep: '%s' completed", goal.description[:50])
+
+
+# ── The functional survey's dispatch ─────────────────────────────────
+#
+# The operator's ruling that started it: "front loading a flow that play
+# tests for evidence of multiple goals confirmed working ... If the artifact
+# produced isn't functional enough to test then the step gives up and hands
+# the badly broken artifact to the one by one sweep. If it works well it is an
+# opportunity to clear many goals at once and focus on the broken stuff."
+# Measured on the live run that asked for it: 172 short session turns of play
+# took 47 minutes, the per-goal deliberation around them (charter,
+# evaluation, regression-check derivation: 69 turns) took 264.
+
+
+def _startup_goal_complete(mission: Any) -> bool:
+    """True when the mission has the synthetic startup goal and it is
+    complete. The startup goal is the functional goal marked
+    ``interaction_mode == "deterministic"`` (action_derive_project_goals, the
+    mark _regress_startup_goal reads); a program not known to start cleanly
+    is not surveyed."""
+    startup = [
+        g
+        for g in mission.goals
+        if g.type == "functional" and g.interaction_mode == "deterministic"
+    ]
+    return bool(startup) and all(g.status == "complete" for g in startup)
+
+
+def _survey_eligible(goal: Any) -> bool:
+    """A goal the survey may confirm: one the one-by-one sweep would send to
+    its default verify play test (_sweep_first_test's last branch) and that
+    nothing has tested yet. The repair-profile branches are mission-wide and
+    _sweep_survey refuses them; quality-gate goals are origin "quality_gate"
+    and capability_absent goals are explored, not verified, so neither
+    qualifies here. A goal that carries acceptance checks has its own
+    regression path (the verify-only rung, interact's stored-check veto), which
+    a survey confirmation would bypass, so it is left to the sweep."""
+    return (
+        goal.type == "functional"
+        and goal.status == "incomplete"
+        and not goal.reports
+        and goal.interaction_mode == "exploratory"
+        and goal.origin == "design"
+        and not goal.capability_absent
+        and not goal.acceptance_checks
+    )
+
+
+async def _sweep_survey(
+    mission: Any, effects: Any, interactive_prompt: str
+) -> StepOutput | None:
+    """The functional survey's dispatch, or None when it does not run.
+
+    It runs once per mission (survey_dispatched), when the config asks for it
+    (config.functional_survey), the startup goal is complete, the mission is
+    not on the repair profile (whose goals the sweep sends to the repo's own
+    tests or straight to diagnosis), and at least two goals are eligible
+    (_survey_eligible): one goal is the one-by-one sweep's case. The flag is
+    set and saved HERE, before the survey runs, so a survey that crashes is
+    never dispatched twice. The survey books its own per-goal results, so the
+    dispatch names no goal."""
+    from agent.actions.pipeline_actions import is_repair_profile
+
+    if not mission.config.functional_survey or mission.survey_dispatched:
+        return None
+    if not _startup_goal_complete(mission) or is_repair_profile(mission):
+        return None
+    eligible = [g for g in mission.goals if _survey_eligible(g)]
+    if len(eligible) < 2:
+        return None
+    mission.survey_dispatched = True
+    if effects:
+        await effects.save_mission(mission)
+    dispatch_config = {
+        "flow": "survey",
+        "flow_directive": (
+            "Survey the whole program in one play session: play a route from "
+            "its start to its end and exercise each listed goal on the way."
+        ),
+        "survey_goals": [{"id": g.id, "description": g.description} for g in eligible],
+        "interactive_prompt": interactive_prompt,
+    }
+    logger.info(
+        "Functional sweep: surveying %d goals in one play session", len(eligible)
+    )
+    return _dispatch_out(
+        dispatch_config,
+        f"Functional sweep: surveying {len(eligible)} goals in one play session",
+        "needs_survey",
+    )
+
+
 async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
     """Find the next incomplete functional goal and determine what it needs.
+
+    Once per mission, when config.functional_survey asks for it, the survey
+    goes first: needs_survey dispatches one play session over every goal
+    still waiting for its first play test (_sweep_survey).
 
     For each incomplete functional goal (in derivation order):
       - No interact report yet → needs_test=True (dispatch interact)
@@ -4504,6 +4635,13 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
     interactive_prompt = (
         env_config.get("interactive_prompt", "") if isinstance(env_config, dict) else ""
     )
+
+    # The functional survey, once per mission when the config asks for it:
+    # one play session over the whole program before any goal is tested on
+    # its own (see _sweep_survey).
+    survey = await _sweep_survey(mission, effects, interactive_prompt)
+    if survey is not None:
+        return survey
 
     # Track whether we can make progress on any goal
     made_progress = False
@@ -4572,40 +4710,18 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
 
         # interact success means goal_met was true (the flow routes on this)
         if report_role == "play_test" and report_status == "success":
-            goal.status = "complete"
-            # Bidirectional regression sweep: a genuine full-bar re-cert clears
-            # the sweep-provenance marker (MANDATORY — a later harvester/test-gate
-            # reopen must not inherit stale auto-complete eligibility) and re-arms
-            # the flip-flop guard (permissive: a future distinct break may
-            # auto-complete again after a real re-verification here).
-            goal.regression_reopened = False
-            goal.regression_autocompleted = False
-            goal.regression_check_failed = False
-            # The flag's claim — "this capability does not exist yet" — is
-            # discharged the moment the built feature passes verification.
-            # It was never cleared (2026-08-28), and the "only the first
-            # dispatch differs" guard reads goal.reports, which the archive
-            # sweep EMPTIES on completion — so a reopened built goal
-            # time-travelled back to "never built": explore charter with a
-            # false premise ("does not exist yet" about a verified feature),
-            # and _sweep_capability_build consuming even SUCCESSFUL
-            # verifications into diagnose (daac8ab: interact:success →
-            # diagnose ×8; escape only via an incidental edit re-arming the
-            # walk). Cleared here, every reopen path rides the verify
-            # charter and success completes normally.
-            if getattr(goal, "capability_absent", False):
-                goal.capability_absent = False
-                logger.info(
-                    "Functional sweep: '%s' capability BUILT and verified — "
-                    "clearing capability_absent (reopens verify, not explore)",
-                    goal.description[:50],
-                )
-            # failed_attempts survive completion — the archive sweep
-            # relocates them (retry patterns are mining material).
-            logger.info("Functional sweep: '%s' completed", goal.description[:50])
+            complete_functional_goal(goal)
             if effects:
                 await effects.save_mission(mission)
             made_progress = True
+            # The completion just booked may be the startup goal's, the last
+            # condition the survey waits for: asked again here, the survey
+            # goes out before the loop sends the next goal to a play test of
+            # its own (an interact-verified startup goal completes only in
+            # this loop, after the check above it has run).
+            survey = await _sweep_survey(mission, effects, interactive_prompt)
+            if survey is not None:
+                return survey
             continue
 
         # Last report was file_ops — check if it succeeded or failed

@@ -1,0 +1,58 @@
+# Prompt template: survey/evaluate_rules
+#
+# The functional survey's verdict (flows/code_core/survey.cue
+# evaluate_in_session / evaluate_outcome): one entry per goal in the survey
+# list, judged from the one session that played the whole program. The
+# envelope renders schemas/survey_evaluation.json's example.
+#
+# A `confirmed` entry is booked only when every line of its quote is a line
+# the named turn printed (survey_actions.check_survey_evidence); every other
+# entry leaves its goal to the one-by-one functional sweep, which tests it
+# again on its own. The rules on what counts as a goal working are
+# interact/evaluate_rules', applied per goal.
+#
+# Sections before this one: the evaluator persona, the test objective, the
+# goal list (survey_goal_list: each goal_id with its description), and on
+# the stateless path the session transcript ([Turn N] per turn).
+
+id: survey/evaluate_rules
+content: |
+  Judge every goal in the goal list above from what the session actually
+  showed, and give each goal one entry. Ground every judgment in the
+  terminal evidence: if no output supports a claim, don't make the claim.
+
+  - `confirmed`: a turn of the session shows the goal doing ITS JOB — the
+    response AND the consequence the feature exists to produce. The message
+    is not the mechanic: a remove that prints "Removed" while the listing
+    still shows the entry has not been confirmed; a save that prints
+    "Saved" but loses half the state on reload has not been confirmed. Put
+    that turn's number (its [Turn N] label) in `turn`, and copy into
+    `output_quote` the lines the program printed at that turn that show it:
+    whole lines, exactly as they appear, same words, case and punctuation.
+    Quote what the program printed, never the input the tester typed and
+    never your own summary of it.
+  - `failed`: the session exercised the goal and the program did not do
+    what the goal describes — an error, a wrong or empty response, or a
+    consequence that contradicts the message. In `note`, state what the
+    goal required and what was observed in its place.
+  - `not_exercised`: the session never reached the goal, or what it saw
+    is not enough to tell.
+  - `turn` is null and `output_quote` is empty on every entry that is not
+    `confirmed`.
+  - Judge each goal only by its own capability: never fail a goal because
+    the session did not do something else first.
+  - Copy each `goal_id` exactly as the list gives it.
+  - `note`: one sentence on what the session did for this goal and what it
+    saw.
+
+  Every confirmation is checked: the framework looks up the turn you name
+  and keeps the confirmation only when each quoted line is a line that turn
+  printed. A confirmation it cannot find there counts as not exercised, and
+  the goal is tested again on its own. When the outcome that proves a goal
+  shows over several turns, name the turn that shows the outcome.
+
+  `headline`: one line on how far the session got and what held up.
+  `summary`: the route the session actually played, where it ended, and
+  everything that seemed off on the way, for goals that passed too. If you
+  catch yourself thinking "I noticed X, but that's okay", it is NOT okay:
+  put X in the summary.

@@ -11232,6 +11232,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.needs_survey == true",
+              "transition": "dispatch_functional_survey"
+            },
+            {
               "condition": "result.needs_test == true",
               "transition": "dispatch_functional_test"
             },
@@ -11498,6 +11502,42 @@
             },
             "charter_mode": {
               "$ref": "context.dispatch_config.charter_mode",
+              "default": ""
+            }
+          }
+        }
+      },
+      "dispatch_functional_survey": {
+        "action": "noop",
+        "description": "Play-test the whole program once for evidence of many goals",
+        "context": {
+          "required": [
+            "dispatch_config",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "survey",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "flow_directive": {
+              "$ref": "context.dispatch_config.flow_directive"
+            },
+            "survey_goals": {
+              "$ref": "context.dispatch_config.survey_goals"
+            },
+            "working_directory": {
+              "$ref": "context.mission.config.working_directory"
+            },
+            "interactive_prompt": {
+              "$ref": "context.dispatch_config.interactive_prompt",
               "default": ""
             }
           }
@@ -16691,6 +16731,953 @@
     },
     "entry": "scan"
   },
+  "survey": {
+    "flow": "survey",
+    "version": 1,
+    "description": "One play session over the whole program that confirms many functional\ngoals at once, each by a quote of what the program printed at a named\nturn. Confirmed goals complete with a report; the rest are left to the\none-by-one functional sweep. Gives up, booking nothing, when the\nprogram cannot be played or nothing is confirmed.",
+    "role": "play_test",
+    "max_steps": 200,
+    "context_tier": "flow_directive",
+    "returns": {
+      "goals_confirmed": {
+        "type": "list",
+        "from": "context.survey_verified",
+        "optional": true
+      },
+      "goals_not_confirmed": {
+        "type": "list",
+        "from": "context.survey_findings",
+        "optional": true
+      }
+    },
+    "projections": {
+      "interaction_context": {
+        "materializer": "project_interaction_context",
+        "params": {
+          "mission_id": {
+            "$ref": "input.mission_id"
+          }
+        },
+        "required": false
+      }
+    },
+    "input": {
+      "required": [
+        "mission_id",
+        "flow_directive",
+        "survey_goals"
+      ],
+      "optional": [
+        "working_directory",
+        "interaction_context",
+        "interactive_prompt"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.6"
+      }
+    },
+    "steps": {
+      "snapshot_workspace": {
+        "action": "snapshot_workspace",
+        "description": "Record the workspace file listing before the session runs",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "gather_context"
+            }
+          ]
+        },
+        "publishes": [
+          "workspace_snapshot"
+        ],
+        "terminal": false
+      },
+      "gather_context": {
+        "action": "flow",
+        "description": "",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "context_budget": 6
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "size_world"
+            }
+          ]
+        },
+        "publishes": [
+          "project_manifest",
+          "repo_map_formatted"
+        ],
+        "terminal": false,
+        "flow": "prepare_context",
+        "input_map": {
+          "working_directory": {
+            "$ref": "input.working_directory"
+          },
+          "task_description": {
+            "$ref": "input.flow_directive",
+            "default": ""
+          },
+          "target_file_path": {
+            "$ref": "input.target_file_path",
+            "default": ""
+          }
+        }
+      },
+      "size_world": {
+        "action": "size_world_view",
+        "description": "Show the world's data files whole when they fit, else as an index to pull from",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.world_indexed == true",
+              "transition": "offer_world_menu"
+            },
+            {
+              "condition": "true",
+              "transition": "plan_survey"
+            }
+          ]
+        },
+        "publishes": [
+          "interaction_context_view",
+          "world_base_tokens",
+          "world_pulls",
+          "world_pulls_block",
+          "world_feedback"
+        ],
+        "terminal": false
+      },
+      "offer_world_menu": {
+        "action": "inference",
+        "description": "Pull the world entries the route needs before writing the charter",
+        "context": {
+          "required": [],
+          "optional": [
+            "interaction_context_view",
+            "world_pulls_block",
+            "world_feedback",
+            "world_pulls"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/charter_author",
+              "required": false
+            },
+            {
+              "type": "problem",
+              "template": "interact/test_objective_bounded",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "context.world_brief"
+              },
+              "title": "The project and its world (large files as an index of entries)",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "context.world_pulls_block"
+              },
+              "title": "Entries you pulled",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "context.world_feedback"
+              },
+              "title": "Previous request",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "interact/world_drilldown_instruction",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "plan_survey",
+            "no_answer": "plan_survey",
+            "options": {
+              "pull_entry": "fetch_world_entry",
+              "proceed": "plan_survey"
+            }
+          },
+          "config": {
+            "temperature": "t*0.3",
+            "max_tokens": 8192,
+            "effort": 0
+          },
+          "retries": 2,
+          "rewind_on_retry": false,
+          "response": {
+            "options": {
+              "pull_entry": {
+                "key": "pull_entry",
+                "description": "Read one world entry whole before writing the charter",
+                "arg": {
+                  "name": "entry_ref",
+                  "description": "file:/pointer \u2014 e.g. data.json:/entries/3"
+                }
+              },
+              "proceed": {
+                "key": "proceed",
+                "description": "I have what the route needs \u2014 write the charter now"
+              }
+            },
+            "publish_selection": "world_request"
+          }
+        },
+        "pre_compute": [
+          {
+            "formatter": "render_interaction_context",
+            "output_key": "world_brief",
+            "params": {
+              "source": {
+                "$ref": "context.interaction_context_view"
+              }
+            }
+          }
+        ],
+        "config": {},
+        "publishes": [],
+        "terminal": false
+      },
+      "fetch_world_entry": {
+        "action": "fetch_world_entry",
+        "description": "Read one world entry by pointer from the whole data file",
+        "context": {
+          "required": [],
+          "optional": [
+            "world_request_arg",
+            "world_pulls",
+            "world_base_tokens"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "offer_world_menu"
+            }
+          ]
+        },
+        "publishes": [
+          "world_pulls",
+          "world_pulls_block",
+          "world_feedback"
+        ],
+        "terminal": false
+      },
+      "plan_survey": {
+        "action": "inference",
+        "description": "Write the charter for one session that plays the whole program",
+        "context": {
+          "required": [],
+          "optional": [
+            "project_manifest",
+            "repo_map_formatted",
+            "interaction_context_view",
+            "world_pulls_block"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "prose",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/charter_author",
+              "required": false
+            },
+            {
+              "type": "problem",
+              "template": "interact/test_objective_bounded",
+              "required": false
+            },
+            {
+              "type": "context_files",
+              "template": "interact/project_and_code_structure",
+              "required": false
+            },
+            {
+              "type": "target_entity",
+              "ref": {
+                "$ref": "context.survey_goal_list"
+              },
+              "title": "Goals to exercise",
+              "required": false
+            },
+            {
+              "type": "dependencies",
+              "ref": {
+                "$ref": "context.interaction_brief"
+              },
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "context.world_pulls_block"
+              },
+              "title": "World entries you pulled",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "survey/charter",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "run_session",
+            "no_answer": "end_session_gave_up"
+          },
+          "config": {
+            "temperature": "t*0.4",
+            "effort": 75
+          },
+          "retries": 3,
+          "rewind_on_retry": false,
+          "response": {}
+        },
+        "pre_compute": [
+          {
+            "formatter": "render_interaction_context",
+            "output_key": "interaction_brief",
+            "params": {
+              "source": {
+                "$ref": "context.interaction_context_view"
+              }
+            }
+          },
+          {
+            "formatter": "format_project_file_list",
+            "output_key": "project_file_list",
+            "params": {
+              "source": {
+                "$ref": "context.project_manifest"
+              }
+            }
+          },
+          {
+            "formatter": "format_survey_goals",
+            "output_key": "survey_goal_list",
+            "params": {
+              "source": {
+                "$ref": "input.survey_goals"
+              }
+            }
+          }
+        ],
+        "config": {},
+        "publishes": [
+          "execution_persona"
+        ],
+        "terminal": false
+      },
+      "run_session": {
+        "action": "flow",
+        "description": "Play the charter's route through the whole program",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "len(context.get('session_history') or []) > 0",
+              "transition": "choose_eval_mode"
+            },
+            {
+              "condition": "true",
+              "transition": "end_session_gave_up"
+            }
+          ]
+        },
+        "publishes": [
+          "terminal_output",
+          "inference_session_id",
+          "session_history"
+        ],
+        "terminal": false,
+        "flow": "run_session",
+        "input_map": {
+          "execution_persona": {
+            "$ref": "context.execution_persona"
+          },
+          "working_directory": {
+            "$ref": "input.working_directory"
+          },
+          "expected_prompt": {
+            "$ref": "input.interactive_prompt",
+            "default": ""
+          }
+        }
+      },
+      "choose_eval_mode": {
+        "action": "probe_eval_context",
+        "description": "Evaluate in the tester's session when the verdict fits there, else stateless",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {
+          "objective_key": "flow_directive",
+          "templates": [
+            "personas/interact_evaluator",
+            "survey/evaluate_rules"
+          ]
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.in_session_fits == true",
+              "transition": "evaluate_in_session"
+            },
+            {
+              "condition": "true",
+              "transition": "release_session_for_eval"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "release_session_for_eval": {
+        "action": "end_inference_session",
+        "description": "Release the tester's session so the evaluation runs stateless",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "evaluate_outcome"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "evaluate_in_session": {
+        "action": "inference",
+        "description": "Judge every surveyed goal in the tester's session",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "json_document",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/interact_evaluator",
+              "required": false
+            },
+            {
+              "type": "problem",
+              "template": "interact/test_objective_bounded",
+              "required": false
+            },
+            {
+              "type": "target_entity",
+              "ref": {
+                "$ref": "context.survey_goal_list"
+              },
+              "title": "Goals to judge",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "survey/evaluate_rules",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "check_evidence",
+            "no_answer": "end_session_gave_up"
+          },
+          "config": {
+            "temperature": "t*0.4",
+            "effort": 75
+          },
+          "retries": 3,
+          "rewind_on_retry": false,
+          "response": {
+            "schema_id": "survey_evaluation"
+          }
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_survey_goals",
+            "output_key": "survey_goal_list",
+            "params": {
+              "source": {
+                "$ref": "input.survey_goals"
+              }
+            }
+          }
+        ],
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
+        "terminal": false
+      },
+      "evaluate_outcome": {
+        "action": "inference",
+        "description": "Judge every surveyed goal from the session's transcript",
+        "context": {
+          "required": [],
+          "optional": [
+            "terminal_output"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "json_document",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/interact_evaluator",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "context.eval_session_tail"
+              },
+              "fit": "tail",
+              "required": false
+            },
+            {
+              "type": "problem",
+              "template": "interact/test_objective_bounded",
+              "required": false
+            },
+            {
+              "type": "target_entity",
+              "ref": {
+                "$ref": "context.survey_goal_list"
+              },
+              "title": "Goals to judge",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "survey/evaluate_rules",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "check_evidence",
+            "no_answer": "end_session_gave_up"
+          },
+          "config": {
+            "temperature": "t*0.4",
+            "effort": 75
+          },
+          "retries": 3,
+          "rewind_on_retry": false,
+          "response": {
+            "schema_id": "survey_evaluation"
+          }
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_survey_goals",
+            "output_key": "survey_goal_list",
+            "params": {
+              "source": {
+                "$ref": "input.survey_goals"
+              }
+            }
+          },
+          {
+            "formatter": "format_session_tail",
+            "output_key": "eval_session_tail",
+            "params": {
+              "source": {
+                "$ref": "context.terminal_output"
+              }
+            }
+          }
+        ],
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
+        "terminal": false
+      },
+      "check_evidence": {
+        "action": "check_survey_evidence",
+        "description": "Keep a confirmation only where its quote is what the named turn printed",
+        "context": {
+          "required": [
+            "inference_response",
+            "session_history"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.verified_count > 0",
+              "transition": "end_session_confirmed"
+            },
+            {
+              "condition": "true",
+              "transition": "end_session_gave_up"
+            }
+          ]
+        },
+        "publishes": [
+          "survey_verified",
+          "survey_findings",
+          "survey_headline",
+          "survey_summary"
+        ],
+        "terminal": false
+      },
+      "end_session_confirmed": {
+        "action": "end_inference_session",
+        "description": "Release the tester's session after the evaluation",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "derive_checks"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "derive_checks": {
+        "action": "inference",
+        "description": "Derive the regression checks for every confirmed goal in one reply",
+        "context": {
+          "required": [],
+          "optional": [
+            "terminal_output",
+            "survey_verified"
+          ]
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "survey/derive_goal_acceptance",
+          "context_keys": [
+            "session_tail",
+            "confirmed_goal_list"
+          ],
+          "input_keys": [],
+          "output": "parsed"
+        },
+        "fit": {
+          "session_tail": "tail"
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_session_tail",
+            "output_key": "session_tail",
+            "params": {
+              "source": {
+                "$ref": "context.terminal_output"
+              }
+            }
+          },
+          {
+            "formatter": "format_survey_goals",
+            "output_key": "confirmed_goal_list",
+            "params": {
+              "source": {
+                "$ref": "context.survey_verified"
+              }
+            }
+          }
+        ],
+        "config": {
+          "temperature": "t*0.1",
+          "effort": 75
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.tokens_generated > 0",
+              "transition": "store_checks"
+            },
+            {
+              "condition": "true",
+              "transition": "book_results"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_response"
+        ],
+        "terminal": false
+      },
+      "store_checks": {
+        "action": "store_survey_acceptance",
+        "description": "Run each derived check now, keep the passing ones on their goal",
+        "context": {
+          "required": [
+            "inference_response",
+            "survey_verified"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "book_results"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "book_results": {
+        "action": "book_survey_results",
+        "description": "Complete the confirmed goals with a report; note what the survey found about the rest",
+        "context": {
+          "required": [
+            "survey_verified"
+          ],
+          "optional": [
+            "survey_findings",
+            "survey_headline",
+            "survey_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "flush_transient_booked"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "flush_transient_booked": {
+        "action": "flush_transient_files",
+        "description": "Record the files the session created (test isolation)",
+        "context": {
+          "required": [],
+          "optional": [
+            "workspace_snapshot"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "report_booked"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "report_booked": {
+        "action": "noop",
+        "description": "Survey booked \u2014 the one-by-one sweep takes the rest",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "mission_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "last_goal_id": {
+              "$ref": "input.goal_id",
+              "default": ""
+            },
+            "last_status": "success"
+          }
+        }
+      },
+      "end_session_gave_up": {
+        "action": "end_inference_session",
+        "description": "Release the tester's session (a no-op when none is open)",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "flush_transient_gave_up"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "flush_transient_gave_up": {
+        "action": "flush_transient_files",
+        "description": "Record the files the session created (test isolation)",
+        "context": {
+          "required": [],
+          "optional": [
+            "workspace_snapshot"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "gave_up"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "gave_up": {
+        "action": "noop",
+        "description": "Survey gave up \u2014 the one-by-one sweep tests every goal",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "mission_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "last_goal_id": {
+              "$ref": "input.goal_id",
+              "default": ""
+            },
+            "last_status": "failed"
+          }
+        }
+      }
+    },
+    "entry": "snapshot_workspace"
+  },
   "build_contracts": {
     "flow": "build_contracts",
     "version": 1,
@@ -19652,6 +20639,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.needs_survey == true",
+              "transition": "dispatch_functional_survey"
+            },
+            {
               "condition": "result.needs_test == true",
               "transition": "dispatch_functional_test"
             },
@@ -19918,6 +20909,42 @@
             },
             "charter_mode": {
               "$ref": "context.dispatch_config.charter_mode",
+              "default": ""
+            }
+          }
+        }
+      },
+      "dispatch_functional_survey": {
+        "action": "noop",
+        "description": "Play-test the whole program once for evidence of many goals",
+        "context": {
+          "required": [
+            "dispatch_config",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "survey",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "flow_directive": {
+              "$ref": "context.dispatch_config.flow_directive"
+            },
+            "survey_goals": {
+              "$ref": "context.dispatch_config.survey_goals"
+            },
+            "working_directory": {
+              "$ref": "context.mission.config.working_directory"
+            },
+            "interactive_prompt": {
+              "$ref": "context.dispatch_config.interactive_prompt",
               "default": ""
             }
           }
@@ -21081,6 +22108,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.needs_survey == true",
+              "transition": "dispatch_functional_survey"
+            },
+            {
               "condition": "result.needs_test == true",
               "transition": "dispatch_functional_test"
             },
@@ -21347,6 +22378,42 @@
             },
             "charter_mode": {
               "$ref": "context.dispatch_config.charter_mode",
+              "default": ""
+            }
+          }
+        }
+      },
+      "dispatch_functional_survey": {
+        "action": "noop",
+        "description": "Play-test the whole program once for evidence of many goals",
+        "context": {
+          "required": [
+            "dispatch_config",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "survey",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "flow_directive": {
+              "$ref": "context.dispatch_config.flow_directive"
+            },
+            "survey_goals": {
+              "$ref": "context.dispatch_config.survey_goals"
+            },
+            "working_directory": {
+              "$ref": "context.mission.config.working_directory"
+            },
+            "interactive_prompt": {
+              "$ref": "context.dispatch_config.interactive_prompt",
               "default": ""
             }
           }
@@ -22510,6 +23577,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.needs_survey == true",
+              "transition": "dispatch_functional_survey"
+            },
+            {
               "condition": "result.needs_test == true",
               "transition": "dispatch_functional_test"
             },
@@ -22776,6 +23847,42 @@
             },
             "charter_mode": {
               "$ref": "context.dispatch_config.charter_mode",
+              "default": ""
+            }
+          }
+        }
+      },
+      "dispatch_functional_survey": {
+        "action": "noop",
+        "description": "Play-test the whole program once for evidence of many goals",
+        "context": {
+          "required": [
+            "dispatch_config",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "survey",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "flow_directive": {
+              "$ref": "context.dispatch_config.flow_directive"
+            },
+            "survey_goals": {
+              "$ref": "context.dispatch_config.survey_goals"
+            },
+            "working_directory": {
+              "$ref": "context.mission.config.working_directory"
+            },
+            "interactive_prompt": {
+              "$ref": "context.dispatch_config.interactive_prompt",
               "default": ""
             }
           }

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Any
 
 from agent.llm_json import parse_llm_json
 from agent.markdown_fence import extract_fenced_blocks
@@ -276,6 +277,14 @@ def _parse_completion_criteria(text: str) -> list[dict]:
         items = parsed
     else:
         items = []
+    return criteria_from_items(items)
+
+
+def criteria_from_items(items: Any) -> list[dict]:
+    """Derived check items ({command, description}) as stored criteria
+    [{command, name, required}]; an item with no command is skipped. Shared by
+    the single derivation's parser above and the survey's batch store, which
+    groups its items by goal first (survey_actions)."""
     out = []
     for item in items if isinstance(items, list) else []:
         if isinstance(item, dict) and str(item.get("command") or "").strip():

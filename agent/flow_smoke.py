@@ -142,6 +142,10 @@ SAMPLE_INPUTS: dict[str, object] = {
     "task_description": "Create main.py",
     "execution_persona": "You are a QA tester. Run the app and check basic "
     "functionality.",
+    "survey_goals": [
+        {"id": "goal-101", "description": "User can add a task to the list"},
+        {"id": "goal-102", "description": "User can remove a task from the list"},
+    ],
     "launch_command": "python main.py",
     "commands": ["echo 'hello'"],
     "brief": "What is the standard library way to parse TOML in Python 3.11+?",

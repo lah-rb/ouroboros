@@ -52,6 +52,82 @@ def test_a_fresh_arm_with_no_config_leaves_the_last_workspace(tmp_path, monkeypa
     assert (work / "artifact.py").read_text() == "kept\n"
 
 
+class _AtTheAgent(Exception):
+    """Raised where a fresh arm would start its agent: the arm got that far."""
+
+
+@pytest.mark.parametrize(
+    "league, override, surveyed",
+    [
+        ("contemplator", None, True),
+        ("grinder", None, False),
+        ("grinder", "on", True),
+        ("contemplator", "off", False),
+    ],
+    ids=[
+        "contemplator-by-league",
+        "grinder-by-league",
+        "grinder-told-on",
+        "contemplator-told-off",
+    ],
+)
+def test_a_fresh_arm_creates_its_mission_with_the_survey_its_batch_decides(
+    tmp_path, monkeypatch, league, override, surveyed
+):
+    """The functional survey (MissionConfig.functional_survey): without an
+    override the league decides — contemplator arms run it, the others do
+    not — and a batch's `--functional-survey on|off` wins for every arm (the
+    owner tests the survey on a grinder this way). The arm's `mission create`
+    carries the flag exactly when it runs, and it is the flag `mission
+    create` reads."""
+    import ouroboros
+
+    configs = tmp_path / "llmvp" / "configs"
+    configs.mkdir(parents=True)
+    (configs / "m.yaml").write_text(f"tier:\n  league: {league}\n")
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    base = tmp_path / "tier_run"
+    base.mkdir()
+    (base / "m_server.log").write_text("")
+    arm = TierRun(arms=["m"], base=base, functional_survey=override)
+    monkeypatch.setattr(arm, "_stop_server", lambda: True)
+    monkeypatch.setattr(arm, "_boot_server", lambda serve, slog: "")
+    monkeypatch.setattr(arm, "_read_machine", lambda: ("rig", ""))
+    calls: list[list[str]] = []
+
+    def run(cmd, **kw):
+        calls.append(list(cmd))
+        return runner.subprocess.CompletedProcess(cmd, 0, "", "")
+
+    def popen(cmd, **kw):
+        raise _AtTheAgent()
+
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
+    with pytest.raises(_AtTheAgent):
+        arm._run_arm(1, "m")
+
+    create = next(c for c in calls if "create" in c)
+    assert ("--functional-survey" in create) is surveyed
+    args = ouroboros.build_parser().parse_args(create[2:])
+    assert args.functional_survey is surveyed
+    assert args.top_phase == arm.top_phase
+
+
+def test_the_survey_override_is_recorded_for_a_resume(tmp_path):
+    """STATE.json carries the override (None: the league decides), which
+    `tier resume` continues with unless told otherwise."""
+    for override in ("on", "off", None):
+        run = TierRun(arms=["a"], base=tmp_path, functional_survey=override)
+        run._write_state()
+        assert runner.read_state(tmp_path)["functional_survey"] == override
+
+
+def test_a_survey_override_other_than_on_or_off_is_refused():
+    with pytest.raises(KeyError):
+        TierRun(arms=["a"], functional_survey="yes").arm_survey("grinder")
+
+
 class TestControl:
     """A control word must fire ONCE."""
 

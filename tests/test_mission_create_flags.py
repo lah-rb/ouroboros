@@ -108,6 +108,23 @@ def test_a_top_phase_off_the_ladder_is_refused_naming_the_rungs():
         )
 
 
+def test_the_functional_survey_is_off_unless_a_flag_or_the_yaml_asks(tmp_path):
+    """The survey (MissionConfig.functional_survey) is a mission fact: off by
+    default, on from `--functional-survey` or a YAML's `functional_survey:
+    true` (the tier runner passes the flag; tests/test_tier_runner.py)."""
+    for d in ("off", "flag", "yaml"):
+        (tmp_path / d).mkdir()
+    assert _create(tmp_path / "off", "--objective", "x")["functional_survey"] is False
+    assert _create(tmp_path / "flag", "--objective", "x", "--functional-survey")[
+        "functional_survey"
+    ]
+    yaml_path = tmp_path / "m.yaml"
+    yaml_path.write_text("objective: from yaml\nfunctional_survey: true\n")
+    assert _create(tmp_path / "yaml", "--mission_config", str(yaml_path))[
+        "functional_survey"
+    ]
+
+
 @pytest.mark.parametrize("flow_set", [*FLOW_SETS, "ingest_workspace"])
 def test_mission_create_stamps_greenfield_whatever_the_flow_set(flow_set):
     """ingest_workspace is a flow, not a set: no flow-set value makes a created
