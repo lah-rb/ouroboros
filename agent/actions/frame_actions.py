@@ -20,9 +20,11 @@ never live (this trapped Mistral in a 6× loop). This module keeps the project's
 """
 
 import ast as stdlib_ast
+import io
 import logging
 import re
 import textwrap
+import tokenize
 from enum import StrEnum
 
 from agent import languages
@@ -228,34 +230,81 @@ def statement_bindings(file_path, statement) -> set[str] | None:
     return names
 
 
+# Tokens that are no part of a statement.
+_NO_STATEMENT_TOKENS = (
+    tokenize.NL,
+    tokenize.COMMENT,
+    tokenize.INDENT,
+    tokenize.DEDENT,
+    tokenize.ENCODING,
+    tokenize.ENDMARKER,
+)
+
+
+def _logical_line_rows(code):
+    """The first and last source row of each logical line of ``code``, in
+    order, as the tokenizer reads them: a statement in brackets over several
+    rows is one line, comments and blank rows are none. Ends without a word
+    where the tokenizer gives up."""
+    first = None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(code).readline):
+            if tok.type in _NO_STATEMENT_TOKENS:
+                continue
+            if first is None:
+                first = tok.start[0]
+            if tok.type == tokenize.NEWLINE:
+                yield first, tok.start[0]
+                first = None
+    except (tokenize.TokenError, SyntaxError):
+        return
+
+
+def _one_import(statement) -> bool:
+    """Whether ``statement`` is one import statement and nothing else."""
+    try:
+        body = stdlib_ast.parse(statement).body
+    except SyntaxError:
+        return False
+    return len(body) == 1 and isinstance(body[0], _IMPORT_NODES)
+
+
 def split_leading_imports(file_path, code) -> tuple[list[str], str]:
     """The import statements a symbol reply puts above its symbol, and the
-    reply without them: ``(imports, rest)``.
+    reply without them: ``(imports, rest)``, the rest dedented.
 
     The symbol edits (add_symbol, patch) splice a reply where the symbol
     goes, which is no place for an import (inside a class it binds a class
     attribute, at the end of a module it is E402). Their prompts ask for a
     needed import as leading lines, and file_ops hands those to the
-    module-frame editor. Python only; a reply with no leading import, or one
-    that does not parse, comes back unchanged."""
+    module-frame editor.
+
+    The reply is read a statement at a time, each at its own indentation.
+    The prompts ask for the import at column 0 and for the symbol at its
+    indentation in the file, so above a method the two do not share one and
+    the reply is no module a parser accepts whole.
+
+    Python only. A reply with no leading import, or whose symbol under the
+    imports does not parse, comes back unchanged."""
     if not str(file_path).endswith(".py"):
         return [], code
-    body = textwrap.dedent(code)
-    try:
-        tree = stdlib_ast.parse(body)
-    except SyntaxError:
-        return [], code
-    lines = body.splitlines()
+    lines = code.splitlines()
     imports: list[str] = []
     end = 0
-    for node in tree.body:
-        if not isinstance(node, _IMPORT_NODES):
+    for first, last in _logical_line_rows(code):
+        statement = textwrap.dedent("\n".join(lines[first - 1 : last])).strip()
+        if not _one_import(statement):
             break
-        imports.append("\n".join(lines[node.lineno - 1 : node.end_lineno]).strip())
-        end = node.end_lineno
+        imports.append(statement)
+        end = last
     if not imports:
         return [], code
-    return imports, "\n".join(lines[end:]).strip("\n") + "\n"
+    rest = textwrap.dedent("\n".join(lines[end:])).strip("\n") + "\n"
+    try:
+        stdlib_ast.parse(rest)
+    except SyntaxError:
+        return [], code
+    return imports, rest
 
 
 # ── Frame build / splice (deterministic, model-free) ─────────────────

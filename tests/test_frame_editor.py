@@ -498,6 +498,49 @@ def test_split_leading_imports_takes_them_off_the_symbol():
     assert split_leading_imports("m.go", "import re\n") == ([], "import re\n")
 
 
+def test_split_leading_imports_reads_an_import_at_column_0_above_an_indented_method():
+    """The rewrite prompts ask for both at once: the method at its indentation
+    in the file, and a needed import first, at column 0. Read as one module
+    that reply does not parse (the method is an unexpected indent under the
+    import), and it used to come back whole: the splice then refused the
+    method with "unexpected indent", three times running on one goal
+    (2026-12-19, a rewrite of a method that needed `random`)."""
+    from agent.actions.frame_actions import split_leading_imports
+
+    method = (
+        "    def _flee(self):\n"
+        "        if random.random() < 0.5:\n"
+        "            return 'away'\n"
+        "        return 'blocked'\n"
+    )
+    dedented = (
+        "def _flee(self):\n"
+        "    if random.random() < 0.5:\n"
+        "        return 'away'\n"
+        "    return 'blocked'\n"
+    )
+    # The two shapes the model sent, with and without a blank line between.
+    assert split_leading_imports("m.py", "import random\n" + method) == (
+        ["import random"],
+        dedented,
+    )
+    assert split_leading_imports("m.py", "import random\n\n" + method) == (
+        ["import random"],
+        dedented,
+    )
+    # An import that runs over several lines, and a comment between the two.
+    assert split_leading_imports(
+        "m.py",
+        "from x import (\n    a,\n    b,\n)\n# for the roll\nimport random\n" + method,
+    ) == (["from x import (\n    a,\n    b,\n)", "import random"], dedented)
+    # What is under the imports must itself parse, or nothing is taken off.
+    broken = "import random\n    def _flee(self):\n        return (\n"
+    assert split_leading_imports("m.py", broken) == ([], broken)
+    # A line that begins with an import and goes on is not an import to lift.
+    mixed = "import random; x = 1\n" + method
+    assert split_leading_imports("m.py", mixed) == ([], mixed)
+
+
 def test_a_patch_reply_with_an_import_rewrites_only_the_symbol():
     from agent.actions.ast_actions import action_rewrite_symbol_turn
     from agent.effects.mock import MockEffects

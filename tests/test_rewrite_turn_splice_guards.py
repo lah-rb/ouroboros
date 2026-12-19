@@ -354,3 +354,52 @@ async def test_a_batch_that_lands_only_part_records_the_refused_symbol(gate):
     assert [r["rewrite_success"] for r in results] == [False, True]
     dropped = context.get("dropped_rewrites") or []
     assert len(dropped) == 1 and dropped[0].startswith("Room.describe ("), dropped
+
+
+# ── an import the reply puts above a METHOD ──────────────────────────
+
+_ENGINE = (
+    "class Engine:\n"
+    "    def __init__(self):\n"
+    "        self.combat = None\n"
+    "\n"
+    "    def _flee(self):\n"
+    "        if not self.combat:\n"
+    '            return "You are not in combat."\n'
+    "        self.combat = None\n"
+    '        return "You flee from combat."\n'
+)
+
+# The reply as the model sent it, three times running, on 2026-12-19: the
+# import at column 0 and the method at its indentation in the file, which is
+# what the rewrite prompt asks for.
+_FLEE_REPLY = (
+    "import random\n"
+    "\n"
+    "    def _flee(self):\n"
+    "        if not self.combat:\n"
+    '            return "You are not in combat."\n'
+    "        if random.random() < 0.5:\n"
+    "            self.combat = None\n"
+    '            return "You slip away."\n'
+    '        return "It blocks your escape."\n'
+)
+
+
+@pytest.mark.asyncio
+async def test_a_method_rewrite_that_brings_an_import_lands_and_the_import_is_handed_on():
+    """The splice refused this reply as "unexpected indent" and dropped the
+    method: the import was not taken off it, because an import at column 0
+    above an indented method does not parse as one module. The goal it was
+    written for failed three repairs on that."""
+    context, results, turns = await _rewrite(_ENGINE, "Engine._flee", [_FLEE_REPLY])
+    assert results == [{"rewrite_success": True, "has_next": False}]
+    assert turns == 1
+    assert not context.get("dropped_rewrites")
+    written = _content(context)
+    ast.parse(written)
+    assert "import random" not in written
+    assert written == _ENGINE[: _ENGINE.index("    def _flee")] + textwrap.indent(
+        textwrap.dedent(_FLEE_REPLY.split("\n", 2)[2]), "    "
+    )
+    assert context["needed_imports"] == [{"file": _PATH, "statement": "import random"}]
