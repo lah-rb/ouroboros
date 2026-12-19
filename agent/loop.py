@@ -213,6 +213,27 @@ def _resolve_tail_call(
     return FlowTermination(result=flow_result)
 
 
+async def _book_cycles(effects: Any, cycle: int) -> None:
+    """Book this process's work cycles on a mission that ENDS without parking.
+
+    ``cycles_consumed`` is the mission's lifetime count of work cycles. The
+    three park paths book it; a mission that ran to its own end in one process
+    booked nothing, so its record read 0 (2026-12-18: the tier runner printed
+    "0 cyc (0.0 cyc/h)" for a three-cycle arm that completed at a structural
+    top phase, and an arm extended to a higher phase afterwards would have
+    started its cycle cap from 0). An increment, so it goes through
+    mission_apply where the effects have it and is never also applied to the
+    in-memory object (see the budget park below)."""
+    if effects is None or cycle <= 0:
+        return
+    try:
+        from agent.persistence.models import CounterIncOp
+
+        await effects.mission_apply([CounterIncOp(field="cycles_consumed", n=cycle)])
+    except Exception:  # noqa: BLE001 — accounting must not turn an end into a crash
+        logger.exception("Failed to book cycles on termination")
+
+
 async def run_agent(
     mission_id: str,
     effects: Any,
@@ -552,6 +573,7 @@ async def run_agent(
                 cycle,
                 outcome.result.status,
             )
+            await _book_cycles(effects, cycle)
             return outcome.result
 
         assert isinstance(outcome, FlowTailCall)

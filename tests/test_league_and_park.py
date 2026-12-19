@@ -76,6 +76,72 @@ def _parked(tmp_path):
     return _run(mission, fx, max_cycles=1)
 
 
+def _run_to_its_end(mission, fx, entry_inputs=None):
+    """The agent on ``mission`` with no cycle cap: it returns when the mission's
+    own flow terminates."""
+    result = asyncio.run(
+        run_agent(
+            mission_id=mission.id,
+            effects=fx,
+            flows_dir=os.path.join(ROOT, "flows"),
+            prompts_dir=os.path.join(ROOT, "prompts"),
+            entry_flow="mission_control",
+            entry_inputs=entry_inputs,
+            max_cycles=None,
+        )
+    )
+    return result, fx._state["mission"]
+
+
+class TestCyclesOfAMissionThatEnds:
+    """``cycles_consumed`` is the mission's lifetime count of work cycles, and
+    the tier runner prints it as the arm's. Only the park paths booked it, so
+    an arm that completed in one process read 0 (2026-12-18:
+    DeepSeek-V4.1-Flash-1214's structural arm, three cycles, "0 cyc (0.0
+    cyc/h)"; the same day's MiMo-V2.6-Flash arm read 3 only because it had
+    been paused once)."""
+
+    def test_a_mission_that_completes_unparked_books_its_cycles(self, tmp_path):
+        mission = _mission(tmp_path)
+        mission.config.top_phase = "structural"
+        fx = MockEffects(
+            mission=mission,
+            inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
+        )
+        result, done = _run_to_its_end(mission, fx)
+        assert result.status == "completed" and done.status == "completed"
+        assert done.goals[0].status == "complete"
+        assert done.cycles_consumed == 1  # the one work flow that wrote m.py
+
+    def test_a_parked_mission_that_then_completes_counts_each_cycle_once(
+        self, tmp_path
+    ):
+        """One cycle booked by the park; the resumed process books the parked
+        report and ends without running a work flow, so it adds nothing."""
+        from agent.mission_runner import take_pending_return
+        from agent.persistence.manager import PersistenceManager
+
+        mission = _mission(tmp_path)
+        mission.config.top_phase = "structural"
+        fx = MockEffects(
+            mission=mission,
+            inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
+        )
+        parked = _run(mission, fx, max_cycles=1)
+        assert (parked.status, parked.cycles_consumed) == ("paused", 1)
+        pm = PersistenceManager(str(tmp_path))
+        pm.init_agent_dir()
+        pm.save_mission(parked)
+        on_disk = pm.load_mission()
+        inputs = take_pending_return(pm, on_disk)
+        on_disk = PersistenceManager(str(tmp_path)).load_mission()
+        on_disk.status = "active"
+        fx2 = MockEffects(mission=on_disk, inference_responses=[])
+        result, done = _run_to_its_end(on_disk, fx2, entry_inputs=inputs)
+        assert result.status == "completed" and done.status == "completed"
+        assert done.cycles_consumed == 1
+
+
 class TestParkBoundary:
     def test_the_park_saves_the_finished_flows_report_for_replay(self, tmp_path):
         """The park lands at the work->entry boundary, BEFORE the entry flow
