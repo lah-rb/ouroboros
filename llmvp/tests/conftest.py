@@ -594,10 +594,27 @@ class CellCtx:
       * seq_pos_max is the smaller of the attention end and the tail's
         (llama_memory_hybrid::seq_pos_max): a body whose recurrent state is
         gone ends where its tail does.
+
+    ``seq_streams``: a cache that keeps a window stream per sequence, modelled
+    on llama-kv-cache-dsv4.cpp (DeepSeek-V4; 2026-12-18). No cell is shared:
+
+      * a decode gives every sequence of a row a cell of its own;
+      * a whole seq_cp REPLACES the destination with copies of the source's
+        cells, complete when it returns (the shim's seq_cp_applied, which the
+        backend demands of the bundle; llama.cpp alone queues the buffers for
+        the next decode); a ranged one fails the test (llama.cpp asserts
+        "DSV4 only supports full sequence copies");
+      * a seq_rm is whole, or a tail cut past the sequence's end; a cut
+        through positions it holds, or a ranged one, is refused (False: no
+        rollback ring is modelled);
+      * seq_pos_min reads as seq_pos_max (the cache reports only its
+        boundary, so that nothing is cut back inside the window).
     """
 
-    def __init__(self, recurrent: bool = True) -> None:
+    def __init__(self, recurrent: bool = True, seq_streams: bool = False) -> None:
+        assert not (recurrent and seq_streams), "one kind of cache a test"
         self.recurrent = recurrent
+        self.seq_streams = seq_streams
         self.cells: dict = {}  # cell id -> [pos, set of seqs]
         self.tails: dict = {}  # seq -> ((cell, pos), ...) its state absorbed
         self._next = 0
@@ -659,6 +676,10 @@ class CellCtx:
         code = self.decode_script.pop(0) if self.decode_script else 0
         if code == 0:
             for _, pos, seqs, _ in batch.rows:
+                if self.seq_streams:
+                    for q in seqs:
+                        self._new(pos, {q})
+                    continue
                 cell = self._new(pos, set(seqs))
                 if self.recurrent:
                     for q in seqs:
@@ -668,6 +689,10 @@ class CellCtx:
     def memory_seq_rm(self, seq, p0, p1):
         self.ops.append(("rm", seq, p0, p1))
         hi = float("inf") if p1 < 0 else p1
+        if self.seq_streams and (
+            p1 >= 0 or (p0 > 0 and any(p >= p0 for p in self.positions(seq)))
+        ):
+            return False
         if self.recurrent and p0 > 0 and p1 < 0:
             if any(p >= p0 for p in self.positions(seq)):
                 return False
@@ -681,6 +706,18 @@ class CellCtx:
 
     def memory_seq_cp(self, src, dst, p0, p1):
         self.ops.append(("cp", src, dst, p0, p1))
+        if self.seq_streams:
+            if not (p0 <= 0 and p1 < 0):
+                pytest.fail(
+                    f"ranged seq_cp({src}, {dst}, {p0}, {p1}) on a cache with a "
+                    "stream per sequence: llama.cpp asserts"
+                )
+            for tags in self.cells.values():
+                tags[1].discard(dst)
+            self._gc()
+            for pos in self.positions(src):
+                self._new(pos, {dst})
+            return
         if self.recurrent and (p0, p1) != (-1, -1):
             splice = p0 > 0 and p1 < 0 and self.positions(dst) == list(range(p0))
             if not splice:
@@ -712,6 +749,8 @@ class CellCtx:
         return end
 
     def memory_seq_pos_min(self, seq):
+        if self.seq_streams:
+            return self.memory_seq_pos_max(seq)
         return min(self.positions(seq), default=-1)
 
 
@@ -727,7 +766,9 @@ def make_engine(
 ):
     """A real BatchedEngine on ``ctx``: ``seats`` seats, the default head
     [1, 2] pinned (its cells seeded), and a spare per seat on the restricted
-    profile (``spares`` False: none). Returns (engine, seats)."""
+    profile (``spares`` False: none). The profile says a stream per sequence
+    when ``ctx`` is such a cache (CellCtx.seq_streams). Returns (engine,
+    seats)."""
     from inference.batched_engine import (
         BatchedEngine,
         CacheProfile,
@@ -764,6 +805,7 @@ def make_engine(
             restricted=restricted,
             recurrent=restricted and not window,
             swa_window=window,
+            seq_streams=bool(getattr(ctx, "seq_streams", False)),
         ),
         options=engine_options(repetition_guard=lambda: None, long_cycle_guard=False),
     )
@@ -797,12 +839,21 @@ def request(rid, prompt, slot, checkpoint_at=None, max_tokens=8):
 
 def spares_inside_seats(ctx, slots) -> None:
     """The invariant the pool's accounting rests on: a spare holds only cells
-    its seat holds too."""
+    its seat holds too. On a cache with a stream per sequence the spare's
+    cells are copies in its own stream (outside the pool), so there it is the
+    positions that must be the seat's."""
     for slot in slots:
-        if slot.spare_seq is not None:
-            assert ctx.holds(slot.spare_seq) <= ctx.holds(
-                slot.seq
-            ), f"spare {slot.spare_seq} holds cells seat {slot.seq} does not"
+        if slot.spare_seq is None:
+            continue
+        if getattr(ctx, "seq_streams", False):
+            assert set(ctx.positions(slot.spare_seq)) <= set(
+                ctx.positions(slot.seq)
+            ), f"spare {slot.spare_seq} holds positions seat {slot.seq} does not"
+            assert not ctx.holds(slot.spare_seq) & ctx.holds(slot.seq)
+            continue
+        assert ctx.holds(slot.spare_seq) <= ctx.holds(
+            slot.seq
+        ), f"spare {slot.spare_seq} holds cells seat {slot.seq} does not"
 
 
 def run_turn(eng, ctx, slots, req) -> None:

@@ -65,14 +65,34 @@ decoded again with the next turn. A stream asks for that boundary with
 can go back into a recurrent state or past a window, the seat is copied onto
 the seat's SPARE sequence once the decode holding the boundary's last row has
 landed (``SeqMap.spare_seqs``, ``SeqSlot.spare_seq``, one spare per seat):
-its whole sequence where the model has recurrent state, the window the
-boundary attends to on a windowed cache (BatchedEngine._spare_from); and
-``SeqSlot.rollback_to`` copies it back. On the full profile the checkpoint is
-a record only, and the rollback is the exact tail cut. A spare holds only
-cells its seat holds too, but for the window cells of a windowed cache the
-seat gives away during the turn (at most one window, which the spare's
-sequence id buys): every operation that takes the seat's cells drops the
-checkpoint, so the pool's accounting counts the seat alone.
+its whole sequence where the model has recurrent state or the cache keeps a
+window stream per sequence, the window the boundary attends to on any other
+windowed cache (BatchedEngine._spare_from); and ``SeqSlot.rollback_to`` copies
+it back. On the full profile the checkpoint is a record only, and the rollback
+is the exact tail cut. A spare holds only cells its seat holds too, but for
+the window cells of a windowed cache the seat gives away during the turn (at
+most one window, which the spare's sequence id buys): every operation that
+takes the seat's cells drops the checkpoint, so the pool's accounting counts
+the seat alone.
+
+A cache that keeps a window stream per sequence (``CacheProfile.seq_streams``:
+llama.cpp's dsv4 cache, the DeepSeek-V4 architectures; 2026-12-18,
+DeepSeek-V4.1-Flash-1214 on the rig). No two sequences share a cell there: a
+copy between two sequences copies the source's buffers into the
+destination's own, llama.cpp takes it for the whole sequence only (a ranged
+copy is an assertion), and the cache's compressed layers cannot be cut back
+inside the window, which it says by reporting no position below its last.
+So the spare takes the whole seat, the restore clears the seat and takes the
+whole spare back, and the restore is verified by where the seat ends. A
+whole copy holds none of the seat's cells here, so the window cache cannot
+run out as it does on a cache that shares them (_spare_from); the spare
+costs one more set of that architecture's caches, allocated with the
+context. llama.cpp queues the buffers of such a copy for its next decode,
+and that cache zeroes a cleared sequence at once, so every copy here must be
+complete when the call returns: the shim applies it (capability
+seq_cp_applied) and the backend refuses spares on a bundle without it
+(LlamaCppBackend._turn_spares). Measured by the session-history gate's state
+arm on that model: exact with the capability, 35 logits off without.
 
 With a drafter (2026-12-15, lane d-draft; Inkling 2 Mini, hybrid, on the
 rig). On a recurrent cache the copy makes the seat and its spare share one
@@ -805,12 +825,17 @@ class CacheProfile:
     rejected rows can be cut only inside its rollback ring). ``swa_window``:
     the sliding window of windowed caches (swa_full off), else 0 (the rewind
     checks a cut against it). ``rs_ring``: the recurrent-state snapshots a
-    sequence the context granted (n_rs_seq), 0 = none."""
+    sequence the context granted (n_rs_seq), 0 = none. ``seq_streams``: the
+    cache keeps a window stream per sequence (llama.cpp's dsv4 cache): a copy
+    between two sequences is of the whole sequence, into cells of the
+    destination's own, and nothing below a sequence's last position can be
+    read as held (module doc, TURN CHECKPOINTS)."""
 
     restricted: bool = False
     recurrent: bool = False
     swa_window: int = 0
     rs_ring: int = 0
+    seq_streams: bool = False
 
     @property
     def strategy(self) -> str:
@@ -3324,8 +3349,9 @@ class BatchedEngine:
         the record of its seat at the boundary and, on the restricted profile,
         the seat copied onto its spare (the spare cleared, then the seat
         forked onto it, as a head is forked onto a seat): the whole sequence
-        where the model has recurrent state, the window the boundary attends
-        to on a windowed cache (_spare_from). A checkpoint still armed from an
+        where the model has recurrent state or the cache keeps a stream per
+        sequence, the window the boundary attends to on any other windowed
+        cache (_spare_from). A checkpoint still armed from an
         earlier turn is replaced (and counted dropped)."""
         slot = s.slot
         pos = int(s.gen_start_pos) - len(s.req.prompt_tokens) + int(s.req.checkpoint_at)
@@ -3374,12 +3400,14 @@ class BatchedEngine:
             return False
         ctx = self._llama._ctx
         slot.checkpoint = None
-        # Recurrent state: the seat is replaced by its spare whole. A windowed
-        # cache: the seat keeps every position below the boundary in its
-        # full-attention layers (they are never given away), so it is cut back
-        # to the boundary and the spare gives back the window, which the
+        # Recurrent state, or a stream per sequence: the seat is replaced by
+        # its spare whole (neither can be cut back to the boundary). Any other
+        # windowed cache: the seat keeps every position below the boundary in
+        # its full-attention layers (they are never given away), so it is cut
+        # back to the boundary and the spare gives back the window, which the
         # window layers may have given away while the turn ran.
-        self._seat_rm(slot.seq, 0 if self.profile.recurrent else int(pos), -1)
+        whole = self.profile.recurrent or self.profile.seq_streams
+        self._seat_rm(slot.seq, 0 if whole else int(pos), -1)
         ctx.memory_seq_cp(slot.spare_seq, slot.seq, -1, -1)
         ctx.memory_seq_rm(slot.spare_seq, 0, -1)
         self._copied_seqs.discard(int(slot.seq))
@@ -3401,8 +3429,10 @@ class BatchedEngine:
     def _spare_from(self, pos: int) -> int:
         """The first position a capture at ``pos`` copies onto the spare: -1 (the
         whole sequence) where the model has recurrent state, which a partial
-        copy leaves wrong; on a windowed cache, the window the position ``pos``
-        attends to, and nothing below it.
+        copy leaves wrong, and where the cache keeps a stream per sequence,
+        which takes no ranged copy and shares no cell (so the reason below
+        does not hold there); on any other windowed cache, the window the
+        position ``pos`` attends to, and nothing below it.
 
         Why not the whole sequence on a windowed cache (2026-12-14, gemma-4-12b
         on the 3090): llama.cpp gives a sequence's cell away once it has left
@@ -3416,18 +3446,26 @@ class BatchedEngine:
         copy pins only cells the seat could not give away at that moment
         anyway, one window, which the spare's sequence id buys in the cache's
         size (n_swa x n_seq_max + n_ubatch)."""
-        if self.profile.recurrent or self.profile.swa_window <= 0:
+        if (
+            self.profile.recurrent
+            or self.profile.seq_streams
+            or self.profile.swa_window <= 0
+        ):
             return -1
         return max(0, int(pos) - int(self.profile.swa_window))
 
     def _holds_up_to(self, seq: int, pos: int) -> bool:
         """``seq`` ends at ``pos - 1`` and, on a windowed cache, still holds
-        every position the next one attends to (_rewind_seq's rule)."""
+        every position the next one attends to (_rewind_seq's rule). A cache
+        that keeps a stream per sequence is read by its end alone: it reports
+        its last position as its first as well (so that nothing is cut back
+        inside its window), which says nothing about what a whole copy
+        brought back."""
         ctx = self._llama._ctx
         if int(ctx.memory_seq_pos_max(seq)) != pos - 1:
             return False
         window = self.profile.swa_window
-        if window > 0 and pos > 0:
+        if window > 0 and pos > 0 and not self.profile.seq_streams:
             if int(ctx.memory_seq_pos_min(seq)) > max(0, pos - int(window) + 1):
                 return False
         return True

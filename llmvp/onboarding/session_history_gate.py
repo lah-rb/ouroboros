@@ -1446,13 +1446,15 @@ def server_health(url: str) -> dict:
 #: The backend's boot line for the spare band (inference/backends/llama_cpp_backend.py _log_turn_spares).
 BOOT_LINE = re.compile(
     r"turn checkpoints: (?P<spares>\d+) spare sequence\(s\).*?(?:(?P<mib>[\d.]+) MiB for the band|one window of "
-    r"(?P<cells>\d+) cells)"
+    r"(?P<cells>\d+) cells|(?P<streams>a whole copy of its seat in a stream of its own))"
 )
 
 
 def boot_line(log: Path) -> Optional[dict]:
-    """The last spare-band boot line in the server's log, as figures (spares, MiB or window cells) with the line
-    itself; None when the log has none (no spares: a keep family, the full profile, or a server from before).
+    """The last spare-band boot line in the server's log, as figures (spares, MiB or window cells, or
+    ``whole_copies`` on a cache that keeps a stream per sequence, whose spare is one more set of the architecture's
+    caches and is not priced in the line) with the line itself; None when the log has none (no spares: a keep
+    family, the full profile, or a server from before).
     """
     found = None
     try:
@@ -1470,6 +1472,7 @@ def boot_line(log: Path) -> Optional[dict]:
         "spares": int(m["spares"]),
         "band_mib": float(m["mib"]) if m["mib"] else None,
         "window_cells": int(m["cells"]) if m["cells"] else None,
+        "whole_copies": bool(m["streams"]),
         "line": line,
     }
 
@@ -1650,7 +1653,11 @@ def judge_cost(record: dict) -> dict:
             + (
                 f"{boot['band_mib']} MiB for the band"
                 if boot["band_mib"] is not None
-                else f"one window of {boot['window_cells']} cells each"
+                else (
+                    "each a whole copy of its seat in a stream of its own (not priced in the line)"
+                    if boot.get("whole_copies")
+                    else f"one window of {boot['window_cells']} cells each"
+                )
             )
             + " (the server's boot line)"
         )

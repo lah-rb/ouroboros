@@ -61,6 +61,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_BATCH_EXT      (1ull << 11) // decodes go through llama_batch_ext + llama_process (else llama_batch)
 #define OURO_CAP_CTX_OTHER      (1ull << 12) // linked contexts (ouro_params_set_ctx_other: DFlash / MTP drafters)
 #define OURO_CAP_MTMD_DEVICE    (1ull << 13) // the mtmd "device" option: the projector on a named ggml device
+#define OURO_CAP_SEQ_CP_APPLIED (1ull << 14) // ouro_memory_seq_cp is complete when it returns (llama_memory_update)
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -162,6 +163,9 @@ OURO_API float *        ouro_get_embeddings_layer_inp(ouro_context * c, uint32_t
 
 OURO_API void     ouro_memory_clear(ouro_context * c, bool data);
 OURO_API bool     ouro_memory_seq_rm(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1);
+// With OURO_CAP_SEQ_CP_APPLIED the copy is complete when this returns. Without it a copy between two streams of a
+// cache (a cache that keeps a stream per sequence: DeepSeek-V4's) is only queued, llama.cpp performs it at the next
+// decode, and a removal on its source before then loses what it was to take.
 OURO_API void     ouro_memory_seq_cp(ouro_context * c, ouro_seq src, ouro_seq dst, ouro_pos p0, ouro_pos p1);
 OURO_API void     ouro_memory_seq_keep(ouro_context * c, ouro_seq s);
 OURO_API void     ouro_memory_seq_add(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1, ouro_pos delta);

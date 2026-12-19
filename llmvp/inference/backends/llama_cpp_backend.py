@@ -1067,11 +1067,16 @@ class LlamaCppBackend:
         turn's reasoning (core.config.drops_prior_reasoning: the session puts
         its seat back after every turn), and on the primary (the one backend
         that hosts sessions). The full profile cuts the tail instead and gets
-        none. Refused on a cache that keeps a window stream per sequence
-        (_PER_SEQ_WINDOW_STREAM_ARCHS: a copy between two sequences moves
-        buffers there, and the window copy a spare takes on a windowed cache
-        has not been run on it). A recurrent model whose attention cache is
-        windowed is refused once loaded (_refuse_spares_on_a_windowed_hybrid).
+        none. A cache that keeps a window stream per sequence
+        (_PER_SEQ_WINDOW_STREAM_ARCHS) gets them too, since 2026-12-18: its
+        spare takes the whole seat (CacheProfile.seq_streams), where the window
+        copy of other windowed caches is an assertion in llama.cpp; measured
+        on DeepSeek-V4.1-Flash-1214 by the session-history gate's state arm.
+        Each spare there costs one more set of that architecture's caches, and
+        the bundle must complete a sequence copy before the call returns
+        (_seq_cp_applied): refused here otherwise, before the model loads. A
+        recurrent model whose attention cache is windowed is refused once
+        loaded (_refuse_spares_on_a_windowed_hybrid).
 
         A DFlash drafter serves beside the spares of a model with recurrent
         state (2026-12-15, lane d-draft, Inkling 2 Mini on the rig:
@@ -1081,23 +1086,36 @@ class LlamaCppBackend:
         whose drafted steps never cut rejected rows right after a copy
         (onboarding/session_history_gate.py, DRAFTED), so a config that sets a
         drafter on this profile is measured at onboarding."""
-        if not (
+        wanted = bool(
             self.config.restricted_profile
             and self._is_primary
             and drops_prior_reasoning(self.config.model)
-        ):
-            return False
-        if self._per_seq_window_streams():
+        )
+        if wanted and self._per_seq_window_streams() and not self._seq_cp_applied():
             raise RuntimeError(
-                f"{self.config.model.name}: turn checkpoints are not validated on "
-                f"a cache that keeps a window stream per sequence "
-                f"({self._header_arch()}): its family ({self.config.model.family}) "
-                "drops earlier reasoning, so each seat would get a spare sequence "
-                "that takes a copy of the seat's window inside every turn, and a "
-                "copy between two sequences of this cache moves buffers, which "
-                "has not been run with a partial range"
+                f"{self.config.model.name}: turn checkpoints on a cache that keeps "
+                f"a stream per sequence ({self._header_arch()}) need a bundle that "
+                "completes a sequence copy before the call returns (capability "
+                "seq_cp_applied), and this process's bundle does not. llama.cpp "
+                "queues a copy between two streams for its next decode, the "
+                "engine clears a checkpoint's source as soon as the copy returns, "
+                "and this cache zeroes what is cleared at once, so a seat would "
+                "be restored from zeros. Rebuild the bundle from a tree that has "
+                "llama_memory_update (llmvp.py --build-bundle)"
             )
-        return True
+        return wanted
+
+    def _seq_cp_applied(self) -> bool:
+        """True when this process's bundle completes a sequence copy before
+        ouro_memory_seq_cp returns (the shim's OURO_CAP_SEQ_CP_APPLIED: the
+        tree has llama_memory_update). It matters on a cache that keeps a
+        stream per sequence, the one place llama.cpp queues the buffers of a
+        copy for its next decode (2026-12-18, DeepSeek-V4.1-Flash-1214: the
+        session-history gate's state arm read a restored seat 35 logits off
+        on a bundle without it)."""
+        from inference.llama_compat import ouro_module
+
+        return bool(ouro_module().loaded().has("seq_cp_applied"))
 
     def _refuse_a_head_swap_this_cache_cannot_take(self) -> None:
         """The head swap on the restricted profile (model.reasoning_head_swap)
@@ -1595,6 +1613,7 @@ class LlamaCppBackend:
             recurrent=bool(self._is_hybrid),
             swa_window=self._swa_window,
             rs_ring=ring,
+            seq_streams=self._per_seq_window_streams(),
         )
 
     def _warm_batched(self) -> None:
@@ -1710,6 +1729,16 @@ class LlamaCppBackend:
         owns the context (the warmup's)."""
         n = len(band)
         ids = f"seqs {band.start}-{band.stop - 1}"
+        if self._per_seq_window_streams():
+            log.info(
+                "🧷 turn checkpoints: %d spare sequence(s) (%s), each a whole copy "
+                "of its seat in a stream of its own (%s: one more set of this "
+                "architecture's caches a spare, allocated with the context)",
+                n,
+                ids,
+                self._header_arch(),
+            )
+            return
         if not self._is_hybrid:
             log.info(
                 "🧷 turn checkpoints: %d spare sequence(s) (%s), one window of "

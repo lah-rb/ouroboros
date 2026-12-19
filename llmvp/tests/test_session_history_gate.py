@@ -1036,6 +1036,16 @@ def test_the_cost_arm_fails_on_an_error_or_no_recall_and_notes_a_server_from_bef
         "no historyTokensDropped, historyReplayTokens" in ln for ln in res["lines"]
     )
     assert any("no spare-band boot line" in ln for ln in res["lines"])
+    # the three kinds of spare the boot line can state
+    for boot, said in (
+        ({"spares": 4, "band_mib": 201.0, "window_cells": None, "whole_copies": False}, "201.0 MiB for the band"),
+        ({"spares": 1, "band_mib": None, "window_cells": 1024, "whole_copies": False}, "one window of 1024 cells each"),
+        ({"spares": 1, "band_mib": None, "window_cells": None, "whole_copies": True},
+         "each a whole copy of its seat in a stream of its own"),
+    ):  # fmt: skip
+        ok["server"]["boot_line"] = {**boot, "line": "x"}
+        lines = gate.judge_cost(ok)["lines"]
+        assert any(f"spares: {boot['spares']}, {said}" in ln for ln in lines), lines
     forgot = _record(
         "x",
         [_row(i + 1, 10, 5, 5, 100, 100) for i in range(len(gate.COST_TASKS))],
@@ -1114,18 +1124,28 @@ def test_the_cost_client_reads_the_history_fields_only_where_the_server_has_them
 
 
 def test_the_boot_line_is_read_from_what_the_backend_logs(tmp_path, caplog):
-    """The regex is held to the backend's own boot line (llama_cpp_backend._log_turn_spares), both kinds."""
+    """The regex is held to the backend's own boot line (llama_cpp_backend._log_turn_spares), all three kinds."""
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
     ctx = SimpleNamespace(state_seq_size=lambda seq, flags: 52_690_944)
     primary = SimpleNamespace(_ctx=ctx)
     heads = {"default": SimpleNamespace(seq=1, n_tokens=900)}
+
+    def backend(streams=False, **kw):
+        return SimpleNamespace(
+            _per_seq_window_streams=lambda: streams,
+            _header_arch=lambda: "deepseek41",
+            **kw,
+        )
+
     with caplog.at_level(logging.INFO):
         LlamaCppBackend._log_turn_spares(
-            SimpleNamespace(_is_hybrid=True), primary, heads, range(5, 9)
+            backend(_is_hybrid=True), primary, heads, range(5, 9)
         )
-        LlamaCppBackend._log_turn_spares(SimpleNamespace(_is_hybrid=False, _swa_window=1024), primary, heads,
+        LlamaCppBackend._log_turn_spares(backend(_is_hybrid=False, _swa_window=1024), primary, heads,
                                          range(3, 4))  # fmt: skip
+        LlamaCppBackend._log_turn_spares(backend(streams=True, _is_hybrid=False, _swa_window=128), primary, heads,
+                                         range(2, 3))  # fmt: skip
     lines = [
         r.getMessage() for r in caplog.records if "turn checkpoints" in r.getMessage()
     ]
@@ -1135,8 +1155,18 @@ def test_the_boot_line_is_read_from_what_the_backend_logs(tmp_path, caplog):
     assert got["spares"] == 4 and got["band_mib"] == pytest.approx(
         4 * 52_690_944 / 2**20, abs=0.05
     )
+    assert got["whole_copies"] is False
     log.write_text(f"{lines[1]}\n")
     assert gate.boot_line(log)["window_cells"] == 1024
+    # a cache that keeps a stream per sequence: counted, said to be whole copies, and not priced
+    log.write_text(f"{lines[2]}\n")
+    got = gate.boot_line(log)
+    assert (
+        got["spares"],
+        got["whole_copies"],
+        got["band_mib"],
+        got["window_cells"],
+    ) == (1, True, None, None)
     log.write_text("no band here\n")
     assert gate.boot_line(log) is None
     assert "error" in gate.boot_line(tmp_path / "missing.log")

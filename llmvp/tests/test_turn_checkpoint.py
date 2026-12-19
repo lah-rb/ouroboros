@@ -907,11 +907,175 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
     }
 
 
-def test_a_cache_with_a_window_stream_per_sequence_gets_no_spares(monkeypatch):
-    b = _backend(monkeypatch, restricted=True, drops=True, primary=True)
-    monkeypatch.setattr(b, "_header_arch", lambda: "deepseek41")
-    with pytest.raises(RuntimeError, match="window stream per sequence"):
-        b._batched_seq_map()
+@pytest.mark.parametrize(
+    "arch, streams", [("deepseek41", True), ("deepseek4", True), ("mimo2", False)]
+)
+def test_a_cache_with_a_window_stream_per_sequence_gets_whole_copy_spares(
+    monkeypatch, caplog, ouro_test_binding, arch, streams
+):
+    """Refused until 2026-12-18 (the engine's window copy is an assertion on
+    that cache). Now the seats get their spares, the engine is told the cache
+    keeps a stream per sequence, and the boot line says what a spare is
+    there. The bundle completes a sequence copy before the call returns; a
+    cache that shares its cells never asks it."""
+    asked: list = []
+    ouro_test_binding.bundle.has = lambda cap: asked.append(cap) or True
+    b = _backend(monkeypatch, restricted=True, drops=True, primary=True, seats=2)
+    monkeypatch.setattr(b, "_header_arch", lambda: arch)
+    seq_map = b._batched_seq_map()
+    assert len(seq_map.spare_seqs) == 2
+    b._is_hybrid, b._swa_window = False, 128
+    primary = SimpleNamespace(_ctx=SimpleNamespace(int={"n_rs_seq": 0}.__getitem__))
+    profile = b._cache_profile(primary)
+    assert profile.seq_streams is streams
+    assert asked == (["seq_cp_applied"] if streams else [])
+    assert (profile.restricted, profile.recurrent, profile.swa_window) == (
+        True,
+        False,
+        128,
+    )
+    with caplog.at_level(logging.INFO):
+        b._log_turn_spares(primary, {}, seq_map.spare_seqs)
+    line = caplog.records[-1].getMessage()
+    if streams:
+        assert "each a whole copy of its seat in a stream of its own" in line
+        assert arch in line
+    else:
+        assert "one window of 128 cells" in line
+
+
+@pytest.mark.parametrize(
+    "arch, drops, applied, refused",
+    [
+        ("deepseek41", True, False, True),
+        ("deepseek4", True, False, True),
+        ("deepseek41", True, True, False),
+        ("deepseek41", False, False, False),  # no spares, nothing to copy
+        ("mimo2", True, False, False),  # shared cells: a copy is bookkeeping
+    ],
+)
+def test_spares_on_a_stream_per_sequence_need_a_bundle_that_completes_a_copy(
+    monkeypatch, ouro_test_binding, arch, drops, applied, refused
+):
+    """llama.cpp queues the buffers of a copy between two streams for its next
+    decode. The engine clears a checkpoint's source as soon as the copy
+    returns and that cache zeroes what is cleared at once, so on a bundle
+    whose shim does not apply the copy (capability seq_cp_applied) a seat was
+    restored from zeros: DeepSeek-V4.1-Flash-1214, 2026-12-18, the
+    session-history gate's state arm 35 logits off. Refused when the seats are
+    planned, before the model loads."""
+    ouro_test_binding.bundle.has = lambda cap: applied and cap == "seq_cp_applied"
+    b = _backend(monkeypatch, restricted=True, drops=drops, primary=True, seats=2)
+    monkeypatch.setattr(b, "_header_arch", lambda: arch)
+    if refused:
+        with pytest.raises(RuntimeError) as err:
+            b._batched_seq_map()
+        said = str(err.value)
+        assert "seq_cp_applied" in said and arch in said
+        assert "llmvp.py --build-bundle" in said
+        return
+    assert len(b._batched_seq_map().spare_seqs) == (2 if drops else 0)
+
+
+# ── a stream per sequence: whole copies both ways (2026-12-18) ─────────
+
+
+def _streams_turn(checkpoint_at=4):
+    """A turn with its checkpoint on a cache that keeps a stream per sequence
+    (window 3). The fake fails the test on any ranged copy."""
+    ctx = CellCtx(recurrent=False, seq_streams=True)
+    eng, slots = make_engine(ctx, window=3)
+    assert eng.profile.seq_streams and not eng.profile.recurrent
+    take_turn(eng, ctx, slots, checkpoint_at=checkpoint_at)
+    return ctx, eng, slots
+
+
+def test_a_stream_per_sequence_takes_the_whole_seat_onto_its_spare():
+    ctx, eng, slots = _streams_turn()
+    seat = slots[0]
+    b = len(HEAD) + 4
+    copies = [op for op in ctx.ops if op[0] == "cp" and op[2] == seat.spare_seq]
+    assert copies == [("cp", seat.seq, seat.spare_seq, -1, -1)]
+    at = ctx.ops.index(copies[0])
+    assert ctx.ops[at - 1] == ("rm", seat.spare_seq, 0, -1)
+    # everything below the boundary, the head included, in cells of its own
+    assert ctx.positions(seat.spare_seq) == list(range(b))
+    assert not ctx.holds(seat.spare_seq) & ctx.holds(seat.seq)
+    assert seat.checkpoint.pos == b and eng.h_checkpoint_captures == 1
+
+
+def test_a_stream_per_sequence_restores_by_the_whole_spare():
+    """The seat is cleared and takes the spare back whole. The cache reads its
+    first position as its last, so the restore is verified by the seat's end
+    alone: the window rule of other windowed caches would call every such
+    restore failed and scrub the seat."""
+    ctx, eng, slots = _streams_turn()
+    seat = slots[0]
+    b = len(HEAD) + 4
+    assert seat.n_tokens > b
+    assert ctx.memory_seq_pos_min(seat.seq) == ctx.memory_seq_pos_max(seat.seq)
+    mark = len(ctx.ops)
+    eng.start()
+    try:
+        assert seat.rollback_to(b) is True
+    finally:
+        eng.shutdown()
+    assert ctx.ops[mark:] == [
+        ("rm", seat.seq, 0, -1),
+        ("cp", seat.spare_seq, seat.seq, -1, -1),
+        ("rm", seat.spare_seq, 0, -1),
+    ]
+    assert ctx.positions(seat.seq) == list(range(b))
+    assert not ctx.holds(seat.spare_seq)
+    assert seat.n_tokens == b and seat.input_ids == HEAD + PROMPT[:4]
+    assert seat.checkpoint is None
+    assert eng.h_checkpoint_restores == 1 and eng.h_checkpoint_restore_failures == 0
+    assert eng.h_hybrid_scrubs == 0
+
+
+def test_a_stream_per_sequence_restore_that_ends_short_scrubs_the_seat():
+    ctx, eng, slots = _streams_turn()
+    seat = slots[0]
+    b = len(HEAD) + 4
+    ctx.lose(seat.spare_seq, b - 1)  # the spare's last position went
+    assert eng._rollback_seat(seat, b) is False
+    assert seat.n_tokens == 0 and seat._needs_context_refresh
+    assert not ctx.holds(seat.seq) and not ctx.holds(seat.spare_seq)
+    assert eng.h_checkpoint_restore_failures == 1 and eng.h_hybrid_scrubs == 1
+
+
+def test_a_stream_per_sequence_serves_turn_after_turn():
+    """Three turns, each put back to its boundary: every capture replaces the
+    spare, every restore leaves the seat at the boundary, and the next turn
+    decodes on from there."""
+    ctx = CellCtx(recurrent=False, seq_streams=True)
+    eng, slots = make_engine(ctx, window=3)
+    seat = slots[0]
+    b = len(HEAD) + 4
+    for turn in range(3):
+        if turn:
+            # the next turn's prompt goes on from the boundary
+            seat_before = seat.n_tokens
+            assert seat_before == b
+        sampler = FakeSampler([10, 11, EOG])
+        eng._sampler_factory = lambda req, s=sampler: s
+        prompt = PROMPT if turn == 0 else PROMPT[4:]
+        req = request(f"t{turn}", prompt, seat, checkpoint_at=4 if turn == 0 else 0)
+        if turn == 0:
+            run_turn(eng, ctx, slots, req)
+            assert req.out.error is None
+            assert eng._rollback_seat(seat, b) is True
+            assert ctx.positions(seat.seq) == list(range(b))
+        else:
+            # a checkpoint at admission: the seat as it stands, copied whole
+            run_turn(eng, ctx, slots, req)
+            assert req.out.error is None
+            assert seat.checkpoint is not None and seat.checkpoint.pos == b
+            assert ctx.positions(seat.spare_seq) == list(range(b))
+            assert eng._rollback_seat(seat, b) is True
+            assert ctx.positions(seat.seq) == list(range(b))
+    assert eng.h_checkpoint_captures == 3 and eng.h_checkpoint_restores == 3
+    assert eng.h_checkpoint_restore_failures == 0 and eng.h_hybrid_scrubs == 0
 
 
 @pytest.mark.parametrize(

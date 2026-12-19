@@ -1394,7 +1394,7 @@ index e78c3d2a8..f0782be09 100644
          case LLM_ARCH_T5:
          case LLM_ARCH_NEMOTRON_H:
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 88cc05630..27476b4d7 100644
+index 88cc05630..b46740845 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -9,6 +9,7 @@
@@ -1467,6 +1467,36 @@ index 88cc05630..27476b4d7 100644
  }
  
  void llama_perf_context_reset(llama_context * ctx) {
+@@ -5152,6 +5187,12 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
+     return ctx->memory_breakdown();
+ }
+ 
++bool llama_memory_update(struct llama_context * ctx) {
++    // in decode()'s order: the scheduler is reserved before a memory update, whose graph reserve needs it
++    ctx->sched_reserve();
++    return ctx->memory_update(false);
++}
++
+ llama_context * llama_get_ctx_other(struct llama_context * ctx) {
+     return ctx->get_cparams().ctx_other;
+ }
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index a77b2f409..97535f3b9 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -116,6 +116,12 @@ LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * m
+ 
+ LLAMA_API llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * ctx);
+ 
++// Apply the memory module's pending updates now, as the next decode would before its first micro-batch.
++// A sequence copy between two streams of a cache copies the cells' bookkeeping at the call and the buffers at
++// the next update, so until then a removal on the source loses what the copy was to take (the dsv4 cache zeroes
++// a removed sequence's compressed rows at once). Returns true if there was an update to apply.
++LLAMA_API bool llama_memory_update(struct llama_context * ctx);
++
+ LLAMA_API std::vector<ggml_tensor *> llama_memory_get_tensors(const llama_memory_t mem);
+ 
+ // the backend buffers that a state write of this memory would touch - empty caches report none
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 index 948a02ce7..3e25dbc9e 100644
 --- a/src/llama-graph.cpp

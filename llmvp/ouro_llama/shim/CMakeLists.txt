@@ -81,7 +81,7 @@ foreach(fn
         llama_get_embeddings_nextn_ith llama_get_embeddings_layer_inp llama_n_ctx_seq llama_n_rs_seq
         llama_sampler_init_temp_ext llama_sampler_init_xtc llama_sampler_init_top_n_sigma
         llama_sampler_init_grammar_lazy_patterns llama_sampler_init_dry llama_sampler_init_infill
-        llama_sampler_init_adaptive_p)
+        llama_sampler_init_adaptive_p llama_memory_update)
     ouro_have_fn(${fn})
 endforeach()
 
