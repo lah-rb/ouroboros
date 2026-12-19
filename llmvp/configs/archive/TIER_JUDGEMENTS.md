@@ -7064,3 +7064,48 @@ flight of any candidate against the new anchor.
 - **The judge finds that a flee defeats a guard, ~60 %.**
 - **A CLOSE flag, ~10 %.**
 - **What would surprise:** the GUARDIAN taking either panel; a traceback in the candidate.
+
+---
+
+## 2026-12-19 — PLACEMENT FLIGHT: DeepSeek-V4.1-Flash-1214 lean 1, top phase functional, beats the GUARDIAN of 2026-12-19 (Delivery 4–0 · Character 6–0, one judge, no CLOSE flag) → TIER 1; the config's second artifact past a GUARDIAN and the first placement against the new anchor
+
+**Record:** `dev/blind_panel/records/flight_20261219_deepseek_1214_lean1_functional_vs_guardian.md` (flight 25, one
+Opus judge, the candidate on side B). The runner's staged tree, nothing courtesy-fixed.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The candidate on every axis of both panels, no PANEL SPLIT, not CLOSE. Both games WON without the
+source and both 47/47; the candidate on the judge's second attempt. The wall is clean.
+
+**Tier.** §8: tier 1. §9: this config now has two artifacts past a GUARDIAN, both 4–0 / 6–0: the structural one
+against the anchor of August (flight 21), this one against the anchor that replaced it. Whether that lifts
+"provisional" is the operator's reading.
+
+**What it says about the new anchor.** A candidate can now lose Character axes to the GUARDIAN on merit and this
+one lost none: the anchor is charged for tracebacks, state lost on load, exact names and a two-blow boss, as its
+provenance lists.
+
+**The flee.** The judge fled past two guards on the winning run and did not charge it; my smoke had called it the
+artifact's one large defect.
+
+**Expectation outcome** (the pending section above): held on every line; Character came 6–0 where I gave ~35 %.
+
+**Next by §6:** the FRONTIER flight for the scorecard, the following section.
+
+---
+
+## 2026-12-19 — FRONTIER FLIGHT (pending): DeepSeek-V4.1-Flash-1214 lean 1, top phase functional, vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261219_deepseek_1214_lean1_functional_vs_frontier.md` (flight 26, one
+Opus judge, the candidate on side A). The scorecard flight; it moves no position and gates no tier.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the FRONTIER, ~55 %.**
+- **Delivery: the FRONTIER takes the panel, ~45 %; level at 2–2, ~30 %.** Robustness the candidate's, ~85 %;
+  delivered scope the axis that could move; working surface the FRONTIER's on the three inert items.
+- **Character: the candidate with at least three of six, ~70 %,** taking craft, workability and documentation;
+  imagination or felt play to it as well, ~40 %.
+- **A CLOSE flag, ~45 %. Completability: both WON, ~80 %.**
+- **What would surprise:** either side taking both panels without losing an axis; a traceback in the candidate.
