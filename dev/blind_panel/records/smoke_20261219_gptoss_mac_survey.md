@@ -51,13 +51,15 @@ none of it. Its one over-reach is a goal about every state confirmed from one.
 
 1. **It starts and accepts a command:** a title menu (1 New Game, 2 Load Game), then the Entrance Hall.
 2. **WON on the first attempt, without the source:** take the sword and breastplate, take the Amulet of Light,
-   walk to the Boss Lair, two attacks. The amulet in the pack doubles the blow (20 a hit against the boss's 40), so
-   the second phase begins and ends on the same turn.
+   walk to the Boss Lair, two attacks. With the amulet in the pack a blow does 20 against the boss's 40, so the
+   second phase begins and ends on the same turn. (Corrected after flight 23: I first wrote that the amulet
+   "doubles the blow"; without it the boss cannot be hurt at all, which I had not tried.)
 3. **Nothing guards anything.** A monster stands in its room and never attacks first; the gear beside the Stone
    Golem and the amulet beside the cultist are taken freely and every monster can be walked past.
 4. **What works:** movement, look, take, equip, status, help, healing (20, and the elixir is consumed), flee
    ("You flee to the Library.": back to the room the player came from, as its goal says), save.
-5. **What does not:** dialogue is one line a person (the two branching-dialogue goals were still open); `save`
+5. **What does not:** dialogue does not branch (corrected after flight 23: each person has two lines in turn, not
+   the one I saw in a single `talk`; the two branching-dialogue goals were still open); `save`
    works and is not in `help`; the load goal failed its test; the Mysterious Key's chamber was never tested.
 6. **Robustness:** end of input at the title menu and Ctrl-C at both prompts end in a traceback; end of input at
    the game prompt exits 0. `quit` asks "Play again? (y/n)".
@@ -72,3 +74,10 @@ The survey was dispatched; its evaluation was read; every confirmation survived 
 its session reached the ending (~20 %); it booked one goal my smoke finds short of its wording (the hunch, ~35 %:
 it happened, in the mild form above); it handled what it could not do (~55 %); the arm was still running at two
 hours (~85 %) with more goals complete than the anchor's 20 of 30; the artifact starts, and was WON (~30 %).
+
+## Corrected after the flight
+
+Flight 23's judge played further than I did (`flight_20261219_gptoss_survey_vs_guardian.md`): the amulet is a
+requirement and not a bonus, each person has two lines, a restart leaves the boss stronger, a `load` in play
+changes nothing because the game saves after every turn, and a dropped sword stays equipped. The twelve `._*` files
+the judge saw in the candidate's tree were written by my copy from the Mac, not by the model.

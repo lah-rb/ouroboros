@@ -6980,3 +6980,9 @@ and left to the one-by-one sweep, no regression check stored for the 12. Eleven 
 
 **Flight 23, pre-registered:** the candidate overall ~70 %; Delivery 3–1 or 4–0 to it ~65 %; at least three of six
 on Character ~50 %; the candidate WON ~85 %, the anchor UNWINNABLE ~90 %; CLOSE ~30 %.
+
+**Flight 23, result (2026-12-19):** the candidate overall; Delivery 4–0, Character 3–3, one judge, no split, not
+CLOSE; the candidate WON at 47 of 47 without the source, the anchor UNWINNABLE at 41 of 47. Every registered
+expectation held. Side B's tree carried twelve `._*` files written by my copy from the Mac, charged lightly on an
+axis the candidate lost narrowly; the record says so. Whether this artifact replaces the anchor of 2026-08-03 as
+the GUARDIAN is the operator's call.

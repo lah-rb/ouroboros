@@ -1,4 +1,4 @@
-# flight 23 (pending) — gpt-oss-120b-a5 of 2026-12-19 (the Mac, the functional survey on) vs the GUARDIAN, its own artifact of 2026-08-01
+# flight 23 — gpt-oss-120b-a5 of 2026-12-19 (the Mac, the functional survey on) beats the GUARDIAN, its own artifact of 2026-08-01: Delivery 4–0 · Character 3–3, one judge, not close
 
 The operator (2026-12-19): "Plus, we probably need to see if it can beat the current guardian artifact. We have seen
 a lot of changes since its last run."
@@ -25,3 +25,38 @@ GUARDIAN sat A (flight 21), so this one sits B.
 
 **What it would mean.** Whether the GUARDIAN's own model, under the framework of today, replaces its anchor of
 August is the operator's call; this flight is the evidence for it.
+
+## Result (2026-12-19, verdict `~/tier_flights/keys/20261219_flight23_j1.VERDICT.md`)
+
+**The candidate overall. Delivery: the candidate 4–0. Character: 3–3** (the candidate: ambition, felt play,
+documentation; the anchor: imagination, and narrowly surface craft and workability). No PANEL SPLIT, not CLOSE.
+
+**Facts.** The candidate: **WON** without the source, 47 of 47, NEAR-FULL, all nine rooms reachable (the
+key-locked Secret Chamber included), nothing unplaced. The anchor: **UNWINNABLE**, 41 of 47, SIGNIFICANTLY-DEVIATED
+(no win path in the tree; the boss's weakness hangs on an equipment slot its key can never fill), six rooms, the
+seventh judge to find it so.
+
+**The wall.** 70 tool calls, every path inside the packet or the allowed interpreter (one `cd ../../B/play` from
+`scratch/A/play`, which stays inside the packet's scratch).
+
+**A fault of mine in the packet.** Side B's tree carried twelve `._*` files. The Mac's staged tree has none: they
+are macOS metadata that my `tar` copy from the Mac to the rig wrote, and I built the packet from that copy without
+looking. The judge read them as shipped ("likely framework-coupled transport") and charged them lightly, with the
+stray `out.txt` (which the model did ship), under workability, an axis the candidate lost narrowly. Delivery and
+the overall do not rest on it; Character might have read 4–2. Not re-flown.
+
+**On the candidate, for its record** (beyond my smoke): each restart leaves the boss stronger (the second phase
+raises his attack in a table every game shares: 7, 10, 13, 16 a blow over four restarts); the game saves after
+every turn, so a `load` in play reports success and changes nothing, while the title menu's Load Game does restore
+the world; a dropped sword stays equipped; a wounded monster is whole again after a load; started from another
+directory it tracebacks on `world.yaml`; there is no inventory command; the README's `talk <npc>` is refused
+(`talk to`).
+
+**My smoke corrected by this play.** I wrote that the amulet "doubles the blow". Without it the boss cannot be
+hurt at all ("Your attack has no effect on the Dark Overlord."): it is a requirement, not a bonus. I wrote that
+dialogue is one line a person: each has two lines, then "has nothing more to say". Both are corrected in the smoke
+record.
+
+**Against what was registered:** the overall (~70 %) and the Delivery split (~65 %, here the full 4–0, robustness
+included) held; Character at three of six (~50 %) held exactly; the candidate WON and the anchor UNWINNABLE held;
+no CLOSE flag (~30 % that there would be one).
