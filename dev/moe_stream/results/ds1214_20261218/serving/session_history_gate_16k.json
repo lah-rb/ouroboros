@@ -1,0 +1,484 @@
+{
+ "gate": "--session-history-gate",
+ "config": "deepseek-v4.1-flash-1214",
+ "when": "2026-12-18T17:27:17",
+ "arms": {
+  "stream": {
+   "session_tokens": 96,
+   "template_tokens": 99,
+   "equal": true,
+   "normalised": [
+    {
+     "at": 21,
+     "session": "",
+     "template": "<\uff5cend\u2581of\u2581sentence\uff5c>",
+     "before": " line.<\uff5cAssistant\uff5c></think>Helium, neon, and argon.",
+     "after": "<\uff5cUser\uff5c>Which of those has the lowest atomic number? Answer in one line.<\uff5cAssistant\uff5c></think>Helium, with an atomic number"
+    },
+    {
+     "at": 49,
+     "session": "",
+     "template": "<\uff5cend\u2581of\u2581sentence\uff5c>",
+     "before": "</think>Helium, with an atomic number of 2.",
+     "after": "<\uff5cUser\uff5c>Give that element's atomic mass to two decimal places. Answer in one line.<\uff5cAssistant\uff5c></think>Helium's atomic mass"
+    },
+    {
+     "at": 80,
+     "session": "",
+     "template": "<\uff5cend\u2581of\u2581sentence\uff5c>",
+     "before": "Helium's atomic mass is 4.00 u.",
+     "after": "<\uff5cUser\uff5c>Now count from one to forty in words, separated by commas.<\uff5cAssistant\uff5c><think>"
+    }
+   ],
+   "differences": [],
+   "compared": "the seat's tokens from the end of its persona head to the fourth turn's generation start, against llama.cpp's tokenization (special tokens parsed) of the template's rendering of the conversation from its first user turn",
+   "kwargs": {
+    "bos_token": "<\uff5cbegin\u2581of\u2581sentence\uff5c>",
+    "eos_token": "<\uff5cend\u2581of\u2581sentence\uff5c>",
+    "enable_thinking": true,
+    "thinking": true
+   },
+   "efforts": [
+    100,
+    0,
+    100
+   ],
+   "keep": false,
+   "kept_turns": [],
+   "put_back": null,
+   "turns": [
+    {
+     "ask": "Name three noble gases. Answer in one line.",
+     "effort": 100,
+     "content": "Helium, neon, and argon.",
+     "reasoned": true,
+     "reasoning_chars": 589,
+     "generated": 136,
+     "kv_base": 1897,
+     "gen_start": 1910,
+     "checkpoint_pos": 1909,
+     "sampled": 137,
+     "seat_after": 1909,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 128,
+     "history_replay_tokens": 9,
+     "head_point": 75,
+     "mirror": null,
+     "span": [
+      11,
+      12
+     ],
+     "kept": false
+    },
+    {
+     "ask": "Which of those has the lowest atomic number? Answer in one line.",
+     "effort": 0,
+     "content": "Helium, with an atomic number of 2.",
+     "reasoned": false,
+     "reasoning_chars": 0,
+     "generated": 11,
+     "kv_base": 1909,
+     "gen_start": 1935,
+     "checkpoint_pos": 1934,
+     "sampled": 12,
+     "seat_after": 1946,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 0,
+     "history_replay_tokens": 0,
+     "head_point": 75,
+     "mirror": null,
+     "span": [
+      36,
+      49
+     ],
+     "kept": false
+    },
+    {
+     "ask": "Give that element's atomic mass to two decimal places. Answer in one line.",
+     "effort": 100,
+     "content": "Helium's atomic mass is 4.00 u.",
+     "reasoned": true,
+     "reasoning_chars": 160,
+     "generated": 54,
+     "kv_base": 1946,
+     "gen_start": 1965,
+     "checkpoint_pos": 1964,
+     "sampled": 55,
+     "seat_after": 1964,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 42,
+     "history_replay_tokens": 13,
+     "head_point": 75,
+     "mirror": null,
+     "span": [
+      66,
+      67
+     ],
+     "kept": false
+    }
+   ],
+   "health_before": {
+    "checkpoint_spares": 1,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "memory_profile": "hybrid",
+    "hybrid_scrubs": 0,
+    "kv_pressure_events": 0,
+    "checkpoint_draft_cuts": 0,
+    "checkpoint_copy_cuts": 0,
+    "draft_cut_refusals": 0,
+    "drafter_drafted": null,
+    "drafter_accepted": null,
+    "drafter_verify_steps": null,
+    "drafter_failures": null,
+    "drafter_lost_seqs": null,
+    "reasoning_head_installs": 0,
+    "reasoning_head_splices": 0,
+    "reasoning_head_replays": 0,
+    "reasoning_head_kept_not_thinking": 0,
+    "reasoning_head_kept_unequal_length": 0,
+    "reasoning_head_kept_no_pin": 0,
+    "reasoning_head_kept_copy_failed": 0
+   },
+   "health_after": {
+    "checkpoint_spares": 1,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 3,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 1,
+    "memory_profile": "hybrid",
+    "hybrid_scrubs": 0,
+    "kv_pressure_events": 0,
+    "checkpoint_draft_cuts": 0,
+    "checkpoint_copy_cuts": 0,
+    "draft_cut_refusals": 0,
+    "drafter_drafted": null,
+    "drafter_accepted": null,
+    "drafter_verify_steps": null,
+    "drafter_failures": null,
+    "drafter_lost_seqs": null,
+    "reasoning_head_installs": 0,
+    "reasoning_head_splices": 0,
+    "reasoning_head_replays": 0,
+    "reasoning_head_kept_not_thinking": 0,
+    "reasoning_head_kept_unequal_length": 0,
+    "reasoning_head_kept_no_pin": 0,
+    "reasoning_head_kept_copy_failed": 0
+   },
+   "status": "PASSED",
+   "why": "96 tokens equal to the template's with 3 documented boundary span(s) normalised"
+  },
+  "state": {
+   "profile": "restricted",
+   "drops": true,
+   "keeps_unreasoned_turns": false,
+   "identity": {
+    "determinism": {
+     "positions": 64,
+     "bit_identical": true,
+     "topk_max_abs": 0.0,
+     "max_kl": 0.0,
+     "mean_kl": 0.0,
+     "compared": 64,
+     "agree": 64,
+     "flips": [],
+     "near_tie_flips": [],
+     "max_abs": 0.0
+    },
+    "test": {
+     "positions": 64,
+     "bit_identical": true,
+     "topk_max_abs": 0.0,
+     "max_kl": 0.0,
+     "mean_kl": 0.0,
+     "compared": 64,
+     "agree": 64,
+     "flips": [],
+     "near_tie_flips": [],
+     "max_abs": 0.0
+    },
+    "status": "PASSED",
+    "why": "64 greedy logits bit-identical to the run without the checkpoint",
+    "boundary": 14
+   },
+   "turns": [
+    {
+     "ask": "Name three noble gases. Answer in one line.",
+     "effort": 100,
+     "content": "Helium, neon, and argon.",
+     "reasoned": true,
+     "reasoning_chars": 216,
+     "generated": 57,
+     "kv_base": 1897,
+     "gen_start": 1910,
+     "checkpoint_pos": 1909,
+     "sampled": 58,
+     "seat_after": 1909,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 49,
+     "history_replay_tokens": 9,
+     "head_point": 75,
+     "mirror": null
+    },
+    {
+     "ask": "Which of those has the lowest atomic number? Answer in one line.",
+     "effort": 0,
+     "content": "Helium, with an atomic number of 2.",
+     "reasoned": false,
+     "reasoning_chars": 0,
+     "generated": 11,
+     "kv_base": 1909,
+     "gen_start": 1935,
+     "checkpoint_pos": 1934,
+     "sampled": 12,
+     "seat_after": 1946,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 0,
+     "history_replay_tokens": 0,
+     "head_point": 75,
+     "mirror": null
+    },
+    {
+     "ask": "Give that element's atomic mass to two decimal places. Answer in one line.",
+     "effort": 100,
+     "content": "Helium's atomic mass is 4.00 u.",
+     "reasoned": true,
+     "reasoning_chars": 160,
+     "generated": 54,
+     "kv_base": 1946,
+     "gen_start": 1965,
+     "checkpoint_pos": 1964,
+     "sampled": 55,
+     "seat_after": 1964,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 42,
+     "history_replay_tokens": 13,
+     "head_point": 75,
+     "mirror": null
+    }
+   ],
+   "checkpoints": {
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 3,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 1
+   },
+   "replica": [
+    [
+     "feed",
+     0,
+     12
+    ],
+    [
+     "feed",
+     12,
+     25
+    ],
+    [
+     "feed",
+     37,
+     1
+    ],
+    [
+     "feed",
+     38,
+     1
+    ],
+    [
+     "feed",
+     39,
+     1
+    ],
+    [
+     "feed",
+     40,
+     1
+    ],
+    [
+     "feed",
+     41,
+     1
+    ],
+    [
+     "feed",
+     42,
+     1
+    ],
+    [
+     "feed",
+     43,
+     1
+    ],
+    [
+     "feed",
+     44,
+     1
+    ],
+    [
+     "feed",
+     45,
+     1
+    ],
+    [
+     "feed",
+     46,
+     1
+    ],
+    [
+     "feed",
+     47,
+     1
+    ],
+    [
+     "feed",
+     48,
+     1
+    ],
+    [
+     "feed",
+     49,
+     18
+    ],
+    [
+     "feed",
+     67,
+     28
+    ],
+    [
+     "probe",
+     95,
+     1
+    ]
+   ],
+   "reference": [
+    [
+     "probe",
+     0,
+     96
+    ]
+   ],
+   "exact": {
+    "determinism": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.380453109741211,
+     "max_kl": 0.020661780466477028,
+     "mean_kl": 0.0013279729149046806,
+     "compared": 61,
+     "agree": 61,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 2,
+       "margin": 0.0269
+      }
+     ],
+     "max_abs": 7.171015739440918
+    },
+    "subject": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.496145248413086,
+     "max_kl": 0.012058573974435435,
+     "mean_kl": 0.0007741202680315484,
+     "compared": 61,
+     "agree": 61,
+     "flips": [],
+     "near_tie_flips": [],
+     "max_abs": 6.962165951728821
+    },
+    "status": "PASSED",
+    "why": "within 1.5 x the cold seats' own difference (top-20 max |dlogit| 1.5, max KL 0.0121, argmax 61/61; the whole vocabulary's max |dlogit| 6.96 (information))"
+   },
+   "envelope": {
+    "determinism": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.2548723220825195,
+     "max_kl": 0.04182954236101973,
+     "mean_kl": 0.0015610983714592116,
+     "compared": 61,
+     "agree": 61,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 27,
+       "margin": 0.0872
+      }
+     ],
+     "max_abs": 4.61849057674408
+    },
+    "chunking": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.1217641830444336,
+     "max_kl": 0.011252137611621743,
+     "mean_kl": 0.0011645275331358383,
+     "compared": 61,
+     "agree": 61,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 2,
+       "margin": 0.0337
+      },
+      {
+       "position": 27,
+       "margin": 0.0872
+      }
+     ],
+     "max_abs": 3.8563531637191772
+    },
+    "subject": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.358626365661621,
+     "max_kl": 0.007415425875525893,
+     "mean_kl": 0.0006996911743940269,
+     "compared": 61,
+     "agree": 61,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 2,
+       "margin": 0.0337
+      },
+      {
+       "position": 27,
+       "margin": 0.0872
+      }
+     ],
+     "max_abs": 5.964256525039673
+    },
+    "envelope": {
+     "topk_max_abs": 1.2548723220825195,
+     "max_kl": 0.04182954236101973
+    },
+    "shared_flips": [],
+    "eps": 0.5,
+    "status": "PASSED",
+    "why": "within 1.5 x the envelope of the cold pairs (top-20 1.25, KL 0.0418): top-20 max |dlogit| 1.36, max KL 0.00742, argmax 61/61; the whole vocabulary's max |dlogit| 5.96 (information)"
+   },
+   "subject_verdict": {
+    "status": "PASSED",
+    "why": "within 1.5 x the cold seats' own difference (top-20 max |dlogit| 1.5, max KL 0.0121, argmax 61/61; the whole vocabulary's max |dlogit| 6.96 (information)); against one cold stream within 1.5 x the envelope of the cold pairs (top-20 1.25, KL 0.0418): top-20 max |dlogit| 1.36, max KL 0.00742, argmax 61/61; the whole vocabulary's max |dlogit| 5.96 (information)"
+   },
+   "seeded": {},
+   "status": "PASSED",
+   "why": "(a) 64 greedy logits bit-identical to the run without the checkpoint; (b) within 1.5 x the cold seats' own difference (top-20 max |dlogit| 1.5, max KL 0.0121, argmax 61/61; the whole vocabulary's max |dlogit| 6.96 (information)); against one cold stream within 1.5 x the envelope of the cold pairs (top-20 1.25, KL 0.0418): top-20 max |dlogit| 1.36, max KL 0.00742, argmax 61/61; the whole vocabulary's max |dlogit| 5.96 (information)"
+  }
+ },
+ "family": "deepseek41",
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1214/split-bf16engram/DeepSeek-V4.1-Flash-1214-UD-Q8_K_XL-00001-of-00009.gguf",
+ "profile": "restricted",
+ "drops_prior_reasoning": true,
+ "thinking_available": true
+}

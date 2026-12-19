@@ -1,0 +1,10 @@
+18:18:41 DeepSeek, code text, the batched read as its own baseline
+18:19:29 ds1214_code_ub512base base = ub512 (31 slots): exit 0, 48 s | PPL 3.0226 +/- 0.23563
+18:20:17 ds1214_code_ub512base ub512: exit 0, 48 s | PPL ratio 0.999999 ±   0.000005 | KLD mean 0.000000 ±   0.000000 median -0.000000 p99 0.000037 max 0.000048 | same top 100.000 ± 0.000 %
+18:21:04 ds1214_code_ub512base ub512+io=4: exit 0, 47 s | PPL ratio 0.999999 ±   0.000005 | KLD mean 0.000000 ±   0.000000 median -0.000000 p99 0.000037 max 0.000048 | same top 100.000 ± 0.000 %
+18:21:52 ds1214_code_ub512base ub512+rt=8: exit 0, 48 s | PPL ratio 0.999999 ±   0.000005 | KLD mean 0.000000 ±   0.000000 median -0.000000 p99 0.000037 max 0.000048 | same top 100.000 ± 0.000 %
+18:22:40 ds1214_code_ub512base ub512+slots=16: exit 0, 48 s | PPL ratio 0.995859 ±   0.004249 | KLD mean 0.005001 ±   0.000369 median 0.000868 p99 0.047517 max 0.117734 | same top 97.908 ± 0.518 %
+18:23:28 ds1214_code_ub512base ub512+slots=24: exit 0, 48 s | PPL ratio 0.998877 ±   0.003692 | KLD mean 0.004188 ±   0.000293 median 0.000664 p99 0.040323 max 0.062272 | same top 98.170 ± 0.485 %
+18:23:28 DeepSeek, code text, one token a pass with flash attention off
+18:23:52 ds1214_code_fa fa=off: exit 1, 24 s | PPL ratio None | KLD mean None median None p99 None max None | same top None
+18:23:52 FLOOR 2 DONE

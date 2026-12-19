@@ -1,0 +1,25 @@
+19:29:03 4 words
+RESULT 31 slots 'Raman spectroscopy of a' (5 tokens) | SAME | top margin after the prompt 0.822 | ouro remap calls = 1000, expert hits = 4061, misses = 2494 (2280 
+   tool ' single-walled carbon nanotube (SWCNT) is reported. The Raman spectrum of the SWCNT shows the radial ⏎  ⏎ '
+   ouro ' single-walled carbon nanotube (SWCNT) is reported. The Raman spectrum of the SWCNT shows the radial'
+19:29:58 7 words
+RESULT 31 slots 'Raman spectroscopy of a pale green mineral' (8 tokens) | SAME | top margin after the prompt 0.190 | ouro remap calls = 1000, expert hits = 4720, misses = 2113 (2345  / waves = 160 (90 non-empty), preloads issued = 473 (ready on 
+   tool ' (probably an amphibole, actinolite) in a polished slab of a metamorphic rock. The mineral is a ⏎  ⏎ '
+   ouro ' (probably an amphibole, actinolite) in a polished slab of a metamorphic rock. The mineral is a'
+19:30:54 10 words
+RESULT 31 slots 'Raman spectroscopy of a pale green mineral shows strong bands' (11 tokens) | SAME | top margin after the prompt 3.078 | ouro remap calls = 1000, expert hits = 4486, misses = 2593 (2827  / waves = 200 (105 non-empty), preloads issued = 719 (ready on
+   tool ' at 1580 and 1332 cm-1, characteristic of sp2 carbon. The mineral is likely a member ⏎  ⏎ '
+   ouro ' at 1580 and 1332 cm-1, characteristic of sp2 carbon. The mineral is likely a member'
+19:31:51 13 words
+RESULT 31 slots 'Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711' (18 tokens) | SAME | top margin after the prompt 2.008 | ouro remap calls = 1000, expert hits = 5303, misses = 2369 (3076  / waves = 320 (149 non-empty), preloads issued = 1312 (ready o
+   tool ', 438, and 281 cm-1. The spectrum is consistent with a member of the epidote group, ⏎  ⏎ '
+   ouro ', 438, and 281 cm-1. The spectrum is consistent with a member of the epidote group,'
+19:32:48 16 words
+RESULT 31 slots 'Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers.' (25 tokens) | SAME | top margin after the prompt 0.659 | ouro remap calls = 1000, expert hits = 5512, misses = 2530 (3409  / waves = 400 (169 non-empty), preloads issued = 1682 (ready o
+   tool ' The mineral is likely to be a member of the epidote group. The sample is from the Skagafjör ⏎  ⏎ '
+   ouro ' The mineral is likely to be a member of the epidote group. The sample is from the Skagafjör'
+19:33:47 19 words
+RESULT 31 slots 'Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers. The mineral is' (28 tokens) | SAME | top margin after the prompt 0.624 | ouro remap calls = 1000, expert hits = 5705, misses = 2534 (3548  / waves = 480 (182 non-empty), preloads issued = 1879 (ready o
+   tool ' likely to be a member of the epidote group. The sample is from the area of the St Gothard Pass, ⏎  ⏎ '
+   ouro ' likely to be a member of the epidote group. The sample is from the area of the St Gothard Pass,'
+19:34:46 PREFIX LENGTHS DONE

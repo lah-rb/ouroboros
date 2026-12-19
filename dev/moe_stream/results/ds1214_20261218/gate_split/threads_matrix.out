@@ -1,0 +1,7 @@
+19:14:21 threads8-16-slots
+RESULT threads8-16-slots                  ub 512 slots  16 | tool ': a) epidote b) olivine c)  '                 | ouro ': a) olivine b) epidote c)'                   | ouro top0 19.201 | PART
+19:15:17 threads4-16-slots
+RESULT threads4-16-slots                  ub 512 slots  16 | tool ': a) epidote b) olivine c)  '                 | ouro ': a) olivine b) epidote c)'                   | ouro top0 19.201 | PART
+19:16:14 threads16-16-slots
+RESULT threads16-16-slots                 ub 512 slots  16 | tool ': a) epidote b) olivine c)  '                 | ouro ': a) olivine b) epidote c)'                   | ouro top0 19.201 | PART
+19:17:11 threads8-31-slots

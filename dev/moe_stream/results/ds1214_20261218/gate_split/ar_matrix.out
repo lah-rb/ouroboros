@@ -1,0 +1,9 @@
+17:34:57 f32-16-slots
+RESULT f32-16-slots                       ub 512 slots  16 | tool ' to be: a) olivine b) epidote  '              | ouro ' to be: a) olivine b) epidote'                | ouro top0 17.763 | SAME
+17:36:09 f32-ub1
+RESULT f32-ub1                            ub   1 slots  16 | tool ': a) olivine b) epidote c)  '                 | ouro ': a) olivine b) epidote c)'                   | ouro top0 19.181 | SAME
+17:37:10 f32-31-slots
+RESULT f32-31-slots                       ub 512 slots  31 | tool ': a) Epidote b) Actinolite c)  '              | ouro ': a) olivine b) epidote c)'                   | ouro top0 18.199 | PART
+17:38:07 f32-24-slots
+RESULT f32-24-slots                       ub 512 slots  24 | tool ': a) olivine b) epidote c)  '                 | ouro ' to be: a) olivine b) epidote'                | ouro top0 17.846 | PART
+17:39:04 AR MATRIX DONE

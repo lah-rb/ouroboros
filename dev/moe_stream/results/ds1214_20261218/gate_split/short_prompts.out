@@ -1,0 +1,25 @@
+19:18:03 The capital of
+RESULT 'The capital of' (3 tokens) | PART | top margin after the prompt 1.123 | ouro no wave line
+   tool ' France is Paris. [end of text] ⏎  ⏎  ⏎ '
+   ouro ' France is Paris.'
+19:18:55 Quartz is a
+RESULT 'Quartz is a' (4 tokens) | PART | top margin after the prompt 0.643 | ouro no wave line
+   tool ' mineral composed of silicon and oxygen, with a chemical composition of SiO2. It is the second most abundant m'
+   ouro ' mineral composed of silicon and oxygen, with a chemical composition of SiO2. It is the second most abundant m'
+19:19:50 def add(a
+RESULT 'def add(a' (3 tokens) | PART | top margin after the prompt 0.277 | ouro no wave line
+   tool '): return a+1 # noqa: E501 # noqa: E501 # noqa: E501 # ⏎  ⏎ '
+   ouro '): return a+1 # noqa: E501 # noqa: E501 # noqa: E501 #'
+19:20:44 Once upon a
+RESULT 'Once upon a' (3 tokens) | PART | top margin after the prompt 4.653 | ouro no wave line
+   tool ' time, there was a little girl named Cinderella. She was very kind and beautiful. But her stepmother and steps'
+   ouro ' time, there was a little girl named Cinderella. She was very kind and beautiful. But her stepmother and steps'
+19:21:40 Water boils at
+RESULT 'Water boils at' (3 tokens) | PART | top margin after the prompt 1.242 | ouro no wave line
+   tool ' 212 degrees Fahrenheit and 100 degrees Celsius. [end of text] ⏎  ⏎  ⏎ '
+   ouro ' 212 degrees Fahrenheit and 100 degrees Celsius.'
+19:22:32 In 1969
+RESULT 'In 1969' (4 tokens) | PART | top margin after the prompt 0.190 | ouro no wave line
+   tool '. 2. 3. 4. 5. 6. 7. 8. 9 ⏎  ⏎ '
+   ouro '. 2. 3. 4. 5. 6. 7. 8. 9'
+19:23:25 SHORT PROMPTS DONE

@@ -1,0 +1,94 @@
+ggml_cuda_init: found 2 CUDA devices (Total VRAM: 48249 MiB):
+  Device 0: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24123 MiB
+  Device 1: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24126 MiB
+ub 512 slots 16: the 14 context settings (tool | ouro)
+  n_seq_max                       1 | 1          
+  n_ctx                        8192 | 8192       
+  n_ctx_seq                    8192 | 8192       
+  n_batch                       512 | 512        
+  n_ubatch                      512 | 512        
+  causal_attn                     1 | 1          
+  flash_attn                enabled | enabled    
+  kv_unified                  false | false      
+  freq_base                 10000.0 | 10000.0    
+  freq_scale                 0.0625 | 0.0625     
+  n_rs_seq                        0 | 0          
+  rs_replay                   false | false      
+  n_outputs_max                 512 | 512        
+  n_outputs_max_per_seq           1 | 1          
+setup lines only the tool printed (6):
+   T sched_reserve: reserve took 59.67 ms, sched copies = 1
+   T cmn  common_init_: skipping warmup: not supported with MoE expert streaming
+   T print_stats: moe stream: io per load = read 3.857 ms, upload 1.470 ms, total 5.333 ms (2575 loads, chunk 128 KiB, overlap, pinned)
+   T print_stats: moe stream: ram cache = 5355 slots (96.0 GiB, pinned), hits = 885 of 885 loads (100.00%)
+   T print_stats: moe stream: read-ahead = 0 guesses queued, 885 read, 885 used (100.0% of those read), 798 joined in flight, 1050 dropped
+   T print_stats: moe stream: waves = 920 (342 non-empty), preloads issued = 2255 (ready on arrival = 662), wave stall = 2024.05 ms
+setup lines only ouro printed (225):
+   O set_abort_callback: call
+   O llama_kv_cache: layer   0: filtered
+   O llama_kv_cache: layer   1: filtered
+   O llama_kv_cache: layer   2: filtered
+   O llama_kv_cache: layer   3: filtered
+   O llama_kv_cache: layer   4: filtered
+   O llama_kv_cache: layer   5: filtered
+   O llama_kv_cache: layer   6: filtered
+   O llama_kv_cache: layer   7: filtered
+   O llama_kv_cache: layer   8: filtered
+   O llama_kv_cache: layer   9: filtered
+   O llama_kv_cache: layer  10: filtered
+   O llama_kv_cache: layer  11: filtered
+   O llama_kv_cache: layer  12: filtered
+   O llama_kv_cache: layer  13: filtered
+   O llama_kv_cache: layer  14: filtered
+   O llama_kv_cache: layer  15: filtered
+   O llama_kv_cache: layer  16: filtered
+   O llama_kv_cache: layer  17: filtered
+   O llama_kv_cache: layer  18: filtered
+   O llama_kv_cache: layer  19: filtered
+   O llama_kv_cache: layer  20: filtered
+   O llama_kv_cache: layer  21: filtered
+   O llama_kv_cache: layer  22: filtered
+   O llama_kv_cache: layer  23: filtered
+   O llama_kv_cache: layer  24: filtered
+   O llama_kv_cache: layer  25: filtered
+   O llama_kv_cache: layer  26: filtered
+   O llama_kv_cache: layer  27: filtered
+   O llama_kv_cache: layer  28: filtered
+   O llama_kv_cache: layer  29: filtered
+   O llama_kv_cache: layer  30: filtered
+   O llama_kv_cache: layer  31: filtered
+   O llama_kv_cache: layer  32: filtered
+   O llama_kv_cache: layer  33: filtered
+   O llama_kv_cache: layer  34: filtered
+   O llama_kv_cache: layer  35: filtered
+   O llama_kv_cache: layer  36: filtered
+   O llama_kv_cache: layer  37: filtered
+   O llama_kv_cache: layer  38: filtered
+the loader's statistics for the prompt decode (tool | ouro):
+   T print_stats: moe stream: remap calls = 40, expert hits = 2255, misses = 320 (2575 cold), hit rate = 87.57%
+   O print_stats: moe stream: remap calls = 40, expert hits = 2255, misses = 320 (2575 cold), hit rate = 87.57%
+      same
+   T print_stats: moe stream: load stall = 0.00 ms total (0.000 ms per remap call)
+   O print_stats: moe stream: load stall = 0.00 ms total (0.000 ms per remap call)
+      same
+   T print_stats: moe stream: io per load = read 3.857 ms, upload 1.470 ms, total 5.333 ms (2575 loads, chunk 128 KiB, overlap, pinned)
+   O print_stats: moe stream: io per load = read 3.899 ms, upload 1.444 ms, total 5.349 ms (2575 loads, chunk 128 KiB, overlap, pinned)
+      same
+   T print_stats: moe stream: ram cache = 5355 slots (96.0 GiB, pinned), hits = 885 of 885 loads (100.00%)
+   O print_stats: moe stream: ram cache = 5355 slots (96.0 GiB, pinned), hits = 881 of 881 loads (100.00%)
+      <-- DIFFERENT
+   T print_stats: moe stream: read-ahead = 0 guesses queued, 885 read, 885 used (100.0% of those read), 798 joined in flight, 1050 dropped
+   O print_stats: moe stream: read-ahead = 0 guesses queued, 881 read, 881 used (100.0% of those read), 793 joined in flight, 1054 dropped
+      <-- DIFFERENT
+   T print_stats: moe stream: packed = 2575 loads, 0.9142 of the raw bytes sent to the cards, 0 slots verified against the model's file
+   O print_stats: moe stream: packed = 2575 loads, 0.9142 of the raw bytes sent to the cards, 0 slots verified against the model's file
+      same
+   T print_stats: moe stream: upload-ahead = 0 loads issued ahead, 0 asked for by their layer (0.0%)
+   O print_stats: moe stream: upload-ahead = 0 loads issued ahead, 0 asked for by their layer (0.0%)
+      same
+   T print_stats: moe stream: wave read-ahead = 1935 experts queued over 920 waves staged
+   O print_stats: moe stream: wave read-ahead = 1935 experts queued over 920 waves staged
+      same
+   T print_stats: moe stream: waves = 920 (342 non-empty), preloads issued = 2255 (ready on arrival = 662), wave stall = 2024.05 ms
+   O print_stats: moe stream: waves = 920 (342 non-empty), preloads issued = 2255 (ready on arrival = 661), wave stall = 2050.73 ms
+      <-- DIFFERENT

@@ -1,0 +1,15 @@
+19:35:42 ub16-31-slots
+RESULT ub16-31-slots                      ub  16 slots  31 | tool ': a) olivine b) epidote c)  '                 | ouro ': a) olivine b) epidote c)'                   | ouro top0 17.658 | SAME
+19:36:39 ub28-31-slots
+RESULT ub28-31-slots                      ub  28 slots  31 | tool ': a) olivine b) epidote c)  '                 | ouro ': a) olivine b) epidote c)'                   | ouro top0 18.080 | SAME
+19:37:35 ub29-31-slots
+RESULT ub29-31-slots                      ub  29 slots  31 | tool ' to be: a) olivine b) epidote  '              | ouro ': a) olivine b) epidote c)'                   | ouro top0 17.960 | PART
+19:38:32 other prompt
+RESULT 31 slots 'The table below lists the boiling points of five common solvents at standard pressure, ordered from lowest to highest. The solvent with the highest boiling point is' (29 tokens) | SAME | top margin after the prompt 0.315 | ouro remap calls = 1000, expert hits = 5686, misses = 2275 (3273  / waves = 480 (165 non-empty), preloads issued = 1601 
+   tool ' likely to have which type of intermolecular force? Solvent Boiling Point (°C) Hexane 68.7 ⏎  ⏎ '
+   ouro ' likely to have which type of intermolecular force? Solvent Boiling Point (°C) Hexane 68.7'
+19:39:30 other prompt
+RESULT 31 slots 'A farmer has chickens and rabbits in a pen. Altogether there are thirty five heads and ninety four legs. To find the number of rabbits, we first note that' (33 tokens) | SAME | top margin after the prompt 0.155 | ouro remap calls = 1000, expert hits = 5771, misses = 2617 (3875  / waves = 560 (193 non-empty), preloads issued = 2028 (ready o
+   tool ' the number of chickens is? (Please explain) ⏎  ⏎ 人气：498 ℃ 时间：2024-02-21  ⏎  ⏎ '
+   ouro ' the number of chickens is? (Please explain) ⏎  ⏎ 人气：498 ℃ 时间：2024-02-21 '
+19:40:29 BATCH SIZES DONE

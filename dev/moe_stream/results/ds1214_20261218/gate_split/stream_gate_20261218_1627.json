@@ -1,0 +1,20 @@
+{
+ "model_set": "mimo-v2.6-pro",
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1214/split-bf16engram/DeepSeek-V4.1-Flash-1214-UD-Q8_K_XL-00001-of-00009.gguf",
+ "bundle": "moe-stream-ds41",
+ "bin_dir": "/home/lah-rb/build/moe_stream_ds41/llama.cpp/build/bin",
+ "ref": {
+  "text": ": a) epidote b) olivine c) pyroxene d) garnet e) chlorite. [end of text]\n\n\n",
+  "rc": 0,
+  "s": 41.5,
+  "stderr_tail": "enalty = 0.000, presence_penalty = 0.000\n\tdry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64\n\ttop_k = 40, top_p = 1.000, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000\n\tmirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900\n0.30.529.204 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> ?top-p -> min-p -> ?xtc -> temp-ext -> greedy \n0.30.529.205 I generate: n_ctx = 8192, n_batch = 512, n_predict = 64, n_keep = 0\n0.30.529.205 I \n0.36.064.355 I common_perf_print:    sampling time =       5.38 ms\n0.36.064.358 I common_perf_print:    samplers time =       1.56 ms /    55 tokens\n0.36.064.365 I common_perf_print:        load time =    2899.31 ms\n0.36.064.367 I common_perf_print: prompt eval time =    2874.04 ms /    30 tokens (   95.80 ms per token,    10.44 tokens per second)\n0.36.064.368 I common_perf_print:        eval time =    2654.06 ms /    24 runs   (  110.59 ms per token,     9.04 tokens per second)\n0.36.064.369 I common_perf_print:       total time =    5560.37 ms /    54 tokens\n0.36.064.371 I common_perf_print: unaccounted time =      26.89 ms /   0.5 %      (total - sampling - prompt eval - eval) / (total)\n0.36.064.371 I common_perf_print:    graphs reused =         23\n0.36.064.373 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)\n"
+ },
+ "ouro": {
+  "text": ": a) olivine b) epidote c) pyroxene d) garnet e) chlorite.",
+  "n_prompt": 30,
+  "n_gen": 24,
+  "load_s": 30.9,
+  "gen_s": 5.5
+ },
+ "identical": false
+}

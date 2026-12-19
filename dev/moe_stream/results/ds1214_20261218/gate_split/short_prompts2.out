@@ -1,0 +1,25 @@
+19:23:30 The capital of
+RESULT 8 slots 'The capital of' (3 tokens) | SAME | top margin after the prompt 1.833 | ouro remap calls = 200, expert hits = 869, misses = 664 (954 cold / waves = 200 (158 non-empty), preloads issued = 413 (ready on
+   tool ' France is Paris. [end of text] ⏎  ⏎  ⏎ '
+   ouro ' France is Paris.'
+19:24:22 Quartz is a
+RESULT 8 slots 'Quartz is a' (4 tokens) | SAME | top margin after the prompt 2.277 | ouro remap calls = 1000, expert hits = 3570, misses = 2878 (2270  / waves = 240 (187 non-empty), preloads issued = 528 (ready on
+   tool ' mineral composed of silicon and oxygen, with a chemical composition of SiO2. It is the second most abundant m'
+   ouro ' mineral composed of silicon and oxygen, with a chemical composition of SiO2. It is the second most abundant m'
+19:25:19 def add(a
+RESULT 8 slots 'def add(a' (3 tokens) | SAME | top margin after the prompt 0.254 | ouro remap calls = 280, expert hits = 980, misses = 1010 (1156 co / waves = 200 (151 non-empty), preloads issued = 390 (ready on
+   tool ',b): return a+b ⏎  [end of text] ⏎  ⏎  ⏎ '
+   ouro ',b): return a+b ⏎ '
+19:26:11 Once upon a
+RESULT 8 slots 'Once upon a' (3 tokens) | SAME | top margin after the prompt 4.515 | ouro remap calls = 1000, expert hits = 2742, misses = 3572 (2440  / waves = 200 (154 non-empty), preloads issued = 394 (ready on
+   tool ' time there was a little girl... no, wait. This is a blog about my life, my family, and my ⏎  ⏎ '
+   ouro ' time there was a little girl... no, wait. This is a blog about my life, my family, and my'
+19:27:08 Water boils at
+RESULT 8 slots 'Water boils at' (3 tokens) | SAME | top margin after the prompt 1.489 | ouro remap calls = 1000, expert hits = 3015, misses = 3343 (2292  / waves = 200 (163 non-empty), preloads issued = 438 (ready on
+   tool ' 212 degrees Fahrenheit (100 degrees Celsius). Does water always boil at 212 degrees? No! It depends on atmosp'
+   ouro ' 212 degrees Fahrenheit (100 degrees Celsius). Does water always boil at 212 degrees? No! It depends on atmosp'
+19:28:05 In 1969
+RESULT 8 slots 'In 1969' (4 tokens) | SAME | top margin after the prompt 1.049 | ouro remap calls = 1000, expert hits = 3335, misses = 3156 (2337  / waves = 240 (195 non-empty), preloads issued = 571 (ready on
+   tool ', the average age of a person in a country was 20. In 1999, the average age was  ⏎  ⏎ '
+   ouro ', the average age of a person in a country was 20. In 1999, the average age was '
+19:29:02 SHORT PROMPTS 2 DONE

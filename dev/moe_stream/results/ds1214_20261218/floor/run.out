@@ -1,0 +1,20 @@
+17:41:03 DeepSeek-V4.1-Flash-1214, code text
+17:43:43 ds1214_code control: exit 0, 159 s | PPL ratio 1.000001 ±       -nan | KLD mean 0.000000 ±   0.000000 median 0.000000 p99 0.000035 max 0.000046 | same top 100.000 ± 0.000 %
+17:46:23 ds1214_code f32: exit 0, 160 s | PPL ratio 0.999462 ±   0.004469 | KLD mean 0.005119 ±   0.000363 median 0.000925 p99 0.042387 max 0.135497 | same top 98.693 ± 0.411 %
+17:49:41 ds1214_code slots=16: exit 0, 198 s | PPL ratio 1.000001 ±       -nan | KLD mean 0.000000 ±   0.000000 median 0.000000 p99 0.000035 max 0.000046 | same top 100.000 ± 0.000 %
+17:50:29 ds1214_code ub512: exit 0, 48 s | PPL ratio 1.001036 ±   0.004254 | KLD mean 0.005721 ±   0.000448 median 0.001012 p99 0.064025 max 0.134020 | same top 97.647 ± 0.548 %
+17:51:17 ds1214_code ub512+f32: exit 0, 48 s | PPL ratio 0.999045 ±   0.004622 | KLD mean 0.005723 ±   0.000451 median 0.000974 p99 0.054720 max 0.164366 | same top 98.431 ± 0.450 %
+17:52:54 ds1214_code ub64: exit 0, 96 s | PPL ratio 1.000848 ±   0.003911 | KLD mean 0.005509 ±   0.000407 median 0.001109 p99 0.040545 max 0.130069 | same top 98.431 ± 0.450 %
+17:52:54 DeepSeek-V4.1-Flash-1214, reasoning text
+17:54:35 ds1214_reasoning control: exit 0, 102 s | PPL ratio 0.999999 ±       -nan | KLD mean -0.000000 ±   0.000000 median -0.000000 p99 0.000030 max 0.000056 | same top 100.000 ± 0.000 %
+17:56:17 ds1214_reasoning f32: exit 0, 101 s | PPL ratio 1.002734 ±   0.001784 | KLD mean 0.000569 ±   0.000067 median 0.000010 p99 0.006135 max 0.013752 | same top 100.000 ± 0.000 %
+17:58:22 ds1214_reasoning slots=16: exit 0, 125 s | PPL ratio 0.999999 ±       -nan | KLD mean -0.000000 ±   0.000000 median -0.000000 p99 0.000030 max 0.000056 | same top 100.000 ± 0.000 %
+17:59:00 ds1214_reasoning ub512: exit 0, 38 s | PPL ratio 1.002320 ±   0.001564 | KLD mean 0.000522 ±   0.000055 median 0.000013 p99 0.005688 max 0.009729 | same top 99.804 ± 0.196 %
+17:59:00 MiMo-V2.6-Flash, code text (for scale)
+18:01:12 flash_code base (one token a pass, BF16 all-reduce, 58 slots): exit 0, 131 s | PPL 3.7209 +/- 0.31790
+18:03:19 flash_code control: exit 0, 127 s | PPL ratio 1.000190 ±   0.000190 | KLD mean -0.000000 ±   0.000000 median -0.000000 p99 0.000037 max 0.000046 | same top 100.000 ± 0.000 %
+18:05:29 flash_code f32: exit 0, 130 s | PPL ratio 1.011208 ±   0.009274 | KLD mean 0.016755 ±   0.001418 median 0.003538 p99 0.122376 max 0.612683 | same top 93.987 ± 0.860 %
+18:08:17 flash_code slots=32: exit 0, 169 s | PPL ratio 1.000190 ±   0.000190 | KLD mean -0.000000 ±   0.000000 median -0.000000 p99 0.000037 max 0.000046 | same top 100.000 ± 0.000 %
+18:08:57 flash_code ub512: exit 0, 40 s | PPL ratio 1.002690 ±   0.007448 | KLD mean 0.017275 ±   0.001369 median 0.002964 p99 0.203410 max 0.504330 | same top 94.641 ± 0.815 %
+18:09:38 flash_code ub512+f32: exit 0, 41 s | PPL ratio 1.003533 ±   0.008236 | KLD mean 0.016724 ±   0.001189 median 0.003156 p99 0.143637 max 0.376912 | same top 93.987 ± 0.860 %
+18:09:38 FLOOR DONE

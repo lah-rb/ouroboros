@@ -101,6 +101,58 @@ The operator: "Deepseek released another version of v4.1 flash (1214), it scores
 - **The download took two and a half hours where an hour was due.** The rig's wired link had lost its carrier the day before and it was on Wi-Fi: one connection held about 20 MB/s and parallel ones made the total worse (two gave 8, four gave 5). The read token and the `hf` client changed nothing. With the cable back the same script ran at 60 to 140 MB/s. Check `ip -br link` before the host.
 - **The rewrite, started beside a running tier arm, got that arm killed.** MiMo-V2.6-Flash was serving with a 96 GiB expert cache, 7 to 8 GiB free. I ran the rewrite in a systemd scope capped at 10 GiB, thinking the cap would protect the arm. It stalled in memory reclaim (5.5 GB written in four minutes), `systemd-oomd` read 53 % memory pressure in the user session against its limit of 50 %, and killed the largest cgroup under it: the editor's, which held the arm because the arm had been launched from the editor's terminal. The moment the server was gone the rewrite ran 25 times faster under the same cap. Not separated: whether the cap or huge-page compaction on a full machine made the stall. Since then: disk-heavy preparation runs on an idle rig, and a run is launched in a scope of its own (`systemd-run --user --scope`). The arm's side is in `llmvp/configs/archive/TIER_JUDGEMENTS.md`, 2026-12-18.
 
-### Still owed before an arm
+### The GPU steps (2026-12-18, the rig: 2x RTX 3090)
 
-The stream gate, the serving point (1017's was 31 slots at 114,688), what a lean costs on this checkpoint (1017's lean speeds were never checked for loops, and a lean's cost is per model), the lean variant's config, and the scenario check. Runs use a lean (`llmvp/configs/reference.yaml`, S8).
+- **Turn checkpoints, built for this cache.** Family `deepseek41` drops earlier reasoning, so a session's seat is put back after every turn from a spare sequence. LLMVP refused the config at boot: the engine's spare takes a window of its seat, and this cache takes whole-sequence copies only. The operator: "Let's go ahead and build it out properly." Commit `8c15afe9`: the spare takes the whole seat and the restore takes the whole spare back.
+  - The first gate run failed with that alone: a restored seat read 35 logits off. llama.cpp queues the buffers of a copy between two streams until its next decode, this cache zeroes a removed sequence at once, and the engine clears a checkpoint's source as soon as the copy returns. Tree commit `255641509` (above) and the shim's `seq_cp_applied` make every sequence copy complete before the call returns; the backend refuses spares on this cache without it.
+  - `llmvp.py --session-history-gate --config deepseek-v4.1-flash-1214 --arms stream,state`: the seat's tokens equal the template's, a restored seat's 64 logits are bit-identical to a run without the checkpoint, and the put-back session stays within the cold seats' own difference. At a context of 16,384, and at 114,688 with `--set model.moe_stream_slots=16`: the gate's extra seats do not fit beside the serving slots.
+- **The serving point is 29 slots at 114,688, not 1017's 31.** The spare is a third stream of this architecture's caches (seat, persona head, spare; 1017 held two), and at 31 slots card 0 ran out of memory, once at boot and once inside a turn. Effort 75, a 4,900-token prompt, generation over 1,024 tokens (512 on the first row), tok/s:
+
+  | slots | exact (512) | exact | lean 0.5 | lean 1 | prompts read | card 0 keeps |
+  |---|---|---|---|---|---|---|
+  | 29 | 9.46 | 9.96 | 12.39 | 15.41 | 61 to 70 | 686 MiB |
+  | 30 | 9.28 | 10.00 | 12.23 | 14.25 | 63 to 71 | 338 MiB |
+  | 31 | out of memory | | | | | |
+
+  1017 served keeping 690 MiB, so 29 keeps its margin. A sweep row's tokens are all reasoning at effort 75 and the sweep keeps no text: the rows say nothing about loops.
+- **What a lean costs** (`../lean_quality.py`, 31 slots, one token a pass, pooled by `../lean_knee.py --prefix ds1214_`; records `../results/lean_quality_ds1214_*`), perplexity change against exact:
+
+  | lean | code | prose | reasoning | pooled |
+  |---|---|---|---|---|
+  | 0.5 | -0.17 ± 0.75 | -0.36 ± 1.64 | +0.19 ± 0.36 | **+0.11 ± 0.32 %** |
+  | 1.0 | -0.41 ± 1.09 | +0.34 ± 1.79 | -0.37 ± 0.58 | **-0.32 ± 0.49 %** |
+  | 1.5 | +2.05 ± 1.40 | +2.79 ± 2.01 | +0.62 ± 0.65 | **+1.03 ± 0.57 %** |
+  | 2.0 | +5.76 ± 1.85 | +6.30 ± 2.67 | +0.15 ± 1.06 | **+2.05 ± 0.87 %** |
+
+  Lean 1 is the highest lean whose cost cannot be told from zero, so runs use `deepseek-v4.1-flash-1214-lean1`. 1017 at the same slots read +0.33 ± 0.38 % at 0.5 and +0.75 ± 0.54 % at 1. The speeds in those records are not to be used: I ran the LLMVP test suite twice while the code text was being timed. The speeds above are the sweep's.
+
+### The stream gate reads DIFFERENT, and what is known about it
+
+`llmvp.py --stream-gate --model <part 1> --packed <pack>`: the tree's `llama-completion` wrote ": a) epidote b) olivine c) pyroxene…" and ouro ": a) olivine b) epidote c) pyroxene…". By `llmvp/configs/reference.yaml` S3 the text must be identical, so this is a failed gate, and whether 1214 goes on is the operator's ruling. 1017's gate read identical on 2026-12-04; its weights are gone, so it cannot be read again. Record: `../results/ds1214_20261218/`.
+
+- **It is not a near tie.** With the tool's tokens forced through ouro, ouro's own margin at the parting token is 0.65 logits.
+- **These models' logits move by a small fixed amount under any change of arithmetic order or precision, at no cost in perplexity.** `llama-perplexity` against saved logits of the same text read one token a pass (mean KL divergence / same top token / perplexity ratio):
+
+  | | DeepSeek-V4.1-Flash-1214, code | reasoning | MiMo-V2.6-Flash, code |
+  |---|---|---|---|
+  | the same run again | 0 / 100 % | 0 / 100 % | 0 / 100 % |
+  | another slot count, one token a pass | 0 / 100 % | 0 / 100 % | 0 / 100 % |
+  | the cards' sums in F32, not BF16 | 0.0051 / 98.7 % / 0.9995 ± 0.0045 | 0.0006 / 100 % | 0.0168 / 94.0 % / 1.011 ± 0.009 |
+  | the text read as 512-token batches | 0.0057 / 97.6 % / 1.0010 ± 0.0043 | 0.0005 / 99.8 % | 0.0173 / 94.6 % / 1.003 ± 0.007 |
+  | lean 0.5, for scale | 0.0198 / 95.0 % | 0.0024 / 99.6 % | |
+
+  A batched read is bit-reproducible, does not depend on the loader's thread counts, and does depend on the slot count (16 against 31: 0.0050). MiMo-V2.6-Flash moves three times as far as DeepSeek and its gate reads IDENTICAL, so this movement is not what parts the two programs: where they run the same arithmetic the text is the same.
+- **The two programs agree everywhere but on the gate's own prompt.** Eight other prompts of 3 to 33 tokens, each read as one batch at 31 slots (the six short ones again at 8 slots, where even a short batch needs waves): the same 24 tokens from both, several across a top-two margin under 0.3 logits. The gate's 30-token prompt cut to 5, 8, 11, 18, 25 and 28 tokens: the same. The whole prompt read as 16 + 14 or as 28 + 2 tokens: the same. Read as 29 + 1 (31 slots; ouro was fed the two parts as two decodes, the tool splits one) or as one batch of 30 (16, 24 and 31 slots, the cards' sums in BF16 or F32; F32 at 16 slots alone agrees, over 12 tokens): they part.
+- **Ruled out:** the tool's warm-up (it skips one when streaming), the graph cache, the read-ahead settings, the BF16 staging of the cards' sums, the loader's timing, the context's fourteen settings (equal on both sides), the reserved graphs and compute buffers (equal), the wave plan (the loader's counts are equal: 40 remap calls, 920 waves, 2,575 loads), ouro's CPU thread count (4, 8 and 16 give the same logits), and stale memory on ouro's side: seven reads of the prompt in one process (a fresh context, a cleared one, a new context after the first was freed, a new one after another prompt) are bit-equal.
+- **Not found:** why the tool's read of that one prompt differs. Not tried: ouro's logits against `llama-perplexity`'s saved logits over a whole chunk, and the tool under a memory checker.
+
+### The scenario check and a session through the server
+
+- **Scenarios** (`llmvp.py --parity --config deepseek-v4.1-flash-1214 --bundle moe-stream-ds41 --only --no-judge --max-tokens 1536`, exact, 29 slots): exit 0. Stateless answers, a three-turn session, the rollback scenario (four reasoned turns, each put back: 80, 151, 135 and 47 tokens of reasoning dropped, the seat growing by exactly the template's history form each turn), an abandoned turn, a rewind, and both recall probes found ("ZEBRA-417", "quartz-garnet-14"). The server's counters afterwards: 15 checkpoints taken, 14 restored, no restore failure, no scrub, no decode failure.
+  - Effort 0 answered with no reasoning tokens. Efforts 50 and 100 wrote the same 167 tokens of reasoning: the effort line lives in the cached head, so every thinking turn on this config runs at `default_effort` (75), as the config says.
+- **A session through the server, on the lean 1 variant** (`llmvp.py --session-history-gate --config deepseek-v4.1-flash-1214-lean1 --arms cost --effort 75 --url … --server-log logs/llmvp_server.log`: 24 scripted reasoning turns, three facts planted on the way and asked for by the last): PASSED. 22,801 tokens generated (2,130 of answer), 20,671 tokens of reasoning dropped from the history and 2,154 replayed, the seat 5,916 tokens deep at the end, all three facts recalled. 24 checkpoints taken, 24 restored, no failure. Generation 17.8 tok/s over the first five turns and 19.2 over the last five; card 0's memory did not move (23.4 GB used throughout).
+  - A first run of 12 turns passed on its counters but never reached the question that asks for the facts, and its report read "recall: BRASS-41 False, EXP-7 False, 06:15 False"; without `--server-log` it also read "no spare-band boot line in the server's log". Both lines now say what happened: "recall: not asked (12 of 24 turns…)" and "the spares' boot line was not read".
+
+### Open, for the operator
+
+The stream gate's reading above. A tier arm (on the lean 1 variant) waits on his word.

@@ -449,6 +449,26 @@
 #   2,048 here, six slots. Price it before proposing it.
 # • dev/moe_stream/lean_quality.py takes --split layer for an architecture upstream refuses tensor split for.
 #
+# What DeepSeek-V4.1-Flash-1214 added (2026-12-18, dev/moe_stream/ds41_port/README.md):
+# • A family that drops earlier reasoning needs TURN CHECKPOINTS (step 3c), and they are built per kind of cache.
+#   An architecture whose cache keeps a stream per sequence (dsv4) takes a whole copy of the seat, which costs one
+#   more set of its caches: RE-MEASURE THE SLOT COUNT with the spare in place (1017's 31 slots became 29), and run
+#   the session-history gate at the serving context with fewer slots (`--set model.moe_stream_slots=16`), since
+#   its extra seats do not fit beside the serving count.
+# • On that cache the bundle must complete a sequence copy before the call returns (capability seq_cp_applied;
+#   llama.cpp alone queues it for the next decode). A bundle without it refuses the spares at boot: rebuild it.
+# • A new checkpoint of a model that was onboarded before still gets its own headers, template rendering diff,
+#   lean cost and gate: 1214's template renders as 1017's, its lean costs less, and its stream gate reads
+#   DIFFERENT where 1017's read identical.
+# • BEFORE READING A "DIFFERENT" AS A FAULT OR AS NOISE, MEASURE THE FLOOR: llama-perplexity against saved logits
+#   of the same text, changing only the arithmetic (the cards' sums in F32 with GGML_CUDA_AR_BF16_THRESHOLD=0,
+#   the text in batches, another slot count). A streamed MoE moves by a fixed small amount under any of them at
+#   no cost in perplexity (mean KL 0.005 on this model, 0.017 on MiMo-V2.6-Flash), so two programs agree to the
+#   token only where they run the same arithmetic. Then bisect by prompt and by batch size
+#   (dev/moe_stream/results/ds1214_20261218/): here the tool and ouro agree on every prompt but the gate's
+#   own. S3's rule stands as written; what that reading means for the model is the operator's ruling.
+# • A measurement's speed column is void if anything else ran on the box while it timed. Say so beside it.
+#
 # What the MAC added (2026-12-09, MiMo-V2.6-Pro on Metal, dev/moe_stream/mac_port/):
 # • The same tree streams on Metal (upstream e5cd6e34b + the patch; the port was one line). Build its bundle on
 #   the Mac under the box's bundle name; the CUDA-only paths (packed experts, skip-waves, pinned buffers, the

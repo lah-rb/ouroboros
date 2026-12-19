@@ -1,0 +1,8 @@
+31 slots, the gate's prompt (30 tokens) in one batch
+RESULT A1 fresh context, cold slots           top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True
+RESULT A2 same context, cleared               top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True
+RESULT A3 same context, cleared again         top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True
+RESULT B1 new context after A was freed       top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True
+RESULT B2 same context, cleared               top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True
+RESULT C1 new context after another prompt    top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True
+RESULT C2 same context, cleared               top 18.5388 (':') | max |dlogit| vs A3 0.00000 | bit-equal True

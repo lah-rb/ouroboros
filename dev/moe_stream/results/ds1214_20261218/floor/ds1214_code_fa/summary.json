@@ -1,0 +1,27 @@
+{
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1214/split-bf16engram/DeepSeek-V4.1-Flash-1214-UD-Q8_K_XL-00001-of-00009.gguf",
+ "pack": "/mnt/stream/deepseek-v4.1-flash-1214-pack3",
+ "slots": "31",
+ "text": "/home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_texts_20261129/text_code.txt",
+ "chunks": "3",
+ "base": "/home/lah-rb/tmp/moe_stripe/lean_quality/base_logits_lean_quality_ds1214_code_20261218_163524.bin",
+ "rows": [
+  {
+   "variant": "fa=off",
+   "ub": "1",
+   "slots": "31",
+   "exit": 1,
+   "wall_s": 24,
+   "ppl": null,
+   "mean_ppl_q": null,
+   "mean_ppl_base": null,
+   "ppl_ratio": null,
+   "mean_kld": null,
+   "median_kld": null,
+   "p99_kld": null,
+   "max_kld": null,
+   "same_top": null,
+   "rms_dp": null
+  }
+ ]
+}

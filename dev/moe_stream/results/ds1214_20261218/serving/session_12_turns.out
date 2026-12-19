@@ -1,0 +1,12 @@
+[cost] 12 turns, effort 75: generated 11,881 (1,010 answer), fresh prefill 2,047, depth at the last turn 4,643, decode 18.7 -> 20.9 tok/s (first / last 5 turns)
+[cost] history dropped 10,871, replayed 1,022
+[cost] recall: BRASS-41 False, EXP-7 False, 06:15 False
+[cost] checkpoint counters: {'checkpointSpares': 1, 'checkpointCaptures': 12, 'checkpointRestores': 12, 'checkpointRestoreFailures': 0, 'checkpointDrops': 0, 'checkpointDraftCuts': 0, 'checkpointCopyCuts': 0, 'historyRollbackFailures': 0, 'historyRawCommits': 0}
+[cost] no spare-band boot line in the server's log (no spares, or a server from before)
+--session-history-gate deepseek-v4.1-flash-1214-lean1
+  verdict  NOT RUN  not asked (--arms)
+  stream   NOT RUN  not asked (--arms)
+  state    NOT RUN  not asked (--arms)
+  cost     PASSED   12 turns, effort 75: generated 11,881 (1,010 answer), fresh prefill 2,047, depth at the last turn 4,643, decode 18.7 -> 20.9 tok/s (first / last 5 turns)
+  unreasoned NOT RUN  not asked (--arms)
+record: /home/lah-rb/tmp/ds41_1214_20261218/gpu4/cost.json

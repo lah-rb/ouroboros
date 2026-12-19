@@ -1,0 +1,250 @@
+{
+ "label": "bundle",
+ "bundle": "/home/lah-rb/llmvp_backends/moe-stream-ds41",
+ "config": "deepseek-v4.1-flash-1214",
+ "boot_s": 55.4,
+ "stateless": [
+  "The first eight primes are: **2, 3, 5, 7, 11, 13, 17, 19**.\n\nThe sieve terminates because it only needs to cross off multiples of primes up to \u221an \u2014 any composite number \u2264 n must have a prime factor no larger than its square root, so larger primes cannot eliminate anything new. Since the outer loop runs over a bounded, finite range of integers (from 2 to \u221an), the algorithm must halt after finitely many marking passes.",
+  "Three iron-bearing minerals:\n\n- **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the most important iron ore, roughly 70% iron by weight.\n- **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural lodestone (magnetized magnetite) attracts iron filings. About 72% iron, the richest common ore.\n- **Pyrite** (FeS\u2082) \u2014 brass-yellow metallic luster that earned it the nickname \"fool's gold\"; it's an iron sulfide, not an ore, because the sulfur makes it uneconomical to smelt for iron."
+ ],
+ "reasoning": {
+  "effort 0": "```json\n{\"answer\": \"Three iron-bearing minerals: (1) Hematite (Fe2O3) \u2014 the primary iron ore, with a characteristic reddish-brown streak and metallic-to-earthy luster. (2) Magnetite (Fe3O4) \u2014 strongly ferromagnetic, it attracts a magnet and is the most magnetic naturally occurring mineral. (3) Pyrite (FeS2) \u2014 known as 'fool's gold' for its brassy yellow metallic luster, it has a hardness of 6-6.5 and leaves a greenish-black streak.\"}\n```",
+  "effort 50": "Three iron-bearing minerals:\n\n- **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the most important iron ore, roughly 70% iron by weight.\n- **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural lodestone (magnetized magnetite) attracts iron filings. About 72% iron, the richest common ore.\n- **Pyrite** (FeS\u2082) \u2014 brass-yellow metallic luster that earned it the nickname \"fool's gold\"; it's an iron sulfide, not an ore, because the sulfur makes it uneconomical to smelt for iron.",
+  "effort 100": "Three iron-bearing minerals:\n\n- **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the most important iron ore, roughly 70% iron by weight.\n- **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural lodestone (magnetized magnetite) attracts iron filings. About 72% iron, the richest common ore.\n- **Pyrite** (FeS\u2082) \u2014 brass-yellow metallic luster that earned it the nickname \"fool's gold\"; it's an iron sulfide, not an ore, because the sulfur makes it uneconomical to smelt for iron."
+ },
+ "reasoning_traces": {
+  "effort 0": {
+   "reasoning_tokens": 0,
+   "generated_tokens": 121,
+   "answer_chars": 441,
+   "raw": "```json\n{\"answer\": \"Three iron-bearing minerals: (1) Hematite (Fe2O3) \u2014 the primary iron ore, with a characteristic reddish-brown streak and metallic-to-earthy luster. (2) Magnetite (Fe3O4) \u2014 strongly ferromagnetic, it attracts a magnet and is the most magnetic naturally occurring mineral. (3) Pyrite (FeS2) \u2014 known as 'fool's gold' for its brassy yellow metallic luster, it has a hardness of 6-6.5 and leaves a greenish-black streak.\"}\n```"
+  },
+  "effort 50": {
+   "reasoning_tokens": 167,
+   "generated_tokens": 305,
+   "answer_chars": 502,
+   "raw": "The user asks a simple factual question: name three minerals that contain iron and give one property of each. No code, no JSON structure requested. Just answer plainly. Maybe a short list. No fenced block needed since no structured extraction specified... but the framework says fenced code blocks are standard for code/structured data. This is prose knowledge; answer directly.\n\nThree iron-bearing minerals:\n- Hematite (Fe2O3) \u2014 reddish streak, main iron ore, high iron content ~70%.\n- Magnetite (Fe3O4) \u2014 strongly magnetic (lodestone), ~72% iron.\n- Pyrite (FeS2) \u2014 brass-yellow metallic luster, \"fool's gold,\" not an ore due to sulfur.\nCould also mention goethite, siderite.\n\nGive one property each.</think>Three iron-bearing minerals:\n\n- **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the most important iron ore, roughly 70% iron by weight.\n- **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural lodestone (magnetized magnetite) attracts iron filings. About 72% iron, the richest common ore.\n- **Pyrite** (FeS\u2082) \u2014 brass-yellow metallic luster that earned it the nickname \"fool's gold\"; it's an iron sulfide, not an ore, because the sulfur makes it uneconomical to smelt for iron."
+  },
+  "effort 100": {
+   "reasoning_tokens": 167,
+   "generated_tokens": 305,
+   "answer_chars": 502,
+   "raw": "The user asks a simple factual question: name three minerals that contain iron and give one property of each. No code, no JSON structure requested. Just answer plainly. Maybe a short list. No fenced block needed since no structured extraction specified... but the framework says fenced code blocks are standard for code/structured data. This is prose knowledge; answer directly.\n\nThree iron-bearing minerals:\n- Hematite (Fe2O3) \u2014 reddish streak, main iron ore, high iron content ~70%.\n- Magnetite (Fe3O4) \u2014 strongly magnetic (lodestone), ~72% iron.\n- Pyrite (FeS2) \u2014 brass-yellow metallic luster, \"fool's gold,\" not an ore due to sulfur.\nCould also mention goethite, siderite.\n\nGive one property each.</think>Three iron-bearing minerals:\n\n- **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the most important iron ore, roughly 70% iron by weight.\n- **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural lodestone (magnetized magnetite) attracts iron filings. About 72% iron, the richest common ore.\n- **Pyrite** (FeS\u2082) \u2014 brass-yellow metallic luster that earned it the nickname \"fool's gold\"; it's an iron sulfide, not an ore, because the sulfur makes it uneconomical to smelt for iron."
+  }
+ },
+ "grammar": "",
+ "session": [
+  "Helium, neon, and argon.",
+  "Helium \u2014 atomic number 2 (neon is 10, argon is 18).",
+  "His excuses were pure helium \u2014 weightless, and they rose straight out of the room the moment anyone pressed on them."
+ ],
+ "rollback": {
+  "drops": true,
+  "as_decoded": false,
+  "profile": "restricted",
+  "turns": [
+   {
+    "text": "```json\n{\"r\": 14}\n```",
+    "generated": 90,
+    "seat_after": 1951,
+    "reasoned": true,
+    "history_replay_tokens": 11,
+    "history_tokens_dropped": 80,
+    "growth": 34,
+    "expected_drop": 34,
+    "expected_keep": 23,
+    "whole": 114,
+    "answered": true,
+    "budget": 2048,
+    "end_reason": "completed"
+   },
+   {
+    "text": "```json\n{\"r\": 21}\n```",
+    "generated": 161,
+    "seat_after": 1985,
+    "reasoned": true,
+    "history_replay_tokens": 11,
+    "history_tokens_dropped": 151,
+    "growth": 34,
+    "expected_drop": 34,
+    "expected_keep": 23,
+    "whole": 185,
+    "answered": true,
+    "budget": 2048,
+    "end_reason": "completed"
+   },
+   {
+    "text": "```json\n{\"r\": 28}\n```",
+    "generated": 145,
+    "seat_after": 2019,
+    "reasoned": true,
+    "history_replay_tokens": 11,
+    "history_tokens_dropped": 135,
+    "growth": 34,
+    "expected_drop": 34,
+    "expected_keep": 23,
+    "whole": 169,
+    "answered": true,
+    "budget": 2048,
+    "end_reason": "completed"
+   },
+   {
+    "text": "",
+    "generated": 48,
+    "seat_after": 2056,
+    "reasoned": true,
+    "history_replay_tokens": 1,
+    "history_tokens_dropped": 47,
+    "growth": 27,
+    "expected_drop": 27,
+    "expected_keep": 26,
+    "whole": 75,
+    "answered": true,
+    "budget": 48,
+    "end_reason": "length"
+   }
+  ],
+  "abandoned": {
+   "chunks": 12,
+   "next": "```json\n{\"r\": 42}\n```",
+   "answered": true
+  },
+  "degenerate": {
+   "attempts": [
+    "completed"
+   ],
+   "provoked": false,
+   "raised": null,
+   "next": "```json\n{\"r\": 49}\n```",
+   "answered": true
+  },
+  "rewind": {
+   "result": {
+    "ok": true,
+    "reason": "history_truncated",
+    "turn_count": 7,
+    "tokens": 358
+   },
+   "ok": true
+  },
+  "needle": {
+   "text": "```json\n{\"code\": \"ZEBRA-417\"}\n```",
+   "gold": "ZEBRA-417",
+   "hit": true
+  },
+  "checkpoints": {
+   "checkpoint_spares": 1,
+   "checkpoint_captures": 10,
+   "checkpoint_restores": 9,
+   "checkpoint_restore_failures": 0,
+   "checkpoint_drops": 1
+  }
+ },
+ "snapshot": {
+  "turns": [
+   "Helium, neon, and argon.",
+   "Helium \u2014 atomic number 2 (neon is 10, argon is 18)."
+  ],
+  "tokens": 16,
+  "resident": false,
+  "purged": true
+ },
+ "flow": [
+  {
+   "text": "**Sample A is pyrite (iron sulfide, FeS\u2082).** The brassy metallic luster and cubic (often striated) habit are classic, but the diagnostic property is the streak: rubbed across unglazed porcelain it leaves a greenish-black powder, which immediately separates it from gold, chalcopyrite, and other yellow metallics \u2014 gold streaks yellow and is malleable, chalcopyrite streaks greenish-black too but is softer (~3.5\u20134) and typically tetrahedral rather than cubic. A field geologist can confirm pyrite by the streak combined with hardness: it's about 6\u20136.5, so it scratches glass and a steel knife blade, whereas gold and chalcopyrite do not.",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1897
+  },
+  {
+   "text": "Sample B is **calcite** (CaCO\u2083). Its diagnostic field test is that it fizzes vigorously in cold dilute hydrochloric acid \u2014 a reaction that distinguishes it from other soft white minerals like gypsum or halite, which don't effervesce. To confirm it's calcite rather than another carbonate such as dolomite, a field geologist can also check hardness (3, so a copper coin or knife blade scratches it) and cleavage (it breaks into characteristic rhombohedral fragments).",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1897
+  }
+ ],
+ "needle": {
+  "text": "quartz-garnet-14",
+  "gold": "quartz-garnet-14",
+  "hit": true
+ },
+ "rebuild_result": {
+  "ok": null,
+  "status": "ok",
+  "mode": null,
+  "reason": "m3_parity"
+ },
+ "after_rebuild": "The first eight primes are: **2, 3, 5, 7, 11, 13, 17, 19**.\n\nThe sieve only needs to process candidate primes p with p\u00b2 \u2264 n, since any composite \u2264 n has a prime factor \u2264 \u221an \u2014 so the outer loop is bounded by \u221an and is finite. Each inner loop then marks a finite set of multiples within the bounded range [p\u00b2, n], so after finitely many passes over finitely many candidates the algorithm halts.",
+ "stats": {
+  "engine_steps": 3335,
+  "kv_pressure_events": 0,
+  "hybrid_refusals": 0,
+  "hybrid_scrubs": 0,
+  "decode_failures": 0,
+  "checkpoint_spares": 1,
+  "checkpoint_captures": 15,
+  "checkpoint_restores": 14,
+  "checkpoint_restore_failures": 0,
+  "checkpoint_drops": 1,
+  "speculative": {
+   "enabled": null,
+   "drafted": null,
+   "accepted": null,
+   "verify_steps": null,
+   "failures": null
+  }
+ },
+ "concurrent": [
+  "Three iron-bearing minerals:\n\n1. **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the primary ore mined for iron.\n2. **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural magnetite (lodestone) attracts iron filings.\n3. **Pyrite** (FeS\u2082) \u2014 has a brassy metallic luster and is nicknamed \"fool's gold\" for its resemblance to gold.",
+  "Three iron-bearing minerals:\n\n1. **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the primary ore mined for iron.\n2. **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural magnetite (lodestone) attracts iron filings.\n3. **Pyrite** (FeS\u2082) \u2014 has a brassy metallic luster and is nicknamed \"fool's gold\" for its resemblance to gold.",
+  "Three iron-bearing minerals:\n\n1. **Hematite** (Fe\u2082O\u2083) \u2014 leaves a distinctive reddish-brown streak and is the primary ore mined for iron.\n2. **Magnetite** (Fe\u2083O\u2084) \u2014 strongly ferromagnetic; natural magnetite (lodestone) attracts iron filings.\n3. **Pyrite** (FeS\u2082) \u2014 has a brassy metallic luster and is nicknamed \"fool's gold\" for its resemblance to gold."
+ ],
+ "concurrent_equal": true,
+ "health": {
+  "status": "ok",
+  "batched_engine": {
+   "active_streams": 0,
+   "waiting": 0,
+   "free_cells": 113664,
+   "live_occupancy": 0,
+   "pinned_occupancy": 0,
+   "kv_pool_tokens": 114688,
+   "engine_steps": 4334,
+   "prefill_budget": 512,
+   "kv_pressure_events": 0,
+   "kv_forced_windows": 0,
+   "kv_evictions": 0,
+   "decode_failures": 0,
+   "engine_fatal": null,
+   "queue_stall_failures": 0,
+   "consecutive_pressure": 0,
+   "prefill_recovery_credit": 0,
+   "seq_conflicts": 0,
+   "latch_heals": 0,
+   "unhealed_decode_failures": 0,
+   "clear_refusals": 0,
+   "memory_profile": "hybrid",
+   "cache_strategy": "hybrid_batched",
+   "hybrid_refusals": 0,
+   "hybrid_scrubs": 0,
+   "checkpoint_spares": 1,
+   "checkpoint_captures": 15,
+   "checkpoint_restores": 14,
+   "checkpoint_restore_failures": 0,
+   "checkpoint_drops": 1,
+   "checkpoint_draft_cuts": 0,
+   "checkpoint_copy_cuts": 0,
+   "recurrent_state": true,
+   "swa_window": 0,
+   "rollback_ring": 0,
+   "draft_cut_refusals": 0,
+   "draft_max_streams": null,
+   "draft_scheme": null,
+   "draft_stand_downs": 0,
+   "draft_split_steps": 0,
+   "speculative": null
+  },
+  "speculative": null,
+  "dflash": null,
+  "sessionStrategy": null
+ },
+ "llama_cpp_imported": false
+}

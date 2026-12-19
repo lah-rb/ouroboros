@@ -1,0 +1,16 @@
+# DeepSeek-V4.1-Flash-1214 with the ROUTING LEAN at 1. NOT exact: the router leans toward experts already in the
+# cards' slots. Measured 2026-12-18 on the rig (2x RTX 3090), 29 slots at 114,688: 15.41 tok/s of generation
+# against 9.96 exact over 1,024 tokens, prompts read at 70 tok/s against 62. What it costs
+# (dev/moe_stream/lean_quality.py, 31 slots, reasoning + code + prose pooled): perplexity -0.32 +/- 0.49 %, the
+# highest lean whose cost cannot be told from zero on this checkpoint (lean 1.5: +1.03 +/- 0.57 %). This is the
+# variant runs use (configs/reference.yaml S8: a streamed model runs on a lean, never exact).
+# Everything else as deepseek-v4.1-flash-1214. No ouro_env here: `extends` replaces nested maps.
+extends: deepseek-v4.1-flash-1214
+model:
+  name: "deepseek-v4.1-flash-1214-lean1"
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run

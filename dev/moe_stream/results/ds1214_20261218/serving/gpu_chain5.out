@@ -1,0 +1,7 @@
+20:07:46 cost arm, 24 turns: booting deepseek-v4.1-flash-1214-lean1 (active config was muse-glimmer-30b-cuda)
+20:08:39    boot: ✅ Server ready (1 seats)
+20:30:50    cost exit 0   cost     PASSED   24 turns, effort 75: generated 22,801 (2,130 answer), fresh prefill 3,976, depth at the last turn 5,916, decode 17.8 -> 19.2 tok/s (first / last 5 turns)
+0, 23406 MiB 1, 22976 MiB 
+✅ Background server (PID: 3934273) stopped
+20:30:56 active config restored: muse-glimmer-30b-cuda
+20:30:56 DS1214 GPU CHAIN 5 DONE

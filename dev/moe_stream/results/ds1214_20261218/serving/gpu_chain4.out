@@ -1,0 +1,9 @@
+19:44:45 S7 parity, exact, 29 slots
+19:54:45    exit 0 {"bundle": {"bundle": "moe-stream-ds41", "boot_s": 55.4, "concurrent_equal": true, "llama_cpp_imported": false}} {"reasoning_tokens": {"effort 0": 0, "effort 50": 167, "effort 100": 167}} 
+19:54:45 cost arm: booting deepseek-v4.1-flash-1214-lean1 (active config was muse-glimmer-30b-cuda)
+19:55:38    boot: ✅ Server ready (1 seats)
+20:06:35    cost exit 0   cost     PASSED   12 turns, effort 75: generated 11,881 (1,010 answer), fresh prefill 2,047, depth at the last turn 4,643, decode 18.7 -> 20.9 tok/s (first / last 5 turns)
+0, 23412 MiB 1, 22976 MiB 
+✅ Background server (PID: 3916925) stopped
+20:06:41 active config restored: muse-glimmer-30b-cuda
+20:06:41 DS1214 GPU CHAIN 4 DONE
