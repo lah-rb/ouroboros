@@ -1,0 +1,95 @@
+rooms:
+  - id: entrance
+    name: Entrance Hall
+    description: "A mist‑shrouded Entrance Hall with ancient stone walls."
+    exits:
+      north: library
+    items: []
+    npcs: []
+    monster: null
+
+  - id: library
+    name: Library
+    description: "A crumbling Library filled with dusty tomes."
+    exits:
+      south: entrance
+      east: armory
+      west: shrine
+    items:
+      - elixir
+    npcs:
+      - librarian
+    monster: null
+
+  - id: armory
+    name: Armory
+    description: "A dimly lit Armory stocked with weapons and armor."
+    exits:
+      west: library
+      north: atrium
+    items:
+      - sword
+      - breastplate
+    npcs: []
+    monster: golem
+
+  - id: atrium
+    name: Sunken Atrium
+    description: "A dimly lit Sunken Atrium flooded with a shallow pool."
+    exits:
+      south: armory
+    items: []
+    npcs: []
+    monster: specter
+
+  - id: shrine
+    name: Whispering Shrine
+    description: "A Whispering Shrine where a priest NPC offers cryptic hints."
+    exits:
+      east: library
+      north: treasury
+    items:
+      - amulet
+    npcs: []
+    monster: cultist
+
+  - id: treasury
+    name: Guarded Treasury
+    description: "A Guarded Treasury locked behind a riddle."
+    exits:
+      south: shrine
+      east: corridor
+      north: secret_chamber
+    items:
+      - key
+    npcs:
+      - guard
+    monster: null
+
+  - id: corridor
+    name: Shadowed Corridor
+    description: "A Shadowed Corridor leading to the Boss Lair."
+    exits:
+      west: treasury
+      north: boss_lair
+    items: []
+    npcs: []
+    monster: null
+
+  - id: boss_lair
+    name: Boss Lair
+    description: "The final Boss Lair, shrouded in darkness."
+    exits:
+      south: corridor
+    items: []
+    npcs: []
+    monster: boss
+
+  - id: secret_chamber
+    name: Secret Chamber
+    description: "A hidden Secret Chamber behind a false wall."
+    exits:
+      south: treasury
+    items: []
+    npcs: []
+    monster: null

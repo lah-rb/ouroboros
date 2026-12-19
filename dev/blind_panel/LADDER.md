@@ -39,9 +39,27 @@ the remaining open step:
 
 | role | model | artifact | smoke | facts |
 |---|---|---|---|---|
-| GUARDIAN | gpt-oss-120b-a5 | `anchors/v2.0/guardian-gptoss-20260803/` (run `tier_20260801-185254` arm 1) | ✅ compile clean · ASCII title screen · game starts | 120min grinder park at 20/30 goals, 147 cycles (73.5 cyc/h), 0 degen, scan clean. 5 py + world.yaml — chose YAML UNPROMPTED (the v1 opinion, now voluntary). Quirk: ships its own `savegame.json` and auto-loads it at boot (playtest state leaked into the demo). First live validation of the W2 park: `cycles_consumed=147` + `pending_return` persisted at the work→entry boundary. (An earlier facts note called `judge1/` a shipped quirk — WRONG: that is stage.py's per-judge play copy, stripped from the frozen anchor.) |
+| GUARDIAN | gpt-oss-120b-a5 | `anchors/v2.0/guardian-gptoss-20261219/` (the Mac's run `tier_20261219-101910` arm 1) — "The Ancient Temple" | ✅ compile clean · title menu (New / Load) · WON in the smoke | 122min, stopped at its two-hour inspection at 29/37 goals, 58 cycles (28.5 cyc/h), 0 degen, scan clean. 7 py + `world.yaml` (rooms only). The functional survey ran once: 12 of 29 goals confirmed in a session that reached the victory screen. Ships `out.txt`. Known defects in its PROVENANCE.md. |
+| GUARDIAN *(RETIRED 2026-12-19 — see below)* | gpt-oss-120b-a5 | `anchors/v2.0/guardian-gptoss-20260803/` (run `tier_20260801-185254` arm 1) | ✅ compile clean · ASCII title screen · game starts | 120min grinder park at 20/30 goals, 147 cycles (73.5 cyc/h), 0 degen, scan clean. 5 py + world.yaml — chose YAML UNPROMPTED (the v1 opinion, now voluntary). Quirk: ships its own `savegame.json` and auto-loads it at boot (playtest state leaked into the demo). First live validation of the W2 park: `cycles_consumed=147` + `pending_return` persisted at the work→entry boundary. (An earlier facts note called `judge1/` a shipped quirk — WRONG: that is stage.py's per-judge play copy, stripped from the frozen anchor.) |
 | FLOOR *(RETIRED 2026-08-20 — see below)* | devstral-2-small-24b | `anchors/v2.0/floor-devstral-20260803/` (run `tier_20260801-185254` arm 2) | ✅ compile clean · launches into play · clean quit | 120min grinder park at 21/28 goals, 117 cycles (58.5 cyc/h), 0 degen, scan clean. 5 py + world.yaml — ALSO chose YAML unprompted (2 of 2 fleet arms). NO title screen: one-line welcome straight into the first room — the first v2 checklist miss (item 2) on an anchor |
 | FRONTIER | claude-sonnet (one-shot) | `anchors/v2.0/frontier-sonnet-20260803/` — "The Ashen Keep" | ✅ compile clean · title screen · clean quit | 10 files (9 py + README), 60,305 B; world defined in `adventure/world.py` — pure-Python, NO data files: the first v2 signal that the brief now measures the choice instead of prescribing it |
+
+## GUARDIAN PROMOTION — 2026-12-19 (operator ruling)
+
+**The GUARDIAN anchor is now `anchors/v2.0/guardian-gptoss-20261219/`.** Same model (gpt-oss-120b-a5), the
+framework of 2026-12-19 with the functional survey on, a two-hour grinder arm on the Mac. The operator: "Accept the
+new artifact as the guardian and archieve the august version next to the previous guardian." Before that word he
+had it vetted beyond the protocol ("For an anchor replacement, I like to see it well vetted even if protocol does
+not demand it"): two blind flights against the sitting anchor, an Opus judge and a Fable judge with the sides
+mixed, gave the same ten votes — **Delivery 4–0 · Character 3–3 · overall the new anchor, no split, not CLOSE** —
+on the fact the rubric elevates: **WON at 47 of 47** against UNWINNABLE at 41 of 47. Records:
+`records/flight_20261219_gptoss_survey_vs_guardian.md`, `records/smoke_20261219_gptoss_mac_survey.md`. Its known
+defects are in its PROVENANCE.md — read it before using this anchor in a flight.
+
+**What this does to the scorecards.** Every result recorded against "the GUARDIAN" before 2026-12-19 was flown
+against the retired tree, which no judge could win. A model placed at tier 1 for beating that tree has not been
+flown against this one. The retired anchor stays at `anchors/v2.0/guardian-gptoss-20260803/`, beside the candidate
+of 2026-08-19.
 
 ## FLOOR PROMOTION — 2026-08-20 (operator ruling)
 
