@@ -151,3 +151,11 @@ Two statements of mine above were wrong as first written, and the judge's record
   needed the source for the same fact.
 - I wrote "Save and load hold everything". A wounded monster's health is not in the save: the judge's bone knight
   at 17 of 24 was back at 24 after a load. I had tested kills, not wounds.
+
+And from flight 22, the same day:
+
+- The gap is not small. `save` is accepted inside a fight, and a load resets every living monster to full health
+  and the King to his first face. That judge saved with the King at 34 of 70 and the player at 9 of 30; the load
+  gave a King at 70. I had saved only between fights.
+- The game opens on a bare prompt: after "Press Enter to begin..." no room is shown until the player types
+  `look`. It is in my own first transcript and I did not write it down.

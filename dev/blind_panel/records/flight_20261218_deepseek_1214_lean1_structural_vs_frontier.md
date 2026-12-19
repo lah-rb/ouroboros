@@ -1,4 +1,4 @@
-# flight_20261218 — FRONTIER FLIGHT (pending): DeepSeek-V4.1-Flash-1214 at routing lean 1, top phase STRUCTURAL, vs the FRONTIER — one judge
+# flight_20261218 — FRONTIER FLIGHT: the FRONTIER takes the scorecard over DeepSeek-V4.1-Flash-1214's lean 1, structural artifact (Delivery 3–1 · Character 3–3) — one judge
 
 **Rubric:** TIER_RUBRIC v2.1. One Opus judge (a freshly spawned subagent), packet `~/tier_flights/20261218_flight22`.
 The operator (2026-12-18): "Go ahead and run a judge against the frontier." A scorecard flight: it moves no tier.
@@ -35,6 +35,51 @@ the candidate WON, ~75 %.
 
 **What would surprise:** either side taking both panels outright; the candidate losing robustness.
 
-## Result
+## Result (one judge, `claude-opus-5-5`; verdict `~/tier_flights/keys/20261218_flight22_j1.VERDICT.md`)
 
-Pending: the judge is dispatched once this section is committed.
+**Key:** A = the FRONTIER anchor ("The Ashen Keep"), B = the candidate ("THE HOLLOW KING"). The verdict says every
+file it wrote is in the packet's scratch. Checked against the judge's own tool calls: every path in them is inside
+the packet root, is the one allowed interpreter, or is `/dev/null` (156 calls).
+
+| | Delivery | Character | overall | flags |
+|---|---|---|---|---|
+| j1 | FRONTIER 3–1 | level 3–3 | **FRONTIER** | no PANEL SPLIT, no CLOSE flag |
+
+- The candidate took A3 robustness, B8 craft, B9 workability and B10 documentation. The FRONTIER took A1 working
+  surface, A2 state integrity, A4 delivered scope, B5 ambition, B6 imagination and B7 felt play.
+- Both WON, with no source knowledge in either. Conformance: both 47/47.
+- The judge's weighing: the FRONTIER "is the richer, livelier game, and its save never changes the world behind your
+  back." The candidate "is cleaner and more carefully engineered, but smaller and arithmetic-tight, and its
+  anywhere-save can reload a fully healed boss." And of the level panel: the FRONTIER's three axes "are the game
+  itself", the candidate's three "are workmanship".
+- Not flagged CLOSE: "The level Character panel is the one place a second judge could reasonably differ."
+
+**Against the expectation.** The overall as written (the FRONTIER, which I gave ~55 %). Delivery came out 3–1, the
+branch I gave ~35 %, not the level 2–2 I gave ~45 %: the coin I called on state integrity fell to the FRONTIER, and
+not narrowly. Robustness to the candidate, scope and working surface to the FRONTIER, as written. Character level
+with exactly the three axes a side I named, the coin (imagination) to the FRONTIER. No CLOSE flag, which I had at
+~45 %: twice this day I have put a CLOSE flag near even on a FRONTIER scorecard and it has not come. The candidate
+WON, and this judge found the second use of the stone by play.
+
+**What the judge found in the candidate that neither the smoke nor flight 21 had.**
+- **A save is accepted inside a fight, and loading it resets every living monster to full health and the King to
+  his first face.** Saved after four blows with the player at 9 of 30 and the King at 34 of 70, the load gives a
+  King at 70 against a player at 9: "That save is effectively unwinnable." Flight 21 saw the wounded knight healed;
+  this is the same gap where it costs the game. My smoke saved only between fights.
+- A healing item's use counter lives on the shared item definition, so after some loads the pack shows "(0 uses)".
+- After "Press Enter to begin..." the game shows a bare prompt and no room.
+- Fleeing the King: "the door is simply gone", while the room still says "fight it or flee".
+- A save made before a room was added loads with the new room empty.
+- A winning line neither of us had played: lift the sunstone and the herb while the spider is idle, flee it, and
+  meet the knight and the King with the health the spider would have taken.
+
+**What the judge found in the FRONTIER,** as before: end of input is a traceback at three prompts, any answer but
+"y" at the restart prompt exits silently, "A The Ashen King", raw ids on the status screen, a README map mirrored
+in two places. And what the candidate does not have: a save that holds every monster's health and the boss's phase
+and is refused inside a fight, a weakness the fight itself teaches ("the blow feels blunted"), characters whose
+lines change with what the player has done, nine rooms.
+
+**Beside MiMo-V2.6-Flash's two scorecards of the same day.** Its structural artifact lost four overalls of four
+and its functional one lost 1–3 with character level. This one, from a structural arm, lands where Flash's
+functional one did: the same four axes, the same six. All three lose felt play, ambition and state integrity to
+the FRONTIER.

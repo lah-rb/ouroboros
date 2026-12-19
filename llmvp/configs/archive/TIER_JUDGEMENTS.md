@@ -6833,3 +6833,31 @@ WON at 47 of 47, with three prompts that end in a traceback and a reload that we
 **What it would mean.** Nothing for the tier. Beside MiMo-V2.6-Flash's two scorecards (lost 1–3 with character
 level, and four overalls of four) it says where a one-turn artifact from this checkpoint stands against a frontier
 model's one-shot.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT: the FRONTIER takes the scorecard over DeepSeek-V4.1-Flash-1214's lean 1, structural artifact (Delivery 3–1 · Character 3–3, one judge, no CLOSE flag)
+
+**Record:** `dev/blind_panel/records/flight_20261218_deepseek_1214_lean1_structural_vs_frontier.md` (flight 22, one
+Opus judge, the candidate on side B). Verdict `~/tier_flights/keys/20261218_flight22_j1.VERDICT.md`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The FRONTIER overall, no PANEL SPLIT, no CLOSE flag. The candidate took robustness, craft, workability
+and documentation; the FRONTIER working surface, state integrity, delivered scope, ambition, imagination and felt
+play. Both WON at 47 of 47. The judge's tool calls name no path outside the packet but the allowed interpreter and
+`/dev/null`. The tier does not move: tier 1, provisional.
+
+**Expectation outcome.** The overall held (~55 %). Delivery 3–1 was my second branch (~35 %), not the level 2–2:
+state integrity, which I called a coin, went to the FRONTIER plainly. Character level with the three axes a side I
+named. No CLOSE flag (I had ~45 %).
+
+**A third correction to my smoke.** The save is accepted inside a fight, and a load resets every living monster to
+full health and the King to his first face: saved with the King at 34 of 70 and the player at 9 of 30, the load
+is not winnable. Flight 21 found the small case (a wounded knight healed); my smoke saved only between fights and
+found neither. It is added to the smoke record's corrections.
+
+**Where it stands.** A one-turn artifact from a structural arm of this checkpoint lands against the FRONTIER where
+MiMo-V2.6-Flash's functional artifact did, and above where Flash's structural one did (four overalls of four
+lost). It wins on workmanship and loses on the game: its world is smaller, its save does not hold a fight, and
+its margin makes the player find one exact line.
