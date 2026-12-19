@@ -6589,3 +6589,59 @@ Opus judge, the candidate on side B, packet `~/tier_flights/20261218_flight19`, 
 - **Completability: the candidate WON, the GUARDIAN UNWINNABLE.**
 - **What would surprise:** the GUARDIAN taking either panel; a CLOSE flag (~8 %); a judge who does not find the
   duplicated items after a load.
+
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT: MiMo-V2.6-Flash lean 1, top phase functional, beats the GUARDIAN (Delivery 4–0 · Character 6–0, one judge, no CLOSE flag) → TIER 1; the model's second artifact past the GUARDIAN
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_lean1_functional_vs_guardian.md` (flight 19, one Opus
+judge, the candidate on side B). The runner's staged tree, nothing courtesy-fixed.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The candidate on every axis of both panels, no PANEL SPLIT, not CLOSE. WON three times by the judge at
+47/47; the GUARDIAN UNWINNABLE at 41/47.
+
+**Tier.** §8: tier 1. §9 asks a boundary placement for a second artifact: MiMo-V2.6-Flash now has two past the
+GUARDIAN, both 4–0 / 6–0, from two configs (exact at a structural top phase, flight 15; lean 1 at a functional top
+phase, this one). Neither config has two of its own. Whether that lifts "provisional" is the operator's reading; the
+ladder rows say what each rests on.
+
+**Expectation outcome** (the pending section above): held on every line, the found duplication included.
+
+**Next by §6:** the FRONTIER flight for the scorecard, the following section.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT (pending): MiMo-V2.6-Flash lean 1, top phase functional, vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_lean1_functional_vs_frontier.md` (flight 20, one Opus
+judge, the candidate on side A). The scorecard flight; it moves no position and gates no tier.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the FRONTIER, ~60 %.**
+- **Delivery: the FRONTIER 3–1,** robustness the candidate's; state integrity the FRONTIER's this time.
+- **Character: level 3–3,** the candidate taking imagination, craft and workability.
+- **A CLOSE flag, ~45 %. Completability: both WON.**
+- **What would surprise:** the candidate taking Delivery; either side taking a panel without losing an axis.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT: the FRONTIER takes the scorecard over MiMo-V2.6-Flash's lean 1, functional artifact (Delivery 3–1 · Character 3–3, one judge, no CLOSE flag) — no position moves; tier 1 stands
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_lean1_functional_vs_frontier.md` (flight 20, one Opus
+judge, the candidate on side A). **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The FRONTIER overall, not close. The candidate took robustness (no traceback anywhere), craft,
+workability and documentation; the FRONTIER working surface, state integrity, delivered scope, ambition, imagination
+and felt play. Both WON; the candidate 46/47 (the save holds no room contents), the FRONTIER 47/47.
+
+**Expectation outcome** (the pending section above): the overall and both tallies as written. One Character axis
+misnamed (documentation went to the candidate, imagination did not); no CLOSE flag where I gave ~45 %.
+
+**What the two Flash artifacts show together.** The exact, structural one lost this scorecard on a fight narrated
+after it ended; this one narrates live and loses on a save that duplicates or destroys items, a defect in the two
+goals its sweep never reached. In both, monsters guard nothing and the boss falls without its weakness: that is the
+model's design, twice, and no gate or functional goal asked for more.
