@@ -445,6 +445,33 @@ def test_the_load_refuses_the_swap_on_a_cache_it_was_not_measured_on(
     swap_backend(key=False)._refuse_a_head_swap_this_cache_cannot_take()
 
 
+@pytest.mark.parametrize("arch, refused", [("deepseek41", True), ("deepseek4", True), ("inkling2", False)])  # fmt: skip
+def test_the_load_refuses_the_swap_on_a_cache_that_keeps_a_stream_per_sequence(
+    monkeypatch, arch, refused
+):
+    """llama.cpp reports DeepSeek-V4's cache as recurrent state with no window
+    (the server's health read recurrent_state true, swa_window 0 on
+    DeepSeek-V4.1-Flash-1214, 2026-12-18), so the readings of the test above
+    let it through, and the splice's ranged copy is an assertion in that
+    cache: the server would abort inside a session. Refused by the cache's
+    kind, with what to do instead."""
+    b = swap_backend()
+    b._is_hybrid, b._swa_window = True, 0  # as llama.cpp reports that cache
+    monkeypatch.setattr(b, "_header_arch", lambda: arch)
+    if not refused:
+        b._refuse_a_head_swap_this_cache_cannot_take()
+        return
+    with pytest.raises(RuntimeError) as err:
+        b._refuse_a_head_swap_this_cache_cannot_take()
+    said = str(err.value)
+    assert "a stream per sequence" in said and arch in said
+    assert "model.default_effort" in said
+    # without the key there is nothing to refuse
+    off = swap_backend(key=False)
+    monkeypatch.setattr(off, "_header_arch", lambda: arch)
+    off._refuse_a_head_swap_this_cache_cannot_take()
+
+
 def test_admission_counts_the_reasoning_band_on_the_restricted_profile():
     """Each pinned level head is a whole copy on its own sequence: cells no
     seat's sum visits. Uncounted, admission promised them to a long session

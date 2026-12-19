@@ -1126,9 +1126,27 @@ class LlamaCppBackend:
         recurrent state (a sliding-window model on windowed caches), or a
         windowed attention cache under recurrent state (a partial copy of a
         window has not been run), is refused once the model is loaded, when
-        both are known. (2026-12-15)"""
+        both are known. (2026-12-15)
+
+        A cache that keeps a stream per sequence (_PER_SEQ_WINDOW_STREAM_ARCHS,
+        DeepSeek-V4) is refused by its kind, 2026-12-18: llama.cpp reports it
+        as recurrent state with no window, so the two readings above let it
+        through, and the splice's ranged copy is an assertion in that cache
+        ("DSV4 only supports full sequence copies"): the server would abort
+        at the first session that changes level."""
         if not self._reasoning_head_swap:
             return
+        if self._per_seq_window_streams():
+            raise RuntimeError(
+                f"{self.config.model.name}: model.reasoning_head_swap on the "
+                f"restricted profile ({self.config.cache_strategy}) swaps a "
+                "session's head by the stale-body splice, a ranged copy between "
+                "two sequences, and this cache keeps a stream per sequence "
+                f"({self._header_arch()}): it takes whole-sequence copies only "
+                "and aborts on a ranged one. Remove the key: every thinking "
+                "turn then runs at the level of the cached head "
+                "(model.default_effort)"
+            )
         if not self._is_hybrid:
             why = (
                 "this model has no recurrent state (a sliding-window model on "
