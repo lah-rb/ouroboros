@@ -60,3 +60,30 @@ record.
 **Against what was registered:** the overall (~70 %) and the Delivery split (~65 %, here the full 4–0, robustness
 included) held; Character at three of six (~50 %) held exactly; the candidate WON and the anchor UNWINNABLE held;
 no CLOSE flag (~30 % that there would be one).
+
+---
+
+# flight 24 (pending) — the same pair before a second judge, a Fable judge, on the operator's word for an anchor replacement
+
+The operator (2026-12-19), asked whether this artifact replaces the anchor of 2026-08-03: "For an anchor replacement,
+I like to see it well vetted even if protocol does not demand it. Fix the fault in the packet and send the artifacts
+to a fable judge for this occasion."
+
+**Flight.** One Fable judge, blind, the canonical prompt (flight 23's apart from the path). Packet
+`~/tier_flights/20261219_flight24`, sides mixed against flight 23: A = the candidate, B = the GUARDIAN anchor, the
+key outside the packet.
+
+**The fault, fixed.** The candidate's side is built from a fresh copy of the Mac's `staged/arm01` taken without
+macOS metadata. Every one of its 24 files has the Mac's sha256, the tree holds no `._*` file, and I listed both
+artifacts' directories, hidden files included, before dispatch.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the candidate, ~88 %.**
+- **Delivery: the candidate 4–0, ~65 %;** 3–1 with robustness to the anchor, ~25 %.
+- **Character: the candidate takes at least three of six, ~65 %.** Workability, lost narrowly in flight 23 with
+  the stray files charged against it, goes to the candidate this time, ~45 %; imagination stays with the anchor,
+  ~75 %.
+- **Completability: the candidate WON, ~90 %; the anchor UNWINNABLE, ~92 %.**
+- **A CLOSE flag, ~12 %.**
+- **What would surprise:** the anchor taking the overall; either judge's conformance tally for the candidate
+  falling under 44 of 47.
