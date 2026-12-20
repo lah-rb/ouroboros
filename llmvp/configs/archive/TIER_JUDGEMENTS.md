@@ -7651,3 +7651,38 @@ the top: `make_judge_packet.py`, `_is_artifact`).
 - **Both flights:** every artifact WON by its judge, ~85 %; the Haiku build at 47 of 47, ~65 %.
 - **What would surprise:** a local artifact taking the Delivery panel; a judge unable to win the Haiku build;
   the two judges disagreeing about the Haiku build's conformance by more than two items.
+
+---
+
+## 2026-12-20 — FLIGHTS 31 AND 32: the Claude Code build by Haiku 5.5 takes the card from both tier-0 artifacts (DeepSeek: Delivery 0–4 · Character 2–4; MiMo: Delivery 1–3 · Character 2–4), one judge each, neither close — perspective, not a ladder move
+
+**Record:** `dev/blind_panel/records/flight_20261220_tier0_vs_haiku_cc.md`. **Machine of both local artifacts:**
+Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB). One Opus judge a flight; the Haiku build on side A in
+flight 31 and on side B in flight 32.
+
+**Result.**
+- **Flight 31**, `deepseek-v4.1-flash-1214-lean1`'s "THE SUNKEN KEEP": the Haiku build overall, Delivery 4–0,
+  Character 4–2. DeepSeek took imagination and workability.
+- **Flight 32**, `mimo-v2.6-pro-lean1[c]`'s "Gullmourne Light": the Haiku build overall, Delivery 3–1, Character
+  4–2. MiMo took delivered scope, ambition and imagination.
+- No PANEL SPLIT and no CLOSE flag on either card, so no panel was called. All four plays WON without the source;
+  every artifact 47 of 47 on both cards.
+- The walls: clean on the judges' own tool calls, both artifact copies of each packet unchanged, no process
+  looked up by name. One deviation, disclosed by flight 31's judge: the Haiku build's own tests make and delete
+  a directory in the system's temporary location.
+
+**What it changes.** Nothing on the ladder: these are perspective flights by the operator's ruling. The tier-0
+rows keep their tallies (MiMo 1 of 1, DeepSeek 1 of 2) and gain a note; the Haiku build's "beaten by" stays
+empty.
+
+**What decided them.** DeepSeek: a monster is whole again after a flee while the single-use bell stays spent,
+three inert items, a `quit` that asks nothing, "the The". MiMo: the conversation menu that answers from the
+opening node and the poultice that cannot be named, both on record since 2026-12-03, and a hint that sends the
+player to use the shard too late (six losses of six that way, six wins of six the other).
+
+**Expectation outcome** (the pending section above): both overalls, both Delivery lines, documentation and
+MiMo's ambition-or-imagination line HELD; DeepSeek took two Character axes where I expected three or more;
+neither card was CLOSE where I gave ~45 % and ~35 %. I was under-confident about the margin.
+
+**Caveats that stand.** Opus judges on a Claude artifact (the tailwind is for it); an agent that tested its own
+code against a decomposed pipeline; one run of one model, one judge a flight.
