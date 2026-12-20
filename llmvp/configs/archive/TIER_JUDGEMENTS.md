@@ -7367,3 +7367,30 @@ after testing the polish descriptions by resuming the new muse arm with a top_ph
 - **A finding is routed to design, ~40 %;** if one is, each capability made from it carries a description, ~70 %.
 - **The mission completes at polish inside the two hours, ~30 %.**
 - **The artifact still starts and is still WON afterwards, ~75 %.**
+
+---
+
+## 2026-12-19 — TEST ARM, SECOND LEG: the muse mission continued to a POLISH top phase completed on its own at 108 minutes with 34 of 34 goals — every polish and design-route goal carried a pass description quoting the consumer's session, failed its first test and was repaired; RUNNABLE and WON
+
+**Record:** `dev/blind_panel/records/smoke_20261219_muse_goal_pass_descriptions.md`, its second part. The agent at
+`09bb7097` on `goal-pass-criteria`; logs in `~/ouroboros-runs/tier_20261219-135111/leg2_polish/`. No flight.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**The leg.** 108 minutes, 397,747 tokens, one degenerate cut, no rewrite dropped. The polish gate ran 24 minutes in:
+a 52-turn consumer session, eleven answers, then triage in 54 seconds. Five findings, three to fix and two to
+design; each functional one came back with a pass description that quotes the session by command, answer and turn;
+the two design findings became two goals through the directive planner, each with a description. All five failed
+their first play test and were repaired; each carries a check. The mission then closed: "All goals complete and
+polish entries spent".
+
+**The smoke.** WON by the same route. `inventory`, a monster's description, the conch's reasons, the locked gate and
+the movable stone are all in play; the stone's goal holds less than its description (the conch can be taken before
+the stone is touched, and the stone then yields a second). A dropped weapon still stays equipped and no monster
+bars anything: neither was ever written down.
+
+**Expectation outcome** (the pending section above): every line held, the completion inside two hours included,
+which I gave ~30 %.
+
+**Open, the operator's:** the change is built out and tested on one model; he has said to merge it after the
+build-out.

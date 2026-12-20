@@ -107,3 +107,80 @@ repaired).
 - **Fewer goals were written:** 20 where the one-line derivation wrote 27. Mid-fight healing, monster behaviours,
   dialogue that branches, the hidden passage and what a save holds have no goal of their own in this arm.
 - **One arm.** The agent differs from the 2026-12-15 one in more than this change, and the design is a new one.
+
+# The second leg (2026-12-19, 17:26–19:14): the same mission continued to a POLISH top phase, with pass descriptions from polish triage and the directive planner — completed, RUNNABLE and WON
+
+The operator (2026-12-19): "Set an agent on extending the descriptions to the other consumers with appropriate
+context provided, like the consumer session. We will pic up the machine split design after testing the polish
+descriptions by resuming the new muse arm with a top_phase of polish."
+
+**What ran.** The first leg's workspace as its stop left it, its ceiling raised with `mission set-top-phase polish`,
+the server and the agent started by hand from the side branch's worktree (the tier batch is recorded as finished).
+The agent at `09bb7097` on `goal-pass-criteria`: `22e8bfda` (polish triage and the directive planner write pass
+descriptions) and the import fix (`880fe7a8`). Logs in `~/ouroboros-runs/tier_20261219-135111/leg2_polish/`.
+Smoke on a copy of the final workspace (`~/tmp/muse_goalspec_20261219/smoke2`), played from the game's own output.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+## The leg
+
+| | |
+|---|---|
+| ended | **on its own at 108 minutes: "All goals complete and polish entries spent"** |
+| goals | 34 of 34: the first leg's 28, one from the quality gate, three from polish, two from the design route |
+| generated | 397,747 tokens in 1,374 turns, 98 minutes of model time; one degenerate cut; no rewrite dropped |
+| the polish gate | 24 minutes in: a consumer session of 52 turns, eleven questions answered, a reflection, then triage (4,648 tokens, 54 seconds) |
+
+**What triage returned: five findings, three to fix and two to design, every functional one with a pass
+description, none filed on its headline alone.** Each description quotes the consumer's own session:
+
+- *examining a monster shows a monster description*: "In the person's session `examine Spectral Novice` answered
+  with the room description … The program must no longer answer so."
+- *using the conch at the wrong time explains why*: "answered \"You can't use Ancient Conch Shell now.\" in the
+  Scriptorium at turn 17 and again in the Warden's Grotto at turn 46. The program must no longer answer with that
+  bare message."
+- *inventory can be viewed apart from status*: "`status` at turn 30 showed \"Inventory: Salt-Stained Brigandine,
+  Ancient Conch Shell, Iron Chapel Key, Rusted Cutlass\" with no separate inventory view."
+
+**The two design findings** went through the directive planner (one reply, 5,982 tokens) and came back as two
+goals, each with a placement and a pass description: the Iron Chapel Key unlocks the gate to the Warden's Grotto
+("Without the key, attempting the same go is blocked with a locked message and the player remains in the previous
+room"), and the loose stone in the Scriptorium reveals the conch.
+
+**All five failed their first play test, as complaints should, and all five were repaired and passed:** the monster
+description in two tests, the conch's explanation in four, the inventory view in four, the gate in four, the stone
+in eight. Each now carries a regression check. The defeat goal the first leg left open passed on its fourth test.
+
+## The game now (707 lines; eleven tests of its own, all passing)
+
+1. **It starts, and is WON** by the first leg's route, the gate now opening with "You unlock the gate with the Iron
+   Chapel Key."
+2. **What the polish goals asked for is there in play:** `inventory`; a description for an examined monster; "The
+   Tide Warden is not vulnerable to sound yet. Wait for its second form."; a locked gate without the key; a stone
+   that can be examined and moved.
+3. **One of the five holds less than its description says.** The conch is listed in the Scriptorium and can be
+   taken before the stone is touched; examining the stone then "discovers" a second one. Earlier tests of that
+   goal failed on exactly this ("Conch listed before stone examined"); the eighth passed.
+4. **The first leg's leftovers are gone:** a death offers `restart` and it works; `quit` prints no banner.
+5. **Still there, and still in no plan or description:** a dropped weapon stays equipped; no monster bars anything,
+   and `go` walks out of a fight in progress. A flee can now fail, and a failed flee costs nothing.
+6. **Robustness as before:** end of input exits 0 at every prompt kind; Ctrl-C is a traceback at all four.
+
+## Against what was registered (2026-12-19, before launch)
+
+| registered | result |
+|---|---|
+| the mission reaches the polish gate inside the two hours, ~65 % | held, at 24 minutes |
+| every functional finding carries a pass description, ~75 %; none filed on its headline alone, ~70 % | both held |
+| the descriptions name what the consumer typed or the program printed, ~70 % | held, with turn numbers |
+| at least one polish goal fails its first play test and is repaired, ~70 % | held: all five |
+| a finding is routed to design, ~40 %; each capability from it carries a description, ~70 % | both held: two findings, two goals |
+| the mission completes at polish inside the two hours, ~30 % | **held** |
+| the artifact still starts and is still WON, ~75 % | held |
+
+## What the two legs say together
+
+A description written where the goal is made holds its play test to what that writer knew: the plan at design, the
+consumer's own session at polish. The polish descriptions are the sharper of the two, because a session quotes
+itself. The cost showed in the first leg (three goals took 71 of 117 minutes) and not in the second. What neither
+reaches is a fault nobody wrote down: no finding and no plan says a monster bars the way.
