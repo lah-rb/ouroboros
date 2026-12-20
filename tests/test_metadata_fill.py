@@ -167,7 +167,7 @@ async def test_a_paper_takes_crossref_first_and_never_overwrites(tmp_path):
 @pytest.mark.asyncio
 async def test_apply_books_the_plan_onto_a_fresh_row(tmp_path, monkeypatch):
     rec = _book()
-    fx = _fx(tmp_path, rec, {})
+    _fx(tmp_path, rec, {})  # for the workspace it lays down
     (tmp_path / "databank" / "papers.jsonl").write_text(
         json.dumps({**rec, "figtext_status": "figtext_done"}) + "\n"
     )
