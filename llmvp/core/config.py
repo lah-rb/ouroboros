@@ -958,11 +958,12 @@ def trained_window(model: "ModelConfig") -> int:
     config states it, catalog rule R1). Operator, 2026-12-20: "Windowed
     default makes the most sense."
 
-    Not stream_context_limit, which n_ctx and LLMVP_N_CTX move: the server
+    Not stream_context_limit, which n_ctx moves: the server
     clamps every budget to that window less the prompt (resolve_max_tokens,
     the batched engine's admission), so a default at the trained window
-    serves whatever per-stream window a host gives the model: a raised n_ctx
-    raises what an unbudgeted request may write, with nothing to restate."""
+    serves whatever per-stream window the config's n_ctx gives the model: a
+    raised n_ctx raises what an unbudgeted request may write, with nothing to
+    restate."""
     return int(model.model_max_context or model.n_ctx)
 
 

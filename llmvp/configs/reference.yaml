@@ -1325,7 +1325,7 @@ generation:
   # not follow n_ctx: the server clamps every budget to the per-stream window
   # (model.stream_context_limit, min(n_ctx, model_max_context)) less the
   # prompt, so a default at the trained window serves whatever per-stream
-  # window a host's n_ctx or LLMVP_N_CTX gives. The agent's long turns (a
+  # window the config's n_ctx gives. The agent's long turns (a
   # file, a batch of files, a design) name no budget on purpose, so this IS
   # their limit, and a generation that loops is the repetition and long-cycle
   # guards' to stop, not a token count's (a count cannot tell 46k tokens of

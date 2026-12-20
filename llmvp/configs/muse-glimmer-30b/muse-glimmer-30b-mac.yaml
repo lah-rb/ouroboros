@@ -176,9 +176,8 @@ model:
   # THIS FILE IS THE MAC'S: 32768 -> 131072 (2026-12-20), its probe-verified
   # ceiling. Until then it copied the card's 32768 and the Mac raised it with
   # LLMVP_N_CTX, which the operator removed ("a work around before it became
-  # to define a new config per machine"). The private vision context is this
-  # window too (131,072, as vision_n_ctx was): the ceiling below was probed
-  # text-only, so TO MEASURE on the Mac with the adapter attached.
+  # to define a new config per machine"). The ceiling below was probed
+  # text-only: TO MEASURE on the Mac with the adapter attached.
   n_ctx: 131072
   probe_verified_weights_bytes: 19653957984
   probe_verified_n_ctx: 131072

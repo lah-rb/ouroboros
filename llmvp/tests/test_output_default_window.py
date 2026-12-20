@@ -22,7 +22,6 @@ from core.config import (
     BelowWindow,
     Config,
     GenerationConfig,
-    load_named_config,
     set_config,
     trained_window,
 )
@@ -110,21 +109,6 @@ def _catalog(tmp_path, **model):
     base["model"].update(model)
     (tmp_path / "base.yaml").write_text(yaml.safe_dump(base))
     return tmp_path
-
-
-def test_the_default_is_derived_after_the_hosts_n_ctx(tmp_path, monkeypatch):
-    """The loader applies the host's LLMVP_N_CTX before validation, so the default is derived from what the
-    host serves: with a trained window it stays the trained window (the server clamps to the raised n_ctx);
-    without one it follows the raised n_ctx."""
-    monkeypatch.setenv("LLMVP_N_CTX", "16384")
-    trained = _catalog(tmp_path, model_max_context=131072)
-    cfg = load_named_config("base", root=trained, apply_n_ctx=True)
-    assert cfg.model.n_ctx == 16384
-    assert cfg.generation.max_tokens_default == 131072
-    (tmp_path / "base.yaml").unlink()
-    bare = _catalog(tmp_path)
-    cfg = load_named_config("base", root=bare, apply_n_ctx=True)
-    assert cfg.generation.max_tokens_default == 16384
 
 
 # ── the allowance's shape ──────────────────────────────────────────────

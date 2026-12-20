@@ -412,7 +412,7 @@ CATALOG: dict[str, dict] = {
         # for the best pool; curate keeps the 262k seat for the long tail
         "qwen3-next-80b-a3-batched": {"seat_tokens": 262144, "streams": 8,
                                       "drains": ["curate", "translate"]},
-        "muse-glimmer-30b-mac": {"seat_tokens": 32768, "seats": 1, "pools": {"text": 1, "vision": 1},
+        "muse-glimmer-30b-mac": {"seat_tokens": 131072, "seats": 1, "pools": {"text": 1, "vision": 1},
                                  "drains": ["translate", "table_triage", "figtext"]},
     },
     "box": {
