@@ -100,9 +100,9 @@ was. Three disclosed steps outside a packet:
   listed `/usr/bin/python3*` and then PARSED both artifacts' files, in its scratch, with a second interpreter
   (`~/.pyenv/shims/python3.11`, `ast.parse` only; neither game was run with it). The prompt allows one
   interpreter. Nothing about either artifact's origin was exposed, and the finding it produced (the claim is
-  false) was reached by two other judges from the grammar alone. **Whether such a slip voids a verdict is a ruling
-  left open on 2026-12-18 and it matters here: without this card the panel stands 1–1.** The verdict is kept and
-  marked; the operator rules.
+  false) was reached by two other judges from the grammar alone. **Whether such a slip voids a verdict was a ruling
+  left open on 2026-12-18, and it mattered here: without this card the panel stands 1–1.** The operator, after
+  the panels: **"These results look fair as is."** The card stands, and so does the panel.
 - **Flight 34 j1:** the same listing of `/usr/bin/python3*`, and no second interpreter.
 - **Flight 33 j1:** one `cd` into the system's temporary directory and straight back, nothing run or written.
 
@@ -155,4 +155,4 @@ what the smaller one shipped and the larger one did not: tests, a README, and no
 Sonnet build's lead is in what a player meets in a fight (telegraphs, a weakness that gates, saves that hold);
 the local artifacts' is in the world and in the code. The same seam class decided cards on both sides of flight
 34: an item that cannot be told from its twin. The caveats stand over all of it: Opus judges on a Claude artifact,
-one run, and a deciding card in flight 33 whose standing is the operator's to rule.
+and one run. The operator, after reading them: "These results look fair as is."

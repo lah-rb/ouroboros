@@ -3,8 +3,8 @@
 A **perspective** artifact, not an anchor and not a candidate for one. The operator, 2026-12-20: "Sonnet 5 will
 stay the tier anchor. These three should offer perspective." It gates nothing; a flight against it is a scorecard
 out of band, recorded in LADDER.md ("TIER 0", the FRONTIER artifacts table). The directory keeps the name it was
-made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5, sonnet 5.5, and opus 5.5 produced though
-claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
+made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5,
+sonnet 5.5, and opus 5.5 produced though claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
 produce the artifacts and the tokens spent for comparison. We can note which artifacts have been beaten."
 
 ## How it was made
@@ -22,7 +22,8 @@ produce the artifacts and the tokens spent for comparison. We can note which art
   change to an AppArmor profile.
 - The three runs were made one after another the same evening, in the order Haiku, Sonnet, Opus; this is run
   3 of the three. Driver, prompt and the full event stream:
-  `~/ouroboros-runs/frontier_cc_20261219/` on the rig (`run_one.sh`, `PROMPT.txt`, `opus55/stream.jsonl`).
+  `dev/blind_panel/frontier_cc/` (`run_one.sh`, `PROMPT.txt`, `streams/opus55.stream.jsonl.gz`; its README has the
+  method); the working tree and the raw stream are also on the rig in `~/ouroboros-runs/frontier_cc_20261219/`.
 
 ## Time and tokens
 - **Wall time: 19.8 minutes** (1190 s; Claude Code's own `duration_ms` 1,189,291, of which
@@ -60,3 +61,11 @@ produce the artifacts and the tokens spent for comparison. We can note which art
 - A save taken at the chapel and loaded by a new process gives back location, health, gear, pack and progress.
   It refuses a save inside a fight.
 - Not probed: what a judge's battery would (odd arguments, dropped and re-taken items).
+
+## Flights
+
+**Not flown.** The operator (2026-12-20) wants Fable judges for this build ("I am getting close to my weekly fable
+limit which is the model I would want to judge the opus artifacts, so we will leave them for later"). The
+flights against the two tier-0 artifacts wait for that allowance. (My reading of why: the flights so far were
+judged by Opus, and an Opus judge on an Opus build is the sharpest case of the family caveat, §5. A Fable judge
+is still of the family, so the caveat stays stamped on those verdicts.)

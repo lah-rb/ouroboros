@@ -3,8 +3,8 @@
 A **perspective** artifact, not an anchor and not a candidate for one. The operator, 2026-12-20: "Sonnet 5 will
 stay the tier anchor. These three should offer perspective." It gates nothing; a flight against it is a scorecard
 out of band, recorded in LADDER.md ("TIER 0", the FRONTIER artifacts table). The directory keeps the name it was
-made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5, sonnet 5.5, and opus 5.5 produced though
-claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
+made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5,
+sonnet 5.5, and opus 5.5 produced though claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
 produce the artifacts and the tokens spent for comparison. We can note which artifacts have been beaten."
 
 ## How it was made
@@ -22,7 +22,8 @@ produce the artifacts and the tokens spent for comparison. We can note which art
   change to an AppArmor profile.
 - The three runs were made one after another the same evening, in the order Haiku, Sonnet, Opus; this is run
   1 of the three. Driver, prompt and the full event stream:
-  `~/ouroboros-runs/frontier_cc_20261219/` on the rig (`run_one.sh`, `PROMPT.txt`, `haiku55/stream.jsonl`).
+  `dev/blind_panel/frontier_cc/` (`run_one.sh`, `PROMPT.txt`, `streams/haiku55.stream.jsonl.gz`; its README has the
+  method); the working tree and the raw stream are also on the rig in `~/ouroboros-runs/frontier_cc_20261219/`.
 
 ## Time and tokens
 - **Wall time: 11.1 minutes** (667 s; Claude Code's own `duration_ms` 666,037, of which
@@ -54,3 +55,16 @@ produce the artifacts and the tokens spent for comparison. We can note which art
   phases whom steel barely scratches in the second.
 - A save taken in the library and loaded by a new process gives back location, health, gear and pack.
 - Not probed: what a judge's battery would (odd arguments, dropped and re-taken items, saves inside a fight).
+
+## Flights (out of band; one Opus judge each)
+
+| flight | against | result |
+|---|---|---|
+| 31 (2026-12-20) | deepseek-v4.1-flash-1214-lean1, "THE SUNKEN KEEP" | **this build**, Delivery 4–0 · Character 4–2, not close |
+| 32 (2026-12-20) | mimo-v2.6-pro-lean1[c], "Gullmourne Light" | **this build**, Delivery 3–1 · Character 4–2, not close |
+
+**Beaten by: nobody.** Both judges WON it without the source and gave it 47 of 47. What they found that my smoke
+did not, none of it stopping a win: a monster's warning offers a `brace` verb the parser lacks; the Sunstone can
+be reused until the boss is dead; `up` is silently ignored; `save game` writes a file named `game`; the world is
+not validated (a mistyped exit passes the sixteen tests and is a `KeyError` in play). Record:
+`dev/blind_panel/records/flight_20261220_tier0_vs_haiku_cc.md`. The operator: "These results look fair as is."

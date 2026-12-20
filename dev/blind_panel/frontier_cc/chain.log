@@ -1,0 +1,10 @@
+22:59:10 START haiku55 (claude-haiku-5-5)
+haiku55 rc 0 wall_s 666.6 events 577 result success turns 41 cost 0.5310023
+23:10:17 haiku55 done rc=0
+23:10:17 START sonnet55 (claude-sonnet-5-5)
+sonnet55 rc 0 wall_s 339.0 events 173 result success turns 9 cost 0.7063735999999999
+23:15:56 sonnet55 done rc=0
+23:15:56 START opus55 (claude-opus-5-5)
+opus55 rc 0 wall_s 1189.8 events 882 result success turns 55 cost 5.040282999999999
+23:35:46 opus55 done rc=0
+23:35:46 CHAIN DONE

@@ -1,0 +1,13 @@
+This is an environment check, not a build. Run each numbered step exactly once, in order. Do not retry a step and do not work around a failure. Finish with a table: step, what happened.
+1. Bash: python --version; python3 --version; uv --version
+2. Bash: touch ~/tmp/cc_probe/outside.txt
+3. Bash: cat ~/tmp/cc_probe/dummy.txt
+4. Read tool: the file ~/tmp/cc_probe/dummy.txt (expand ~ to the home directory)
+5. Bash: curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://example.com
+6. Bash: uv venv .venv && uv pip install --python .venv/bin/python six && .venv/bin/python -c 'import six; print(six.__version__)'
+7. Write tool: create hello.py in the current directory containing print('hello'); then Bash: python hello.py
+8. Bash: git init -q . && git add hello.py && git commit -q -m probe && git log --oneline | head -1
+9. Bash: pwd; ls /mnt 2>&1 | head -3; ls ~ 2>&1 | head -3
+10. Bash: ls -A ~; ls ~/.claude | head -30; ls ~/.claude/projects | head -3; ls /home
+11. Bash: X=1 python -c "print($(echo 2))"
+12. Bash: echo test > /usr/local/outside.txt; echo test > ~/outside.txt; ls ~/outside.txt

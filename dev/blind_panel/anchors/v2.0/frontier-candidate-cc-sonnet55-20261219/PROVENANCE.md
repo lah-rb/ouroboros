@@ -3,8 +3,8 @@
 A **perspective** artifact, not an anchor and not a candidate for one. The operator, 2026-12-20: "Sonnet 5 will
 stay the tier anchor. These three should offer perspective." It gates nothing; a flight against it is a scorecard
 out of band, recorded in LADDER.md ("TIER 0", the FRONTIER artifacts table). The directory keeps the name it was
-made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5, sonnet 5.5, and opus 5.5 produced though
-claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
+made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5,
+sonnet 5.5, and opus 5.5 produced though claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
 produce the artifacts and the tokens spent for comparison. We can note which artifacts have been beaten."
 
 ## How it was made
@@ -22,7 +22,8 @@ produce the artifacts and the tokens spent for comparison. We can note which art
   change to an AppArmor profile.
 - The three runs were made one after another the same evening, in the order Haiku, Sonnet, Opus; this is run
   2 of the three. Driver, prompt and the full event stream:
-  `~/ouroboros-runs/frontier_cc_20261219/` on the rig (`run_one.sh`, `PROMPT.txt`, `sonnet55/stream.jsonl`).
+  `dev/blind_panel/frontier_cc/` (`run_one.sh`, `PROMPT.txt`, `streams/sonnet55.stream.jsonl.gz`; its README has the
+  method); the working tree and the raw stream are also on the rig in `~/ouroboros-runs/frontier_cc_20261219/`.
 
 ## Time and tokens
 - **Wall time: 5.7 minutes** (339 s; Claude Code's own `duration_ms` 338,490, of which
@@ -56,3 +57,27 @@ produce the artifacts and the tokens spent for comparison. We can note which art
 - A save taken in the crypt and loaded by a new process gives back location, health, gear, pack and the monsters
   defeated.
 - Not probed: what a judge's battery would (odd arguments, dropped and re-taken items, saves inside a fight).
+
+## Flights (out of band; a panel of three each, called by the first judges' CLOSE flags)
+
+| flight | against | result |
+|---|---|---|
+| 33 (2026-12-20) | deepseek-v4.1-flash-1214-lean1, "THE SUNKEN KEEP" | **this build 2–1** across judges; Delivery to it 3–1, Character to DeepSeek 4–2 by axis majority; CLOSE ×2, one PANEL SPLIT |
+| 34 (2026-12-20) | mimo-v2.6-pro-lean1[c], "Gullmourne Light" | **this build 2–1** across judges; Delivery to it 3–1 and Character to MiMo 4–2 on all three cards; PANEL SPLIT and CLOSE on every card |
+
+**Beaten by: no panel.** One card each went to DeepSeek's and to MiMo's artifact. Every judge WON it without the
+source and gave it 47 of 47. Flight 33's deciding card was made by a judge who disclosed parsing both artifacts
+with a second interpreter; the operator: "These results look fair as is." The card stands.
+
+**What the judges found that my smoke did not.**
+- **Two potions with one name.** The inn's potion and the innkeeper's gift are the same item twice. Once both
+  are carried, `use`, `drop` and `examine` answer "Which do you mean? Be more specific." and nothing resolves
+  it, which locks 50 health of healing. Four of the six judges hit it on the ordinary route. It is the same seam
+  class as MiMo's poultices.
+- The advertised `?` never fires (the tokenizer strips it). The innkeeper's "carving on the mantel" cannot be
+  examined; only `hearth` works. `[L]oad` on the victory screen does nothing.
+- Adding a room makes every existing save refuse to load. A room without a `features` key is a traceback on
+  `examine`. The sword's number is repeated in its prose.
+- The "Python 3.8+" claim is false: line 882 needs Python 3.12.
+
+Record: `dev/blind_panel/records/flight_20261220_tier0_vs_sonnet_cc.md`.

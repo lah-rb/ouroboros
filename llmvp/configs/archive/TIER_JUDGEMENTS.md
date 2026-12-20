@@ -7818,3 +7818,39 @@ build where I then gave DeepSeek ~55 %).
 
 **Beside this morning's flights.** The Haiku build took both cards outright; the Sonnet build took both panels by
 a card. The smaller model's artifact is the one with tests, a README and no item that cannot be named.
+
+---
+
+## 2026-12-20 — "THESE RESULTS LOOK FAIR AS IS" (operator): flights 31–34 stand as recorded; the Opus 5.5 build waits for Fable judges; the Claude Code builds' method and streams are in the repository
+
+**The operator**, after the panels of flights 33 and 34: "Interesting findings. I am getting close to my weekly
+fable limit which is the model I would want to judge the opus artifacts, so we will leave them for later. These
+results look fair as is. Can you make sure this history is recorded and the new artifacts are documented."
+
+**What it settles.**
+- **Flight 33's deciding card stands.** Its judge disclosed parsing both artifacts with a second interpreter
+  (nothing run, nothing exposed). The panel stands 2–1 to the Sonnet build. No replacement judge flies.
+- **The question left open on 2026-12-18** was whether a disclosed slip that exposes nothing voids a verdict. It
+  is answered for these results. My reading, not his words: a slip that a judge discloses, that touches nothing
+  outside the packet beyond an interpreter or a listing, and that exposes nothing of either artifact's origin,
+  does not void a card. A slip that writes or reads outside the packet in a way that could expose an origin still
+  voids, as flight 16's did. I will apply this reading and say so when I do; he can overrule it.
+
+**What waits.** The Claude Code build by Opus 5.5 (`anchors/v2.0/frontier-candidate-cc-opus55-20261219`) is not
+flown. He wants Fable judges for it, and his Fable allowance is low this week. When it flies: one judge a flight
+against each tier-0 artifact, the canonical prompt, a panel of three on a CLOSE flag, the expectation written
+first.
+
+**What is now recorded where.**
+- `dev/blind_panel/frontier_cc/`: the method and its README, the driver (`run_one.sh`, `chain.sh`), the prompt
+  (the mission objective, byte for byte), the intake, staging and smoke helpers, the first driver (Claude Code's
+  own sandbox, which cannot start on the rig), and every run's event stream compressed. That includes the three
+  sandbox probes and the 18-second first Haiku launch that I stopped to turn off two tools.
+- `dev/blind_panel/anchors/v2.0/frontier-candidate-cc-*-20261219/PROVENANCE.md`: each build's conditions,
+  figures, my smoke, and now its flights. The Sonnet build's file lists what the judges found that my smoke
+  missed (two potions with one name).
+- `dev/blind_panel/LADDER.md` ("TIER 0"): the anchor, the three perspective artifacts with their time, tokens and
+  "beaten by", and a perspective note on both tier-0 rows.
+- `dev/blind_panel/records/flight_20261220_tier0_vs_haiku_cc.md` (flights 31, 32) and
+  `..._tier0_vs_sonnet_cc.md` (flights 33, 34): packets, keys, expectations, cards, walls, findings.
+- The verdicts and keys stay where every flight's do, in `~/tier_flights/keys/` on the rig.
