@@ -42,7 +42,8 @@ graphql:
 knowledge:
   tokens_bin: "./data/inkling-2-mini-26b-a3-cuda-nodraft.tokens.bin"
 
-# config_league reads THIS file (it does not follow extends). The arm of 2026-12-17 started under GRINDER on the
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
+# The arm of 2026-12-17 started under GRINDER on the
 # operator's word (above) and ran to the two-hour wall; its rate there was a contemplator's (18 cycles, 8.8 an hour;
 # the model's first two arms measured 13.3 and 11.1), so this was set to contemplator and the arm extended to 30 cycles.
 tier:

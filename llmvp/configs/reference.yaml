@@ -585,8 +585,9 @@
 # • Variants (routing leans) are `extends:` + `moe_stream_lean: <logits>`,
 #   NEVER an ouro_env entry in the child. `extends` REPLACES nested maps, and
 #   the first lean configs silently lost all 19 knobs.
-# • Every config, each variant included, carries its own `tier:` stub:
-#   config_league reads the file, not its `extends` parent.
+# • config_league follows `extends`: the nearest file in the chain stating
+#   `tier.league` decides. A variant's own `tier:` stub records that
+#   variant's own runs.
 # • The KV preflight is streaming-aware: the host side is the loader's RAM
 #   cache, and resident weights + KV count only on unified memory, with
 #   layers on the CPU, or when the cards cannot be read. It does not check a

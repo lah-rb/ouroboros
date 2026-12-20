@@ -8,7 +8,7 @@ model:
   name: "inkling-2-small-lean1"
   moe_stream_lean: 1  # both the routing and the read-ahead's guess
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league (measured: 1.35 cycles an hour over the arm)
   status: recorded  # DROPPED 2026-12-18, weights deleted (see inkling-2-small.yaml). History: llmvp/configs/archive/TIER_JUDGEMENTS.md

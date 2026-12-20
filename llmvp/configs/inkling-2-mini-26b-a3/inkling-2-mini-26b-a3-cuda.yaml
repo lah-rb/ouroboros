@@ -284,7 +284,8 @@ resources:
   # Two seats in the one pool (SIZING above).
   max_concurrent_requests: 2
 
-# config_league reads THIS file (it does not follow extends). CONTEMPLATOR, MEASURED (TIER_RUBRIC_v2 §2: under 20
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
+# CONTEMPLATOR, MEASURED (TIER_RUBRIC_v2 §2: under 20
 # cycles an hour): the model's first two arms, 2026-12-16 on this rig, ran 13.3 cyc/h (this config, 27 cycles in 122
 # min) and 11.1 cyc/h (the head-swap experiment, 23 in 124). Both ran under the grinder wall this stub had ASSUMED
 # from the decode speed; a turn here reasons for thousands of tokens and several ran to the 32,768-token budget.

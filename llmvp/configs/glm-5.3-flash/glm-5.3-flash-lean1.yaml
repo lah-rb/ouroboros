@@ -12,7 +12,8 @@ model:
   name: "glm-5.3-flash-lean1"
   moe_stream_lean: 1  # the routing's lean, in logits
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here. The arm, its
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
+# The arm, its
 # pre-registered expectation and the flight are in llmvp/configs/archive/TIER_JUDGEMENTS.md (2026-12-06).
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league. First arm: the 2 h window ([g])

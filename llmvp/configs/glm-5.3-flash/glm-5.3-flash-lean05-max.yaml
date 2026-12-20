@@ -19,7 +19,7 @@ model:
 knowledge:
   tokens_bin: "./data/glm-5.3-flash-max.tokens.bin"
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: not_yet_run  # diagnostic only: no arm of its own. Weights deleted 2026-12-07

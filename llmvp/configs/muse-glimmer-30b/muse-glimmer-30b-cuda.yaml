@@ -280,8 +280,8 @@ resources:
   # 12 seats = the balancer's local lane total; ~100 MB of VRAM (n_seq_max 18).
   max_concurrent_requests: 12
 
-# The model's tier record, repeated here because agent/tier/runner.py:config_league reads THIS file (it does not
-# follow extends) and this is the config that flew it.
+# The model's tier record, repeated here because this is the config that flew it. agent/tier/runner.py:config_league
+# follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league; the base config's stub says why grinder
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md

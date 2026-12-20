@@ -14,7 +14,7 @@ model:
   name: "glm-5.3-flash-lean05"
   moe_stream_lean: 0.5  # the routing's lean, in logits
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # DROPPED 2026-12-07, weights deleted. Repeat arm cut short at 192 min (the retest stall, since traced to the routing wording)

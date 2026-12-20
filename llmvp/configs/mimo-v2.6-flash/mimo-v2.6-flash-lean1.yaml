@@ -7,7 +7,7 @@ model:
   name: "mimo-v2.6-flash-lean1"
   moe_stream_lean: 1  # both the routing and the read-ahead's guess
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md

@@ -10,7 +10,7 @@ model:
 knowledge:
   tokens_bin: "./data/mimo-v2.6-pro-mac-lean1.tokens.bin"
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+# config_league follows extends (the nearest file stating tier.league decides); this stub records this variant's own runs.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: not_yet_run
