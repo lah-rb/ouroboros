@@ -56,6 +56,7 @@ model:
   path: /home/lah-rb/models/OvisOCR2-GGUF/ATH-MaaS_OvisOCR2-Q8_0.gguf
   mmproj_path: /home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf
   n_ctx: 4096
+  model_max_context: 262144  # trained range: GGUF header qwen35.context_length 262144 (read 2026-12-20)
   vision_n_ctx: 24576
   vision_pool_size: 1
   vision_projector_gpu: true

@@ -21,6 +21,7 @@ model:
   # (probe_verified_n_ctx below). KV 160 KiB/token x 393216 = 64.4GB
   # + 11.9GB weights = 76.3GB resident at boot.
   n_ctx: 393216
+  model_max_context: 393216  # trained range: GGUF header mistral3.context_length 393216 (yarn x48 from 8192; byteshape/Devstral-Small-2-24B-Instruct-2512-GGUF, read 2026-12-20); the card's prose says 256k
   probe_verified_weights_bytes: 11916774048
   probe_verified_n_ctx: 393216
   n_gpu_layers: -1   

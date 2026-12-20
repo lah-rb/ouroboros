@@ -122,11 +122,12 @@
 # the middle layers are paid on every token.
 #
 # ── 6. CONTEXT CEILING: NOT PROBED ───────────────────────────────────
-# n_ctx and model_max_context are 262,144 on purpose, a quarter of the
-# trained range. The context probe opens its ladder just under the physical
-# ceiling; at the measured 192 KiB/token that is about 500k tokens and
-# 120 GB of this machine's 137, and nothing asked of this model so far
-# needs more than this. 262,144 itself loaded and decoded.
+# n_ctx is 262,144 on purpose, a quarter of the trained range (which
+# model_max_context states, since 2026-12-20). The context probe opens
+# its ladder just under the physical ceiling; at the measured 192 KiB/token
+# that is about 500k tokens and 120 GB of this machine's 137, and nothing
+# asked of this model so far needs more than this. 262,144 itself loaded and
+# decoded.
 
 app:
   backend_timeout: 180
@@ -142,7 +143,7 @@ model:
   family: "inkling"
   path: /Users/lah-rb/.lmstudio/models/mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf
   n_ctx: 262144
-  model_max_context: 262144
+  model_max_context: 1048576  # trained range: GGUF header inkling2_loop.context_length 1048576 (read 2026-12-20; the card: up to 1M)
   # Read off the boot's KV lines, not from --probe-context (see step 1 and
   # step 6 above): 49,152 MiB / 262,144 cells. Without it the preflight
   # prices this model at half its KV.

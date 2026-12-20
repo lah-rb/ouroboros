@@ -54,6 +54,7 @@ model:
   # which point the measured KV/token matters (it has run up to 4x the formula
   # elsewhere: gemma-4-26b measured 225,280 B/tok against a 21,754 estimate).
   n_ctx: 65536
+  model_max_context: 65536  # trained range: GGUF header olmo2.context_length 65536 (yarn x8 from 8192), Instruct and Think alike (unsloth/Olmo-3.1-32B-*-GGUF, read 2026-12-20)
   n_gpu_layers: -1
   seed: -1
   verbose: false

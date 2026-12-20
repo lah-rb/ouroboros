@@ -128,6 +128,7 @@ model:
   # The probe's own KV figure, 27 KiB/tok, independently reproduces the
   # boot-log measurement recorded below.
   n_ctx: 262144
+  model_max_context: 262144  # trained range: GGUF header qwen4exp.context_length 262144 (Myric/Qwen3.8-Flash-Next-APEX-GGUF, read 2026-12-20)
   probe_verified_weights_bytes: 91655638816
   probe_verified_n_ctx: 262144
   # KV geometry is qwen3-next's EXACTLY (block_count 48, full_attention_

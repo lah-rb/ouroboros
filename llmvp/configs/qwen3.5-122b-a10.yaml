@@ -46,6 +46,7 @@ model:
   # (probe_verified_n_ctx below). KV 24 KiB/token x 262144 = 6.4GB
   # + 89.6GB weights = 96.1GB resident at boot.
   n_ctx: 262144
+  model_max_context: 262144  # trained range: GGUF header qwen35moe.context_length 262144 (mudler/Qwen3.5-122B-A10B-APEX-GGUF, read 2026-12-20)
   # MEASURED 2026-07-29 (--probe-context): 24576 B/tok vs a 98304 formula (4.00x over — swa_full:false keeps the windowed
   # layers windowed, and the formula assumes a full cache on every layer).
   kv_bytes_per_token_measured: 24576

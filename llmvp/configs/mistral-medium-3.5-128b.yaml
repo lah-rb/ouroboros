@@ -38,6 +38,7 @@ model:
   # (probe_verified_n_ctx below). KV 352 KiB/token x 147456 = 53.2GB
   # + 67.1GB weights = 120.3GB resident at boot.
   n_ctx: 147456
+  model_max_context: 262144  # trained range: GGUF header mistral3.context_length 262144 (yarn x64 from 4096; unsloth/Mistral-Medium-3.5-128B-GGUF, read 2026-12-20)
   probe_verified_weights_bytes: 67124438432
   probe_verified_n_ctx: 147456
   n_gpu_layers: -1

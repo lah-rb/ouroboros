@@ -39,6 +39,7 @@ model:
   family: "harmony"
   path: /Users/lah-rb/.lmstudio/models/unsloth/gpt-oss-120b-GGUF/gpt-oss-120b-F16.gguf
   n_ctx: 131072
+  model_max_context: 131072  # trained range: GGUF header gpt-oss.context_length 131072 (yarn x32 from 4096; unsloth/gpt-oss-120b-GGUF, read 2026-12-20)
   probe_verified_weights_bytes: 65369017728
   probe_verified_n_ctx: 131072
   n_gpu_layers: -1   

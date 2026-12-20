@@ -118,6 +118,7 @@ model:
   mmproj_path: /home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf
   # Text pool: minimal. This entry is never a text target.
   n_ctx: 4096
+  model_max_context: 131072  # trained range: GGUF header paddleocr.context_length 131072 (read 2026-12-20)
   # Vision: the window OCR crops actually land in.
   vision_n_ctx: 32768
   # 2, AND MEASURED TO BE THE RIGHT NUMBER — not a hedge any more.

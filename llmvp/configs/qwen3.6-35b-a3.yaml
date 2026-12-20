@@ -33,6 +33,7 @@ model:
   family: "qwen"  # split from chatml 2026-08-03 (think-dial audit) — see formats/qwen.yaml
   path: /Users/lah-rb/.lmstudio/models/mudler/Qwen3.6-35B-A3B-APEX-GGUF/Qwen3.6-35B-A3B-APEX-I-Balanced.gguf
   n_ctx: 262144
+  model_max_context: 262144  # trained range: GGUF header qwen35moe.context_length 262144 (mudler/Qwen3.6-35B-A3B-APEX-GGUF, read 2026-12-20)
   # MEASURED 2026-07-29 (--probe-context): 20480 B/tok vs a 81920 formula (4.00x over — swa_full:false keeps the windowed
   # layers windowed, and the formula assumes a full cache on every layer).
   kv_bytes_per_token_measured: 20480

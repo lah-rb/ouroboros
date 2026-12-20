@@ -97,6 +97,7 @@ model:
   # as 3.6 measured: full_attention_interval 4 means only 16 of 64 layers
   # hold a growing cache. At this ceiling: 22.9 GB weights + ~17.2 GB KV.
   n_ctx: 262144
+  model_max_context: 262144  # trained range: GGUF header qwen35.context_length 262144 (unsloth/Qwen3.8-27B-GGUF: the Q8_0 read 2026-12-20, the rig's UD-IQ4_XS the same)
   kv_bytes_per_token_measured: 65536
   # The probe's figure was measured on Q6_K; null sizes these weights by the
   # file (as kippa.yaml does).

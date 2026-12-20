@@ -30,7 +30,6 @@ model:
   speculative_draft_model: null
   speculative_scheme: null
   n_ctx: 124928
-  model_max_context: 124928
 
 generation:
   # Moves with n_ctx (reference.yaml, generation.max_tokens_default).

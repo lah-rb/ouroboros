@@ -108,6 +108,7 @@ model:
   # as 3.6 measured: full_attention_interval 4 means only 16 of 64 layers
   # hold a growing cache. At this ceiling: 22.9 GB weights + ~17.2 GB KV.
   n_ctx: 32768
+  model_max_context: 262144  # trained range: GGUF header qwen35.context_length 262144 (unsloth/Qwen3.8-27B-GGUF Q8_0, read 2026-12-20)
   kv_bytes_per_token_measured: 65536
   probe_verified_weights_bytes: null  # measured on Q6_K; sized by the file
   probe_verified_n_ctx: 262144
