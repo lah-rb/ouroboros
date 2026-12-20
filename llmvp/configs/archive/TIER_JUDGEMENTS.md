@@ -7394,3 +7394,22 @@ which I gave ~30 %.
 
 **Open, the operator's:** the change is built out and tested on one model; he has said to merge it after the
 build-out.
+
+---
+
+## 2026-12-19 — FRONTIER FLIGHT (pending): muse-glimmer-30b-cuda's two-leg artifact at a polish top phase, vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261219_muse_polish_vs_frontier.md` (flight 30, one Opus judge, the
+candidate on side A by a random draw). The operator (2026-12-19): "Can you fly the polished muse artifact against
+the frontier artifact with an opus judge?" A scorecard flight of an off-protocol artifact (two legs of one mission,
+233 minutes in all, the second started by hand): it moves no position and gates no tier.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the FRONTIER, ~92 %.**
+- **Delivery: the FRONTIER 4–0, ~55 %;** otherwise 3–1 with robustness the candidate's.
+- **Character: the FRONTIER 5–1 or 6–0, ~80 %;** workability the axis the candidate could take.
+- **Both WON, ~85 %. A CLOSE flag, ~5 %.**
+- **The candidate takes more axes than the one it took on 2026-12-15 (0–4 / 1–5), ~45 %.**
+- **What would surprise:** the candidate taking either panel; the judge not finding that monsters bar nothing.
