@@ -27,9 +27,11 @@ back by rename exactly as they were. ``.agent`` is never listed, snapshotted,
 staged or judged (agent/history/excludes.py, agent/tier/stage.py).
 
 COLD PER CHECK. What one check writes is cleared before the next check runs
-and before the set-aside files go back, by the same account: a known
-transient, or a state-like file that appeared while it ran; and a directory
-the check created that holds nothing after that.
+and before the set-aside files go back: every file that appeared while it
+ran, whatever its name (a check's own output is never the project's: a
+derived check's `> out.txt` shipped in an artifact and was charged by its
+judges, 2026-12-19), any known transient, and a directory the check created
+that holds nothing after that.
 
 A LEFTOVER STASH (a run killed between the set-aside and the put-back) is put
 back at the next entry: the next block, and every flush_known_transients
@@ -207,7 +209,8 @@ class ColdFloor:
 
     async def _clear(self, before: _Tree) -> None:
         after = await _tree(self._effects)
-        written = floor_paths(after.files, self._plan, after.files - before.files)
+        appeared = after.files - before.files
+        written = sorted(set(floor_paths(after.files, self._plan, appeared)) | appeared)
         for path in written:
             await _run_fs(
                 self._effects, ["rm", "-f", "--", path], f"remove {path} a check wrote"

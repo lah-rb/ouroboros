@@ -115,3 +115,31 @@ one-by-one path alike. Authored tests and the sweep's regression confirmations a
 On a program that saves by itself and asks about the save at start, no scripted check written from a session can
 pass warm. Whether every run of an acceptance check gets the cold floor is a design decision for the operator; the
 repair derivation stays, and its guidance and what it is shown are to be rewritten once that is decided.
+
+## The second retest of 2026-12-19 (18:56–19:24): every check run on the cold floor
+
+The operator (2026-12-19): "The cold floor reasoning tracks the rest of the flow well, so that is probably a good
+revision to test." A fresh copy of the same workspace, rolled back to before the survey turn as before
+(`~/ouroboros-runs/rewind_survey2_20261219/work` on the Mac), one cycle, the agent at `ab64be2b`.
+
+**What happened.** 29 goals surveyed, **17 confirmed and kept** (one confirmation refused by the evidence check).
+The first derivation wrote 16 checks and all 16 were dropped; the repair derivation ran and **11 goals came out of it
+carrying a check**; six reached their second attempt with none. The session's `savegame.json` was set aside for
+each probe and is back in the workspace. 27 minutes.
+
+**Why the first 16 were dropped, this time for a reason of their own.** Each was
+`printf "status\nquit\n" | timeout 30 python3 main.py > out.txt && grep -qF … out.txt`. After `quit` the game asks
+"Play again? (y/n):"; the script ends there, the program dies on end of input with a traceback, and `&&` stops the
+check. The repair was shown that traceback and wrote each check again with the answer in it
+(`printf 'status\nquit\nn\n' | …`). That is the repair doing what it was built for, which it could not do while
+the checks were probed warm.
+
+**Against what was registered at launch.** Confirms at least eight goals (~80 %): held, 17. At least one check
+stored (~80 %): held, 11 goals. More than half the confirmed goals carry one after the FIRST derivation (~60 %):
+missed, none did. The repair runs (~40 %): it ran. The session's save file is in the workspace afterwards (~90 %):
+held.
+
+**Found on the way.** The checks' own `out.txt` was left in the workspace: the cold floor cleared only state-like
+files a check wrote. This is the file the judges of flights 23 and 24 charged in this morning's artifact ("a capture
+of its own title screen"): it was a regression check's output, not the model's. The floor now clears every file
+that appears while a check runs.

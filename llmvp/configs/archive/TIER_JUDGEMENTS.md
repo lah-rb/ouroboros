@@ -7397,6 +7397,27 @@ build-out.
 
 ---
 
+## 2026-12-19 — SURVEY RETEST 2: on the cold floor the survey confirmed 17 goals and 11 of them carry a regression check, all through the one repair derivation
+
+**Record:** `dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md`, its last section. The agent at
+`ab64be2b`; the same rolled-back gpt-oss mission, one cycle, 27 minutes.
+
+**Machine:** Mac.localdomain: Apple M1 Ultra, 128 GiB unified.
+
+**Result.** 17 of 29 goals confirmed and kept. The first derivation's 16 checks were all dropped, each for a fault
+of its own (the script ended at the game's "Play again?" prompt and the program died on end of input); the repair
+was shown the traceback, answered the prompt, and 11 goals now carry a check. The session's save file was set
+aside for every probe and is back. Before the cold floor the same mission stored none, twice.
+
+**Expectation outcome** (the pending section above): held on the confirmations, on a check being stored, on the
+repair running and on the save file; missed on "more than half after the first derivation" (none: all came from
+the repair).
+
+**Found on the way, fixed in the same commit:** a check's `> out.txt` stayed in the workspace, the stray file the
+judges charged in the GUARDIAN's artifact this morning. The cold floor now clears every file a check creates.
+
+---
+
 ## 2026-12-19 — FRONTIER FLIGHT (pending): muse-glimmer-30b-cuda's two-leg artifact at a polish top phase, vs the FRONTIER — ONE judge, and the pre-registered expectation
 
 **Record:** `dev/blind_panel/records/flight_20261219_muse_polish_vs_frontier.md` (flight 30, one Opus judge, the

@@ -238,12 +238,38 @@ async def test_a_directory_a_check_created_and_left_empty_is_removed(tmp_path):
             timeout=30,
         )
         assert not (tmp_path / "saves").exists()
-        # Not state-like: not the floor's to clear, and its directory stays.
+        # Whatever its name: a check's own output is never the project's.
         await floor.run(
-            ["/bin/sh", "-c", "mkdir -p notes && echo 1 > notes/n.txt"], timeout=30
+            ["/bin/sh", "-c", "mkdir -p notes && echo hi > notes/readme.txt"],
+            timeout=30,
         )
-    assert (tmp_path / "notes" / "n.txt").exists()
+        assert not (tmp_path / "notes").exists()
     assert (tmp_path / "keep").is_dir()
+    _floor_given_back(tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_a_file_a_check_redirects_its_output_into_is_not_left_behind(tmp_path):
+    """A derived check of the shape `... > out.txt && grep -qF ... out.txt`
+    left out.txt in the workspace; it shipped in an artifact and its judges
+    charged it (2026-12-19). What a check writes goes when the check ends,
+    state-like name or not; what was there before the check stays."""
+    fx, mission = await _after_session(tmp_path)
+    (tmp_path / "README.md").write_text("the project's own\n")
+    cmd = (
+        f"printf 'go north\\nquit\\n' | {PY} main.py > out.txt "
+        "&& grep -qF 'You enter the Library.' out.txt"
+    )
+    async with cold_floor(fx, mission, ["main.py", "README.md"]) as floor:
+        res = await floor.run(["/bin/sh", "-c", cmd], timeout=30)
+        assert res.return_code == 0, res.stdout + res.stderr
+        assert not (tmp_path / "out.txt").exists()
+    assert (tmp_path / "README.md").read_text() == "the project's own\n"
+    assert sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith(".")) == [
+        "README.md",
+        "main.py",
+        "savegame.json",
+    ]
     _floor_given_back(tmp_path)
 
 
