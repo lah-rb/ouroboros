@@ -15,6 +15,11 @@ with the candidate of 2026-08-19.
   screen; the one-by-one sweep tested the rest it got to.
 - "The Ancient Temple": seven modules, 764 lines, rooms in `world.yaml`, everything else in `world.py`.
 
+- **Where `out.txt` came from (found 2026-12-19, after the promotion):** not from the model's build. A stored
+  regression check of one of the mission's goals is `printf '1\n' | timeout 30 python3 main.py > out.txt && grep -qF … out.txt`,
+  and the framework's run of it left the file in the workspace. The anchor keeps it, as it shipped; the
+  framework has since stopped leaving a check's files behind (the cold floor, `05923d46`).
+
 ## Why it is the anchor
 Two blind flights against the sitting anchor, one Opus judge and one Fable judge, the sides mixed, gave the same
 ten votes: Delivery 4–0, Character 3–3 (this artifact: ambition, felt play, documentation; the old anchor:
