@@ -595,6 +595,10 @@
 # • A streamed model HOLDS BOTH CARDS: nothing else may run on the GPUs.
 #   One bundle per process, so there is no swap_model to or from a config
 #   on another bundle.
+# • Then check the catalog (2026-12-20): `.venv/bin/python llmvp.py --check-configs`
+#   reads every live config through the loader and holds it to this
+#   checklist's mechanical items and to the variant rule above (R4, R2 in
+#   core/catalog_rules.py; tests/test_config_catalog_rules.py runs the same).
 #
 # ── S6. MEASURE (in place of step 6's --probe-context) ───────────────
 #   .venv/bin/python llmvp.py --slot-sweep --config <cfg> --slots S \

@@ -74,6 +74,8 @@ def run_tests():
 # verdict on the model (configs/reference.yaml step 3c).
 # --collect-training is the training prompt suite's raw capture (training/collect.py); --benchmark the
 # streaming benchmark against a running server (benchmarks/streaming.py).
+# 2026-12-20 (operator: a catalog-rules test plus a flag): --check-configs runs the catalog rules
+# (core/catalog_rules.py) over every live config, the same function tests/test_config_catalog_rules.py runs.
 # Each flag hands every OTHER argument to its module's own parser, so
 # `llmvp.py --slot-sweep --help` lists the tool's options. Each value is the tool's module,
 # imported from llmvp/.
@@ -89,6 +91,7 @@ TOOL_FLAGS = {
     "--session-history-gate": "onboarding.session_history_gate",
     "--collect-training": "training.collect",
     "--benchmark": "benchmarks.streaming",
+    "--check-configs": "core.catalog_rules",
 }
 
 
