@@ -1,0 +1,81 @@
+{
+ "tag": "opus55",
+ "model_asked": "claude-opus-5-5",
+ "exit_code": 0,
+ "wall_s": 1189.8,
+ "init": {
+  "model": "claude-opus-5-5",
+  "permissionMode": "acceptEdits",
+  "claude_code_version": "2.1.301",
+  "tools": [
+   "Task",
+   "Bash",
+   "CronCreate",
+   "CronDelete",
+   "CronList",
+   "DesignSync",
+   "Edit",
+   "EnterWorktree",
+   "ExitWorktree",
+   "ListAgents",
+   "Monitor",
+   "NotebookEdit",
+   "Read",
+   "ReportFindings",
+   "ScheduleWakeup",
+   "SendMessage",
+   "Skill",
+   "TaskStop",
+   "ToolSearch",
+   "Workflow",
+   "Write"
+  ],
+  "mcp_servers": [],
+  "plugins": [
+   {
+    "name": "cc-plugin-agents-md",
+    "path": "builtin",
+    "source": "cc-plugin-agents-md@builtin"
+   },
+   {
+    "name": "cc-plugin-telemetry",
+    "path": "builtin",
+    "source": "cc-plugin-telemetry@builtin"
+   },
+   {
+    "name": "cc-plugin-plugin-authoring",
+    "path": "builtin",
+    "source": "cc-plugin-plugin-authoring@builtin"
+   }
+  ]
+ },
+ "result": {
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 1189291,
+  "duration_api_ms": 1133347,
+  "num_turns": 55,
+  "total_cost_usd": 5.040282999999999,
+  "modelUsage": {
+   "claude-opus-5-5": {
+    "inputTokens": 90,
+    "outputTokens": 131387,
+    "cacheReadInputTokens": 5434635,
+    "cacheCreationInputTokens": 165657,
+    "webSearchRequests": 0,
+    "costUSD": 5.040282999999999,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 51084,
+    "canonicalModel": "claude-opus-5-5",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "stop_reason": "end_turn",
+  "terminal_reason": "completed"
+ },
+ "started_utc": "2026-12-20T06:15:56Z",
+ "ended_utc": "2026-12-20T06:35:46Z"
+}

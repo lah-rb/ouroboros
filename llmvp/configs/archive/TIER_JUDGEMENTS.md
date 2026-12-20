@@ -7568,3 +7568,50 @@ against them: the operator's. Until a flight, "beaten by" is empty for all three
 - Smoke: Opus's and Sonnet's WON by me without the source, ~70 % each; Haiku's, ~45 %.
 - **What would surprise:** a run that stops to ask a question and leaves nothing; a run that reaches a safety
   bound; Haiku's artifact reading as the most finished of the three.
+
+---
+
+## 2026-12-19 — THREE MORE FRONTIER ARTIFACTS: Claude Code built a winnable game from the mission statement in 5.7 minutes (Sonnet 5.5), 11.1 (Haiku 5.5) and 19.8 (Opus 5.5) — candidates beside the anchors, nothing flown
+
+**Where they are.** `dev/blind_panel/anchors/v2.0/frontier-candidate-cc-{haiku55,sonnet55,opus55}-20261219/`, each
+with its tree (`alpha/`), the run's record (`run.json`) and a `PROVENANCE.md`. The event streams, the driver and
+the prompt: `~/ouroboros-runs/frontier_cc_20261219/` on the rig. The conditions are the pending section's, as
+registered; no run was prompted twice, none met a permission denial, none reached a safety bound.
+
+| | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
+|---|---|---|---|
+| the game | "The Ashen Throne" | "The Hollow Crown" | "Hollowmere: The Hollow King" |
+| wall time | 11.1 min | 5.7 min | 19.8 min |
+| turns | 41 | 9 | 55 |
+| output tokens (of them thinking) | 150,975 (111,116) | 44,234 (18,428) | 131,387 (51,084) |
+| tokens read (of them from cache) | 3,661,098 (3,490,532) | 504,354 (449,576) | 5,600,382 (5,434,635) |
+| cost estimate at list price, USD | 0.53 | 0.71 | 5.04 |
+| times it ran its own code | 11 | 4 | 21 |
+| files · Python lines | 12 · 1,892 | 1 · 1,221 | 15 · 3,605 |
+| its own tests | 16 pass | none | 60 pass |
+| README | yes | none | yes, with a walkthrough |
+| my smoke | WON, first try at the boss | WON, second try at the boss | WON once my script carried the Sunstone |
+
+**Beside the two tier-0 artifacts** (from their missions' traces, the rig): MiMo-V2.6-Pro's "Gullmourne Light",
+347 minutes traced, 119,655 output tokens, 68,713 read; DeepSeek-V4.1-Flash-1214's "THE SUNKEN KEEP", 814
+minutes, 520,488 output tokens, 4,891,466 read. So Opus 5.5 wrote about as much as MiMo did, in about a
+seventeenth of the time; DeepSeek wrote three and a half times as much as the largest of the three. Time here is
+mostly decode speed (MiMo at 6.1 tokens a second in its trace, DeepSeek at 15.9), not the amount of work.
+
+**The smoke** (mine, not blind; each PROVENANCE has it in full). All three open on a title screen, end cleanly on
+end of input and on Ctrl-C at the title and in play, and give a save back whole in a new process. All three have
+two people whose branching menus point at the boss's weakness, three regular monsters that fight differently, and
+a boss in two phases. Opus's is the hardest to win and the most furnished (a map, resting, a confirmation before
+the throne hall, a refusal to save inside a fight); Sonnet's is one file with no README.
+
+**Expectation outcome** (the pending section above):
+- A runnable game with a title screen from all three: HELD.
+- Each runs and tests its own game before stopping: HELD (11, 4 and 21 runs of its own code).
+- Time under 15 / 30 / 45 minutes: HELD (11.1 / 5.7 / 19.8).
+- Output tokens under 150,000 each: MISSED by Haiku (150,975), which wrote the most of the three.
+- Smoke: Sonnet's and Opus's WON, as expected; Haiku's WON, where I gave ~45 %.
+- Nothing on the surprise list happened. What I did not expect: Sonnet used the fewest turns and tokens and left
+  the least (one file); Haiku spent more output than Opus, three quarters of it thinking.
+
+**Not done, and the operator's:** no flight against any of the three, so "beaten by" is empty for each; whether
+any becomes an anchor. The sitting anchor remains the Sonnet 5 one-shot.
