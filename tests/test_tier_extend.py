@@ -431,6 +431,14 @@ class TestTheWorkspaceIdentityGuard:
         base = tmp_path / "r"
         base.mkdir()
         monkeypatch.setattr(tr, "TIER_WORK_ROOT", tmp_path / "work")
+        # The arm's config, stating its league: since 2026-12-20 _run_arm
+        # reads the league first and refuses an arm with none, which would
+        # end this arm before the guard under test is reached.
+        monkeypatch.setattr(tr, "ROOT", tmp_path)
+        (tmp_path / "llmvp" / "configs").mkdir(parents=True)
+        (tmp_path / "llmvp" / "configs" / "a.yaml").write_text(
+            "tier:\n  league: contemplator\n"
+        )
         work = tr.tier_work_dir("a", for_create=True)
         _mission(work, mission_id="LIVE", status="paused")
         run = _run(base, ["a"])
@@ -456,10 +464,16 @@ class TestTheWorkspaceIdentityGuard:
 
 
 class TestVerdictLadder:
-    """Every rung, in order. Order is load-bearing twice over: no_config
-    before grinder (a deleted config defaults to grinder and would give the
-    wrong remedy), and workspace_reused before the status/cycle checks (a
-    reused workspace's numbers belong to someone else)."""
+    """Every rung, in order. Order is load-bearing twice over: the config
+    refusals (no_config, no_league, bad_league) before grinder (until
+    2026-12-20 a deleted config read as grinder and gave the wrong remedy),
+    and workspace_reused before the status/cycle checks (a reused
+    workspace's numbers belong to someone else).
+
+    ``league`` is what the arm's config states (until 2026-12-20 the ladder
+    patched arm_league to answer it, so the refusals, which arm_league now
+    raises, could not be reached): None writes a config that states none,
+    and ``config=False`` writes no config."""
 
     def _one(
         self,
@@ -488,11 +502,11 @@ class TestVerdictLadder:
             doc["cycles_consumed"] = cycles
         _mission(work, **doc)
         monkeypatch.setattr(tr, "TIER_WORK_ROOT", tmp_path / "work")
-        monkeypatch.setattr(tr, "arm_league", lambda a: (a, league))
         monkeypatch.setattr(tr, "ROOT", tmp_path)
         (tmp_path / "llmvp" / "configs").mkdir(parents=True, exist_ok=True)
         if config:
-            (tmp_path / "llmvp" / "configs" / "m.yaml").write_text("x: 1\n")
+            stated = f"tier:\n  league: {league}\n" if league else "x: 1\n"
+            (tmp_path / "llmvp" / "configs" / "m.yaml").write_text(stated)
         return tr.extend_candidates(base)[0]
 
     @pytest.mark.parametrize(
@@ -504,6 +518,8 @@ class TestVerdictLadder:
             ({"status": "active"}, "mission_active"),
             ({"league": "grinder"}, "grinder"),
             ({"config": False}, "no_config"),
+            ({"league": None}, "no_league"),
+            ({"league": "contemplater"}, "bad_league"),
             ({"epoch": "v1"}, "foreign_epoch"),
             ({"cycles_field": False}, "no_cycle_record"),
             ({"live_id": "OTHER"}, "workspace_reused"),
@@ -515,6 +531,8 @@ class TestVerdictLadder:
             "active",
             "grinder",
             "no_config",
+            "no_league",
+            "bad_league",
             "foreign_epoch",
             "no_cycle_record",
             "reused",
@@ -528,6 +546,16 @@ class TestVerdictLadder:
         not send the operator to re-league something that does not exist."""
         row = self._one(tmp_path, monkeypatch, config=False, league="grinder")
         assert row["verdict"] == "no_config"
+
+    def test_a_config_refusal_carries_its_reason(self, tmp_path, monkeypatch, capsys):
+        """`tier extend` prints the refusal's own reason, which names the file
+        and the word, not only the rung's help text."""
+        row = self._one(tmp_path, monkeypatch, league="contemplater")
+        assert "m.yaml states tier.league: 'contemplater'" in row["reason"]
+        from agent.tier import cli as tier_cli
+
+        tier_cli._refuse(tmp_path / "r", row)
+        assert "m.yaml states tier.league: 'contemplater'" in capsys.readouterr().out
 
     def test_a_reused_workspace_beats_the_cycle_rung(self, tmp_path, monkeypatch):
         """Its cycle count belongs to a different mission — reporting it as
@@ -638,6 +666,15 @@ class TestTheWorkerGetsTheArmBack:
         )
 
     @staticmethod
+    def _leagues(configs, *names, league="contemplator"):
+        """A config in ``configs`` stating ``league`` for each of ``names``. Since
+        2026-12-20 `tier resume` refuses a queue whose configs do not resolve
+        or state no league, and the worker refuses such an arm, so a paused
+        batch's arms need configs where these tests had none."""
+        for name in names:
+            (configs / f"{name}.yaml").write_text(f"tier:\n  league: {league}\n")
+
+    @staticmethod
     def _workspace(label, mission_id):
         """A parked arm's workspace, where the runner looks for it, with
         the work its hours produced."""
@@ -658,6 +695,7 @@ class TestTheWorkerGetsTheArmBack:
             paused_arm={"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 600.0},
             remaining_arms=["a", "b"],
         )
+        self._leagues(cli.configs, "a", "b")
         work = self._workspace("a", "M1")
 
         cli.main("tier", "resume")
@@ -683,6 +721,7 @@ class TestTheWorkerGetsTheArmBack:
             remaining_arms=["a"],
             **kw,
         )
+        self._leagues(tmp_path / "llmvp" / "configs", "a")
         return base
 
     def test_tier_resume_names_another_top_phase(self, cli, tmp_path):
@@ -846,6 +885,74 @@ class TestTheWorkerGetsTheArmBack:
         assert cmd[cmd.index("--models") + 1] == "h[c],h[g]"
         assert cli.seen == [("h[c]", None)]
         assert stale.is_dir() and not any(stale.iterdir())
+
+    def test_a_variant_of_a_both_model_runs_both_leagues(self, cli):
+        """The expansion reads the league through the chain: a variant that
+        states none of its own runs both of its base's leagues."""
+        (cli.configs / "h.yaml").write_text("tier:\n  league: both\n")
+        (cli.configs / "h-lean1.yaml").write_text("extends: h\n")
+
+        cli.main("tier", "run", "--models", "h-lean1")
+        cmd = cli.worker()
+
+        assert cmd[cmd.index("--models") + 1] == "h-lean1[c],h-lean1[g]"
+
+    def test_tier_run_refuses_every_model_with_no_league_at_once(
+        self, cli, tmp_path, capsys
+    ):
+        """Every model's league is read before anything starts, and a batch
+        with any model that has none is refused whole, naming each config and
+        why: no run directory, no worker, no server. Until 2026-12-20 each of
+        these ran as a grinder."""
+        self._leagues(cli.configs, "g", league="grinder")
+        (cli.configs / "plain.yaml").write_text("tier:\n  status: not_yet_run\n")
+        (cli.configs / "typo.yaml").write_text("tier:\n  league: grindr\n")
+        (cli.configs / "kid.yaml").write_text("extends: gone\n")
+
+        with pytest.raises(SystemExit) as stop:
+            cli.main("tier", "run", "--models", "g,missing,plain,typo[c],kid")
+
+        out = capsys.readouterr().out
+        assert stop.value.code == 1 and cli.spawned == []
+        assert not (tmp_path / "runs").exists(), "no run directory for a refusal"
+        assert "REFUSED: tier run — 4 config(s) cannot run an arm" in out
+        for said in (
+            "  missing: no llmvp config by that name",
+            "  plain: no file in its chain (plain.yaml) states tier.league",
+            "  typo: typo.yaml states tier.league: 'grindr'",
+            "  kid: kid.yaml extends 'gone', which does not resolve",
+        ):
+            assert said in out
+        assert "  g:" not in out
+
+    def test_tier_resume_refuses_a_queue_with_no_league_to_read(
+        self, cli, tmp_path, capsys
+    ):
+        """A paused batch's queue is read again before its worker starts: a
+        config that has stopped stating a league since refuses the resume, and
+        the batch stays paused, to resume once it does."""
+        base = tmp_path / "runs" / "tier_20261201-010101"
+        _state(
+            base,
+            pid=999_999_999,
+            finished=False,
+            paused=True,
+            arms=["a", "b"],
+            top_phase="structural",
+            paused_arm={"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 0.0},
+            remaining_arms=["a", "b"],
+        )
+        self._leagues(cli.configs, "a")
+        (cli.configs / "b.yaml").write_text("tier:\n  league: maybe\n")
+        self._workspace("a", "M1")
+
+        with pytest.raises(SystemExit) as stop:
+            cli.main("tier", "resume")
+
+        out = capsys.readouterr().out
+        assert stop.value.code == 1 and cli.spawned == []
+        assert "  b: b.yaml states tier.league: 'maybe'" in out
+        assert tr.read_state(base)["paused"] is True
 
     def test_extend_never_guesses_between_two_arms(self, cli, tmp_path, capsys):
         base = tmp_path / "runs" / "tier_20261201-010101"

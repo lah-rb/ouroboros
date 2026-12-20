@@ -125,11 +125,19 @@ STAGE_SCRIPT = Path(__file__).resolve().with_name("stage.py")
 # budget is the model's central-tendency work allotment, not its clock —
 # and a 4h wall. Grinders get the stage wall (`--wall`). Since 2026-12-12 a
 # wall is the arm's first INSPECTION point, not its end (module docstring).
-# League lives in the model config's doc-only `tier:` block;
-# absent/unreadable defaults to grinder, which preserves pre-league
-# behaviour for every existing config.
+# League lives in the model config's doc-only `tier:` block, read through the
+# config's `extends:` chain: the nearest file that states `tier.league`
+# decides (config_league). A config that does not resolve, a chain that states
+# no league and a league outside LEAGUES are REFUSED, never defaulted (the
+# operator, 2026-12-20). Until then a missing or unreadable league read as
+# grinder and the reader did not follow `extends:`, so 14 live variants of
+# contemplator configs read as grinders: their arms would have run under the
+# grinder's wall with no cycle cap.
 CONTEMPLATOR_CYCLES = 30
 CONTEMPLATOR_WALL = "4h"
+#: The leagues a config's chain may state. `both` runs the model as two arms,
+#: `<config>[c]` and `<config>[g]` (the CLI expands it: cli._run).
+LEAGUES = ("contemplator", "grinder", "both")
 
 # Every arm's workspace. Keyed by LABEL alone, with nothing tying it to a
 # run — which is precisely why `tier extend` must verify mission identity
@@ -162,66 +170,254 @@ def tier_work_dir(label: str, *, for_create: bool = False) -> Path:
     return legacy if (legacy / ".agent").is_dir() else new
 
 
+# ── llmvp configs, resolved as LLMVP resolves them ───────────────────
+# A MIRROR of llmvp/core/config.py (SEARCH_DIRS, kind_configs, _kind_hits,
+# resolve_config_path, _resolve_extends, config_chain), not an import of it.
+# That module initialises LLMVP's own configuration when it is imported: it
+# reads the machine's llmvp/active_config.txt and validates the config it
+# names, which in the agent's venv fails on LLMVP's top-level `formats` package
+# and logs the failure; and llmvp/ is not a package. tests/test_tier_config_chain.py
+# holds the two to agreement on every live config and on every rule below. One
+# difference is deliberate: archive/ never resolves here, not even by an
+# explicit `archive/...` path, which LLMVP's resolve_config_path accepts (a
+# retired config is not in service; it is onboarded again to run).
+
+#: Where a bare name is looked up, in order (llmvp SEARCH_DIRS): the root
+#: kind, then boss/ and experiments/.
+_SEARCH_KINDS = ("", "boss", "experiments")
+#: Directories under configs/ that are kinds, not families (llmvp _KIND_DIRS).
+_KIND_DIRS = ("boss", "experiments", "archive")
+#: How many `extends:` hops a chain may take (llmvp MAX_EXTENDS_DEPTH).
+MAX_EXTENDS_DEPTH = 4
+
+
+class ConfigRefusal(Exception):
+    """An llmvp config no arm may run on: ``config`` names it, ``reason`` says
+    why, ``verdict`` keys VERDICT_HELP. Raised, never defaulted: the league
+    sets an arm's wall and its cycle budget."""
+
+    verdict = ""
+
+    def __init__(self, config: str, reason: str) -> None:
+        super().__init__(f"{config}: {reason}")
+        self.config = config
+        self.reason = reason
+
+
+class ConfigUnresolved(ConfigRefusal):
+    """The name, or a parent its `extends:` chain names, does not resolve the
+    way LLMVP resolves it: nothing answers, more than one config answers, the
+    answer is archived, the chain cycles or runs too deep, or a file in it does
+    not read as a mapping."""
+
+    verdict = "no_config"
+
+
+class LeagueMissing(ConfigRefusal):
+    """No file in the config's `extends:` chain states `tier.league`."""
+
+    verdict = "no_league"
+
+
+class LeagueUnknown(ConfigRefusal):
+    """The nearest file in the chain that states `tier.league` states a word
+    outside LEAGUES (or a `tier:` that is not a mapping)."""
+
+    verdict = "bad_league"
+
+
+def _configs_dir() -> Path:
+    return ROOT / "llmvp" / "configs"
+
+
+def _shown(path: Path) -> str:
+    """A config file as a message names it: its path under llmvp/configs/."""
+    base = _configs_dir().resolve()
+    return str(path.relative_to(base)) if path.is_relative_to(base) else str(path)
+
+
+def _kind_configs(base: Path, kind: str) -> list[Path]:
+    """Every config of one kind, family folders included (llmvp kind_configs):
+    the root kind ("") skips the kind dirs, hidden paths are skipped."""
+    top = base / kind if kind else base
+    if not top.is_dir():
+        return []
+    out = []
+    for p in top.rglob("*.yaml"):
+        rel = p.relative_to(base).parts
+        if any(part.startswith(".") for part in rel):
+            continue
+        if not kind and rel[0] in _KIND_DIRS:
+            continue
+        out.append(p)
+    return sorted(out)
+
+
+def _kind_hits(base: Path, kind: str, stem: str) -> list[Path]:
+    """The configs of one kind a name addresses (llmvp _kind_hits): a bare
+    name is a file stem anywhere in the kind; a name with a slash is a path in
+    the kind dir, and one naming a FOLDER means `<folder>/<folder>.yaml`."""
+    top = base / kind if kind else base
+    if "/" in stem:
+        exact = top / f"{stem}.yaml"
+        if exact.is_file():
+            return [exact]
+        folder = top / stem
+        own = folder / f"{folder.name}.yaml"
+        return [own] if folder.is_dir() and own.is_file() else []
+    return [p for p in _kind_configs(base, kind) if p.stem == stem]
+
+
+def _in_service(name: str, path: Path) -> Path:
+    """``path`` resolved; refused when it lies under archive/."""
+    found = path.resolve()
+    if found.is_relative_to((_configs_dir() / "archive").resolve()):
+        raise ConfigUnresolved(
+            name,
+            f"answers with {_shown(found)}, which is archived: not in service "
+            f"(onboard it again to run it)",
+        )
+    return found
+
+
 def llmvp_config_file(config: str) -> Optional[Path]:
-    """An llmvp config by name, the way the server resolves it: a file stem anywhere under configs/ (family
-    folders included, 2026-10-15), a `family/stem` path, or a family name (its `<family>/<family>.yaml`);
-    archive/ never. None when nothing (or more than one file) answers."""
-    base = ROOT / "llmvp" / "configs"
+    """The llmvp config a name answers to, resolved the way LLMVP resolves it
+    (llmvp/core/config.py resolve_config_path): a bare file stem in the root
+    kind (family folders included), else in boss/ or experiments/; a path in a
+    kind (`family/stem`, `boss/...`, `experiments/...`); a family name, its
+    `<family>/<family>.yaml`. The root kind shadows boss/ and experiments/.
+
+    None when nothing answers. Raises ConfigUnresolved when more than one
+    config answers (in one kind, or in both boss/ and experiments/) and when the
+    answer is archived."""
+    base = _configs_dir()
     stem = config.strip().removesuffix(".yaml").removesuffix(".yml").strip("/")
     if not stem:
         return None
-    if "/" in stem:
-        for kind in ("", "boss", "experiments"):
-            for cand in (
-                base / kind / f"{stem}.yaml",
-                base / kind / stem / f"{Path(stem).name}.yaml",
-            ):
-                if cand.is_file():
-                    return cand
-        return None
-    hits = [q for q in base.rglob(f"{stem}.yaml")
-            if "archive" not in q.relative_to(base).parts[:1]]  # fmt: skip
-    return hits[0] if len(hits) == 1 else None
+    if "/" in stem and stem.split("/", 1)[0] in _SEARCH_KINDS[1:]:
+        kind, rest = stem.split("/", 1)
+        per_kind = [(kind, _kind_hits(base, kind, rest))]
+    else:
+        per_kind = [(kind, _kind_hits(base, kind, stem)) for kind in _SEARCH_KINDS]
+    for kind, hits in per_kind:
+        if len(hits) > 1:
+            raise ConfigUnresolved(
+                config,
+                f"{len(hits)} configs answer to it in {kind or 'the root'} ("
+                + ", ".join(_shown(h.resolve()) for h in hits)
+                + "): file names must be unique",
+            )
+    if len(per_kind) > 1 and per_kind[0][1]:
+        return _in_service(config, per_kind[0][1][0])
+    hits = [h for _, kind_hits in per_kind for h in kind_hits]
+    if len(hits) > 1:
+        found = " and ".join(_shown(h.resolve()) for h in hits)
+        raise ConfigUnresolved(
+            config, f"found in {found}: a bare name must identify exactly one config"
+        )
+    return _in_service(config, hits[0]) if hits else None
+
+
+def _resolve_extends(parent: str, child_dir: Path) -> Optional[Path]:
+    """A parent named by `extends:` (llmvp _resolve_extends): the child's own
+    folder first (a family is self-contained), then the catalog."""
+    stem = parent.strip().removesuffix(".yaml").removesuffix(".yml")
+    for local in (
+        child_dir / f"{stem}.yaml",
+        child_dir / stem / f"{Path(stem).name}.yaml",
+    ):
+        if local.is_file():
+            return _in_service(parent, local)
+    return llmvp_config_file(stem)
+
+
+def llmvp_config_chain(config: str) -> list[tuple[Path, dict]]:
+    """[(path, raw)] from the config ``config`` names up its `extends:` chain to
+    its root base, read as LLMVP's config_chain reads it. Raises
+    ConfigUnresolved naming ``config`` and the link that fails."""
+    import yaml as _yaml
+
+    path = llmvp_config_file(config)
+    if path is None:
+        raise ConfigUnresolved(config, VERDICT_HELP["no_config"])
+    chain: list[tuple[Path, dict]] = []
+    while True:
+        if any(path == p for p, _ in chain):
+            names = " -> ".join(_shown(p) for p, _ in chain)
+            raise ConfigUnresolved(config, f"extends cycle: {names} -> {_shown(path)}")
+        try:
+            raw = _yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except (OSError, UnicodeDecodeError, _yaml.YAMLError) as exc:
+            raise ConfigUnresolved(
+                config, f"{_shown(path)} does not read: {exc}"
+            ) from exc
+        if not isinstance(raw, dict):
+            raise ConfigUnresolved(
+                config, f"{_shown(path)}: top level must be a mapping"
+            )
+        chain.append((path, raw))
+        parent = raw.get("extends")
+        if not parent:
+            return chain
+        if len(chain) > MAX_EXTENDS_DEPTH:
+            names = " -> ".join(_shown(p) for p, _ in chain)
+            raise ConfigUnresolved(
+                config,
+                f"extends chain deeper than {MAX_EXTENDS_DEPTH} ({names} -> {parent})",
+            )
+        try:
+            found = _resolve_extends(str(parent), path.parent)
+        except ConfigUnresolved as why:
+            raise ConfigUnresolved(
+                config, f"{_shown(path)} extends {parent!r}: {why.reason}"
+            ) from why
+        if found is None:
+            raise ConfigUnresolved(
+                config, f"{_shown(path)} extends {parent!r}, which does not resolve"
+            )
+        path = found
 
 
 def config_league(config: str) -> str:
-    """Read tier.league from the model's llmvp config (doc-only namespace)."""
-    import yaml as _yaml
+    """The league ``config``'s chain states: the nearest file in its `extends:`
+    chain that states `tier.league` decides, so a variant inherits its base's
+    league and may state its own. One of LEAGUES, never a default.
 
-    for p in [llmvp_config_file(config)]:
-        if p is None:
+    Raises ConfigUnresolved (the chain does not resolve), LeagueMissing (no
+    file in it states a league) or LeagueUnknown (the nearest one states a word
+    outside LEAGUES, or a `tier:` that is not a mapping)."""
+    chain = llmvp_config_chain(config)
+    for path, raw in chain:
+        if "tier" not in raw:
             continue
-        try:
-            doc = _yaml.safe_load(p.read_text()) or {}
-            league = str((doc.get("tier") or {}).get("league", "") or "")
-            return (
-                league if league in ("contemplator", "grinder", "both") else "grinder"
+        tier = raw["tier"]
+        if not isinstance(tier, dict):
+            raise LeagueUnknown(
+                config, f"{_shown(path)} states tier: {tier!r}, not a mapping"
             )
-        except Exception:  # noqa: BLE001 — unreadable config = default league
-            return "grinder"
-    return "grinder"
+        if "league" not in tier:
+            continue
+        league = tier["league"]
+        if league not in LEAGUES:
+            raise LeagueUnknown(
+                config,
+                f"{_shown(path)} states tier.league: {league!r}; a league is one "
+                f"of {', '.join(LEAGUES)}",
+            )
+        return league
+    names = " -> ".join(_shown(p) for p, _ in chain)
+    raise LeagueMissing(
+        config,
+        f"no file in its chain ({names}) states tier.league; state one of "
+        f"{', '.join(LEAGUES)}",
+    )
 
 
-def config_base(config: str) -> Optional[Path]:
+def config_base(config: str) -> Path:
     """The file a config's chain of ``extends`` ends at (the config's own
-    file when it extends nothing): the model it is a variant of. None when
-    a name in the chain does not resolve, or the chain does not end."""
-    import yaml as _yaml
-
-    seen: list[Path] = []
-    name = config
-    while True:
-        path = llmvp_config_file(name)
-        if path is None or path in seen:
-            return None
-        seen.append(path)
-        try:
-            doc = _yaml.safe_load(path.read_text()) or {}
-        except Exception:  # noqa: BLE001 — an unreadable config resolves nothing
-            return None
-        name = str((doc.get("extends") if isinstance(doc, dict) else "") or "")
-        if not name:
-            return path
+    file when it extends nothing): the model it is a variant of. Raises
+    ConfigUnresolved when the chain does not resolve."""
+    return llmvp_config_chain(config)[-1][0]
 
 
 def serve_refusal(arm: str, serve: str) -> str:
@@ -231,17 +427,34 @@ def serve_refusal(arm: str, serve: str) -> str:
     same model under other serving settings (a routing lean, say). The two
     must be variants of one config, so an arm is never picked up by a
     different model under its own name."""
-    cfg, _ = arm_league(arm)
-    if llmvp_config_file(serve) is None:
-        return f"no llmvp config answers to {serve!r}"
-    ours, theirs = config_base(cfg), config_base(serve)
-    if ours is None or theirs is None or ours != theirs:
-        return (
-            f"{serve} is not a variant of {cfg}: the two must extend the same "
-            f"config ({cfg} -> {ours.stem if ours else 'unresolved'}, "
-            f"{serve} -> {theirs.stem if theirs else 'unresolved'})"
-        )
-    return ""
+    cfg = arm_config(arm)
+    try:
+        if llmvp_config_file(serve) is None:
+            return f"no llmvp config answers to {serve!r}"
+    except ConfigUnresolved as why:
+        return str(why)
+    bases: dict[str, Any] = {}
+    for name in (cfg, serve):
+        try:
+            bases[name] = config_base(name)
+        except ConfigUnresolved as why:
+            bases[name] = why
+    ours, theirs = bases[cfg], bases[serve]
+    if isinstance(ours, Path) and ours == theirs:
+        return ""
+
+    def said(base: Any) -> str:
+        return base.stem if isinstance(base, Path) else f"unresolved: {base.reason}"
+
+    return (
+        f"{serve} is not a variant of {cfg}: the two must extend the same "
+        f"config ({cfg} -> {said(ours)}, {serve} -> {said(theirs)})"
+    )
+
+
+def arm_config(arm: str) -> str:
+    """The llmvp config an arm label runs: the label less its `[c]`/`[g]`."""
+    return arm[:-3] if arm.endswith(("[c]", "[g]")) else arm
 
 
 def arm_league(arm: str) -> tuple[str, str]:
@@ -249,14 +462,31 @@ def arm_league(arm: str) -> tuple[str, str]:
 
     `name[c]` / `name[g]` are the explicit labels the CLI expands a
     league:both model into (two arms, two workspaces, one config); a bare
-    name resolves through its config.
+    name runs the league its config's chain states (config_league). Either
+    way the config must resolve and state a league: raises ConfigRefusal.
     """
+    cfg = arm_config(arm)
+    league = config_league(cfg)
     if arm.endswith("[c]"):
-        return arm[:-3], "contemplator"
+        return cfg, "contemplator"
     if arm.endswith("[g]"):
-        return arm[:-3], "grinder"
-    league = config_league(arm)
-    return arm, ("grinder" if league == "both" else league)
+        return cfg, "grinder"
+    return cfg, ("grinder" if league == "both" else league)
+
+
+def batch_refusals(arms: list[str]) -> list[ConfigRefusal]:
+    """The refusal of every arm in ``arms`` that cannot run (arm_league), one
+    per config, each naming it and why; [] when all can. `tier run` and `tier
+    resume` check a whole batch with it before anything starts, so a config
+    is refused at once and not after the hours of the arms ahead of it."""
+    out: list[ConfigRefusal] = []
+    for arm in arms:
+        try:
+            arm_league(arm)
+        except ConfigRefusal as why:
+            if all(prior.config != why.config for prior in out):
+                out.append(why)
+    return out
 
 
 def mission_create_argv(
@@ -407,9 +637,13 @@ def extend_candidates(base: Path) -> list[dict]:
 
     Ladder order is load-bearing:
 
-      no_config        BEFORE grinder — config_league() defaults a missing
-                       config to grinder, so a renamed/deleted config would
-                       otherwise report as a league refusal and mislead.
+      no_config, no_league, bad_league
+                       BEFORE grinder — an arm whose config does not resolve,
+                       or whose chain states no league or a word outside
+                       LEAGUES, has no league to judge it by (arm_league
+                       refuses it; until 2026-12-20 config_league() read it
+                       as grinder, so a renamed config reported as a league
+                       refusal and sent the operator to re-league it).
       workspace_reused BEFORE the status/cycle checks — a reused workspace's
                        numbers belong to a DIFFERENT mission, and reporting
                        them as this arm's is how the wrong mission gets
@@ -424,7 +658,11 @@ def extend_candidates(base: Path) -> list[dict]:
     for label in state.get("arms") or []:
         if not isinstance(label, str):
             continue
-        cfg, league = arm_league(label)
+        refusal: Optional[ConfigRefusal] = None
+        try:
+            cfg, league = arm_league(label)
+        except ConfigRefusal as why:
+            cfg, league, refusal = arm_config(label), "", why
         work = tier_work_dir(label)
         row: dict = {
             "arm": label,
@@ -441,8 +679,8 @@ def extend_candidates(base: Path) -> list[dict]:
         )
         row["minutes"] = int(prior.get("minutes", 0) or 0)
 
-        if llmvp_config_file(cfg) is None:
-            row["verdict"] = "no_config"
+        if refusal is not None:
+            row["verdict"], row["reason"] = refusal.verdict, refusal.reason
         elif league != "contemplator":
             row["verdict"] = "grinder"
         elif not (work / ".agent").is_dir():
@@ -486,6 +724,9 @@ VERDICT_HELP = {
     "no_cycle_record": "its mission predates cycles_consumed, so the budget "
     "left is unknown — 30-0 would grant a full fresh run, not a top-up",
     "no_config": "no llmvp config by that name — renamed or removed",
+    "no_league": "no file in its llmvp config's extends chain states tier.league",
+    "bad_league": "its llmvp config's chain states a tier.league outside "
+    + ", ".join(LEAGUES),
     "grinder": "ran GRINDER; it has no cycle budget, so nothing is left unspent",
     "workspace_gone": "/tmp workspace was reaped — nothing left to resume",
     "workspace_reused": "workspace now holds a DIFFERENT mission (a later batch "
@@ -1529,21 +1770,25 @@ class TierRun:
         # league:both model); `cfg` is the bare llmvp config the server and
         # mission consume. Workspace/logs/results key by the LABEL so a both-
         # model's two arms stay distinct.
-        cfg, league = arm_league(config)
+        try:
+            cfg, league = arm_league(config)
+        except ConfigRefusal as why:
+            # BEFORE the workspace and the server are touched, for a fresh arm
+            # and a resumed one alike. A fresh arm's first act is to remove
+            # the label's last workspace, and a name the server cannot resolve
+            # boots nothing: the old workspace would be gone for an arm that
+            # never ran (found 2026-12-14, when the DeepSeek configs were
+            # archived with their workspaces still on disk). An arm whose
+            # chain states no league, or a word outside LEAGUES, has no wall
+            # and cycle budget to run under. `tier run` and `tier resume`
+            # refuse such a batch before it starts (batch_refusals); this is
+            # the worker's own check, which meets each arm hours apart.
+            self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
+            self.log(f"  UNSUPPORTED — {why}")
+            self._manifest("-", config, "UNSUPPORTED", 0, [])
+            return ArmResult(config, "unsupported", detail=why.reason), None
         work = tier_work_dir(config, for_create=resume is None)
         if resume is None:
-            if llmvp_config_file(cfg) is None:
-                # BEFORE the delete below. A fresh arm's first act is to
-                # remove the label's last workspace, and a name the server
-                # cannot resolve boots nothing: the old workspace would be
-                # gone for an arm that never ran (found 2026-12-14, when the
-                # DeepSeek configs were archived with their workspaces still
-                # on disk).
-                why = VERDICT_HELP["no_config"]
-                self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
-                self.log(f"  UNSUPPORTED — {why}")
-                self._manifest("-", config, "UNSUPPORTED", 0, [])
-                return ArmResult(config, "unsupported", detail=why), None
             subprocess.run(["rm", "-rf", str(work)])
             work.mkdir(parents=True, exist_ok=True)
         elif not (work / ".agent").is_dir():

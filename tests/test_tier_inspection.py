@@ -475,8 +475,15 @@ class TestTheRecord:
         monkeypatch.setattr(runner.subprocess, "Popen", popen)
         monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: Done())
         monkeypatch.setattr(run, "_stop_server", lambda: True)
-        # "slow" is no real config: the lookup a fresh arm makes finds one
-        monkeypatch.setattr(runner, "llmvp_config_file", lambda cfg: tmp_path / cfg)
+        # "slow" is a league:both model's config. Until 2026-12-20 this patched
+        # the name lookup to find any name; _run_arm now reads the arm's
+        # league through the config's chain first and refuses an arm whose
+        # config states none, so the config is written for real.
+        monkeypatch.setattr(runner, "ROOT", tmp_path)
+        (tmp_path / "llmvp" / "configs").mkdir(parents=True)
+        (tmp_path / "llmvp" / "configs" / "slow.yaml").write_text(
+            "tier:\n  league: both\n"
+        )
 
         def boot(cfg, slog):
             self.booted.append(cfg)

@@ -223,6 +223,13 @@ class TestParkBoundary:
 
 
 class TestLeagueResolution:
+    """An arm's league comes from its llmvp config: config_league reads it
+    through the config's `extends:` chain (tests/test_tier_config_chain.py),
+    and an arm with no league to read is REFUSED. Until 2026-12-20 a missing,
+    misspelt or unreadable league read as grinder; the operator approved the
+    refusal that day, because the league sets an arm's wall and its cycle
+    budget and a default ran arms under a protocol nobody stated."""
+
     def _fake_configs(self, tmp_path, name, tier_block):
         d = tmp_path / "llmvp" / "configs"
         d.mkdir(parents=True, exist_ok=True)
@@ -241,21 +248,43 @@ class TestLeagueResolution:
         assert tr.config_league("slow") == "contemplator"
         assert tr.config_league("fast") == "grinder"
         assert tr.config_league("dual") == "both"
-        assert tr.config_league("plain") == "grinder"  # absent key -> default
-        assert tr.config_league("missing") == "grinder"  # no file -> default
+        # These two read "grinder" until 2026-12-20 (an absent key, no file):
+        # both are refused now, each naming the config and why.
+        with pytest.raises(tr.LeagueMissing, match=r"^plain: no file in its chain"):
+            tr.config_league("plain")
+        with pytest.raises(tr.ConfigUnresolved, match=r"^missing: no llmvp config"):
+            tr.config_league("missing")
 
-    def test_league_malformed_yaml_defaults_grinder(self, tmp_path, monkeypatch):
+    def test_a_misspelt_league_is_refused_naming_the_word(self, tmp_path, monkeypatch):
+        root = self._fake_configs(tmp_path, "typo", "  league: contemplater\n")
+        monkeypatch.setattr(tr, "ROOT", root)
+        says = "typo.yaml states tier.league: 'contemplater'"
+        with pytest.raises(tr.LeagueUnknown, match=says):
+            tr.config_league("typo")
+
+    def test_league_malformed_yaml_is_refused(self, tmp_path, monkeypatch):
+        """Read as grinder until 2026-12-20 (the test was
+        test_league_malformed_yaml_defaults_grinder)."""
         d = tmp_path / "llmvp" / "configs"
         d.mkdir(parents=True)
         (d / "broken.yaml").write_text("tier: [unclosed\n  league: what")
         monkeypatch.setattr(tr, "ROOT", tmp_path)
-        assert tr.config_league("broken") == "grinder"
+        with pytest.raises(tr.ConfigUnresolved, match="broken.yaml does not read"):
+            tr.config_league("broken")
 
     def test_arm_labels_beat_config(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(tr, "ROOT", tmp_path)  # no configs at all
+        """The label decides a labelled arm's league. Until 2026-12-20 this ran
+        with no configs at all; a label does not excuse a config that does not
+        resolve or states no league, so the model's config is written here and
+        the bare and unresolved cases are refused."""
+        root = self._fake_configs(tmp_path, "hy3", "  league: both\n")
+        monkeypatch.setattr(tr, "ROOT", root)
         assert tr.arm_league("hy3[c]") == ("hy3", "contemplator")
         assert tr.arm_league("hy3[g]") == ("hy3", "grinder")
-        assert tr.arm_league("bare") == ("bare", "grinder")
+        with pytest.raises(tr.ConfigUnresolved, match="^gone: "):
+            tr.arm_league("gone[c]")
+        with pytest.raises(tr.ConfigUnresolved, match="^bare: "):
+            tr.arm_league("bare")
 
     def test_both_without_label_runs_grinder(self, tmp_path, monkeypatch):
         root = self._fake_configs(tmp_path, "dual", "  league: both\n")

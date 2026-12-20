@@ -137,8 +137,12 @@ which is the direction people forget to check for.
    files cannot show. Add a dated section per epoch; never rewrite a prior one.
 
    Each config keeps only a two-key stub. **`tier.league` is load-bearing** —
-   `agent/tier/runner.py:config_league` reads it and silently falls back to
-   `"grinder"` if absent, so it must never be deleted as documentation.
+   `agent/tier/runner.py:config_league` reads it through the config's
+   `extends:` chain (the nearest file that states it decides, so a variant
+   inherits its base's) and refuses an arm whose chain states none, or a word
+   other than `contemplator`, `grinder` or `both` (since 2026-12-20; before,
+   it read the named file alone and fell back to `"grinder"`), so it must
+   never be deleted as documentation.
    `tier.status` is the at-a-glance judged flag. Nothing else goes back in.
 
    Record, per model:

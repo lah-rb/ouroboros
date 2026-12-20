@@ -52,6 +52,36 @@ def test_a_fresh_arm_with_no_config_leaves_the_last_workspace(tmp_path, monkeypa
     assert (work / "artifact.py").read_text() == "kept\n"
 
 
+def test_a_resumed_arm_whose_config_states_no_league_is_refused(tmp_path, monkeypatch):
+    """The worker's own check meets each arm hours apart, so a config can stop
+    stating a league between a batch's start and an arm's turn. `tier resume`
+    refuses such a queue before it starts; an arm met in the worker is
+    refused before the server or its workspace is touched. Until 2026-12-20
+    it ran on as a grinder."""
+    configs = tmp_path / "llmvp" / "configs"
+    configs.mkdir(parents=True)
+    (configs / "m.yaml").write_text("tier:\n  status: not_yet_run\n")
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "TIER_WORK_ROOT", tmp_path / "tier_work")
+    work = runner.tier_work_dir("m", for_create=True)
+    (work / ".agent").mkdir(parents=True)
+    (work / "artifact.py").write_text("kept\n")
+    base = tmp_path / "tier_run"
+    base.mkdir()
+    arm = TierRun(arms=["m"], base=base)
+
+    def untouched(*a, **k):
+        raise AssertionError("a refused arm must not stop or boot the server")
+
+    monkeypatch.setattr(arm, "_stop_server", untouched)
+    monkeypatch.setattr(arm, "_boot_server", untouched)
+    res, control = arm._run_arm(1, "m", resume={"config": "m", "consumed_s": 600.0})
+    assert (res.status, control) == ("unsupported", None)
+    assert res.detail.startswith("no file in its chain (m.yaml) states tier.league")
+    assert "UNSUPPORTED — m: no file in its chain" in (base / "batch.log").read_text()
+    assert (work / "artifact.py").read_text() == "kept\n"
+
+
 class _AtTheAgent(Exception):
     """Raised where a fresh arm would start its agent: the arm got that far."""
 
@@ -418,10 +448,18 @@ class TestAnArmServedByAVariant:
         assert configs.config_base("m-lean05") == base
         assert configs.config_base("m-lean1") == base
         assert configs.config_base("other-lean1") == configs.llmvp_config_file("other")
-        # a chain that does not end, or names nothing, resolves to no model
-        assert configs.config_base("loop-a") is None
-        assert configs.config_base("orphan") is None
-        assert configs.config_base("missing") is None
+        # A chain that does not end, or names nothing, resolves to no model.
+        # Until 2026-12-20 that was a silent None; it is refused now, naming
+        # the link that fails, as LLMVP's own config_chain does.
+        with pytest.raises(configs.ConfigUnresolved, match="extends cycle"):
+            configs.config_base("loop-a")
+        with pytest.raises(
+            configs.ConfigUnresolved,
+            match=r"orphan.yaml extends 'gone', which does not resolve",
+        ):
+            configs.config_base("orphan")
+        with pytest.raises(configs.ConfigUnresolved, match="^missing: no llmvp"):
+            configs.config_base("missing")
 
     @pytest.mark.parametrize(
         "arm, serve",

@@ -128,6 +128,18 @@ def _spawn_worker(cmd: list[str], base: Path, mode: str) -> subprocess.Popen:
         )
 
 
+def _refuse_batch(verb: str, refusals: list) -> None:
+    """Exit 1 naming every refused arm's config and why (batch_refusals);
+    nothing has been started. Returns when there are none."""
+    if not refusals:
+        return
+    print(f"REFUSED: {verb} — {len(refusals)} config(s) cannot run an arm:")
+    for why in refusals:
+        print(f"  {why.config}: {why.reason}")
+    print("nothing was started")
+    raise SystemExit(1)
+
+
 def _contemplator_flags(cycles, wall) -> list[str]:
     """The per-run contemplator overrides as worker flags (none when unset)."""
     return (["--contemplator-cycles", str(cycles)] if cycles else []) + (
@@ -216,6 +228,10 @@ def _resume(args) -> None:
     base, data = paused[0]
     arm = data["paused_arm"]
     queue = data.get("remaining_arms") or [arm["config"]]
+    # The queue's configs may have changed since the batch was paused: each
+    # must still resolve and state a league before the worker starts. The
+    # batch stays paused, so it resumes once they do.
+    _refuse_batch(f"tier resume {base.name}", tier_runner.batch_refusals(queue))
     consumed_min = int(arm["consumed_s"] / 60)
     serve = getattr(args, "serve", None)
     if serve and (why := tier_runner.serve_refusal(arm["config"], serve)):
@@ -296,17 +312,20 @@ def _run(args) -> None:
         raise SystemExit(2)
 
     if not getattr(args, "worker", False):
+        # Every model's league is read before anything starts: a config that
+        # does not resolve, or whose chain states no league or one outside
+        # LEAGUES, refuses the whole batch here, all of them at once, before
+        # a run directory exists or a server boots.
+        _refuse_batch("tier run", tier_runner.batch_refusals(arms))
         # League:both models (hy3) run in BOTH leagues — expand to two
         # labeled arms here, in the NON-worker branch, so STATE.json's arm
         # list, the resume queue, workspaces and logs all carry the labels
         # natively (the worker and `tier resume` re-emit them verbatim).
-        from agent.tier.runner import config_league
-
         expanded: list[str] = []
         for m in arms:
             if m.endswith(("[c]", "[g]")):
                 expanded.append(m)
-            elif config_league(m) == "both":
+            elif tier_runner.config_league(m) == "both":
                 expanded.extend([f"{m}[c]", f"{m}[g]"])
             else:
                 expanded.append(m)
@@ -522,7 +541,8 @@ def _print_candidates(base: Path) -> list[dict]:
         return rows
     for c in rows:
         mark = "ELIGIBLE" if c["verdict"] == "eligible" else c["verdict"]
-        detail = tier_runner.VERDICT_HELP.get(c["verdict"], "")
+        # A config refusal carries its own reason (extend_candidates).
+        detail = c.get("reason") or tier_runner.VERDICT_HELP.get(c["verdict"], "")
         if c["verdict"] == "eligible":
             detail = (
                 f"{c['cycles']}/{tier_runner.CONTEMPLATOR_CYCLES} cycles, "
@@ -647,13 +667,17 @@ def _refuse(base: Path, cand: dict) -> None:
     v = cand["verdict"]
     if v == "grinder":
         cfg = cand["config"]
+        # The config's own file: the nearest file in its extends chain that
+        # states tier.league decides, so a league stated here wins.
+        own = tier_runner.llmvp_config_file(cfg)
+        own = own.relative_to(tier_runner.ROOT.resolve()) if own else cfg
         print(
-            f"REFUSED: {cand['arm']} ran GRINDER (llmvp/configs/{cfg}.yaml "
-            f"tier.league).\n"
+            f"REFUSED: {cand['arm']} ran GRINDER (the tier.league {cfg}'s "
+            f"extends chain states).\n"
             f"  A grinder has no cycle budget: its run ends on its own or on the\n"
             f"  operator's judgement, so there is nothing unspent to extend into.\n\n"
             f"  If the cycle budget is the right instrument for this model, re-league it:\n"
-            f"      llmvp/configs/{cfg}.yaml:  tier.league: contemplator\n"
+            f"      {own}:  tier.league: contemplator\n"
             f"  then `tier extend` becomes available on this run (it re-reads the\n"
             f"  config), or re-run clean for a single-session artifact."
         )
@@ -676,4 +700,5 @@ def _refuse(base: Path, cand: dict) -> None:
         }.get(status, "only a paused mission can be extended")
         print(f"REFUSED: {cand['arm']} mission is {status!r} — {extra}.")
     else:
-        print(f"REFUSED: {cand['arm']} — " f"{tier_runner.VERDICT_HELP.get(v, v)}.")
+        why = cand.get("reason") or tier_runner.VERDICT_HELP.get(v, v)
+        print(f"REFUSED: {cand['arm']} — {why}.")
