@@ -227,3 +227,69 @@ def test_all_three_controllers_carry_content_batch_dispatch():
         )
         rules = steps["structural_sweep_next"]["resolver"]["rules"]
         assert any("needs_content_batch" in r.get("condition", "") for r in rules)
+
+
+# ── the worker budget and a cut reply ─────────────────────────────────
+
+
+class _CutEffects(MockEffects):
+    """Every reply came back cut at its ceiling (truncated), its text still
+    parseable: a YAML or CSV cut at a line boundary parses."""
+
+    async def run_inference(self, prompt, config_overrides=None, **kw):
+        result = await super().run_inference(prompt, config_overrides, **kw)
+        result.truncated = True
+        return result
+
+
+@pytest.mark.asyncio
+async def test_content_batch_never_parses_a_cut_reply(tmp_path):
+    """A cut file is never parsed (AGENT.md): it fails as a ramble without a
+    retry, nothing is written, and the goal stays for the serial path. Before
+    2026-12-20 a cut reply that parsed was written as the whole file."""
+    mission = _mission(tmp_path)
+    fx = _CutEffects(mission=mission, inference_responses=[_GOOD_YAML, _GOOD_YAML])
+    out = await action_generate_content_batch(_batch_si(mission, fx, tmp_path))
+    assert out.result["any_ok"] is False
+    assert [c for c in fx.calls if c.method == "write_file"] == []
+    assert sum(1 for c in fx.calls if c.method == "run_inference") == 2  # no retry
+    for f in ("rooms.yaml", "items.yaml"):
+        goal = next(g for g in mission.goals if f in (g.associated_files or []))
+        assert goal.status != "complete"
+        assert "ramble" in goal.reports[-1].terminal_output
+        assert "server token ceiling" in goal.reports[-1].terminal_output
+
+
+def _overrides(fx) -> list[dict]:
+    return [c.args["config_overrides"] for c in fx.calls if c.method == "run_inference"]
+
+
+@pytest.mark.asyncio
+async def test_content_batch_workers_send_no_budget_unless_the_flow_sets_one(tmp_path):
+    """Unset (the default), workers take the server's default, the window. Set
+    (the operator, 2026-12-20: "If more agents running a smaller context is
+    desired, that should be set and specified."), every worker sends it."""
+    mission = _mission(tmp_path)
+    fx = MockEffects(mission=mission, inference_responses=[_GOOD_YAML, _GOOD_YAML])
+    await action_generate_content_batch(_batch_si(mission, fx, tmp_path))
+    assert all("max_tokens" not in ov for ov in _overrides(fx))
+
+    mission = _mission(tmp_path)
+    fx = MockEffects(mission=mission, inference_responses=[_GOOD_YAML, _GOOD_YAML])
+    si = _batch_si(mission, fx, tmp_path)
+    si.params["worker_max_tokens"] = 6000
+    await action_generate_content_batch(si)
+    assert [ov["max_tokens"] for ov in _overrides(fx)] == [6000, 6000]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [0, -1, "4096", 4096.0, True])
+async def test_content_batch_refuses_a_worker_budget_that_is_no_token_count(
+    tmp_path, bad
+):
+    mission = _mission(tmp_path)
+    fx = MockEffects(mission=mission)
+    si = _batch_si(mission, fx, tmp_path)
+    si.params["worker_max_tokens"] = bad
+    with pytest.raises(ValueError, match="worker_max_tokens"):
+        await action_generate_content_batch(si)

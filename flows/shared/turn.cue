@@ -391,7 +391,12 @@ package ouroboros
 		max_tokens?:  int & >0 // Used only when the output
 		// shape is inherently bounded: every menu, and a few other bounded
 		// sites. Never on a turn whose reply is parsed whole (a code turn's
-		// file text: AGENT.md, "Never truncate or cap LLM output").
+		// file text: AGENT.md, "Never truncate or cap LLM output"). The
+		// exception is not a turn's: a swarm burst's worker_max_tokens, set
+		// and specified at a flow's use site (the operator, 2026-12-20: "If
+		// more agents running a smaller context is desired, that should be
+		// set and specified."); a worker reply cut at it is never parsed, it
+		// fails as a ramble (agent/actions/contract_swarm_actions.py).
 		// How much reasoning this turn asks for, 0–100 — see #Effort in
 		// flow.cue for what the numbers mean. This is where a turn step's
 		// effort is read (the runtime merges flow defaults under turn.config).

@@ -70,6 +70,10 @@ create_content_batch: #FlowDefinition & {
 				// FALLBACK only — the pool-fit gate asks the server for its
 				// real KV budget (health kvPoolTokens) at burst time.
 				pool_budget: 131072
+				// worker_max_tokens: optional, unset — each worker's output
+				// budget and the gate's margin; unset, workers take the
+				// server's default, the window (contract_steps.cue
+				// fan_out_workers says when to set it).
 			}
 			resolver: {
 				type: "rule"

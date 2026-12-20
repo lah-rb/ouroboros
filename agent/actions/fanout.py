@@ -12,6 +12,8 @@ reusable, domain-free pieces of that pattern:
   - ``estimate_draw()`` — the fitted chars x 13/40 token estimate
     (context_fit.estimate_tokens) plus a generation margin; actuals are
     recorded post-hoc from InferenceResult fields.
+  - ``worker_budget()`` — a burst's explicit worker output budget (the
+    flow's ``worker_max_tokens``), or None: workers then send none.
   - ``FanoutPerf`` — the ``.agent/swarm_perf.jsonl`` sidecar writer
     (read by dev/plot_swarm_perf.py; tracking failures are never fatal).
 
@@ -26,20 +28,47 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable, Mapping
 
 logger = logging.getLogger(__name__)
 
-GEN_MARGIN = (
-    2048  # admission-shaping only — caps nothing (cells accrue per actual token)
-)
+#: The gate's generation estimate for a worker that sends no budget: what a
+#: worker writes, not what LLMVP holds for it. The batched engine reserves
+#: each stream's prompt plus its whole budget at admission (its occupancy
+#: counts entitlement, not use), and an unbudgeted worker's budget is the
+#: server's default, the window, so the engine queues what this lets through
+#: beyond the pool. A burst that sets ``worker_max_tokens`` passes that
+#: number instead, and the gate counts what the server reserves.
+GEN_MARGIN = 2048
 
 
-def estimate_draw(prompt: str, gen_margin: int = GEN_MARGIN) -> int:
-    """Estimated KV draw (tokens) for one stateless completion."""
+def estimate_draw(prompt: str, gen_margin: int | None = None) -> int:
+    """Estimated KV draw (tokens) for one stateless completion: the prompt
+    plus ``gen_margin``, the worker's budget when it sends one (GEN_MARGIN
+    when None)."""
     from agent.context_fit import estimate_tokens
 
-    return estimate_tokens(prompt) + gen_margin
+    return estimate_tokens(prompt) + (GEN_MARGIN if gen_margin is None else gen_margin)
+
+
+def worker_budget(params: Mapping[str, Any]) -> int | None:
+    """A burst's worker output budget: the step's ``worker_max_tokens`` param,
+    or None when the flow sets none (workers send no budget and take the
+    server's default, the window). The operator, 2026-12-20: "If more agents
+    running a smaller context is desired, that should be set and specified."
+    Each worker sends it as ``max_tokens`` and the pool-fit gate sizes waves
+    with it (estimate_draw). A value that is not a positive integer is
+    refused."""
+    value = params.get("worker_max_tokens")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(
+            f"worker_max_tokens must be a positive integer of tokens, got {value!r}: "
+            "set the workers' output budget, or leave it unset for the server's "
+            "default (the window)"
+        )
+    return value
 
 
 @dataclass

@@ -233,12 +233,22 @@ _contract_steps: {
 	// The net-new concurrency primitive: one stateless completion per
 	// top-level symbol, fanned out n=symbols wide when the estimated
 	// read context fits 80% of the shared KV pool (waved otherwise);
-	// the batched server seats decode them concurrently. Workers carry
-	// NO max_tokens cap — generation ends on EOS; hitting the server
-	// ceiling is named a ramble and fails without retry. Per-output
-	// deterministic AST validation with ONE error-threaded retry.
+	// the batched server seats decode them concurrently. Unless a use
+	// site sets worker_max_tokens, workers carry NO max_tokens cap and
+	// take the server's default, the window — generation ends on EOS;
+	// hitting the ceiling is named a ramble and fails without retry.
+	// Per-output deterministic AST validation with ONE error-threaded
+	// retry.
 	// max_workers matches the serving config's max_concurrent_requests;
 	// pool_budget matches its n_ctx (gpt-oss-120b-a5-swarm.yaml).
+	// worker_max_tokens (optional, unset here): each worker's output
+	// budget and the pool-fit gate's margin. The batched engine reserves
+	// a stream's prompt plus its whole budget at admission, so unset, a
+	// shared pool runs fewer workers at once and queues the rest; set it
+	// where more workers at a smaller context are wanted (the operator,
+	// 2026-12-20: "If more agents running a smaller context is desired, that should be set and specified."). A fixed
+	// worker_max_tokens of 4096 starved the largest symbol in every run
+	// and was removed on 2026-07-21.
 	fan_out_workers: {
 		action:      "swarm_generate_symbols"
 		description: "Implement every contract symbol with concurrent workers"

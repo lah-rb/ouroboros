@@ -298,9 +298,61 @@ async def test_fanout_happy_path_and_tokens():
     wr = out.context_updates["worker_results"]["engine.py"]["run"]
     assert wr["ok"] and wr["body"].startswith("def run()")
     assert out.context_updates["inference_tokens_generated"] == 107
-    # Workers carry NO max_tokens cap — EOS ends generation (the removed
+    # Unset (the default), workers carry NO max_tokens cap — EOS ends
+    # generation under the server's default, the window (a fixed 4096
     # worker_max_tokens starved the biggest symbols, 2026-07-20).
     assert all("max_tokens" not in ov for ov in eff.overrides)
+    assert out.context_updates["swarm_stats"]["worker_max_tokens"] is None
+
+
+@pytest.mark.asyncio
+async def test_fanout_sends_the_worker_budget_the_flow_sets_and_gates_on_it():
+    """The operator, 2026-12-20: "If more agents running a smaller context is
+    desired, that should be set and specified." A set worker_max_tokens goes
+    on every worker's request, and the pool-fit gate counts it as each
+    worker's generation margin: five workers that fit a 131,072 pool at the
+    2,048 estimate are waved one at a time at 65,536 each."""
+    eff = _FanoutEffects([])
+    out = await action_swarm_generate_symbols(
+        _si(
+            {"contract_set": _contract_set_n_symbols(5)},
+            params={"worker_max_tokens": 65536},
+            effects=eff,
+        )
+    )
+    assert {ov.get("max_tokens") for ov in eff.overrides} == {65536}
+    stats = out.context_updates["swarm_stats"]
+    assert stats["worker_max_tokens"] == 65536
+    assert stats["gate"] == "waved" and stats["workers"] == 1
+    assert eff.max_in_flight <= 1
+
+
+@pytest.mark.asyncio
+async def test_fanout_names_the_worker_budget_a_cut_worker_hit():
+    eff = _FanoutEffects([_GOOD_BODY], truncated=True)
+    out = await action_swarm_generate_symbols(
+        _si(
+            {"contract_set": _contract_set_one_symbol()},
+            params={"worker_max_tokens": 4096},
+            effects=eff,
+        )
+    )
+    wr = out.context_updates["worker_results"]["engine.py"]["run"]
+    assert not wr["ok"] and wr["attempts"] == 1
+    assert "worker_max_tokens 4096" in wr["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [0, "4096", 2048.5, False])
+async def test_fanout_refuses_a_worker_budget_that_is_no_token_count(bad):
+    with pytest.raises(ValueError, match="worker_max_tokens"):
+        await action_swarm_generate_symbols(
+            _si(
+                {"contract_set": _contract_set_one_symbol()},
+                params={"worker_max_tokens": bad},
+                effects=_FanoutEffects([]),
+            )
+        )
 
 
 @pytest.mark.asyncio

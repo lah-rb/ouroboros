@@ -825,25 +825,35 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
         the serving config's max_concurrent_requests), pool_budget
         (default 131072 — FALLBACK only: the gate asks the server for its
         real KV budget (health kvPoolTokens) at fan-out time and uses the
-        param only when the server doesn't report it)
+        param only when the server doesn't report it), worker_max_tokens
+        (default unset — each worker's output budget; fanout.worker_budget)
     Publishes: worker_results, swarm_stats, inference_tokens_generated,
         batch_manifest, files_changed, primary_code_file (failure-path
         defaults; assemble_files overwrites them on success)
 
     Concurrency shape: n=symbols when the whole read context fits the
     pool (measured 2026-07-20, dev/serving_perf_reference.md: aggregate
-    decode rises monotonically with streams, KV cells are consumed per
-    ACTUAL token — never reserved — and early-EOS workers release cells
-    and decode share back to the big ones). A deterministic pool-fit
-    gate caps the fan-out to waves that fit within 80% of pool_budget
-    (the wedge-zone margin) when estimated prompts + generation margin
-    exceed it.
+    decode rises monotonically with streams, and early-EOS workers
+    release cells and decode share back to the big ones). The batched
+    engine reserves each worker's prompt plus its whole budget when it
+    admits it (its occupancy counts entitlement, not use, since
+    2026-07-27). A deterministic pool-fit gate caps the fan-out to waves
+    that fit within 80% of pool_budget (the wedge-zone margin) when
+    estimated prompts + generation margin exceed it.
 
-    Workers carry NO max_tokens override — generation ends on EOS under
-    the server default ceiling. A worker that hits that ceiling rambled;
-    it fails immediately without a retry (a rambler retried is a
-    rambler), and the failure reason says so rather than letting the AST
-    gate mislabel truncation as bad code.
+    A worker's budget is ``worker_max_tokens`` when the flow sets it, and
+    the gate's margin is the same number; unset (the default), workers
+    send no max_tokens and take the server's default, the window (the
+    operator, 2026-12-20: "If more agents running a smaller context is
+    desired, that should be set and specified."), so on a shared pool
+    fewer run at once and the engine queues the rest. Generation ends on
+    EOS under that ceiling. A worker that hits it rambled (or the set
+    budget is too small); it fails immediately without a retry (a
+    rambler retried is a rambler), and the failure reason says so rather
+    than letting the AST gate mislabel truncation as bad code. (A fixed
+    worker_max_tokens of 4096 starved the largest symbol in every run
+    and was removed on 2026-07-21; this one is unset unless a flow sets
+    it.)
 
     Each worker output passes a deterministic AST gate (exactly one
     top-level symbol, exact name, kind match, column 0, no imports,
@@ -859,8 +869,16 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
     ctx = step_input.context
     contract_set = ctx.get("contract_set") or {}
     files = _code_files(contract_set)
+    from agent.actions.fanout import (
+        FanoutPerf,
+        estimate_draw,
+        pool_fit_width,
+        worker_budget,
+    )
+
     max_workers = int(step_input.params.get("max_workers", 32) or 32)
     pool_budget = int(step_input.params.get("pool_budget", 131072) or 131072)
+    budget = worker_budget(step_input.params)
     token_base = int(ctx.get("swarm_token_base", 0) or 0)
 
     persona = load_prompt_text("personas/symbol_worker").strip()
@@ -884,16 +902,28 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
         )
 
     # Pool-fit gate (agent/actions/fanout.py): prebuild every prompt,
-    # estimate each worker's draw, and fan out n=symbols when the total fits
-    # 80% of the server's KV pool (kvPoolTokens; the flow's pool_budget is
-    # the fallback). Otherwise cap to waves that fit, loudly.
-    from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
-
+    # estimate each worker's draw (its budget when the flow sets one), and
+    # fan out n=symbols when the total fits 80% of the server's KV pool
+    # (kvPoolTokens; the flow's pool_budget is the fallback). Otherwise cap
+    # to waves that fit, loudly.
     prompts: dict[tuple[str, str], str] = {
         (path, name): _worker_prompt(contract_set, path, name, persona, instruction)
         for path, name in tasks
     }
-    draws = [estimate_draw(p) for p in prompts.values()]
+    draws = [estimate_draw(p, budget) for p in prompts.values()]
+    # EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+    # code-gen, but the contract pins the signature and doctests (the serial
+    # add_symbol asks 75). 50 thinks on binary families; that generated KV is
+    # not in the pool-fit estimate unless the flow sets a worker budget.
+    # Unset, it served default_effort.
+    worker_config: dict = {"temperature": "t*0.4", "effort": 50}
+    if budget is not None:
+        worker_config["max_tokens"] = budget
+    ceiling = (
+        "the server token ceiling"
+        if budget is None
+        else f"the worker token ceiling (worker_max_tokens {budget})"
+    )
     est_total = sum(draws)
     decision = await pool_fit_width(
         effects,
@@ -918,6 +948,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
             "sem": decision.width,
             "gate": decision.gate,
             "max_workers": max_workers,
+            "worker_max_tokens": budget,
             "pool_budget": decision.pool_budget,
             "budget_source": budget_source,
             "est_prompt_tok_sum": est_total,
@@ -944,13 +975,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                                 f"{error}\nOutput ONLY the corrected symbol."
                             )
                         ),
-                        # EFFORT 50 (2026-12-04,
-                        # dev/effort_line/STEP_RECOMMENDATIONS.md): code-gen,
-                        # but the contract pins the signature and doctests (the
-                        # serial add_symbol asks 75). 50 thinks on binary
-                        # families; that generated KV is not in the pool-fit
-                        # estimate. Unset, it served default_effort.
-                        config_overrides={"temperature": "t*0.4", "effort": 50},
+                        config_overrides=dict(worker_config),
                     )
                 except Exception as e:  # noqa: BLE001 — contained per worker
                     error = f"inference error: {e}"
@@ -1000,12 +1025,12 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                     continue
                 tokens += int(getattr(result, "tokens_generated", 0) or 0)
                 if truncated:
-                    # The server-default ceiling only binds on a ramble —
-                    # name it honestly and do NOT retry (a rambler retried
-                    # is a rambler; the AST gate would mislabel this
-                    # "does not parse").
+                    # The ceiling (the worker budget, else the server's
+                    # default) only binds on a ramble — name it honestly and
+                    # do NOT retry (a rambler retried is a rambler; the AST
+                    # gate would mislabel this "does not parse").
                     error = (
-                        "generation hit the server token ceiling without EOS "
+                        f"generation hit {ceiling} without EOS "
                         f"(ramble?) — {tokens} tokens"
                     )
                     break
@@ -1057,6 +1082,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
         "workers": decision.width,
         "gate": decision.gate,
         "est_prompt_tok_sum": est_total,
+        "worker_max_tokens": budget,
         "pool_budget": decision.pool_budget,
         "budget_source": budget_source,
     }
@@ -1669,7 +1695,10 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
 
     Context required: mission
     Params: max_workers (default 32), pool_budget (default 131072 —
-        FALLBACK only; the pool-fit gate asks the server for kvPoolTokens)
+        FALLBACK only; the pool-fit gate asks the server for kvPoolTokens),
+        worker_max_tokens (default unset — each worker's output budget, and
+        the gate's margin; unset, workers take the server's default, the
+        window: fanout.worker_budget)
     Publishes: directive_report, files_changed
 
     Per worker: the goal's (registry-enriched) description → one completion
@@ -1677,6 +1706,10 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
     (_parse_data_file, the same gate the serial path applies) with ONE
     error-threaded retry → guarded write → book a DirectiveReport and
     complete the goal (mirroring the batch_structural booking discipline).
+    A reply cut at its ceiling (the worker budget, else the server's
+    default) is never parsed: a data file cut at a line boundary can parse
+    (CSV, YAML) and would be written as the whole file. It fails as a
+    ramble, without a retry.
     A goal whose worker fails books a failed report and stays incomplete —
     the sweep's serial create path picks it up exactly as today. The
     "content_batch"-tagged note is the one-shot attempted flag the sweep
@@ -1684,7 +1717,12 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
     """
     import os
 
-    from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
+    from agent.actions.fanout import (
+        FanoutPerf,
+        estimate_draw,
+        pool_fit_width,
+        worker_budget,
+    )
     from agent.actions.pipeline_actions import _parse_data_file
     from agent.persistence.models import CheckFinding, DirectiveReport, NoteRecord
 
@@ -1694,6 +1732,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
     working_directory = str(step_input.inputs.get("working_directory", "") or "")
     max_workers = int(step_input.params.get("max_workers", 32) or 32)
     pool_budget = int(step_input.params.get("pool_budget", 131072) or 131072)
+    budget = worker_budget(step_input.params)
 
     # ESTABLISH OUR OWN PRECONDITION. The worker prompt below tells the model
     # its goal "carries the mandatory data contract, the exemplar shape, and
@@ -1774,10 +1813,21 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
         )
     decision = await pool_fit_width(
         effects,
-        [estimate_draw(p) for p in prompts.values()],
+        [estimate_draw(p, budget) for p in prompts.values()],
         max_workers=max_workers,
         pool_budget_fallback=pool_budget,
         label="content_batch",
+    )
+    # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md, operator
+    # ruling): a cheap parse-gated batch with a deliberate serial fallback; the
+    # serial twin (create _generate_step) stays at 75.
+    worker_config: dict = {"temperature": "t*0.6", "effort": 10}
+    if budget is not None:
+        worker_config["max_tokens"] = budget
+    ceiling = (
+        "the server token ceiling"
+        if budget is None
+        else f"the worker token ceiling (worker_max_tokens {budget})"
     )
     sem = asyncio.Semaphore(max(decision.width, 1))
     perf = FanoutPerf(working_directory)
@@ -1789,6 +1839,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
             "t0_epoch": round(time.time(), 3),
             "files": len(targets),
             "max_workers": max_workers,
+            "worker_max_tokens": budget,
             **decision.perf_fields(),
         }
     )
@@ -1802,13 +1853,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
             outcome["attempts"] = attempt
             try:
                 async with sem:
-                    # EFFORT 10 (2026-12-04,
-                    # dev/effort_line/STEP_RECOMMENDATIONS.md, operator ruling):
-                    # a cheap parse-gated batch with a deliberate serial fallback;
-                    # the serial twin (create _generate_step) stays at 75.
-                    res = await effects.run_inference(
-                        prompt, {"temperature": "t*0.6", "effort": 10}
-                    )
+                    res = await effects.run_inference(prompt, dict(worker_config))
             except Exception as e:  # noqa: BLE001 — book the failure, never raise
                 outcome["error"] = f"inference failed: {e}"
                 break
@@ -1816,6 +1861,15 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
                 outcome["error"] = str(res.error)
                 break
             outcome["tokens"] += int(getattr(res, "tokens_generated", 0) or 0)
+            if getattr(res, "truncated", False):
+                # A cut reply is never parsed (AGENT.md): a CSV or YAML cut at
+                # a line boundary parses, and would be written as the whole
+                # file. A rambler retried is a rambler: no retry.
+                outcome["error"] = (
+                    f"generation hit {ceiling} without EOS (ramble?) — "
+                    f"{outcome['tokens']} tokens; the cut file is not parsed"
+                )
+                break
             # The reply is the file: a fence the model wrapped it in anyway
             # is dropped (the file's own inner fences stay).
             content = unwrap_fence(getattr(res, "text", "") or "").strip()
