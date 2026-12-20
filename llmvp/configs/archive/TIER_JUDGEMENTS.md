@@ -7456,3 +7456,40 @@ on 2026-12-15, where I gave ~45 % to more.
 **Reading.** The two changes make an artifact meet its own plan and its own consumer's complaints. They do not
 raise what the plan asks for, and the card measures that.
 
+---
+
+## 2026-12-19 — TIER 0 (operator ruling): a tier-1 artifact that takes the FRONTIER's overall — and DeepSeek-V4.1-Flash-1214's lean 1 config is placed in it
+
+**The ruling.** The operator, after the two panels of 2026-12-19: "Accept deepseek in a new tier for models that
+beat the frontier artifact." Written into `dev/blind_panel/TIER_RUBRIC_v2.md` (changelog, §5, §6, §8) and
+`dev/blind_panel/LADDER.md` ("TIER 0"). The FRONTIER flight is the one every tier-1 artifact already flies; since
+this date its overall gates tier 0. It still moves no ladder row. The version stays v2.1: no packet, panel or judge
+changes.
+
+**Placed.** `deepseek-v4.1-flash-1214-lean1`, on its functional artifact "THE SUNKEN KEEP"
+(`tier_20261219-001445/staged/arm01`, the rig: Theseus-Wilhelm, 2x NVIDIA GeForce RTX 3090): flights 26, 27 and 29
+gave it the FRONTIER's overall from every judge (Delivery 3–1 · Character 5–1 by axis majority, one CLOSE flag).
+One artifact at this tier; its structural artifact lost the same card (flight 22). Its league position does not
+change: below `mimo-v2.6-pro-lean1`, whose artifact took flight 28's panel 3–0, CLOSE on every card.
+
+**Not placed, and the operator's to rule.** `mimo-v2.6-pro-lean1[c]` meets the same criterion on its record: its
+artifact of 2026-12-03 took the FRONTIER's overall 2–1 across a panel of three (level panels, CLOSE ×3). The ruling
+named one model, and that row is "1 (provisional)" for reasons of its own (its GUARDIAN win was against the anchor
+retired on 2026-12-19; its second arm lost the self-flight and flew no GUARDIAN), so it stays as written. The
+ladder therefore shows the league's head one tier below the model it beat, until he rules.
+
+**Also not ruled.** Whether §9's second artifact applies to tier 0. The placement above was accepted on one
+artifact flown by three judges and is recorded as accepted, not as provisional.
+
+---
+
+## 2026-12-19 — THE FUNCTIONAL SURVEY IS THE DEFAULT (operator ruling): on for every mission and every league
+
+The operator: "Make the survey step the default." `MissionConfig.functional_survey` is on unless a mission says
+otherwise (`mission create --functional-survey off`, a mission YAML's `functional_survey: false`, a batch's
+`tier run|resume --functional-survey off`). Until today a contemplator arm ran the survey and a grinder arm did
+not; an arm of either league now runs it, and a batch that names nothing passes nothing to `mission create`. His
+test for the default was the guardian model's grinder arm on the Mac (`dev/blind_panel/records/
+smoke_20261219_gptoss_mac_survey.md`); the two retests there are what put every acceptance check on the cold floor.
+In a batch log from before this date, `functional_survey=by league` means a contemplator arm ran the survey and a
+grinder arm did not; a log without the field is from before the survey existed.

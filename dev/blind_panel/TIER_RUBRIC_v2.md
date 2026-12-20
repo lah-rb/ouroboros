@@ -10,6 +10,23 @@ reference, not ladder members.
 
 ## Changelog
 
+- **v2.1 §rulings (2026-12-19) — tier 0: an artifact that takes the FRONTIER's
+  scorecard, ruled by the operator.** *"Accept deepseek in a new tier for
+  models that beat the frontier artifact."* Until this ruling the FRONTIER
+  flight was out-of-band: it produced a scorecard and gated nothing, and §5
+  said that an artifact beating the one-shot would be "the most interesting
+  result the campaign can produce". Two artifacts have now done it, each
+  before a panel of three. **A tier-1 artifact that takes the overall of its
+  FRONTIER flight is tier 0** (§8). The flight is the one §6 already flies
+  for every tier-1 artifact, with §6's escalations; nothing about a packet, a
+  panel or a judge changes, which is why the version does not move. What
+  changes is what the flight's overall decides, in §5, §6 and §8. The
+  FRONTIER still moves no ladder row: order inside a tier comes from flights
+  between ladder members. Not ruled, and left as they were: whether §9's
+  second artifact applies to tier 0 (the first placement was accepted on one
+  artifact flown by three judges), and the place of the earlier artifact that
+  took the card (its record stands as written until the operator rules:
+  LADDER.md).
 - **v2.1 §rulings (2026-12-15) — a record names its machine, and a model that
   fits the rig runs on the rig, ruled by the operator.** *"It probably means
   that tiers now need the machine noted in the recorded write up. Ideally,
@@ -364,7 +381,7 @@ epoch open. **Two in-ladder, one out-of-band:**
 |---|---|---|
 | **GUARDIAN** | gpt-oss | *the tier boundary.* The St. Peter of Ouroboros — best-understood model in the fleet; hard to beat, absolutely beatable. **Beat the Guardian = tier 1. Lose = tier 2.** Every placement flies the Guardian first. |
 | **FLOOR** | devstral | *the exemplar of minimally viable.* Separates low tier 2 from near-boundary tier 2. |
-| **FRONTIER** | Claude Sonnet, single shot | *the thing to shoot for.* Same objective text, one pass, no agentic loop, no testing, no iteration. **Out-of-band**: Frontier flights produce an AXIS SCORECARD and never move the ladder or gate a tier. |
+| **FRONTIER** | Claude Sonnet, single shot | *the thing to shoot for.* Same objective text, one pass, no agentic loop, no testing, no iteration. **Out-of-band**: Frontier flights produce an AXIS SCORECARD and never move the ladder. Since 2026-12-19 the scorecard's overall gates **tier 0** (§8). |
 
 Frontier caveats, stamped on every Frontier verdict:
 
@@ -387,7 +404,9 @@ overtaken, which is what a ladder member is for.
 smoke → facts → **flight vs GUARDIAN (always first, every candidate)** →
 - **winner** (tier 1): flight vs **FRONTIER** for the scorecard, plus at most
   one flight vs the nearest same-league ladder neighbour when league-top
-  standing is at stake;
+  standing is at stake; **an artifact that takes the FRONTIER flight's
+  overall is tier 0** (§8), and a flight a candidate wins decides a tier
+  boundary, so (b) below applies to it;
 - **loser** (tier 2): flight vs **FLOOR** to separate low from near-boundary;
   optional nearest-neighbour flight only at a standing boundary.
 
@@ -513,6 +532,12 @@ robustness battery, the premise lines) are never ranked and never voted.
 - **Tier 1** — beat the Guardian. **Tier 2** — lost to the Guardian.
   The boundary is a judged artifact with a year of track record, not an
   arithmetic threshold; moving it is an explicit epoch decision.
+- **Tier 0** — beat the Guardian and took the overall of the FRONTIER flight
+  (operator, 2026-12-19). The boundary is the frozen one-shot of §5, with
+  §5's caveats stamped on the verdict as before: the judges are of the
+  FRONTIER's family, so the known tailwind blows against the candidate. An
+  artifact that has not beaten the Guardian holds no tier 0, whatever a
+  FRONTIER flight flown out of order says.
 
 ## 9. Model-level claims
 
