@@ -136,8 +136,8 @@ def _contemplator_flags(cycles, wall) -> list[str]:
 
 
 def _survey_flags(survey) -> list[str]:
-    """The batch's functional-survey override as a worker flag (none when the
-    league decides)."""
+    """The batch's functional-survey override as a worker flag (none when it
+    names none: its arms' missions take the mission default)."""
     return ["--functional-survey", survey] if survey else []
 
 
@@ -233,12 +233,12 @@ def _resume(args) -> None:
         )
         raise SystemExit(1)
     # The same for the survey override, which the batch may not have named
-    # (None: the league decides).
+    # (None: the mission default).
     survey = getattr(args, "functional_survey", None) or data.get("functional_survey")
     print(f"resuming {base.name}")
     print(f"  arm    : {arm['config']} ({consumed_min}min already spent)")
     print(f"  phase  : up to {top_phase}")
-    print(f"  survey : {survey or 'by league'} (for the arms it creates)")
+    print(f"  survey : {survey or 'mission default (on)'} (for the arms it creates)")
     if serve:
         print(f"  served : by {serve} from here on (its earlier legs keep theirs)")
     print(f"  queue  : {', '.join(queue)}")
@@ -393,7 +393,7 @@ def _run(args) -> None:
     print(f"  base   : {base}")
     print(
         f"  survey : "
-        f"{getattr(args, 'functional_survey', None) or 'by league (contemplator arms)'}"
+        f"{getattr(args, 'functional_survey', None) or 'mission default (on)'}"
     )
     print(
         f"  server : {'left UP after the chain' if args.leave_server_up else 'DOWN after the chain'}"

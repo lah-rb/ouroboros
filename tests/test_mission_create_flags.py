@@ -108,21 +108,34 @@ def test_a_top_phase_off_the_ladder_is_refused_naming_the_rungs():
         )
 
 
-def test_the_functional_survey_is_off_unless_a_flag_or_the_yaml_asks(tmp_path):
-    """The survey (MissionConfig.functional_survey) is a mission fact: off by
-    default, on from `--functional-survey` or a YAML's `functional_survey:
-    true` (the tier runner passes the flag; tests/test_tier_runner.py)."""
-    for d in ("off", "flag", "yaml"):
+def test_the_functional_survey_is_on_unless_a_flag_or_the_yaml_says_off(tmp_path):
+    """The survey (MissionConfig.functional_survey) is a mission fact: on by
+    default (the operator, 2026-12-19), off from `--functional-survey off` or
+    a YAML's `functional_survey: false`, and the flag wins over the YAML both
+    ways (the tier runner passes the flag; tests/test_tier_runner.py)."""
+    for d in ("default", "flag_off", "yaml_off", "flag_over_yaml", "flag_under"):
         (tmp_path / d).mkdir()
-    assert _create(tmp_path / "off", "--objective", "x")["functional_survey"] is False
-    assert _create(tmp_path / "flag", "--objective", "x", "--functional-survey")[
-        "functional_survey"
-    ]
-    yaml_path = tmp_path / "m.yaml"
-    yaml_path.write_text("objective: from yaml\nfunctional_survey: true\n")
-    assert _create(tmp_path / "yaml", "--mission_config", str(yaml_path))[
-        "functional_survey"
-    ]
+
+    def survey(d, *argv):
+        return _create(tmp_path / d, *argv)["functional_survey"]
+
+    assert survey("default", "--objective", "x") is True
+    assert survey("flag_off", "--objective", "x", "--functional-survey", "off") is False
+    off = tmp_path / "off.yaml"
+    off.write_text("objective: from yaml\nfunctional_survey: false\n")
+    assert survey("yaml_off", "--mission_config", str(off)) is False
+    assert (
+        survey(
+            "flag_over_yaml", "--mission_config", str(off), "--functional-survey", "on"
+        )
+        is True
+    )
+    on = tmp_path / "on.yaml"
+    on.write_text("objective: from yaml\nfunctional_survey: true\n")
+    assert (
+        survey("flag_under", "--mission_config", str(on), "--functional-survey", "off")
+        is False
+    )
 
 
 @pytest.mark.parametrize("flow_set", [*FLOW_SETS, "ingest_workspace"])

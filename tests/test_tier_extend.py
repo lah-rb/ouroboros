@@ -779,32 +779,26 @@ class TestTheWorkerGetsTheArmBack:
     @staticmethod
     def _survey_seen(monkeypatch) -> list:
         """The arms the worker reaches, each with its batch's survey override
-        and whether the arm runs the survey (TierRun.arm_survey, by the arm's
-        league)."""
-        seen: list[tuple[str, object, bool]] = []
+        (None: the arm's mission takes the mission default)."""
+        seen: list[tuple[str, object]] = []
 
         def run_arm(self, idx, config, resume=None):
-            seen.append(
-                (
-                    config,
-                    self.functional_survey,
-                    self.arm_survey(tr.arm_league(config)[1]),
-                )
-            )
+            seen.append((config, self.functional_survey))
             raise _AtTheServer()
 
         monkeypatch.setattr(TierRun, "_run_arm", run_arm)
         return seen
 
     @pytest.mark.parametrize(
-        "flag, override, surveyed",
-        [([], None, False), (["--functional-survey", "on"], "on", True)],
-        ids=["by-league", "told-on"],
+        "flag, override",
+        [([], None), (["--functional-survey", "off"], "off")],
+        ids=["mission-default", "told-off"],
     )
     def test_tier_run_hands_the_survey_override_to_the_worker(
-        self, cli, monkeypatch, flag, override, surveyed
+        self, cli, monkeypatch, flag, override
     ):
-        """A grinder arm runs the survey only when the batch says so."""
+        """The batch's override reaches the worker; a batch that names none
+        hands none on."""
         (cli.configs / "g.yaml").write_text("tier:\n  league: grinder\n")
         seen = self._survey_seen(monkeypatch)
 
@@ -812,7 +806,7 @@ class TestTheWorkerGetsTheArmBack:
         cmd = cli.worker()
 
         assert ("--functional-survey" in cmd) is bool(flag)
-        assert seen == [("g", override, surveyed)]
+        assert seen == [("g", override)]
 
     @pytest.mark.parametrize(
         "recorded, flag, override",
@@ -821,7 +815,7 @@ class TestTheWorkerGetsTheArmBack:
             (None, [], None),
             ("on", ["--functional-survey", "off"], "off"),
         ],
-        ids=["keeps-on", "keeps-by-league", "told-off"],
+        ids=["keeps-on", "keeps-mission-default", "told-off"],
     )
     def test_tier_resume_keeps_the_batchs_survey_override(
         self, cli, tmp_path, monkeypatch, recorded, flag, override
@@ -838,7 +832,7 @@ class TestTheWorkerGetsTheArmBack:
 
         named = cmd[cmd.index("--functional-survey") + 1] if override else None
         assert named == override
-        assert seen == [("a", override, override != "off")]
+        assert seen == [("a", override)]
 
     def test_tier_run_starts_both_leagues_fresh(self, cli, tmp_path):
         """A league:both model runs as two labelled arms; a fresh arm starts

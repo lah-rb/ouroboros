@@ -69,7 +69,7 @@ would stop being comparable.
 It continues with the batch's own top phase (STATE.json records it; `tier
 resume --top-phase` names another), never a default, and with the batch's
 functional-survey override in the same way (`--functional-survey on|off`;
-none recorded, the league decides: TierRun.arm_survey). `tier resume --serve
+none recorded, an arm's mission takes the mission default, on). `tier resume --serve
 <config>` boots a VARIANT of the arm's config for it from there on: the same
 model under other serving settings, a routing lean say (serve_refusal). The
 arm keeps its label, workspace and clock; its row's ``served`` names every
@@ -103,7 +103,7 @@ from typing import Any, Optional
 
 from agent.effects.inference import DEGENERATE_ABORT_LOG
 from agent.fsio import atomic_write_json
-from agent.mission_config import parse_duration
+from agent.mission_config import SURVEY_WORDS, parse_duration
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root, runs_root
 from agent.persistence.manager import mission_path
 from agent.tier import inspection
@@ -259,9 +259,18 @@ def arm_league(arm: str) -> tuple[str, str]:
     return arm, ("grinder" if league == "both" else league)
 
 
-def mission_create_argv(mission: str, work: Path, top_phase: str, survey: bool) -> list:
+def mission_create_argv(
+    mission: str, work: Path, top_phase: str, survey: Optional[str]
+) -> list:
     """The `mission create` command a fresh arm runs, after the interpreter;
-    ``survey`` adds --functional-survey (TierRun.arm_survey decides it)."""
+    ``survey`` is the batch's functional-survey override ("on" or "off"),
+    passed on as `--functional-survey`, or None: the mission's own default.
+    Any other word is refused."""
+    if survey is not None and survey not in SURVEY_WORDS:
+        raise ValueError(
+            f"functional survey override {survey!r}: one of "
+            f"{', '.join(SURVEY_WORDS)}, or none for the mission default"
+        )
     argv = [
         "ouroboros.py",
         "mission",
@@ -273,8 +282,8 @@ def mission_create_argv(mission: str, work: Path, top_phase: str, survey: bool) 
         "--top-phase",
         top_phase,
     ]
-    if survey:
-        argv.append("--functional-survey")
+    if survey is not None:
+        argv += ["--functional-survey", survey]
     return argv
 
 
@@ -848,8 +857,9 @@ class TierRun:
     contemplator_cycles: Optional[int] = None
     contemplator_wall: Optional[str] = None
     # The functional survey for every arm this batch creates: "on" or "off"
-    # (`tier run|resume --functional-survey`), or None for the league's
-    # default (arm_survey). STATE.json records it, so a resumed batch keeps it.
+    # (`tier run|resume --functional-survey`), or None for the mission default
+    # (MissionConfig.functional_survey: on). STATE.json records it, so a
+    # resumed batch keeps it.
     functional_survey: Optional[str] = None
     base: Path = field(default_factory=Path)
     # The day this batch began (YYYY-MM-DD), stamped on every result row. Set
@@ -877,19 +887,6 @@ class TierRun:
         if league == "contemplator":
             return self.contemplator_wall or CONTEMPLATOR_WALL
         return self.wall
-
-    def arm_survey(self, league: str) -> bool:
-        """Whether an arm in ``league`` runs the functional survey (one play
-        session that confirms many functional goals before the one-by-one
-        sweep; MissionConfig.functional_survey). The batch's override
-        (functional_survey "on"/"off") wins for every arm; without one a
-        contemplator arm runs it and any other does not. The league is the
-        arm's (arm_league), so by default the `[c]` arm of a league:both model
-        runs the survey and its `[g]` arm does not. Any other override value
-        is refused."""
-        if self.functional_survey is None:
-            return league == "contemplator"
-        return {"on": True, "off": False}[self.functional_survey]
 
     # Arms this base has EVER run, adopted from a prior STATE.json on
     # re-entry. `arms` narrows to the remaining queue on a resume, and
@@ -1008,8 +1005,8 @@ class TierRun:
             "contemplator_wall": self.contemplator_wall,
             # What `tier resume` continues with unless told otherwise.
             "top_phase": self.top_phase,
-            # The survey override, None when the league decides (arm_survey);
-            # `tier resume` continues with it unless told otherwise.
+            # The survey override, None for the mission default; `tier
+            # resume` continues with it unless told otherwise.
             "functional_survey": self.functional_survey,
             "run_date": self.run_date,
             "results": [r.__dict__ for r in self.results],
@@ -1652,12 +1649,13 @@ class TierRun:
         prior_elapsed = float((resume or {}).get("prior_elapsed_s", 0.0) or 0.0)
         # A fresh arm's mission is created with it; a resumed one keeps what
         # its mission was created with.
-        survey = self.arm_survey(league)
         if resume is None:
             create = subprocess.run(
                 [
                     sys.executable,
-                    *mission_create_argv(self.mission, work, self.top_phase, survey),
+                    *mission_create_argv(
+                        self.mission, work, self.top_phase, self.functional_survey
+                    ),
                 ],
                 cwd=ROOT,
                 capture_output=True,
@@ -1730,7 +1728,8 @@ class TierRun:
         else:
             self.log(
                 f"  mission running (league={league}, functional survey "
-                f"{'on' if survey else 'off'}, wall {wall} = first inspection"
+                f"{self.functional_survey or 'mission default'}, wall {wall} = "
+                f"first inspection"
                 + (f", cap {self.cyc_cap} cycles" if remaining_cycles else "")
                 + ")"
             )
@@ -2011,7 +2010,7 @@ class TierRun:
         self.log(
             f"    mission={self.mission} rubric={_rubric_version()} "
             f"top_phase={self.top_phase} "
-            f"functional_survey={self.functional_survey or 'by league'} "
+            f"functional_survey={self.functional_survey or 'mission default'} "
             f"base={self.base}"
         )
         t0 = self.clock.time()

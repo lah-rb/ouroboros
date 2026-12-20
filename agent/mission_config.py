@@ -129,9 +129,9 @@ class MissionYAMLConfig(BaseModel):
     polish_max_entries: int = Field(default=1, ge=1)
     # The functional survey (see MissionConfig.functional_survey): one play
     # session confirms many functional goals before the one-by-one sweep.
-    # Default off; the tier runner sets it for contemplator arms unless the
-    # batch names on or off (TierRun.arm_survey).
-    functional_survey: bool = False
+    # Default on; `mission create --functional-survey on|off` and a tier
+    # batch's flag of the same name override it (SURVEY_WORDS).
+    functional_survey: bool = True
     # OPT-IN: design-phase domain research runs the deep_research sweep
     # instead of the one-shot search. Feasible as a daily only on batched
     # gpt-oss. Default off.
@@ -210,13 +210,19 @@ class MissionYAMLConfig(BaseModel):
         return self
 
 
+#: The words `--functional-survey` takes, on `mission create` and on the tier
+#: runner's `run` and `resume`, and what each sets functional_survey to.
+SURVEY_WORDS: dict[str, bool] = {"on": True, "off": False}
+
+
 def merge_create_flags(
     yaml_config: MissionYAMLConfig | None, flags: Mapping[str, object]
 ) -> MissionYAMLConfig:
     """The `mission create` settings: each flag given on the command line
     (a non-empty value named like a YAML field) over the YAML config, or over
     the model defaults when there is none (flow_set: DEFAULT_FLOW_SET either
-    way); OURO_FLOW_SET over both.
+    way); OURO_FLOW_SET over both. `--functional-survey` is given as a word
+    (SURVEY_WORDS), so that "off" is a flag given and not a flag left out.
 
     Not validated here: the caller checks the objective and the flow set and
     reports them in its own words.
@@ -225,6 +231,8 @@ def merge_create_flags(
     update = {
         k: v for k, v in flags.items() if v and k in MissionYAMLConfig.model_fields
     }
+    if "functional_survey" in update:
+        update["functional_survey"] = SURVEY_WORDS[str(update["functional_survey"])]
     forced = knob("OURO_FLOW_SET")
     if forced:
         update["flow_set"] = forced

@@ -89,11 +89,11 @@ class MissionConfig(BaseModel):
     # not confirm go to the one-by-one sweep as before. Measured on a live
     # run, the per-goal deliberation around each play test (charter,
     # evaluation, check derivation) took 264 minutes beside 47 minutes of
-    # play. Off by default; the tier runner turns it on for contemplator arms
-    # unless the batch names on or off (agent/tier/runner.py
-    # TierRun.arm_survey), and a mission YAML or
-    # `mission create --functional-survey` sets it for any other mission.
-    functional_survey: bool = False
+    # play. On by default since 2026-12-19 (the operator, after a guardian
+    # model's run on it: "Make the survey step the default."); a mission YAML's
+    # `functional_survey: false`, `mission create --functional-survey off` or
+    # a tier batch's `--functional-survey off` turns it off.
+    functional_survey: bool = True
     effects_profile: EffectsProfile = "local"
     escalation_budget_usd: float | None = None
     escalation_tokens_used: int = 0

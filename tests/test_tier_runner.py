@@ -60,13 +60,13 @@ class _AtTheAgent(Exception):
     "league, override, surveyed",
     [
         ("contemplator", None, True),
-        ("grinder", None, False),
+        ("grinder", None, True),
         ("grinder", "on", True),
         ("contemplator", "off", False),
     ],
     ids=[
-        "contemplator-by-league",
-        "grinder-by-league",
+        "contemplator-by-default",
+        "grinder-by-default",
         "grinder-told-on",
         "contemplator-told-off",
     ],
@@ -74,13 +74,15 @@ class _AtTheAgent(Exception):
 def test_a_fresh_arm_creates_its_mission_with_the_survey_its_batch_decides(
     tmp_path, monkeypatch, league, override, surveyed
 ):
-    """The functional survey (MissionConfig.functional_survey): without an
-    override the league decides — contemplator arms run it, the others do
-    not — and a batch's `--functional-survey on|off` wins for every arm (the
-    owner tests the survey on a grinder this way). The arm's `mission create`
-    carries the flag exactly when it runs, and it is the flag `mission
-    create` reads."""
+    """The functional survey (MissionConfig.functional_survey) is on by
+    default in every league (the operator, 2026-12-19: "Make the survey step
+    the default."; until then a contemplator arm ran it and a grinder arm did
+    not). A batch's `--functional-survey on|off` reaches the arm's `mission
+    create` as the same flag; a batch that names none passes none, and the
+    mission takes its own default. What the mission ends up with is read
+    through the parser and the merge `mission create` itself uses."""
     import ouroboros
+    from agent.mission_config import merge_create_flags
 
     configs = tmp_path / "llmvp" / "configs"
     configs.mkdir(parents=True)
@@ -108,14 +110,15 @@ def test_a_fresh_arm_creates_its_mission_with_the_survey_its_batch_decides(
         arm._run_arm(1, "m")
 
     create = next(c for c in calls if "create" in c)
-    assert ("--functional-survey" in create) is surveyed
+    assert ("--functional-survey" in create) is (override is not None)
     args = ouroboros.build_parser().parse_args(create[2:])
-    assert args.functional_survey is surveyed
+    assert args.functional_survey == override
+    assert merge_create_flags(None, vars(args)).functional_survey is surveyed
     assert args.top_phase == arm.top_phase
 
 
 def test_the_survey_override_is_recorded_for_a_resume(tmp_path):
-    """STATE.json carries the override (None: the league decides), which
+    """STATE.json carries the override (None: the mission default), which
     `tier resume` continues with unless told otherwise."""
     for override in ("on", "off", None):
         run = TierRun(arms=["a"], base=tmp_path, functional_survey=override)
@@ -123,9 +126,9 @@ def test_the_survey_override_is_recorded_for_a_resume(tmp_path):
         assert runner.read_state(tmp_path)["functional_survey"] == override
 
 
-def test_a_survey_override_other_than_on_or_off_is_refused():
-    with pytest.raises(KeyError):
-        TierRun(arms=["a"], functional_survey="yes").arm_survey("grinder")
+def test_a_survey_override_other_than_on_or_off_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="'yes'.*on, off"):
+        runner.mission_create_argv("m", tmp_path, "structural", "yes")
 
 
 class TestControl:
