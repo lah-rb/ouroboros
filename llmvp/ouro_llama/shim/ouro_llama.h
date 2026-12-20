@@ -62,6 +62,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_CTX_OTHER      (1ull << 12) // linked contexts (ouro_params_set_ctx_other: DFlash / MTP drafters)
 #define OURO_CAP_MTMD_DEVICE    (1ull << 13) // the mtmd "device" option: the projector on a named ggml device
 #define OURO_CAP_SEQ_CP_APPLIED (1ull << 14) // ouro_memory_seq_cp is complete when it returns (llama_memory_update)
+#define OURO_CAP_SEQ_CP_TAIL    (1ull << 15) // ouro_memory_seq_cp_tail_ok is exported: a tail copy between two streams
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -167,6 +168,14 @@ OURO_API bool     ouro_memory_seq_rm(ouro_context * c, ouro_seq s, ouro_pos p0, 
 // cache (a cache that keeps a stream per sequence: DeepSeek-V4's) is only queued, llama.cpp performs it at the next
 // decode, and a removal on its source before then loses what it was to take.
 OURO_API void     ouro_memory_seq_cp(ouro_context * c, ouro_seq src, ouro_seq dst, ouro_pos p0, ouro_pos p1);
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_memory_seq_cp_tail_ok
+// OURO_CAP_SEQ_CP_TAIL (exported only with it). On a cache that keeps a stream per sequence: whether
+// ouro_memory_seq_cp(c, src, dst, p0, -1) with p0 > 0 can run now, the TAIL copy that leaves what dst holds below p0
+// and puts above it what src holds from p0 on (a head changed under a conversation). The tree states the conditions
+// (llama-ext.h, llama_memory_seq_cp_tail_ok); a copy asked where this is false aborts in the tree. False on every
+// cache the tree does not implement it for.
+OURO_API bool     ouro_memory_seq_cp_tail_ok(ouro_context * c, ouro_seq src, ouro_seq dst, ouro_pos p0);
+#endif
 OURO_API void     ouro_memory_seq_keep(ouro_context * c, ouro_seq s);
 OURO_API void     ouro_memory_seq_add(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1, ouro_pos delta);
 OURO_API void     ouro_memory_seq_div(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1, int32_t d);

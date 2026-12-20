@@ -872,6 +872,7 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
     }
     be._engine = SimpleNamespace(
         health=lambda: dict(counts, active_streams=0),
+        h_head_reads=0,
         h_decode_failures=0,
         h_unhealed_decode_failures=0,
         h_latch_heals=0,

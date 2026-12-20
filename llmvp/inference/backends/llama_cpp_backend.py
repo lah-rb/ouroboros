@@ -80,10 +80,13 @@ class HeadKept(Enum):
     UNEQUAL_LENGTH = "unequal_length"
     #: No head is pinned for the point's line (a re-pin that failed).
     NO_PIN = "no_pin"
-    #: The line is one this model never pins: a value inside a native range,
-    #: or any level on a cache with no reasoning band (one that keeps a stream
-    #: per sequence). A stateless request reads such a head; a session keeps
-    #: the head it started on, by design (2026-12-18, DeepSeek-V4.1).
+    #: No band holds the point's head. On a cache that keeps a stream per
+    #: sequence (no reasoning band at all): a session's later turn on a
+    #: bundle that cannot copy a body's tail between two streams
+    #: (_seq_cp_tail). With the tail copy the head is read and goes under the
+    #: body (2026-12-19), and a stateless request and a session's first turn
+    #: read their head either way. On any other cache: a value inside a native
+    #: range, which is never pinned.
     NO_BAND = "no_band"
     #: The restricted profile's copy did not verify: the seat was left as it
     #: was, or scrubbed and replayed on the head it held
@@ -507,6 +510,10 @@ class LlamaCppBackend:
         self._h_reasoning_splices = 0
         self._h_reasoning_replays = 0
         self._h_reasoning_head_reads = 0
+        # Level heads this model READS (no band holds them: _reads_level_heads),
+        # built once a (persona, line), and the effort each line was built at.
+        self._read_heads: Dict[tuple, Any] = {}
+        self._read_points: Dict[str, int] = {}
         self._h_reasoning_kept: Dict[HeadKept, int] = {why: 0 for why in HeadKept}
         self._h_refresh_deferred = 0
         # One builder of the vision contexts at a time (_build_vision_pool).
@@ -619,18 +626,19 @@ class LlamaCppBackend:
     # which could all be tracked by remembering to set a flag.
 
     def _session_head(self, instance: Any) -> Any:
-        """The pinned head the seat's session runs on: the head of the line it
-        tracks (_current_reasoning_line; after a head swap, the level's), the
-        seat's OWN persona head for the default line or for a line no head is
-        pinned for any more (a re-pin that failed after a rebuild). None when
-        neither is pinned."""
+        """The head the seat's session runs on: the head of the line it
+        tracks (_current_reasoning_line; after a head swap, the level's:
+        pinned, or one this model reads, _level_head), the seat's OWN persona
+        head for the default line or for a line no head is pinned for any
+        more (a re-pin that failed after a rebuild). None when there is
+        none."""
         persona = self._engine._persona_heads.get(
             getattr(instance, "persona", "default")
         )
         line = self._current_reasoning_line(instance)
         if line == self._reasoning_default_line:
             return persona
-        head = self._engine._reasoning_heads.get(line)
+        head = self.head_of_line(instance, line)
         return head if head is not None else persona
 
     def session_base_len(self, instance: Any) -> int:
@@ -685,9 +693,11 @@ class LlamaCppBackend:
         persona = getattr(instance, "persona", "default") or "default"
         head = self._session_head(instance)
         if head is not None and getattr(head, "line", None) is not None:
+            from inference.batched_engine import head_op_timeout
+
             self._engine.control(
                 lambda: self._engine.prepare_seat(instance, persona, head=head)
-            ).result(timeout=30)
+            ).result(timeout=head_op_timeout(head))
             return
         line = self._current_reasoning_line(instance)
         if line != self._reasoning_default_line:
@@ -1089,6 +1099,65 @@ class LlamaCppBackend:
 
         return list(build_static_tokens(self.config, effort=at, persona=persona))
 
+    def _restricted_reasoning_clause(self) -> str:
+        """How a reasoning level reaches a request on the restricted profile,
+        for its boot line."""
+        if not self._reasoning_head_swap:
+            return "no reasoning band"
+        if not self._reads_level_heads():
+            return (
+                "reasoning band: a level's head installed whole, swapped under "
+                "a session's body by the stale-body splice"
+            )
+        return (
+            "no reasoning band: a level's head is read, with a stateless "
+            "request's prompt or by a session at its first turn, and "
+            + (
+                "goes under a session's body by the tail copy"
+                if self._seq_cp_tail()
+                else "a session keeps the head it started on (this bundle has "
+                "no tail copy)"
+            )
+        )
+
+    def _reads_level_heads(self) -> bool:
+        """Whether this model's level heads are READ where another's are
+        pinned: the head swap on a cache that keeps a stream per sequence,
+        which has no reasoning band (_reasoning_band_levels;
+        inference/batched_engine.py, HEAD READ AND THE TAIL COPY)."""
+        return bool(self._reasoning_head_swap and self._per_seq_window_streams())
+
+    def _level_head(self, persona: str, point: Any) -> Any:
+        """The head ``persona`` renders at ``point``, NOT pinned: its tokens,
+        which a sequence reads (PersonaHead.pinned False). Built once a
+        (persona, line) and kept: a session's seat is compared against it
+        (session_kv_prefix) and restored on it (restore_session_static)."""
+        from inference.batched_engine import PersonaHead
+
+        key = (persona, point.line)
+        head = self._read_heads.get(key)
+        if head is None:
+            head = PersonaHead(
+                name=f"{persona}@effort{point.at}",
+                seq=-1,
+                tokens=self._level_head_tokens(point.at, persona),
+                line=point.line,
+            )
+            self._read_heads[key] = head
+            self._read_points[point.line] = int(point.at)
+        return head
+
+    def _seq_cp_tail(self) -> bool:
+        """True when this process's bundle can copy a sequence's TAIL between
+        two streams of a cache (the shim's OURO_CAP_SEQ_CP_TAIL: the tree
+        implements llama_memory_seq_cp_tail_ok). It is what puts another head
+        under a session's body on a cache that keeps a stream per sequence;
+        without it such a session keeps the head it started on
+        (HeadKept.NO_BAND)."""
+        from inference.llama_compat import ouro_module
+
+        return bool(ouro_module().loaded().has("seq_cp_tail"))
+
     def _turn_spares(self) -> bool:
         """Whether the context gets a spare sequence per seat for turn
         checkpoints (inference/batched_engine.py, TURN CHECKPOINTS): on the
@@ -1160,13 +1229,14 @@ class LlamaCppBackend:
 
         A cache that keeps a stream per sequence (_PER_SEQ_WINDOW_STREAM_ARCHS,
         DeepSeek-V4) is not refused: it has no reasoning band and no scratch
-        (_reasoning_band_levels), so no head is ever spliced there. A seat
-        with no body reads its level's head (_batched_stream); a session keeps
-        the head it started on (HeadKept.NO_BAND). llama.cpp reports that cache
-        as recurrent state with no window, so the two readings below would
-        have let its splice through, and the splice's ranged copy is an
-        assertion in that cache: the engine refuses it by the cache's kind
-        (BatchedEngine._splice_stale_body). 2026-12-18."""
+        (_reasoning_band_levels). A level's head is READ there
+        (_reads_level_heads): by a stateless request with its prompt
+        (_batched_stream), by a session at its first turn, and under a
+        session's body by the cache's tail copy, the seat's spare as the
+        scratch (BatchedEngine._splice_stale_body, which asks the tree whether
+        the copy can run and replays otherwise). On a bundle without the tail
+        copy a session keeps the head it started on (HeadKept.NO_BAND).
+        2026-12-18, 2026-12-19."""
         if not self._reasoning_head_swap or self._per_seq_window_streams():
             return
         if not self._is_hybrid:
@@ -2563,11 +2633,12 @@ class LlamaCppBackend:
         return True
 
     def _keep_unpinned(self, inst: Any, point: Any) -> None:
-        """A session turn whose point has no pinned head keeps the head it
-        has. Two different things: a line the band should hold and does not
-        (HeadKept.NO_PIN, a re-pin that failed), and a line this model never
-        pins (HeadKept.NO_BAND: a native range's value, a cache with no
-        band), where only a stateless request reads its level's head."""
+        """A session turn whose point's head cannot go under it keeps the
+        head it has. Two different things: a line the band should hold and
+        does not (HeadKept.NO_PIN, a re-pin that failed), and a head no band
+        holds (HeadKept.NO_BAND): on a cache that reads its level heads, a
+        later turn on a bundle without the tail copy (_seq_cp_tail); on any
+        other, a value inside a native range, which is never pinned."""
         if point.line in self._reasoning_band_levels():
             self._keep_head(inst, point, HeadKept.NO_PIN, "no pinned head")
             return
@@ -2575,8 +2646,14 @@ class LlamaCppBackend:
             inst,
             point,
             HeadKept.NO_BAND,
-            "this model pins no head for that level: a session keeps the head "
-            "it started on (a stateless request reads its level's head)",
+            (
+                "this cache pins no level head and its bundle cannot put "
+                "another head under a session's body (no tail copy between two "
+                "streams): the session keeps the head it has"
+                if self._reads_level_heads()
+                else "no head is pinned for a value inside the family's native "
+                "range: the session keeps the head it has"
+            ),
         )
 
     def _keep_head(self, inst: Any, point: Any, why: HeadKept, detail: str) -> None:
@@ -2632,6 +2709,27 @@ class LlamaCppBackend:
             return self._engine._persona_heads.get(getattr(seat, "persona", "default"))
         return self._engine._reasoning_heads.get(line)
 
+    def head_of_line(self, seat: Any, line: str) -> Any:
+        """The head that renders ``line`` for the seat's persona: the pinned
+        one (_head_for_line), else the one this model read for it and kept
+        (_level_head; a seat stamped with a line has had it read). None if
+        there is neither. What a seat takes to stand where a session's seat
+        stands: its restore, and the session-history gate's cold seat."""
+        head = self._head_for_line(seat, line)
+        if head is None:
+            head = self._read_heads.get((getattr(seat, "persona", "default"), line))
+        return head
+
+    def _head_for_point(self, seat: Any, point: Any) -> Any:
+        """The head that renders ``point``'s line for the seat's persona: the
+        pinned one (_head_for_line), else, on a model that reads its level
+        heads and for a point that thinks, the level's head unpinned
+        (_level_head). None if there is none."""
+        head = self._head_for_line(seat, point.line)
+        if head is None and point.think and self._reads_level_heads():
+            head = self._level_head(getattr(seat, "persona", "default"), point)
+        return head
+
     def reasoning_head_point(self, inst: Any) -> Optional[int]:
         """The effort point whose head the seat holds (telemetry: a session
         turn's headEffortPoint): the default point for the default line, else
@@ -2640,7 +2738,8 @@ class LlamaCppBackend:
         spec."""
         line = self._current_reasoning_line(inst)
         if line != self._reasoning_default_line:
-            return self._reasoning_pins.get(line)
+            at = self._reasoning_pins.get(line)
+            return self._read_points.get(line) if at is None else at
         point = self._resolve_head(None)
         return None if point is None else point.at
 
@@ -2668,7 +2767,7 @@ class LlamaCppBackend:
             return False
         line = point.line
         # Per-seq head install via the decode thread (control op).
-        head = self._head_for_line(inst, line)
+        head = self._head_for_point(inst, point)
         if head is None:
             if session:
                 self._keep_unpinned(inst, point)
@@ -2677,10 +2776,11 @@ class LlamaCppBackend:
         self._stamp_line(inst, line)
         self._h_reasoning_installs += 1
         log.info(
-            "🧠 reasoning head-swap → %s (seat seq %d, %d tok, batched)",
+            "🧠 reasoning head-swap → %s (seat seq %d, %d tok %s, batched)",
             point.describe(),
             inst.seq,
             head.n_tokens,
+            "forked" if head.pinned else "read: no head is pinned for it",
         )
         return True
 
@@ -2728,8 +2828,8 @@ class LlamaCppBackend:
         cur = self._current_reasoning_line(inst)
         if line == cur:
             return False
-        head = self._head_for_line(inst, line)
-        if head is None:
+        head = self._head_for_point(inst, point)
+        if head is None or (self._reads_level_heads() and not self._seq_cp_tail()):
             self._keep_unpinned(inst, point)
             return False
         unequal = (
@@ -2758,34 +2858,47 @@ class LlamaCppBackend:
             )
             return False
         self._stamp_line(inst, line)
+        how = "forked" if head.pinned else "read"
         if done is HeadSplice.REPLAYED:
             self._h_reasoning_replays += 1
             log.info(
-                "🧠 reasoning head-swap → %s (seat seq %d cleared: a draft's "
-                "rejected rows waited in its rollback ring; the head forked "
-                "whole, the session replays its history under it)",
+                "🧠 reasoning head-swap → %s (seat seq %d cleared: %s; the head "
+                "%s whole, the session replays its history under it)",
                 point.describe(),
                 inst.seq,
+                (
+                    "its cache could not copy the body's tail now (a body "
+                    "shorter than the raw window, or a rollback pending)"
+                    if self._engine.profile.seq_streams
+                    else "a draft's rejected rows waited in its rollback ring"
+                ),
+                how,
             )
             return True
         if done is HeadSplice.INSTALLED:
             self._h_reasoning_installs += 1
             log.info(
                 "🧠 reasoning head-swap → %s (seat seq %d held no body: the head "
-                "forked whole)",
+                "%s whole)",
                 point.describe(),
                 inst.seq,
+                how,
             )
             return True
         self._h_reasoning_splices += 1
         log.info(
-            "🧠 reasoning head-splice → %s (seat seq %d, batched, body %s)",
+            "🧠 reasoning head-splice → %s (seat seq %d, batched, head %s, body %s)",
             point.describe(),
             inst.seq,
+            how,
             (
-                "kept stale: its cells and recurrent state are the old head's"
-                if self._engine.profile.restricted
-                else "intact"
+                "kept stale: its rows are the old head's"
+                if self._engine.profile.seq_streams
+                else (
+                    "kept stale: its cells and recurrent state are the old head's"
+                    if self._engine.profile.restricted
+                    else "intact"
+                )
             ),
         )
         return True
@@ -3269,17 +3382,7 @@ class LlamaCppBackend:
                 "🧬 hybrid batched: restricted memory profile (fork / append / "
                 "clear seats; sessions full-replay; no window, flow pin or "
                 "snapshot band; %s)",
-                (
-                    "no reasoning band"
-                    if not self._reasoning_head_swap
-                    else (
-                        "no reasoning band: a stateless request reads its "
-                        "level's head, a session keeps the head it started on"
-                        if self._per_seq_window_streams()
-                        else "reasoning band: a level's head installed whole, "
-                        "swapped under a session's body by the stale-body splice"
-                    )
-                ),
+                self._restricted_reasoning_clause(),
             )
 
         self._refuse_spares_on_a_windowed_hybrid()
@@ -4672,7 +4775,7 @@ class LlamaCppBackend:
                 from inference.batched_engine import PersonaHead
 
                 _persona = getattr(seat, "persona", "default")
-                _read = self._level_head_tokens(_point.at, _persona)
+                _read = list(self._level_head(_persona, _point).tokens)
                 _tail = list(prompt_tokens[int(seat.static_len) :])
                 self._engine.install_head_sync(
                     seat,
@@ -4905,7 +5008,11 @@ class LlamaCppBackend:
         info["reasoning_head_installs"] = self._h_reasoning_installs
         info["reasoning_head_splices"] = self._h_reasoning_splices
         info["reasoning_head_replays"] = self._h_reasoning_replays
-        info["reasoning_head_reads"] = self._h_reasoning_head_reads
+        # read with a stateless request's own prompt, and read onto a sequence
+        # by the engine (a session's first turn, a splice, a restore)
+        info["reasoning_head_reads"] = self._h_reasoning_head_reads + (
+            0 if self._engine is None else int(self._engine.h_head_reads)
+        )
         for why, n in self._h_reasoning_kept.items():
             info[f"reasoning_head_kept_{why.value}"] = n
         counters = self._session_counters

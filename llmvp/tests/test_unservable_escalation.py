@@ -183,6 +183,7 @@ class TestTheBackendStopsTheProcess:
         b = self._backend(monkeypatch)
         b._engine = SimpleNamespace(
             health=lambda: {},
+            h_head_reads=0,
             h_decode_failures=3,
             h_latch_heals=2,
             h_unhealed_decode_failures=1,

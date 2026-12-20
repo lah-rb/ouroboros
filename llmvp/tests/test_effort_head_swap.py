@@ -53,6 +53,8 @@ class HeadEngine:
 
     install_head_sync = BatchedEngine.install_head_sync
     _install_head = BatchedEngine._install_head
+    _head_onto = BatchedEngine._head_onto
+    h_head_reads = 0
     splice_head_sync = BatchedEngine.splice_head_sync
     _seat_rm = BatchedEngine._seat_rm
     _drop_checkpoint = BatchedEngine._drop_checkpoint

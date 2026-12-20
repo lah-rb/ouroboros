@@ -199,7 +199,13 @@ def swap_engine(b, ctx, heads=None):
         sampler_factory=lambda req: None,
         is_eog=lambda tok: tok == EOG,
         seats=seats,
-        profile=CacheProfile(restricted=True, recurrent=True),
+        # a cache that keeps a stream per sequence reads as recurrent state
+        # with no window, as llama.cpp reports DeepSeek-V4's
+        profile=CacheProfile(
+            restricted=True,
+            recurrent=True,
+            seq_streams=bool(getattr(ctx, "seq_streams", False)),
+        ),
         options=engine_options(repetition_guard=lambda: None, long_cycle_guard=False),
     )
     eng._batch = RowBatch()
@@ -232,10 +238,12 @@ class SwapRig(Rig):
     cell cache, the head swap on (``key``). Each stream records the head the
     seat held."""
 
-    def __init__(self, *, key=True, heads=None):
+    def __init__(self, *, key=True, heads=None, ctx=None, prepare=None):
         self.tok = TextTok()
-        self.ctx = CellCtx(recurrent=True)
+        self.ctx = ctx or CellCtx(recurrent=True)
         b = swap_backend(key=key)
+        if prepare is not None:
+            prepare(b)  # before the seq map is planned
         b._ready_event.set()
         # the backend counts a turn's reasoning with the model's tokenizer
         b._primary_instance = SimpleNamespace(_model=self.tok)
@@ -468,21 +476,6 @@ def test_a_cache_that_keeps_a_stream_per_sequence_gets_no_reasoning_band(
     assert b._reasoning_band_levels() == ([] if streams else b._reasoning_pin_levels)
 
 
-def test_the_splice_refuses_a_cache_that_keeps_a_stream_per_sequence():
-    """Whatever the seat holds: the splice's second copy is ranged, and the
-    fake fails the test on one there, as llama.cpp asserts."""
-    from conftest import make_engine
-
-    ctx = CellCtx(recurrent=False, seq_streams=True)
-    eng, slots = make_engine(ctx, window=3)
-    # as llama.cpp reports DeepSeek-V4's cache: recurrent state, no window
-    eng.profile = CacheProfile(restricted=True, recurrent=True, seq_streams=True)
-    mark = len(ctx.ops)
-    with pytest.raises(RuntimeError, match="a stream per sequence"):
-        eng._splice_stale_body(slots[0], eng._persona_heads["default"])
-    assert ctx.ops[mark:] == []
-
-
 def test_a_native_range_carries_the_level_in_the_head():
     """deepseek41 writes every integer of 1-100 into its head. Until
     2026-12-18 only POINTS counted, the family's one point (0) made one line,
@@ -564,6 +557,343 @@ def test_a_stateless_completion_reads_its_levels_head_on_a_cache_with_no_band(
     health = b.get_health_status()
     assert health["reasoning_head_reads"] == 1
     assert health["reasoning_head_installs"] == 0
+
+
+# ── a session's level on a cache with no band: the head is read ────────
+#
+# The real backend over the real engine on a cache that keeps a stream per
+# sequence (CellCtx seq_streams; tests/test_stream_head_read.py holds the
+# engine's own tests). The level heads here are three tokens, the persona
+# head's length, each with its level in its last token.
+
+STREAM_WINDOW = 4
+
+
+def stream_backend(monkeypatch, binding, *, tail=True):
+    """deepseek41 as its cache serves it, the swap on: (backend, ctx, engine,
+    seat). ``tail``: whether the bundle has the tail copy."""
+    binding.bundle.has = lambda cap: tail or cap != "seq_cp_tail"
+    b = swap_backend(family="deepseek41")
+    monkeypatch.setattr(b, "_header_arch", lambda: "deepseek41")
+    b._ready_event.set()
+    ctx = CellCtx(
+        recurrent=False, seq_streams=True, tail_window=STREAM_WINDOW if tail else None
+    )
+    eng, seats = swap_engine(b, ctx)
+    assert eng.profile.seq_streams
+    b._engine, b._is_hybrid = eng, True
+    monkeypatch.setattr(b, "_level_head_tokens", lambda at, persona: [1, 2, 1000 + at])
+    assert seats[0].spare_seq is not None and eng._reasoning_heads == {}
+    return b, ctx, eng, seats[0]
+
+
+def _stream_counts(b) -> dict:
+    health = b.get_health_status()
+    return {
+        k.removeprefix("reasoning_head_"): v
+        for k, v in health.items()
+        if k.startswith("reasoning_head_") and v
+    }
+
+
+def test_a_sessions_first_turn_reads_the_head_at_its_level(
+    monkeypatch, ouro_test_binding
+):
+    """Turn 0 at a value inside the range: the seat is cleared and reads the
+    head written at that level, and the session runs on it (its base, its
+    prefix check and its telemetry all say that head). Until 2026-12-19 the
+    session kept the default head."""
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    mark = len(ctx.ops)
+    assert b._install_reasoning_head(seat, 37) is True
+    assert ctx.ops[mark:] == [
+        ("rm", seat.seq, 0, -1),
+        ("decode", tuple((seat.seq, p) for p in range(3))),
+    ]
+    assert seat.input_ids == [1, 2, 1037] and seat.static_len == 3
+    assert b._current_reasoning_line(seat) == b._resolve_head(37).line
+    assert b.reasoning_head_point(seat) == 37
+    assert (
+        b._session_head(seat).tokens == [1, 2, 1037] and b.session_base_len(seat) == 3
+    )
+    assert b.session_kv_prefix(seat, [70, 71]) == 0
+    # a cold seat (the gate's, a restore's) stands on the same head by its line
+    line = b._current_reasoning_line(seat)
+    assert b.head_of_line(seat, line) is b._session_head(seat)
+    assert b.head_of_line(seat, b._resolve_head(90).line) is None  # never read
+    assert _stream_counts(b) == {"installs": 1, "reads": 1}
+
+
+def test_a_later_turn_puts_its_levels_head_under_the_sessions_body(
+    monkeypatch, ouro_test_binding, caplog
+):
+    """A body at least a raw window long: the new level's head is read onto
+    the seat's spare, the body comes above it by the tail copy, and the seat
+    takes the assembly. The body's rows are the ones decoded under the old
+    head."""
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    _body(eng, seat, STREAM_WINDOW)
+    rows, ids = ctx.origins(seat.seq), list(seat.input_ids)
+    with caplog.at_level(logging.INFO):
+        assert b._splice_reasoning_head(seat, 90) is True
+    assert seat.input_ids == [1, 2, 1090] + ids[3:]
+    after = ctx.origins(seat.seq)
+    assert all(after[p] == rows[p] for p in range(3, len(ids)))
+    assert all(after[p] not in rows.values() for p in range(3))
+    assert b.reasoning_head_point(seat) == 90
+    assert _stream_counts(b) == {"splices": 1, "reads": 1}
+    assert "head read, body kept stale: its rows are the old head's" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_turn_with_no_level_puts_the_pinned_default_head_back(
+    monkeypatch, ouro_test_binding
+):
+    """After a turn at a level, a turn that asks none follows back to the
+    default: that head is pinned, so it is copied and nothing is read."""
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    assert b._install_reasoning_head(seat, 37) is True
+    _body(eng, seat, STREAM_WINDOW)
+    assert b._splice_reasoning_head(seat, None) is True
+    assert seat.input_ids[:3] == head_of(75) and seat._reasoning_current is None
+    assert _stream_counts(b) == {"installs": 1, "splices": 1, "reads": 1}
+    assert b._splice_reasoning_head(seat, None) is False  # already there
+
+
+def test_a_short_body_changes_level_by_a_replay(monkeypatch, ouro_test_binding, caplog):
+    """A body shorter than the raw window: the cache's tail copy cannot run
+    (rows of the old head would still be read), so the seat takes the new
+    head alone and the session replays its history under it. Exact."""
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    _body(eng, seat, STREAM_WINDOW - 1)
+    with caplog.at_level(logging.INFO):
+        assert b._splice_reasoning_head(seat, 90) is True
+    assert seat.input_ids == [1, 2, 1090] and ctx.positions(seat.seq) == [0, 1, 2]
+    assert b.session_kv_prefix(seat, [60, 61, 62]) == 0  # the whole body to replay
+    assert _stream_counts(b) == {"replays": 1, "reads": 1}
+    assert "its cache could not copy the body's tail now" in caplog.text
+
+
+def test_a_bundle_without_the_tail_copy_keeps_a_later_turns_head(
+    monkeypatch, ouro_test_binding, caplog
+):
+    """The first turn still reads its head (nothing sits above it). A later
+    turn keeps the head it has, counted under its own reason and said at
+    INFO: this bundle has no way to put another head under a body, and a
+    replay of the body on every level change is not asked of it."""
+    from inference.backends.llama_cpp_backend import HeadKept
+
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding, tail=False)
+    assert b._install_reasoning_head(seat, 37) is True
+    _body(eng, seat, STREAM_WINDOW)
+    mark = len(ctx.ops)
+    with caplog.at_level(logging.INFO):
+        assert b._splice_reasoning_head(seat, 90) is False
+        assert b._splice_reasoning_head(seat, None) is False
+    assert ctx.ops[mark:] == [] and seat.input_ids[:3] == [1, 2, 1037]
+    assert b._h_reasoning_kept[HeadKept.NO_BAND] == 2
+    assert b._h_reasoning_kept[HeadKept.NO_PIN] == 0
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_turn_at_0_keeps_the_sessions_head_on_that_cache(
+    monkeypatch, ouro_test_binding
+):
+    from inference.backends.llama_cpp_backend import HeadKept
+
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    _body(eng, seat, STREAM_WINDOW)
+    mark = len(ctx.ops)
+    assert b._install_reasoning_head(seat, 0) is False
+    assert b._splice_reasoning_head(seat, 0) is False
+    assert ctx.ops[mark:] == [] and b._h_reasoning_kept[HeadKept.NOT_THINKING] == 2
+
+
+def test_a_level_head_of_another_length_keeps_the_head_and_reads_nothing(
+    monkeypatch, ouro_test_binding
+):
+    from inference.backends.llama_cpp_backend import HeadKept
+
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    monkeypatch.setattr(
+        b, "_level_head_tokens", lambda at, persona: [1, 2, 3, 1000 + at]
+    )
+    _body(eng, seat, STREAM_WINDOW)
+    mark = len(ctx.ops)
+    assert b._splice_reasoning_head(seat, 90) is False
+    assert ctx.ops[mark:] == [] and b._h_reasoning_kept[HeadKept.UNEQUAL_LENGTH] == 1
+    assert seat.input_ids[:3] == head_of(75)
+
+
+def test_a_restore_reads_the_head_the_session_runs_on(monkeypatch, ouro_test_binding):
+    """A session on a level's head whose seat must be rebuilt (a dirty turn,
+    a context refresh): the restore reads that head again, not the default,
+    and the replay that follows is under it."""
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    assert b._install_reasoning_head(seat, 37) is True
+    _body(eng, seat, STREAM_WINDOW)
+    mark = len(ctx.ops)
+    b.restore_session_static(seat)
+    assert ctx.ops[mark:] == [
+        ("rm", seat.seq, 0, -1),
+        ("decode", tuple((seat.seq, p) for p in range(3))),
+    ]
+    assert seat.input_ids == [1, 2, 1037] and b.reasoning_head_point(seat) == 37
+    assert _stream_counts(b) == {"installs": 1, "reads": 2}
+
+
+def test_a_restore_waits_as_long_as_a_read_may_take(monkeypatch, ouro_test_binding):
+    """A copy is done inside the control op's usual bound; a read of a head is
+    a decode of its tokens (20 s for DeepSeek-V4.1-Flash-1214's on the rig),
+    and a restore that gave up after the copy's bound would fail a session
+    whose seat was being rebuilt correctly."""
+    from inference.batched_engine import CONTROL_TIMEOUT_S, HEAD_READ_TIMEOUT_S
+
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    waited: list = []
+
+    def control(fn):
+        fn()
+        return SimpleNamespace(result=lambda timeout: waited.append(timeout))
+
+    assert b._install_reasoning_head(seat, 37) is True
+    eng.control = control
+    b.restore_session_static(seat)
+    seat._reasoning_current = None  # a session on the default head: a copy
+    b.restore_session_static(seat)
+    assert waited == [HEAD_READ_TIMEOUT_S, CONTROL_TIMEOUT_S]
+
+
+def test_a_level_head_is_built_once_a_persona_and_line(monkeypatch, ouro_test_binding):
+    b, ctx, eng, seat = stream_backend(monkeypatch, ouro_test_binding)
+    built: list = []
+    monkeypatch.setattr(
+        b,
+        "_level_head_tokens",
+        lambda at, persona: built.append((at, persona)) or [1, 2, 1000 + at],
+    )
+    first = b._head_for_point(seat, b._resolve_head(37))
+    assert b._head_for_point(seat, b._resolve_head(37)) is first
+    assert not first.pinned and first.line == b._resolve_head(37).line
+    assert b._head_for_point(seat, b._resolve_head(90)) is not first
+    assert built == [(37, "default"), (90, "default")]
+    # the default level's head is the pinned persona head; a point that does
+    # not think has none to read
+    assert b._head_for_point(seat, b._resolve_head(None)).pinned
+    assert b._head_for_point(seat, b._resolve_head(0)) is None
+
+
+def test_the_boot_line_says_how_a_level_reaches_a_session(
+    monkeypatch, ouro_test_binding
+):
+    for tail, said in ((True, "goes under a session's body by the tail copy"),
+                       (False, "this bundle has no tail copy")):  # fmt: skip
+        b, *_ = stream_backend(monkeypatch, ouro_test_binding, tail=tail)
+        assert b._reads_level_heads() is True and b._seq_cp_tail() is tail
+        assert said in b._restricted_reasoning_clause()
+
+
+@pytest.fixture
+def stream_rig(monkeypatch, ouro_test_binding, swap_rig):
+    """swap_rig on a cache that keeps a stream per sequence: the real session
+    manager, backend and engine, no reasoning band, so every level's head is
+    read (the inkling family's graded points here: what matters is that none
+    is pinned). ``window``: the raw window a body must reach for the tail
+    copy; ``tail`` False: a bundle without that copy."""
+
+    def build(*, tail=True, window=1):
+        ouro_test_binding.bundle.has = lambda cap: tail or cap != "seq_cp_tail"
+
+        def prepare(b):
+            monkeypatch.setattr(b, "_header_arch", lambda: "deepseek41")
+            monkeypatch.setattr(
+                b, "_level_head_tokens", lambda at, persona: head_of(at)
+            )
+
+        r = swap_rig(
+            ctx=CellCtx(
+                recurrent=False,
+                seq_streams=True,
+                tail_window=window if tail else None,
+            ),
+            prepare=prepare,
+        )
+        assert r.eng.profile.seq_streams and r.eng._reasoning_heads == {}
+        return r
+
+    return build
+
+
+def test_a_session_follows_each_turns_effort_where_heads_are_read(stream_rig):
+    """Turns at 10, 100, 0, 50 and none through the real session manager: the
+    first turn reads its head, 100 and 50 are read and go under the body, the
+    0 turn keeps the 100 head with its gate closed, and the turn with no
+    effort takes the pinned default back by a copy. After every turn the
+    session holds the template's conversation."""
+    r = stream_rig()
+    sid = r.start()
+    turns = [
+        (10, "Hi?", thinks("Greet.", "Hello."), "Hello."),
+        (100, "2+2?", thinks("Add.", "4."), "4."),
+        (0, "3+3?", SHUT.format(say="6."), "6."),
+        (50, "4+4?", thinks("Add again.", "8."), "8."),
+        (None, "5+5?", thinks("Once more.", "10."), "10."),
+    ]
+    done: list = []
+    for effort, prompt, text, content in turns:
+        r.turn(sid, prompt, text, effort=effort)
+        done.append((prompt, content))
+        assert r.held(sid) == r.history_form(done), effort
+    assert [h for h, _ in r.heads_seen] == [
+        head_of(at) for at in (10, 100, 100, 50, 75)
+    ]
+    assert r.mgr._sessions[sid].last_head_point == 75
+    assert r.counts() == {
+        "reasoning_head_installs": 1,
+        "reasoning_head_splices": 3,
+        "reasoning_head_replays": 0,
+        "reasoning_head_reads": 3,
+        "reasoning_head_kept_not_thinking": 1,
+        "reasoning_head_kept_unequal_length": 0,
+        "reasoning_head_kept_no_pin": 0,
+        "reasoning_head_kept_no_band": 0,
+        "reasoning_head_kept_copy_failed": 0,
+    }
+
+
+def test_a_session_changes_level_by_a_replay_where_the_tail_copy_cannot_run(
+    stream_rig,
+):
+    """A body shorter than the raw window: the seat takes the new head alone
+    and the session's earlier turns are replayed under it. After the turn the
+    session holds the template's conversation, as after a splice."""
+    r = stream_rig(window=10_000)
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    assert r.heads_seen[-1][0] == head_of(100)
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+    counts = r.counts()
+    assert counts["reasoning_head_replays"] == 1
+    assert counts["reasoning_head_splices"] == 0
+    assert counts["reasoning_head_reads"] == 2
+
+
+def test_a_session_keeps_its_first_head_on_a_bundle_without_the_tail_copy(
+    stream_rig,
+):
+    r = stream_rig(tail=False)
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    r.turn(sid, "3+3?", thinks("Add.", "6."), effort=None)
+    assert [h for h, _ in r.heads_seen] == [head_of(10)] * 3
+    assert r.held(sid) == r.history_form(
+        [("Hi?", "Hello."), ("2+2?", "4."), ("3+3?", "6.")]
+    )
+    counts = r.counts()
+    assert counts["reasoning_head_kept_no_band"] == 2
+    assert counts["reasoning_head_reads"] == 1 and counts["reasoning_head_splices"] == 0
 
 
 def test_admission_counts_the_reasoning_band_on_the_restricted_profile():

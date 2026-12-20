@@ -75,6 +75,7 @@ def test_health_reports_both_context_limits():
     assert info["model_max_context"] == 131072  # the model max context
     be._engine = SimpleNamespace(
         health=lambda: {"kv_pool_tokens": 393216},
+        h_head_reads=0,
         _flow_pins={},
         **dict.fromkeys(
             (

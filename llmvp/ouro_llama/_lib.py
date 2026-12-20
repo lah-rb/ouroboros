@@ -48,6 +48,7 @@ CAPS = {
     "ctx_other": 1 << 12,
     "mtmd_device": 1 << 13,
     "seq_cp_applied": 1 << 14,
+    "seq_cp_tail": 1 << 15,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
@@ -297,6 +298,14 @@ SIGNATURES: dict[str, tuple] = {
 }
 
 
+#: Functions a bundle exports only with the named capability (ouro_llama.h marks each with its OURO_CAP_*), declared
+#: after the capabilities are read. A bundle built from a tree without the feature loads without them.
+CAP_SIGNATURES: dict[str, dict[str, tuple]] = {
+    "seq_cp_tail": {
+        "ouro_memory_seq_cp_tail_ok": (c_bool, [c_void_p, c_int32, c_int32, c_int32]),
+    },
+}
+
 #: libggml's device enumeration (ggml-backend.h), called through the tree's libllama, which links libggml. Not
 #: shim functions, so not in SIGNATURES (the shim header's table); declared when first used (Bundle.gpu_devices).
 GGML_DEVICE_SIGNATURES: dict[str, tuple] = {
@@ -384,6 +393,13 @@ class Bundle:
                 f"bundle {path} has shim ABI {abi}, this package speaks {ABI_VERSION}"
             )
         self.caps_bits = int(self.lib.ouro_caps())
+        for cap, signatures in CAP_SIGNATURES.items():
+            if not self.has(cap):
+                continue
+            for name, (res, args) in signatures.items():
+                fn = getattr(self.lib, name)
+                fn.restype = res
+                fn.argtypes = args
         self.build_info = json.loads(self.lib.ouro_build_info().decode())
         self._log_cb = None  # keeps the ctypes callback alive
         self.lib.ouro_backend_init()

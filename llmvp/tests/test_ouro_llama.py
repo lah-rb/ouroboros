@@ -282,16 +282,45 @@ def test_every_header_function_is_bound():
     Python calls leaves the shim."""
     import re
 
-    from ouro_llama._lib import SIGNATURES
+    from ouro_llama._lib import CAP_SIGNATURES, SIGNATURES
 
     declared = set(
         re.findall(r"^OURO_API\b[^;(]*?\b(ouro_\w+)\s*\(", HEADER.read_text(), re.M)
     )
     assert declared, "no OURO_API declarations read from the header"
-    assert declared == set(SIGNATURES), (
-        sorted(set(SIGNATURES) - declared),
-        sorted(declared - set(SIGNATURES)),
+    bound = set(SIGNATURES) | {n for sigs in CAP_SIGNATURES.values() for n in sigs}
+    assert declared == bound, (sorted(bound - declared), sorted(declared - bound))
+
+
+def test_a_function_exported_with_a_capability_is_bound_only_with_it():
+    """A function only some trees can provide sits behind the preprocessor in
+    the header and behind its capability in Python: a bundle built without it
+    has no such symbol, and declaring it at load would refuse that bundle."""
+    from types import SimpleNamespace
+
+    from ouro_llama._lib import CAP_SIGNATURES, CAPS, SIGNATURES
+    from ouro_llama.core import Context
+
+    header = HEADER.read_text()
+    assert CAP_SIGNATURES
+    for cap, signatures in CAP_SIGNATURES.items():
+        assert cap in CAPS and signatures, cap
+        for name in signatures:
+            assert name not in SIGNATURES, name
+            before = header[: header.index(f" {name}(")]
+            assert before.rfind("#if ") > before.rfind("#endif"), name
+            assert f"OURO_CAP_{cap.upper()}" in before[before.rfind("#if ") :], name
+
+    asked = []
+    lib = SimpleNamespace(
+        ouro_memory_seq_cp_tail_ok=lambda h, a, b, p0: asked.append((a, b, p0)) or 1
     )
+    ctx = Context.__new__(Context)
+    ctx.h, ctx.lib = object(), lib
+    ctx.b = SimpleNamespace(has=lambda cap: False)
+    assert ctx.memory_seq_cp_tail_ok(0, 2, 1897) is False and asked == []
+    ctx.b = SimpleNamespace(has=lambda cap: cap == "seq_cp_tail")
+    assert ctx.memory_seq_cp_tail_ok(0, 2, 1897) is True and asked == [(0, 2, 1897)]
 
 
 def test_a_second_bundle_in_one_process_is_refused(tmp_path, monkeypatch):

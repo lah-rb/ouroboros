@@ -2431,14 +2431,15 @@ class Worker:
             await run_in_threadpool(fn, seat, effort)
 
     async def head_install(self, seat: Any, line: str) -> None:
-        """The pinned head of ``line`` forked whole onto the cold ``seat``, as a session's turn-0 install forks it
-        (exact on both profiles), under the outer guard."""
+        """The head of ``line`` put whole onto the cold ``seat``, as a session's turn-0 install puts it (forked if
+        it is pinned, read if this model reads its level heads: exact either way), under the outer guard."""
         from starlette.concurrency import run_in_threadpool
 
-        head = self.backend._head_for_line(seat, line)
+        head = self.backend.head_of_line(seat, line)
         if head is None:
             raise RuntimeError(
-                f"no head is pinned for the line {line!r}: a cold seat cannot take the head the session ran on"
+                f"no head is pinned or was read for the line {line!r}: a cold seat cannot take the head the "
+                "session ran on"
             )
         async with self.backend.generation_guard():
             await run_in_threadpool(self.backend._engine.install_head_sync, seat, head)

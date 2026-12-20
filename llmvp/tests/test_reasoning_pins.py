@@ -213,10 +213,14 @@ class _FakeHeadEngine:
 
     def __init__(self, backend, persona_len=4, reasoning_len=4):
         self._persona_heads = {
-            "default": SimpleNamespace(seq=1, n_tokens=persona_len, tokens=[1] * 4)
+            "default": SimpleNamespace(
+                seq=1, n_tokens=persona_len, tokens=[1] * 4, pinned=True
+            )
         }
         self._reasoning_heads = {
-            line: SimpleNamespace(seq=100 + i, n_tokens=reasoning_len, tokens=[9] * 4)
+            line: SimpleNamespace(
+                seq=100 + i, n_tokens=reasoning_len, tokens=[9] * 4, pinned=True
+            )
             for i, line in enumerate(backend._reasoning_pins)
         }
         self.ops = []

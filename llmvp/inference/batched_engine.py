@@ -56,6 +56,28 @@ The scratch is empty between control ops, which the decode thread runs one
 at a time, so one serves every seat and never meets a seat's spare (a turn
 checkpoint armed or taken later in the turn is untouched by it).
 
+HEAD READ AND THE TAIL COPY (2026-12-19; a cache that keeps a stream per
+sequence, ``CacheProfile.seq_streams``: DeepSeek-V4's). Such a cache has no
+reasoning band: a pinned level would be one more set of its caches, and its
+levels are a native range (1-100). A level's head is therefore NOT pinned
+(``PersonaHead.pinned`` False) and a sequence takes it by reading its tokens
+(_head_onto: a decode on the decode thread, inside the control op; exact, at
+the price of the read). A seat with no body reads it whole (a session's
+first turn; a restore). A seat with a body takes [new head][body] by the
+same two steps as the hybrid splice, with the seat's SPARE as the scratch
+(its turn checkpoint goes first; the spare is empty between turns): the head
+lands on the spare (read, or copied whole when it is the pinned persona
+head), then ``seq_cp(seat -> spare, head_len, end)``, the TAIL copy, which
+that cache implements only where its bundle says so and only when it can be
+done soundly (``memory_seq_cp_tail_ok``: the body is at least one raw window
+long, so the raw rows come whole from the seat and none below the head's end
+is read again; the compressed rows of the head's blocks are the new head's,
+every later row and the unfinished block's state the seat's). The body's
+rows are the old head's: STALE, as in the hybrid splice. Where the tail copy
+cannot run (a body shorter than the window, a pending rollback, a bundle
+without it) the head just read moves onto the cleared seat whole and the
+session replays its history under it (HeadSplice.REPLAYED): exact.
+
 TURN CHECKPOINTS (2026-12-14, ~/tmp/test_audit/apply/s-rollback_design.md
 §4.2-4.3). A session whose format family drops an earlier turn's reasoning
 (core.config.drops_prior_reasoning) puts its seat back, after the turn, to a
@@ -312,7 +334,11 @@ class FlowPin:
 
 @dataclass
 class PersonaHead:
-    """A pinned persona static head: its seq id and the tokens it holds.
+    """A persona static head: its seq id and the tokens it holds. Pinned on a
+    sequence of its own (``seq`` >= 0: a seat takes it by a whole-sequence
+    copy), or NOT pinned (``seq`` < 0, ``pinned`` False): a reasoning level's
+    head on a cache that has no band for it, which a sequence takes by READING
+    its tokens (BatchedEngine._head_onto; HEAD READ in the module doc).
 
     A head pinned with images (knowledge.images) holds MEDIA_SENTINEL for
     each POSITION an image takes; under M-RoPE an image takes more cells than
@@ -331,6 +357,25 @@ class PersonaHead:
     @property
     def n_tokens(self) -> int:
         return len(self.tokens)
+
+    @property
+    def pinned(self) -> bool:
+        return int(self.seq) >= 0
+
+
+#: Seconds a control op that READS a head may take (install_head_sync,
+#: splice_stale_body_sync, a restore onto an unpinned head). A pinned head is a
+#: copy, inside CONTROL_TIMEOUT_S. DeepSeek-V4.1-Flash-1214's 1,897-token head
+#: read in 20 s on lean 1 and 23.5 s exact (2026-12-18); the bound is for a
+#: head ten times that on a model reading ten times slower.
+HEAD_READ_TIMEOUT_S = 1800
+#: Seconds any other head op may take (copies).
+CONTROL_TIMEOUT_S = 30
+
+
+def head_op_timeout(head: "PersonaHead") -> int:
+    """How long a control op that puts ``head`` on a sequence may take."""
+    return CONTROL_TIMEOUT_S if head.pinned else HEAD_READ_TIMEOUT_S
 
 
 # ----------------------------------------------------------------------
@@ -921,7 +966,10 @@ class HeadSplice(Enum):
     #: the body would take its recurrent state from before the cut. The seat
     #: was cleared (which drops the pending cut with its cells) and the head
     #: forked whole onto it; its session replays its history under the new
-    #: head. Exact, at the price of one re-read of that history.
+    #: head. Exact, at the price of one re-read of that history. The same on
+    #: a cache that keeps a stream per sequence when its tail copy cannot run
+    #: (memory_seq_cp_tail_ok: a body shorter than the raw window, a bundle
+    #: without the copy): the head moved onto the cleared seat whole.
     REPLAYED = "replayed"
 
 
@@ -1043,6 +1091,9 @@ class BatchedEngine:
         self.h_checkpoint_restores = 0
         self.h_checkpoint_restore_failures = 0
         self.h_checkpoint_drops = 0
+        # heads READ onto a sequence (_head_onto, an unpinned head): each is
+        # a decode of the head's tokens inside a control op
+        self.h_head_reads = 0
         # With a drafter (module doc, TURN CHECKPOINTS, "With a drafter"): the
         # cuts of a draft's rejected rows from a seat whose checkpoint is
         # armed, and of them the cuts in the seat's first decode after the
@@ -2659,16 +2710,71 @@ class BatchedEngine:
 
     # -- seat operations (call via control()) ----------------------------------
 
+    def _head_onto(self, seq: int, head: PersonaHead) -> None:
+        """Put ``head`` on the EMPTY sequence ``seq`` (DECODE THREAD): a
+        whole-sequence copy of a pinned head, a read of the tokens of one
+        that is not pinned (module doc, HEAD READ). A head with no tokens
+        leaves the sequence empty. A read that fails leaves the sequence
+        cleared and raises."""
+        ctx = self._llama._ctx
+        if head.n_tokens <= 0:
+            return
+        if head.pinned:
+            ctx.memory_seq_cp(head.seq, seq, -1, -1)
+            return
+        if any(int(t) < 0 for t in head.tokens):
+            raise RuntimeError(
+                f"head {head.name!r} is not pinned and holds image rows "
+                "(MEDIA_SENTINEL): only a head of text can be read onto a sequence"
+            )
+        try:
+            self._eval_tokens(seq, 0, head.tokens, "head read")
+        except RuntimeError:
+            ctx.memory_seq_rm(seq, 0, -1)
+            raise
+        self.h_head_reads += 1
+
+    def _eval_tokens(self, seq: int, pos: int, tokens: List[int], what: str) -> int:
+        """Decode plain text tokens onto ``seq`` from position ``pos``, in
+        passes of n_batch at most, outside every stream (DECODE THREAD).
+        Returns the position after the last one."""
+        batch = self._ensure_batch()
+        i = 0
+        while i < len(tokens):
+            take = tokens[i : i + self._n_batch]
+            batch.reset()
+            for tok in take:
+                batch.add_token(int(tok), pos, [seq], False)
+                pos += 1
+            ret = self._llama._ctx.decode(batch)
+            if ret != 0:
+                raise RuntimeError(
+                    f"{what}: text decode ret={ret} at pos {pos} on seq {seq}"
+                )
+            i += len(take)
+        return pos
+
     def _install_head(self, slot: SeqSlot, head: PersonaHead) -> None:
-        """Whole-seq replace of a seat's KV with a pinned head (DECODE THREAD):
-        the seq cleared, the head's cells shared onto it, and the state of a
+        """Whole-seq replace of a seat's KV with a head (DECODE THREAD): the
+        seq cleared, the head put on it (_head_onto: a pinned head's cells
+        shared onto it, an unpinned head's tokens read), and the state of a
         seat that holds only that head. The one way a seat is put back to a
         head: a new session (prepare_seat), a head swap (install_head_sync)
         and a purge to the head (_purge_seat)."""
         self._drop_checkpoint(slot)
         self._seat_rm(slot.seq, 0, -1)
-        if head.n_tokens > 0:
-            self._llama._ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
+        try:
+            self._head_onto(slot.seq, head)
+        except RuntimeError:
+            # the seat holds nothing now: its owner replays (as after a scrub)
+            slot.n_tokens = 0
+            slot.static_len = 0
+            slot.input_ids = []
+            slot.has_media = False
+            slot.cell_debt = 0
+            slot._reasoning_current = None
+            slot._needs_context_refresh = True
+            raise
         slot.n_tokens = head.n_tokens
         slot.static_len = head.n_tokens
         slot.input_ids = list(head.tokens)
@@ -2922,23 +3028,13 @@ class BatchedEngine:
         entirely — it exists for the batched-vision install, where the
         text segments AROUND an image must land on the seq before the
         generation stream is admitted."""
-        batch = self._ensure_batch()
-        pos = slot.n_tokens
         i = 0
         while i < len(tokens):
             take = tokens[i : i + self._n_batch]
-            batch.reset()
-            for tok in take:
-                batch.add_token(int(tok), pos, [slot.seq], False)
-                pos += 1
-            ret = self._llama._ctx.decode(batch)
-            if ret != 0:
-                raise RuntimeError(
-                    f"vision install: text decode ret={ret} at pos {pos} "
-                    f"on seq {slot.seq}"
-                )
+            slot.n_tokens = self._eval_tokens(
+                slot.seq, slot.n_tokens, take, "vision install"
+            )
             slot.input_ids.extend(int(t) for t in take)
-            slot.n_tokens = pos
             i += len(take)
 
     def eval_embd_on_slot(
@@ -3044,11 +3140,13 @@ class BatchedEngine:
         return marked
 
     def install_head_sync(self, slot: SeqSlot, head: PersonaHead) -> None:
-        """Whole-seq replace of a seat's content with a pinned head (persona
-        or reasoning level) — sound only at turn 0, before anything sits
-        above the head. Blocking (control op)."""
+        """Whole-seq replace of a seat's content with a head (persona or
+        reasoning level; copied if pinned, read if not) — sound only at turn
+        0, before anything sits above the head. Blocking (control op)."""
 
-        self.control(lambda: self._install_head(slot, head)).result(timeout=30)
+        self.control(lambda: self._install_head(slot, head)).result(
+            timeout=head_op_timeout(head)
+        )
 
     def splice_head_sync(self, slot: SeqSlot, head: PersonaHead) -> bool:
         """Mid-session head SPLICE: replace ONLY the head span [0, head_len)
@@ -3088,7 +3186,7 @@ class BatchedEngine:
         op), between a session's turns: the caller holds the backend's
         generation_guard (the turn's outer guard). Returns what it did."""
         return self.control(lambda: self._splice_stale_body(slot, head)).result(
-            timeout=30
+            timeout=head_op_timeout(head)
         )
 
     def _splice_stale_body(self, slot: SeqSlot, head: PersonaHead) -> HeadSplice:
@@ -3118,26 +3216,33 @@ class BatchedEngine:
                 "model with recurrent state (the backend refuses the head swap "
                 "on any other restricted cache at load)"
             )
-        if self.profile.seq_streams:
-            # llama.cpp reports this cache as recurrent state with no window,
-            # so the check above lets it through, and the body's ranged copy
-            # is an assertion in it ("DSV4 only supports full sequence
-            # copies"): the server would abort. The backend plans no
-            # reasoning band and no scratch there (2026-12-18).
-            raise RuntimeError(
-                "the stale-body splice copies a range between two sequences, "
-                "and this cache keeps a stream per sequence and takes whole "
-                "copies only: no head is spliced here (the backend pins no "
-                "level head on such a cache; a stateless request reads its "
-                "level's head)"
-            )
-        scratch = self._seq_map.splice_scratch
-        if scratch is None:
-            raise RuntimeError(
-                "the stale-body splice needs the seq map's splice scratch, which "
-                "the backend plans with the reasoning band (reasoning_head_swap "
-                "on the restricted profile)"
-            )
+        streams = self.profile.seq_streams
+        if streams:
+            # No band and no scratch on this cache (module doc, HEAD READ):
+            # the seat's spare is the scratch, and the body comes by the
+            # cache's tail copy, asked for below (memory_seq_cp_tail_ok).
+            scratch = slot.spare_seq
+            if scratch is None:
+                raise RuntimeError(
+                    f"a head splice on seq {slot.seq} needs the seat's spare "
+                    "sequence as its scratch on a cache that keeps a stream per "
+                    "sequence, and this context has no spare band (the backend "
+                    "plans one for a family that drops earlier reasoning)"
+                )
+        else:
+            scratch = self._seq_map.splice_scratch
+            if scratch is None:
+                raise RuntimeError(
+                    "the stale-body splice needs the seq map's splice scratch, "
+                    "which the backend plans with the reasoning band "
+                    "(reasoning_head_swap on the restricted profile)"
+                )
+            if not head.pinned:
+                raise RuntimeError(
+                    f"head {head.name!r} is not pinned: a head is read only on "
+                    "a cache that keeps a stream per sequence (this one pins "
+                    "its levels on the reasoning band)"
+                )
         occupant = self._occupant(slot)
         if occupant is not None:
             raise RuntimeError(
@@ -3158,8 +3263,28 @@ class BatchedEngine:
             self._install_head(slot, head)
             return HeadSplice.REPLAYED
         ctx = self._llama._ctx
+        if streams:
+            # the scratch is the seat's spare: its checkpoint (the seat under
+            # the old head) goes before anything lands there
+            self._drop_checkpoint(slot)
         ctx.memory_seq_rm(scratch, 0, -1)
-        ctx.memory_seq_cp(head.seq, scratch, -1, -1)
+        self._head_onto(scratch, head)
+        if streams and not ctx.memory_seq_cp_tail_ok(slot.seq, scratch, hlen):
+            # The exact route: the head on the scratch moves onto the cleared
+            # seat whole, and the session replays its history under it.
+            self._seat_rm(slot.seq, 0, -1)
+            ctx.memory_seq_cp(scratch, slot.seq, -1, -1)
+            ctx.memory_seq_rm(scratch, 0, -1)
+            if int(ctx.memory_seq_pos_max(slot.seq)) != hlen - 1:
+                self._scrub_seat(slot, f"the head's move did not end at {hlen - 1}")
+                return HeadSplice.SCRUBBED
+            slot.n_tokens = hlen
+            slot.static_len = hlen
+            slot.input_ids = list(head.tokens)
+            slot.has_media = False
+            slot.cell_debt = self._fork_debt(head)
+            slot._reasoning_current = head.line
+            return HeadSplice.REPLAYED
         ctx.memory_seq_cp(slot.seq, scratch, hlen, -1)
         if int(ctx.memory_seq_pos_max(scratch)) != n - 1:
             ctx.memory_seq_rm(scratch, 0, -1)
@@ -3699,6 +3824,7 @@ class BatchedEngine:
             "cache_strategy": self.profile.strategy,
             "hybrid_refusals": self.h_hybrid_refusals,
             "hybrid_scrubs": self.h_hybrid_scrubs,
+            "head_reads": self.h_head_reads,
             # Turn checkpoints (module doc): the seats with a spare, and the
             # counts (captures = restores + restore failures + drops + armed).
             "checkpoint_spares": sum(

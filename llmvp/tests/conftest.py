@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 import pytest
 
@@ -602,8 +602,14 @@ class CellCtx:
       * a whole seq_cp REPLACES the destination with copies of the source's
         cells, complete when it returns (the shim's seq_cp_applied, which the
         backend demands of the bundle; llama.cpp alone queues the buffers for
-        the next decode); a ranged one fails the test (llama.cpp asserts
-        "DSV4 only supports full sequence copies");
+        the next decode);
+      * the TAIL copy, seq_cp(src, dst, p0 > 0, -1) (2026-12-19, the tree's
+        llama_kv_cache_dsv4::seq_cp_tail): the destination keeps what it holds
+        below p0 and gets copies of the source's cells from p0 on. Only where
+        memory_seq_cp_tail_ok says so: a cache built with ``tail_window`` (the
+        raw window the source must reach past p0; None is a bundle without
+        the copy), a destination that ends at p0 - 1. Any other ranged copy
+        fails the test, as the tree aborts on it;
       * a seq_rm is whole, or a tail cut past the sequence's end; a cut
         through positions it holds, or a ranged one, is refused (False: no
         rollback ring is modelled);
@@ -611,11 +617,21 @@ class CellCtx:
         boundary, so that nothing is cut back inside the window).
     """
 
-    def __init__(self, recurrent: bool = True, seq_streams: bool = False) -> None:
+    def __init__(
+        self,
+        recurrent: bool = True,
+        seq_streams: bool = False,
+        tail_window: Optional[int] = None,
+    ) -> None:
         assert not (recurrent and seq_streams), "one kind of cache a test"
+        assert tail_window is None or seq_streams, "the tail copy is that cache's"
         self.recurrent = recurrent
         self.seq_streams = seq_streams
+        self.tail_window = tail_window
         self.cells: dict = {}  # cell id -> [pos, set of seqs]
+        # cell id -> the DECODED cell its bytes are (itself, or what a copy
+        # between two streams copied): which decode a row came from
+        self.origin: dict = {}
         self.tails: dict = {}  # seq -> ((cell, pos), ...) its state absorbed
         self._next = 0
         self.ops: list = []
@@ -643,6 +659,12 @@ class CellCtx:
     def positions(self, seq: int) -> list:
         return sorted(pos for pos, tags in self.cells.values() if seq in tags)
 
+    def origins(self, seq: int) -> dict:
+        """pos -> the decoded cell ``seq``'s row at pos came from."""
+        return {
+            pos: self.origin[c] for c, (pos, tags) in self.cells.items() if seq in tags
+        }
+
     def lose(self, seq: int, pos: int) -> None:
         """llama.cpp gave ``seq``'s cell at ``pos`` away behind the engine's back."""
         for cell in self.cells.values():
@@ -661,14 +683,40 @@ class CellCtx:
         )
 
     # -- the context ----------------------------------------------------
-    def _new(self, pos: int, tags: set) -> int:
+    def _new(self, pos: int, tags: set, origin: Optional[int] = None) -> int:
         self.cells[self._next] = [pos, set(tags)]
+        self.origin[self._next] = self._next if origin is None else origin
         self._next += 1
         return self._next - 1
 
     def _gc(self) -> None:
         for c in [c for c, (_, tags) in self.cells.items() if not tags]:
             del self.cells[c]
+            del self.origin[c]
+
+    def _copies(self, src: int, dst: int, lo: int) -> None:
+        """Copies of ``src``'s cells from position ``lo`` on, in ``dst``'s
+        own stream."""
+        rows = [
+            (pos, self.origin[c])
+            for c, (pos, tags) in list(self.cells.items())
+            if src in tags and pos >= lo
+        ]
+        for pos, origin in sorted(rows):
+            self._new(pos, {dst}, origin)
+
+    def _tail_ok(self, src, dst, p0) -> bool:
+        if not self.seq_streams or self.tail_window is None:
+            return False
+        if src == dst or p0 <= 0:
+            return False
+        if max(self.positions(dst), default=-1) != p0 - 1:
+            return False
+        return max(self.positions(src), default=-1) - p0 + 1 >= self.tail_window
+
+    def memory_seq_cp_tail_ok(self, src, dst, p0) -> bool:
+        self.ops.append(("tail_ok", src, dst, p0))
+        return self._tail_ok(src, dst, p0)
 
     def decode(self, batch) -> int:
         rows = tuple((seqs[0], pos) for _, pos, seqs, _ in batch.rows)
@@ -707,16 +755,19 @@ class CellCtx:
     def memory_seq_cp(self, src, dst, p0, p1):
         self.ops.append(("cp", src, dst, p0, p1))
         if self.seq_streams:
+            if p0 > 0 and p1 < 0 and self._tail_ok(src, dst, p0):
+                self._copies(src, dst, p0)
+                return
             if not (p0 <= 0 and p1 < 0):
                 pytest.fail(
                     f"ranged seq_cp({src}, {dst}, {p0}, {p1}) on a cache with a "
-                    "stream per sequence: llama.cpp asserts"
+                    "stream per sequence where its tail copy cannot run: the "
+                    "tree aborts"
                 )
             for tags in self.cells.values():
                 tags[1].discard(dst)
             self._gc()
-            for pos in self.positions(src):
-                self._new(pos, {dst})
+            self._copies(src, dst, 0)
             return
         if self.recurrent and (p0, p1) != (-1, -1):
             splice = p0 > 0 and p1 < 0 and self.positions(dst) == list(range(p0))
@@ -902,6 +953,9 @@ class SeatEngine:
     """Just enough engine surface for acquire/release/_batched_stream:
     synchronous control ops, recorded seat/cancel calls, a stream registry
     the reaper snapshots."""
+
+    #: heads read onto a sequence (BatchedEngine.h_head_reads): none here
+    h_head_reads = 0
 
     def __init__(self):
         head = SimpleNamespace(seq=1, n_tokens=0, tokens=[])

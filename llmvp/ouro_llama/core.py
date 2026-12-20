@@ -563,6 +563,16 @@ class Context:
     def memory_seq_cp(self, seq_id_src: int, seq_id_dst: int, p0: int, p1: int) -> None:
         self.lib.ouro_memory_seq_cp(self.h, seq_id_src, seq_id_dst, p0, p1)
 
+    def memory_seq_cp_tail_ok(self, seq_id_src: int, seq_id_dst: int, p0: int) -> bool:
+        """Whether ``memory_seq_cp(seq_id_src, seq_id_dst, p0, -1)`` with p0 > 0 can run now between two streams
+        of a cache (ouro_llama.h, OURO_CAP_SEQ_CP_TAIL). False on a bundle without the capability: its tree
+        refuses such a copy."""
+        if not self.b.has("seq_cp_tail"):
+            return False
+        return bool(
+            self.lib.ouro_memory_seq_cp_tail_ok(self.h, seq_id_src, seq_id_dst, p0)
+        )
+
     def memory_seq_keep(self, seq_id: int) -> None:
         self.lib.ouro_memory_seq_keep(self.h, seq_id)
 

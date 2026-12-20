@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.4.0"
+#define OURO_SHIM_VERSION "0.5.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -107,6 +107,9 @@ uint64_t ouro_caps(void) {
 #endif
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_memory_update
     c |= OURO_CAP_SEQ_CP_APPLIED;
+#endif
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_memory_seq_cp_tail_ok
+    c |= OURO_CAP_SEQ_CP_TAIL;
 #endif
     return c;
 }
@@ -1041,6 +1044,10 @@ void ouro_memory_clear(ouro_context * c, bool data) { if (c) llama_memory_clear(
 bool ouro_memory_seq_rm(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1) { return c && llama_memory_seq_rm(mem(c), s, p0, p1); }
 void ouro_memory_seq_cp(ouro_context * c, ouro_seq a, ouro_seq b, ouro_pos p0, ouro_pos p1) {
     if (!c) return;
+    // A ranged copy between two streams of a cache (OURO_CAP_SEQ_CP_TAIL) reads the source's rows at this call:
+    // whatever the context is still computing must have landed. A whole copy is queued and applied behind a
+    // synchronize of the tree's own.
+    if (p0 > 0) llama_synchronize(c->c);
     llama_memory_seq_cp(mem(c), a, b, p0, p1);
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_memory_update
     // OURO_CAP_SEQ_CP_APPLIED. llama.cpp copies the cells' bookkeeping here and, between two streams of a cache,
@@ -1051,6 +1058,11 @@ void ouro_memory_seq_cp(ouro_context * c, ouro_seq a, ouro_seq b, ouro_pos p0, o
     llama_memory_update(c->c);
 #endif
 }
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_memory_seq_cp_tail_ok
+bool ouro_memory_seq_cp_tail_ok(ouro_context * c, ouro_seq a, ouro_seq b, ouro_pos p0) {
+    return c && llama_memory_seq_cp_tail_ok(c->c, a, b, p0);
+}
+#endif
 void ouro_memory_seq_keep(ouro_context * c, ouro_seq s) { if (c) llama_memory_seq_keep(mem(c), s); }
 void ouro_memory_seq_add(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1, ouro_pos d) { if (c) llama_memory_seq_add(mem(c), s, p0, p1, d); }
 void ouro_memory_seq_div(ouro_context * c, ouro_seq s, ouro_pos p0, ouro_pos p1, int32_t d) { if (c) llama_memory_seq_div(mem(c), s, p0, p1, d); }
