@@ -68,8 +68,11 @@ they were.
   boss and the conch included. Dropping the key locks the gate again. A load with no save prints the raw OS error.
   Run from another directory, a `FileNotFoundError` traceback.
 - **Code fences in three shipped files:** `README.md` ends in a fence and "```gitignore", `.python-version` is
-  "3.11" and a fence. The judge labels it interaction. It is the scaffolding step's reply split into files with
-  its fences left in: a framework lead, not chased here.
+  "3.11" and a fence. The judge labels it interaction. Traced afterwards to the scaffolding reply
+  (`project_ops/plan_setup`): the model opened the README's block with a four-backtick fence, because the README
+  holds a code block of its own, and closed it with three. The splitter cuts at the `# === FILE:` markers, so
+  each file kept the fence lines that follow it. The model's slip; whether the splitter should drop fence lines
+  at a file's end is the operator's call.
 
 **What it confirms from the smoke.** The conch in plain view before the stone is touched; a dropped weapon still
 equipped; monsters that bar nothing and fights that can be walked out of; a monster whole again after a load;
