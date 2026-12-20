@@ -121,13 +121,20 @@
 # prefilled in 190.9 s (126 tok/s); decode 19–23 tok/s. Three passes through
 # the middle layers are paid on every token.
 #
-# ── 6. CONTEXT CEILING: NOT PROBED ───────────────────────────────────
+# ── 6. CONTEXT CEILING: PROBED 2026-12-20 ON THE MAC ─────────────────
 # n_ctx is 262,144 on purpose, a quarter of the trained range (which
 # model_max_context states, since 2026-12-20). The context probe opens
 # its ladder just under the physical ceiling; at the measured 192 KiB/token
 # that is about 500k tokens and 120 GB of this machine's 137, and nothing
 # asked of this model so far needs more than this. 262,144 itself loaded and
 # decoded.
+# The probe (2026-12-20, the operator: "Measure the context while the machines
+# are free"; --probe-no-write, values copied here): the arithmetic's 503,808
+# and every rung down to 339,968 failed at the first decode (measured overhead
+# 3.8 GB over the formula); 319,488, 324,608 and 327,680 passed (three
+# completions each; at 327,680 the KV was 61,440 MiB and the machine's wired
+# peak 125.5 GB); 329,728 failed with a Metal out-of-memory. Ceiling: 327,680.
+# Records: ~/ouroboros-runs/ctx_probe_20261220-163006/ on the Mac.
 
 app:
   backend_timeout: 180
@@ -140,6 +147,8 @@ model:
   family: "inkling"
   path: /Users/lah-rb/.lmstudio/models/mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf
   n_ctx: 262144
+  probe_verified_n_ctx: 327680  # the Mac, 2026-12-20 (step 6)
+  probe_verified_weights_bytes: 20684174976
   model_max_context: 1048576  # trained range: GGUF header inkling2_loop.context_length 1048576 (read 2026-12-20; the card: up to 1M)
   # Read off the boot's KV lines, not from --probe-context (see step 1 and
   # step 6 above): 49,152 MiB / 262,144 cells. Without it the preflight

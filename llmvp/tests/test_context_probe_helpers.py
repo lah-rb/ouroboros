@@ -70,11 +70,29 @@ def test_a_rung_equal_to_the_configured_n_ctx_is_not_an_error(tmp_path):
     assert path.read_text() == CONFIG
 
 
-def test_a_config_without_an_n_ctx_line_is_refused(tmp_path):
+def test_a_variant_that_inherits_n_ctx_gets_the_rungs_line_under_model(tmp_path):
+    """Inkling 2 Mini's batched variant (2026-12-20) inherits n_ctx and was
+    refused ("no 'n_ctx:' line"), so it could not be measured. The rung's
+    value goes in as the model section's first key; the rest is untouched."""
     path = tmp_path / "m.yaml"
-    path.write_text("model:\n  name: m\n")
-    with pytest.raises(SystemExit, match="no 'n_ctx:' line"):
-        cp.set_n_ctx(path, 4096)
+    path.write_text("extends: base\n\nmodel:\n  name: m\n\nresources:\n  seats: 8\n")
+    cp.set_n_ctx(path, 4096)
+    assert path.read_text() == (
+        "extends: base\n\nmodel:\n  n_ctx: 4096\n  name: m\n\nresources:\n  seats: 8\n"
+    )
+    cp.set_n_ctx(path, 8192)  # the next rung rewrites the line it added
+    assert "  n_ctx: 8192\n  name: m\n" in path.read_text()
+
+
+def test_a_variant_with_no_model_section_gets_one(tmp_path):
+    path = tmp_path / "m.yaml"
+    path.write_text("extends: base\nresources:\n  seats: 8\n")
+    cp.set_n_ctx(path, 4096)
+    assert yaml.safe_load(path.read_text()) == {
+        "extends": "base",
+        "resources": {"seats": 8},
+        "model": {"n_ctx": 4096},
+    }
 
 
 # ── Probe.write_back: the measurement into the config measured ───────

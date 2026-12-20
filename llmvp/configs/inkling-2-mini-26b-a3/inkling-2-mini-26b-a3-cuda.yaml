@@ -251,6 +251,10 @@ model:
   ouro_bundle: upstream-b13358-slots
   # The shared pool, and one stream may use all of it (SIZING above).
   n_ctx: 114688
+  # The base's probe ceiling was measured on the Mac (unified memory, 2026-12-20); it says nothing about these
+  # cards, so this file does not inherit it: the KV preflight's per-card arithmetic decides here.
+  probe_verified_n_ctx: null
+  probe_verified_weights_bytes: null
   # The level follows each request's effort (THE EFFORT LINE above).
   reasoning_head_swap: true
   split_mode: layer

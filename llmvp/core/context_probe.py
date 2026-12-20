@@ -428,6 +428,8 @@ def trained_context(model_path: str, cfg_max: int) -> int:
 
 
 _N_CTX_RE = re.compile(r"^(\s*n_ctx:\s*)\d+", re.M)
+#: The top-level `model:` line, where an inherited n_ctx is written for a rung.
+_MODEL_RE = re.compile(r"^model:[ \t]*(?:#[^\n]*)?\n", re.M)
 
 
 def set_n_ctx(path: Path, n: int) -> None:
@@ -439,11 +441,24 @@ def set_n_ctx(path: Path, n: int) -> None:
     what happens when the rung equals the value already in the config. It killed
     the probe on its first rung, because gpt-oss's control rung IS its configured
     n_ctx. "No change" and "no match" are different facts and only one of them is
-    an error."""
+    an error.
+
+    A VARIANT THAT INHERITS n_ctx has no line to rewrite. The rung's value is
+    then written as the first key of the file's `model:` section, or as a new
+    `model:` section when the file has none; the run's backup puts the file back
+    afterwards, as for any rung. Until 2026-12-20 such a file was refused, so a
+    variant (Inkling 2 Mini's batched one, which differs from its base only in
+    seats) could not be measured at all."""
     text = path.read_text()
-    if not _N_CTX_RE.search(text):
-        raise SystemExit(f"no 'n_ctx:' line found in {path}")
-    path.write_text(_N_CTX_RE.sub(lambda m: f"{m.group(1)}{n}", text, count=1))
+    if _N_CTX_RE.search(text):
+        path.write_text(_N_CTX_RE.sub(lambda m: f"{m.group(1)}{n}", text, count=1))
+        return
+    section = _MODEL_RE.search(text)
+    if section:
+        at = section.end()
+        path.write_text(f"{text[:at]}  n_ctx: {n}\n{text[at:]}")
+        return
+    path.write_text(f"{text.rstrip()}\n\nmodel:\n  n_ctx: {n}\n")
 
 
 class Probe:
