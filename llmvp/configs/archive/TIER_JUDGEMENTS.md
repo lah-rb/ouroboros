@@ -7221,3 +7221,25 @@ and the other way when it is narrow.
 
 **Expectation outcome.** Flight 29: the overall and Character as registered; Delivery came 3–1 where I gave level
 ~45 %. The MiMo panel: the overall as registered (~55 %); I gave ~55 % to the three disagreeing and they agreed.
+
+---
+
+## 2026-12-19 — SURVEY RETEST on the Mac (gpt-oss-120b-a5, the morning's mission rolled back to before its survey turn, one cycle): the repair derivation ran and stored nothing, and showed the real cause — the checks are probed with the session's own save file in place
+
+**Record:** `dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md`, its last section and a correction to
+what I wrote there in the morning. The agent at `8a2cda3b` on `functional-survey`.
+
+**Machine:** Mac.localdomain: Apple M1 Ultra, 128 GiB unified.
+
+**Result.** 29 goals surveyed, 10 confirmed and kept (three confirmations refused by the evidence check), 10 checks
+derived and dropped, 10 derived again by the repair and dropped, none stored; 27 minutes.
+
+**The cause.** Not a missing menu choice, as I told the operator in the morning. The game saves after every turn;
+with a save present it opens on "Load saved game? (y/n):"; the session started without one and the checks ran with
+the session's still there. A dropped check passes once `savegame.json` is moved aside. The repair was shown
+"it printed nothing" for each, because each check ends in a quiet match.
+
+**Open, the operator's call.** A session starts from a cold floor; a derived check is probed warm at its creation
+and run warm after each later session, in both paths. Authored tests and regression confirmations are probed cold
+already. Giving every acceptance-check run the cold floor (the session's files set aside for the run and put back)
+would arm these checks and keep them true to what the derivation prompt says of runtime files.

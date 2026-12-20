@@ -891,9 +891,10 @@ RULES = [
         ),
         evidence=(
             "gpt-oss-120b-a5 on the Mac, tier_20261219-101910 (2026-12-19): the "
-            "survey confirmed twelve goals and every derived check piped its "
-            "commands in without the title menu's choice, died there, and was "
-            "dropped; no check was stored."
+            "survey confirmed twelve goals, every derived check was dropped and "
+            "no check was stored. (The cause, found by the retest that day: the "
+            "session's own save file was still there when the checks ran, and the "
+            "program opened on a load prompt the session never saw.)"
         ),
     ),
     # ── the environment, the design, the build ──

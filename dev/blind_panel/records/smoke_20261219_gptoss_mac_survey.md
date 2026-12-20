@@ -36,8 +36,11 @@ rig for this smoke.
   phases"). None got a report, and the one-by-one sweep took them: by the stop it had passed nine, failed and
   repaired several, and left eight open.
 - **No regression check was stored for the 12.** The batch derivation returned one check a goal and every one
-  failed its own first run and was dropped: the scripted input began at the first command and left out the title
-  menu's choice. The one-by-one path stored a check on eight of the nine goals it passed in the same run.
+  failed its own first run and was dropped. The one-by-one path stored a check on eight of the nine goals it
+  passed in the same run. **Corrected 2026-12-19 after the retest (last section):** I first wrote that the scripted
+  input "left out the title menu's choice". The game had no title menu at that point of the run. It saves after
+  every turn, the session's `savegame.json` was still in the working directory when the checks ran, and with a
+  save present the game opens on "Load saved game? (y/n):", which took each check's first line.
 - **Checked against the game, 11 of the 12 hold.** Equipping changes the attack and defence `status` shows (5 to
   10, 0 to 3); the three monsters do behave by type in the code (the specter hits harder under 30 health, the
   cultist's damage is random), which the one quoted retaliation line did not show; the boss's second phase raises
@@ -81,3 +84,34 @@ Flight 23's judge played further than I did (`flight_20261219_gptoss_survey_vs_g
 requirement and not a bonus, each person has two lines, a restart leaves the boss stronger, a `load` in play
 changes nothing because the game saves after every turn, and a dropped sword stays equipped. The twelve `._*` files
 the judge saw in the candidate's tree were written by my copy from the Mac, not by the model.
+
+## The retest of 2026-12-19 (17:01–17:28): one repair derivation, and the cause it exposed
+
+The operator (2026-12-19): "one repair pass and retest the survey fix either by rewinding that mission to just before
+the survey turn or starting a fresh mission and ending after the survey turn."
+
+**What ran.** A copy of this arm's workspace (`~/ouroboros-runs/rewind_survey_20261219/work` on the Mac), rolled back
+with `history rollback` to the tree before the survey's first turn, `survey_dispatched` cleared through the
+persistence layer, one work cycle (`start --max-cycles 1`) on gpt-oss-120b-a5 at `8a2cda3b` (the survey derives once
+more for the goals whose every check was dropped, shown each check's exit code and what it printed).
+
+**What happened.** The survey played again: 29 goals, 10 confirmed and kept, three confirmations refused by the
+evidence check (a quoted line its turn had not printed). The first derivation wrote one check for each of the 10
+and all 10 were dropped. The repair derivation ran, wrote 10 again, and all 10 were dropped. No check stored. 27
+minutes.
+
+**Why, and it is not what I had diagnosed.** Every dropped check is a scripted run of the kind the prompt asks
+for, `printf 'go north\nquit\nn\n' | timeout 30 python3 main.py | grep -qF 'Library'`, and each is right for the
+program as the session met it. Run where the checks ran, the program prints "Load saved game? (y/n):" first,
+because the session's own save file is still there, and that prompt eats the check's first line. With
+`savegame.json` moved aside the same check passes. The repair could not see this: the pipeline's `grep -q` leaves
+nothing to show, so each failed check was shown as "exit code: 1, it printed nothing", and the model's only change
+was to add `2>&1`.
+
+**What it means for the framework.** The session starts from a cold floor (files earlier sessions wrote are flushed
+at its entry) and the derived checks are probed warm, with that session's files in place, in the survey and in the
+one-by-one path alike. Authored tests and the sweep's regression confirmations are already probed cold
+(`flush_known_transients` first); the probe at a check's creation and the screen after each later session are not.
+On a program that saves by itself and asks about the save at start, no scripted check written from a session can
+pass warm. Whether every run of an acceptance check gets the cold floor is a design decision for the operator; the
+repair derivation stays, and its guidance and what it is shown are to be rewritten once that is decided.

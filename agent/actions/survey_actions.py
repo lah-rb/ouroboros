@@ -202,10 +202,12 @@ async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
     with them (survey_unarmed, survey_failed_checks): the flow asks once
     more, showing what each dropped check printed. The single path gets that
     second derivation after the goal's next pass; a surveyed goal is
-    completed here and has no next pass. Found on the survey's first run
+    completed here and has no next pass. Added after the survey's first run
     against a model (2026-12-19): twelve goals confirmed, every derived
-    check dropped for one cause the checks' own output showed, and no check
-    stored.
+    check dropped, no check stored. The retest showed the repair could not
+    help that case: the checks were probed with the session's own save file
+    in place, and their pipelines printed nothing to show
+    (dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md).
 
     Params: goals (the confirmed entries this derivation was asked for).
     Context: inference_response.
