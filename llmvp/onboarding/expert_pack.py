@@ -60,7 +60,7 @@ def tensors(model: Path) -> dict:
                         col,
                     )
                 )
-    return {l: sorted(v) for l, v in sorted(out.items())}
+    return {layer: sorted(v) for layer, v in sorted(out.items())}
 
 
 def main() -> None:

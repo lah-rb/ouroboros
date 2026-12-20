@@ -2432,7 +2432,8 @@ class Worker:
 
     async def head_install(self, seat: Any, line: str) -> None:
         """The head of ``line`` put whole onto the cold ``seat``, as a session's turn-0 install puts it (forked if
-        it is pinned, read if this model reads its level heads: exact either way), under the outer guard."""
+        it is pinned, read if this model reads its level heads: exact either way), under the outer guard.
+        """
         from starlette.concurrency import run_in_threadpool
 
         head = self.backend.head_of_line(seat, line)
