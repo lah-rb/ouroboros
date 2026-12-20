@@ -7749,3 +7749,35 @@ identifier scans. Judge 2's sides are SET opposite judge 1's (MiMo on A); judge 
 - **What would surprise:** a judge giving MiMo the Delivery panel; a judge not finding the dialogue seam.
 
 Flight 33 (DeepSeek) has not returned as this is written.
+
+---
+
+## 2026-12-20 — FLIGHT 33, judge 1: DeepSeek-V4.1-Flash-1214's "THE SUNKEN KEEP" over the Sonnet 5.5 build, Delivery level 2–2 and Character 4–2, a CLOSE flag — the flag calls a panel of three, registered here before dispatch
+
+**Judge 1** (`claude-opus-5-5`, verdict `~/tier_flights/keys/20261220_flight33_j1.VERDICT.md`; DeepSeek on side
+A): overall DeepSeek's artifact. Delivery 2–2 (DeepSeek: working surface, robustness; the Sonnet build: state
+integrity, delivered scope). Character to DeepSeek 4–2 (imagination, craft, workability, documentation; the
+Sonnet build: ambition and felt play). Both WON, both 47 of 47, no PANEL SPLIT. "B is the more ambitious and more
+enjoyable game ... A is the sounder artifact ... A second judge could reasonably call this for B."
+
+**What this judge found in the Sonnet build that my smoke and flight 34's first judge did not.** A seam of the
+kind that has decided our own flights: the inn's potion and the innkeeper's gift are two items with one name,
+and once both are carried neither can be used, dropped or examined ("Which do you mean? Be more specific."). It
+locked 50 health of healing in the boss fight. Also a `?` help alias that the tokenizer strips before it is
+looked up, and every save refused after a room is added.
+
+**The walls, judge 1.** 152 tool calls; no process looked up by name; both artifact copies unchanged. One `cd`
+into the system's temporary directory and straight back, with nothing run, read or written there.
+
+**Judges 2 and 3.** Packets `~/tier_flights/20261220_flight33_j2` and `_j3`, the canonical prompt, clean
+identifier scans. Judge 2's sides are SET opposite judge 1's (DeepSeek on B); judge 3's are DRAWN.
+
+**Pre-registered for the panel (before dispatch, never revised):**
+- DeepSeek's artifact takes the overall from at least two of the three judges, ~55 %.
+- Workability and documentation go to DeepSeek on all three cards, ~85 %; ambition and felt play to the Sonnet
+  build on all three, ~65 %.
+- The Delivery panel goes to the Sonnet build on at least one of the two cards still to come, ~50 %.
+- At least one more CLOSE flag, ~75 %.
+- **What would surprise:** a judge who carries both potions and does not charge the lock; either artifact not WON.
+
+Flight 34's judges 2 and 3 are flying as this is written.
