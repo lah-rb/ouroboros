@@ -7333,3 +7333,37 @@ description says nothing of what a monster guards (~40 % given).
 
 **What is not settled.** One arm against an older agent and a new design. Whether the change goes to the main
 line, and whether the plan itself should be asked what a living monster bars, is the operator's call.
+
+---
+
+## 2026-12-19 — TEST ARM, SECOND LEG (pending): the same muse mission continued with its top phase raised to POLISH, pass descriptions now written by polish triage and the directive planner — pre-registered expectation
+
+The operator (2026-12-19), on the first leg's result: "Set an agent on extending the descriptions to the other
+consumers with appropriate context provided, like the consumer session. We will pic up the machine split design
+after testing the polish descriptions by resuming the new muse arm with a top_phase of polish."
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**What this leg is.**
+- **The mission of the first leg, continued:** its workspace as the stop left it (27 of 28 goals, the defeat goal
+  in repair), its ceiling raised from quality to polish with `mission set-top-phase`. The tier batch
+  (`tier_20261219-135111`) is recorded as finished, so `tier resume` does not take it: the server and the agent are
+  started by hand from the side branch's worktree, in one systemd scope, and no runner inspects the leg. I give it
+  two hours and stop it then if it has not finished.
+- **The agent at `880fe7a8`** on `goal-pass-criteria`: the first leg's code plus `22e8bfda` (polish triage writes a
+  pass description for each functional finding from the consumer's session, its answers and its reflection; the
+  directive planner writes one a capability; the rules in one shared text) and the fix for an import lifted off a
+  rewritten method (`5abe588d` on `functional-survey`), whose fault cost the first leg about 25 minutes. Neither
+  has run against a model. The clean-export check has not run on this branch.
+- **Between here and the polish gate** the mission still has the defeat goal's repair, the test suite and the
+  quality gate.
+
+**Pre-registered (written before launch, never revised):**
+- **The mission reaches the polish gate inside the two hours, ~65 %.**
+- **If it does, every functional finding triage returns carries a pass description, ~75 %;** no goal is filed on its
+  headline alone (the warning), ~70 %.
+- **The descriptions name what the consumer typed or what the program printed in that session, ~70 %.**
+- **At least one polish goal fails its first play test and is repaired, ~70 %.**
+- **A finding is routed to design, ~40 %;** if one is, each capability made from it carries a description, ~70 %.
+- **The mission completes at polish inside the two hours, ~30 %.**
+- **The artifact still starts and is still WON afterwards, ~75 %.**
