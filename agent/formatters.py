@@ -438,6 +438,24 @@ def format_polish_findings(params: dict, namespaces: dict) -> str:
     return "\n".join(lines) if lines else "(the user reported nothing)"
 
 
+def format_pass_description_rules(params: dict, namespaces: dict) -> str:
+    """What a functional goal's pass description is, for a sectioned prompt
+    that asks for one (agent.goal_factory.pass_description_rules: the one
+    text the design derivation, the directive planner and polish triage
+    share). Params: ``basis``, what this step writes the description from,
+    named in full; ``source``, the same in short. Both are required: the
+    rules are read against them."""
+    from agent.goal_factory import pass_description_rules
+
+    missing = [k for k in ("basis", "source") if not str(params.get(k) or "").strip()]
+    if missing:
+        raise ValueError(
+            f"format_pass_description_rules needs {' and '.join(missing)}: "
+            "say what the pass description is written from"
+        )
+    return pass_description_rules(basis=params["basis"], source=params["source"])
+
+
 def format_polish_verified_behaviors(params: dict, namespaces: dict) -> str:
     """Completed behavioural goals, as the polish gate triage's contention
     reference. Not the quality gate's list (format_quality_verified_behaviors,
@@ -1380,6 +1398,7 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_project_file_list": format_project_file_list,
     "format_project_listing": format_project_listing,
     "format_polish_findings": format_polish_findings,
+    "format_pass_description_rules": format_pass_description_rules,
     "format_polish_verified_behaviors": format_polish_verified_behaviors,
     "format_project_docs": format_project_docs,
     "format_questionnaire_report": format_questionnaire_report,

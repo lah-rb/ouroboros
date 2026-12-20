@@ -5,12 +5,20 @@
 # action_derive_directive_goals into append-only structural + functional
 # goals.
 #
+# Each capability carries a PASS DESCRIPTION (GoalRecord.pass_criteria), the
+# standard its play-test is judged by, written from the direction read against
+# the architecture. A direction from the polish gate carries the pass
+# description triage wrote from the consumer's session under each entry; the
+# capabilities split it, so the session's grounding is not lost on the way.
+#
 # Pre-computed context keys:
-#   mission_objective     — the original objective
-#   pending_directive     — the new direction to satisfy
-#   existing_architecture — formatted current architecture
-#   existing_goals        — formatted current goals (already built/planned)
-#   repo_map_formatted    — AST map of the existing code
+#   mission_objective      — the original objective
+#   pending_directive      — the new direction to satisfy
+#   existing_architecture  — formatted current architecture
+#   existing_goals         — formatted current goals (already built/planned)
+#   repo_map_formatted     — AST map of the existing code
+#   pass_description_rules — what a pass description is (the text every
+#                            writer of one shares, prompts/goals/pass_description.yaml)
 
 id: replan/decompose_directive
 description: "Decompose a directive into additions to an existing codebase"
@@ -52,6 +60,8 @@ sections:
          "add an east exit on the guard room in world.yaml; wire the new
          BossRoom into the room graph in engine.py"). Be concrete; this is
          the placement guidance the build step starts from.
+       - `pass_criteria`: its PASS DESCRIPTION — what a tester must see in
+         the running program once it is built (below).
 
     GRANULARITY: each capability must be ONE thing that can be built and
     verified ON ITS OWN, without requiring the other capabilities in this
@@ -68,6 +78,18 @@ sections:
     not a sprawling re-plan. If the direction is fully satisfiable by
     extending existing files, `new_files` may be empty.
 
+    PASS DESCRIPTIONS. Each capability is play-tested against its pass
+    description once it is built.
+
+    {context.pass_description_rules}
+
+    An entry of the new direction may carry its own PASS DESCRIPTION block:
+    a person used the product, and the block says what they did, what the
+    program answered and what passing means. Give each capability you derive
+    from that entry the parts of the block that belong to it, keeping the
+    commands and names it quotes and what it says the program answered.
+    Every part of the block goes to at least one of them.
+
     The example below is from an UNRELATED project (a calculator) — it
     shows the SHAPE only. Decompose the actual direction below; do not copy
     these fields.
@@ -80,28 +102,43 @@ sections:
       "capabilities": [
         {
           "description": "The current result can be stored into a memory slot",
-          "placement": "add a `memory` field to the Calculator in calc.py; handle an 'MS' (memory-store) command in the input loop"
+          "placement": "add a `memory` field to the Calculator in calc.py; handle an 'MS' (memory-store) command in the input loop",
+          "pass_criteria": "After a calculation shows a result, the user types `MS`; the program answers that it stored that result, naming the value. The result on display is unchanged, and the next calculation starts from it as before."
         },
         {
           "description": "An 'MR' command prints the stored memory value",
-          "placement": "in calc.py's input loop, add 'MR' that reads the memory field set above"
+          "placement": "in calc.py's input loop, add 'MR' that reads the memory field set above",
+          "pass_criteria": "With a value stored by `MS`, the user types `MR`; the program prints that value. After another calculation with no new `MS`, `MR` still prints the value stored earlier, not the newer result."
         },
         {
           "description": "A stored memory value can be used as an operand in a new calculation",
-          "placement": "extend the token reader in parser.py so 'M' resolves to the memory field during evaluation"
+          "placement": "extend the token reader in parser.py so 'M' resolves to the memory field during evaluation",
+          "pass_criteria": "With a value stored by `MS`, the user types an expression that uses `M` as an operand; the program answers with the result computed from the stored value, and the value in memory is unchanged afterwards (`MR` prints it as before)."
         }
       ]
     }
     ```
     Each capability is verifiable on its own once the earlier ones exist;
-    the integrated use-in-calculation comes last.
+    the integrated use-in-calculation comes last. Each pass description
+    names the command as the user types it, what the program answers and
+    the state afterwards a tester can see, using only earlier capabilities
+    to look at it.
 
     ❌ WRONG — a single end-to-end goal that can't pass until everything else is built:
     ```json
     {"new_files": [], "capabilities": [
-      {"description": "A memory you can store, recall, and compute with", "placement": "..."}
+      {"description": "A memory you can store, recall, and compute with", "placement": "...", "pass_criteria": "..."}
     ]}
     ```
+
+    ❌ WRONG — a pass description in internal names:
+    ```json
+    {"new_files": [], "capabilities": [
+      {"description": "An 'MR' command prints the stored memory value", "placement": "...", "pass_criteria": "recall() returns self.memory."}
+    ]}
+    ```
+    It names a function and a field a user never sees and no answer a tester
+    could check: a session where `MR` prints anything at all would pass it.
 
     ❌ WRONG — do not re-list existing files or add explanation:
     Based on the direction, here is the plan:

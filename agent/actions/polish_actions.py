@@ -21,7 +21,13 @@ from typing import Any
 
 from agent.markdown_fence import extract_fenced_blocks
 from agent.models import StepInput, StepOutput
-from agent.goal_factory import functional_goal, quality_goal
+from agent.goal_factory import (
+    PASS_CRITERIA_KEY,
+    functional_goal,
+    pass_criteria_of,
+    quality_goal,
+)
+from agent.persistence.models import goal_statement
 
 logger = logging.getLogger(__name__)
 
@@ -260,26 +266,6 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         if not text:
             continue
         sig = "polish:" + (_quality_finding_signature(finding) or text.lower()[:120])
-        if str(finding.get("route", "") or "").lower() == "design":
-            # Routed to a design pass. It becomes goals in replan, against the
-            # architecture, so no goal is filed here — but the signature IS
-            # recorded. Without that the finding carries no goal to dedup
-            # against and every later entry would route the same complaint to
-            # design again, spending a replan per entry forever.
-            if sig not in designed:
-                designed.append(sig)
-                directives.append(text)
-            else:
-                skipped += 1
-            continue
-        prior = existing.get(sig)
-        if prior is not None:
-            if getattr(prior, "status", "") == "complete":
-                prior.status = "incomplete"
-                reopened += 1
-            else:
-                skipped += 1
-            continue
         # "quality" only when the consumer's complaint has no clean interact
         # re-test (a matter of taste or wording); everything else is ordinary
         # functional work and rides the interact loop like any other goal.
@@ -288,19 +274,58 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
             if str(finding.get("class", "")).lower() == "quality"
             else "functional"
         )
+        # The pass description triage wrote from the consumer's session
+        # (route_polish_findings has already warned about any functional
+        # finding without one). The untriaged fallback carries none.
+        criteria = (pass_criteria_of(finding) or "") if cls == "functional" else ""
+        if str(finding.get("route", "") or "").lower() == "design":
+            # Routed to a design pass. It becomes goals in replan, against the
+            # architecture, so no goal is filed here — but the signature IS
+            # recorded. Without that the finding carries no goal to dedup
+            # against and every later entry would route the same complaint to
+            # design again, spending a replan per entry forever. Its pass
+            # description rides into the directive under the label every
+            # model reads one by, so the planner splits what the session
+            # showed among the goals it makes instead of starting from the
+            # bare line.
+            if sig not in designed:
+                designed.append(sig)
+                directives.append(goal_statement(text, criteria))
+            else:
+                skipped += 1
+            continue
+        prior = existing.get(sig)
+        if prior is not None:
+            if getattr(prior, "status", "") == "complete":
+                prior.status = "incomplete"
+                reopened += 1
+                # The consumer re-reported what the goal passed: the pass
+                # description from THIS session supersedes the one it passed
+                # against, or the retest would hold to the old standard and
+                # pass again (the quality harvest supersedes a reopened
+                # finding's repro and evidence the same way).
+                if criteria and getattr(prior, "type", "") == "functional":
+                    prior.pass_criteria = criteria
+            else:
+                skipped += 1
+            continue
         # Through the factory: functional polish goals now carry
         # interaction_mode="exploratory" like their quality_gate siblings —
         # behaviour-identical at every read site (only "deterministic" is
         # ever tested) but no longer a creation-site divergence.
-        _mk = functional_goal if cls == "functional" else quality_goal
-        mission.goals.append(
-            _mk(
+        if cls == "functional":
+            goal = functional_goal(
                 description=text,
                 origin="polish_gate",
                 finding_signature=sig,
+                pass_criteria=criteria,
             )
-        )
-        existing[sig] = mission.goals[-1]
+        else:
+            goal = quality_goal(
+                description=text, origin="polish_gate", finding_signature=sig
+            )
+        mission.goals.append(goal)
+        existing[sig] = goal
         created += 1
 
     if directives:
@@ -312,8 +337,11 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         prior_directive = str(getattr(mission, "pending_directive", "") or "").strip()
         preamble = (
             "A person used the finished product and reported the following. "
-            "Each line states what the product SHOULD do. Decompose them into "
-            "goals against the existing architecture:"
+            "Each entry states what the product SHOULD do. The PASS "
+            "DESCRIPTION under an entry was written from the person's "
+            "session: what they did, what the program answered, and what a "
+            "tester must see for the entry to count as done. Decompose them "
+            "into goals against the existing architecture:"
         )
         mission.pending_directive = (
             f"{prior_directive}\n\n{preamble}\n{joined}"
@@ -372,6 +400,14 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     silently drop a consumer's complaint, which is the one outcome this gate
     exists to prevent.
 
+    A functional finding also carries its PASS DESCRIPTION, written from the
+    consumer's session (PASS_CRITERIA_KEY, read by pass_criteria_of like
+    every reply that carries one). One that comes back without a usable one
+    is still filed, for the same reason a route is never dropped, but not
+    quietly: each is logged as a WARNING, since its goal will be play-tested
+    on its headline alone. A quality finding carries none (quality goals are
+    patched, never play-tested).
+
     Context: inference_response.  Publishes: triaged_findings.
     """
     raw = step_input.context.get("inference_response")
@@ -389,7 +425,20 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
             if str(finding.get("class", "")).lower() == "quality"
             else "functional"
         )
-        routed.append({"description": text, "class": cls, "route": route})
+        entry = {"description": text, "class": cls, "route": route}
+        if cls == "functional":
+            criteria = pass_criteria_of(finding)
+            if not criteria:
+                logger.warning(
+                    "polish triage: functional finding %r came back without a "
+                    "usable %r (%s) — filed with its headline alone, so its "
+                    "play-test has no pass description to hold to",
+                    text[:80],
+                    PASS_CRITERIA_KEY,
+                    "missing" if criteria == "" else "not a string",
+                )
+            entry[PASS_CRITERIA_KEY] = criteria or ""
+        routed.append(entry)
 
     n_design = sum(1 for f in routed if f["route"] == "design")
     logger.info(

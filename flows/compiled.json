@@ -13283,13 +13283,16 @@
       },
       "triage_findings": {
         "action": "inference",
-        "description": "Route each finding to a direct fix or a design pass",
+        "description": "Route each finding to a direct fix or a design pass, with its pass description",
         "context": {
           "required": [
             "polish_findings"
           ],
           "optional": [
-            "project_manifest"
+            "project_manifest",
+            "terminal_output",
+            "questionnaire_answers",
+            "experience_summary"
           ]
         },
         "params": {},
@@ -13299,10 +13302,17 @@
             "consumer_findings",
             "existing_architecture",
             "verified_behaviours",
-            "project_listing"
+            "project_listing",
+            "consumer_session",
+            "consumer_answers",
+            "experience_summary",
+            "pass_description_rules"
           ],
           "input_keys": [],
           "output": "parsed"
+        },
+        "fit": {
+          "consumer_session": "tail"
         },
         "pre_compute": [
           {
@@ -13312,6 +13322,34 @@
               "source": {
                 "$ref": "context.polish_findings"
               }
+            }
+          },
+          {
+            "formatter": "format_session_tail",
+            "output_key": "consumer_session",
+            "params": {
+              "source": {
+                "$ref": "context.terminal_output",
+                "default": ""
+              }
+            }
+          },
+          {
+            "formatter": "format_questionnaire_report",
+            "output_key": "consumer_answers",
+            "params": {
+              "source": {
+                "$ref": "context.questionnaire_answers",
+                "default": []
+              }
+            }
+          },
+          {
+            "formatter": "format_pass_description_rules",
+            "output_key": "pass_description_rules",
+            "params": {
+              "basis": "what the person did and saw in their session and what they said they expected, read against the design: the architecture and the behaviours the product already commits to, all below",
+              "source": "the design"
             }
           },
           {
@@ -15784,7 +15822,8 @@
             "repo_map_formatted",
             "repo_file_index",
             "router_findings",
-            "modality_sidecars"
+            "modality_sidecars",
+            "pass_description_rules"
           ],
           "input_keys": [],
           "output": "parsed"
@@ -15845,6 +15884,14 @@
               "source": {
                 "$ref": "context.project_manifest"
               }
+            }
+          },
+          {
+            "formatter": "format_pass_description_rules",
+            "output_key": "pass_description_rules",
+            "params": {
+              "basis": "the plan: the new direction below, read against the existing architecture",
+              "source": "the plan"
             }
           }
         ],

@@ -1394,6 +1394,46 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="pass description: the program's own names, the state after, what is no longer possible",
+        source=Prompt("goals/pass_description"),
+        anchors=("never an internal id", "what must NOT be possible afterwards"),
+        evidence=(
+            "the operator's brief of 2026-12-19 and tier_20261215-113115's "
+            "artifact: 'Healing items can be used mid-combat' passed on `use "
+            "kelp_potion`, an internal id, while the game refused every item "
+            "name it printed; DeepSeek-V4.1-Flash-1214's flee goal passed "
+            "while a flee let the player take what every monster guards. The "
+            "text is the one the design derivation, the directive planner and "
+            "polish triage all read."
+        ),
+    ),
+    EarnedRule(
+        rule="polish triage: a functional finding's pass description is grounded in the session",
+        source=Prompt("polish_gate/triage"),
+        anchors=("ALSO CARRIES A PASS DESCRIPTION", "Ground it in that session"),
+        evidence=(
+            "the operator, 2026-12-19: 'extending the descriptions to the "
+            "other consumers with appropriate context provided, like the "
+            "consumer session'; and the qwen3.8 polish campaign "
+            "(2026-08-22..26, agent/goal_factory.py's docstring): 8 of 15 "
+            "polish goals closed on an LLM verdict alone, and every goal the "
+            "next consumer entry re-reported came from those eight."
+        ),
+    ),
+    EarnedRule(
+        rule="directive planner: each capability carries a pass description, a person's block split among them",
+        source=Prompt("replan/decompose_directive"),
+        anchors=("`pass_criteria`", "Every part of the block goes to at least one"),
+        evidence=(
+            "the operator, 2026-12-19: 'extending the descriptions to the "
+            "other consumers with appropriate context provided, like the "
+            "consumer session'. A polish finding routed to design reaches "
+            "goals only through this planner; before, its capabilities were "
+            "headlines, and headline-only goals passed on their narrowest "
+            "reading (the evaluator row's evidence above)."
+        ),
+    ),
+    EarnedRule(
         rule="gate evaluation: a thing that seems off is reported, never waved through",
         source=Prompt("interact/evaluate_rules"),
         anchors=("it is NOT okay",),

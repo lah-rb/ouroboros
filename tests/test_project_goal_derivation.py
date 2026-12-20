@@ -249,6 +249,24 @@ async def test_the_prompts_correct_example_is_a_reply_the_reader_takes():
 
 
 @pytest.mark.asyncio
+async def test_the_prompt_states_the_rules_every_pass_description_writer_shares():
+    """What a pass description is lives in one text (prompts/goals/
+    pass_description.yaml) that the directive planner and polish triage read
+    too; the derivation takes it from there, drawn from the plan, so a
+    second inline copy cannot drift from theirs."""
+    from agent.goal_factory import pass_description_rules
+
+    mission = _mission()
+    fx = _CapturingEffects(mission=mission)
+    await action_derive_project_goals(_si(mission, fx))
+    shared = pass_description_rules(
+        basis="the architectural plan above and the mission objective",
+        source="the plan",
+    )
+    assert shared in (fx.first_prompt or "")
+
+
+@pytest.mark.asyncio
 async def test_the_prompt_carries_each_files_specification():
     """The pass description is read 'according to the architectural plan':
     every structural goal's specification reaches the prompt whole."""

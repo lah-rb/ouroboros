@@ -115,6 +115,16 @@ replan: #FlowDefinition & {
 					params: {mission: {$ref: "context.mission"}, field: "router_findings"}},
 				{formatter: "format_modality_sidecars", output_key: "modality_sidecars"
 					params: {source: {$ref: "context.project_manifest"}}},
+				// What a capability's pass description is: the text the design
+				// derivation and polish triage share
+				// (prompts/goals/pass_description.yaml), drawn here from the
+				// direction read against the architecture. The repair twin below
+				// asks for none: its pass is the failing test.
+				{formatter: "format_pass_description_rules", output_key: "pass_description_rules"
+					params: {
+						basis:  "the plan: the new direction below, read against the existing architecture"
+						source: "the plan"
+					}},
 			]
 			prompt_template: {
 				template: "replan/decompose_directive"
@@ -123,7 +133,7 @@ replan: #FlowDefinition & {
 					"mission_objective", "pending_directive",
 					"existing_architecture", "existing_goals",
 					"repo_map_formatted", "repo_file_index", "router_findings",
-					"modality_sidecars",
+					"modality_sidecars", "pass_description_rules",
 				]
 				input_keys: []
 			}

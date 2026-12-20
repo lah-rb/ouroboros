@@ -6,6 +6,13 @@ complete goal — the design_and_plan derive does, this must not), signature
 dedup (re-running a directive is a no-op), structural goals stay
 greenfield-simple while capabilities become functional capability_absent
 goals, and pending_directive is cleared so the replan phase fires once.
+
+Pass descriptions (operator, 2026-12-19: "extending the descriptions to the
+other consumers with appropriate context provided, like the consumer
+session"). Each capability comes back with the pass description its
+play-test is judged by, written from the direction read against the
+architecture, and a polish finding routed to design brings its own (written
+from the consumer's session) into the direction it is decomposed from.
 """
 
 from __future__ import annotations
@@ -69,8 +76,13 @@ _RESPONSE = json.dumps(
             {
                 "description": "Player enters the boss room from the guard room",
                 "placement": "east exit on guard room in world.yaml; wire BossRoom",
+                "pass_criteria": "From the guard room the player types `east`.",
             },
-            "Player must solve a puzzle before the boss",
+            {
+                "description": "Player must solve a puzzle before the boss",
+                "placement": "puzzle gate in engine.py",
+                "pass_criteria": "Before the puzzle is solved `east` is refused.",
+            },
         ],
     }
 )
@@ -166,6 +178,159 @@ async def test_undecomposable_directive_still_clears():
     )
     assert out.result["goals_derived"] is False
     assert m.pending_directive == ""
+
+
+# ── pass descriptions ─────────────────────────────────────────────────
+
+
+def _capability(**kw) -> dict:
+    return {
+        "description": "Player enters the boss room from the guard room",
+        "placement": "east exit on guard room in world.yaml",
+        **kw,
+    }
+
+
+def _response(*capabilities) -> str:
+    return json.dumps({"new_files": [], "capabilities": list(capabilities)})
+
+
+@pytest.mark.asyncio
+async def test_each_capability_takes_its_pass_description():
+    m = _mission()
+    criteria = "From the guard room the player types `east`; the boss room shows."
+    await action_derive_directive_goals(
+        _si(m, _response(_capability(pass_criteria=criteria)))
+    )
+    (goal,) = [g for g in m.goals if g.origin == "directive"]
+    assert goal.pass_criteria == criteria
+    assert criteria in goal.statement()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "Player enters the boss room",  # the old bare-string shape
+        _capability(pass_criteria={"not": "text"}),
+    ],
+)
+async def test_a_capability_that_cannot_carry_a_pass_description_is_refused(
+    entry, caplog
+):
+    """As a design derivation entry is: a bare headline would be play-tested
+    on its narrowest reading. The well-formed capability beside it stands."""
+    good = _capability(
+        description="Player must solve a puzzle before the boss",
+        pass_criteria="Before the puzzle is solved `east` is refused.",
+    )
+    m = _mission()
+    with caplog.at_level("WARNING", logger="agent.actions.mission_actions"):
+        out = await action_derive_directive_goals(_si(m, _response(entry, good)))
+    assert out.result["functional_count"] == 1
+    assert [
+        g.description.split("\n")[0] for g in m.goals if g.origin == "directive"
+    ] == ["Player must solve a puzzle before the boss"]
+    assert any(
+        r.levelname == "WARNING" and repr(entry)[:40] in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile, warned", [("plain", True), ("repair", False)])
+async def test_a_capability_without_a_pass_description_is_filed(
+    profile, warned, caplog
+):
+    """A feature directive asks for one, so its absence is logged; a repair
+    directive does not (its pass is the failing test the repair loop runs)."""
+    m = _mission()
+    m.config.task_profile = profile
+    with caplog.at_level("WARNING", logger="agent.actions.mission_actions"):
+        await action_derive_directive_goals(_si(m, _response(_capability())))
+    (goal,) = [g for g in m.goals if g.origin == "directive"]
+    assert goal.pass_criteria == ""
+    assert warned == any(
+        "without a pass description" in r.getMessage() for r in caplog.records
+    )
+
+
+def _planner_prompt(mission) -> str:
+    """decompose_directive's prompt from the compiled step: its context
+    filter, its pre_compute chain, then the template."""
+    from agent.loader import PromptRenderer, run_pre_compute
+    from agent.runtime import _build_step_input
+    from tests.conftest import REPO_ROOT, load_compiled_flow
+
+    flow = load_compiled_flow("replan")
+    step = flow.steps["decompose_directive"]
+    si = _build_step_input(step, "decompose_directive", flow, {"mission": mission}, {})
+    namespaces = {"input": {}, "context": dict(si.context), "meta": {}}
+    run_pre_compute(step.pre_compute, namespaces)
+    return PromptRenderer(str(REPO_ROOT / "prompts")).render(
+        step.prompt_template.template, namespaces
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_planners_example_is_a_reply_the_reader_takes():
+    """The ✅ example fed back as the planner's reply: every capability
+    becomes a goal with its pass description, so the field the prompt spells
+    and the field the reader takes cannot drift apart."""
+    from agent.goal_factory import pass_description_rules
+    from tests.conftest import load_compiled_flow
+
+    prompt = _planner_prompt(_mission())
+    (rules,) = [
+        pc.params
+        for pc in load_compiled_flow("replan").steps["decompose_directive"].pre_compute
+        if pc.formatter == "format_pass_description_rules"
+    ]
+    assert pass_description_rules(**rules) in prompt
+
+    start = prompt.index("```json\n", prompt.index("CORRECT")) + len("```json\n")
+    example = prompt[start : prompt.index("\n```", start)]
+    m = _mission()
+    await action_derive_directive_goals(_si(m, example))
+    capabilities = json.loads(example)["capabilities"]
+    taken = [g.pass_criteria for g in m.goals if g.origin == "directive"]
+    assert taken == [c["pass_criteria"] for c in capabilities]
+    assert all(taken)
+
+
+def test_a_polish_design_finding_reaches_the_planner_with_its_pass_description():
+    """A finding routed to design is decomposed from the directive; the pass
+    description triage wrote from the consumer's session must reach the
+    planner with it, not be lost on the way."""
+    import asyncio
+
+    from agent.actions.polish_actions import action_harvest_polish_findings
+
+    m = _mission(directive="")
+    criteria = (
+        "In the session `east` from the guard room answered 'You can't go that way.'"
+    )
+    asyncio.run(
+        action_harvest_polish_findings(
+            StepInput(
+                context={
+                    "mission": m,
+                    "triaged_findings": [
+                        {
+                            "description": "the boss room is reached from the guard room",
+                            "class": "functional",
+                            "route": "design",
+                            "pass_criteria": criteria,
+                        }
+                    ],
+                },
+                params={},
+            )
+        )
+    )
+    prompt = _planner_prompt(m)
+    directive = prompt.split("## New Direction (what to add now)", 1)[1]
+    assert "PASS DESCRIPTION" in directive and criteria in directive
 
 
 def test_compiled_replan_wiring():

@@ -21,8 +21,9 @@
 // than from a transcript read back cold. The reflection is asked the same way.
 //
 // Findings become ordinary functional goals (quality when there is no clean
-// re-test) and clear quality_verified, so the ladder drops back down and the
-// gate must re-pass. config.polish_max_entries bounds the loop — see
+// re-test), each functional one with a pass description triage writes from
+// the consumer's session, and clear quality_verified, so the ladder drops
+// back down and the gate must re-pass. config.polish_max_entries bounds the loop — see
 // flow_sets.PhaseRule(kind="polish_pending").
 
 package ouroboros
@@ -44,7 +45,8 @@ polish_gate: #FlowDefinition & {
 		terminal_output:    {type: "string", from: "context.terminal_output",     optional: true}
 		polish_findings:    {type: "string", from: "context.polish_findings",    optional: true}
 		// The triage verdict: the same findings, rephrased as target state and
-		// each carrying its route. harvest prefers this over polish_findings.
+		// each carrying its route and, a functional one, its pass description.
+		// harvest prefers this over polish_findings.
 		triaged_findings:   {type: "string", from: "context.triaged_findings",   optional: true}
 		consumer_report:    {type: "string", from: "context.questionnaire_report", optional: true}
 		experience_summary: {type: "string", from: "context.experience_summary",  optional: true}
@@ -297,24 +299,71 @@ polish_gate: #FlowDefinition & {
 		// remains is a pipeline question (how does each complaint enter the
 		// work queue), and answering it blind is what produced goals phrased
 		// as complaints and consumed as specifications.
+		//
+		// It also writes each functional finding's PASS DESCRIPTION (operator,
+		// 2026-12-19: "extending the descriptions to the other consumers with
+		// appropriate context provided, like the consumer session"). A
+		// consumer's complaint has no plan section behind it, so the
+		// description is grounded in the session itself: the transcript (what
+		// the person typed and what the program printed: the commands and
+		// names a tester must use) and the person's own account afterwards
+		// (their answers and their reflection: what they expected). The
+		// answers are formatted here from questionnaire_answers, the list
+		// record_answer keeps, NOT read from context.questionnaire_report: that
+		// key holds conclude's reply, because the runtime publishes an
+		// inference step's response under every key the step publishes.
 		triage_findings: #StepDefinition & {
 			action:      "inference"
-			description: "Route each finding to a direct fix or a design pass"
+			description: "Route each finding to a direct fix or a design pass, with its pass description"
 			context: {
 				required: ["polish_findings"]
-				optional: ["project_manifest"]
+				optional: [
+					"project_manifest",
+					// The consumer's session (consumer_run), their answers
+					// (record_answer) and their reflection (summarize_experience).
+					"terminal_output", "questionnaire_answers", "experience_summary",
+				]
 			}
 			prompt_template: {
 				template:     "polish_gate/triage"
 				output:       "parsed"
-				context_keys: ["consumer_findings", "existing_architecture", "verified_behaviours", "project_listing"]
+				context_keys: [
+					"consumer_findings", "existing_architecture", "verified_behaviours", "project_listing",
+					"consumer_session", "consumer_answers", "experience_summary", "pass_description_rules",
+				]
 				input_keys: []
 			}
+			// The transcript is sized to the serving window at render time
+			// (agent/context_fit.py): whole beside the rest of the prompt, else
+			// its most recent part with a marker, never a character cut. The
+			// person's answers and reflection cover what an early cut leaves out.
+			fit: {consumer_session: "tail"}
 			pre_compute: [
 				{
 					formatter:  "format_polish_findings"
 					output_key: "consumer_findings"
 					params: source: {$ref: "context.polish_findings"}
+				},
+				{
+					formatter:  "format_session_tail"
+					output_key: "consumer_session"
+					params: source: {$ref: "context.terminal_output", default: ""}
+				},
+				{
+					formatter:  "format_questionnaire_report"
+					output_key: "consumer_answers"
+					params: source: {$ref: "context.questionnaire_answers", default: []}
+				},
+				// What a pass description is: the text the design derivation and
+				// the directive planner share (prompts/goals/pass_description.yaml),
+				// drawn here from the person's session read against the design.
+				{
+					formatter:  "format_pass_description_rules"
+					output_key: "pass_description_rules"
+					params: {
+						basis:  "what the person did and saw in their session and what they said they expected, read against the design: the architecture and the behaviours the product already commits to, all below"
+						source: "the design"
+					}
 				},
 				{
 					formatter:  "format_existing_architecture"

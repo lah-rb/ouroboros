@@ -422,6 +422,255 @@ def test_an_empty_triage_falls_back_loudly(caplog):
     assert any("UNTRIAGED" in r.message for r in caplog.records)
 
 
+# ── pass descriptions, written from the consumer's session ────────────
+#
+# Operator, 2026-12-19: "extending the descriptions to the other consumers
+# with appropriate context provided, like the consumer session." A design
+# goal's pass description is written from the plan; a consumer's complaint has
+# no plan section behind it, so triage writes it from what the person typed,
+# what the program printed and what they said they expected. Before this,
+# polish goals were one-line headlines and their play-tests passed on the
+# narrowest reading (the qwen3.8 polish campaign: every goal the next
+# consumer entry re-reported had closed on an LLM verdict alone).
+
+_SESSION_CRITERIA = (
+    "With tasks in the list, the user types `done` and the number `list` "
+    "prints; in the session `done 2` answered 'no task with id 2'. Afterwards "
+    "`list` shows the task as done."
+)
+
+
+def _harvest(m, triaged) -> None:
+    import asyncio
+
+    from agent.actions.polish_actions import action_harvest_polish_findings
+
+    asyncio.run(
+        action_harvest_polish_findings(
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
+        )
+    )
+
+
+def test_triage_keeps_each_functional_findings_pass_description():
+    out = _route(
+        '{"findings": ['
+        '{"description": "a task is marked done by its listed number", '
+        '"class": "functional", "route": "fix", '
+        f'"pass_criteria": "{_SESSION_CRITERIA}"}},'
+        '{"description": "messages read in one voice", "class": "quality", '
+        '"route": "fix", "pass_criteria": "ignored"}]}'
+    )
+    fix, quality = out.context_updates["triaged_findings"]
+    assert fix["pass_criteria"] == _SESSION_CRITERIA
+    # quality goals are patched, never play-tested: nothing would read one
+    assert "pass_criteria" not in quality
+
+
+@pytest.mark.parametrize(
+    "extra, why",
+    [("", "missing"), (', "pass_criteria": {"not": "text"}', "not a string")],
+)
+def test_a_functional_finding_without_a_usable_pass_description_is_filed_loudly(
+    extra, why, caplog
+):
+    """Never dropped (the gate exists so a complaint is not lost), never
+    quiet: its goal will be play-tested on its headline alone."""
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="agent.actions.polish_actions"):
+        out = _route(
+            '{"findings": [{"description": "a task is marked done by its '
+            f'listed number", "class": "functional", "route": "fix"{extra}}}]}}'
+        )
+    (routed,) = out.context_updates["triaged_findings"]
+    assert routed["pass_criteria"] == ""
+    assert any(
+        r.levelname == "WARNING"
+        and "a task is marked done" in r.getMessage()
+        and why in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_a_fix_finding_files_its_goal_with_its_pass_description():
+    m = _mission(top_phase="polish")
+    _harvest(
+        m,
+        [
+            {
+                "description": "a task is marked done by its listed number",
+                "class": "functional",
+                "route": "fix",
+                "pass_criteria": _SESSION_CRITERIA,
+            },
+            {"description": "messages read in one voice", "class": "quality"},
+        ],
+    )
+    functional, quality = [g for g in m.goals if g.origin == "polish_gate"]
+    assert (functional.type, functional.pass_criteria) == (
+        "functional",
+        _SESSION_CRITERIA,
+    )
+    assert _SESSION_CRITERIA in functional.statement()
+    assert (quality.type, quality.pass_criteria) == ("quality", "")
+
+
+def test_a_re_reported_finding_is_retested_against_the_new_sessions_description():
+    """The goal passed the old description and the consumer still reports
+    it: held to the old one, the retest would pass again."""
+    m = _mission(top_phase="polish", polish_max_entries=2)
+    finding = {
+        "description": "a task is marked done by its listed number",
+        "class": "functional",
+        "route": "fix",
+        "pass_criteria": "the first session's description",
+    }
+    _harvest(m, [finding])
+    (goal,) = m.goals
+    goal.status = "complete"
+    _harvest(m, [{**finding, "pass_criteria": _SESSION_CRITERIA}])
+    assert [g.pass_criteria for g in m.goals] == [_SESSION_CRITERIA]
+    assert goal.status == "incomplete"
+
+
+def test_a_design_finding_carries_its_pass_description_into_the_directive():
+    """It becomes goals in replan, from the directive: the session's
+    grounding must ride along, under the label every model reads it by."""
+    from agent.persistence.models import goal_statement
+
+    m = _mission(top_phase="polish")
+    text = "archiving asks first, and an archived task can be brought back"
+    _harvest(
+        m,
+        [
+            {
+                "description": text,
+                "class": "functional",
+                "route": "design",
+                "pass_criteria": _SESSION_CRITERIA,
+            }
+        ],
+    )
+    assert not [g for g in m.goals if g.origin == "polish_gate"]
+    assert goal_statement(text, _SESSION_CRITERIA) in m.pending_directive
+
+
+# The consumer_session section of the triage step, as the runtime builds it.
+_TRANSCRIPT = "[Turn 1] (send_input)\n  > done 2\nno task with id 2"
+_ANSWER = "I typed the number the list showed me and it said there was no task."
+_REFLECTION = "By the end I stopped trusting the numbers."
+
+
+def _triage_prompt(accumulator: dict) -> str:
+    """The triage prompt rendered from the compiled step: its context filter,
+    its pre_compute chain, then the template."""
+    from agent.loader import PromptRenderer, run_pre_compute
+    from agent.runtime import _build_step_input
+    from tests.conftest import REPO_ROOT, load_compiled_flow
+
+    flow = load_compiled_flow("polish_gate")
+    step = flow.steps["triage_findings"]
+    si = _build_step_input(step, "triage_findings", flow, accumulator, {})
+    namespaces = {"input": {}, "context": dict(si.context), "meta": {}}
+    run_pre_compute(step.pre_compute, namespaces)
+    return PromptRenderer(str(REPO_ROOT / "prompts")).render(
+        step.prompt_template.template, namespaces
+    )
+
+
+def _accumulator(**extra) -> dict:
+    """The polish flow's accumulator at triage: what the steps before it
+    published. questionnaire_report holds conclude's reply, not a report —
+    the runtime publishes an inference step's response under every key the
+    step publishes."""
+    findings = (
+        '{"findings": [{"description": "done says there is no task 2", '
+        '"class": "functional"}]}'
+    )
+    return {
+        "polish_findings": findings,
+        "questionnaire_report": findings,
+        "terminal_output": _TRANSCRIPT,
+        "questionnaire_answers": [
+            {"question": "What confused you?", "answer": _ANSWER}
+        ],
+        "experience_summary": _REFLECTION,
+        **extra,
+    }
+
+
+def test_triage_writes_from_the_consumers_session():
+    """The transcript (what they typed and what the program printed), their
+    answers and their reflection all reach the step that writes the pass
+    description, with the rules every writer of one shares."""
+    from agent.goal_factory import pass_description_rules
+    from tests.conftest import load_compiled_flow
+
+    prompt = _triage_prompt(_accumulator())
+    for evidence in (_TRANSCRIPT, "Q1. What confused you?", _ANSWER, _REFLECTION):
+        assert evidence in prompt
+    # conclude's reply under questionnaire_report is not the answers
+    assert prompt.count("done says there is no task 2") == 1
+    step = load_compiled_flow("polish_gate").steps["triage_findings"]
+    (rules,) = [
+        pc.params
+        for pc in step.pre_compute
+        if pc.formatter == "format_pass_description_rules"
+    ]
+    assert pass_description_rules(**rules) in prompt
+
+
+def test_triage_fits_the_transcript_to_the_window():
+    """Sized at render time, never a character cut (format_session_tail
+    refuses one)."""
+    from tests.conftest import load_compiled_flow
+
+    step = load_compiled_flow("polish_gate").steps["triage_findings"]
+    assert step.fit == {"consumer_session": "tail"}
+    assert "consumer_session" in step.prompt_template.context_keys
+
+
+def test_triage_without_a_transcript_still_renders_the_persons_account():
+    prompt = _triage_prompt(_accumulator(terminal_output=""))
+    assert "The person's session, as the terminal showed it" not in prompt
+    assert _ANSWER in prompt and _REFLECTION in prompt
+
+
+def _first_json_block(text: str, after: str) -> str:
+    start = text.index("```json\n", text.index(after)) + len("```json\n")
+    return text[start : text.index("\n```", start)]
+
+
+def test_the_triage_prompts_example_files_goals_with_their_pass_descriptions():
+    """The ✅ example fed back as triage's reply, through routing and
+    harvest: the field the prompt spells and the field the reader takes
+    cannot drift apart."""
+    import asyncio
+    import json
+
+    from agent.actions.polish_actions import action_route_polish_findings
+
+    example = _first_json_block(_triage_prompt(_accumulator()), "CORRECT")
+    entries = json.loads(example)["findings"]
+    routed = asyncio.run(
+        action_route_polish_findings(
+            StepInput(context={"inference_response": example}, params={})
+        )
+    ).context_updates["triaged_findings"]
+    m = _mission(top_phase="polish")
+    _harvest(m, routed)
+
+    fixes = [e for e in entries if e["route"] == "fix" and e["class"] == "functional"]
+    designs = [e for e in entries if e["route"] == "design"]
+    assert fixes and designs
+    filed = {g.description: g for g in m.goals if g.type == "functional"}
+    for e in fixes:
+        assert filed[e["description"]].pass_criteria == e["pass_criteria"]
+    for e in designs:
+        assert e["pass_criteria"] in m.pending_directive
+
+
 def test_triage_contention_reference_lists_only_verified_behaviors():
     """The settled-behaviour half of triage's contention trigger checks
     against this list. Structural goals stay out (the architecture block

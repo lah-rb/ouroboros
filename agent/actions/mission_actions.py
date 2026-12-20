@@ -19,7 +19,14 @@ from agent import check_policy, languages, pytest_output
 from agent.flow_facts import flow_role
 from agent.loader import load_prompt_text
 from agent.models import StepInput, StepOutput
-from agent.goal_factory import functional_goal, quality_goal, structural_goal
+from agent.goal_factory import (
+    PASS_CRITERIA_KEY,
+    functional_goal,
+    pass_criteria_of,
+    pass_description_rules,
+    quality_goal,
+    structural_goal,
+)
 from agent.persistence.models import GoalRecord
 from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
@@ -286,6 +293,10 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
                     msg[:60],
                 )
                 continue
+            # No pass description: the operator's words are the whole goal,
+            # and code has nothing to write one from. A direction that wants
+            # one goes through `reopen --directive`, which the directive
+            # planner decomposes with a pass description a capability.
             mission.goals.append(functional_goal(description=msg, origin="directive"))
             existing_descs.add(msg.strip().lower())
             goals_added += 1
@@ -1044,7 +1055,8 @@ async def action_enter_idle(step_input: StepInput) -> StepOutput:
 # same way.
 _GOALS_KEY = "goals"
 _GOAL_HEADLINE_KEY = "headline"
-_GOAL_PASS_KEY = "pass_criteria"
+# The pass description's field is the same in every reply that carries one.
+_GOAL_PASS_KEY = PASS_CRITERIA_KEY
 
 # The derivation prompt's examples, from an unrelated program (a to-do list)
 # so no mission's own domain is primed. Rendered with json.dumps, so they
@@ -1118,20 +1130,18 @@ def _design_functional_goal(entry: Any) -> GoalRecord | None:
     else is refused with a warning, the way an unparseable reply is: a bare
     string is the shape this reply had before pass descriptions, and taking
     it would hand the play-test a headline to pass on its narrowest reading.
-    A pass description written as a list of strings is kept line by line.
+    A pass description written as a list of strings is kept line by line
+    (pass_criteria_of, the reader every reply with one shares).
     """
     if isinstance(entry, dict):
         headline = entry.get(_GOAL_HEADLINE_KEY)
-        criteria = entry.get(_GOAL_PASS_KEY)
-        if isinstance(criteria, list) and all(isinstance(c, str) for c in criteria):
-            criteria = "\n".join(c.strip() for c in criteria if c.strip())
-        if isinstance(headline, str) and headline.strip():
-            if criteria is None or isinstance(criteria, str):
-                return functional_goal(
-                    description=headline,
-                    origin="design",
-                    pass_criteria=criteria or "",
-                )
+        criteria = pass_criteria_of(entry)
+        if isinstance(headline, str) and headline.strip() and criteria is not None:
+            return functional_goal(
+                description=headline,
+                origin="design",
+                pass_criteria=criteria,
+            )
     logger.warning(
         "Refusing a functional goal entry: each goal is an object with a "
         "%r string and a %r string, got %s",
@@ -1424,6 +1434,14 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         correct = json.dumps(_DERIVATION_CORRECT, indent=2, ensure_ascii=False)
         wrong_shape = json.dumps(_DERIVATION_WRONG_SHAPE, ensure_ascii=False)
         wrong_content = json.dumps(_DERIVATION_WRONG_CONTENT, ensure_ascii=False)
+        # What a pass description is: the one text every writer of one
+        # shares (prompts/goals/pass_description.yaml), drawn here from the
+        # plan. Renders exactly as this prompt carried it inline when the
+        # pass descriptions were first tested (2026-12-19).
+        pass_rules = pass_description_rules(
+            basis="the architectural plan above and the mission objective",
+            source="the plan",
+        )
         prompt = (
             f"You are a goal decomposition module in an automated coding pipeline. "
             f"Your output will be parsed by a JSON extractor. Return ONLY a JSON "
@@ -1456,27 +1474,7 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
             f"HEADLINE: one line naming the goal's ONE capability, the "
             f'expected behaviour ("User can mark a task done"). The detail '
             f"belongs in the pass description.\n\n"
-            f"PASS DESCRIPTION: what a tester must see in the running program "
-            f"for this goal to count as passed, according to the architectural "
-            f"plan above and the mission objective. It states, in this order:\n"
-            f"- what the user does, through the program's own interface: the "
-            f"commands it accepts and the names it shows the user, never an "
-            f"internal id, key, field or function name;\n"
-            f"- what the program must answer: what the answer says, not its "
-            f"exact wording unless the plan fixes the wording;\n"
-            f"- the state that must hold afterwards, the consequence the "
-            f"feature exists for, and how a tester sees it in the running "
-            f"program;\n"
-            f"- what must NOT be possible afterwards, where the plan implies "
-            f"it (a deleted record no longer shows up; a closed account takes "
-            f"no more deposits).\n"
-            f"Where the plan leaves a consequence open, state the reading the "
-            f"rest of the plan implies, and say that it is that reading. "
-            f'Describe an instance by its kind ("a task in the list") unless '
-            f"the plan ties the capability to one named instance. A pass "
-            f"description may use the capabilities of EARLIER goals to reach a "
-            f"state or to look at it; it judges only its own capability. Write "
-            f"it as plain prose, as long as these parts need.\n\n"
+            f"{pass_rules}\n"
             f'Return a JSON object whose "{_GOALS_KEY}" field is the array of '
             f"goals, in order. Each goal is an object with these fields: "
             f'"{_GOAL_HEADLINE_KEY}" (a string) and "{_GOAL_PASS_KEY}" (a '
@@ -1553,6 +1551,12 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         )
 
     if run_command:
+        # No pass description: the goal is judged with no model in the loop
+        # (interact's deterministic path: the smoke command's exit code and
+        # an error scan of its output), and the headline already states that
+        # whole. The command itself is the architecture's
+        # (effective_smoke_command, read at every sweep); a copy here would
+        # go stale when it changes.
         startup_goal = functional_goal(
             description="Program starts cleanly and exits without errors",
             origin="design",
@@ -1681,18 +1685,40 @@ async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
         structural_count += 1
 
     # ── Pass 2: capabilities → functional "absent = build" goals ──────
+    # Each capability is an object: a description, its placement and, from a
+    # feature directive, its PASS DESCRIPTION (replan/decompose_directive
+    # writes it from the direction read against the architecture, and from
+    # the pass description a polish finding carried into the direction).
+    # A bare string, the shape a capability could take before, carries no
+    # pass description and is refused, as a design derivation entry is; so
+    # is a pass description that is not text. A repair directive's
+    # capability carries none: its pass is the failing test the repair
+    # loop runs (replan/decompose_directive_repair does not ask for one).
     functional_count = 0
     for entry in capabilities:
-        if isinstance(entry, dict):
-            desc = str(entry.get("description") or "").strip()
-            placement = str(entry.get("placement") or "").strip()
-        else:
-            desc, placement = str(entry or "").strip(), ""
+        criteria = pass_criteria_of(entry) if isinstance(entry, dict) else None
+        if criteria is None:
+            logger.warning(
+                "Refusing a directive capability: each is an object with a "
+                "'description', a 'placement' and a %r string, got %s",
+                PASS_CRITERIA_KEY,
+                repr(entry)[:200],
+            )
+            continue
+        desc = str(entry.get("description") or "").strip()
+        placement = str(entry.get("placement") or "").strip()
         if not desc:
             continue
         sig = f"directive-func:{_directive_slug(desc)}"
         if sig in existing_sigs:
             continue
+        if not criteria and not repair:
+            logger.warning(
+                "Directive capability %r came back without a pass description "
+                "— filed with its headline alone, so its play-test has none "
+                "to hold to",
+                desc[:80],
+            )
         full_desc = desc if not placement else f"{desc}\n\nPlacement: {placement}"
         mission.goals.append(
             functional_goal(
@@ -1702,6 +1728,7 @@ async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
                 # only a greenfield directive builds an absent capability.
                 capability_absent=not repair,
                 finding_signature=sig,
+                pass_criteria=criteria,
             )
         )
         existing_sigs.add(sig)
@@ -6544,6 +6571,13 @@ async def action_run_test_suite_gate(step_input: StepInput) -> StepOutput:
                 existing.status = "incomplete"
                 reopened += 1
             continue
+        # No pass description. Its pass is the node exiting 0 with the test
+        # unchanged, but the goal is verified by an exploratory play-test
+        # whose charter leaves the project's tests to the framework and
+        # whose evaluator is never shown a check's result; a pass
+        # description naming a pytest run would be a part no session shows,
+        # and the evaluator fails a goal on any part a session does not
+        # show (interact/evaluate_rules).
         mission.goals.append(
             functional_goal(
                 description=f"Fix failing test: {node}",

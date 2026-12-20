@@ -15,7 +15,10 @@ import pytest
 from agent.goal_factory import (
     HARVEST_ORIGINS,
     KNOWN_ORIGINS,
+    PASS_CRITERIA_KEY,
     functional_goal,
+    pass_criteria_of,
+    pass_description_rules,
     quality_goal,
     structural_goal,
 )
@@ -131,6 +134,50 @@ def test_a_goal_with_criteria_states_its_headline_then_its_criteria():
     # and criteria, and the block closes after them
     assert text.index(criteria) > len(g.description) + 1
     assert not text.endswith(criteria)
+
+
+# ── the pass description every writer shares ─────────────────────────
+#
+# Three models write pass descriptions (the design derivation, the directive
+# planner, polish triage). They read one statement of what a pass description
+# is and their replies are read by one reader, so the rules and the field
+# cannot drift between them.
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("  the program answers  ", "the program answers"),
+        (["first part ", "", " second"], "first part\nsecond"),
+        (None, ""),
+    ],
+)
+def test_a_replys_pass_description_is_read_as_the_goal_stores_it(value, expected):
+    assert pass_criteria_of({PASS_CRITERIA_KEY: value}) == expected
+
+
+def test_an_entry_without_a_pass_description_reads_as_none_written():
+    assert pass_criteria_of({"description": "x"}) == ""
+
+
+@pytest.mark.parametrize("value", [{"not": "text"}, 3, ["text", 4]])
+def test_a_pass_description_that_is_not_text_is_left_for_the_caller_to_refuse(
+    value,
+):
+    assert pass_criteria_of({PASS_CRITERIA_KEY: value}) is None
+
+
+def test_the_rules_say_what_the_description_is_written_from():
+    text = pass_description_rules(basis="the BASIS here", source="the SOURCE")
+    assert "according to the BASIS here." in text
+    assert "unless the SOURCE fixes the wording" in text
+    assert "{" not in text and "}" not in text
+
+
+@pytest.mark.parametrize("basis, source", [("", "the plan"), ("the plan", " ")])
+def test_the_rules_refuse_to_render_without_their_source(basis, source):
+    with pytest.raises(ValueError):
+        pass_description_rules(basis=basis, source=source)
 
 
 def test_repro_commands_are_cleaned_not_dropped():

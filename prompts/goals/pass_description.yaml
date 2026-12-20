@@ -1,0 +1,28 @@
+# Prompt text: goals/pass_description
+#
+# What a functional goal's PASS DESCRIPTION is: the one statement of the rules,
+# shared by every step that writes one (operator, 2026-12-19: a headline
+# expected behaviour, then "a detailed description of what qualifies as a
+# pass"). Each writer names what it draws the description from:
+#
+#   design derivation  action_derive_project_goals (agent/actions/mission_actions.py):
+#                      the architectural plan and the mission objective
+#   directive planner  replan/decompose_directive, through the pre_compute
+#                      formatter format_pass_description_rules: the new
+#                      direction read against the existing architecture
+#   polish triage      polish_gate/triage, through the same formatter: the
+#                      person's session read against the design
+#
+# Rendered by agent.goal_factory.pass_description_rules with str.format:
+#   {basis}  what the description is written from, named in full
+#   {source} the same, in short, as the rules refer back to it
+# The lines are long on purpose: the derivation renders this text exactly as
+# its prompt carried it when it was tested (one line a rule, no wraps).
+id: goals/pass_description
+content: |
+  PASS DESCRIPTION: what a tester must see in the running program for this goal to count as passed, according to {basis}. It states, in this order:
+  - what the user does, through the program's own interface: the commands it accepts and the names it shows the user, never an internal id, key, field or function name;
+  - what the program must answer: what the answer says, not its exact wording unless {source} fixes the wording;
+  - the state that must hold afterwards, the consequence the feature exists for, and how a tester sees it in the running program;
+  - what must NOT be possible afterwards, where {source} implies it (a deleted record no longer shows up; a closed account takes no more deposits).
+  Where {source} leaves a consequence open, state the reading the rest of {source} implies, and say that it is that reading. Describe an instance by its kind ("a task in the list") unless {source} ties the capability to one named instance. A pass description may use the capabilities of EARLIER goals to reach a state or to look at it; it judges only its own capability. Write it as plain prose, as long as these parts need.

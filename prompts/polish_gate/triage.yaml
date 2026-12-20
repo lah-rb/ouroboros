@@ -12,11 +12,28 @@
 # "If goal is desired behavior ... main is wrong. If goal is bug report ...
 # current code might be fixed?"
 #
+# It also writes each functional finding's PASS DESCRIPTION (operator,
+# 2026-12-19: "extending the descriptions to the other consumers with
+# appropriate context provided, like the consumer session"). A consumer's
+# complaint has no plan section behind it, so the description is grounded in
+# the session: what the person typed, what the program printed, and what they
+# said they expected. The rules of a pass description are the text every
+# writer of one shares (prompts/goals/pass_description.yaml).
+#
 # Pre-computed context:
-#   consumer_findings     — what the blind conclude step extracted
-#   existing_architecture — the modules and data shapes as designed
-#   verified_behaviours   — completed behavioural goals (contention reference)
-#   project_listing       — the files as they sit on disk
+#   consumer_findings      — what the blind conclude step extracted
+#   existing_architecture  — the modules and data shapes as designed
+#   verified_behaviours    — completed behavioural goals (contention reference)
+#   project_listing        — the files as they sit on disk
+#   consumer_session       — the session's transcript (fit: tail)
+#   consumer_answers       — the questionnaire, each answer under its question
+#   experience_summary     — the person's reflection on the whole experience
+#   pass_description_rules — what a pass description is (the shared text)
+#
+# The output examples are from an unrelated program (a to-do list), as the
+# design derivation's are: a pass description is read by the play-test's
+# charter author and evaluator, and an example from the missions' own domain
+# would prime them.
 #
 # The contention trigger exists because per-item routing missed a live case
 # (2026-08-26): "continue from a checkpoint near the boss" was individually
@@ -36,9 +53,10 @@ sections:
 
     A user has finished with this product and left the findings below. They
     could not see the code and did not know how the project is built. You can
-    see both. Your job is to decide, for each finding, how it should enter the
-    work queue — and to say what the product SHOULD do, rather than repeating
-    what it does wrong.
+    see both, and the record of their session. Your job is to decide, for each
+    finding, how it should enter the work queue — to say what the product
+    SHOULD do, rather than repeating what it does wrong — and to say what a
+    tester must see for it to count as done.
   cache: true
 - id: instructions
   content: |
@@ -82,21 +100,57 @@ sections:
     Keep each description about what a person experiences, not how to
     implement it. Carry every finding through — one route each, none dropped,
     none invented.
+
+    EVERY "functional" FINDING ALSO CARRIES A PASS DESCRIPTION, whichever its
+    route: a "fix" becomes a goal that a tester play-tests against it, and a
+    "design" finding's is handed to the design pass with it, to be split
+    among the goals it makes. A "quality" finding carries none. Below the
+    findings you have the person's session as the terminal showed it (what
+    they typed, after `>`, and what the program printed), their answers
+    afterwards and their reflection.
+
+    {context.pass_description_rules}
+
+    Ground it in that session. Name the commands as the person typed them and
+    the things the program showed by the names it printed. Where the
+    program's answer in the session was the problem, say what it answered
+    then, and that it must no longer answer so.
   cache: true
 - id: output_format
   content: |
-    Respond with ONLY a fenced JSON object.
+    Respond with ONLY a fenced JSON object: a "findings" array with one object
+    a finding, each with a "description" (the target state), a "class"
+    ("functional" or "quality"), a "route" ("fix" or "design") and, for a
+    "functional" finding, a "pass_criteria" string (its pass description).
 
-    ✅ CORRECT:
+    ✅ CORRECT — for a command-line to-do list:
     ```json
     {
       "findings": [
-        {"description": "the help text names how to save and load", "class": "functional", "route": "fix"},
-        {"description": "death warns before restarting, keeps earned progress, and lets the player continue from where they fell", "class": "functional", "route": "design"},
-        {"description": "the later rooms read with the same atmosphere as the opening", "class": "quality", "route": "fix"}
+        {
+          "description": "a task is marked done by the number the list shows beside it",
+          "class": "functional",
+          "route": "fix",
+          "pass_criteria": "With tasks in the list, the user types `done` followed by the number `list` prints beside one of them. In the person's session `done 2` answered \"no task with id 2\" while `list` showed a task numbered 2; the program must no longer answer so. It confirms the task by its text, and afterwards `list` shows that task as done and every other task as it was."
+        },
+        {
+          "description": "archiving asks before it removes tasks, and an archived task can be listed and brought back",
+          "class": "functional",
+          "route": "design",
+          "pass_criteria": "With a task marked done, the user types `archive`. In the person's session it removed the done tasks at once and no command showed them again. The program must ask before it archives and archive only when the user agrees. Afterwards a command the help text names lists the archived tasks by their text, and bringing one back puts it in `list` again with its text. That an archived task keeps its text is the reading the design implies (archived tasks are stored, not deleted), not a stated rule."
+        },
+        {
+          "description": "the program's messages read in one consistent voice",
+          "class": "quality",
+          "route": "fix"
+        }
       ]
     }
     ```
+    The "fix" names the command as the person typed it, what the program
+    answered then, what it must answer instead and the state afterwards. The
+    "design" finding carries several parts; its pass description names them
+    all, for the design pass to split.
 
     ✅ CORRECT — nothing was found:
     ```json
@@ -105,8 +159,17 @@ sections:
 
     ❌ WRONG — the description is still the complaint:
     ```json
-    {"findings": [{"description": "the help text never mentions saving", "class": "functional", "route": "fix"}]}
+    {"findings": [{"description": "done 2 says there is no such task", "class": "functional", "route": "fix", "pass_criteria": "..."}]}
     ```
+
+    ❌ WRONG — a pass description in internal names, with nothing from the session:
+    ```json
+    {"findings": [{"description": "a task is marked done by the number the list shows beside it", "class": "functional", "route": "fix", "pass_criteria": "mark_done() looks the task up by its position in self.tasks."}]}
+    ```
+    It names a function and a field the person never saw, quotes nothing they
+    typed or the program printed, and no state a tester could check
+    afterwards: a session where `done 2` prints a confirmation and marks
+    nothing would pass it.
   cache: true
 - id: findings
   content: |
@@ -125,6 +188,21 @@ sections:
   content: |
     The files as they sit on disk:
     {context.project_listing}
+- id: session
+  when: context.consumer_session
+  content: |
+    The person's session, as the terminal showed it — each turn is what they
+    typed (after `>`) and what the program printed:
+    {context.consumer_session}
+- id: answers
+  content: |
+    What the person said afterwards, question by question:
+    {context.consumer_answers}
+- id: reflection
+  when: context.experience_summary
+  content: |
+    How they described the experience as a whole:
+    {context.experience_summary}
 - id: output_reminder
   content: |
     ---

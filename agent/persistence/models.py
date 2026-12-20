@@ -442,16 +442,21 @@ class GoalRecord(BaseModel):
     # The HEADLINE: one line naming the expected behaviour. Logs, notes,
     # dedup keys and one-line listings use it as it is.
     description: str
-    # What a session must show for a design goal to count as passed,
-    # written by goal derivation from the architectural plan and the
-    # objective: the user's input through the program's own interface, the
-    # program's answer, the state afterwards, and what must no longer be
-    # possible (operator, 2026-12-19: "the focus should split between a
-    # headline expected behavior ... then have a detailed description of
-    # what qualifies as a pass according to the architectural plan"). One-
-    # line headlines alone passed on their narrowest reading: a healing
-    # item usable only by an id the game never prints, a boss "phase two"
-    # that changed nothing. Empty for goals no derivation described.
+    # What a session must show for a functional goal to count as passed:
+    # the user's input through the program's own interface, the program's
+    # answer, the state afterwards, and what must no longer be possible
+    # (operator, 2026-12-19: "the focus should split between a headline
+    # expected behavior ... then have a detailed description of what
+    # qualifies as a pass according to the architectural plan"). One-line
+    # headlines alone passed on their narrowest reading: a healing item
+    # usable only by an id the game never prints, a boss "phase two" that
+    # changed nothing. Written by the model that makes the goal, from what
+    # it has: goal derivation from the architectural plan and the objective,
+    # the directive planner from the direction and the architecture, polish
+    # triage from the consumer's session (operator, 2026-12-19: "extending
+    # the descriptions to the other consumers with appropriate context
+    # provided, like the consumer session"). Empty for goals no model
+    # writes (agent/goal_factory.py says which and why).
     # Put to a model through statement(), never on its own.
     pass_criteria: str = ""
     # Archive counters (agent/persistence/archive.py): how many reports/
@@ -703,16 +708,24 @@ class GoalRecord(BaseModel):
         derivation all read the same pass description. The block's label is
         the name interact/charter_function and interact/evaluate_rules use
         for it."""
-        criteria = self.pass_criteria.strip()
-        if not criteria:
-            return self.description
-        return (
-            f"{self.description}\n"
-            "---PASS DESCRIPTION (what a session must show for this goal "
-            "to count as passed)---\n"
-            f"{criteria}\n"
-            "---END PASS DESCRIPTION---"
-        )
+        return goal_statement(self.description, self.pass_criteria)
+
+
+def goal_statement(headline: str, pass_criteria: str) -> str:
+    """A headline and its labelled pass description, as a model reads them
+    (GoalRecord.statement). Also how a polish finding routed to design
+    carries its pass description into the directive the planner decomposes,
+    so the planner reads it under the same label as every other model."""
+    criteria = str(pass_criteria or "").strip()
+    if not criteria:
+        return headline
+    return (
+        f"{headline}\n"
+        "---PASS DESCRIPTION (what a session must show for this goal "
+        "to count as passed)---\n"
+        f"{criteria}\n"
+        "---END PASS DESCRIPTION---"
+    )
 
 
 class FailedAttempt(BaseModel):
