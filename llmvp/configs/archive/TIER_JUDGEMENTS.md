@@ -7434,3 +7434,25 @@ the frontier artifact with an opus judge?" A scorecard flight of an off-protocol
 - **Both WON, ~85 %. A CLOSE flag, ~5 %.**
 - **The candidate takes more axes than the one it took on 2026-12-15 (0–4 / 1–5), ~45 %.**
 - **What would surprise:** the candidate taking either panel; the judge not finding that monsters bar nothing.
+
+---
+
+## 2026-12-19 — FRONTIER FLIGHT: the FRONTIER takes the scorecard over muse-glimmer-30b-cuda's polished two-leg artifact (Delivery 4–0 · Character 5–1, one judge, no CLOSE flag) — as on 2026-12-15, with every goal the artifact was held to in place
+
+**Record:** `dev/blind_panel/records/flight_20261219_muse_polish_vs_frontier.md` (flight 30, one Opus judge, the
+candidate on side A). **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The FRONTIER overall, not close; the candidate took workability, narrowly. Both WON without the source,
+both 47/47. The wall is clean.
+
+**What the judge charged.** A monster that flees and can never be killed, a dropped weapon still equipped, the
+"hidden" conch in plain view, monster health that is not kept, guards that bar nothing, `examine` that misreads,
+Ctrl-C tracebacks; and code fences left in three shipped files by the scaffolding step (a framework lead). None of
+the goals the pass descriptions and the polish gate added is on that list.
+
+**Expectation outcome** (the pending section above): held on every line but one; the candidate took one axis, as
+on 2026-12-15, where I gave ~45 % to more.
+
+**Reading.** The two changes make an artifact meet its own plan and its own consumer's complaints. They do not
+raise what the plan asks for, and the card measures that.
+

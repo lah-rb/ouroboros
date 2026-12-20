@@ -42,3 +42,54 @@ file). Completability: both WON, ~85 %. A CLOSE flag, ~5 %. Against 2026-12-15: 
 the one it took then, ~45 %.
 
 **What would surprise:** the candidate taking either panel; the judge not finding that monsters bar nothing.
+
+## Result (one judge, `claude-opus-5-5`; verdict `~/tier_flights/keys/20261219_flight30_j1.VERDICT.md`)
+
+**Key:** A = the candidate ("GREYHARBOR"), B = the FRONTIER anchor ("The Ashen Keep"). The verdict says both were
+played to a win on copies under the packet's scratch and that the source was read only to explain what play had
+shown. Checked against the judge's own tool calls: every path inside the packet root or the one allowed
+interpreter (106 calls, 229 path mentions), no process looked up by name; both artifact copies byte for byte what
+they were.
+
+| | Delivery | Character | overall | flags |
+|---|---|---|---|---|
+| j1 | **FRONTIER 4–0** | **FRONTIER 5–1** | **FRONTIER** | no PANEL SPLIT, not CLOSE |
+
+- **The candidate's axis:** workability, narrowly: both changes of the modification probe went into `world.yaml`
+  alone and its eleven shipped tests still passed; the FRONTIER's took two Python files and it ships no tests.
+- **Completability:** both WON without the source; the candidate on the first full run with 54 health left, the
+  FRONTIER on the third boss attempt. **Conformance:** both 47/47.
+
+**What the judge found in the candidate that the smoke had not.**
+- **The Spectral Novice cannot be killed.** Its own "flees in terror" ends the fight, it stays in the room, and the
+  next attack starts it again at full health: fifteen blows gave the same line fifteen times. The goal "defeat a
+  regular monster and it stays defeated" passed on another monster.
+- `examine` with an unknown or no name prints the room, and describes any entity in the world from any room, the
+  boss and the conch included. Dropping the key locks the gate again. A load with no save prints the raw OS error.
+  Run from another directory, a `FileNotFoundError` traceback.
+- **Code fences in three shipped files:** `README.md` ends in a fence and "```gitignore", `.python-version` is
+  "3.11" and a fence. The judge labels it interaction. It is the scaffolding step's reply split into files with
+  its fences left in: a framework lead, not chased here.
+
+**What it confirms from the smoke.** The conch in plain view before the stone is touched; a dropped weapon still
+equipped; monsters that bar nothing and fights that can be walked out of; a monster whole again after a load;
+`help` refused before `start`; Ctrl-C a traceback.
+
+## Expectation against result
+
+| registered | result |
+|---|---|
+| overall: the FRONTIER, ~92 % | held |
+| Delivery: the FRONTIER 4–0, ~55 % | held |
+| Character: the FRONTIER 5–1 or 6–0, ~80 %; workability the candidate's if any | held: 5–1, workability |
+| both WON, ~85 %; a CLOSE flag, ~5 % | both WON; no flag |
+| the candidate takes more axes than the one of 2026-12-15, ~45 % | missed: one again |
+| would surprise: the candidate taking a panel; the judge not finding that monsters bar nothing | neither |
+
+## What it says about the two changes under test
+
+The pass descriptions and the polish gate made this artifact do what its own plan and its own consumer asked:
+every one of those goals holds or nearly holds in the judge's play, and none of them is on the judge's list of
+decisive faults. The card is where it was on 2026-12-15 all the same, because what the judge charged was never a
+goal: a monster that cannot die, guards that do not guard, state that is not kept. The design sets the ceiling;
+the sweep now reaches it more faithfully.
