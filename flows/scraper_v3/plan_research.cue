@@ -57,8 +57,8 @@ plan_research: #FlowDefinition & {
 				{formatter: "format_mission_meta", output_key: "mission_objective"
 					params: {mission: {$ref: "context.mission"}, field: "objective"}},
 			]
-			// Explicit budget (unset = the server's 16384 default, reserved by
-			// entitlement). A research plan is the longest single scraper
+			// Explicit budget (unset = the server's default, the window since
+			// 2026-12-20 and 16384 before, reserved by entitlement). A research plan is the longest single scraper
 			// output — measured 1,431 tokens — so this stays generous.
 			// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
 			// once a mission, and every tag, goal and coverage count keys on

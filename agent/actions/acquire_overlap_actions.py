@@ -270,8 +270,9 @@ async def _tag_lane(step_input: StepInput, batch: list) -> list:
             try:
                 prompt = _render_tag_prompt(mission, sub)
                 # BUDGET, NOT DEFAULT. Unset, this inherits the server's
-                # max_tokens_default (16384) — and the batched engine reserves
-                # KV by ENTITLEMENT, not use, so an unset budget holds 16k
+                # max_tokens_default (16384 when measured; the model's window
+                # since 2026-12-20) — and the batched engine reserves KV by
+                # ENTITLEMENT, not use, so an unset budget holds that many
                 # cells to spend ~3k and starves every sibling lane. Measured
                 # over 954 live tag turns: p95 3,109, max 7,258.
                 # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):

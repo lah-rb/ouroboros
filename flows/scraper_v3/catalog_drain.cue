@@ -128,9 +128,10 @@ catalog_drain: #FlowDefinition & {
 					params: {source: {$ref: "context.catalog_batch"}, only_untagged: true}},
 			]
 			// BUDGET, NOT DEFAULT. Unset, this turn inherits the server's
-			// max_tokens_default of 16384 — and the batched engine charges KV
-			// by ENTITLEMENT, not use (batched_engine._live_occupancy), so an
-			// unset budget reserves 16k cells to spend ~3k. Measured over 954
+			// max_tokens_default (16384 when measured; the model's window
+			// since 2026-12-20) — and the batched engine charges KV by
+			// ENTITLEMENT, not use (batched_engine._live_occupancy), so an
+			// unset budget reserves that many cells to spend ~3k. Measured over 954
 			// live tag turns: p50 1,696, p95 3,109, max 7,258. 8192 clears the
 			// observed max with headroom and halves the reservation.
 			// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):

@@ -73,7 +73,8 @@ discover_round: #FlowDefinition & {
 				]
 			}
 			// See catalog_drain's tag turn for why an explicit budget matters
-			// (unset = the server's 16384 default, reserved by entitlement).
+			// (unset = the server's default, the window since 2026-12-20 and
+			// 16384 before, reserved by entitlement).
 			// Measured over 90 live refine turns: p50 ~500, p95 940, max 940.
 			// 3072 is 3x the observed max — generous, and still 5x cheaper.
 			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
