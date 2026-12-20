@@ -7191,3 +7191,33 @@ its own. Neither verdict shows an effect. The three judges below are told to sig
 judges 2 and 3 of flight 28. **Pre-registered:** flight 29: the candidate overall, ~60 %; Delivery level, ~45 %; a
 CLOSE flag, ~50 %. Flight 28's panel: MiMo overall, ~55 %; each new judge gives Delivery to the candidate, ~70 %, and
 MiMo at least three of six on Character, ~75 %; the three do not agree on the overall, ~55 %.
+
+---
+
+## 2026-12-19 — TWO PANELS OF THREE for DeepSeek-V4.1-Flash-1214's lean 1, functional artifact: it takes the FRONTIER's card 3–0 across judges (Delivery 3–1 · Character 5–1 by axis majority, one CLOSE flag), and MiMo-V2.6-Pro's artifact keeps the head of the league over it 3–0 (Delivery 1–3 · Character 3–3, CLOSE on every card)
+
+**Records:** `records/flight_20261219_deepseek_1214_lean1_functional_vs_frontier.md` (flights 26, 27, 29) and
+`records/flight_20261219_deepseek_1214_lean1_functional_vs_mimo_pro.md` (flight 28, three judges).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**The FRONTIER's card.** The candidate on all three overalls; Delivery 2–2, 2–2, 3–1; Character 5–1 on each. Every
+judge gave working surface to the FRONTIER, and robustness, imagination, craft, workability and documentation to
+the candidate; state integrity, delivered scope and ambition went to the candidate from two of three, felt play to
+the FRONTIER from two of three. The second field artifact to take this card and the first to take it from every
+judge. It moves no position and gates no tier.
+
+**The league's head.** MiMo-V2.6-Pro lean 1's arm 1 on all three overalls, every card flagged CLOSE. Each judge
+gave working surface, robustness, craft, workability and documentation to the candidate and delivered scope,
+ambition, imagination and felt play to MiMo; state integrity went to the candidate from two. None called a split,
+Character being level; each called the overall for the larger game against a Delivery panel that leans to the
+cleaner one. MiMo keeps position 1. Where the candidate stands below it is the operator's to rule: it has flown no
+other ladder neighbour.
+
+**What the two panels say together.** The same artifact beats a one-shot anchor that plays better than it
+(felt play to the FRONTIER, twice) on being built better, and loses to a field artifact that is built worse than
+it on being more of a game. Judges weigh what a player gets over how it is made when the gap in scope is wide,
+and the other way when it is narrow.
+
+**Expectation outcome.** Flight 29: the overall and Character as registered; Delivery came 3–1 where I gave level
+~45 %. The MiMo panel: the overall as registered (~55 %); I gave ~55 % to the three disagreeing and they agreed.

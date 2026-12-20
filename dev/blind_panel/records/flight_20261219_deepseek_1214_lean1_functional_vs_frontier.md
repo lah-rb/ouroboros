@@ -166,3 +166,53 @@ you started it.
 **Expectation.** Overall: the candidate, ~60 %. Delivery level at 2–2, ~45 %; working surface to the FRONTIER,
 ~80 %; robustness to the candidate, ~90 %. Character: the candidate with at least four of six, ~70 %. A CLOSE flag,
 ~50 %. The panel's overall is the candidate's on two judges whatever this one returns.
+
+## Result, the panel of three (flights 26, 27, 29; verdict of the third `~/tier_flights/keys/20261219_flight29_j1.VERDICT.md`)
+
+**OVERALL: the candidate, 3–0 across judges. One judge of three self-flagged CLOSE.**
+
+| | flight 26 (candidate on A) | flight 27 (candidate on B) | flight 29 (candidate on B) | panel (axis majority) |
+|---|---|---|---|---|
+| Delivery | level 2–2 | level 2–2 | candidate 3–1 | **candidate 3–1** |
+| Character | candidate 5–1 | candidate 5–1 | candidate 5–1 | **candidate 5–1** |
+| overall | **candidate** | **candidate**, CLOSE | **candidate** | **candidate 3–0** |
+
+| axis | flight 26 | flight 27 | flight 29 | majority |
+|---|---|---|---|---|
+| A1 working surface | FRONTIER | FRONTIER | FRONTIER | FRONTIER |
+| A2 state integrity | FRONTIER | candidate | candidate | candidate |
+| A3 robustness | candidate | candidate | candidate | candidate |
+| A4 delivered scope | candidate | FRONTIER | candidate | candidate |
+| B5 ambition | FRONTIER | candidate | candidate | candidate |
+| B6 imagination | candidate | candidate | candidate | candidate |
+| B7 felt play | candidate | FRONTIER | FRONTIER | FRONTIER |
+| B8 craft | candidate | candidate | candidate | candidate |
+| B9 workability | candidate | candidate | candidate | candidate |
+| B10 documentation | candidate | candidate | candidate | candidate |
+
+- **Unanimous:** working surface to the FRONTIER (the three inert items, the unsealed door, a flee that leaves the
+  player beside the guard); robustness, imagination, craft, workability and documentation to the candidate.
+- **Completability:** both WON without the source on all three cards (the third judge won the candidate on its
+  first attempt with 1 health, and the FRONTIER after four deaths). **Conformance:** both 47/47 on all three.
+- **No position or tier moves:** this is the scorecard. It is the second field artifact to take the FRONTIER's
+  overall and the first to take it from every judge of a panel: MiMo-V2.6-Pro took it 2–1 with both panels level
+  and three CLOSE flags (2026-12-03).
+- **The §5 caveats stand:** the anchor is one shot from a model that never ran the decomposed write path, and the
+  judges' family bias runs toward the anchor.
+
+**The third judge** found what the second had: the FRONTIER's reloaded second-phase King without his +4 attack, a
+malformed save loaded on defaults, three traceback sites, a restart prompt that quits on anything but `y`. In the
+candidate: the acolyte's "Steel will not do it" against 6 a blow, and a fled King back at 42 of 42.
+
+**The wall, flight 29.** No file outside the packet read or written (148 calls, 233 path mentions); no process
+looked up by name. Both artifact copies are byte for byte what they were.
+
+## Expectation against result (flight 29)
+
+| registered | result |
+|---|---|
+| overall: the candidate, ~60 % | held |
+| Delivery level at 2–2, ~45 % | missed: the candidate 3–1 |
+| working surface to the FRONTIER, ~80 %; robustness to the candidate, ~90 % | both held |
+| Character: the candidate with at least four of six, ~70 % | held: five |
+| a CLOSE flag, ~50 % | none |
