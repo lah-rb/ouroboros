@@ -22,11 +22,15 @@ reference, not ladder members.
   panel or a judge changes, which is why the version does not move. What
   changes is what the flight's overall decides, in §5, §6 and §8. The
   FRONTIER still moves no ladder row: order inside a tier comes from flights
-  between ladder members. Not ruled, and left as they were: whether §9's
-  second artifact applies to tier 0 (the first placement was accepted on one
-  artifact flown by three judges), and the place of the earlier artifact that
-  took the card (its record stands as written until the operator rules:
-  LADDER.md).
+  between ladder members. **A tier-0 row carries a tally, not a
+  "provisional"** (the operator, the same day: *"I think a tally would be
+  better for tier 0 noting the number of artifacts that have beat the
+  frontier."*): how many of the model's artifacts have taken a FRONTIER
+  artifact's overall, of how many flown against one, and which FRONTIER
+  artifacts they took it from. §9's second artifact does not apply to this
+  tier; the tally says what a second artifact would. The earlier artifact
+  that had taken the card was placed by him the same day, not provisional
+  (LADDER.md, "TIER 0").
 - **v2.1 §rulings (2026-12-15) — a record names its machine, and a model that
   fits the rig runs on the rig, ruled by the operator.** *"It probably means
   that tiers now need the machine noted in the recorded write up. Ideally,
@@ -537,7 +541,11 @@ robustness battery, the premise lines) are never ranked and never voted.
   §5's caveats stamped on the verdict as before: the judges are of the
   FRONTIER's family, so the known tailwind blows against the candidate. An
   artifact that has not beaten the Guardian holds no tier 0, whatever a
-  FRONTIER flight flown out of order says.
+  FRONTIER flight flown out of order says. A tier-0 placement is never
+  provisional; its row carries a **tally** in place of §9's second artifact:
+  the model's artifacts that have taken a FRONTIER artifact's overall, of
+  those flown against one, and which FRONTIER artifacts were beaten
+  (LADDER.md keeps it).
 
 ## 9. Model-level claims
 

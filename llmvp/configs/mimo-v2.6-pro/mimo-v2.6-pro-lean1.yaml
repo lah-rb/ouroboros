@@ -13,6 +13,6 @@ model:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
-  run_date: "2026-12-02"  # tier_20261202-111805, the [c] arm carried forward
+  run_date: "2026-12-02"  # tier_20261202-111805, the [c] arm carried forward. TIER 0, not provisional (the operator, 2026-12-19: "Promote Mimo v2.6 pro to tier 0 unprovisionally"; TIER_RUBRIC section 8): "Gullmourne Light" beat the GUARDIAN of August 4-0 / 6-0 and took the FRONTIER's overall 2-1 across a panel of three, level panels, CLOSE x3 (2026-12-03). Tally: 1 artifact past the FRONTIER, of 1 flown. Head of the contemplator league (over qwen3.8-flash-next APEX 3-0, over deepseek-v4.1-flash-1214-lean1 3-0)
   run_minutes: 370
   machine: "the rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # in words, before the typed field. Operator 2026-12-15: the arm ran on the rig; two cards per mimo-v2.6-pro.yaml's header ("on the box's two 3090s", split_mode tensor, tensor_split [1.0, 1.0])

@@ -7493,3 +7493,78 @@ test for the default was the guardian model's grinder arm on the Mac (`dev/blind
 smoke_20261219_gptoss_mac_survey.md`); the two retests there are what put every acceptance check on the cold floor.
 In a batch log from before this date, `functional_survey=by league` means a contemplator arm ran the survey and a
 grinder arm did not; a log without the field is from before the survey existed.
+
+---
+
+## 2026-12-19 — TIER 0 TAKES A TALLY, AND MiMo-V2.6-Pro IS IN IT, NOT PROVISIONAL (operator rulings)
+
+**The rulings**, in answer to the two questions the section above left open. "Promote Mimo v2.6 pro to tier 0
+unprovisionally." "I think a tally would be better for tier 0 noting the number of artifacts that have beat the
+frontier."
+
+**MiMo-V2.6-Pro.** `mimo-v2.6-pro-lean1[c]` is tier 0, not provisional, on "Gullmourne Light"
+(`tier_20261202-111805/staged/arm01`, the rig: 2x NVIDIA GeForce RTX 3090): the GUARDIAN of August 4–0 / 6–0, the
+FRONTIER's overall 2–1 across a panel of three (level panels, CLOSE ×3, 2026-12-03). The reasons its tier-1 row
+read "provisional" (a second arm that lost the self-flight and flew no GUARDIAN, an off-protocol wall) are kept in
+the row as history. It stays at the head of the contemplator league.
+
+**The tally.** A tier-0 row is never provisional and §9's second artifact does not apply to it. It carries the
+number of the model's artifacts that have taken a FRONTIER artifact's overall, of those flown against one, and
+names the FRONTIER artifacts beaten (TIER_RUBRIC §8 and changelog; LADDER "TIER 0" keeps the table):
+
+- `mimo-v2.6-pro-lean1[c]`: 1 of 1 flown, against `frontier-sonnet-20260803`.
+- `deepseek-v4.1-flash-1214-lean1`: 1 of 2 flown, against `frontier-sonnet-20260803` (the functional artifact took
+  it, the structural one did not).
+
+---
+
+## 2026-12-19 — THREE MORE FRONTIER ARTIFACTS (pending): Claude Code builds from the mission statement, by Haiku 5.5, Sonnet 5.5 and Opus 5.5 — the protocol, written before the first result
+
+**The operator:** "Additionally, our current artifact was produced by claude sonnet 5 if I remember correctly. I
+would like to see artifacts produced from haiku 5.5, sonnet 5.5, and opus 5.5 produced though claude code given
+the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to produce the
+artifacts and the tokens spent for comparison. We can note which artifacts have been beaten."
+
+**He remembers correctly.** The sitting FRONTIER is a Claude Sonnet 5 one-shot (`sonnet` alias, a chat-session
+subagent, each file written once, nothing run): the provenance file of its v1.2 predecessor names the model, and
+the v2 tree of 2026-08-03 was made the same way two days later and has no provenance file of its own.
+
+**What these three are, and how they differ from the anchor.** Each is ONE headless Claude Code run
+(`claude -p`, CLI 2.1.301) in an empty directory whose whole prompt is `missions/game_challenge_tier.yaml`'s
+objective, as Ouroboros parses it, and nothing else. Unlike the anchor, the model works as an agent: it may run
+what it writes, test it and revise it, for as long as it chooses. So these measure what the product makes of the
+statement, where the anchor measures one pass.
+
+**Conditions, the same for all three** (the driver and the prompt are kept with the results,
+`~/ouroboros-runs/frontier_cc_20261219/` on the rig):
+- Stock Claude Code: no user, project or local settings, no MCP servers, no auto-memory, the model's default
+  effort. Model ids `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`.
+- Nobody answers a prompt: file edits in the working directory and Bash are allowed, anything else that would ask
+  is denied. WebFetch and WebSearch are off, and so are the two tools that reach the account's other surfaces
+  (RemoteTrigger, PushNotification).
+- The machine is the rig, with system Python 3.14 and `uv` on the path and PyPI reachable; no GPU is involved.
+- Claude Code's own Bash sandbox cannot start on the rig (Ubuntu's AppArmor profile for bubblewrap denies the
+  nested user namespace its seccomp helper needs; the fix takes sudo). The whole process therefore runs inside one
+  bubblewrap sandbox built by the driver: a read-only root, a private /tmp with the run's directory, an empty home
+  holding only Claude Code's own state, the data drives hidden, the network open.
+- One after another (Haiku, Sonnet, Opus), so that each run's time is its own. Safety bounds that a healthy run
+  does not reach: a three-hour wall and a cost estimate of 60 USD each. A run that ends without an artifact is
+  recorded as that; it is not prompted again.
+
+**What is recorded for each:** the wall time of the run and Claude Code's own `duration_ms` and
+`duration_api_ms`; turns; tokens by model from the result event's `modelUsage` (input, output, cache read, cache
+write); Claude Code's cost estimate at list price (an estimate: the runs are on a subscription); permission
+denials; the files it left. Then the smoke every artifact gets.
+
+**Not decided here.** Whether any of the three becomes an anchor or gates tier 0, and which ladder artifacts fly
+against them: the operator's. Until a flight, "beaten by" is empty for all three.
+
+**Expectation, registered before the first result:**
+- All three leave a runnable game that reaches a title screen, ~90 %. Haiku's is the one most likely to miss a
+  listed requirement.
+- All three run and test their own game before stopping, ~80 %.
+- Time: Haiku under 15 minutes, Sonnet under 30, Opus under 45, ~60 % that all three hold.
+- Output tokens: each under 150,000, ~70 %.
+- Smoke: Opus's and Sonnet's WON by me without the source, ~70 % each; Haiku's, ~45 %.
+- **What would surprise:** a run that stops to ask a question and leaves nothing; a run that reaches a safety
+  bound; Haiku's artifact reading as the most finished of the three.
