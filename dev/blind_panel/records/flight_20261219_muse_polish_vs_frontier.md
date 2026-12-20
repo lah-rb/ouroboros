@@ -72,7 +72,10 @@ they were.
   (`project_ops/plan_setup`): the model opened the README's block with a four-backtick fence, because the README
   holds a code block of its own, and closed it with three. The splitter cuts at the `# === FILE:` markers, so
   each file kept the fence lines that follow it. The model's slip; whether the splitter should drop fence lines
-  at a file's end is the operator's call.
+  at a file's end is the operator's call. **His call, the same evening: "Add the stray fence lines guard."** A
+  wrapper fence that never closed now gives each file up without the fence lines at its end
+  (`agent/markdown_fence.py`, `_without_fence_tail`; `tests/test_markdown_fence_unclosed_wrapper.py`). Of the 32
+  artifact trees on the rig that day, the stray lines were in two, both this model's.
 
 **What it confirms from the smoke.** The conch in plain view before the stone is touched; a dropped weapon still
 equipped; monsters that bar nothing and fights that can be walked out of; a monster whole again after a load;

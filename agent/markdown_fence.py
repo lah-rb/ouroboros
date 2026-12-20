@@ -29,10 +29,13 @@ _MD_PARSER = MarkdownIt()
 
 @dataclass
 class FencedBlock:
-    """A single fenced code block extracted from markdown."""
+    """A single fenced code block extracted from markdown. ``closed``: the
+    block ended on a closing fence line; False when it ran to the end of the
+    text (a reply cut off, or an opener longer than every later fence line)."""
 
     language: str
     content: str
+    closed: bool = True
 
     @property
     def tag(self) -> str:
@@ -61,7 +64,11 @@ def extract_fenced_blocks(text: str, *, keep_empty: bool = False) -> list[Fenced
     An empty block (```python then ```) is left out unless ``keep_empty``.
     """
     return [
-        FencedBlock(language=t.info.strip() if t.info else "", content=t.content)
+        FencedBlock(
+            language=t.info.strip() if t.info else "",
+            content=t.content,
+            closed=_is_closed(t),
+        )
         for t in _fence_tokens(text)
         if keep_empty or t.content
     ]
@@ -249,7 +256,40 @@ def _looks_like_empty_fence(raw_content: str) -> bool:
 _FILE_MARKER_RE = re.compile(r"^\s*(?:#|//|--)?\s*===\s*FILE:\s*(.+?)\s*===\s*$")
 
 
-def _segment_lines(lines: list[str], start: int) -> list[tuple[str, str]]:
+def _without_fence_tail(path: str, lines: list[str]) -> list[str]:
+    """A file's ``lines`` without the run of fence lines at their end, for a
+    file cut out of a wrapper fence that never closed.
+
+    A wrapper opened with four backticks and "closed" with three does not
+    close (a closer is at least as long as its opener): it runs on over every
+    later file's own fence, and the cut at the FILE markers left each file
+    with the closer of its own fence and the opener of the next. Shipped by
+    muse-glimmer-30b-cuda's scaffolding reply on 2026-12-15 and 2026-12-19: a
+    README ending "```" + "```gitignore", a ``.python-version`` reading
+    "3.11" + "```" (tests/test_markdown_fence_unclosed_wrapper.py).
+
+    Those lines are the reply's punctuation. A markdown file that ends on a
+    block of its own has that block's closer in the same run, so one closer
+    goes back when the file would otherwise end inside a block it opened. Any
+    other file has no fence line of its own at its end.
+    """
+    kept = list(lines)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    body = len(kept)
+    while kept and (not kept[-1].strip() or _opener(kept[-1]) is not None):
+        kept.pop()
+    if len(kept) == body:
+        return lines
+    opened = sum(1 for ln in kept if _opener(ln) is not None)
+    if path.endswith(".md") and opened % 2 == 1:
+        kept.append("```")
+    return kept
+
+
+def _segment_lines(
+    lines: list[str], start: int, *, wrapper_closed: bool = True
+) -> list[tuple[str, str]]:
     """Split fence-body ``lines`` into (path, content) at every FILE marker.
 
     ``start`` is the index of a line ALREADY known to be a FILE marker, which
@@ -261,18 +301,28 @@ def _segment_lines(lines: list[str], start: int) -> list[tuple[str, str]]:
     Generated files legitimately contain marker-looking text — ``renderers.py``
     emits exactly this syntax — and splitting those would corrupt them. The
     first-line gate keeps that case on the untouched single-file path.
+
+    ``wrapper_closed`` is False for the body of a fence that never closed
+    (FencedBlock.closed): each file then loses the fence lines at its end
+    (_without_fence_tail). A wrapper that closed is cut exactly at its
+    markers, as before.
     """
     out: list[tuple[str, str]] = []
     path = _FILE_MARKER_RE.match(lines[start]).group(1).strip()  # type: ignore[union-attr]
     buf: list[str] = []
+
+    def _emit() -> None:
+        body = buf if wrapper_closed else _without_fence_tail(path, buf)
+        out.append((path, _join_body(list(body))))
+
     for line in lines[start + 1 :]:
         nxt = _FILE_MARKER_RE.match(line)
         if nxt:
-            out.append((path, _join_body(buf)))
+            _emit()
             path, buf = nxt.group(1).strip(), []
             continue
         buf.append(line)
-    out.append((path, _join_body(buf)))
+    _emit()
     return out
 
 
@@ -480,7 +530,9 @@ def parse_file_blocks(text: str, fallback_path: str = "") -> list[tuple[str, str
             # Splitting here is unambiguous because the marker syntax is
             # explicit — see _segment_lines for why the first-line gate above
             # is what makes it safe.
-            candidates = _segment_lines(lines, first_nonblank_idx)
+            candidates = _segment_lines(
+                lines, first_nonblank_idx, wrapper_closed=fenced.closed
+            )
             for cand_path, cand_content in candidates:
                 if not cand_path or cand_path in seen_paths:
                     if cand_path in seen_paths and not _upgrade_block(
