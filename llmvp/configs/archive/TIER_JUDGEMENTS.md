@@ -7243,3 +7243,21 @@ the session's still there. A dropped check passes once `savegame.json` is moved 
 and run warm after each later session, in both paths. Authored tests and regression confirmations are probed cold
 already. Giving every acceptance-check run the cold floor (the session's files set aside for the run and put back)
 would arm these checks and keep them true to what the derivation prompt says of runtime files.
+
+---
+
+## 2026-12-19 — SURVEY RETEST 2 (pending): the same rolled-back gpt-oss mission on the Mac, with every acceptance check run on the cold floor — pre-registered expectation
+
+The operator (2026-12-19): "The cold floor reasoning tracks the rest of the flow well, so that is probably a good
+revision to test." The agent at `ab64be2b` on `functional-survey`; a fresh copy of the morning's workspace rolled
+back to before its survey turn (`~/ouroboros-runs/rewind_survey2_20261219/work` on the Mac), one cycle, started
+18:56.
+
+**Machine:** Mac.localdomain: Apple M1 Ultra, 128 GiB unified.
+
+**Pre-registered (written at launch, before any result):**
+- **The survey confirms at least eight goals, ~80 %.**
+- **At least one regression check is stored, ~80 %; more than half the confirmed goals carry one after the first
+  derivation, ~60 %.**
+- **The repair derivation runs, ~40 %.**
+- **The session's own save file is in the workspace after the survey, as the session left it, ~90 %.**
