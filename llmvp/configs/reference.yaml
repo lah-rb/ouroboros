@@ -754,13 +754,24 @@ app:
   # longer one is refused before it is tokenized. Only consulted when
   # public is true. Default: 48000
   public_prompt_chars: 48000
+  # [O] Type: int — most GraphQL tokens (the lexer's: names, punctuation,
+  # each string whole) a document sent to the public face may hold; a longer
+  # one is refused before it is validated, over HTTP and the web socket.
+  # Validation's cost grows with the square of a document's fields: 16,000
+  # repeated fields (112 KB) held it for ~160 s (2026-12-20). The site's
+  # documents are about 20 tokens. A prompt is one token however long
+  # (public_prompt_chars bounds it). Only consulted when public is true.
+  # Default: 200
+  public_query_tokens: 200
 
 # -----------------------------------------------------------------------------
-# GRAPHQL SECURITY - query limits (all [O])
+# GRAPHQL SECURITY - query limits (all [O]), on both faces. The document's
+# length has no limit here; on the public face it is app.public_query_tokens.
+# (graphql's max_tokens went on 2026-12-20: strawberry's async path never
+# applied it, and a config stating it is refused as an unknown key.)
 # -----------------------------------------------------------------------------
 graphql:
   max_query_depth: 10          # [O] int, default 10
-  max_tokens: 2000             # [O] int — parser token limit, default 2000
   max_aliases: 50              # [O] int, default 50
   introspection_enabled: true  # [O] bool, default true
 

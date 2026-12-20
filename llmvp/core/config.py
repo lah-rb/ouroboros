@@ -1113,6 +1113,13 @@ class AppConfig(_StrictSection):
     # is refused before it is tokenized. The per-stream token ceiling
     # (model.stream_context_limit) still applies beneath it.
     public_prompt_chars: int = 48000
+    # Most GraphQL tokens (the lexer's: names, punctuation, each string whole)
+    # a document sent to the public face may hold. A longer one is refused
+    # before it is validated: validation's cost grows with the square of a
+    # document's fields, and 16,000 repeated fields held it for ~160 s
+    # (2026-12-20). The site's documents are about 20 tokens. A prompt is one
+    # token however long; public_prompt_chars bounds it.
+    public_query_tokens: int = 200
 
     @model_validator(mode="after")
     def _public_face_stands_alone(self):
@@ -1127,14 +1134,16 @@ class AppConfig(_StrictSection):
             )
         if self.public_prompt_chars < 1:
             raise ValueError("app.public_prompt_chars must be at least 1.")
+        if self.public_query_tokens < 1:
+            raise ValueError("app.public_query_tokens must be at least 1.")
         return self
 
 
 class GraphQLSecurityConfig(_StrictSection):
-    """Configuration for GraphQL security limits."""
+    """Configuration for GraphQL security limits. The document's size has
+    no limit here: the public face's is app.public_query_tokens."""
 
     max_query_depth: int = 10
-    max_tokens: int = 2000
     max_aliases: int = 50
     introspection_enabled: bool = True
 

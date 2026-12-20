@@ -222,9 +222,10 @@ The GraphQL API ships with configurable limits to protect against deeply nested 
 ```yaml
 graphql:
   max_query_depth: 10
-  max_tokens: 2000
   max_aliases: 50
   introspection_enabled: true
 ```
 
 If `introspection_enabled` is set to `false`, schema introspection is disabled (recommended for production).
+
+The document's length is limited on the public face only (`app.public: true`): `app.public_query_tokens` (default 200) is the most GraphQL tokens a document may hold, and a longer one is refused before it is validated. There is no `graphql.max_tokens`: strawberry's async path never applied it, and a config that states it is refused at load.

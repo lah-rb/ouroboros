@@ -11,7 +11,9 @@ Pinned:
   - the request: `prompt` alone reaches the inference functions.
   - introspection is refused whatever graphql.introspection_enabled says.
   - a prompt over app.public_prompt_chars is refused before inference.
-  - what fails inside is told to the caller in one fixed sentence.
+    (A document over app.public_query_tokens: test_graphql_limits.py.)
+  - what fails inside is told to the caller in one fixed sentence; a prompt
+    the model's window cannot hold is told it is too long.
   - an answer with nothing in it is asked for once more here, with a notice
     to a streaming caller meanwhile, and is one fixed sentence if still empty.
   - a stream the caller stops listening to is closed at once.
@@ -303,6 +305,53 @@ async def test_an_inner_failure_is_told_in_one_fixed_sentence(schema, monkeypatc
     assert [e.message for r in results for e in (r.errors or [])] == [
         public_face.COULD_NOT_ANSWER
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_too_large_for_the_window_is_told_it_is_too_long(
+    schema, monkeypatch, caplog
+):
+    """The engine refuses a prompt its window cannot hold (PromptTooLarge,
+    OVERSIZE). A second try cannot fit it either, so the caller is told it
+    is too long, not to try again, and the log holds no traceback: it is the
+    caller's prompt that was refused, not the server that failed."""
+    import logging
+
+    from core.errors import PromptTooLarge
+
+    def too_large():
+        return PromptTooLarge(
+            "Combined prompt length (60000) exceeds the model's per-stream "
+            "context limit of 57344 tokens.",
+            scope="stream",
+            prompt_tokens=60000,
+            limit=57344,
+        )
+
+    async def run(**kwargs):
+        raise too_large()
+
+    async def stream(**kwargs):
+        # as a tool round may: the refusal as the cause of another error
+        raise RuntimeError("the tool round could not go on") from too_large()
+        yield  # pragma: no cover — makes this a generator
+
+    monkeypatch.setattr(inference, "run_completion", run)
+    monkeypatch.setattr(inference, "stream_completion", stream)
+    with caplog.at_level(logging.DEBUG):
+        result = await schema.execute(
+            'query { completion(request: { prompt: "p" }) { text } }'
+        )
+        results = await _subscribe(
+            schema,
+            'subscription { streamCompletion(request: { prompt: "p" }) { text } }',
+        )
+    assert "too long" in public_face.TOO_LONG
+    assert [e.message for e in result.errors] == [public_face.TOO_LONG]
+    assert [e.message for r in results for e in (r.errors or [])] == [
+        public_face.TOO_LONG
+    ]
+    assert all(r.exc_info is None for r in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -843,6 +892,15 @@ def test_public_and_the_openai_shim_cannot_be_combined():
     assert AppConfig(**base, public=True).public is True
     with pytest.raises(ValueError, match="cannot both be true"):
         AppConfig(**base, public=True, openai_shim=True)
+
+
+def test_the_public_limits_must_each_be_at_least_one():
+    base = {"host": "0.0.0.0", "port": 1, "log_level": "info"}
+    assert AppConfig(**base).public_query_tokens == 200
+    assert AppConfig(**base, public_query_tokens=1).public_query_tokens == 1
+    for field in ("public_prompt_chars", "public_query_tokens"):
+        with pytest.raises(ValueError, match=rf"app\.{field} must be at least 1"):
+            AppConfig(**base, **{field: 0})
 
 
 # ── a try the engine gave up on (2026-12-04) ──────────────────────────

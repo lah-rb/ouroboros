@@ -20,9 +20,16 @@ What is fixed for a public caller:
     config's defaults (generation.max_tokens_default, temperature_default).
   - the prompt's length: app.public_prompt_chars, checked before a token is
     read.
+  - the query's length: app.public_query_tokens GraphQL tokens, counted
+    while the document is parsed, so that a longer one is refused before it
+    is validated (validation's cost grows with the square of a document's
+    fields). Refused as a pre-execution error, never raised, over HTTP and
+    the web socket alike (_QueryTokens).
   - introspection: off, whatever graphql.introspection_enabled says.
   - errors: what goes wrong inside is logged here and told to the caller in
-    one fixed sentence.
+    one fixed sentence. A prompt the model's window cannot hold is not
+    something going wrong inside: the caller is told it is too long
+    (TOO_LONG), not to try again.
   - an answer with nothing in it: asked for once more HERE, so that a caller
     never has to. A model can spend its whole budget reasoning and write
     nothing; the site used to see the empty answer and ask again itself.
@@ -57,24 +64,29 @@ offered, which is what its callers were written against.
 
 import asyncio
 import logging
-from typing import Any, AsyncGenerator, Optional, Tuple
+from typing import Any, AsyncGenerator, Iterator, Optional, Tuple
 
 import strawberry
+from graphql import GraphQLError, parse
 from strawberry.extensions import (
     DisableIntrospection,
     MaxAliasesLimiter,
-    MaxTokensLimiter,
     QueryDepthLimiter,
+    SchemaExtension,
 )
 
 from core import inference
 from core.config import get_config
+from core.errors import PromptTooLarge
 from core.pair_times import PairTimes
 
 log = logging.getLogger("llm-mvp")
 
 # The one thing a caller is told when the server could not answer.
 COULD_NOT_ANSWER = "The server could not answer just now. Please try again."
+# What a caller is told when the model's window cannot hold its prompt
+# (PromptTooLarge): another try would not fit it either.
+TOO_LONG = "The prompt is too long to answer. Please send a shorter one."
 # How many times a question is put to the model before an empty answer is
 # accepted as its answer. A try the engine gave up on before any text was
 # sent counts as one of them.
@@ -99,18 +111,36 @@ class PublicError(Exception):
     """An error whose message is written for the caller."""
 
 
+def _raised(exc: BaseException, kind: type) -> Optional[BaseException]:
+    """``exc`` when it is a ``kind``, else the ``kind`` it was raised from or
+    while handling; None when there is none."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, kind):
+            return exc
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
 def _engine_gave_up(exc: BaseException) -> bool:
     """Whether the engine failed this try in a way that a new try fixes (its
     RetriableEngineError, raised as itself or as the cause of another)."""
     from inference.batched_engine import RetriableEngineError
 
-    seen = set()
-    while exc is not None and id(exc) not in seen:
-        if isinstance(exc, RetriableEngineError):
-            return True
-        seen.add(id(exc))
-        exc = exc.__cause__ or exc.__context__
-    return False
+    return _raised(exc, RetriableEngineError) is not None
+
+
+def _failed(exc: BaseException, what: str) -> PublicError:
+    """What the caller is told of a try that raised ``exc``, logged here: the
+    prompt is too long (PromptTooLarge: one line, the engine's numbers), or
+    the server could not answer (with the traceback)."""
+    refusal = _raised(exc, PromptTooLarge)
+    if refusal is not None:
+        log.info("🌐 the prompt is too long: %s", refusal)
+        return PublicError(TOO_LONG)
+    log.error("🌐 %s failed", what, exc_info=exc)
+    return PublicError(COULD_NOT_ANSWER)
 
 
 @strawberry.type(name="HealthStatus")
@@ -322,10 +352,9 @@ class Query:
                     break
                 log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
             times.log()
-        except Exception:
+        except Exception as exc:
             times.log("failed")
-            log.exception("🌐 public completion failed")
-            raise PublicError(COULD_NOT_ANSWER) from None
+            raise _failed(exc, "public completion") from None
         finally:
             times.log("asker left")  # written already unless the caller went
         return PublicCompletion(
@@ -402,8 +431,7 @@ class Subscription:
                         again = True
                     else:
                         times.log("failed")
-                        log.exception("🌐 public stream failed")
-                        raise PublicError(COULD_NOT_ANSWER) from None
+                        raise _failed(exc, "public stream") from None
                 finally:
                     # A caller may stop listening mid-answer (the site does
                     # after two minutes). Close the stream here, so that its
@@ -444,16 +472,46 @@ class PublicSchema(strawberry.Schema):
             log.info("🌐 refused: %s", str(error.message)[:200])
 
 
+class _QueryTokens(SchemaExtension):
+    """app.public_query_tokens: a document of more GraphQL tokens than that
+    is refused before it is validated.
+
+    strawberry 0.314's async path (HTTP and the web socket both) parses a
+    document without its parse options, so its MaxTokensLimiter never bit
+    (graphql.max_tokens, removed 2026-12-20). Here the document is parsed
+    with graphql-core's own token limit, which stops reading at the first
+    token past it. A refusal is RECORDED as the request's pre-execution
+    error, not raised: strawberry then parses the document itself (in time
+    linear in its length), skips validation and answers with the error. A
+    refusal raised from this hook reached a web socket caller as a bare
+    `complete`, with a traceback in the log.
+
+    Given to the schema as a class, so that each request has an instance of
+    its own: strawberry shares an instance between requests."""
+
+    def on_parse(self) -> Iterator[None]:
+        context = self.execution_context
+        if context.graphql_document is None and context.query:
+            try:
+                context.graphql_document = parse(
+                    context.query, max_tokens=get_config().app.public_query_tokens
+                )
+            except GraphQLError as error:
+                context.pre_execution_errors = [error]
+        yield
+
+
 def build_schema(limits) -> strawberry.Schema:
-    """The public schema. ``limits`` is config.graphql; its
-    introspection_enabled is not consulted."""
+    """The public schema. ``limits`` is config.graphql: its depth and alias
+    limits; its introspection_enabled is not consulted. The document's length
+    is app.public_query_tokens, read at each request (_QueryTokens)."""
     return PublicSchema(
         query=Query,
         subscription=Subscription,
         extensions=[
             QueryDepthLimiter(max_depth=limits.max_query_depth),
-            MaxTokensLimiter(max_token_count=limits.max_tokens),
             MaxAliasesLimiter(max_alias_count=limits.max_aliases),
             DisableIntrospection(),
+            _QueryTokens,
         ],
     )

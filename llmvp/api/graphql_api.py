@@ -20,7 +20,6 @@ from strawberry.fastapi import GraphQLRouter
 from strawberry.extensions import (
     DisableIntrospection,
     MaxAliasesLimiter,
-    MaxTokensLimiter,
     QueryDepthLimiter,
 )
 from strawberry.subscriptions import GRAPHQL_TRANSPORT_WS_PROTOCOL
@@ -2102,7 +2101,6 @@ PUBLIC_STREAMS_PER_SOCKET = 2
 graphql_security = config.graphql
 extensions = [
     QueryDepthLimiter(max_depth=graphql_security.max_query_depth),
-    MaxTokensLimiter(max_token_count=graphql_security.max_tokens),
     MaxAliasesLimiter(max_alias_count=graphql_security.max_aliases),
 ]
 

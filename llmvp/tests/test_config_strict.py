@@ -228,6 +228,30 @@ def test_an_unknown_key_is_refused_in_every_section(where):
     assert "Extra inputs are not permitted" in str(err.value)
 
 
+def test_graphql_max_tokens_is_refused_at_load_naming_the_key(tmp_path):
+    """graphql.max_tokens fed strawberry's MaxTokensLimiter, which the async
+    path the server runs never applied; it was removed on 2026-12-20 (the
+    public face's document limit is app.public_query_tokens). No removed-key
+    line: the strict section refuses it as an unknown key, by name. The
+    stated values are the public site's config (Kippa)."""
+    from conftest import BASE_CONFIG_YAML
+
+    (tmp_path / "kippa-like.yaml").write_text(
+        BASE_CONFIG_YAML
+        + "graphql: {max_query_depth: 10, max_tokens: 8192, max_aliases: 0}\n"
+    )
+    with pytest.raises(ValidationError) as err:
+        C.load_named_config("kippa-like", root=tmp_path)
+    assert "graphql.max_tokens" in str(err.value)
+    assert "Extra inputs are not permitted" in str(err.value)
+    # The two limits that stay load as stated.
+    (tmp_path / "kippa-after.yaml").write_text(
+        BASE_CONFIG_YAML + "graphql: {max_query_depth: 10, max_aliases: 0}\n"
+    )
+    after = C.load_named_config("kippa-after", root=tmp_path)
+    assert (after.graphql.max_query_depth, after.graphql.max_aliases) == (10, 0)
+
+
 def test_the_retired_system_prompt_key_is_refused():
     """The key six config files carried while no code read it."""
     with pytest.raises(ValidationError, match="system_prompt"):
