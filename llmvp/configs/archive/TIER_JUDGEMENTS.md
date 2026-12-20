@@ -7718,3 +7718,34 @@ the margin; these numbers are set with that in mind, and with this artifact's mi
 - **Both:** every artifact WON by its judge, ~85 %; the Sonnet build at 47 of 47, ~60 %.
 - **What would surprise:** a local artifact taking the Delivery panel; the Sonnet build taking workability from
   DeepSeek; a judge unable to win the Sonnet build.
+
+---
+
+## 2026-12-20 — FLIGHT 34, judge 1: the Sonnet 5.5 build over MiMo-V2.6-Pro's "Gullmourne Light", Delivery 3–1 to it and Character 2–4, a PANEL SPLIT and a CLOSE flag — the flag calls a panel of three, registered here before dispatch
+
+**Judge 1** (`claude-opus-5-5`, verdict `~/tier_flights/keys/20261220_flight34_j1.VERDICT.md`; the Sonnet build on
+side A): overall the Sonnet build. Delivery to it 3–1 (working surface, state integrity, robustness; MiMo took
+delivered scope). Character to MiMo 4–2 (ambition, imagination, workability, documentation; the Sonnet build took
+felt play and craft). Both WON, both 47 of 47. "B's lead on ambition, imagination and workability is real and not
+small, which is why the call is close."
+
+**The panels disagree, and the judge says so.** By §6 a PANEL SPLIT is the operator's to rule where a tier or a
+row hangs on it. Nothing hangs on a perspective flight; the split is recorded and reported. The CLOSE flag calls
+the panel of three by §6(a), as registered before judge 1 flew.
+
+**The walls, judge 1.** 97 tool calls; no process looked up by name; both artifact copies unchanged. One step
+outside the packet: a listing of the system's Python interpreters (`ls /usr/bin/python3*`), made to say whether
+the Sonnet build's "Python 3.8+" claim holds (it uses a quoting form older interpreters reject). Nothing was run
+or read there. Its probes typed `load ../../etc`, `save ../escape` and `;rm -rf /` INTO the games as input.
+
+**Judges 2 and 3.** Packets `~/tier_flights/20261220_flight34_j2` and `_j3`, the canonical prompt, clean
+identifier scans. Judge 2's sides are SET opposite judge 1's (MiMo on A); judge 3's are DRAWN.
+
+**Pre-registered for the panel (before dispatch, never revised):**
+- The Sonnet build takes the overall from at least two of the three judges, ~65 %.
+- MiMo takes the Character panel on at least two of the three cards, ~70 %; the Sonnet build takes Delivery on
+  all three, ~75 %.
+- At least one more CLOSE flag, ~70 %; at least one more PANEL SPLIT, ~60 %.
+- **What would surprise:** a judge giving MiMo the Delivery panel; a judge not finding the dialogue seam.
+
+Flight 33 (DeepSeek) has not returned as this is written.
