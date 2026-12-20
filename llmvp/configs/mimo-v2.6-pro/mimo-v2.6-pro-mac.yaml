@@ -33,9 +33,6 @@
 app:
   backend_timeout: 3600  # a 500-token reasoning answer is ~6 minutes exact
 
-graphql:
-  max_tokens: 32768
-
 # 60 sliding-window layers (window 128) and 10 full ones: the restricted profile on windowed caches, as on
 # the box (full-size window caches would cost slots).
 cache_strategy: windowed_batched
@@ -82,7 +79,7 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # n_ctx, graphql.max_tokens and this move together.
+  # n_ctx and this move together.
   max_tokens_default: 32768
   temperature_default: 0.6
   top_p: 0.95

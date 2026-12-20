@@ -62,8 +62,8 @@
 # 2026-07-27 poolside 2h run, so the quant must be the only variable. Matching
 # n_ctx is free: that run logged ZERO truncation events across 262 flows, so
 # n_ctx never bound and the larger window would buy nothing measurable while
-# costing the comparison. Raising it to 131072 is a one-line change (n_ctx,
-# graphql.max_tokens, generation.max_tokens_default all move together) and is
+# costing the comparison. Raising it to 131072 is a one-line change (n_ctx and
+# generation.max_tokens_default move together) and is
 # the right follow-up ONCE the quant question is settled.
 #
 # Inherits laguna-s-2.1-apex. Only the differences appear below; run the
@@ -72,8 +72,6 @@
 # which is distinct from omitting it (omitted = inherit).
 extends: laguna-s-2.1-apex
 
-graphql:
-  max_tokens: 131072
 model:
   name: Laguna-S-2.1-APEX-maxctx-think
   n_ctx: 131072

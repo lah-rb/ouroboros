@@ -37,9 +37,6 @@ model:
   # vs 120.2 the base quant provably serves and 137.4 physical. 2GB headroom.
   kv_preflight_gb: 118
 
-graphql:
-  max_tokens: 92160
-
 generation:
   max_tokens_default: 92160
 

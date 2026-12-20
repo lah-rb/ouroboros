@@ -50,9 +50,6 @@ app:
   backend_timeout: 180
   openai_shim: true
 
-graphql:
-  max_tokens: 32768
-
 # FLIPPED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): D2 = resident+unified is the
 # recipe — full 32,768 window (no /12 band division), flat ~1141 tok/turn
 # fresh, needle intact at depth 16. The sweep's decode failure was the

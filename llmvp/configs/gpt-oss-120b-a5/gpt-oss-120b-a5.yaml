@@ -9,9 +9,6 @@ app:
   # external chat agents (terminal-bench's Terminus) drive the model.
   openai_shim: true
 
-graphql:
-  max_tokens: 131072
-
 # RESIDENT seq KV cache (the full profile; ENABLED 2026-06-18). Supersedes the save_state failure modes:
 # the static prefix lives on a dedicated seq forked per request (no save_state, no
 # corruption), and a memoryful session keeps its seq LIVE across turns (append-only,

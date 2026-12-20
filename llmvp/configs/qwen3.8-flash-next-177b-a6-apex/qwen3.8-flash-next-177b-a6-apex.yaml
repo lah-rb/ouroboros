@@ -107,9 +107,6 @@ cache_strategy: hybrid_batched
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 262144
-
 model:
   name: "qwen3.8-flash-next-177b-a6-apex"
   # qwen38, NOT qwen or chatml. Verified the hard way rather than assumed:

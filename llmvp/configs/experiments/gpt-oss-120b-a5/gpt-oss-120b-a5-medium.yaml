@@ -31,9 +31,6 @@ app:
   # external chat agents (terminal-bench's Terminus) drive the model.
   openai_shim: true
 
-graphql:
-  max_tokens: 131072
-
 model:
   name: "gpt-oss-120b-a5"
   family: "harmony"

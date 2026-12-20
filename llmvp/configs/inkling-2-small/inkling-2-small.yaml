@@ -58,9 +58,6 @@
 app:
   backend_timeout: 1800
 
-graphql:
-  max_tokens: 114688
-
 # The restricted profile, as on the Mini: recurrent state, so seats fork / append / clear whole sequences only.
 cache_strategy: hybrid_batched
 model:

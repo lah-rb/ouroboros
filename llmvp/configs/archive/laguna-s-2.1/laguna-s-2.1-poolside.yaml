@@ -48,7 +48,6 @@ app:
   openai_shim: true
 graphql:
   max_query_depth: 10
-  max_tokens: 124928   # must not bind before generation.max_tokens_default
   max_aliases: 50
   introspection_enabled: true
 model:

@@ -60,9 +60,6 @@ app:
   backend_timeout: 180
   openai_shim: true
 
-graphql:
-  max_tokens: 262144
-
 model:
   name: "gemma-4-26b-a4b"
   family: "gemma"

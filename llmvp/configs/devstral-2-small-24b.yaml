@@ -7,9 +7,6 @@
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 393216
-
 # RESIDENT cache economics (dev/CACHE_STATE.md matrix): dense — measured full-stack 2026-07-02 (resident-live 8/16 tok turns, hot snapshot forks 0.3s).
 cache_strategy: batched
 model:

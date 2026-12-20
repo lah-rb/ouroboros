@@ -13,7 +13,6 @@ app:
 
 graphql:
   max_query_depth: 10
-  max_tokens: 131072
   max_aliases: 50
   introspection_enabled: true
 

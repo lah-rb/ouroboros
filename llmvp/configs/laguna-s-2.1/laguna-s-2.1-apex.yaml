@@ -56,15 +56,13 @@
 # headroom for a comparison that can no longer be made. APEX's small hot path
 # (see the table above) is exactly what buys that headroom.
 #
-# n_ctx, graphql.max_tokens and generation.max_tokens_default move together;
-# all three are 234496 below. Re-probe before raising further — a ceiling
+# n_ctx and generation.max_tokens_default move together;
+# both are 234496 below. Re-probe before raising further — a ceiling
 # measured under one set of flags is not evidence for another.
 
 app:
   backend_timeout: 180
   openai_shim: true
-graphql:
-  max_tokens: 234496   # must not bind before generation.max_tokens_default
 cache_strategy: batched
 model:
   name: Laguna-S-2.1-APEX

@@ -9,9 +9,6 @@
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 65536
-
 cache_strategy: batched
 model:
   name: "olmo-3.1-32b"

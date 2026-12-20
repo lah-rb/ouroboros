@@ -48,9 +48,6 @@ app:
   backend_timeout: 180
   openai_shim: true
 
-graphql:
-  max_tokens: 131072
-
 cache_strategy: batched
 model:
   name: "gpt-oss-120b-a5"

@@ -33,9 +33,6 @@ cache_strategy: hybrid_batched
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 262144
-
 model:
   name: "qwen4-35b-a3"
   family: "qwen4"

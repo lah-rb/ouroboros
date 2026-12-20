@@ -18,9 +18,6 @@ cache_strategy: batched
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 65536
-
 model:
   name: "gemma-4-31b-nothink"
   family: "gemma"

@@ -57,9 +57,6 @@
 app:
   backend_timeout: 300
 
-graphql:
-  max_tokens: 32768
-
 model:
   name: "qwen3.5-9b-3060"
   family: "qwen"

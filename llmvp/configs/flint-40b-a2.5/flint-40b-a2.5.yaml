@@ -99,9 +99,6 @@
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 262144
-
 # 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED.
 cache_strategy: batched
 

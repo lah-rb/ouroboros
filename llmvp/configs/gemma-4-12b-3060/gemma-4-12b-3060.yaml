@@ -55,9 +55,6 @@
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 32768
-
 model:
   name: "gemma-4-12b-3060"
   family: "gemma"

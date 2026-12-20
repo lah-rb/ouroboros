@@ -33,9 +33,6 @@
 app:
   backend_timeout: 1800
 
-graphql:
-  max_tokens: 114688
-
 # The FULL batched profile (resident sessions on a unified cache), not Flash's restricted one: this model has no
 # recurrent state and no sliding window, and the loader refuses the restricted profile for it ("neither
 # hybrid/recurrent nor a sliding-window model ... the full profile serves it"). So sessions keep their cache
@@ -98,7 +95,7 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # n_ctx, graphql.max_tokens and this move together (reference.yaml S5).
+  # n_ctx and this move together (reference.yaml S5).
   max_tokens_default: 114688
   # the card's agentic profile (header)
   temperature_default: 1.0

@@ -41,9 +41,6 @@ model:
   # 101.8 weights + 14.5 KV = 116.3, vs 137.4 physical.
   kv_preflight_gb: 119
 
-graphql:
-  max_tokens: 73728
-
 generation:
   max_tokens_default: 73728
 

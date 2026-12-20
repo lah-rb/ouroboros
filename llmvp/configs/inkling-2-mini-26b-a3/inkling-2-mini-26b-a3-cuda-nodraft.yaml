@@ -35,9 +35,6 @@ generation:
   # Moves with n_ctx (reference.yaml, generation.max_tokens_default).
   max_tokens_default: 124928
 
-graphql:
-  max_tokens: 124928
-
 knowledge:
   tokens_bin: "./data/inkling-2-mini-26b-a3-cuda-nodraft.tokens.bin"
 

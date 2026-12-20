@@ -151,9 +151,6 @@ app:
   # route gets used silently. External harnesses (Terminus/Harbor/tau bench
   # configs) enable it per config; this one serves the corpus mission.
 
-graphql:
-  max_tokens: 32768
-
 cache_strategy: batched
 model:
   name: "muse-glimmer-30b"

@@ -39,9 +39,6 @@
 app:
   backend_timeout: 1800
 
-graphql:
-  max_tokens: 114688
-
 # The dsv4 cache keeps a 128-token sliding window and compressed layers; the restricted profile (whole-seq
 # ops, full-replay sessions, no snapshot/flow/reasoning bands) is the one MiMo's windowed caches run on.
 cache_strategy: windowed_batched
@@ -99,7 +96,7 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # n_ctx, graphql.max_tokens and this move together (reference.yaml S5).
+  # n_ctx and this move together (reference.yaml S5).
   max_tokens_default: 114688
   # the model card's recommendation (temperature 1.0, top_p 1.0)
   temperature_default: 1.0

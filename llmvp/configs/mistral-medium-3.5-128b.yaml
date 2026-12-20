@@ -7,9 +7,6 @@
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 147456
-
 # ADDED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): F1 measured resident flat
 # (needles intact, 73,728/seq). First turn is slow (39.1s prefill in the
 # sweep) but every later turn is ~1.1s — the dense prefill-bound profile

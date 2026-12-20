@@ -22,9 +22,6 @@
 app:
   backend_timeout: 1800  # a 500-token reasoning answer takes minutes
 
-graphql:
-  max_tokens: 114688
-
 cache_strategy: windowed_batched
 model:
   name: "mimo-v2.6-pro"
@@ -94,7 +91,7 @@ generation:
   # The window bounds a turn, as on every other tier config (gpt-oss 131072, gemma 113664, muse 16384);
   # the server clamps to what the prompt leaves. 4096 here (2026-12-01) cut the agent's "high" reasoning
   # on generate_all_files at the cap twice (empty answers, ~25 min each): the exact arm never built.
-  # n_ctx, graphql.max_tokens and this move together.
+  # n_ctx and this move together.
   max_tokens_default: 114688
   temperature_default: 0.6
   top_p: 0.95

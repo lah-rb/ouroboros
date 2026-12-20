@@ -96,9 +96,6 @@
 app:
   backend_timeout: 300
 
-graphql:
-  max_tokens: 32768
-
 # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c. paddleocr: no SWA, M-RoPE (the batched gate admits it,
 # dev/OCR_LANE_2026-08-29.md).
 cache_strategy: batched

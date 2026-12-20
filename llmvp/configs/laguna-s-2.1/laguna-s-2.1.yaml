@@ -81,8 +81,6 @@
 app:
   backend_timeout: 180
   openai_shim: true
-graphql:
-  max_tokens: 234496
 cache_strategy: batched
 model:
   name: Laguna-S-2.1

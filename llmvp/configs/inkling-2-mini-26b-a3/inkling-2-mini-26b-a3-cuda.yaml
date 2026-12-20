@@ -54,7 +54,7 @@
 # 115,712 CUDA1 kept 991 MiB at ready and 967 after use; at 114,688, 1,093 at ready and never under 1,041 through two
 # 21-minute soaks (~/tmp/editing_pass/gpu/m/a_server/). Without the drafter the band leaves room for 124,928
 # (inkling-2-mini-26b-a3-cuda-nodraft.yaml).
-# WITH THE DRAFTER (lane d-draft, 2026-12-16): n_ctx 125,440 -> 115,712 (and model_max_context, graphql.max_tokens).
+# WITH THE DRAFTER (lane d-draft, 2026-12-16): n_ctx 125,440 -> 115,712 (and model_max_context, graphql.max_tokens; the latter removed 2026-12-20).
 # The drafter takes 439 MiB on CUDA0 and 1,102 MiB on CUDA1 after use (measured against the same pool without it,
 # 114,688 cells, gpu/d/mem/): its weights 225 / 276, its windowed q8_0 KV 65 / 44, its compute 92 / 439, the target's
 # compute +6 / +279 once it attaches (layer-input extraction), the rollback ring's recurrent planes +37 / +37 (n_rs_seq
@@ -62,7 +62,7 @@
 # after a soak (THE DRAFTER below: the measurement on this file). A different tensor_split does not help: the split
 # moves whole weight layers, and the boundary layer (12) carries three cache slots, ~0.8 GiB of weights and ~1.3 GiB of
 # KV at this pool, more than CUDA0 has spare. Without the drafter this file's pool was 125,440 (the table below):
-# remove the speculative_* lines and set n_ctx and graphql.max_tokens back to take it (model_max_context is the
+# remove the speculative_* lines and set n_ctx back to take it (model_max_context is the
 # base's trained range since 2026-12-20, no longer a key that moves with the pool).
 # Boot buffers at 125,440 cells, n_seq_max 5 (2 seats, the head, 2 turn spares), no drafter, 2026-12-15
 # (~/tmp/editing_pass/gpu/s/upstream/llmvp/g_S125440_boot.log; the same figures at this file's own boot,
@@ -267,14 +267,10 @@ model:
   speculative_scheme: [3]
 
 generation:
-  # Moves with n_ctx (reference.yaml: n_ctx, graphql.max_tokens and max_tokens_default move together). The base's
+  # Moves with n_ctx (reference.yaml: n_ctx and max_tokens_default move together). The base's
   # was 32,768 until 2026-12-16 and this file inherited it: the model's first tier arms here (2026-12-16) had
   # their file-writing turn cut at 32,768 tokens inside its reasoning nine times an arm.
   max_tokens_default: 114688
-
-graphql:
-  # Moves with n_ctx (reference.yaml S5).
-  max_tokens: 114688
 
 knowledge:
   # Its own head cache: a head built for another config is reused only while its mtime is newer.

@@ -132,9 +132,6 @@
 app:
   backend_timeout: 180
 
-graphql:
-  max_tokens: 262144
-
 # 2026-12-11: batched replaces pool (owner: drop the fork). To be verified.
 cache_strategy: hybrid_batched
 
@@ -164,7 +161,7 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # A request that names no budget may use the window (reference.yaml: n_ctx, graphql.max_tokens and
+  # A request that names no budget may use the window (reference.yaml: n_ctx and
   # max_tokens_default move together; the server clamps prompt + generation to it). Until 2026-12-16 this was
   # 32,768, set for the maker's "we recommend setting limits on output tokens" (its reasoning loops). It cut the
   # file-writing turn of the model's first tier arms on the rig nine times an arm while the reasoning was still

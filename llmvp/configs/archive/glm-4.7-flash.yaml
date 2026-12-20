@@ -13,7 +13,7 @@
 #
 # 131072 is chosen for comparability with the rest of the fleet rather than
 # because anything forces it. The trained range is 202752 and there is room for
-# all of it; raise n_ctx, graphql.max_tokens and generation.max_tokens_default
+# all of it; raise n_ctx and generation.max_tokens_default
 # together if a run wants it.
 #
 # FAMILY: formats/glm4.yaml, new for this model. Two things to know — the
@@ -32,7 +32,6 @@ app:
 
 graphql:
   max_query_depth: 10
-  max_tokens: 202752
   max_aliases: 50
   introspection_enabled: true
 
