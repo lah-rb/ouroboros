@@ -209,7 +209,10 @@ class ModelConfig(_StrictSection):
     # measured against. probe_verified_weights_bytes records the summed shard
     # size at verification time; if the file changes (a requant, a different
     # quant level) the numbers no longer describe this model and the guard
-    # falls back to the formula rather than trusting a stale pass.
+    # falls back to the formula rather than trusting a stale pass. A ceiling
+    # with no weights recorded (null) is bound to nothing, so it is not a
+    # verification either: the formula decides (until 2026-12-20 such a value
+    # skipped the preflight outright).
     probe_verified_n_ctx: Optional[int] = None
     probe_verified_weights_bytes: Optional[int] = None
     # llama.cpp's flash attention and logical batch. The defaults are

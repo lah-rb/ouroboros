@@ -3927,11 +3927,23 @@ class LlamaCppBackend:
         # This n_ctx has been observed to load AND decode on this machine, so a
         # formula that says otherwise is wrong about the formula, not about the
         # machine. Bound to the weights it was measured against: a requant
-        # invalidates the measurement and drops us back to the estimate.
+        # invalidates the measurement and drops us back to the estimate, and
+        # so does a ceiling that records no weights at all (bound to nothing,
+        # it describes no file; until 2026-12-20 it skipped the preflight
+        # outright, qwen3.8-27b's Q6_K figure under its Q8_0 and IQ4_XS).
         verified = m.probe_verified_n_ctx
         verified_w = m.probe_verified_weights_bytes
         if verified and m.n_ctx <= int(verified):
-            if verified_w and abs(int(verified_w) - weights_bytes) > 1_000_000:
+            if verified_w is None:
+                log.warning(
+                    "⚠️ probe_verified_n_ctx %d records no weights "
+                    "(probe_verified_weights_bytes null), so it verifies no "
+                    "file: the formula decides. Re-run `--probe-context %s` "
+                    "to verify these weights.",
+                    int(verified),
+                    m.name,
+                )
+            elif abs(int(verified_w) - weights_bytes) > 1_000_000:
                 log.warning(
                     "⚠️ probe verification for n_ctx<=%d is STALE — weights are "
                     "%.1fGB now, %.1fGB when measured. Falling back to the "

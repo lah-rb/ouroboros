@@ -347,6 +347,37 @@ def test_probe_verified_ceiling_outranks_the_arithmetic(tmp_path, monkeypatch):
         be._kv_preflight()
 
 
+def test_a_probe_ceiling_bound_to_no_weights_verifies_nothing(
+    tmp_path, monkeypatch, caplog
+):
+    """probe_verified_weights_bytes null binds the ceiling to no file, so it
+    verifies nothing and the arithmetic decides. Until 2026-12-20 a null was
+    read as "nothing to compare" and the ceiling skipped the preflight
+    outright: qwen3.8-27b's Q6_K ceiling stood over its Q8_0 on the Mac and
+    the rig's IQ4_XS (qwen3.8-27b-cuda-translate), and a load the arithmetic
+    prices at ~451 GB here was accepted unchecked."""
+    import logging
+
+    gguf_path = tmp_path / "m.gguf"
+    gguf_path.write_bytes(b"x" * 1024)
+    _stub_gguf(monkeypatch, GEMMA4)
+    monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
+
+    be = _backend(_model_cfg(262144, 262144))
+    be.config.model.swa_full = True
+    be.config.model.path = gguf_path
+    be.config.model.probe_verified_n_ctx = 262144
+    be.config.model.probe_verified_weights_bytes = None
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
+            be._kv_preflight()
+    assert "records no weights" in caplog.text
+
+    # the same ceiling bound to these weights still outranks the arithmetic
+    be.config.model.probe_verified_weights_bytes = 1024
+    be._kv_preflight()
+
+
 def test_kv_preflight_refusal_names_its_basis(tmp_path, monkeypatch):
     """A refusal must say whether it is arguing from MEASURED bytes/token or
     from the header formula.

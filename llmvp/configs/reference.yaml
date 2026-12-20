@@ -866,7 +866,9 @@ model:
   # outliving it. INVALIDATED by any flag change that moves the seq map —
   # re-probe rather than carrying it forward.
   probe_verified_n_ctx: 131072
-  # [O] Type: int — weights size when probe_verified_n_ctx was measured.
+  # [O] Type: int — weights size when probe_verified_n_ctx was measured. Null
+  # binds the ceiling to nothing, so it verifies nothing: the preflight's
+  # arithmetic decides (until 2026-12-20 such a ceiling skipped it).
   probe_verified_weights_bytes: 65369017728
 
   # ── RoPE / YaRN context extension ───────────────────────────────────────
