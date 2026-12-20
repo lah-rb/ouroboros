@@ -1,7 +1,9 @@
 # frontier-candidate-cc-haiku55-20261219 — "The Ashen Throne", a Claude Code build by Claude Haiku 5.5
 
-A FRONTIER **candidate**, not an anchor: it gates nothing and nothing has flown against it. Made on the operator's
-word (2026-12-19): "I would like to see artifacts produced from haiku 5.5, sonnet 5.5, and opus 5.5 produced though
+A **perspective** artifact, not an anchor and not a candidate for one. The operator, 2026-12-20: "Sonnet 5 will
+stay the tier anchor. These three should offer perspective." It gates nothing; a flight against it is a scorecard
+out of band, recorded in LADDER.md ("TIER 0", the FRONTIER artifacts table). The directory keeps the name it was
+made under. Made on the operator's word (2026-12-19): "I would like to see artifacts produced from haiku 5.5, sonnet 5.5, and opus 5.5 produced though
 claude code given the same mission statement that Ouroboros recieves. Ideally, they will carry the time taken to
 produce the artifacts and the tokens spent for comparison. We can note which artifacts have been beaten."
 

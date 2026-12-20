@@ -304,13 +304,19 @@ def main() -> int:
         on every src/-layout artifact: the packet was never written, and with
         stderr redirected the caller saw nothing until a blind judge reported
         a one-sided packet mid-flight. An artifact is a dir that carries a
-        manifest or python anywhere it conventionally lives."""
+        manifest or python anywhere it conventionally lives: a package run
+        with `python -m` has its entry point in `pkg/__main__.py` and nothing
+        at the top (2026-12-20: the first flight against a Claude Code build
+        found "no artifact" under a README, a package and its tests)."""
         if not p.is_dir():
             return False
         if (p / "main.py").exists() or (p / "pyproject.toml").exists():
             return True
         return (
-            any(p.glob("*.py")) or any(p.glob("src/*.py")) or any(p.glob("*/main.py"))
+            any(p.glob("*.py"))
+            or any(p.glob("src/*.py"))
+            or any(p.glob("*/main.py"))
+            or any(p.glob("*/__main__.py"))
         )
 
     # A STAGED ARM DIR IS NOT AN ARTIFACT, even though `_is_artifact` says it

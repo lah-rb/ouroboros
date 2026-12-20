@@ -49,3 +49,45 @@ def test_every_spelling_of_the_name_becomes_one_arm():
     )
     assert not re.search(r"mimo", out, re.I)
     assert len(set(re.findall(r"Arm [A-Z]", out))) == 1
+
+
+def _build(packet, monkeypatch, src: Path, out: Path) -> int:
+    monkeypatch.setattr(
+        "sys.argv", ["make_judge_packet.py", str(src), "--out", str(out)]
+    )
+    return packet.main()
+
+
+def test_a_package_run_with_python_m_is_an_artifact(tmp_path, monkeypatch, capsys):
+    """An artifact whose only entry point is `pkg/__main__.py` (run with
+    `python -m pkg`): no top-level script, no pyproject. The packet tool found
+    "no artifact" under it on 2026-12-20, building the first flight against
+    the Claude Code build `frontier-candidate-cc-haiku55-20261219`, whose tree
+    is a README, an `adventure/` package and its tests."""
+    art = tmp_path / "anchor" / "alpha"
+    (art / "adventure").mkdir(parents=True)
+    (art / "adventure" / "__main__.py").write_text("print('title screen')\n")
+    (art / "adventure" / "game.py").write_text("ROOMS = 8\n")
+    (art / "README.md").write_text("# A game\n\nRun `python -m adventure`.\n")
+    out = tmp_path / "packet" / "A"
+
+    assert _build(_packet(), monkeypatch, tmp_path / "anchor", out) == 0
+    capsys.readouterr()
+    assert (out / "artifact" / "adventure" / "__main__.py").read_text() == (
+        "print('title screen')\n"
+    )
+    assert sorted(p.name for p in (out / "artifact").iterdir()) == [
+        "README.md",
+        "adventure",
+    ]
+
+
+def test_a_directory_with_no_program_in_it_is_still_refused(tmp_path, monkeypatch):
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "README.md").write_text("# nothing to run\n")
+    try:
+        _build(_packet(), monkeypatch, tmp_path / "notes", tmp_path / "out")
+    except SystemExit as stop:
+        assert "no artifact found" in str(stop)
+    else:
+        raise AssertionError("a tree with no program was packed as an artifact")

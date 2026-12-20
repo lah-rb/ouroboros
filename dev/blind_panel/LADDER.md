@@ -77,19 +77,22 @@ named. §9's second artifact does not apply here.
 | mimo-v2.6-pro-lean1[c] | **1** artifact past the FRONTIER, of 1 flown against it | `frontier-sonnet-20260803` (Claude Sonnet 5, one shot) | "Gullmourne Light" (`tier_20261202-111805/staged/arm01`, the rig): **2–1 across judges**, level panels (Delivery 2–2 · Character 3–3 by axis majority), CLOSE ×3 (2026-12-03, a panel of three). Its second arm lost the self-flight and was flown against nothing else. | **tier 0, not provisional** (the operator, 2026-12-19: "Promote Mimo v2.6 pro to tier 0 unprovisionally"). Head of the contemplator league. |
 | deepseek-v4.1-flash-1214-lean1 | **1** artifact past the FRONTIER, of 2 flown against it | `frontier-sonnet-20260803` (Claude Sonnet 5, one shot) | "THE SUNKEN KEEP" (`tier_20261219-001445/staged/arm01`, lean 1, top phase FUNCTIONAL, the rig): **3–0 across judges**, Delivery 3–1 · Character 5–1 by axis majority, one CLOSE flag (flights 26, 27, 29). "THE HOLLOW KING" (structural) lost the card, Delivery 1–3 · Character 3–3 (flight 22, one judge). | **tier 0** (the operator, 2026-12-19). Below mimo-v2.6-pro-lean1 in the league, which beat "THE SUNKEN KEEP" 3–0, CLOSE ×3 (flight 28). |
 
-**The FRONTIER artifacts.** One sits as the anchor and gates the tier. Three more were made by Claude Code from
+**The FRONTIER artifacts.** One sits as the anchor and gates the tier, and stays so (the operator, 2026-12-20). Three more were made by Claude Code from
 the same mission statement on the operator's word (2026-12-19: "I would like to see artifacts produced from haiku
 5.5, sonnet 5.5, and opus 5.5 produced though claude code given the same mission statement that Ouroboros
 recieves. Ideally, they will carry the time taken to produce the artifacts and the tokens spent for comparison.
-We can note which artifacts have been beaten."). They are CANDIDATES: nothing has flown against them and they gate
-nothing until he rules. Each one's `PROVENANCE.md` has the conditions, the figures and my smoke.
+We can note which artifacts have been beaten."). **They are PERSPECTIVE artifacts, by his ruling of 2026-12-20:
+"Sonnet 5 will stay the tier anchor. These three should offer perspective."** A flight against one is a scorecard
+out of band: it gates no tier, moves no row and adds nothing to a tally's count; what it adds is a name under
+"beaten by" here and under "FRONTIER artifacts beaten" above, marked as perspective. The directories keep the
+word "candidate" they were made under. Each one's `PROVENANCE.md` has the conditions, the figures and my smoke.
 
 | FRONTIER artifact | made by | how | time | tokens (output · read) | beaten by |
 |---|---|---|---|---|---|
 | `anchors/v2.0/frontier-sonnet-20260803/` — "The Ashen Keep" (**the anchor**) | Claude Sonnet 5 (the `sonnet` alias of 2026-08-03; this tree has no provenance file, its v1.2 predecessor's names the model) | one shot through a chat-session subagent: each file written once, nothing run, nothing revised | not recorded for this tree (its v1.2 predecessor of 2026-08-01: about 13 minutes) | not recorded (the predecessor: 116,295 in all, 15 tool calls) | mimo-v2.6-pro-lean1[c] (2–1, 2026-12-03) · deepseek-v4.1-flash-1214-lean1 (3–0, 2026-12-19) |
-| `anchors/v2.0/frontier-candidate-cc-haiku55-20261219/` — "The Ashen Throne" (candidate) | Claude Haiku 5.5 | one headless Claude Code run, CLI 2.1.301, the mission statement as the whole prompt; it ran its own code 11 times | **11.1 min**, 41 turns | **150,975** (111,116 of them thinking) · 3,661,098 read (3,490,532 from cache) · estimate 0.53 USD | — (not flown) |
-| `anchors/v2.0/frontier-candidate-cc-sonnet55-20261219/` — "The Hollow Crown" (candidate) | Claude Sonnet 5.5 | the same; it ran its own code 4 times | **5.7 min**, 9 turns | **44,234** (18,428 thinking) · 504,354 read (449,576 from cache) · estimate 0.71 USD | — (not flown) |
-| `anchors/v2.0/frontier-candidate-cc-opus55-20261219/` — "Hollowmere: The Hollow King" (candidate) | Claude Opus 5.5 | the same; it ran its own code 21 times | **19.8 min**, 55 turns | **131,387** (51,084 thinking) · 5,600,382 read (5,434,635 from cache) · estimate 5.04 USD | — (not flown) |
+| `anchors/v2.0/frontier-candidate-cc-haiku55-20261219/` — "The Ashen Throne" (perspective) | Claude Haiku 5.5 | one headless Claude Code run, CLI 2.1.301, the mission statement as the whole prompt; it ran its own code 11 times | **11.1 min**, 41 turns | **150,975** (111,116 of them thinking) · 3,661,098 read (3,490,532 from cache) · estimate 0.53 USD | — (not flown) |
+| `anchors/v2.0/frontier-candidate-cc-sonnet55-20261219/` — "The Hollow Crown" (perspective) | Claude Sonnet 5.5 | the same; it ran its own code 4 times | **5.7 min**, 9 turns | **44,234** (18,428 thinking) · 504,354 read (449,576 from cache) · estimate 0.71 USD | — (not flown) |
+| `anchors/v2.0/frontier-candidate-cc-opus55-20261219/` — "Hollowmere: The Hollow King" (perspective) | Claude Opus 5.5 | the same; it ran its own code 21 times | **19.8 min**, 55 turns | **131,387** (51,084 thinking) · 5,600,382 read (5,434,635 from cache) · estimate 5.04 USD | — (not flown) |
 
 For comparison, the two tier-0 artifacts, from their missions' traces (`ouroboros.py trace`), both on the rig:
 
@@ -98,7 +101,7 @@ For comparison, the two tier-0 artifacts, from their missions' traces (`ouroboro
 | mimo-v2.6-pro-lean1[c] — "Gullmourne Light" | 347 min traced (370 in the batch's record), 11 cycles, 24 model calls | 119,655 (102,616 of them one build turn) · 68,713 read |
 | deepseek-v4.1-flash-1214-lean1 — "THE SUNKEN KEEP" | 814 min, 30 cycles, 445 model calls | 520,488 · 4,891,466 read (3,944,024 from cache) |
 
-What each candidate left, and how its smoke went (mine, not blind): Haiku 5.5, twelve files, 1,892 lines of
+What each of the three left, and how its smoke went (mine, not blind): Haiku 5.5, twelve files, 1,892 lines of
 Python, its 16 tests pass, WON on my first try at the boss; Sonnet 5.5, ONE file of 1,221 lines, no README and no
 tests, WON on my second try at the boss; Opus 5.5, fifteen files, 3,605 lines, its 60 tests pass, a README with a
 walkthrough, WON once my own script carried the Sunstone (four losses before that were the script's). All three

@@ -7615,3 +7615,39 @@ the throne hall, a refusal to save inside a fight); Sonnet's is one file with no
 
 **Not done, and the operator's:** no flight against any of the three, so "beaten by" is empty for each; whether
 any becomes an anchor. The sitting anchor remains the Sonnet 5 one-shot.
+
+---
+
+## 2026-12-20 — THE ANCHOR STAYS, THE THREE ARE PERSPECTIVE (operator ruling) — and FLIGHTS 31 AND 32 (pending): the two tier-0 artifacts against the Haiku 5.5 build, ONE judge each, registered before dispatch
+
+**The ruling.** "Sonnet 5 will stay the tier anchor. These three should offer perspective. Go ahead and pull the
+mac and 3060 then fly deepseek and mimo agwinst the haiku artifact." The FRONTIER anchor is unchanged
+(`frontier-sonnet-20260803`). The three Claude Code builds are perspective artifacts: a flight against one gates
+no tier, moves no row and adds nothing to a tally's count; LADDER notes who has beaten which.
+
+**The flights.** Packets `~/tier_flights/20261220_flight31` and `_flight32`, keys in `~/tier_flights/keys/`, sides
+drawn at random, the canonical FLIGHT_PROMPT (flight 30's text apart from the packet path). ONE blind Opus judge
+each; a CLOSE flag calls a panel of three, as for any flight (§6(a)).
+- **Flight 31:** `deepseek-v4.1-flash-1214-lean1`'s functional artifact "THE SUNKEN KEEP"
+  (`tier_20261219-001445/staged/arm01`, the rig) against "The Ashen Throne"
+  (`anchors/v2.0/frontier-candidate-cc-haiku55-20261219`).
+- **Flight 32:** `mimo-v2.6-pro-lean1[c]`'s arm 1 "Gullmourne Light" (`tier_20261202-111805/staged/arm01`, the rig)
+  against the same.
+
+**Caveats, stamped as on a FRONTIER verdict.** The judges are Opus and the perspective artifact is Claude's: the
+known tailwind is for it. It was built by an agent that ran and tested its own code in eleven minutes; the two
+local artifacts came out of a decomposed pipeline over six and thirteen and a half hours. It is one model's one
+run. And the packet tool had to be taught the build's layout first (a package run with `python -m`, no script at
+the top: `make_judge_packet.py`, `_is_artifact`).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Flight 31, overall: the Haiku build, ~55 %.** Delivery to the Haiku build 3–1 or 4–0, ~60 % (working surface
+  and state integrity; DeepSeek's three inert items and its flee are on record). Character: DeepSeek takes at
+  least three of six, ~55 % (ambition and imagination are where it took the anchor). A CLOSE flag, ~45 %.
+- **Flight 32, overall: the Haiku build, ~65 %.** Delivery to the Haiku build 3–1 or 4–0, ~70 % (MiMo's
+  dialogue-routing seam, its duplicate item name, monster health not kept). Documentation to the Haiku build,
+  ~90 % (MiMo's README describes another game). MiMo takes ambition or imagination, at least one, ~70 %. A CLOSE
+  flag, ~35 %.
+- **Both flights:** every artifact WON by its judge, ~85 %; the Haiku build at 47 of 47, ~65 %.
+- **What would surprise:** a local artifact taking the Delivery panel; a judge unable to win the Haiku build;
+  the two judges disagreeing about the Haiku build's conformance by more than two items.
