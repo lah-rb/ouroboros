@@ -1382,6 +1382,27 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="survey evaluator: a goal with a pass description is confirmed only on all of it",
+        source=Prompt("survey/evaluate_rules"),
+        anchors=("PASS DESCRIPTION", "makes the goal `not_exercised`"),
+        evidence=(
+            "muse-glimmer-30b on the rig, tier_20261215-113115 (2026-12-15): one-line "
+            "goals passed on their narrowest reading (a healing item usable only by "
+            "an internal id, a boss phase that changed nothing); the survey judges "
+            "many goals from one session and must hold each to its description."
+        ),
+    ),
+    EarnedRule(
+        rule="survey charter: a pass description's every part is a step on the route",
+        source=Prompt("survey/charter"),
+        anchors=("PASS DESCRIPTION", "drop none"),
+        evidence=(
+            "the same run: a play session that never did what a goal's description "
+            "names cannot show it (the 2026-12-19 muse arm failed two goals on "
+            "sessions that never reached the state their descriptions required)."
+        ),
+    ),
+    EarnedRule(
         rule="charter: a pass description's every part becomes a step and a criterion",
         source=Prompt("interact/charter_function"),
         anchors=("PASS DESCRIPTION", "drop none"),

@@ -4748,7 +4748,10 @@ async def _sweep_survey(
             "Survey the whole program in one play session: play a route from "
             "its start to its end and exercise each listed goal on the way."
         ),
-        "survey_goals": [{"id": g.id, "description": g.description} for g in eligible],
+        # Each goal as a model reads it: its headline and, where it has one,
+        # its pass description (GoalRecord.statement). The survey's charter,
+        # evaluation and check derivation all read this list.
+        "survey_goals": [{"id": g.id, "description": g.statement()} for g in eligible],
         "interactive_prompt": interactive_prompt,
     }
     logger.info(

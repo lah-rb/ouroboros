@@ -154,6 +154,23 @@ async def test_the_survey_goes_out_with_the_eligible_goals_and_the_flag_saved():
 
 
 @pytest.mark.asyncio
+async def test_the_survey_reads_each_goal_as_its_statement():
+    """A goal's pass description goes to the survey with its headline, as it
+    goes to every other model that is put the goal (GoalRecord.statement)."""
+    described = _goal(
+        "g1", pass_criteria="The user types `add`; the list shows the task."
+    )
+    plain = _goal("g2")
+    si, _ = _sweep(_mission([_startup(), described, plain]))
+    out = await action_functional_sweep_next(si)
+    listed = out.context_updates["dispatch_config"]["survey_goals"]
+    goals = {g["id"]: g["description"] for g in listed}
+    assert goals["g1"] == described.statement()
+    assert "---PASS DESCRIPTION" in goals["g1"] and "`add`" in goals["g1"]
+    assert goals["g2"] == plain.description
+
+
+@pytest.mark.asyncio
 async def test_once_dispatched_the_sweep_tests_goals_one_by_one():
     m = _mission([_startup(), _goal("g1"), _goal("g2")])
     m.survey_dispatched = True

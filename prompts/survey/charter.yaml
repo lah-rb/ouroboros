@@ -48,6 +48,10 @@ content: |
     and what the tester should see there: the response AND the consequence
     the feature exists to produce (after removing an entry, the listing no
     longer shows it; after using a key, the door it opens is open).
+  - A goal that carries a PASS DESCRIPTION block is shown only by all of
+    it: give the route a step for each part the block requires (what the
+    user does, what the program answers, the state afterwards, what must
+    no longer be possible), in the names the block uses, and drop none.
   - Exercise each goal once, at the first point on the route where it fits,
     then move on. The first screens are not the place to try every command:
     a goal that fits later is tested later.
