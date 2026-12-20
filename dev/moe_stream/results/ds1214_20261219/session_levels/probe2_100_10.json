@@ -1,0 +1,73 @@
+{
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1214/split-bf16engram/DeepSeek-V4.1-Flash-1214-UD-Q8_K_XL-00001-of-00009.gguf",
+ "config": "deepseek-v4.1-flash-1214",
+ "efforts": "100,10",
+ "stream_cache": true,
+ "bundle": "moe-stream-ds41-tail_test",
+ "chunk": 1,
+ "n_swa": 0,
+ "cases": [
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 613,
+   "steps": 32,
+   "exact_B_says": "We need answer. Need parse. Exposures at 21:14, 21:52, 22:31, 23:09. Each",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 9.14459228515625,
+     "first_step_dlogit_vs_exact_B": 4.950200796127319,
+     "median_dlogit_vs_exact_B": 1.8022360801696777,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 4.328987121582031,
+     "first_step_dlogit_vs_exact_B": 0.6958179473876953,
+     "median_dlogit_vs_exact_B": 0.7731313705444336,
+     "max_dlogit_vs_old_A": 11.949554443359375,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "We need answer. Need parse. Exposures at 21:14, 21:52, 22:31, 23:09. Each",
+     "notes": null
+    },
+    "whole_copy": {
+     "max_dlogit_vs_exact_B": 9.020599365234375,
+     "first_step_dlogit_vs_exact_B": 4.942021369934082,
+     "median_dlogit_vs_exact_B": 1.7967653274536133,
+     "max_dlogit_vs_old_A": 0.5468665361404419,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 9.020599365234375,
+     "first_step_dlogit_vs_exact_B": 4.942021369934082,
+     "median_dlogit_vs_exact_B": 1.7967653274536133,
+     "max_dlogit_vs_old_A": 0.5468665361404419,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:",
+     "notes": {
+      "pos_min_after": 727,
+      "pos_max_after": 727
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 3.6110687255859375,
+     "first_step_dlogit_vs_exact_B": 2.4400248527526855,
+     "median_dlogit_vs_exact_B": 1.2405924797058105,
+     "max_dlogit_vs_old_A": 11.45355224609375,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times. Each exposure and readout take 23 min. Need gaps between exposures: 21",
+     "notes": {
+      "pos_min_after": 727,
+      "pos_max_after": 727
+     }
+    }
+   }
+  }
+ ]
+}

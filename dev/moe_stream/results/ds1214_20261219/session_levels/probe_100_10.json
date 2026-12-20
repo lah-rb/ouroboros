@@ -1,0 +1,418 @@
+{
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1214/split-bf16engram/DeepSeek-V4.1-Flash-1214-UD-Q8_K_XL-00001-of-00009.gguf",
+ "config": "deepseek-v4.1-flash-1214",
+ "efforts": "100,10",
+ "stream_cache": true,
+ "bundle": "moe-stream-ds41-tail_test",
+ "n_swa": 0,
+ "cases": [
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 115,
+   "steps": 64,
+   "exact_B_says": "We need answer. Need parse. Exposures at times. Each exposure and readout take 23 min. Gaps between exposures: 21:14 to 21:52 = 38 min. 21:52 to 22:31 = 39 min. 22:31 to 23:",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 5.0275115966796875,
+     "first_step_dlogit_vs_exact_B": 4.7976508140563965,
+     "median_dlogit_vs_exact_B": 1.934974044561386,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "We need answer. Need parse. We have exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take 23 minutes",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 2.825214385986328,
+     "first_step_dlogit_vs_exact_B": 1.1258339881896973,
+     "median_dlogit_vs_exact_B": 0.6506979465484619,
+     "max_dlogit_vs_old_A": 5.1144118309021,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. Exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take 23 min",
+     "notes": null
+    },
+    "check_AA": {
+     "failed": {
+      "error": "the cache's tail copy cannot run here (memory_seq_cp_tail_ok is false)"
+     }
+    },
+    "stale_body": {
+     "failed": {
+      "error": "the cache's tail copy cannot run here (memory_seq_cp_tail_ok is false)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": null,
+     "tokens": 359,
+     "stopped": true,
+     "answer": ""
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 351,
+     "stopped": true,
+     "answer": ""
+    },
+    "stale_body": {
+     "failed": {
+      "error": "the cache's tail copy cannot run here (memory_seq_cp_tail_ok is false)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 613,
+   "steps": 64,
+   "exact_B_says": "We need answer. Need parse. Exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take 23 min. Gaps between exposures: 21:14 to 21:52 = 38 min. 21:52",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 15.415573120117188,
+     "first_step_dlogit_vs_exact_B": 4.722756385803223,
+     "median_dlogit_vs_exact_B": 1.8940138816833496,
+     "max_dlogit_vs_old_A": 5.640350341796875,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:09. Each exposure and readout take",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 4.929145812988281,
+     "first_step_dlogit_vs_exact_B": 0.8748674392700195,
+     "median_dlogit_vs_exact_B": 0.7318935394287109,
+     "max_dlogit_vs_old_A": 13.090316772460938,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "We need answer. Need parse. Exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take 23 min",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 15.12506103515625,
+     "first_step_dlogit_vs_exact_B": 4.503653049468994,
+     "median_dlogit_vs_exact_B": 1.8893966674804688,
+     "max_dlogit_vs_old_A": 5.821632385253906,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:09. Each exposure and readout take",
+     "notes": {
+      "pos_min_after": 727,
+      "pos_max_after": 727
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 7.29364013671875,
+     "first_step_dlogit_vs_exact_B": 2.1270265579223633,
+     "median_dlogit_vs_exact_B": 1.1622288227081299,
+     "max_dlogit_vs_old_A": 9.042388916015625,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "We need answer. Need parse. We have dome log exposures at times. Each exposure and readout take 23 minutes. Need gaps between exposures: 21:14 to 21:52 =",
+     "notes": {
+      "pos_min_after": 727,
+      "pos_max_after": 727
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": null,
+     "tokens": 323,
+     "stopped": true,
+     "answer": ""
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 521,
+     "stopped": true,
+     "answer": ""
+    },
+    "stale_body": {
+     "reasoning_tokens": null,
+     "tokens": 289,
+     "stopped": true,
+     "answer": ""
+    }
+   }
+  },
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 2023,
+   "steps": 64,
+   "exact_B_says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:09. Each exposure and readout take 23 minutes. Need which gaps between exposures were longer than readout alone explains, and by how much. Need be",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 5.375066757202148,
+     "first_step_dlogit_vs_exact_B": 4.1278727650642395,
+     "median_dlogit_vs_exact_B": 2.027427911758423,
+     "max_dlogit_vs_old_A": 4.212982177734375,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "We need answer. Need parse. We have dome log exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take ",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 2.0194225311279297,
+     "first_step_dlogit_vs_exact_B": 0.8111906051635742,
+     "median_dlogit_vs_exact_B": 0.7972683906555176,
+     "max_dlogit_vs_old_A": 5.022560119628906,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at times 21:14, 21:52, 22:31, 23:09. Each exposure and readout take",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 3.9874375462532043,
+     "first_step_dlogit_vs_exact_B": 3.9874375462532043,
+     "median_dlogit_vs_exact_B": 1.8358736038208008,
+     "max_dlogit_vs_old_A": 2.40155029296875,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "We need answer. Need parse. We have dome log exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take ",
+     "notes": {
+      "pos_min_after": 2137,
+      "pos_max_after": 2137
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 5.1841753125190735,
+     "first_step_dlogit_vs_exact_B": 2.014099359512329,
+     "median_dlogit_vs_exact_B": 1.3749780654907227,
+     "max_dlogit_vs_old_A": 3.582000255584717,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer. Need parse. We have dome log exposures at 21:14, 21:52, 22:31, 23:09. Each exposure and readout take ",
+     "notes": {
+      "pos_min_after": 2137,
+      "pos_max_after": 2137
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": null,
+     "tokens": 274,
+     "stopped": true,
+     "answer": ""
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 319,
+     "stopped": true,
+     "answer": ""
+    },
+    "stale_body": {
+     "reasoning_tokens": null,
+     "tokens": 368,
+     "stopped": true,
+     "answer": ""
+    }
+   }
+  },
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 115,
+   "steps": 64,
+   "exact_B_says": "We need answer logic. Need parse. Bays 2,5,7 filters red blue green. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign.\n\nPossible green? Not bay5. If green bay2, blue higher could bay5 or7. Red not bay2",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 6.48748779296875,
+     "first_step_dlogit_vs_exact_B": 3.4995052814483643,
+     "median_dlogit_vs_exact_B": 1.3263677954673767,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "We need answer logic. Need be careful. Bays 2,5,7 filters red blue green. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 5.11346435546875,
+     "first_step_dlogit_vs_exact_B": 0.8319334983825684,
+     "median_dlogit_vs_exact_B": 0.4600410461425781,
+     "max_dlogit_vs_old_A": 11.128761291503906,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "We need answer logic. Need parse. Bays 2,5,7 filters red blue green. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign.\n\n",
+     "notes": null
+    },
+    "check_AA": {
+     "failed": {
+      "error": "the cache's tail copy cannot run here (memory_seq_cp_tail_ok is false)"
+     }
+    },
+    "stale_body": {
+     "failed": {
+      "error": "the cache's tail copy cannot run here (memory_seq_cp_tail_ok is false)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": null,
+     "tokens": 335,
+     "stopped": true,
+     "answer": ""
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 247,
+     "stopped": true,
+     "answer": ""
+    },
+    "stale_body": {
+     "failed": {
+      "error": "the cache's tail copy cannot run here (memory_seq_cp_tail_ok is false)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 613,
+   "steps": 64,
+   "exact_B_says": "We need answer logic. Need be careful. Three filters red blue green in bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign.\n\nBays ordered 2<5<7. Blue > green. Bay5 not green. Red not ",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 26.344388961791992,
+     "first_step_dlogit_vs_exact_B": 3.8480334281921387,
+     "median_dlogit_vs_exact_B": 1.8810081481933594,
+     "max_dlogit_vs_old_A": 49.676307678222656,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "We need answer puzzle. Need be careful. We have three filters stored bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 6.254545211791992,
+     "first_step_dlogit_vs_exact_B": 0.644305944442749,
+     "median_dlogit_vs_exact_B": 0.6687424182891846,
+     "max_dlogit_vs_old_A": 81.73228931427002,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer logic. Need be careful. Three filters red blue green in bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 28.803646087646484,
+     "first_step_dlogit_vs_exact_B": 3.71737003326416,
+     "median_dlogit_vs_exact_B": 2.00954532623291,
+     "max_dlogit_vs_old_A": 47.24687194824219,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "We need answer logic puzzle. Need be careful. Three filters stored bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign.",
+     "notes": {
+      "pos_min_after": 727,
+      "pos_max_after": 727
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 11.518012046813965,
+     "first_step_dlogit_vs_exact_B": 2.4959213733673096,
+     "median_dlogit_vs_exact_B": 1.0125945806503296,
+     "max_dlogit_vs_old_A": 64.49645614624023,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer logic. Need be careful. Three filters red blue green in bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need",
+     "notes": {
+      "pos_min_after": 727,
+      "pos_max_after": 727
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": null,
+     "tokens": 481,
+     "stopped": true,
+     "answer": ""
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 308,
+     "stopped": true,
+     "answer": ""
+    },
+    "stale_body": {
+     "reasoning_tokens": null,
+     "tokens": 440,
+     "stopped": true,
+     "answer": ""
+    }
+   }
+  },
+  {
+   "pair": "effort 100->10",
+   "place": "renderer",
+   "head_tokens": 115,
+   "first_changed_token": 8,
+   "body_tokens": 2023,
+   "steps": 64,
+   "exact_B_says": "We need answer puzzle. Need be careful. We have three filters red blue green in bays 2,5,7. Constraints: red not bay2. blue higher bay than green. bay5 not green. Need assign.\n\nBays ordered 2<5<7. Blue higher than green. Possible green/",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 43.58896827697754,
+     "first_step_dlogit_vs_exact_B": 4.245291233062744,
+     "median_dlogit_vs_exact_B": 1.835618495941162,
+     "max_dlogit_vs_old_A": 4.836577653884888,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "We need answer logic puzzle. Need be careful. We have three filters red blue green in bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 3.6353912353515625,
+     "first_step_dlogit_vs_exact_B": 1.0242538452148438,
+     "median_dlogit_vs_exact_B": 0.7119028568267822,
+     "max_dlogit_vs_old_A": 43.339927673339844,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "We need answer logic. Need parse. Three filters stored bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign.\n\nBays",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 38.879709243774414,
+     "first_step_dlogit_vs_exact_B": 4.310342311859131,
+     "median_dlogit_vs_exact_B": 1.7529529333114624,
+     "max_dlogit_vs_old_A": 2.496471405029297,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "We need answer logic puzzle. Need be careful. We have three filters red blue green in bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not",
+     "notes": {
+      "pos_min_after": 2137,
+      "pos_max_after": 2137
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 15.332181930541992,
+     "first_step_dlogit_vs_exact_B": 2.725157380104065,
+     "median_dlogit_vs_exact_B": 0.9366037100553513,
+     "max_dlogit_vs_old_A": 26.446273803710938,
+     "argmax_flips_vs_exact_B": 5,
+     "says": "We need answer. Need parse. Three filters stored bays 2,5,7. Red not bay2. Blue higher bay than green. Bay5 not green. Need assign. Let's solve",
+     "notes": {
+      "pos_min_after": 2137,
+      "pos_max_after": 2137
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": null,
+     "tokens": 492,
+     "stopped": true,
+     "answer": ""
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 453,
+     "stopped": true,
+     "answer": ""
+    },
+    "stale_body": {
+     "reasoning_tokens": null,
+     "tokens": 381,
+     "stopped": true,
+     "answer": ""
+    }
+   }
+  }
+ ]
+}

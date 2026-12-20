@@ -1,0 +1,386 @@
+{
+ "gate": "--session-history-gate",
+ "config": "deepseek-v4.1-flash-1214",
+ "when": "2026-12-19T20:10:13",
+ "arms": {
+  "state": {
+   "profile": "restricted",
+   "drops": true,
+   "keeps_unreasoned_turns": false,
+   "identity": {
+    "determinism": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 0.9705715179443359,
+     "max_kl": 0.016841081996853847,
+     "mean_kl": 0.0021700740445567326,
+     "compared": 64,
+     "agree": 64,
+     "flips": [],
+     "near_tie_flips": [],
+     "max_abs": 4.061750531196594
+    },
+    "test": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 28.12449359893799,
+     "max_kl": 31.67729599199665,
+     "mean_kl": 5.331423163749779,
+     "compared": 64,
+     "agree": 43,
+     "flips": [
+      {
+       "position": 42,
+       "margin": 0.048
+      },
+      {
+       "position": 43,
+       "margin": 2.9791
+      },
+      {
+       "position": 44,
+       "margin": 1.3174
+      },
+      {
+       "position": 45,
+       "margin": 2.8661
+      },
+      {
+       "position": 46,
+       "margin": 1.7935
+      },
+      {
+       "position": 47,
+       "margin": 22.6185
+      },
+      {
+       "position": 48,
+       "margin": 0.9272
+      },
+      {
+       "position": 49,
+       "margin": 1.0455
+      },
+      {
+       "position": 50,
+       "margin": 2.7779
+      },
+      {
+       "position": 51,
+       "margin": 0.2144
+      },
+      {
+       "position": 52,
+       "margin": 0.3601
+      },
+      {
+       "position": 54,
+       "margin": 0.7197
+      },
+      {
+       "position": 55,
+       "margin": 0.2963
+      },
+      {
+       "position": 56,
+       "margin": 0.4475
+      },
+      {
+       "position": 57,
+       "margin": 0.1768
+      },
+      {
+       "position": 58,
+       "margin": 7.2268
+      },
+      {
+       "position": 59,
+       "margin": 9.1175
+      },
+      {
+       "position": 60,
+       "margin": 13.8069
+      },
+      {
+       "position": 61,
+       "margin": 5.6286
+      },
+      {
+       "position": 62,
+       "margin": 10.6696
+      },
+      {
+       "position": 63,
+       "margin": 1.9267
+      }
+     ],
+     "near_tie_flips": [],
+     "max_abs": 31.247535467147827
+    },
+    "status": "FAILED",
+    "why": "bit identity cannot be observed here: two runs without the checkpoint differ (top-20 max |dlogit| 0.971, max KL 0.0168, argmax 64/64; the whole vocabulary's max |dlogit| 4.06 (information))",
+    "boundary": 14
+   },
+   "turns": [
+    {
+     "ask": "Name three noble gases. Answer in one line.",
+     "effort": 37,
+     "content": "Helium, neon, and argon.",
+     "reasoned": true,
+     "reasoning_chars": 260,
+     "generated": 62,
+     "kv_base": 1897,
+     "gen_start": 1910,
+     "checkpoint_pos": 1909,
+     "sampled": 63,
+     "seat_after": 1909,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 54,
+     "history_replay_tokens": 9,
+     "head_point": 37,
+     "mirror": null
+    },
+    {
+     "ask": "Which of those has the lowest atomic number? Answer in one line.",
+     "effort": 0,
+     "content": "Helium.",
+     "reasoned": false,
+     "reasoning_chars": 0,
+     "generated": 3,
+     "kv_base": 1909,
+     "gen_start": 1935,
+     "checkpoint_pos": 1934,
+     "sampled": 4,
+     "seat_after": 1938,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 0,
+     "history_replay_tokens": 0,
+     "head_point": 37,
+     "mirror": null
+    },
+    {
+     "ask": "Give that element's atomic mass to two decimal places. Answer in one line.",
+     "effort": 37,
+     "content": "4.00 u.",
+     "reasoned": true,
+     "reasoning_chars": 156,
+     "generated": 47,
+     "kv_base": 1938,
+     "gen_start": 1957,
+     "checkpoint_pos": 1956,
+     "sampled": 48,
+     "seat_after": 1956,
+     "end_reason": "completed",
+     "truncated": false,
+     "history_tokens_dropped": 42,
+     "history_replay_tokens": 6,
+     "head_point": 37,
+     "mirror": null
+    }
+   ],
+   "checkpoints": {
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 3,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 1
+   },
+   "heads": {
+    "session_head": "Reasoning Effort: 37 (range 1-100, the higher the value, the more thorough the reasoning)\n\n",
+    "reasoning_head_installs": 1,
+    "reasoning_head_kept_copy_failed": 0,
+    "reasoning_head_kept_no_band": 0,
+    "reasoning_head_kept_no_pin": 0,
+    "reasoning_head_kept_not_thinking": 1,
+    "reasoning_head_kept_unequal_length": 0,
+    "reasoning_head_reads": 1,
+    "reasoning_head_replays": 0,
+    "reasoning_head_splices": 0
+   },
+   "replica": [
+    [
+     "head",
+     0,
+     "Reasoning Effort: 37 (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
+    ],
+    [
+     "feed",
+     0,
+     12
+    ],
+    [
+     "feed",
+     12,
+     25
+    ],
+    [
+     "feed",
+     37,
+     1
+    ],
+    [
+     "feed",
+     38,
+     1
+    ],
+    [
+     "feed",
+     39,
+     1
+    ],
+    [
+     "feed",
+     40,
+     1
+    ],
+    [
+     "feed",
+     41,
+     18
+    ],
+    [
+     "feed",
+     59,
+     21
+    ],
+    [
+     "probe",
+     80,
+     1
+    ]
+   ],
+   "reference": [
+    [
+     "head",
+     0,
+     "Reasoning Effort: 37 (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
+    ],
+    [
+     "probe",
+     0,
+     81
+    ]
+   ],
+   "exact": {
+    "determinism": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 2.013498306274414,
+     "max_kl": 0.019952209673137877,
+     "mean_kl": 0.0015308038801635404,
+     "compared": 57,
+     "agree": 57,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 27,
+       "margin": 0.1803
+      }
+     ],
+     "max_abs": 2.884744882583618
+    },
+    "subject": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.2351131439208984,
+     "max_kl": 0.012264013918174638,
+     "mean_kl": 0.0011638434816075224,
+     "compared": 57,
+     "agree": 57,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 34,
+       "margin": 0.0436
+      }
+     ],
+     "max_abs": 2.231321692466736
+    },
+    "status": "PASSED",
+    "why": "within 1.5 x the cold seats' own difference (top-20 max |dlogit| 1.24, max KL 0.0123, argmax 57/57; the whole vocabulary's max |dlogit| 2.23 (information))"
+   },
+   "envelope": {
+    "determinism": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.8376216888427734,
+     "max_kl": 0.011579289347646543,
+     "mean_kl": 0.0011514897936720553,
+     "compared": 58,
+     "agree": 58,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 2,
+       "margin": 0.1555
+      },
+      {
+       "position": 34,
+       "margin": 0.0644
+      }
+     ],
+     "max_abs": 3.123013496398926
+    },
+    "chunking": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.7243900299072266,
+     "max_kl": 0.02666967591901484,
+     "mean_kl": 0.0016485792307657328,
+     "compared": 58,
+     "agree": 58,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 27,
+       "margin": 0.0492
+      },
+      {
+       "position": 34,
+       "margin": 0.0644
+      }
+     ],
+     "max_abs": 4.46256160736084
+    },
+    "subject": {
+     "positions": 64,
+     "bit_identical": false,
+     "topk_max_abs": 1.5497798919677734,
+     "max_kl": 0.016614857992314512,
+     "mean_kl": 0.0014969331236994534,
+     "compared": 58,
+     "agree": 58,
+     "flips": [],
+     "near_tie_flips": [
+      {
+       "position": 27,
+       "margin": 0.0492
+      }
+     ],
+     "max_abs": 4.19248104095459
+    },
+    "envelope": {
+     "topk_max_abs": 1.8376216888427734,
+     "max_kl": 0.02666967591901484
+    },
+    "shared_flips": [],
+    "eps": 0.5,
+    "status": "PASSED",
+    "why": "within 1.5 x the envelope of the cold pairs (top-20 1.84, KL 0.0267): top-20 max |dlogit| 1.55, max KL 0.0166, argmax 58/58; the whole vocabulary's max |dlogit| 4.19 (information)"
+   },
+   "subject_verdict": {
+    "status": "PASSED",
+    "why": "within 1.5 x the cold seats' own difference (top-20 max |dlogit| 1.24, max KL 0.0123, argmax 57/57; the whole vocabulary's max |dlogit| 2.23 (information)); against one cold stream within 1.5 x the envelope of the cold pairs (top-20 1.84, KL 0.0267): top-20 max |dlogit| 1.55, max KL 0.0166, argmax 58/58; the whole vocabulary's max |dlogit| 4.19 (information)"
+   },
+   "seeded": {},
+   "status": "FAILED",
+   "why": "(a) FAILED: bit identity cannot be observed here: two runs without the checkpoint differ (top-20 max |dlogit| 0.971, max KL 0.0168, argmax 64/64; the whole vocabulary's max |dlogit| 4.06 (information)); (b) within 1.5 x the cold seats' own difference (top-20 max |dlogit| 1.24, max KL 0.0123, argmax 57/57; the whole vocabulary's max |dlogit| 2.23 (information)); against one cold stream within 1.5 x the envelope of the cold pairs (top-20 1.84, KL 0.0267): top-20 max |dlogit| 1.55, max KL 0.0166, argmax 58/58; the whole vocabulary's max |dlogit| 4.19 (information)"
+  }
+ },
+ "family": "deepseek41",
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1214/split-bf16engram/DeepSeek-V4.1-Flash-1214-UD-Q8_K_XL-00001-of-00009.gguf",
+ "profile": "restricted",
+ "drops_prior_reasoning": true,
+ "thinking_available": true
+}

@@ -1394,10 +1394,14 @@ index e78c3d2a8..f0782be09 100644
          case LLM_ARCH_T5:
          case LLM_ARCH_NEMOTRON_H:
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 88cc05630..b46740845 100644
+index 88cc05630..4e3b7e098 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -9,6 +9,7 @@
+@@ -6,9 +6,11 @@
+ #include "llama-impl.h"
+ #include "llama-batch.h"
+ #include "llama-io.h"
++#include "llama-kv-cache-dsv4.h"
  #include "llama-memory.h"
  #include "llama-mmap.h"
  #include "llama-model.h"
@@ -1405,7 +1409,7 @@ index 88cc05630..b46740845 100644
  #include "llama-moe-cache.h"
  #include "llama-ext.h"
  #include "llama-sampler.h"
-@@ -369,6 +370,24 @@ llama_context::llama_context(
+@@ -369,6 +371,24 @@ llama_context::llama_context(
          }
      }
  
@@ -1430,7 +1434,7 @@ index 88cc05630..b46740845 100644
      // initialized later
      cparams.pipeline_parallel = false;
      cparams.training = false;
-@@ -2899,6 +2918,17 @@ uint32_t llama_context::graph_max_nodes() const {
+@@ -2899,6 +2919,17 @@ uint32_t llama_context::graph_max_nodes() const {
          res += llama_sampler_backend_n_nodes(sampler) * cparams.n_outputs_max_per_seq;
      }
  
@@ -1448,7 +1452,7 @@ index 88cc05630..b46740845 100644
      if (cparams.training) {
          res *= 4;
      }
-@@ -3055,6 +3085,7 @@ llm_graph_params llama_context::graph_params(
+@@ -3055,6 +3086,7 @@ llm_graph_params llama_context::graph_params(
          /*.h_nextn_dev   =*/ cparams.embeddings_nextn_dev ? h_nextn_dev : nullptr,
          /*.h_nextn_src   =*/ supports_state_row() ? cparams.ctx_state_src->get_h_nextn_dev() : nullptr,
          /*.w_scales    =*/ &model.w_scales,
@@ -1456,7 +1460,7 @@ index 88cc05630..b46740845 100644
          /*.samplers    =*/ sampling.samplers,
          /*.n_outputs   =*/ n_outputs,
          /*.cb          =*/ graph_get_cb(),
-@@ -5099,6 +5130,10 @@ void llama_perf_context_print(const llama_context * ctx) {
+@@ -5099,6 +5131,10 @@ void llama_perf_context_print(const llama_context * ctx) {
      LLAMA_LOG_INFO("%s:       total time = %10.2f ms / %5d tokens\n", __func__, (t_end_ms - data.t_start_ms), (data.n_p_eval + data.n_eval));
      LLAMA_LOG_INFO("%s:    graphs reused = %10d\n", __func__, data.n_reused);
      LLAMA_LOG_INFO("%s:   graph reallocs = %10d    / %5d        (same size) / (changed size)\n", __func__, data.n_reallocs_same, data.n_reallocs_diff);
@@ -1467,7 +1471,7 @@ index 88cc05630..b46740845 100644
  }
  
  void llama_perf_context_reset(llama_context * ctx) {
-@@ -5152,6 +5187,12 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
+@@ -5152,6 +5188,23 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
      return ctx->memory_breakdown();
  }
  
@@ -1477,14 +1481,25 @@ index 88cc05630..b46740845 100644
 +    return ctx->memory_update(false);
 +}
 +
++bool llama_memory_seq_cp_tail_ok(struct llama_context * ctx, llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0) {
++    const auto * kv = dynamic_cast<const llama_kv_cache_dsv4 *>(ctx->get_memory());
++    if (kv == nullptr) {
++        return false;
++    }
++    // the copy reads the source's compressed rows at the call (a queued stream copy is applied behind
++    // llama_synchronize, llama_kv_cache::update): what the context is still computing must have landed first
++    llama_synchronize(ctx);
++    return kv->seq_cp_tail_ok(seq_id_src, seq_id_dst, p0);
++}
++
  llama_context * llama_get_ctx_other(struct llama_context * ctx) {
      return ctx->get_cparams().ctx_other;
  }
 diff --git a/src/llama-ext.h b/src/llama-ext.h
-index a77b2f409..97535f3b9 100644
+index a77b2f409..55b7fcfba 100644
 --- a/src/llama-ext.h
 +++ b/src/llama-ext.h
-@@ -116,6 +116,12 @@ LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * m
+@@ -116,6 +116,22 @@ LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * m
  
  LLAMA_API llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * ctx);
  
@@ -1493,6 +1508,16 @@ index a77b2f409..97535f3b9 100644
 +// the next update, so until then a removal on the source loses what the copy was to take (the dsv4 cache zeroes
 +// a removed sequence's compressed rows at once). Returns true if there was an update to apply.
 +LLAMA_API bool llama_memory_update(struct llama_context * ctx);
++
++// Whether llama_memory_seq_cp(mem, seq_id_src, seq_id_dst, p0, -1) with p0 > 0 can run now on a cache that keeps a
++// stream per sequence: the TAIL copy, which leaves what seq_id_dst holds below p0 and puts above it what seq_id_src
++// holds from p0 on (a system head changed under a conversation; the rows above p0 stay the ones computed under the
++// old head). Implemented for the dsv4 cache (llama_kv_cache_dsv4::seq_cp_tail_ok states the conditions); false for
++// every other memory, where it is not implemented and a ranged copy between two streams is refused. It waits for
++// the context's pending computation (llama_synchronize): the copy reads the source's rows when it is called, so
++// ask this, then copy, with no decode in between. The two sequences' heads must be p0 tokens long both: the cache
++// cannot shift positions, and nothing here can tell.
++LLAMA_API bool llama_memory_seq_cp_tail_ok(struct llama_context * ctx, llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0);
 +
  LLAMA_API std::vector<ggml_tensor *> llama_memory_get_tensors(const llama_memory_t mem);
  
@@ -1923,6 +1948,167 @@ index a9e155012..389804e33 100644
      std::map<llama_seq_id, llama_sampler *> samplers;
  
      const llm_graph_cb & cb_func;
+diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
+index 9c0a9b22d..8c180eaf0 100644
+--- a/src/llama-kv-cache-dsv4.cpp
++++ b/src/llama-kv-cache-dsv4.cpp
+@@ -38,6 +38,28 @@ static void dsv4_clear_tensor_stream(ggml_tensor * tensor, uint32_t stream) {
+     ggml_backend_tensor_memset(tensor, 0, stream*stream_size, stream_size);
+ }
+ 
++// Rows [r0, r1) of one stream of a compressed-K store onto the same rows of another stream. Through the host: the
++// bytes are the source's, on any backend and any split (a whole-stream copy stays on the device, llama_kv_cache::update)
++static void dsv4_copy_tensor_stream_rows(ggml_tensor * tensor, uint32_t ssrc, uint32_t sdst, uint32_t r0, uint32_t r1) {
++    GGML_ASSERT(ggml_is_contiguous(tensor));
++    GGML_ASSERT(tensor->ne[3] == 1);
++    GGML_ASSERT(ssrc < (uint32_t) tensor->ne[2]);
++    GGML_ASSERT(sdst < (uint32_t) tensor->ne[2]);
++    GGML_ASSERT(r0 <= r1 && r1 <= (uint32_t) tensor->ne[1]);
++
++    if (r0 == r1 || ssrc == sdst) {
++        return;
++    }
++
++    const size_t row_size    = tensor->nb[1];
++    const size_t stream_size = tensor->nb[2];
++
++    std::vector<uint8_t> rows((size_t) (r1 - r0)*row_size);
++
++    ggml_backend_tensor_get(tensor, rows.data(), ssrc*stream_size + r0*row_size, rows.size());
++    ggml_backend_tensor_set(tensor, rows.data(), sdst*stream_size + r0*row_size, rows.size());
++}
++
+ static uint32_t dsv4_state_n_used_k_rows(llama_pos pos_max, uint32_t ratio, uint32_t kv_size) {
+     if (pos_max < 0) {
+         return 0;
+@@ -1629,8 +1651,85 @@ bool llama_kv_cache_dsv4::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1
+     return res;
+ }
+ 
++bool llama_kv_cache_dsv4::seq_cp_tail_ok(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0) const {
++    if (seq_id_src < 0 || (uint32_t) seq_id_src >= n_seq_max ||
++        seq_id_dst < 0 || (uint32_t) seq_id_dst >= n_seq_max ||
++        seq_id_src == seq_id_dst || p0 <= 0) {
++        return false;
++    }
++
++    // the destination holds exactly what stays: [.., p0)
++    if (kv_raw->seq_pos_max(seq_id_dst) != p0 - 1) {
++        return false;
++    }
++
++    // The raw stream comes whole from the source, so its rows below p0 are the source's too. A position is read by
++    // the n_swa positions that follow it: with one window of source above p0, the next position to be written
++    // reads none of them, and nothing later does.
++    const llama_pos pos_max = kv_raw->seq_pos_max(seq_id_src);
++    if (hparams_raw.n_swa == 0 || pos_max - p0 + 1 < (llama_pos) hparams_raw.n_swa) {
++        return false;
++    }
++
++    // a pending rollback restores the compressor state from a snapshot plane at the next decode: a copy made now
++    // would take the state from before it
++    if (rs_idx[seq_id_src] != 0) {
++        return false;
++    }
++
++    // the rows are copied at the call; a stream copy still queued for the next update would land on top of them,
++    // or leave the source's rows unwritten
++    if (kv_csa->has_pending_copies() || kv_hca->has_pending_copies() || kv_lid->has_pending_copies() ||
++        !csa_state->sc_info.empty() || !hca_state->sc_info.empty() || !lid_state->sc_info.empty()) {
++        return false;
++    }
++
++    return true;
++}
++
++// [.., p0) of seq_id_dst stays, the source's cells from p0 on come above it (seq_cp_tail_ok)
++void llama_kv_cache_dsv4::seq_cp_tail(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0) {
++    GGML_ASSERT(seq_cp_tail_ok(seq_id_src, seq_id_dst, p0) && "DSV4 tail copy refused: ask seq_cp_tail_ok() first");
++
++    const llama_pos pos_max = kv_raw->seq_pos_max(seq_id_src);
++
++    // compressed rows: row b of a store holds the block of positions [b*ratio, (b + 1)*ratio). The block p0 falls in
++    // comes from the source with every later one: where it straddles p0 its row was computed from the source's
++    // tokens on both sides, as every row above it was
++    const auto cp_rows = [&](const llama_kv_cache * kv, uint32_t ratio) {
++        const uint32_t r0 = (uint32_t) p0/ratio;
++        const uint32_t r1 = dsv4_state_n_used_k_rows(pos_max, ratio, kv->get_size());
++        if (r1 <= r0) {
++            return;
++        }
++        // sources and mirrors alike: a mirror holds its source's rows
++        for (uint32_t il : kv->get_layer_ids()) {
++            dsv4_copy_tensor_stream_rows(kv->get_k_storage(il), (uint32_t) seq_id_src, (uint32_t) seq_id_dst, r0, r1);
++        }
++    };
++
++    cp_rows(kv_csa.get(), csa_state->get_ratio());
++    cp_rows(kv_hca.get(), hca_state->get_ratio());
++    cp_rows(kv_lid.get(), lid_state->get_ratio());
++
++    // the raw window and the compressor state (the unfinished block) are the source's, whole
++    kv_raw->seq_cp(seq_id_src, seq_id_dst, -1, -1);
++
++    csa_state->seq_cp(seq_id_src, seq_id_dst);
++    hca_state->seq_cp(seq_id_src, seq_id_dst);
++    lid_state->seq_cp(seq_id_src, seq_id_dst);
++
++    rs_idx[seq_id_dst] = 0;
++    rs_max[seq_id_dst] = 0;
++}
++
+ void llama_kv_cache_dsv4::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0, llama_pos p1) {
+-    GGML_ASSERT(p0 <= 0 && p1 < 0 && "DSV4 only supports full sequence copies");
++    if (p0 > 0 && p1 < 0) {
++        seq_cp_tail(seq_id_src, seq_id_dst, p0);
++        return;
++    }
++
++    GGML_ASSERT(p0 <= 0 && p1 < 0 && "DSV4 copies a whole sequence, or its tail from p0 on (seq_cp_tail_ok)");
+ 
+     kv_raw->seq_cp(seq_id_src, seq_id_dst, p0, p1);
+     kv_csa->seq_cp(seq_id_src, seq_id_dst, -1, -1);
+diff --git a/src/llama-kv-cache-dsv4.h b/src/llama-kv-cache-dsv4.h
+index 50cb11b62..b963516f1 100644
+--- a/src/llama-kv-cache-dsv4.h
++++ b/src/llama-kv-cache-dsv4.h
+@@ -160,6 +160,13 @@ public:
+     // copy the sources into their mirrors after a state read
+     void refill_comp_mirrors();
+ 
++    // Whether seq_cp(seq_id_src, seq_id_dst, p0, -1) with p0 > 0 can run now: the TAIL copy, which leaves what
++    // seq_id_dst holds below p0 and puts above it everything seq_id_src holds from p0 on (a head changed under a
++    // conversation). True when seq_id_dst ends at p0 - 1, seq_id_src reaches at least one raw window past p0 (so no
++    // raw row below p0 is read again and the raw stream can come whole from the source), the source has no
++    // rollback pending, and no stream copy waits for the next update.
++    bool seq_cp_tail_ok(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0) const;
++
+ private:
+     llama_hparams hparams_raw;
+     llama_hparams hparams_csa;
+@@ -192,6 +199,8 @@ private:
+     std::unique_ptr<llama_dsv4_comp_state> lid_state;
+ 
+     void clear_compressed(llama_seq_id seq_id, bool data);
++
++    void seq_cp_tail(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0);
+ };
+ 
+ // DSV4 raw attention only uses the SWA half of kv_raw. The base half is kept
+diff --git a/src/llama-kv-cache.h b/src/llama-kv-cache.h
+index acff46e19..adc3dacca 100644
+--- a/src/llama-kv-cache.h
++++ b/src/llama-kv-cache.h
+@@ -161,6 +161,9 @@ public:
+     uint32_t get_n_seq_max() const;
+     uint32_t get_n_stream() const;
+ 
++    // whether seq_cp() queued a copy between two streams that the next update has yet to apply
++    bool has_pending_copies() const { return !sc_info.empty(); }
++
+     bool get_has_shift() const;
+ 
+     ggml_type type_k() const;
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
 index 83c8c042b..99ed60ed2 100644
 --- a/src/llama-model-loader.cpp

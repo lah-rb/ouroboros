@@ -337,8 +337,13 @@
 #     band and no splice: a STATELESS request at another thinking level
 #     empties its seat, reads the head at that level with its own tokens and
 #     gets the default head forked back (exact; the head's read on every such
-#     request, no memory); a session keeps the head it started on
-#     (reasoning_head_kept_no_band).
+#     request, no memory). A session's first turn reads its level's head; a
+#     later change reads the new head onto the seat's spare and brings the
+#     body's tail above it (the cache's tail copy, where the bundle has it:
+#     shim capability seq_cp_tail; the body's rows stay the old head's); a
+#     body shorter than the raw window takes the head whole and the session
+#     replays its history (exact). On a bundle without the copy a session
+#     keeps the head its first turn read (reasoning_head_kept_no_band).
 #   • snapshots: capture and HOT fork work everywhere; the COLD rebuild raises
 #     under batched.
 #
@@ -479,10 +484,13 @@
 #   own. S3's rule stands as written; what such a reading means for a model is the operator's ruling (1214:
 #   accepted with a note in its config, once the parting token was shown borderline for the model).
 # • On this architecture the level lives in the head and no level head is pinned: each would be one more stream
-#   of the caches, and a session's body cannot move under another head (the ranged copy is refused). With
-#   model.reasoning_head_swap a STATELESS request at another thinking level reads that level's head with its own
-#   tokens (exact; 1,897 tokens, 20 s on lean 1, no memory) and the default head is forked back; a session keeps
-#   the head it started on. Without the key every thinking turn runs at model.default_effort.
+#   of the caches. With model.reasoning_head_swap a STATELESS request at another thinking level reads that
+#   level's head with its own tokens (exact; 1,897 tokens, 20 s on lean 1, no memory) and the default head is
+#   forked back. A SESSION reads its level's head at its first turn and, at a later change, takes the new head
+#   under its body by the cache's tail copy (the streaming tree's seq_cp with p0 > 0; a body shorter than the
+#   128-token raw window replays instead). Any copy between two streams makes the context reserve its graph
+#   again, after which every sequence's logits sit up to 0.55 from where they were: measure a copy's effect
+#   against a control that made a copy too. Without the key every thinking turn runs at model.default_effort.
 # • A measurement's speed column is void if anything else ran on the box while it timed. Say so beside it.
 #
 # What the MAC added (2026-12-09, MiMo-V2.6-Pro on Metal, dev/moe_stream/mac_port/):

@@ -137,9 +137,15 @@ model:
   # another thinking level reads the head at that level (the seat is emptied, the head and the request's own
   # tokens are read together, the default head is forked back afterwards). Exact; it costs reading the head,
   # 1,900 tokens, about 20 s a request, and no memory: this cache pins no level head (each would be one more
-  # stream of the caches). A SESSION keeps the head it started on, and a turn at 0 keeps the head it has with
-  # the gate closed (chat-mode prefill), which the template never pairs (dev/effort_line/QUESTIONS.md A4).
-  # Set it false and every thinking turn runs at default_effort again.
+  # stream of the caches). A SESSION runs each turn at the level it asks (2026-12-19; a bundle with shim 0.5.0,
+  # capability seq_cp_tail): its first turn reads its level's head; a later change puts the new head under the
+  # body by two copies on the seat's spare (the head, then the body's tail), the body's rows staying the old
+  # head's; a body shorter than the raw window (128 tokens) cannot be copied soundly, so the head goes in whole
+  # and the session replays its history. A turn at 0 keeps the head it has with the gate closed (chat-mode
+  # prefill), which the template never pairs (dev/effort_line/QUESTIONS.md A4). On a bundle without the tail
+  # copy a session keeps the head its first turn read (health: reasoningHeadKeptNoBand). Set the key false
+  # and every thinking turn runs at default_effort again.
+  # Measured: dev/moe_stream/ds41_port/README.md, "A session changes level".
   reasoning_head_swap: true
   default_effort: 100
   thinking: "per_request"
