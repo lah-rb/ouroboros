@@ -7781,3 +7781,40 @@ identifier scans. Judge 2's sides are SET opposite judge 1's (DeepSeek on B); ju
 - **What would surprise:** a judge who carries both potions and does not charge the lock; either artifact not WON.
 
 Flight 34's judges 2 and 3 are flying as this is written.
+
+---
+
+## 2026-12-20 — FLIGHTS 33 AND 34, the panels: the Sonnet 5.5 build takes both 2–1 (DeepSeek and MiMo one card each, and the Character panel by axis majority in both), every card CLOSE or split — perspective, not a ladder move
+
+**Record:** `dev/blind_panel/records/flight_20261220_tier0_vs_sonnet_cc.md`. **Machine of both local artifacts:**
+Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB). Six Opus judges, three a flight.
+
+| flight | j1 | j2 | j3 | Delivery by axis majority | Character by axis majority |
+|---|---|---|---|---|---|
+| 33, DeepSeek's "THE SUNKEN KEEP" | DeepSeek (2–2 · 4–2, CLOSE) | the Sonnet build (4–0 · 2–4, SPLIT) | the Sonnet build (3–1 · 3–3, CLOSE) | the Sonnet build 3–1 | DeepSeek 4–2 |
+| 34, MiMo's "Gullmourne Light" | the Sonnet build (3–1 · 2–4, SPLIT, CLOSE) | MiMo (1–3 · 4–2, SPLIT, CLOSE) | the Sonnet build (3–1 · 2–4, SPLIT, CLOSE) | the Sonnet build 3–1 | MiMo 4–2 |
+
+(Each cell: the overall, then Delivery · Character from the side of the artifact named in the cell's overall.)
+
+- Every artifact WON on every card and stands at 47 of 47 on every card.
+- **Unanimous in both flights:** state integrity and felt play to the Sonnet build; imagination and workability to
+  the local artifact. Ambition went to the Sonnet build against DeepSeek and to MiMo against the Sonnet build.
+- **The Sonnet build has a seam of its own**, hit by four of the six judges on the ordinary route: two potions
+  with one name that cannot be used once both are carried.
+
+**A wall slip on the deciding card of flight 33.** Judge 2 parsed both artifacts with a second interpreter
+(`python3.11` from the user's pyenv, `ast.parse`, nothing run) to test a version claim, and said so. The prompt
+allows one interpreter. It exposed nothing about either artifact. Whether a slip that exposes nothing voids a
+card is the ruling left open on 2026-12-18; here the panel depends on it (1–1 without the card). The verdict is
+kept and marked; nothing on the ladder hangs on it; the operator rules, and a replacement judge flies if he voids
+it.
+
+**What it changes.** Nothing on the ladder. The tier-0 rows gain a perspective note; the Sonnet build's "beaten
+by" stays without a panel against it.
+
+**Expectation outcomes** are in the record: flight 34's panel held on every line; flight 33's overall missed
+twice (the first card went to DeepSeek where I gave the Sonnet build ~60 %, and the panel went to the Sonnet
+build where I then gave DeepSeek ~55 %).
+
+**Beside this morning's flights.** The Haiku build took both cards outright; the Sonnet build took both panels by
+a card. The smaller model's artifact is the one with tests, a README and no item that cannot be named.
