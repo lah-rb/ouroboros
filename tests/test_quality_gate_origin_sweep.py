@@ -419,7 +419,7 @@ async def test_deterministic_recert_also_discharges_the_flag():
 
             return CommandResult(0, "", "", " ".join(command))
 
-    ok = await _verify_only_recert(g, _Pass())
+    ok = await _verify_only_recert(g, _mission([g]), _Pass())
     assert ok is True
     assert g.status == "complete"
     assert g.capability_absent is False

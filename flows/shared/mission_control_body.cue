@@ -783,8 +783,9 @@ _mission_control: {
 		}
 
 		// Cross-goal regression suite: after an edit lands with >=1 grounded
-		// completed goal, run EVERY completed goal's acceptance checks in
-		// parallel (deterministic, no inference); any that now fail means the
+		// completed goal, run EVERY completed goal's acceptance checks one at
+		// a time, each on the cold floor (deterministic, no inference;
+		// agent/actions/cold_floor.py); any that now fail means the
 		// edit regressed that goal -> reopen it. Clears its own trigger
 		// (last_regression_cycle) and re-enters phase routing. last_goal_id
 		// (optional) lets it skip the just-completed goal's own checks.

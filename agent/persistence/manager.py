@@ -57,6 +57,12 @@ INTAKE_STATE_FILE = "intake_state.json"
 ENV_FILE = f"{AGENT_DIR}/env.json"
 QUARANTINE_DIR = f"{AGENT_DIR}/quarantine"
 OUTPUTS_DIR = f"{AGENT_DIR}/outputs"
+# The cold floor under acceptance checks (agent/actions/cold_floor.py): the
+# session's runtime files wait here, each at its own workspace path, while
+# the checks run; a file an interrupted run left here whose place was taken
+# in the meantime is kept beside it, under a stamp, never overwritten.
+COLD_FLOOR_DIR = f"{AGENT_DIR}/cold_floor"
+COLD_FLOOR_KEPT_DIR = f"{AGENT_DIR}/cold_floor_kept"
 
 
 def output_path(name: str) -> str:

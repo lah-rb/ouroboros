@@ -421,6 +421,8 @@ async def test_authored_checks_report_one_outcome_per_check(runs):
             CommandResult(-1, "", "Command timed out after 30s", "t", timed_out=True),
         ]
     )
-    got = await _run_authored_checks(fx, [{"command": "a"}, {"command": "b"}, {}])
+    got = await _run_authored_checks(
+        fx, None, [{"command": "a"}, {"command": "b"}, {}], snapshot=None
+    )
     assert got["outcomes"] == [Out.PASSED, Out.DID_NOT_RUN, Out.DID_NOT_RUN]
     assert got["unrun"] == 1 and got["passed"] is False

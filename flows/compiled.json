@@ -9884,7 +9884,9 @@
         "description": "Load the goal's stored acceptance checks (no pre-pass derivation)",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "workspace_snapshot"
+          ]
         },
         "params": {},
         "config": {},
@@ -9908,14 +9910,15 @@
         "terminal": false
       },
       "run_acceptance_checks": {
-        "action": "run_validation_checks",
-        "description": "Run the goal's stored acceptance checks against live state",
+        "action": "run_goal_acceptance",
+        "description": "Run the goal's stored acceptance checks, each on the cold floor",
         "context": {
           "required": [],
           "optional": [
             "goal_acceptance_checks",
             "validation_strategy",
-            "inference_response"
+            "inference_response",
+            "workspace_snapshot"
           ]
         },
         "params": {
@@ -10365,7 +10368,9 @@
             "mission",
             "inference_response"
           ],
-          "optional": []
+          "optional": [
+            "workspace_snapshot"
+          ]
         },
         "params": {},
         "config": {},
@@ -17513,7 +17518,9 @@
             "inference_response",
             "survey_verified"
           ],
-          "optional": []
+          "optional": [
+            "workspace_snapshot"
+          ]
         },
         "params": {
           "goals": {
@@ -17625,7 +17632,9 @@
             "inference_response",
             "survey_unarmed"
           ],
-          "optional": []
+          "optional": [
+            "workspace_snapshot"
+          ]
         },
         "params": {
           "goals": {

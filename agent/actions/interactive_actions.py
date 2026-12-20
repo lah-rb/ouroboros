@@ -1671,32 +1671,19 @@ def _transient_flush_plan(mission) -> tuple[list[str], set[str], list[str]]:
     return safe_patterns, protected, observed
 
 
-async def flush_known_transients(effects, mission) -> list[str]:
-    """Delete every known transient file: declared patterns + the mission's
-    observed list. The DELETION half of the deferred-flush design (operator,
-    2026-08-07): runs at interact ENTRY (before the pre-session snapshot),
-    on mission pause, and at mission completion — never at session end, so
-    a session's runtime files stay inspectable until the next test needs a
-    clean floor.
-    """
+def known_transients(
+    entries: list[str], plan: tuple[list[str], set[str], list[str]]
+) -> list[str]:
+    """The known transient files among ``entries`` (workspace file paths):
+    those a declared pattern or the mission's observed list names, never a
+    protected one. ``plan`` is _transient_flush_plan's. What
+    flush_known_transients deletes, and what the cold floor under acceptance
+    checks sets aside (agent/actions/cold_floor.py)."""
     import fnmatch
 
-    if effects is None or mission is None:
-        return []
-    safe_patterns, protected, observed = _transient_flush_plan(mission)
-    if not safe_patterns and not observed:
-        return []
-    try:
-        listing = await effects.list_directory(".", recursive=True)
-        entries = [
-            getattr(e, "path", "")
-            for e in getattr(listing, "entries", []) or []
-            if not getattr(e, "is_dir", False)
-        ]
-    except Exception:  # noqa: BLE001 - flush is best-effort, never fatal
-        entries = []
+    safe_patterns, protected, observed = plan
     observed_set = set(observed)
-    victims = sorted(
+    return sorted(
         {
             path
             for path in entries
@@ -1708,6 +1695,39 @@ async def flush_known_transients(effects, mission) -> list[str]:
             )
         }
     )
+
+
+async def flush_known_transients(effects, mission) -> list[str]:
+    """Delete every known transient file: declared patterns + the mission's
+    observed list. The DELETION half of the deferred-flush design (operator,
+    2026-08-07): runs at interact ENTRY (before the pre-session snapshot),
+    on mission pause, and at mission completion — never at session end, so
+    a session's runtime files stay inspectable until the next test needs a
+    clean floor.
+
+    First it puts back what an interrupted acceptance-check run left set
+    aside (cold_floor.restore_leftover_stash), so the floor is taken from
+    the workspace as that run would have left it.
+    """
+    if effects is None or mission is None:
+        return []
+    from agent.actions.cold_floor import restore_leftover_stash
+
+    await restore_leftover_stash(effects)
+    plan = _transient_flush_plan(mission)
+    safe_patterns, _protected, observed = plan
+    if not safe_patterns and not observed:
+        return []
+    try:
+        listing = await effects.list_directory(".", recursive=True)
+        entries = [
+            getattr(e, "path", "")
+            for e in getattr(listing, "entries", []) or []
+            if not getattr(e, "is_dir", False)
+        ]
+    except Exception:  # noqa: BLE001 - flush is best-effort, never fatal
+        entries = []
+    victims = known_transients(entries, plan)
     flushed: list[str] = []
     for path in victims:
         try:

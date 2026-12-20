@@ -420,10 +420,18 @@ survey: #FlowDefinition & {
 			publishes: ["inference_response"]
 		}
 
+		// Each candidate runs on the cold floor (agent/actions/cold_floor.py,
+		// operator 2026-12-19): the session's runtime files set aside, so a
+		// check meets the program as the session's first turn did. The
+		// pre-session snapshot names the files this session wrote —
+		// LOAD-BEARING on both store steps: undeclared, the step reads none.
 		store_checks: #StepDefinition & {
 			action:      "store_survey_acceptance"
 			description: "Run each derived check now, keep the passing ones on their goal"
-			context: required: ["inference_response", "survey_verified"]
+			context: {
+				required: ["inference_response", "survey_verified"]
+				optional: ["workspace_snapshot"]
+			}
 			params: goals: {$ref: "context.survey_verified"}
 			resolver: {
 				type: "rule"
@@ -476,7 +484,10 @@ survey: #FlowDefinition & {
 		store_repaired_checks: #StepDefinition & {
 			action:      "store_survey_acceptance"
 			description: "Run each repaired check now, keep the passing ones on their goal"
-			context: required: ["inference_response", "survey_unarmed"]
+			context: {
+				required: ["inference_response", "survey_unarmed"]
+				optional: ["workspace_snapshot"]
+			}
 			params: goals: {$ref: "context.survey_unarmed"}
 			resolver: {
 				type: "rule"

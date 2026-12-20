@@ -476,6 +476,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "parse_inference_json",
             "evaluate_deterministic_result",
             "gate_goal_acceptance",
+            "run_goal_acceptance",
             "store_goal_acceptance",
             "apply_acceptance_verdict",
             "reconcile_acceptance",

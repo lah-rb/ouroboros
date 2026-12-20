@@ -2011,7 +2011,9 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
     only on the SUCCESS branch, after a genuine pass (see arm_acceptance /
     store_goal_acceptance) — this action never triggers it.
 
-    Inputs: goal_id.  Result: has_checks, needs_derive.
+    Inputs: goal_id.  Context: workspace_snapshot (optional: the cold floor
+    of the authored-test run at the attempt ceiling).
+    Result: has_checks, needs_derive.
     Publishes: mission, goal_acceptance_checks, acceptance_needs_derive.
     """
     effects = step_input.effects
@@ -2073,7 +2075,12 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
         # minutes confirming that. A green test at the ceiling is not the
         # blocker — leave it armed; the evidence states what the run showed.
         observed = (
-            await _run_authored_checks(effects, armed)
+            await _run_authored_checks(
+                effects,
+                mission,
+                armed,
+                snapshot=step_input.context.get("workspace_snapshot"),
+            )
             if armed and attempts >= _AUTHORED_ATTEMPT_CEILING
             else None
         )
@@ -2168,7 +2175,9 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
     """VALIDATE the derived acceptance checks against the just-passed state,
     then merge the survivors onto the goal (ground_goal_acceptance).
 
-    Context: mission, inference_response.  Inputs: goal_id.
+    Context: mission, inference_response, workspace_snapshot (optional: the
+    pre-session listing, so the probe's cold floor also sets aside what this
+    session wrote).  Inputs: goal_id.
     Publishes: mission, goal_acceptance_checks.
     """
     from agent.actions.operations_actions import _parse_completion_criteria
@@ -2188,7 +2197,13 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
     candidates = _parse_completion_criteria(
         str(step_input.context.get("inference_response", ""))
     )
-    obs = (await ground_goal_acceptance(effects, goal, candidates)).observation
+    grounding = await ground_goal_acceptance(
+        effects,
+        goal,
+        candidates,
+        snapshot=step_input.context.get("workspace_snapshot"),
+    )
+    obs = grounding.observation
     if effects:
         await effects.save_mission(mission)
     merged = goal.acceptance_checks
@@ -2196,6 +2211,27 @@ async def action_store_goal_acceptance(step_input: StepInput) -> StepOutput:
         result={"criteria_count": len(merged)},
         observations=obs,
         context_updates={"mission": mission, "goal_acceptance_checks": merged},
+    )
+
+
+async def action_run_goal_acceptance(step_input: StepInput) -> StepOutput:
+    """Run a goal's ACCEPTANCE checks: run_validation_checks' parsing, order,
+    short-circuit and verdict, every check on the cold floor
+    (agent/actions/cold_floor.py; operator 2026-12-19: every run of an
+    acceptance check happens there). interact's screen after each session
+    (run_acceptance_checks) and the probe at a check's creation
+    (ground_goal_acceptance) both run through here.
+
+    Context: validation_strategy, workspace_snapshot (optional: the
+    pre-session listing, so the state-like files this session wrote are set
+    aside too).  Params: max_checks.  Publishes: validation_results.
+    """
+    from agent.actions.refinement_actions import action_run_validation_checks
+
+    return await action_run_validation_checks(
+        step_input,
+        cold=True,
+        snapshot=step_input.context.get("workspace_snapshot"),
     )
 
 
@@ -2211,7 +2247,7 @@ class Grounding:
 
 
 async def ground_goal_acceptance(
-    effects: Any, goal: Any, candidates: list
+    effects: Any, goal: Any, candidates: list, *, snapshot: list[str] | None
 ) -> Grounding:
     """Validate a goal's derived checks against the just-passed state and
     merge the survivors onto it (TIGHTEN-ONLY union by command); returns the
@@ -2223,7 +2259,10 @@ async def ground_goal_acceptance(
     survey: a confirmation its quote proved), so a correct check MUST exit 0
     against the current working dir right now. Each candidate is probed via
     the SAME runner the regression pass uses (format_completion_criteria +
-    run_validation_checks, so identical /bin/sh -c wrapping); any that does
+    run_goal_acceptance, so identical /bin/sh -c wrapping), on the same
+    cold floor every later run of it gets (agent/actions/cold_floor.py;
+    ``snapshot`` is the session's pre-session listing, so what the session
+    wrote is set aside too); any that does
     not pass NOW — a SyntaxError command, a missing binary, a mis-grounded
     grep — is dropped and logged. This is why no error-vs-fail classification
     is needed: a broken/mis-grounded check simply fails the known-good state
@@ -2234,7 +2273,6 @@ async def ground_goal_acceptance(
     entry re-reported on the qwen3.8 campaign was grounded-empty, and none of
     the check-carrying ones were).
     """
-    from agent.actions.refinement_actions import action_run_validation_checks
     from agent.formatters import format_completion_criteria
 
     # Validate-on-create: probe each candidate against the known-good state.
@@ -2245,10 +2283,13 @@ async def ground_goal_acceptance(
         probe_strategy = format_completion_criteria(
             {"source": [{**c, "required": False} for c in candidates]}, {}
         )
-        probe = await action_run_validation_checks(
+        context: dict = {"validation_strategy": probe_strategy}
+        if snapshot is not None:
+            context["workspace_snapshot"] = snapshot
+        probe = await action_run_goal_acceptance(
             StepInput(
                 effects=effects,
-                context={"validation_strategy": probe_strategy},
+                context=context,
                 params={"max_checks": max(len(candidates), 1)},
             )
         )
@@ -2329,8 +2370,12 @@ _AUTHORED_QUARANTINE_K = 3
 _AUTHORED_ATTEMPT_CEILING = 4
 
 
-async def _run_authored_checks(effects, checks: list[dict]) -> dict:
-    """Run each authored check once, as acceptance would, and report it.
+async def _run_authored_checks(
+    effects, mission, checks: list[dict], *, snapshot: list[str] | None
+) -> dict:
+    """Run each authored check once, as acceptance would — on the cold floor
+    (agent/actions/cold_floor.py; ``snapshot`` as cold_floor takes it) — and
+    report it.
 
     Returns ``{"passed": bool, "report": str, "unrun": int, "outcomes":
     [pytest_output.Outcome, ...]}`` (one outcome per check, in order: an
@@ -2342,34 +2387,46 @@ async def _run_authored_checks(effects, checks: list[dict]) -> dict:
     rather than calling it red. The output is kept whole: the warning it feeds
     is read by a diagnosis.
     """
+    from agent.actions.cold_floor import ColdFloorError, cold_floor
+
     passed = True
     unrun = 0
     lines: list[str] = []
     outcomes: list[pytest_output.Outcome] = []
-    for c in checks:
-        command = str(c.get("command", "") or "")
-        if effects is None or not command:
-            passed = False
-            unrun += 1
-            outcomes.append(pytest_output.Outcome.DID_NOT_RUN)
-            lines.append(f"$ {command or '(no command)'}\n(could not be run)")
-            continue
-        try:
-            res = await effects.run_command(
-                ["/bin/sh", "-c", command], timeout=int(c.get("timeout", 30) or 30)
-            )
-        except Exception as e:  # noqa: BLE001 - report, never break the gate
-            passed = False
-            unrun += 1
-            outcomes.append(pytest_output.Outcome.DID_NOT_RUN)
-            lines.append(f"$ {command}\n(could not be run: {e})")
-            continue
-        rc = getattr(res, "return_code", 1)
-        out = command_output(res).strip()
-        if rc != 0:
-            passed = False
-        outcomes.append(pytest_output.outcome_of(res))
-        lines.append(f"$ {command}\nexit {rc}\n{out}".rstrip())
+
+    def _unrun(command: str, why: str) -> None:
+        nonlocal passed, unrun
+        passed = False
+        unrun += 1
+        outcomes.append(pytest_output.Outcome.DID_NOT_RUN)
+        lines.append(f"$ {command or '(no command)'}\n(could not be run{why})")
+
+    if effects is None:
+        for c in checks:
+            _unrun(str(c.get("command", "") or ""), "")
+    else:
+        async with cold_floor(effects, mission, snapshot) as floor:
+            for c in checks:
+                command = str(c.get("command", "") or "")
+                if not command:
+                    _unrun(command, "")
+                    continue
+                try:
+                    res = await floor.run(
+                        ["/bin/sh", "-c", command],
+                        timeout=int(c.get("timeout", 30) or 30),
+                    )
+                except ColdFloorError:
+                    raise  # the floor's own failure is the framework's: loud
+                except Exception as e:  # noqa: BLE001 - report, never break the gate
+                    _unrun(command, f": {e}")
+                    continue
+                rc = getattr(res, "return_code", 1)
+                out = command_output(res).strip()
+                if rc != 0:
+                    passed = False
+                outcomes.append(pytest_output.outcome_of(res))
+                lines.append(f"$ {command}\nexit {rc}\n{out}".rstrip())
     return {
         "passed": passed,
         "report": "\n\n".join(lines),

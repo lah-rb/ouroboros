@@ -1,8 +1,10 @@
 """Cross-goal regression suite + disarm-on-behavior-refute backstop.
 
 The per-goal acceptance checks accumulate into an emergent regression suite.
-`action_regression_sweep` runs EVERY completed goal's required checks in
-parallel after an edit lands and reopens any goal whose check now fails —
+`action_regression_sweep` runs EVERY completed goal's required checks, one at
+a time and each on the cold floor (agent/actions/cold_floor.py; run on a real
+workspace in tests/test_cold_floor.py), after an edit lands and reopens any
+goal whose check now fails —
 catching an edit for one goal breaking another (live: a boss-combat parser
 refactor broke movement, which the movement goal's check would have caught).
 
@@ -558,15 +560,16 @@ async def test_functional_sweep_rung_does_not_fire_without_the_proof_flag():
 # ── gate verdict is recoverable (2026-08-21) ──────────────────────────
 
 
-# ── confirm-before-reopen (fixture collisions) ────────────────────────
+# ── confirm-before-reopen ─────────────────────────────────────────────
 
 
 class _FlakyEffects(MockEffects):
-    """Fails a command the first N times, then passes it.
+    """Fails a command the first N times, then passes it: a red that does not
+    hold on a second run.
 
-    Models the live defect: the sweep runs its checks concurrently against ONE
-    shared workspace, so a check that writes its own fixture can have it
-    clobbered by a neighbour — red in the wave, green when run alone.
+    Written for the wave's concurrent runs, where a neighbour could clobber a
+    check's own fixture (red in the wave, green alone). Each check now runs
+    alone on the cold floor; the second run stays as the price of a reopen.
     """
 
     def __init__(self, flaky_cmd: str, fail_times: int = 1, **kw):
@@ -590,9 +593,9 @@ class _FlakyEffects(MockEffects):
 
 @pytest.mark.asyncio
 async def test_collision_red_does_not_reopen():
-    # The check fails in the wave and passes on the quiet re-run: a collision,
-    # not a regression. The goal must survive untouched — this is the exact
-    # loop that reopened one qwen3.8 goal 5x while it passed 6/6 in isolation.
+    # The check fails in the wave and passes on its second run: not believed.
+    # The goal must survive untouched — this is the exact loop that reopened
+    # one qwen3.8 goal 5x while it passed 6/6 in isolation.
     beta = _goal("beta", [_check("play_and_assert")])
     m = _mission([beta])
     fx = _FlakyEffects("play_and_assert", fail_times=1)
@@ -603,7 +606,7 @@ async def test_collision_red_does_not_reopen():
     assert beta.status == "complete"
     assert beta.regression_check_failed is False  # never marked red
     assert fx.run_counts[_wrap("play_and_assert")] == 2  # wave + confirmation
-    assert "1 collision(s) held back" in out.observations
+    assert "1 red(s) that passed on a second run held back" in out.observations
 
 
 @pytest.mark.asyncio
@@ -621,41 +624,39 @@ async def test_real_regression_survives_the_confirmation():
     assert beta.regression_check_failed is True
     assert beta.regression_reopened is True
     assert fx.run_counts[_wrap("really_broken")] == 2  # confirmed, then believed
-    assert "collision" not in out.observations
+    assert "held back" not in out.observations
 
 
 @pytest.mark.asyncio
-async def test_confirmation_probes_from_a_cold_workspace(monkeypatch):
-    # Control #2 of the authored-test arm, reused: the re-run must start from
-    # the same flushed floor the acceptance rung will later use, or a fixture
-    # left by the wave decides the verdict.
-    import agent.actions.interactive_actions as ia
+async def test_the_confirmation_runs_on_the_cold_floor(tmp_path):
+    # Each confirmation gets the floor the wave's runs got: the session's save
+    # set aside, and what the confirmation before it wrote cleared. Each check
+    # holds only when the save is absent, and writes one itself.
+    from agent.effects.local import LocalEffects
 
-    order: list[str] = []
+    class _WaveFlakes(LocalEffects):
+        runs = 0
 
-    async def _spy_flush(effects, mission):
-        order.append("flush")
-        return ["save.json"]
-
-    monkeypatch.setattr(ia, "flush_known_transients", _spy_flush)
-
-    class _OrderedEffects(_FlakyEffects):
         async def run_command(self, command, working_dir=None, timeout=30):
-            order.append(" ".join(command))
+            if command[:2] == ["/bin/sh", "-c"]:
+                self.runs += 1
+                if self.runs <= 2:  # both wave runs
+                    return CommandResult(1, "", "flaked", " ".join(command))
             return await super().run_command(command, working_dir, timeout)
 
-    beta = _goal("beta", [_check("writes_save_then_loads")])
-    m = _mission([beta])
-    fx = _OrderedEffects("writes_save_then_loads", fail_times=1)
+    (tmp_path / "save.json").write_text("the session's")
+    cmd = "test ! -e save.json && echo wrote > save.json"
+    beta, gamma = _goal("beta", [_check(cmd)]), _goal("gamma", [_check(cmd)])
+    m = _mission([beta, gamma])
+    m.observed_transient_files = ["save.json"]
+    fx = _WaveFlakes(str(tmp_path), history_mode="off")
 
-    await action_regression_sweep(_si(m, fx))
+    out = await action_regression_sweep(_si(m, fx))
 
-    # wave run, THEN flush, THEN the confirmation run
-    assert order == [
-        _wrap("writes_save_then_loads"),
-        "flush",
-        _wrap("writes_save_then_loads"),
-    ]
+    assert fx.runs == 4  # two wave reds, then two confirmations
+    assert out.result["reopened"] == 0
+    assert (beta.status, gamma.status) == ("complete", "complete")
+    assert (tmp_path / "save.json").read_text() == "the session's"
 
 
 @pytest.mark.asyncio
@@ -674,24 +675,26 @@ async def test_recomplete_direction_is_not_confirmed():
 
 
 @pytest.mark.asyncio
-async def test_flush_failure_never_aborts_the_sweep(monkeypatch):
-    # The flush is best-effort: a workspace that refuses an unlink must not
-    # cost us the confirmation, or the guard evaporates exactly when the tree
-    # is in the odd state that most needs it.
-    import agent.actions.interactive_actions as ia
+async def test_a_floor_that_cannot_be_taken_stops_the_sweep_loudly(tmp_path):
+    # The confirmation's flush used to be best-effort and probed anyway. A
+    # check run warm is the defect the cold floor exists for (2026-12-19), so
+    # a floor that cannot be set aside stops the sweep — the loop fails the
+    # cycle on it — with nothing lost and no goal touched.
+    from agent.actions.cold_floor import ColdFloorError
+    from agent.effects.local import LocalEffects
 
-    async def _boom(effects, mission):
-        raise OSError("read-only workspace")
-
-    monkeypatch.setattr(ia, "flush_known_transients", _boom)
-
-    beta = _goal("beta", [_check("play_and_assert")])
+    (tmp_path / "save.json").write_text("the session's")
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "cold_floor").write_text("in the way")
+    beta = _goal("beta", [_check("true")])
     m = _mission([beta])
-    fx = _FlakyEffects("play_and_assert", fail_times=1)
+    m.observed_transient_files = ["save.json"]
 
-    out = await action_regression_sweep(_si(m, fx))
-
-    assert out.result["reopened"] == 0  # probed anyway, and it passed
+    with pytest.raises(ColdFloorError):
+        await action_regression_sweep(
+            _si(m, LocalEffects(str(tmp_path), history_mode="off"))
+        )
+    assert (tmp_path / "save.json").read_text() == "the session's"
     assert beta.status == "complete"
 
 
@@ -788,9 +791,9 @@ async def test_listed_signature_does_not_refire_and_rearms_on_recovery():
 
 @pytest.mark.asyncio
 async def test_collision_held_rows_do_not_count_toward_common_cause():
-    """The detector runs after the confirm block: a red that passes alone is
-    a collision, its row is rewritten green, and it must not feed the
-    signature map."""
+    """The detector runs after the confirm block: a red that passes on its
+    second run is not believed, its row is rewritten green, and it must not
+    feed the signature map."""
     goals = [_goal(f"g{i}", [_check(f"flaky_{i}")]) for i in range(3)]
     m = _mission(goals)
 

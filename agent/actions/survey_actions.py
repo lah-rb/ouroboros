@@ -207,10 +207,12 @@ async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
     check dropped, no check stored. The retest showed the repair could not
     help that case: the checks were probed with the session's own save file
     in place, and their pipelines printed nothing to show
-    (dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md).
+    (dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md). The probe
+    now runs on the cold floor (agent/actions/cold_floor.py), with what the
+    session wrote set aside by the pre-session snapshot.
 
     Params: goals (the confirmed entries this derivation was asked for).
-    Context: inference_response.
+    Context: inference_response, workspace_snapshot (optional).
     Result: grounded (goals now carrying a check), unarmed (goals handed on).
     Publishes: survey_unarmed, survey_failed_checks.
     """
@@ -245,7 +247,12 @@ async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
         if goal is None or not acceptance_needs_derive(goal):
             continue
         candidates = criteria_from_items(by_goal.get(gid, []))
-        grounding = await ground_goal_acceptance(effects, goal, candidates)
+        grounding = await ground_goal_acceptance(
+            effects,
+            goal,
+            candidates,
+            snapshot=step_input.context.get("workspace_snapshot"),
+        )
         observed.append(f"{gid}: {grounding.observation}")
         grounded += int(bool(goal.acceptance_grounded))
         if not goal.acceptance_grounded and grounding.dropped:

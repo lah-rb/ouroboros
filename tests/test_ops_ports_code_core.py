@@ -399,7 +399,7 @@ def test_interact_wiring_acceptance_rung():
     assert ls["result.has_checks == true"] == "run_acceptance_checks"
     # no stored checks → skip to eval, THROUGH the mode router (2026-08-07)
     assert ls["true"] == "choose_eval_mode"
-    assert steps["run_acceptance_checks"]["action"] == "run_validation_checks"
+    assert steps["run_acceptance_checks"]["action"] == "run_goal_acceptance"
     assert (
         steps["acceptance_verdict"]["resolver"]["rules"][0]["transition"]
         == "choose_eval_mode"  # through the eval-mode router (2026-08-07)

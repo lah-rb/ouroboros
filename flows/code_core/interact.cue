@@ -399,9 +399,21 @@ interact: #FlowDefinition & {
 		// evaluator (load_stored_checks → run_acceptance_checks) and catch a
 		// regression. Derivation/store therefore live on the SUCCESS branch
 		// (arm_acceptance, below), not here.
+		//
+		// COLD FLOOR (operator, 2026-12-19): every run of an acceptance check
+		// — the probe at store_acceptance, the screen at
+		// run_acceptance_checks, an authored test at the attempt ceiling here
+		// — happens on the floor the session started from: the session's
+		// runtime files set aside, what each check writes cleared before the
+		// next, everything put back (agent/actions/cold_floor.py). The
+		// pre-session snapshot is what names the files this session wrote,
+		// so each of those steps declares workspace_snapshot — LOAD-BEARING:
+		// undeclared, the step reads no snapshot and only the files earlier
+		// sessions were recorded writing are set aside.
 		load_stored_checks: #StepDefinition & {
 			action:      "gate_goal_acceptance"
 			description: "Load the goal's stored acceptance checks (no pre-pass derivation)"
+			context: optional: ["workspace_snapshot"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -413,12 +425,12 @@ interact: #FlowDefinition & {
 		}
 
 		run_acceptance_checks: #StepDefinition & {
-			action:      "run_validation_checks"
-			description: "Run the goal's stored acceptance checks against live state"
+			action:      "run_goal_acceptance"
+			description: "Run the goal's stored acceptance checks, each on the cold floor"
 			context: {
 				optional: [
 					"goal_acceptance_checks", "validation_strategy",
-					"inference_response",
+					"inference_response", "workspace_snapshot",
 				]
 			}
 			pre_compute: [{
@@ -757,7 +769,10 @@ interact: #FlowDefinition & {
 		store_acceptance: #StepDefinition & {
 			action:      "store_goal_acceptance"
 			description: "Validate each derived check against the just-passed state, store survivors (tighten-only, one-shot)"
-			context: required: ["mission", "inference_response"]
+			context: {
+				required: ["mission", "inference_response"]
+				optional: ["workspace_snapshot"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "flush_transient_success"}]

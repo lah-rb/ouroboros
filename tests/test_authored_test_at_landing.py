@@ -335,10 +335,14 @@ async def test_a_test_that_cannot_run_is_left_unjudged():
 async def test_an_unrunnable_check_is_counted_not_read_from_the_report():
     from agent.actions.pipeline_actions import _run_authored_checks
 
-    got = await _run_authored_checks(None, [{"command": "pytest -q t.py"}])
+    got = await _run_authored_checks(
+        None, None, [{"command": "pytest -q t.py"}], snapshot=None
+    )
     assert got["passed"] is False and got["unrun"] == 1
     fx = MockEffects()
-    ran = await _run_authored_checks(fx, [{"command": "echo '(could not be run'"}])
+    ran = await _run_authored_checks(
+        fx, None, [{"command": "echo '(could not be run'"}], snapshot=None
+    )
     assert ran["unrun"] == 0, "a check's own output never counts as unrun"
 
 

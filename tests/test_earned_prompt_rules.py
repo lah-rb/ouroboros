@@ -881,20 +881,24 @@ RULES = [
             "and returned no checks; 8 of 15 goals completed with zero checks."
         ),
     ),
+    # The repair section's earlier row ("a dropped check's script follows the
+    # session's own inputs") is gone: its evidence was a framework defect, the
+    # checks probed warm with the session's save in place, not a script the
+    # model got wrong; the probe is cold now (agent/actions/cold_floor.py).
     EarnedRule(
-        rule="survey derive, the repair: a dropped check's script follows the session's own inputs",
+        rule="survey derive, the repair: an empty output from a quiet test is not what the program printed",
         source=_SURVEY_DERIVE,
         anchors=(
             "CHECKS THAT DID NOT PASS",
-            "follow the session's own",
-            "every prompt the program puts before",
+            "a quiet test",
+            "not what the program printed",
         ),
         evidence=(
-            "gpt-oss-120b-a5 on the Mac, tier_20261219-101910 (2026-12-19): the "
-            "survey confirmed twelve goals, every derived check was dropped and "
-            "no check was stored. (The cause, found by the retest that day: the "
-            "session's own save file was still there when the checks ran, and the "
-            "program opened on a load prompt the session never saw.)"
+            "the survey's retest on gpt-oss-120b-a5, the Mac (2026-12-19, "
+            "dev/blind_panel/records/smoke_20261219_gptoss_mac_survey.md): every "
+            "dropped check ended in `grep -qF`, each was shown as 'exit code: 1, "
+            "it printed nothing', and the repair derivation's only change to "
+            "each was to add `2>&1`."
         ),
     ),
     # ── the environment, the design, the build ──

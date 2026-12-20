@@ -646,12 +646,26 @@ def _parse_search_queries(raw: str, max_queries: int) -> list[str]:
 # ── run_validation_checks ─────────────────────────────────────────────
 
 
-async def action_run_validation_checks(step_input: StepInput) -> StepOutput:
+async def action_run_validation_checks(
+    step_input: StepInput,
+    *,
+    cold: bool = False,
+    snapshot: list[str] | None = None,
+) -> StepOutput:
     """Execute a sequence of validation commands from LLM strategy.
 
     Parses the validation_strategy from context (JSON with checks array),
     runs each command via effects.run_command(), aggregates pass/fail.
+
+    ``cold`` and ``snapshot`` are passed only by run_goal_acceptance
+    (pipeline_actions.action_run_goal_acceptance), the action for a goal's
+    ACCEPTANCE checks: then each check runs on the cold floor
+    (agent/actions/cold_floor.py, operator 2026-12-19), ``snapshot`` being
+    the flow's pre-session listing or None. Registered as itself, for an ops
+    task's criteria and the quality gate's plan, it runs as it always has.
     """
+    if snapshot is not None and not cold:
+        raise TypeError("run_validation_checks: a snapshot is for the cold floor")
     effects = step_input.effects
     strategy_raw = step_input.context.get(
         "validation_strategy",
@@ -711,16 +725,59 @@ async def action_run_validation_checks(step_input: StepInput) -> StepOutput:
             context_updates={"validation_results": []},
         )
 
-    results = []
-    all_required_passing = True
+    floor_note = ""
+    if cold:
+        from agent.actions.cold_floor import cold_floor
 
+        mission = await effects.load_mission()
+        async with cold_floor(effects, mission, snapshot) as floor:
+            results, all_required_passing = await _run_checks(checks, floor.run)
+        floor_note = " | on the cold floor" + (
+            f", {len(floor.aside)} runtime file(s) set aside and put back: "
+            + ", ".join(floor.aside)
+            if floor.aside
+            else ""
+        )
+    else:
+        results, all_required_passing = await _run_checks(checks, effects.run_command)
+
+    return StepOutput(
+        result={
+            "all_required_passing": all_required_passing,
+            "checks_run": len(results),
+            "checks_passed": sum(1 for r in results if r["passed"]),
+            "checks_not_run": len(dropped),
+        },
+        observations="Ran {} checks: {}{}{}".format(
+            len(results),
+            ", ".join(
+                f"{r['name']}={'PASS' if r['passed'] else 'FAIL'}" for r in results
+            ),
+            (
+                f" | {len(dropped)} proposed check(s) past the limit of "
+                f"{max_checks} not run: "
+                + "; ".join(str(c.get("name") or c.get("command")) for c in dropped)
+                if dropped
+                else ""
+            ),
+            floor_note,
+        ),
+        context_updates={"validation_results": results},
+    )
+
+
+async def _run_checks(checks: list[dict], run) -> tuple[list[dict], bool]:
+    """Run ``checks`` in order through ``run`` (effects.run_command, or a cold
+    floor's run): the result rows, and whether every required one passed.
+    Stops at the first required failure."""
+    results = []
     for check in checks:
         cmd = check.get("command", [])
         if isinstance(cmd, str):
             cmd = cmd.split()
         check_timeout = check.get("timeout", 30)
 
-        cmd_result = await effects.run_command(cmd, timeout=check_timeout)
+        cmd_result = await run(cmd, timeout=check_timeout)
         passed = cmd_result.return_code == 0
 
         results.append(
@@ -736,31 +793,8 @@ async def action_run_validation_checks(step_input: StepInput) -> StepOutput:
         )
 
         if not passed and check.get("required", True):
-            all_required_passing = False
-            break  # Stop on first required failure
-
-    return StepOutput(
-        result={
-            "all_required_passing": all_required_passing,
-            "checks_run": len(results),
-            "checks_passed": sum(1 for r in results if r["passed"]),
-            "checks_not_run": len(dropped),
-        },
-        observations="Ran {} checks: {}{}".format(
-            len(results),
-            ", ".join(
-                f"{r['name']}={'PASS' if r['passed'] else 'FAIL'}" for r in results
-            ),
-            (
-                f" | {len(dropped)} proposed check(s) past the limit of "
-                f"{max_checks} not run: "
-                + "; ".join(str(c.get("name") or c.get("command")) for c in dropped)
-                if dropped
-                else ""
-            ),
-        ),
-        context_updates={"validation_results": results},
-    )
+            return results, False  # Stop on first required failure
+    return results, True
 
 
 def _parse_validation_strategy(

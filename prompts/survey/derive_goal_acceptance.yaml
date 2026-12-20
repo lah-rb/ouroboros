@@ -7,6 +7,8 @@
 # the checks by goal_id and stores each goal's through interact's own store
 # body (pipeline_actions.ground_goal_acceptance): each candidate runs at once
 # against the just-confirmed state and is DROPPED unless it already exits 0.
+# Every run of a check, that one included, is on the cold floor
+# (agent/actions/cold_floor.py), which HOW EVERY CHECK RUNS states.
 #
 # The rules below restate interact/derive_goal_acceptance's, which the legacy
 # section format cannot include by reference; keep the two in step. Its
@@ -53,20 +55,24 @@ sections:
   - id: failed_checks
     when: context.failed_check_list
     content: |
-      ---CHECKS THAT DID NOT PASS (each ran just now against the program as it stands)---
+      ---CHECKS THAT DID NOT PASS (each ran just now, alone, on the cold floor)---
       {context.failed_check_list}
       ---END CHECKS THAT DID NOT PASS---
-      These were written for the goals above and dropped. The session
-      shows the program doing what each goal asks, so each of these checks
+      These were written for the goals above and dropped. Each ran the way
+      every check runs (HOW EVERY CHECK RUNS, below), so the program met it
+      the way it met the session's first turn, and the session shows the
+      program doing what each goal asks from there: each of these checks
       failed on its own account, not the program's. For each, read its exit
       code and what it printed, find what the check got wrong, and write
-      the goal's check again so that it passes for that reason. A scripted
-      run that died or was refused before it reached the behaviour did not
-      send the program what the session sent it: follow the session's own
-      inputs from its first turn, every prompt the program puts before
-      play included. An assertion on text the program did not print was
-      not copied from the session. Return a check only where you can say
-      why it now passes; no check for a goal remains a valid answer.
+      the goal's check again so that it passes for that reason. What a
+      check printed is what its commands wrote out: a pipeline that ends in
+      a quiet test (`grep -q`, `test`) writes nothing, so an empty output
+      there says only that the test failed, not what the program printed. A
+      scripted run that never reached the behaviour sent the program
+      something other than what the session sent it from its first turn;
+      an assertion on text the program did not print was not copied from
+      the session. Return a check only where you can say why it now passes;
+      no check for a goal remains a valid answer.
 
   - id: instructions
     content: |
@@ -81,6 +87,14 @@ sections:
       for a goal when nothing observable would separate pass from fail — run
       in the working directory with standard tools. Each check pins ONE goal
       and names it by its goal_id from the ---GOALS--- block.
+
+      HOW EVERY CHECK RUNS: alone, in the working directory, on the cold
+      floor the session itself started on. The files the program writes at
+      runtime (saves, logs, caches), this session's and any earlier one's,
+      are set aside while it runs, and whatever an earlier check wrote is
+      cleared before the next one starts. Every run of a check is like
+      this, the first one included, so a check holds only if it holds from a
+      cold start: the program as the session's first turn met it.
 
       These checks are a SCREEN layered under a separate behavioral evaluator
       that judges a session itself — you do NOT have to prove the behavior
@@ -173,10 +187,10 @@ sections:
       9. NEVER ASSERT ON A FILE THE PROGRAM WRITES AT RUNTIME. Save files,
          logs, exports, caches — anything a SESSION creates rather than the
          project shipping — are TRANSIENT: they are deleted between test
-         sessions, so a check that assumes one exists fails forever, through
-         no fault of the code. This is not hypothetical: `test -f save.json`
-         reopened five goals per sweep wave and drove one goal to 51
-         pointless re-tests. If the behaviour you want to pin only shows up
+         sessions and set aside whenever a check runs, so a check that
+         assumes one exists fails every time, through no fault of the code.
+         This is not hypothetical: `test -f save.json` reopened five goals
+         per sweep wave and drove one goal to 51 pointless re-tests. If the behaviour you want to pin only shows up
          in a runtime file, this is NOT shell-checkable from a cold start —
          return no check for it and let the evaluator judge.
          ❌ {"goal_id": "8b7e6d5c4a3f", "command": "test -f save.json", "description": "the save exists"}
@@ -187,7 +201,9 @@ sections:
       Pipe a scripted input sequence into the program, bound the run with
       `timeout`, and assert on what it prints, grounding every asserted
       string in the session or the goal's confirming lines verbatim (rule
-      7). Use the shortest input sequence that reaches the behaviour. The
+      7). Use the shortest input sequence that reaches the behaviour from a
+      cold start: the program opens as it did on the session's first turn,
+      so answer every prompt it put before play the way the session did. The
       check must OWN every precondition: rule 9 forbids ASSUMING a runtime
       file exists, not CREATING one — a check may write the state file it
       needs itself, then exercise the behaviour against it.

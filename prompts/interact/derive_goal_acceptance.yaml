@@ -4,7 +4,9 @@
 # ONCE per functional/quality goal, right after the goal's first genuine PASS,
 # grounded in that passing session's transcript. Each candidate is executed
 # immediately against the just-passed state and DROPPED unless it already
-# exits 0, so a malformed or mis-grounded check can never be armed. The stored
+# exits 0, so a malformed or mis-grounded check can never be armed. Every run
+# of a check, that one included, is on the cold floor
+# (agent/actions/cold_floor.py), which HOW EVERY CHECK RUNS states. The stored
 # check is a REGRESSION GUARD re-run on every later verification: a required
 # failure vetoes a credulous goal_met; passing checks never certify the goal
 # on their own.
@@ -48,6 +50,14 @@ sections:
       Prefer the smallest set of necessary, independent conditions — none is a
       valid answer when nothing observable would separate pass from fail — run
       in the working directory with standard tools.
+
+      HOW EVERY CHECK RUNS: alone, in the working directory, on the cold
+      floor the session itself started on. The files the program writes at
+      runtime (saves, logs, caches), this session's and any earlier one's,
+      are set aside while it runs, and whatever an earlier check wrote is
+      cleared before the next one starts. Every run of a check is like
+      this, the first one included, so a check holds only if it holds from a
+      cold start: the program as the session's first turn met it.
 
       These checks are a SCREEN layered under a separate behavioral evaluator
       that judges the session itself — you do NOT have to prove the behavior
@@ -151,10 +161,10 @@ sections:
       9. NEVER ASSERT ON A FILE THE PROGRAM WRITES AT RUNTIME. Save files,
          logs, exports, caches — anything a SESSION creates rather than the
          project shipping — are TRANSIENT: they are deleted between test
-         sessions, so a check that assumes one exists fails forever, through
-         no fault of the code. This is not hypothetical: `test -f save.json`
-         reopened five goals per sweep wave and drove one goal to 51
-         pointless re-tests. If the behaviour you want to pin only shows up
+         sessions and set aside whenever a check runs, so a check that
+         assumes one exists fails every time, through no fault of the code.
+         This is not hypothetical: `test -f save.json` reopened five goals
+         per sweep wave and drove one goal to 51 pointless re-tests. If the behaviour you want to pin only shows up
          in a runtime file, this is NOT shell-checkable from a cold start —
          return no check for it and let the evaluator judge.
          ❌ {"command": "test -f save.json", "description": "the save exists"}
@@ -165,7 +175,9 @@ sections:
       Pipe a scripted input sequence into the program, bound the run with
       `timeout`, and assert on what it prints, grounding every asserted
       string in the session block verbatim (rule 7). Use the shortest input
-      sequence that reaches the behaviour. The check must OWN every
+      sequence that reaches the behaviour from a cold start: the program
+      opens as it did on the session's first turn, so answer every prompt
+      it put before play the way the session did. The check must OWN every
       precondition: rule 9 forbids ASSUMING a runtime file exists, not
       CREATING one — a check may write the state file it needs itself, then
       exercise the behaviour against it.
