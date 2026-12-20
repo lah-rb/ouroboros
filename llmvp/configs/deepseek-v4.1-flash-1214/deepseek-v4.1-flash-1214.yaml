@@ -43,6 +43,19 @@
 # seat's 64 logits bit-identical to a run without the checkpoint), at this context with 16 slots
 # (`--set model.moe_stream_slots=16`: the gate's extra seats do not fit beside the serving slots).
 #
+# THE STATE GATE READS "FAILED" WITH THE HEAD AT EFFORT 100, AND IT IS ACCEPTED WITH THIS NOTE (operator,
+# 2026-12-19: "I agree, accept it with a note."). The result above was taken with the head at effort 75. With the
+# head at 100 (`default_effort`, below) the same command reads, at 16 slots: (a) the 64 logits still
+# bit-identical to a run without the checkpoint; (b) failed, "max KL 0.0834 is past 1.5^2 x 0.0276 (the cold
+# seats' own difference)": a session put back from its checkpoints sits three times as far from its replayed
+# reference as two cold seats sit from each other, where the gate allows 2.25 times. At the serving point's 29
+# slots (b) passes (KL 0.0123) and (a) cannot be observed: two runs WITHOUT a checkpoint differ there (top-20
+# max 0.97 logits, KL 0.0168), which they do not at 16 slots. Main's code and the session-level code give the
+# same verdicts and figures on both. What is known of the arithmetic: a stream copy's data is exact, and any
+# stream copy makes the context reserve its graph again, after which every sequence's logits sit up to 0.55
+# from where they were (dev/effort_line/stale_body_probe.py, its bystander and dummy_copy controls). Why the
+# head at 100 lands outside the envelope was not found; records in ~/tmp/ds41_1214_20261219/gates/ on the rig.
+#
 # WHAT A LEAN COSTS (dev/moe_stream/lean_quality.py, 31 slots, reasoning + code + prose, pooled):
 # lean 0.5 +0.11 +/- 0.32 %, lean 1 -0.32 +/- 0.49 %, lean 1.5 +1.03 +/- 0.57 %, lean 2 +2.05 +/- 0.87 %
 # perplexity. Lean 1 is the highest lean with no cost that can be told from zero: runs use
