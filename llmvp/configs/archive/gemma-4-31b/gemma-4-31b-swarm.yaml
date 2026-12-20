@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." The July swarm-economics study's variant; concluded.
+#
 # gemma-4-31b SWARM variant (2026-07-24): Tier-1 SWA-dense under batched
 # multi-stream decode for the swarm-economics class study. Deltas from base:
 # decode_mode batched, max_concurrent 32, max_tokens_default 32768. n_ctx

@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." A July/August swarm experiment fixture (context ladder, cell-pool ceiling, forced-drain repro); concluded.
+#
 # CONTEXT-LADDER PROBE VARIANT (262k): a5-swarm with the shared cell
 # pool raised to 262144. Geometry: 72KB/token swa_full → KV ≈ 18GB.
 # Per-STREAM positions stay ≤ 131072 (trained range); n_ctx here is the

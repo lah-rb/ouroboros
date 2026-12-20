@@ -155,4 +155,7 @@ GGUF headers *before* choosing `n_ctx` — and note the preflight works in decim
 over a budget that looked right.
 
 A new **experiment** goes in `experiments/` with `extends:` and the smallest
-diff that expresses the question.
+diff that expresses the question. Like any config, it states the reason for a
+value that departs from a rule, beside the value: the folder is not an allowance
+by itself (the operator, 2026-12-20). An experiment that has answered its question
+moves to `archive/` with a dated `ARCHIVED` note at the top of the file.

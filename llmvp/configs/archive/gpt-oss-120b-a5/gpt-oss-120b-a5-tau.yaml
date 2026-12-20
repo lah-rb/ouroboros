@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." The tau-bench three-persona POC (July); concluded.
+#
 # TAU config (BATCHED): gpt-oss-120b-a5 for the τ-bench control-inversion
 # POC — THREE personas on the single-context batched engine (decode_mode:
 # "batched"): default (the ops-mission operator), user_sim (the simulated

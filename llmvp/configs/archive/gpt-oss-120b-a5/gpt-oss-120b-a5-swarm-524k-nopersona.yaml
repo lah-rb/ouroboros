@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." A July swarm variant; the family's gpt-oss-120b-a5-swarm-524k is the swarm config in service.
+#
 # PRODUCTION SWARM CONFIG — gpt-oss-120b-a5, shared cell pool 524288.
 #
 # MEASURED CEILING LADDER (2026-07-26, dev/memguard_boot_probe.sh, steady

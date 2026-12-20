@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." A Phase 0 probe fixture; its own header asked for deletion once Phase 0 reported.
+#
 # PaddleOCR-VL — OCR STAGE-SPLIT / POOL-WIDTH PROBE. Not a serving config.
 #
 # WHY IT EXISTS. Phase 0 of the OCR lane migration asks two questions the

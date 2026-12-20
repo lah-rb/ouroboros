@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." A July/August swarm experiment fixture (context ladder, cell-pool ceiling, forced-drain repro); concluded.
+#
 # CELL-POOL CEILING PROBE (589824 shared cells; "pool" is the KV cell pool, not
 # pool mode). Transient experiment fixture.
 # CONTEXT-LADDER PROBE VARIANT (393k): a5-swarm with the shared cell

@@ -925,7 +925,7 @@ model:
   # at every load: the backend's instance and the tokenizer. For metadata
   # naming something this llama.cpp does not know yet, when it is known under
   # another name and shown to be the same: Qwen 4's tokenizer.ggml.pre
-  # "qwen4" is read as "qwen35" (configs/qwen4-35b-a3). Default: null
+  # "qwen4" is read as "qwen35" (configs/archive/qwen4-35b-a3, archived 2026-12-20). Default: null
   kv_overrides: null
   # [O] Type: str — flash attention: "auto" | "on" | "off" (any other value is
   # refused at load). Default: "auto"
@@ -1321,6 +1321,9 @@ generation:
   # their windows with no reason given.
   # The two that keep a lower value say why (the contract-swarm configs: many
   # workers in one pool, the default is their ramble ceiling).
+  # AN EXPERIMENT STATES ITS REASON TOO: being in experiments/ is not an
+  # allowance by itself (the operator, 2026-12-20: "Good practice going forward
+  # states a reason.").
   max_tokens_default: 256
   # [O] Type: float >= 0 — the temperature of a request that names none;
   # 0.0 is greedy. Default: 0.7

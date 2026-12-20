@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." Its weights are on no machine; it would be onboarded again to run.
+#
 # gemma-4-26b-a4b's multi-seat variant: 128 seats in ONE context (S3).
 #
 # 2026-12-11: the base is batched too (one seat; owner 2026-12-11: drop the

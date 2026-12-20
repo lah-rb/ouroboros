@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." The tau-bench dual-persona substrate (July); concluded.
+#
 # DUO config (BATCHED): gpt-oss-120b-a5 dual-persona on the single-context
 # batched decode engine (decode_mode: "batched"). ONE context, TWO working
 # seats, persona heads pinned on the band above them — any seat serves any

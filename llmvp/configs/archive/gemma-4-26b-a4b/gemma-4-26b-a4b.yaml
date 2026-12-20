@@ -1,3 +1,6 @@
+# ── ARCHIVED 2026-12-20 ── the operator, reviewing the configs that break the output-limit rule:
+# "The rest look safe to archive." Its weights are on no machine; it would be onboarded again to run.
+#
 # 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork):
 # decode_mode pool (S2) -> cache_strategy batched (S3), one seat, n_ctx
 # 65,536 unchanged. UNVERIFIED: not booted since (the weights are on no

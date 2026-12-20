@@ -62,7 +62,7 @@ turn_transition:
   # every family's transition (special tokens parsed). It was the bare token
   # until 2026-12-15, after qwen38's; chatml.yaml's note, which that rested
   # on, was tested 2026-12-15 (see there). Not measured on Qwen 4's own
-  # vocabulary: none is on the box (the GGUF named in configs/qwen4-35b-a3).
+  # vocabulary: none is on the box (the GGUF named in configs/archive/qwen4-35b-a3).
   # MEASURED 2026-12-15 on Qwen3.5-9B (3060) and Qwen3.8-27B (Mac): qwen.yaml's
   # note at the same key has the figures. Qwen 4 itself was NOT run.
   after_generation: "<|im_end|>\n"
