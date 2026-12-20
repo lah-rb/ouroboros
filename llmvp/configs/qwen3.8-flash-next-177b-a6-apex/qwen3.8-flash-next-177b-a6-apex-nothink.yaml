@@ -6,15 +6,19 @@
 # 2026-10-12) -- where the base config's `thinking: on` spends its budget
 # reasoning before a five-line verdict.
 #
-# n_ctx 32,768 (a screen prompt is ~6k tokens): loaded straight after
+# n_ctx is the base's since 2026-12-20, as on the other variants. The
+# operator: "I don't think the Metal out-of-memory following a model swap for
+# qwen 3.8 next flash is needed. It was probably just being overly cautious
+# after an incedent with a different cause. Change the no_think varient to
+# match the others."
+# Until then it was n_ctx 32,768 (a screen prompt is ~6k tokens): loaded straight after
 # qwen3.8-27b-nothink at the base's 262,144, the warm-up decode hit a Metal
 # command-buffer OOM (status 5, 2026-10-12 04:00Z) although the base probes
-# 262,144 at ~105 GB wired on a clean boot. The smaller pool keeps the 92 GB of
+# 262,144 at ~105 GB wired on a clean boot. The smaller pool was to keep the 92 GB of
 # weights the headroom a swap needs.
 extends: qwen3.8-flash-next-177b-a6-apex
 model:
   name: qwen3.8-flash-next-177b-a6-apex-nothink
   thinking: "off"
-  n_ctx: 32768
 knowledge:
   tokens_bin: "./data/qwen3.8-flash-next-177b-a6-apex-nothink.tokens.bin"
