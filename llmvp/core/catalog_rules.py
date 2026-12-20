@@ -498,9 +498,7 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
     for path in live_configs(base):
         rel = path.relative_to(base).as_posix()
         try:
-            raw, _base, _ovr = C._resolve_raw_config(
-                path, log, apply_n_ctx=False, root=base
-            )
+            raw, _base, _ovr = C._resolve_raw_config(path, log, root=base)
             if "provider" in raw:
                 C.RemoteModelConfig(**raw)
                 continue  # a remote entry: no model block for these rules to read

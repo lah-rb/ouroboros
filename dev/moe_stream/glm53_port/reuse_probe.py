@@ -34,7 +34,6 @@ def main() -> None:
     raw, *_ = _resolve_raw_config(
         pathlib.Path(resolve_config_path(os.environ.get("PROBE_CONFIG", "glm-5.3-flash"))).resolve(),
         logging.getLogger("p"),
-        apply_n_ctx=True,
     )
     m = raw["model"]
     for k, v in (m.get("ouro_env") or {}).items():

@@ -2113,7 +2113,6 @@ def _load_config(a) -> Any:
     raw, _base, _over = _resolve_raw_config(
         Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("session-history-gate"),
-        apply_n_ctx=True,
     )
     for item in a.set or []:
         key, _, value = item.partition("=")

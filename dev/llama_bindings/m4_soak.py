@@ -139,8 +139,7 @@ class InProcess:
         sys.path.insert(0, str(llmvp))
         from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
 
-        raw, _b, _o = _resolve_raw_config(Path(resolve_config_path(config)).resolve(), logging.getLogger("soak"),
-                                          apply_n_ctx=True)
+        raw, _b, _o = _resolve_raw_config(Path(resolve_config_path(config)).resolve(), logging.getLogger("soak"))
         if bundle:
             raw["model"]["ouro_bundle"] = bundle
         raw["logging"] = {"enabled": False}

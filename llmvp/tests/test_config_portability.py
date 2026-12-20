@@ -144,60 +144,21 @@ def test_named_loader_applies_extends_and_the_redirect(
     assert Path(cfg.model.mmproj_path) == models_root / "p.gguf"
 
 
-def test_named_loader_does_not_apply_the_primary_n_ctx_ceiling_by_default(
-    catalog, monkeypatch
-):
-    """LLMVP_N_CTX is the host's ceiling for the model it SERVES. A hot
-    secondary keeps its own (deliberately minimal) n_ctx unless asked."""
+@pytest.mark.parametrize("door", ["boot", "named"])
+def test_n_ctx_is_the_configs_on_every_door(catalog, monkeypatch, door):
+    """The config states n_ctx and nothing in the environment moves it. Until
+    2026-12-20 LLMVP_N_CTX set the primary's n_ctx at boot and swap (it could
+    lower a pool as well as raise a window); the operator removed it: a
+    machine that runs a model at another n_ctx has a config of its own."""
     monkeypatch.setenv("LLMVP_N_CTX", "65536")
-    assert load_named_config("base", root=catalog).model.n_ctx == 4096
-    assert (
-        load_named_config("base", root=catalog, apply_n_ctx=True).model.n_ctx == 65536
-    )
-
-
-def _verified(catalog):
-    (catalog / "verified.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "extends": "base",
-                "model": {"name": "verified", "probe_verified_n_ctx": 32768},
-            }
-        )
-    )
-
-
-@pytest.mark.parametrize(
-    "asked, served",
-    [("131072", 32768), ("16384", 16384)],
-    ids=["above-the-verified-ceiling", "below-it"],
-)
-def test_the_hosts_n_ctx_never_exceeds_the_models_verified_ceiling(
-    catalog, monkeypatch, asked, served
-):
-    """A host asking for more context than was ever verified for the model
-    is clamped to the ceiling (probe_verified_n_ctx): the boot would allocate
-    past what was measured to fit."""
-    _verified(catalog)
-    monkeypatch.setenv("LLMVP_N_CTX", asked)
-    cfg = load_named_config("verified", root=catalog, apply_n_ctx=True)
-    assert cfg.model.n_ctx == served
-
-
-@pytest.mark.parametrize(
-    "asked", ["abc", "64k", "0", "-4096"], ids=["word", "unit", "zero", "negative"]
-)
-def test_an_n_ctx_that_is_no_positive_integer_is_refused_naming_it(
-    catalog, monkeypatch, asked
-):
-    """Until 2026-12-14 a malformed LLMVP_N_CTX was a warning and the config's
-    n_ctx was served as if the variable were unset, and a 0 or a negative
-    was written to model.n_ctx as it stood."""
-    _verified(catalog)
-    monkeypatch.setenv("LLMVP_N_CTX", asked)
-    with pytest.raises(ValueError) as err:
-        load_named_config("verified", root=catalog, apply_n_ctx=True)
-    assert "LLMVP_N_CTX" in str(err.value) and repr(asked) in str(err.value)
+    load = {
+        "boot": lambda: cfgmod.load_config(catalog / "base.yaml"),
+        "named": lambda: load_named_config("base", root=catalog),
+    }[door]
+    # boot records what it served: keep this test's out of the process
+    monkeypatch.setattr(cfgmod, "set_config", lambda c: None)
+    monkeypatch.setattr(cfgmod, "_LAST_RESOLUTION", cfgmod._LAST_RESOLUTION)
+    assert load().model.n_ctx == 4096
 
 
 def test_named_loader_never_touches_the_served_config(catalog, monkeypatch):

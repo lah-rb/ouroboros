@@ -40,7 +40,7 @@ DEVSTRAL = "devstral-2-small-24b.yaml"
 
 def _config(name: str) -> Config:
     raw, _base, _ovr = C._resolve_raw_config(
-        C.CONFIGS_DIR / name, logging.getLogger("test"), apply_n_ctx=False
+        C.CONFIGS_DIR / name, logging.getLogger("test")
     )
     return C._build_config(raw)
 

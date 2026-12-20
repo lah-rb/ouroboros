@@ -1,5 +1,6 @@
 # ── PLATFORM VARIANT (2026-08-23) ────────────────────────────────────
-# Identical to muse-glimmer-30b.yaml except for the two MODEL PATHS. The
+# Identical to muse-glimmer-30b.yaml except for the two MODEL PATHS and, since
+# 2026-12-20, n_ctx (the Mac's own, below). The
 # canonical config points at /home/lah-rb/models/ — the 3090 box, where this
 # model has been in constant production use — so it cannot boot on the Mac at
 # all, text or vision. This variant exists so the Mac can serve muse through
@@ -172,7 +173,13 @@ model:
   # neither memory nor the context size. model_max_context stays at the
   # trained 131072; stream_context_limit is min(n_ctx, that), so this caps the
   # POOL without lying about what the model can do.
-  n_ctx: 32768
+  # THIS FILE IS THE MAC'S: 32768 -> 131072 (2026-12-20), its probe-verified
+  # ceiling. Until then it copied the card's 32768 and the Mac raised it with
+  # LLMVP_N_CTX, which the operator removed ("a work around before it became
+  # to define a new config per machine"). The private vision context is this
+  # window too (131,072, as vision_n_ctx was): the ceiling below was probed
+  # text-only, so TO MEASURE on the Mac with the adapter attached.
+  n_ctx: 131072
   probe_verified_weights_bytes: 19653957984
   probe_verified_n_ctx: 131072
   model_max_context: 131072

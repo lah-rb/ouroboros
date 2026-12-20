@@ -124,7 +124,7 @@ async def main(repeats: int) -> None:
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
         yaml.safe_dump(doc, fh)
         tmp = pathlib.Path(fh.name)
-    raw, _b, _o = _resolve_raw_config(tmp, log, apply_n_ctx=True)
+    raw, _b, _o = _resolve_raw_config(tmp, log)
     tmp.unlink()
     set_config(Config(**raw))
 

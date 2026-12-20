@@ -552,7 +552,7 @@ def _without_split_mode(name: str):
     from core import config as C
 
     raw, _base, _ovr = C._resolve_raw_config(
-        C.CONFIGS_DIR / name, logging.getLogger("test"), apply_n_ctx=False
+        C.CONFIGS_DIR / name, logging.getLogger("test")
     )
     raw["model"].pop("split_mode")
     return C._build_config(raw)

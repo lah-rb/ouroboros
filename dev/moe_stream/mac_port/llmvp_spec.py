@@ -129,7 +129,7 @@ def main():
     from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
 
     raw, _b, _o = _resolve_raw_config(
-        Path(resolve_config_path(a.config)).resolve(), logging.getLogger("spec"), apply_n_ctx=True
+        Path(resolve_config_path(a.config)).resolve(), logging.getLogger("spec")
     )
     model = raw["model"]
     model["seed"] = 12345

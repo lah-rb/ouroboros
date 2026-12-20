@@ -95,7 +95,6 @@ def worker(a) -> None:
     raw, _b, _o = _resolve_raw_config(
         Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("sweep"),
-        apply_n_ctx=True,
     )
     raw["model"].update({"moe_stream_slots": a.slots, "n_ctx": a.ctx, "seed": 12345})
     if a.lean is not None:

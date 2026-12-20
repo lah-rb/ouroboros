@@ -29,7 +29,7 @@ from formats.registry import load_schema
 
 def _model(name: str):
     raw, _base, _ovr = C._resolve_raw_config(
-        C.CONFIGS_DIR / name, logging.getLogger("test"), apply_n_ctx=False
+        C.CONFIGS_DIR / name, logging.getLogger("test")
     )
     return C._build_config(raw).model
 
@@ -70,9 +70,7 @@ def test_every_loadable_config_resolves_from_its_family_and_availability():
     seen = set()
     for path in sorted(C.CONFIGS_DIR.rglob("*.yaml")):
         try:
-            raw, _b, _o = C._resolve_raw_config(
-                path, logging.getLogger("test"), apply_n_ctx=False
-            )
+            raw, _b, _o = C._resolve_raw_config(path, logging.getLogger("test"))
             if "provider" in raw:
                 continue
             model = C._build_config(raw).model

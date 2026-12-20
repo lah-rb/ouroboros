@@ -470,7 +470,6 @@ def worker(a) -> None:
     raw, _base, _overridden = _resolve_raw_config(
         Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("m3"),
-        apply_n_ctx=True,
     )
     import yaml
 

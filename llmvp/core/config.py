@@ -2270,60 +2270,12 @@ def export_config(
     if path is None:
         raise KeyError(f"unknown model config {name!r}")
     raw, _base, _ovr = _resolve_raw_config(
-        path, logging.getLogger("llm-mvp"), apply_n_ctx=False, root=root
+        path, logging.getLogger("llm-mvp"), root=root
     )
     raw = {k: v for k, v in raw.items() if k != "extends"}
     if full:
         return _build_config(raw).model_dump(mode="json")
     return raw
-
-
-def _override_n_ctx(raw_cfg: dict, log) -> None:
-    """Per-MACHINE n_ctx override from $LLMVP_N_CTX. Silent when unset.
-
-    n_ctx is the one model setting that is a property of the HOST, not the
-    model: this repo's configs are shared between a 128GB M1 Ultra and a
-    24GiB 3090, and muse-glimmer's 32768 was narrowed for the card — on the
-    Mac the same model's probe-verified 131072 costs ~25.6GiB against a
-    123.7GiB budget. Without an override the big machine silently inherits
-    the small machine's ceiling: measured 2026-08-16, twenty
-    windowed-resident drops in six hours of a tier arm, each evicting ~10k
-    tokens from deep diagnosis sessions — including the seed those sessions
-    were given (the static head survives; the seeded first turn does not).
-
-    Same shape as LLMVP_MODELS_ROOT above: the config keeps the SAFE value
-    (the one that cannot OOM anyone), and the roomier host opts up.
-
-    A value that is not a positive integer is refused, naming it (until
-    2026-12-14 a word was a warning and served the config's n_ctx, and a 0 or
-    a negative was written to n_ctx as it stood).
-    """
-    raw = os.environ.get("LLMVP_N_CTX", "").strip()
-    if not raw:
-        return
-    block = raw_cfg.get("model")
-    if not isinstance(block, dict):
-        return
-    try:
-        want = int(raw)
-    except ValueError:
-        want = 0
-    if want < 1:
-        raise ValueError(
-            f"LLMVP_N_CTX={raw!r} is not a positive integer: set it to this "
-            "host's n_ctx in tokens, or unset it to serve the config's"
-        )
-    ceiling = block.get("probe_verified_n_ctx") or block.get("model_max_context")
-    if ceiling and want > int(ceiling):
-        log.warning(
-            "LLMVP_N_CTX=%d exceeds this model's verified ceiling %s — clamping",
-            want,
-            ceiling,
-        )
-        want = int(ceiling)
-    if want != block.get("n_ctx"):
-        log.warning("📐 n_ctx %s → %d (LLMVP_N_CTX)", block.get("n_ctx"), want)
-        block["n_ctx"] = want
 
 
 def _redirect_model_paths(raw_cfg: dict, log) -> None:
@@ -2361,10 +2313,10 @@ def _redirect_model_paths(raw_cfg: dict, log) -> None:
 
 
 def _resolve_raw_config(
-    cfg_path: Path, log, *, apply_n_ctx: bool, root: Optional[Path] = None
+    cfg_path: Path, log, *, root: Optional[Path] = None
 ) -> tuple[dict, Optional[str], list[str]]:
     """Read a config file into the raw dict Config() validates: inheritance,
-    then the per-machine adjustments.
+    then the model-path redirect.
 
     ONE LOADER FOR EVERY DOOR. Boot (load_config), hot-load of a secondary
     (resident_models.load) and swap (model_swap) all read configs; until
@@ -2376,15 +2328,14 @@ def _resolve_raw_config(
     the FIRST machine's path, with the redirect that exists for exactly this
     sitting unused one call away.
 
-    `apply_n_ctx` is the one per-machine adjustment that is PRIMARY-ONLY:
-    LLMVP_N_CTX is the host's ceiling for the model it SERVES, and applying
-    it to a secondary would grow paddle's deliberately minimal 4096-token
-    text pool to the host ceiling.
+    n_ctx is the config's, on every door: a machine that runs a model at
+    another n_ctx has a config of its own (`<model>-<host>.yaml`). The
+    environment override LLMVP_N_CTX that set it per host went on
+    2026-12-20 (operator: "a work around before it became to define a new
+    config per machine").
     """
     raw_cfg, base_name, overridden = _load_raw_with_inheritance(cfg_path, root)
     _redirect_model_paths(raw_cfg, log)
-    if apply_n_ctx:
-        _override_n_ctx(raw_cfg, log)
     return raw_cfg, base_name, overridden
 
 
@@ -2394,9 +2345,7 @@ def _build_config(raw_cfg: dict) -> Config:
     return Config(**raw_cfg)
 
 
-def load_named_config(
-    name: str, *, apply_n_ctx: bool = False, root: Optional[Path] = None
-) -> Config:
+def load_named_config(name: str, *, root: Optional[Path] = None) -> Config:
     """A registry NAME -> validated Config, through the same loader as boot.
 
     For hot-loading a secondary or validating a swap target. Never touches
@@ -2408,9 +2357,7 @@ def load_named_config(
     cfg_path = resolve_config_path(name, root)
     if cfg_path is None:
         raise KeyError(f"unknown model config {name!r} — see the models query")
-    raw_cfg, base_name, overridden = _resolve_raw_config(
-        cfg_path, log, apply_n_ctx=apply_n_ctx, root=root
-    )
+    raw_cfg, base_name, overridden = _resolve_raw_config(cfg_path, log, root=root)
     if base_name:
         log.info(
             "🧬 Config %s extends %s — overrides: %s",
@@ -2437,9 +2384,7 @@ def load_config(path: Optional[Path] = None) -> Config:
         if not cfg_path.is_file():
             raise FileNotFoundError(f"Configuration file not found: {cfg_path}")
 
-        raw_cfg, base_name, overridden = _resolve_raw_config(
-            cfg_path, log, apply_n_ctx=True
-        )
+        raw_cfg, base_name, overridden = _resolve_raw_config(cfg_path, log)
 
         # A config used to be self-contained and greppable. Inheritance trades
         # that for concision, so the resolved shape has to be VISIBLE at boot —

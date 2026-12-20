@@ -52,7 +52,6 @@ def main() -> None:
     raw, *_ = _resolve_raw_config(
         pathlib.Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("probe"),
-        apply_n_ctx=True,
     )
     raw["model"].update({"moe_stream_slots": a.slots, "n_ctx": a.ctx, "seed": 12345})
     raw["logging"] = {"enabled": False}

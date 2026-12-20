@@ -200,9 +200,7 @@ def main() -> int:
         from inference.tokenizer import tokenize_segments
 
         path = C.resolve_config_path(a.config)
-        raw, _b, _o = C._resolve_raw_config(
-            path, logging.getLogger("x"), apply_n_ctx=False
-        )
+        raw, _b, _o = C._resolve_raw_config(path, logging.getLogger("x"))
         cfg = C._build_config(raw)
         C.set_config(cfg)
         mcfg = cfg.model.model_copy(update={"n_ctx": 16384})

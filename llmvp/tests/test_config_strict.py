@@ -106,7 +106,7 @@ def _load(path):
     """The loader's own steps, then the strict models (a remote config: its
     own model)."""
     raw, _base, _ovr = C._resolve_raw_config(
-        path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
+        path, logging.getLogger("test"), root=C.CONFIGS_DIR
     )
     if "provider" in raw:
         RemoteModelConfig(**raw)
@@ -292,7 +292,7 @@ def test_every_config_a_name_reaches_has_its_familys_format():
         if _archived(path):
             continue
         raw, _base, _ovr = C._resolve_raw_config(
-            path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
+            path, logging.getLogger("test"), root=C.CONFIGS_DIR
         )
         if "provider" in raw:
             continue
@@ -596,7 +596,7 @@ def _policy_on_configs():
         if _archived(path):
             continue  # records: refused or loaded by the sweep above
         raw, _b, _o = C._resolve_raw_config(
-            path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
+            path, logging.getLogger("test"), root=C.CONFIGS_DIR
         )
         if "provider" in raw or "model" not in raw:
             continue

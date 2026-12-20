@@ -107,8 +107,9 @@ Boot logs what resolved, and you should read it rather than trust the file:
 
 The configs are SHARED between machines (this repo runs on a CUDA box and an
 Apple Silicon box), but weights paths, device layouts and context ceilings
-are properties of a HOST. Three mechanisms keep one tracked file honest on
-both, and none of them edits a shared yaml:
+are properties of a HOST. Two mechanisms keep one tracked file honest on
+both, and none of them edits a shared yaml; what differs beyond them is a
+variant (below):
 
 - **`active_config.txt`** (gitignored) — which config the server boots. Per
   machine by construction; the tracked `active_config.txt.example` is the
@@ -129,14 +130,14 @@ both, and none of them edits a shared yaml:
       setsid nohup .venv/bin/python api/main.py > ~/tmp/llmvp_launch_$(date +%Y%m%d-%H%M%S).log 2>&1 &
   ```
 
-- **`LLMVP_N_CTX`** — this host's context ceiling for the PRIMARY it serves
-  (clamped to the model's `probe_verified_n_ctx`). Primary only, deliberately:
-  a secondary like paddle keeps its own minimal `n_ctx`.
-
-**Device layout is a variant, not an env var.** A model whose base yaml
-describes one box's GPUs gets `<model>-<host>.yaml` with `extends:` and ONLY
-the device keys (`main_gpu`, `split_mode`, `tensor_split`,
-`vision_projector_device`, `vision_pool_size`) — see `paddle-ocr-vl-mac.yaml`.
+**Device layout and context are a variant, not an env var.** A model whose
+base yaml describes one box's GPUs gets `<model>-<host>.yaml` with `extends:`
+and ONLY the device keys (`main_gpu`, `split_mode`, `tensor_split`,
+`vision_projector_device`, `vision_pool_size`) — see `paddle-ocr-vl-mac.yaml` —
+and, when that machine runs another, its own `n_ctx`, measured there
+(`--probe-context`). The `LLMVP_N_CTX` override that set n_ctx per host went
+on 2026-12-20 (operator: "a work around before it became to define a new
+config per machine").
 Two rules: restate `model.name` to the variant's own stem (the vision path
 reports `visionModel = model.name`, and a strict client refuses a mismatch for
 any SECONDARY — the active primary is exempt, because a request addressed to

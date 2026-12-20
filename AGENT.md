@@ -218,7 +218,7 @@ Facts about a run and its machines live in the mission config, facts about a mod
 `knob(NAME)` reads the mission's value (run knobs), else the environment, else the default, at call time; the
 mission's values also reach the host tools it spawns as environment variables. `ouroboros.py knobs` is the
 documentation: every knob with its scope, type, default, value now and source. LLMVP's own variables
-(`LLMVP_MODELS_ROOT`, `LLMVP_N_CTX`, ...) are documented in `llmvp/configs/README.md`.
+(`LLMVP_MODELS_ROOT`, ...) are documented in `llmvp/configs/README.md`.
 
 ---
 

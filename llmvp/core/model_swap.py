@@ -165,11 +165,8 @@ async def swap_model(
 
         # Fail-fast validation BEFORE any teardown — a bad target config
         # must never interrupt service. Through the boot loader, so an
-        # `extends:` child swaps and LLMVP_MODELS_ROOT / LLMVP_N_CTX apply
-        # (the target becomes the PRIMARY, so the n_ctx override is right).
-        target_config = load_named_config(
-            name, apply_n_ctx=True, root=model_registry.CONFIGS_DIR
-        )
+        # `extends:` child swaps and LLMVP_MODELS_ROOT applies.
+        target_config = load_named_config(name, root=model_registry.CONFIGS_DIR)
         old_config = get_config()
 
         # Late import: lifecycle has no reverse import of this module, but
