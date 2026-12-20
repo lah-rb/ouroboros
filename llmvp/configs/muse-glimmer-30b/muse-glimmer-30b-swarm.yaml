@@ -170,10 +170,11 @@ resources:
   # Unset resolves to the measured-safe default seat count; the real limiter
   # is pool cells, enforced by the pool-fit gate against estimated context.
 
-# Same model, same league as the single-stream config — stated explicitly
-# rather than left to config_league's silent grinder fallback, so "grinder"
-# reads as a decision and not as an absent block. The expectation and its
-# reasoning live in muse-glimmer-30b.yaml; this is a serving variant.
+# Same model, same league as the single-stream config — stated explicitly,
+# so "grinder" reads as a decision and not as an absent block (config_league
+# refuses an arm whose chain states no league; it had a silent grinder
+# fallback until 2026-12-20). The expectation and its reasoning live in
+# muse-glimmer-30b.yaml; this is a serving variant.
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
