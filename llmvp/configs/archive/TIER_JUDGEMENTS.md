@@ -7686,3 +7686,35 @@ neither card was CLOSE where I gave ~45 % and ~35 %. I was under-confident about
 
 **Caveats that stand.** Opus judges on a Claude artifact (the tailwind is for it); an agent that tested its own
 code against a decomposed pipeline; one run of one model, one judge a flight.
+
+---
+
+## 2026-12-20 — FLIGHTS 33 AND 34 (pending): the two tier-0 artifacts against the Claude Code build by Sonnet 5.5, ONE judge each, registered before dispatch
+
+**The operator:** "Go ahead and fly the sonnet 5.5 artifact against Deepseek and Mimo". Perspective flights, as 31
+and 32 were: scorecards out of band that gate no tier, move no row and add nothing to a tally's count.
+
+**The flights.** Packets `~/tier_flights/20261220_flight33` and `_flight34`, keys in `~/tier_flights/keys/`, sides
+drawn at random, the canonical FLIGHT_PROMPT (flight 30's text apart from the packet path), built by
+`make_judge_packet.py` with clean identifier scans. ONE blind Opus judge each; a CLOSE flag calls a panel of three.
+- **Flight 33:** `deepseek-v4.1-flash-1214-lean1`'s functional artifact "THE SUNKEN KEEP"
+  (`tier_20261219-001445/staged/arm01`, the rig) against "The Hollow Crown"
+  (`anchors/v2.0/frontier-candidate-cc-sonnet55-20261219`).
+- **Flight 34:** `mimo-v2.6-pro-lean1[c]`'s arm 1 "Gullmourne Light" (`tier_20261202-111805/staged/arm01`, the rig)
+  against the same.
+
+**What is different about this perspective artifact.** It is ONE file of 1,221 lines with no README and no tests:
+5.7 minutes, 9 turns, 44,234 output tokens, its own code run four times. The Haiku build that took both cards
+this morning shipped a README, a package and sixteen tests. The caveats of flights 31 and 32 stand (Opus judges on
+a Claude artifact; an agent against a decomposed pipeline; one run).
+
+**Pre-registered (written before dispatch, never revised).** Flights 31 and 32 showed me under-confident about
+the margin; these numbers are set with that in mind, and with this artifact's missing README and tests.
+- **Flight 33, overall: the Sonnet build, ~60 %.** Delivery to it 3–1 or 4–0, ~60 %. DeepSeek takes workability,
+  ~80 %, and documentation, ~75 %. A CLOSE flag, ~35 %.
+- **Flight 34, overall: the Sonnet build, ~70 %.** Delivery to it 3–1 or 4–0, ~70 %. MiMo takes ambition or
+  imagination, at least one, ~75 %. Documentation to the Sonnet build, ~55 % (no README against a README for
+  another game). A CLOSE flag, ~30 %.
+- **Both:** every artifact WON by its judge, ~85 %; the Sonnet build at 47 of 47, ~60 %.
+- **What would surprise:** a local artifact taking the Delivery panel; the Sonnet build taking workability from
+  DeepSeek; a judge unable to win the Sonnet build.
