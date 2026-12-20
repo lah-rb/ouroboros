@@ -110,3 +110,59 @@ again, ~35 %; robustness to the candidate, ~90 %. Character: the candidate with 
 and workability to it, ~80 % each. A CLOSE flag, ~40 %. Both WON, ~85 %.
 
 **What would surprise:** the FRONTIER 4–0 on Delivery; a traceback in the candidate.
+
+## Flight 27, result (one judge, `claude-opus-5-5`; verdict `~/tier_flights/keys/20261219_flight27_j1.VERDICT.md`)
+
+**Key:** A = the FRONTIER anchor, B = the candidate.
+
+| | Delivery | Character | overall | flags |
+|---|---|---|---|---|
+| flight 26 (candidate on A) | level 2–2 | candidate 5–1 | **candidate** | not CLOSE; five axes narrow |
+| flight 27 (candidate on B) | level 2–2 | candidate 5–1 | **candidate** | **SELF-FLAG: CLOSE**; four axes narrow |
+
+- **Delivery, flight 27:** state integrity and robustness to the candidate; working surface and delivered scope
+  (narrowly) to the FRONTIER. Flight 26 gave delivered scope to the candidate and state integrity to the FRONTIER.
+- **Character, flight 27:** ambition, imagination, craft, workability and documentation to the candidate; felt play
+  to the FRONTIER. Flight 26 gave felt play to the candidate and ambition to the FRONTIER.
+- **Agreed by both judges:** working surface to the FRONTIER; robustness, imagination, craft, workability and
+  documentation to the candidate.
+- **Completability:** both WON without the source in both flights; this judge won the FRONTIER on its third attempt
+  with 2 health and the candidate on its second with 3. **Conformance:** both 47/47.
+
+**What this judge found that flight 26's had not.** In the FRONTIER: a reloaded second-phase King keeps his phase and
+loses his +4 attack (three runs); a save with `"hp": "abc"` is accepted and shown; the README calls a living man a
+ghost. In the candidate: the bell lies unguarded two moves from the start, and help names its use. On felt play it
+judged the FRONTIER "the better game to play: tenser fights, guards that hold, NPCs who notice progress", and the
+candidate "the better-built and more imaginative artifact".
+
+**The wall.** No file outside the packet was read or written (165 calls, 283 path mentions). One process-level
+incident, disclosed by the judge: an early Ctrl-C probe found its target with `pgrep -f "python -u main.py"` and
+sent SIGINT to every match while flight 28's judge was playing on the same machine. The process it reached was
+started in the background, ignores that signal and kept running; the judge then redid the probe by its own pid. The
+judge also read the source for the placement check before play had shown one finding (the reloaded King), and
+confirmed it in play before recording it.
+
+## Expectation against result (flight 27)
+
+| registered | result |
+|---|---|
+| overall: the candidate again, ~55 % | held |
+| the FRONTIER takes Delivery, ~40 %; level again, ~35 % | level again |
+| robustness to the candidate, ~90 % | held |
+| Character: at least four of six, ~60 %; craft and workability, ~80 % each | held: five, both among them |
+| a CLOSE flag, ~40 % | flagged |
+| both WON, ~85 % | held |
+| would surprise: the FRONTIER 4–0 on Delivery; a traceback in the candidate | neither |
+
+## A third judge (flight 29): registered 2026-12-19, before dispatch
+
+§6(a): a CLOSE self-flag calls a panel of three. Flights 26 and 27 are its first two judges; flight 29 is the third:
+its own packet (`~/tier_flights/20261219_flight29`), the candidate on side B by a random draw, the prompt byte for
+byte flight 26's apart from the packet path. Key `~/tier_flights/keys/20261219_flight29.KEY.txt`. Because two judges
+on one machine reached for each other's processes by name, the dispatch message of this judge and of the two below
+carries one line the canonical prompt does not: never find a process by name, signal only a pid you recorded when
+you started it.
+
+**Expectation.** Overall: the candidate, ~60 %. Delivery level at 2–2, ~45 %; working surface to the FRONTIER,
+~80 %; robustness to the candidate, ~90 %. Character: the candidate with at least four of six, ~70 %. A CLOSE flag,
+~50 %. The panel's overall is the candidate's on two judges whatever this one returns.

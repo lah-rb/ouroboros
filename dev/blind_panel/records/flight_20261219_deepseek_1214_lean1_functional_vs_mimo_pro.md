@@ -32,3 +32,59 @@ Overall: the candidate, ~55 %. Delivery: neither side 4–0, ~75 %; state integr
 documentation to the candidate, ~85 %; workability to the candidate, ~60 %. A CLOSE flag, ~45 %. Both WON, ~85 %.
 
 **What would surprise:** either side taking both panels without losing an axis.
+
+## Result, judge 1 (`claude-opus-5-5`; verdict `~/tier_flights/keys/20261219_flight28_j1.VERDICT.md`)
+
+| | Delivery | Character | overall | flags |
+|---|---|---|---|---|
+| j1 (candidate on A) | **candidate 3–1** | level 3–3 | **MiMo** | **SELF-FLAG: CLOSE** |
+
+- **Delivery:** working surface, state integrity (narrowly) and robustness to the candidate; delivered scope to
+  MiMo.
+- **Character:** craft, workability and documentation to the candidate; ambition, imagination and felt play to MiMo.
+- **Completability:** both WON without the source. **Conformance:** both 47/47.
+- **The judge's reason for the overall:** "A is the better-built, more robust and more honestly documented program,
+  and every system it offers works. B reaches much further and delivers more working game." It weighted MiMo's
+  delivered scope and felt play over the candidate's polish and code quality "by a margin that is within noise".
+  The overall runs against the one panel that points anywhere; the judge says so and does not call it a split,
+  Character being level.
+
+**What the judge found.** In MiMo's: the dialogue seam again (after the first reply every numbered choice indexes
+the opening node's options; `bye` always works); an item the Gull-Witch steals is gone for good if the player
+flees; a heal at full health inside a fight is consumed for nothing and costs a turn; the enemy's health is never
+shown in a fight; the README describes another game and a wrong save path. Three gate puzzles that work end to
+end, NPCs that react to what the player carries, a weakness item sealed behind a guardian. In the candidate: the
+three inert items and the unsealed door; a flee that lets the player loot a room and walk past its guard; a save
+made in the throne room after a flee loads back into the fight; the bell in plain view in the third room, its use
+named in help.
+
+**The wall.** No file outside the packet was read or written (188 calls, 261 path mentions). One process-level
+incident: to send its Ctrl-C probes the judge listed processes by name, found flight 27's game among them, and read
+that process's working directory and state under `/proc` (which showed the other packet's scratch path and nothing
+of either artifact's origin) before signalling only its own. Flight 27's judge sent a SIGINT by name at the same
+minute; its target ignored it and nothing in this judge's play shows an effect.
+
+## Expectation against result (judge 1)
+
+| registered | result |
+|---|---|
+| overall: the candidate, ~55 % | **missed: MiMo, CLOSE** |
+| neither side 4–0 on Delivery, ~75 % | held: the candidate 3–1 |
+| state integrity to MiMo, ~60 % | missed: to the candidate, narrowly |
+| documentation to the candidate, ~85 %; workability, ~60 % | both held |
+| a CLOSE flag, ~45 % | flagged |
+| both WON, ~85 % | held |
+| would surprise: a side taking both panels without losing an axis | did not happen |
+
+## Judges 2 and 3: registered 2026-12-19, before dispatch
+
+§6(a): the CLOSE flag calls a panel of three, and §6(b) would for a league-top position. Two more Opus judges, each
+with its own packet (`~/tier_flights/20261219_flight28_j2`, `_j3`), the candidate on side B in both (j2 set
+opposite to judge 1; j3 by a random draw), the prompt byte for byte judge 1's apart from the packet path. Keys
+`~/tier_flights/keys/20261219_flight28_j2.KEY.txt`, `_j3.KEY.txt`. The dispatch message carries the one added line
+described in the FRONTIER record (signal only a pid you started).
+
+**Expectation.** The panel's overall: MiMo, ~55 % (one judge in hand). Each new judge: Delivery to the candidate,
+~70 %; MiMo with at least three of six on Character, ~75 %; documentation to the candidate, ~90 %; ambition and
+imagination to MiMo, ~75 % each. At least one of the two flags CLOSE, ~70 %. The three do not agree on the overall,
+~55 %.

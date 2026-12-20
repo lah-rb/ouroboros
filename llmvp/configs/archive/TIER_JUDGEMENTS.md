@@ -7163,3 +7163,31 @@ contemplator league, MiMo-V2.6-Pro lean 1's arm 1, one Opus judge, the candidate
 calls a panel where a league-top position is decided; this is one judge on the operator's word, and the standing
 stays his to rule. **Pre-registered:** the candidate overall, ~55 %; neither side 4–0 on Delivery, ~75 %; state
 integrity to MiMo, ~60 %; documentation to the candidate, ~85 %; CLOSE, ~45 %; both WON, ~85 %.
+
+---
+
+## 2026-12-19 — FLIGHTS 27 AND 28: a second judge gives DeepSeek-V4.1-Flash-1214's functional artifact the FRONTIER's card again (2–2 / 5–1, CLOSE); one judge gives MiMo-V2.6-Pro's artifact the overall over it (Delivery 1–3 · Character 3–3, CLOSE) — both CLOSE flags call a panel of three, registered here before dispatch
+
+**Records:** `records/flight_20261219_deepseek_1214_lean1_functional_vs_frontier.md` (flights 26, 27, and 29 pending)
+and `records/flight_20261219_deepseek_1214_lean1_functional_vs_mimo_pro.md` (flight 28, judges 2 and 3 pending).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Flight 27 (FRONTIER, the second judge, the candidate on B).** The candidate overall; Delivery level 2–2, Character
+5–1; SELF-FLAG: CLOSE. The tallies are flight 26's; four axes moved between the two judges (state integrity,
+delivered scope, ambition, felt play). Both agree on working surface to the FRONTIER and on robustness,
+imagination, craft, workability and documentation to the candidate.
+
+**Flight 28 (MiMo-V2.6-Pro lean 1's arm 1, the league's head; the candidate on A).** MiMo overall, SELF-FLAG: CLOSE;
+Delivery 3–1 to the candidate, Character level 3–3. The judge called the overall against the one panel that points
+anywhere, on delivered scope and felt play, "by a margin that is within noise". No position moves on it.
+
+**The walls.** No file outside either packet was read or written. Two process-level incidents while the two judges
+ran at once: flight 27's judge sent a SIGINT to every process matching a name (its target ignored it and kept
+running), and flight 28's judge read the working directory of flight 27's game under `/proc` before signalling only
+its own. Neither verdict shows an effect. The three judges below are told to signal only a pid they started.
+
+**Escalation, §6(a).** Three more Opus judges, each in its own packet: flight 29 (the FRONTIER pair's third), and
+judges 2 and 3 of flight 28. **Pre-registered:** flight 29: the candidate overall, ~60 %; Delivery level, ~45 %; a
+CLOSE flag, ~50 %. Flight 28's panel: MiMo overall, ~55 %; each new judge gives Delivery to the candidate, ~70 %, and
+MiMo at least three of six on Character, ~75 %; the three do not agree on the overall, ~55 %.
