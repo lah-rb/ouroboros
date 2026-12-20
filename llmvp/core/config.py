@@ -948,11 +948,53 @@ class PromptConfig(_StrictSection):
     tools_file: Optional[Path] = None  # Path to tools definition file
 
 
+def trained_window(model: "ModelConfig") -> int:
+    """THE WINDOW the output default follows: the model's trained context,
+    model.model_max_context (its GGUF header's <arch>.context_length), else
+    n_ctx where a config states none (archive/ and tests: every live local
+    config states it, catalog rule R1). Operator, 2026-12-20: "Windowed
+    default makes the most sense."
+
+    Not stream_context_limit, which n_ctx and LLMVP_N_CTX move: the server
+    clamps every budget to that window less the prompt (resolve_max_tokens,
+    the batched engine's admission), so a default at the trained window
+    serves whatever per-stream window a host gives the model: a raised n_ctx
+    raises what an unbudgeted request may write, with nothing to restate."""
+    return int(model.model_max_context or model.n_ctx)
+
+
+class BelowWindow(_StrictSection):
+    """Why generation.max_tokens_default sits below the window
+    (trained_window). Operator, 2026-12-20: "If more agents running a smaller
+    context is desired, that should be set and specified." The two halves of
+    the written rule (reference.yaml, generation.max_tokens_default): what the
+    limit protects, and what it costs. Catalog rule R1 holds it beside its
+    value: stated in the file that states the value, and only where the value
+    is below the window."""
+
+    protects: str
+    costs: str
+
+    @field_validator("protects", "costs")
+    @classmethod
+    def _stated(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError(
+                "generation.below_window says what the limit protects and what "
+                "it costs: write it, or state no value below the window"
+            )
+        return v
+
+
 class GenerationConfig(_StrictSection):
     """Configuration for text generation parameters."""
 
     # The completion budget of a request that names none (resolve_max_tokens).
-    max_tokens_default: int = Field(256, ge=1)
+    # Unstated, it is the window: trained_window, filled in by
+    # Config._output_default_is_the_window. A config states a value only
+    # below the window, with below_window saying why (catalog rule R1).
+    max_tokens_default: Optional[int] = Field(None, ge=1)
+    below_window: Optional[BelowWindow] = None
     # The sampling temperature of a request that names none; 0.0 is greedy.
     temperature_default: float = Field(0.7, ge=0)
     # Sampling settings. Each passes to the sampler (ouro_llama's
@@ -1455,6 +1497,20 @@ class Config(_StrictSection):
         full-replay, no band but the persona heads) rather than the full one
         (batched)."""
         return self.cache_strategy != "batched"
+
+    @model_validator(mode="after")
+    def _output_default_is_the_window(self) -> "Config":
+        """An unstated generation.max_tokens_default is the window
+        (trained_window), derived here once the chain is merged and the host's
+        n_ctx applied, so every reader of a generation block (resolve_max_tokens,
+        the vision path, a secondary's own block) reads a number. A copy, so a
+        generation block shared between configs never carries one model's
+        window into another's."""
+        if self.generation.max_tokens_default is None:
+            self.generation = self.generation.model_copy(
+                update={"max_tokens_default": trained_window(self.model)}
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_head_images(self) -> "Config":

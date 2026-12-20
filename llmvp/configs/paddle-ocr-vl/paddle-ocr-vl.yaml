@@ -183,9 +183,18 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # OCR answers are page/region transcriptions — bounded, and a runaway on a
-  # dense figure costs the whole batch's wall time.
+  # Below the window (131,072) on purpose: the allowance says why (reference.yaml,
+  # generation.below_window; the reason was this comment until 2026-12-20).
   max_tokens_default: 4096
+  below_window:
+    protects: >-
+      OCR answers are page/region transcriptions — bounded, and a runaway on a
+      dense figure costs the whole batch's wall time.
+    costs: >-
+      A transcription past 4,096 tokens from a caller that names no budget is
+      cut; at the window it could run to the vision context (32,768, less the
+      image and the prompt). The OCR client names its own budget
+      (tools/pdf_extract/extract_batch.py: 4,096).
   # THESE DEFAULTS ARE ALMOST NEVER CONSULTED, and knowing why is the whole
   # story of the "degenerate decode" class. paddlex pins `temperature: 0` in
   # every request it sends a llama-cpp-server backend (predictor.py:503), and

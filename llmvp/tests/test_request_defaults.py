@@ -5,7 +5,8 @@ vision path).
 
 One rule, None-checked: the request's value when it sent one (0.0 is greedy,
 not "unset"), else the serving config's generation default (a configured 0.0
-included), else the code's fallback (0.7 / 256).
+included), else the code's fallback: 0.7, and for the budget the window
+(trained_window; test_output_default_window.py).
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ def test_the_fallbacks_apply_only_when_nothing_is_configured(installed):
 
     installed()
     assert ci.resolve_temperature(None) == 0.7
-    assert ci.resolve_max_tokens(None) == 256
+    assert ci.resolve_max_tokens(None) == 4096  # the window: make_config's n_ctx
 
 
 def test_a_generation_block_can_be_named(installed):
@@ -69,9 +70,9 @@ def test_a_generation_block_can_be_named(installed):
     ).generation
     assert ci.resolve_temperature(None, gen_cfg=other) == 0.0
     assert ci.resolve_max_tokens(None, gen_cfg=other) == 64
-    bare = make_config().generation
+    bare = make_config(model_extra={"model_max_context": 8192}).generation
     assert ci.resolve_temperature(None, gen_cfg=bare) == 0.7
-    assert ci.resolve_max_tokens(None, gen_cfg=bare) == 256
+    assert ci.resolve_max_tokens(None, gen_cfg=bare) == 8192  # that model's window
 
 
 # ── the GraphQL session resolvers ──────────────────────────────────────
@@ -121,12 +122,16 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
 ):
     """A hot secondary's generation block decides a request's defaults, with
     the same None-checked rule (no TypeError when the secondary configures
-    no max_tokens_default)."""
+    no max_tokens_default: its own window, not the primary's 512)."""
     import core.inference as ci
 
     installed(temperature_default=0.9, max_tokens_default=512)
     secondary = make_config(
-        model_extra={"name": "sec", "mmproj_path": "/x/mmproj.gguf"},
+        model_extra={
+            "name": "sec",
+            "mmproj_path": "/x/mmproj.gguf",
+            "model_max_context": 16384,
+        },
         generation_extra={"temperature_default": 0.0},
     )
     seen = {}
@@ -168,4 +173,4 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
     )
     out = await ci.run_vision_completion(msgs, model="sec")
     assert out.text == "ok"
-    assert seen == {"max": 256, "temp": 0.0}
+    assert seen == {"max": 16384, "temp": 0.0}

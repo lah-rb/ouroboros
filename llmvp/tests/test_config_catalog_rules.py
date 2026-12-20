@@ -3,6 +3,10 @@
 The schema refuses a config that is wrong on its own; these rules read the RESOLVED catalog for what spans
 files or comes from the new-model guide:
 
+  * R1, the output default is the window: every config states its trained context (model_max_context), states
+    no max_tokens_default at or above it, and states one below it only with generation.below_window beside it
+    (operator, 2026-12-20: "Windowed default makes the most sense. If more agents running a smaller context is
+    desired, that should be set and specified.").
   * R2, stream settings survive a variant: a variant that restates model.ouro_env keeps every knob its
     parent resolves (`extends` replaces the map whole; the first lean configs lost all 19 knobs, 056f8f2f).
   * R4, the streamed-model checklist: the facts reference.yaml S3/S5 states for every moe_stream config.
@@ -27,6 +31,7 @@ from core.catalog_rules import (
     PACKED_ITEM,
     RULE_RECORDS,
     STREAMED_CHECKLIST,
+    WINDOW_RULING,
     Rule,
     check_catalog,
     live_configs,
@@ -101,13 +106,14 @@ def _local(name: str, **sections) -> dict:
             "family": "chatml",
             "path": f"/nonexistent/{name}.gguf",
             "n_ctx": 4096,
+            "model_max_context": 8192,
             "n_gpu_layers": -1,
             "seed": -1,
             "verbose": False,
             "swa_full": True,
         },
         "prompt": {},
-        "generation": {"max_tokens_default": 4096},
+        "generation": {"temperature_default": 0.7},
         "knowledge": {"tokens_bin": f"./data/{name}.tokens.bin", "token_limit": 1024},
         "resources": {"cpu_threads": 2},
     }
@@ -142,6 +148,162 @@ def _edit(path: Path, change) -> None:
 
 def _found(findings) -> set:
     return {(f.rule, f.config, f.item, f.keys) for f in findings}
+
+
+# ── R1: the output default is the window ─────────────────────────────────────
+
+#: an allowance as R1 wants it beside a value below the window
+ALLOW = {"protects": "a shared pool", "costs": "answers past the value"}
+
+
+def _r1(findings) -> set:
+    return {(f.config, f.item) for f in findings if f.rule is Rule.R1}
+
+
+#: what each kind of R1 finding says, by a phrase only its message has
+R1_SAYS = {
+    "equal": "the window: unstated, it is the window",
+    "above": "above the window",
+    "unexplained": "with no generation.below_window",
+    "stale": "no max_tokens_default below the window to allow",
+    "apart": "the reason sits beside its value",
+    "untrained": "states no model.model_max_context",
+}
+
+
+def _r1_said(findings) -> set:
+    """(config, kind) for each R1 finding, the kind read from its message."""
+    out = set()
+    for f in findings:
+        if f.rule is Rule.R1:
+            kinds = [k for k, phrase in R1_SAYS.items() if phrase in f.message]
+            assert len(kinds) == 1, f.message
+            out.add((f.config, kinds[0]))
+    return out
+
+
+def test_r1_holds_the_output_default_to_the_window(tmp_path):
+    """The window is model_max_context (8192 in _local; n_ctx 4096 is the per-stream ceiling). Unstated is
+    clean; at or above it says nothing; below it needs its allowance, even between n_ctx and the window; an
+    allowance with nothing below the window to allow is stale."""
+    cases = {
+        "unstated.yaml": {},
+        "equal.yaml": {"max_tokens_default": 8192},
+        "above.yaml": {"max_tokens_default": 65536},
+        "at-n-ctx.yaml": {"max_tokens_default": 4096},
+        "allowed.yaml": {"max_tokens_default": 2048, "below_window": ALLOW},
+        "allowed-past-n-ctx.yaml": {"max_tokens_default": 6144, "below_window": ALLOW},
+        "stale.yaml": {"below_window": ALLOW},
+        "stale-equal.yaml": {"max_tokens_default": 8192, "below_window": ALLOW},
+    }
+    for rel, generation in cases.items():
+        _write(tmp_path, rel, _local(Path(rel).stem, generation=generation))
+    assert _r1_said(check_catalog(tmp_path)) == {
+        ("equal.yaml", "equal"),
+        ("above.yaml", "above"),
+        # n_ctx is the per-stream ceiling, not the window the default follows
+        ("at-n-ctx.yaml", "unexplained"),
+        ("stale.yaml", "stale"),
+        ("stale-equal.yaml", "equal"),
+        ("stale-equal.yaml", "stale"),
+    }
+
+
+def test_r1_catches_a_config_that_states_no_trained_window(tmp_path):
+    """Without model_max_context the window falls back to n_ctx, and R1 says so; the value checks then read
+    that window."""
+    raw = _local("bare")
+    del raw["model"]["model_max_context"]
+    _write(tmp_path, "bare.yaml", raw)
+    raw = _local("bare-equal", generation={"max_tokens_default": 4096})
+    del raw["model"]["model_max_context"]
+    _write(tmp_path, "bare-equal.yaml", raw)
+    findings = check_catalog(tmp_path)
+    assert _r1_said(findings) == {
+        ("bare.yaml", "untrained"),
+        ("bare-equal.yaml", "untrained"),
+        ("bare-equal.yaml", "equal"),
+    }
+    assert all(
+        "llmvp.py --gguf-geometry" in f.message
+        for f in findings
+        if f.item == "model_max_context"
+    )
+
+
+def test_r1_holds_the_reason_beside_its_value(tmp_path):
+    """A variant that inherits value and allowance together is clean; one that restates the value restates
+    why; one that takes the value back (null) takes the allowance back too; a variant may restate both.
+    """
+    _write(
+        tmp_path,
+        "fam/fam.yaml",
+        _local("fam", generation={"max_tokens_default": 2048, "below_window": ALLOW}),
+    )
+
+    def variant(name, generation=None):
+        data = {"extends": "fam", "model": {"name": name}}
+        if generation is not None:
+            data["generation"] = generation
+        _write(tmp_path, f"fam/{name}.yaml", data)
+
+    variant("fam-inherits")
+    variant("fam-restates-value", {"max_tokens_default": 1024})
+    variant("fam-restates-both", {"max_tokens_default": 1024, "below_window": ALLOW})
+    variant("fam-restates-reason", {"below_window": {**ALLOW, "costs": "more"}})
+    variant("fam-resets-value", {"max_tokens_default": None})
+    variant("fam-resets-both", {"max_tokens_default": None, "below_window": None})
+    assert _r1_said(check_catalog(tmp_path)) == {
+        ("fam/fam-restates-value.yaml", "apart"),
+        ("fam/fam-restates-reason.yaml", "apart"),
+        ("fam/fam-resets-value.yaml", "stale"),
+    }
+
+
+def test_r1_gives_experiments_no_exemption(tmp_path):
+    """The operator, 2026-12-20: "Good practice going forward states a reason." The folder is not an
+    allowance."""
+    _write(
+        tmp_path,
+        "experiments/exp.yaml",
+        _local("exp", generation={"max_tokens_default": 2048}),
+    )
+    assert _r1_said(check_catalog(tmp_path)) == {
+        ("experiments/exp.yaml", "unexplained")
+    }
+
+
+def test_r1_catches_the_record_a_swarm_choke_with_no_reason(tmp_path):
+    """The swarm configs held their workers to 32,768 in the server's default, which also capped the mission's
+    own unbudgeted turns; the choke is the flow's worker_max_tokens now. Put back without its allowance, R1
+    names it; the live family is clean."""
+    root = _copy_live(tmp_path, "muse-glimmer-30b")
+    swarm = "muse-glimmer-30b/muse-glimmer-30b-swarm.yaml"
+    assert _r1(check_catalog(root)) == set()
+    _edit(root / swarm, _set("generation", "max_tokens_default", value=32768))
+    findings = [f for f in check_catalog(root) if f.rule is Rule.R1]
+    assert _r1(findings) == {(swarm, "max_tokens_default")}
+    assert "below the window 131072" in findings[0].message
+
+
+def test_r1_reads_the_live_allowances_whole(tmp_path):
+    """paddle-ocr-vl states 4,096 with its allowance; the batched experiment inherits both (the
+    reason sits in the file that states the value). Dropping the allowance flags every config of the chain.
+    """
+    root = _copy_live(tmp_path, "paddle-ocr-vl")
+    shutil.copytree(
+        C.CONFIGS_DIR / "experiments/paddle-ocr-vl", root / "experiments/paddle-ocr-vl"
+    )
+    assert _r1(check_catalog(root)) == set()
+    _edit(
+        root / "paddle-ocr-vl/paddle-ocr-vl.yaml", _drop("generation", "below_window")
+    )
+    assert {c for c, _ in _r1(check_catalog(root))} == {
+        "paddle-ocr-vl/paddle-ocr-vl.yaml",
+        "paddle-ocr-vl/paddle-ocr-vl-3060.yaml",
+        "paddle-ocr-vl/paddle-ocr-vl-mac.yaml",
+        "experiments/paddle-ocr-vl/paddle-ocr-batched.yaml",
+    }
 
 
 # ── R2: stream settings survive a variant ────────────────────────────────────
@@ -323,6 +485,8 @@ def test_every_rule_quotes_reference_yaml():
         assert _quotable(item.quote) in text, (item.key, item.quote)
     assert "the first lean configs silently lost all 19 knobs" in text
     assert "lost all 19 knobs" in RULE_RECORDS[Rule.R2][1]
+    assert _quotable(WINDOW_RULING) in text
+    assert WINDOW_RULING in RULE_RECORDS[Rule.R1][1]
 
 
 # ── what the rules do not read ───────────────────────────────────────────────
@@ -335,6 +499,11 @@ def test_archive_is_exempt(tmp_path):
     old["model"]["flow_kv_cache"] = True
     _write(root, "archive/mimo-old.yaml", old)
     _write(root, "archive/broken.yaml", {"retired_key": 1})
+    _write(
+        root,
+        "archive/below.yaml",
+        _local("below", generation={"max_tokens_default": 16}),
+    )
     assert check_catalog(root) == []
 
 

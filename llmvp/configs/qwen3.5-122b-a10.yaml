@@ -87,7 +87,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  max_tokens_default: 262144
   # Vendor instruct-general profile (2026-07-22, dev/qwen3_loop_research.md):
   # the Qwen3.5 card's four official profiles are all temp >= 0.6, three of
   # four with presence_penalty 1.5-2.0. Instruct-general = temp 0.7,

@@ -161,13 +161,13 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # A request that names no budget may use the window (reference.yaml: n_ctx and
-  # max_tokens_default move together; the server clamps prompt + generation to it). Until 2026-12-16 this was
-  # 32,768, set for the maker's "we recommend setting limits on output tokens" (its reasoning loops). It cut the
-  # file-writing turn of the model's first tier arms on the rig nine times an arm while the reasoning was still
+  # A request that names no budget may use the window: max_tokens_default is unstated (reference.yaml,
+  # generation.max_tokens_default; the server clamps prompt + generation to the per-stream window). Until 2026-12-16
+  # this was 32,768, set for the maker's "we recommend setting limits on output tokens" (its reasoning loops). It cut
+  # the file-writing turn of the model's first tier arms on the rig nine times an arm while the reasoning was still
   # moving, and the operator called it "an artificial ceiling ... on a turn that is not expected to be
   # constrained". The loops are the server's guards' to stop (the repetition and long-cycle guards), not a count's.
-  max_tokens_default: 262144
+  # It then stated n_ctx, 262,144, until 2026-12-20.
   temperature_default: 1.0
   top_p: 1.0
   top_k: 0

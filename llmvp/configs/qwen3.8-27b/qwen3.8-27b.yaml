@@ -182,9 +182,8 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # The window (reference.yaml, generation.max_tokens_default; half of it, 131,072, until 2026-12-16, with no
-  # reason stated).
-  max_tokens_default: 262144
+  # max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default; half of it,
+  # 131,072, until 2026-12-16, with no reason stated, then 262,144 until 2026-12-20).
   # GDN-hybrid loop posture, carried over from 3.6 unchanged: same substrate,
   # same paragraph-orbit exposure. The floors bound the damage; they do not
   # cure it.

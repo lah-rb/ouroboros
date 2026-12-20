@@ -31,9 +31,8 @@ model:
   speculative_scheme: null
   n_ctx: 124928
 
-generation:
-  # Moves with n_ctx (reference.yaml, generation.max_tokens_default).
-  max_tokens_default: 124928
+# generation.max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default). This file
+# stated its n_ctx, 124,928, until 2026-12-20.
 
 knowledge:
   tokens_bin: "./data/inkling-2-mini-26b-a3-cuda-nodraft.tokens.bin"

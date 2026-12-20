@@ -69,7 +69,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  max_tokens_default: 65536
   temperature_default: 1.0
   top_p: 0.95
   top_k: 64

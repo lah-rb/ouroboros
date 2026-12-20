@@ -73,7 +73,20 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
+  # Below the window (262,144) on purpose: the allowance says why (reference.yaml,
+  # generation.below_window), from the header's bench facts.
   max_tokens_default: 16384
+  below_window:
+    protects: >-
+      A read is bounded: a page is ~2.5k image tokens, and a wide table of empty
+      cells ran 8,000+ output tokens in the bench (the German identity-check
+      matrix hit an 8k cap), which this holds twice over; OvisOCR2 looped on 1
+      of the bench's 20 pages, and a looping read ends here.
+    costs: >-
+      A read past 16,384 tokens from a caller that names no budget is cut; at
+      the window it could run to the vision context (24,576, less the image and
+      the prompt). The OCR-loop stage names its own budget
+      (agent/actions/ocr_loop_actions.py: 16,000).
   temperature_default: 0.0
   top_p: 0.95
   top_k: 40

@@ -575,13 +575,16 @@
 #   cache_strategy: windowed_batched (SWA, with swa_full: false) or
 #   hybrid_batched (recurrent) · flow_kv_cache: false
 #   max_concurrent_requests: 1 · app.backend_timeout ≥ 1800
-# • n_ctx, graphql.max_tokens and generation.max_tokens_default MOVE
-#   TOGETHER, on EVERY config and every `extends` variant, not only a
-#   streamed model's (generation.max_tokens_default below: a value under the
-#   window needs its reason written beside it). Ouroboros reserves 8,192
-#   tokens of every turn for output: at n_ctx 8k MiMo's first arm had no
-#   room for any prompt, and a max_tokens_default of 4096 cut its build turn
-#   twice (a discarded arm).
+# • n_ctx is the KV pool, a memory choke; model_max_context is the trained
+#   context, the window (the GGUF header's <arch>.context_length). They move
+#   apart: a variant that changes the pool changes n_ctx alone, and the
+#   per-stream window is min(n_ctx, model_max_context). State no
+#   generation.max_tokens_default: unstated, it is the window, and the
+#   server clamps it to the per-stream window less the prompt (a value below
+#   the window states why in generation.below_window, below; since
+#   2026-12-20). Ouroboros reserves 8,192 tokens of every turn for output: at
+#   n_ctx 8k MiMo's first arm had no room for any prompt, and a
+#   max_tokens_default of 4096 cut its build turn twice (a discarded arm).
 # • Variants (routing leans) are `extends:` + `moe_stream_lean: <logits>`,
 #   NEVER an ouro_env entry in the child. `extends` REPLACES nested maps, and
 #   the first lean configs silently lost all 19 knobs.
@@ -598,8 +601,9 @@
 #   on another bundle.
 # • Then check the catalog (2026-12-20): `.venv/bin/python llmvp.py --check-configs`
 #   reads every live config through the loader and holds it to this
-#   checklist's mechanical items and to the variant rule above (R4, R2 in
-#   core/catalog_rules.py; tests/test_config_catalog_rules.py runs the same).
+#   checklist's mechanical items, to the variant rule above and to the
+#   output default's window (R4, R2, R1 in core/catalog_rules.py;
+#   tests/test_config_catalog_rules.py runs the same).
 #
 # ── S6. MEASURE (in place of step 6's --probe-context) ───────────────
 #   .venv/bin/python llmvp.py --slot-sweep --config <cfg> --slots S \
@@ -1308,34 +1312,70 @@ prompt:
 # GENERATION - sampling defaults + degeneration guards
 # -----------------------------------------------------------------------------
 generation:
-  # [O] Type: int >= 1 — the completion budget of a request that names
-  # none. Default: 256
+  # [O] Type: Optional[int] >= 1 — the completion budget of a request that
+  # names none. Default: the window (core/config.py trained_window).
   #
-  # SET IT TO THE WINDOW (the config's per-stream ceiling: n_ctx, or
-  # model_max_context where one stream may not use the whole pool). The
-  # agent's long turns (a file, a batch of files, a design) name no budget
-  # on purpose, so this value IS their limit; the server clamps prompt +
-  # generation to the window, and a generation that loops is the repetition
-  # and long-cycle guards' to stop, not a token count's (a count cannot tell
-  # 46k tokens of reasoning from 46k tokens of loop). A variant with another
-  # window states its own value: `extends` carries the parent's.
+  # THE WINDOW IS THE TRAINED CONTEXT: model.model_max_context, the GGUF
+  # header's <arch>.context_length (n_ctx where a config states none; every
+  # live config states it). Unstated, this IS the window. The operator,
+  # 2026-12-20: "Windowed default makes the most sense. If more agents running
+  # a smaller context is desired, that should be set and specified." It does
+  # not follow n_ctx: the server clamps every budget to the per-stream window
+  # (model.stream_context_limit, min(n_ctx, model_max_context)) less the
+  # prompt, so a default at the trained window serves whatever per-stream
+  # window a host's n_ctx or LLMVP_N_CTX gives. The agent's long turns (a
+  # file, a batch of files, a design) name no budget on purpose, so this IS
+  # their limit, and a generation that loops is the repetition and long-cycle
+  # guards' to stop, not a token count's (a count cannot tell 46k tokens of
+  # reasoning from 46k tokens of loop).
   #
-  # A VALUE BELOW THE WINDOW NEEDS ITS REASON WRITTEN BESIDE IT, in the
-  # config, saying what the limit protects and what it costs (the operator,
-  # 2026-12-16: "setting it below the window needs explicit justification").
-  # A model card's "limit output tokens" is not one by itself. What an
-  # unexplained low value did: 4,096 cut MiMo's build turn twice (a discarded
-  # arm); 32,768, carried from Inkling 2 Mini's first onboarding into its rig
-  # config, cut the file-writing turn of its first tier arms nine times an arm
-  # with the reasoning still moving (2026-12-16), and on that day sixteen other
-  # configs (five models and their variants) sat at an eighth to a half of
-  # their windows with no reason given.
-  # The two that keep a lower value say why (the contract-swarm configs: many
-  # workers in one pool, the default is their ramble ceiling).
+  # A STATED VALUE IS BELOW THE WINDOW, WITH below_window BESIDE IT (catalog
+  # rule R1, `llmvp.py --check-configs`). A value at the window says nothing
+  # and one above it means nothing (the server clamps it): both are refused. A
+  # value below it says what the limit protects and what it costs, in
+  # below_window, in the file that states the value: a variant that restates
+  # the value restates why, one that inherits both inherits them together, and
+  # one that takes the value back (null) takes the allowance back too. The
+  # operator, 2026-12-16: "setting it below the window needs explicit
+  # justification". A model card's "limit output tokens" is not one by itself.
+  # What an unexplained low value did: 4,096 cut MiMo's build turn twice (a
+  # discarded arm); 32,768, carried from Inkling 2 Mini's first onboarding into
+  # its rig config, cut the file-writing turn of its first tier arms nine times
+  # an arm with the reasoning still moving (2026-12-16), and on that day sixteen
+  # other configs (five models and their variants) sat at an eighth to a half
+  # of their windows with no reason given. Until 2026-12-20 every config stated
+  # this by hand, as n_ctx; the OCR readers keep a value below the window
+  # (paddle-ocr-vl, ovis-ocr2).
+  #
+  # THE CONTRACT SWARM'S CHOKE IS THE SWARM'S (2026-12-20). Its server configs
+  # held every unbudgeted request to 32,768, the workers' ramble ceiling, which
+  # also capped the mission's own design and file turns. A worker's budget is
+  # now the flow's `worker_max_tokens` (fan_out_workers in
+  # flows/contract_swarm/contract_steps.cue, fan_out_content in
+  # flows/shared/create_content_batch.cue), unset: a worker then takes this
+  # default, and the batched engine reserves each stream's prompt plus its
+  # whole budget at admission, so on a shared pool fewer workers run at once
+  # and the rest queue. Set it where more workers at a smaller context are
+  # wanted; the client's pool-fit gate sizes its waves with the same number.
+  #
   # AN EXPERIMENT STATES ITS REASON TOO: being in experiments/ is not an
   # allowance by itself (the operator, 2026-12-20: "Good practice going forward
-  # states a reason.").
-  max_tokens_default: 256
+  # states a reason."). R1 holds experiments like any config; archive/ is
+  # exempt.
+  max_tokens_default: 4096
+  # [O] Type: Optional[mapping] — why max_tokens_default sits below the
+  # window: required beside such a value, refused anywhere else (R1). Both
+  # keys are required, and each must say something:
+  #   protects  what the limit protects
+  #   costs     what it costs (the answers it cuts, the turns it caps)
+  # Default: null
+  below_window:
+    protects: >-
+      OCR answers are page/region transcriptions — bounded, and a runaway on
+      a dense figure costs the whole batch's wall time.
+    costs: >-
+      A transcription past 4,096 tokens from a caller that names no budget is
+      cut.
   # [O] Type: float >= 0 — the temperature of a request that names none;
   # 0.0 is greedy. Default: 0.7
   temperature_default: 0.7

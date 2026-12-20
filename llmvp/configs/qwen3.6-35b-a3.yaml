@@ -78,7 +78,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  max_tokens_default: 262144
   # GDN-hybrid loop posture (2026-07-22, dev/qwen3_loop_research.md): same
   # substrate as qwen3-next/qwen3.5, same paragraph-orbit risk. Qwen's
   # thinking-mode profiles bracket temp 0.6 (precise coding) to 1.0

@@ -298,7 +298,8 @@ def test_degen_retry_widens_to_its_own_window(monkeypatch, generation, window):
         ("repetition_max_cycle_period", 0),
         ("repetition_min_cycle_reps", 0),
         ("session_temp_floor_after_turn", None),
-        ("max_tokens_default", None),
+        # (max_tokens_default's null is its default, the window since
+        # 2026-12-20: test_output_default_window.py)
         ("max_tokens_default", 0),
         ("temperature_default", None),
     ],

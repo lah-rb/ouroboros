@@ -95,8 +95,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # n_ctx and this move together (reference.yaml S5).
-  max_tokens_default: 114688
   # the card's agentic profile (header)
   temperature_default: 1.0
   top_p: 1.0

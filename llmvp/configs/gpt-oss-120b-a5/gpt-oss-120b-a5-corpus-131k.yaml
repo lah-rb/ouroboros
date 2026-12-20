@@ -99,14 +99,16 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
+  # max_tokens_default is unstated: the window, which here is model_max_context's
+  # 32,768, the per-stream cap the header explains (reference.yaml,
+  # generation.max_tokens_default); this file stated it until 2026-12-20.
   # Ample default — design_and_plan and the contract author run at high/
   # medium reasoning and must not be starved (a low default silently cut
   # the architecture generation to an EMPTY response: gpt-oss burns the
-  # budget on CoT before emitting content). Swarm WORKERS carry no
-  # override, so this default is also their ceiling — it only binds on a
+  # budget on CoT before emitting content). Swarm WORKERS carry the flow's
+  # worker_max_tokens when it is set; unset, this default is their ceiling — it only binds on a
   # ramble (EOS ends honest work), and the worker layer names that
   # failure honestly instead of retrying it.
-  max_tokens_default: 32768
   temperature_default: 1.0
   top_p: 1.0
   top_k: 0

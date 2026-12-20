@@ -140,7 +140,9 @@ generation:
   # known failure mode IS runaway generation (two >100k-char pure-CoT episodes
   # that never emitted an answer). Matching the other arms' 65536 removes the
   # truncation defect while keeping the blast radius identical to theirs.
-  max_tokens_default: 234496
+  #
+  # Then 234496, n_ctx, from 2026-08-02, when this config was repointed to the
+  # APEX build; unstated since 2026-12-20, it is the window.
   temperature_default: 1.0
   top_p: 1.0
   # VENDOR-MATCHED (generation_config.json, unsloth/Laguna-S-2.1): temperature

@@ -131,10 +131,9 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # The window (reference.yaml, generation.max_tokens_default: it moves with n_ctx, and a value below the window
-  # needs a stated reason). The card's FLOOR for hard problems, reasoning included, is 32,768; until 2026-12-16
-  # that floor stood here as the ceiling of every request that named no budget.
-  max_tokens_default: 262144
+  # max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default; a value below the
+  # window states why in below_window). The card's FLOOR for hard problems, reasoning included, is 32,768; until
+  # 2026-12-16 that floor stood here as the ceiling of every request that named no budget.
   temperature_default: 1.0
   top_p: 0.95
   top_k: 20

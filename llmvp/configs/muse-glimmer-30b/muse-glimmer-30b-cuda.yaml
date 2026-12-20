@@ -246,10 +246,9 @@ model:
   speculative_scheme: [2, 1, 1, 3, 2, 2, 3, 2, 1, 1, 1, 1]
   speculative_draft_cache_type: q8_0
 
-generation:
-  # This variant's window: one stream may use 131,072 of the pool (reference.yaml, generation.max_tokens_default).
-  # It inherited the base's 16,384 until 2026-12-16; the 2026-12-15 tier record was flown under that.
-  max_tokens_default: 131072
+# generation.max_tokens_default is unstated: the window, 131,072 a stream (reference.yaml,
+# generation.max_tokens_default), which this file stated from 2026-12-16 to 2026-12-20. It inherited the base's
+# 16,384 until 2026-12-16; the 2026-12-15 tier record was flown under that.
 
 resources:
   # 4 -> 5 (2026-08-21): the doubled translate lanes proved seats were

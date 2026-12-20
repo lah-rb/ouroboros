@@ -151,8 +151,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # n_ctx and this move together (reference.yaml S5).
-  max_tokens_default: 114688
   # the model card's recommendation (temperature 1.0, top_p 1.0)
   temperature_default: 1.0
   # NO temperature_floor (operator, 2026-12-18: "Remove the floor for this model

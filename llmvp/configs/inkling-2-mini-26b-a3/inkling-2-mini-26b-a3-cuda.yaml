@@ -266,11 +266,10 @@ model:
   speculative_n_max: 3
   speculative_scheme: [3]
 
-generation:
-  # Moves with n_ctx (reference.yaml: n_ctx and max_tokens_default move together). The base's
-  # was 32,768 until 2026-12-16 and this file inherited it: the model's first tier arms here (2026-12-16) had
-  # their file-writing turn cut at 32,768 tokens inside its reasoning nine times an arm.
-  max_tokens_default: 114688
+# generation.max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default). The base's
+# was 32,768 until 2026-12-16 and this file inherited it: the model's first tier arms here (2026-12-16) had
+# their file-writing turn cut at 32,768 tokens inside its reasoning nine times an arm. This file then stated its
+# n_ctx, 114,688, until 2026-12-20.
 
 knowledge:
   # Its own head cache: a head built for another config is reused only while its mtime is newer.

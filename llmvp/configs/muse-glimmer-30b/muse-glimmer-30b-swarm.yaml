@@ -78,11 +78,13 @@
 # (1,572,864 / 103.4GB) fits arithmetically with only 2.6GB of margin, which
 # is the margin gpt-oss did not have.
 #
-# READ THE POOL AS A CELL BUDGET, NOT A STREAM COUNT. Cells are consumed per
-# ACTUAL token, so "11 streams" is only the worst case where every worker
-# fills the full 131,072 window. At realistic worker contexts 1,441,792 cells
-# admit 176 workers at 8k, 88 at 16k, 44 at 32k. The admission governor is the
-# pool-fit gate against estimated context, not this number.
+# READ THE POOL AS A CELL BUDGET. Admission reserves each stream's prompt plus
+# its whole budget (the batched engine's count since 842067a2, 2026-07-27), so
+# "11 streams" is the count when every worker's budget is the full 131,072
+# window, the server default a worker takes when the flow sets no
+# worker_max_tokens (since 2026-12-20). A budget set there buys width:
+# 1,441,792 cells admit 176 workers at 8k, 88 at 16k, 44 at 32k. The client's
+# pool-fit gate sizes its waves with the same budget.
 #
 # ── What is deliberately NOT copied from the gpt-oss swarm ───────────
 #   * flow_kv_cache — stays FALSE. It has regressed gpt-oss twice, subtly,
@@ -142,11 +144,14 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # BELOW THE WINDOW (131,072 a stream) ON PURPOSE, the reason reference.yaml asks for: this is the contract
-  # swarm's config, whose workers carry no budget of their own, share one pool and run many at once (the
-  # gpt-oss swarm config's note). The default is their ramble ceiling; a worker's honest output is far under it.
-  # Kept when the other configs moved to their windows (2026-12-16).
-  max_tokens_default: 32768
+  # max_tokens_default is unstated: the window, 131,072 a stream (reference.yaml, generation.max_tokens_default).
+  # It was 32,768 until 2026-12-20, BELOW THE WINDOW ON PURPOSE: this is the contract swarm's config, whose
+  # workers carried no budget of their own, share one pool and run many at once (the gpt-oss swarm config's
+  # note); the default was their ramble ceiling, a worker's honest output far under it (kept when the other
+  # configs moved to their windows, 2026-12-16). That choke moved to the swarm (the operator, 2026-12-20: "If
+  # more agents running a smaller context is desired, that should be set and specified."): the flow's
+  # worker_max_tokens, unset by default. Unset, each worker reserves its window at admission: about ten run at
+  # once in this pool (all 32 at 32,768).
   # The card's single published profile, same as the single-stream config.
   temperature_default: 1.0
   top_p: 0.95

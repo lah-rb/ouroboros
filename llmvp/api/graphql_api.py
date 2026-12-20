@@ -1382,8 +1382,8 @@ class Query:
         ``max_tokens`` resolution mirrors the completion path (see
         core/inference.py):
           1. caller's explicit override, else
-          2. ``config.generation.max_tokens_default``, else
-          3. hard floor of 256.
+          2. ``config.generation.max_tokens_default``: the config's stated
+             value, else the window (core/config.py trained_window).
         Previously this was hardcoded ``request.max_tokens or 256``,
         which silently capped session turns at 256 regardless of the
         configured default — causing reasoning-heavy turns to be cut
@@ -2036,7 +2036,7 @@ class Subscription:
 
         See session_completion above for ``max_tokens`` resolution
         rationale — the same chain applies here (explicit override →
-        config default → hard floor of 256). The streaming path does
+        config default, the window unless stated). The streaming path does
         not return a truncation flag (the response is chunked; clients
         can measure their own received token count against max_tokens
         if they care).

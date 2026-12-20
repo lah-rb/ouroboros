@@ -240,9 +240,8 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # The window (reference.yaml, generation.max_tokens_default; 16,384 until 2026-12-16, with no reason stated).
-  # A variant with another window states its own (muse-glimmer-30b-cuda).
-  max_tokens_default: 32768
+  # max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default; 16,384 until
+  # 2026-12-16, with no reason stated, then n_ctx's 32,768 until 2026-12-20).
   temperature_default: 1.0
   top_p: 0.95
   top_k: 64

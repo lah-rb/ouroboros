@@ -161,7 +161,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  max_tokens_default: 32768
   # Tencent's own (model card, 2026-07-28): temperature 0.9, top_p 1.0. Well
   # outside this fleet's usual 0.6-0.7 / 0.8-0.95 band — top_p 1.0 leaves the
   # distribution untruncated at a high temperature. Deliberately NOT normalised

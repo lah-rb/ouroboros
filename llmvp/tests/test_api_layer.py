@@ -38,7 +38,7 @@ def test_resolve_max_tokens_chain(installed_config):
 
     from core.config import GenerationConfig
 
-    assert resolve_max_tokens(None) == 256  # the schema's default
+    assert resolve_max_tokens(None) == 4096  # the window: make_config's n_ctx
     installed_config.generation.max_tokens_default = 1234
     assert resolve_max_tokens(77) == 77  # explicit wins
     assert resolve_max_tokens(None) == 1234  # config default

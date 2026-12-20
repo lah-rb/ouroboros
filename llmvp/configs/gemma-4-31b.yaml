@@ -139,7 +139,6 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  max_tokens_default: 113664
   # THE GEMMA TEAM'S CANONICAL INFERENCE CONFIG, all four values:
   #   temperature 1.0 · top_k 64 · top_p 0.95 · min_p 0.0
   # (vendor guidance via the unsloth gemma-4 model cards, checked 2026-07-31.)

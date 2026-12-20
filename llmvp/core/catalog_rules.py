@@ -33,16 +33,29 @@ log = logging.getLogger("llm-mvp.catalog_rules")
 
 
 class Rule(Enum):
-    """The rules, by the ids the 2026-12-20 evaluation gave them (R1, the window rule, and R3, the league,
-    are not here: the window waits for the operator's ruling, and the league is the tier reader's).
+    """The rules, by the ids the 2026-12-20 evaluation gave them (R3, the league, is not here: it is the tier
+    reader's).
     """
 
+    R1 = "R1"
     R2 = "R2"
     R4 = "R4"
 
 
+#: The operator's ruling R1 enforces (2026-12-20), quoted in reference.yaml at generation.max_tokens_default.
+WINDOW_RULING = (
+    "Windowed default makes the most sense. If more agents running a smaller context is desired, that should "
+    "be set and specified."
+)
+
 #: Each rule's title and the record it comes from, printed at the head of its group.
 RULE_RECORDS = {
+    Rule.R1: (
+        "the output default is the window",
+        "generation.max_tokens_default is the window, the trained context (model.model_max_context), unless "
+        "a value below it states why in generation.below_window, in the same file (the operator, 2026-12-20: "
+        f'"{WINDOW_RULING}"; reference.yaml, generation.max_tokens_default)',
+    ),
     Rule.R2: (
         "stream settings survive a variant",
         "a variant that restates model.ouro_env keeps every knob its parent has; `extends` replaces the map "
@@ -59,8 +72,10 @@ RULE_RECORDS = {
 class Finding:
     """One rule broken by one config.
 
-    ``item`` is what the rule checked: R2's map (``model.ouro_env``), or the key of R4's checklist item.
-    ``keys`` are the settings at fault: the knobs an R2 variant drops, the settings an R4 item reads.
+    ``item`` is what the rule checked: R1's key (``model_max_context``, ``max_tokens_default``,
+    ``below_window``), R2's map (``model.ouro_env``), or the key of R4's checklist item.
+    ``keys`` are the settings at fault: the settings an R1 finding reads, the knobs an R2 variant drops, the
+    settings an R4 item reads.
     ``message`` says what is wrong, naming the rule and its record."""
 
     rule: Rule
@@ -81,6 +96,99 @@ def live_configs(root: Optional[Path] = None) -> list[Path]:
     base = Path(root or C.CONFIGS_DIR)
     paths = [p for kind in C.SEARCH_DIRS for p in C.kind_configs(kind, base)]
     return sorted(p for p in paths if p.stem not in _EXCLUDED_NAMES)
+
+
+# ── R1: the output default is the window ─────────────────────────────────────
+#
+# The window is the trained context (core/config.py trained_window), and an unstated max_tokens_default is it.
+# So every live local config states model_max_context; a stated default at the window says nothing and one
+# above it means nothing (the server clamps every budget to the per-stream window less the prompt); a value
+# below it is "set and specified": generation.below_window says what it protects and what it costs, in the
+# file that states the value, so a variant that restates the value restates why, and a variant that inherits
+# both inherits them together. Experiments are held to it like any config (the operator, 2026-12-20: "Good
+# practice going forward states a reason."). A stated null is the default: it states no value.
+
+
+def _nearest_stating(
+    chain: list[tuple[Path, dict]], section: str, key: str
+) -> Optional[Path]:
+    """The file nearest the config that states ``section.key`` (null included): the one the loader takes it
+    from."""
+    return next((p for p, raw in chain if _stated(raw, section, key)), None)
+
+
+def _r1_window(
+    cfg: C.Config, raw: dict, chain: list[tuple[Path, dict]], rel: str, base: Path
+) -> list[Finding]:
+    """One config against R1: its trained window stated, and its output default unstated or below the window
+    with its allowance beside it."""
+    title, _record = RULE_RECORDS[Rule.R1]
+    out = []
+
+    def finding(item: str, keys: tuple[str, ...], problem: str) -> None:
+        out.append(
+            Finding(
+                Rule.R1,
+                rel,
+                item,
+                keys,
+                f"R1 ({title}, {item}): {problem}. reference.yaml, generation.max_tokens_default",
+            )
+        )
+
+    if not _stated(raw, "model", "model_max_context"):
+        finding(
+            "model_max_context",
+            ("model.model_max_context",),
+            "states no model.model_max_context anywhere in its chain, so the window is n_ctx's: state the "
+            "trained context, the GGUF header's <arch>.context_length (`llmvp.py --gguf-geometry <file>`)",
+        )
+    window = C.trained_window(cfg.model)
+    # the validated values; a stated null is the default (the schema fills the window in)
+    stated_null = (raw.get("generation") or {}).get("max_tokens_default") is None
+    stated = None if stated_null else cfg.generation.max_tokens_default
+    allowance = cfg.generation.below_window
+    value_keys = ("generation.max_tokens_default", "model.model_max_context")
+    if stated is not None and stated == window:
+        finding(
+            "max_tokens_default",
+            value_keys,
+            f"states max_tokens_default {stated}, the window: unstated, it is the window. Remove it",
+        )
+    elif stated is not None and stated > window:
+        finding(
+            "max_tokens_default",
+            value_keys,
+            f"states max_tokens_default {stated}, above the window {window}: the server clamps every budget "
+            "to the per-stream window less the prompt. Remove it",
+        )
+    elif stated is not None and allowance is None:
+        finding(
+            "max_tokens_default",
+            value_keys + ("generation.below_window",),
+            f"states max_tokens_default {stated}, below the window {window}, with no generation.below_window "
+            "saying what the limit protects and what it costs. State one, or remove the value",
+        )
+    elif stated is not None:
+        at_value = _nearest_stating(chain, "generation", "max_tokens_default")
+        at_allowance = _nearest_stating(chain, "generation", "below_window")
+        if at_value != at_allowance:
+            value_file, allowance_file = (
+                p.relative_to(base).as_posix() for p in (at_value, at_allowance)
+            )
+            finding(
+                "below_window",
+                ("generation.max_tokens_default", "generation.below_window"),
+                f"max_tokens_default {stated} is stated in {value_file} and its below_window in "
+                f"{allowance_file}: the reason sits beside its value",
+            )
+    if allowance is not None and (stated is None or stated >= window):
+        finding(
+            "below_window",
+            ("generation.below_window", "generation.max_tokens_default"),
+            "states generation.below_window with no max_tokens_default below the window to allow. Remove it",
+        )
+    return out
 
 
 # ── R2: stream settings survive a variant ────────────────────────────────────
@@ -402,6 +510,7 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
             raise ValueError(
                 f"{rel} does not load, so no catalog rule can read it: {exc}"
             ) from exc
+        findings += _r1_window(cfg, raw, chain, rel, base)
         findings += _r2_ouro_env(chain, rel)
         findings += _r4_streamed(cfg, raw, rel)
         if cfg.model.moe_stream:
@@ -434,8 +543,9 @@ def format_findings(findings: list[Finding], checked: int) -> str:
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         description=(
-            "Check every live config (archive/ exempt) against the catalog rules: R2, stream settings "
-            "survive a variant; R4, the streamed-model checklist. Exits 1 when a rule is broken."
+            "Check every live config (archive/ exempt) against the catalog rules: R1, the output default "
+            "is the window; R2, stream settings survive a variant; R4, the streamed-model checklist. Exits 1 "
+            "when a rule is broken."
         )
     )
     ap.add_argument(

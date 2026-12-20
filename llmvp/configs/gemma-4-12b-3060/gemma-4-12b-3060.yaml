@@ -107,8 +107,8 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # The window (reference.yaml, generation.max_tokens_default; 16,384 until 2026-12-16, with no reason stated).
-  max_tokens_default: 49152
+  # max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default; 16,384 until
+  # 2026-12-16, with no reason stated, then n_ctx's 49,152 until 2026-12-20).
   # The Gemma team's canonical sampling (see gemma-4-31b.yaml); curate turns
   # send "t*0.4", i.e. 0.4 here, as on muse.
   temperature_default: 1.0

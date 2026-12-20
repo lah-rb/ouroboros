@@ -56,8 +56,8 @@
 # headroom for a comparison that can no longer be made. APEX's small hot path
 # (see the table above) is exactly what buys that headroom.
 #
-# n_ctx and generation.max_tokens_default move together;
-# both are 234496 below. Re-probe before raising further — a ceiling
+# n_ctx is 234496 below; generation.max_tokens_default, unstated since
+# 2026-12-20, is the window. Re-probe before raising further — a ceiling
 # measured under one set of flags is not evidence for another.
 
 app:
@@ -95,9 +95,9 @@ model:
 prompt:
   persona_file: ./knowledge/SOUL.md
 generation:
-  # Equal to n_ctx: the window is the only limit. See the poolside config for
-  # why an artificial cap was cutting legitimate multi-file work.
-  max_tokens_default: 234496
+  # max_tokens_default is unstated: the window is the only limit (it stated n_ctx,
+  # 234496, until 2026-12-20). See the poolside config for why an artificial cap
+  # was cutting legitimate multi-file work.
   temperature_default: 1.0
   top_p: 1.0
   top_k: 20              # vendor generation_config.json; NOT 0
