@@ -14,9 +14,9 @@ touched). Only the server's own pid is ever signalled. Each phase is recorded in
                session ended; the retry is served. Meanwhile ovis-ocr2 is loaded, serves a named page batched, and is
                UNLOADED while a second page is in flight: that request must fail loudly, the server stay healthy.
 """
+
 import base64
 import json
-import os
 import re
 import subprocess
 import sys
@@ -51,10 +51,16 @@ def uri(path: Path) -> str:
 
 
 def rows(name: str) -> list:
-    return [json.loads(x) for x in (WL / f"{name}.jsonl").read_text().splitlines() if x.strip()]
+    return [
+        json.loads(x)
+        for x in (WL / f"{name}.jsonl").read_text().splitlines()
+        if x.strip()
+    ]
 
 
-def vision(prompt: str, image: Path, max_tokens: int, model=None, timeout: float = 900) -> dict:
+def vision(
+    prompt: str, image: Path, max_tokens: int, model=None, timeout: float = 900
+) -> dict:
     req = {"prompt": prompt, "images": [{"url": uri(image)}], "maxTokens": max_tokens, "temperature": 0.0,
            "effort": 0}  # fmt: skip
     if model is not None:
@@ -63,9 +69,17 @@ def vision(prompt: str, image: Path, max_tokens: int, model=None, timeout: float
     try:
         r = srv.gql(VQ, {"r": req}, timeout=timeout)
     except Exception as exc:  # noqa: BLE001
-        return {"transport_error": repr(exc)[:300], "t0": t0, "seconds": round(time.time() - t0, 2)}
+        return {
+            "transport_error": repr(exc)[:300],
+            "t0": t0,
+            "seconds": round(time.time() - t0, 2),
+        }
     v = (r.get("data") or {}).get("visionCompletion")
-    out = {"t0": round(t0, 2), "seconds": round(time.time() - t0, 2), "model_asked": model}
+    out = {
+        "t0": round(t0, 2),
+        "seconds": round(time.time() - t0, 2),
+        "model_asked": model,
+    }
     if v:
         text = v.pop("text") or ""
         out.update(v, text_head=text[:100], text_chars=len(text))
@@ -112,7 +126,9 @@ class Watchdog:
             steps = c.get("engineSteps")
             if steps is not None and steps != last_steps:
                 last_steps, since = steps, time.time()
-            elif (c.get("activeStreams") or 0) > 0 and time.time() - since > self.stall_s:
+            elif (
+                c.get("activeStreams") or 0
+            ) > 0 and time.time() - since > self.stall_s:
                 self.freeze = {"at": time.strftime("%T"), "steps": steps, "row": row}
                 print("FREEZE: muse's engine steps stalled", self.freeze, flush=True)
                 return
@@ -200,13 +216,19 @@ def main() -> int:
         p1["capacity_before_load"] = capacity()
         p1["cards_before_load"] = mvc.cuda_snapshot(pid)
         # the two-copy paddle first (paddle-ocr-vl-e2-measure, uncommitted): the governor's verdict on it
-        r2 = gql('mutation { loadModel(name: "paddle-ocr-vl-e2-measure") { ok name state footprintGb residentCount detail } }')
+        r2 = gql(
+            'mutation { loadModel(name: "paddle-ocr-vl-e2-measure") { ok name state footprintGb residentCount detail } }'
+        )
         p1["load_paddle_two_copies"] = r2
         print("P1 two-copy load", r2, flush=True)
         if ((r2.get("data") or {}).get("loadModel") or {}).get("ok"):
-            p1["unload_two_copies"] = gql('mutation { unloadModel(name: "paddle-ocr-vl-e2-measure") { ok state detail } }')
+            p1["unload_two_copies"] = gql(
+                'mutation { unloadModel(name: "paddle-ocr-vl-e2-measure") { ok state detail } }'
+            )
         t_load = time.time()
-        r = gql('mutation { loadModel(name: "paddle-ocr-vl") { ok name state footprintGb residentCount detail } }')
+        r = gql(
+            'mutation { loadModel(name: "paddle-ocr-vl") { ok name state footprintGb residentCount detail } }'
+        )
         p1["load_paddle"] = {"result": r, "seconds": round(time.time() - t_load, 1)}
         p1["capacity_after_load"] = capacity()
         p1["cards_after_load"] = mvc.cuda_snapshot(pid)
@@ -225,7 +247,11 @@ def main() -> int:
                 "errors": [x for x in res if x.get("errors") or x.get("transport_error")][:5],
                 "generated": sum(int(x.get("generatedTokens") or 0) for x in res),
             }  # fmt: skip
-            print("P1 crops", {k: v for k, v in p1["paddle_crops"].items() if k != "errors"}, flush=True)
+            print(
+                "P1 crops",
+                {k: v for k, v in p1["paddle_crops"].items() if k != "errors"},
+                flush=True,
+            )
         p1["text_done_during"] = {"completions": len(text.done), "tokens": sum(text.done),
                                   "errors": text.errors[:5]}  # fmt: skip
         p1["capacity_end"] = capacity()
@@ -238,16 +264,29 @@ def main() -> int:
 
         # ── P2: routing (text still decoding on 8 seats) ─────────────────────────────
         p2 = {
-            "named_primary": vision("Transcribe the table on this page.", page, 160, PRIMARY),
+            "named_primary": vision(
+                "Transcribe the table on this page.", page, 160, PRIMARY
+            ),
             "unnamed": vision("Transcribe the table on this page.", page, 160, None),
-            "named_paddle": vision("OCR:", page, 512, "paddle-ocr-vl") if loaded else None,
+            "named_paddle": (
+                vision("OCR:", page, 512, "paddle-ocr-vl") if loaded else None
+            ),
         }
         p2["capacity"] = capacity()
         REC["phases"]["P2_routing"] = p2
-        print("P2", json.dumps({k: (v or {}).get("handler") for k, v in p2.items() if k != "capacity"}), flush=True)
+        print(
+            "P2",
+            json.dumps(
+                {k: (v or {}).get("handler") for k, v in p2.items() if k != "capacity"}
+            ),
+            flush=True,
+        )
         save()
         text.stop(600)
-        p1["text_after_stop"] = {"completions": len(text.done), "tokens": sum(text.done)}
+        p1["text_after_stop"] = {
+            "completions": len(text.done),
+            "tokens": sum(text.done),
+        }
 
         # ── P3: two models' image streams at once ────────────────────────────────────
         p3: dict = {"capacity_before": capacity()}
@@ -263,7 +302,14 @@ def main() -> int:
         st.start()
         jobs = [("Transcribe the table on this page.", page, 256, PRIMARY)] * 10
         pcrops = crops[:8]
-        jobs += [(c["prompt"], WL / c["image"], c["max_tokens"], "paddle-ocr-vl") for c in pcrops] if loaded else []
+        jobs += (
+            [
+                (c["prompt"], WL / c["image"], c["max_tokens"], "paddle-ocr-vl")
+                for c in pcrops
+            ]
+            if loaded
+            else []
+        )
         res = pool(vision, jobs, len(jobs))
         stop_s.set()
         st.join(timeout=10)
@@ -290,32 +336,50 @@ def main() -> int:
         p4: dict = {}
         if loaded:
             # ovis beside muse AND paddle: the governor's verdict, then paddle unloaded so ovis sits beside muse
-            r3 = gql('mutation { loadModel(name: "ovis-ocr2") { ok name state footprintGb residentCount detail } }')
+            r3 = gql(
+                'mutation { loadModel(name: "ovis-ocr2") { ok name state footprintGb residentCount detail } }'
+            )
             p4["load_ovis_beside_paddle"] = r3
             print("P4 ovis beside paddle", r3, flush=True)
             if ((r3.get("data") or {}).get("loadModel") or {}).get("ok"):
-                p4["unload_ovis_first"] = gql('mutation { unloadModel(name: "ovis-ocr2") { ok state detail } }')
-            p4["unload_paddle"] = gql('mutation { unloadModel(name: "paddle-ocr-vl") { ok state residentCount detail } }')
+                p4["unload_ovis_first"] = gql(
+                    'mutation { unloadModel(name: "ovis-ocr2") { ok state detail } }'
+                )
+            p4["unload_paddle"] = gql(
+                'mutation { unloadModel(name: "paddle-ocr-vl") { ok state residentCount detail } }'
+            )
             p4["cards_after_paddle_unload"] = mvc.cuda_snapshot(pid)
             print("P4 paddle unload", p4["unload_paddle"], flush=True)
         sessions = []
         for _ in range(12):
-            r = gql("mutation { startSession(config: {ttlSeconds: 900}) { sessionId } }", timeout=60)
+            r = gql(
+                "mutation { startSession(config: {ttlSeconds: 900}) { sessionId } }",
+                timeout=60,
+            )
             sid = ((r.get("data") or {}).get("startSession") or {}).get("sessionId")
             sessions.append(sid)
         p4["sessions"] = sum(1 for s in sessions if s)
         p4["capacity_pinned"] = capacity()
-        print("P4 sessions", p4["sessions"], p4["capacity_pinned"].get("seatsFree"), flush=True)
+        print(
+            "P4 sessions",
+            p4["sessions"],
+            p4["capacity_pinned"].get("seatsFree"),
+            flush=True,
+        )
         busy_box: dict = {}
 
         def busy_req() -> None:
-            busy_box["first"] = vision("Transcribe the table on this page.", page, 160, PRIMARY, timeout=900)
+            busy_box["first"] = vision(
+                "Transcribe the table on this page.", page, 160, PRIMARY, timeout=900
+            )
 
         bt = threading.Thread(target=busy_req, daemon=True)
         bt.start()
         # ovis meanwhile (its own engine, its own seat)
         t_ov = time.time()
-        r = gql('mutation { loadModel(name: "ovis-ocr2") { ok name state footprintGb residentCount detail } }')
+        r = gql(
+            'mutation { loadModel(name: "ovis-ocr2") { ok name state footprintGb residentCount detail } }'
+        )
         p4["load_ovis"] = {"result": r, "seconds": round(time.time() - t_ov, 1)}
         print("P4 ovis load", r, flush=True)
         ov_ok = bool(((r.get("data") or {}).get("loadModel") or {}).get("ok"))
@@ -334,13 +398,17 @@ def main() -> int:
             it.start()
             time.sleep(2.5)
             t_un = time.time()
-            ur = gql('mutation { unloadModel(name: "ovis-ocr2") { ok name state residentCount detail } }')
+            ur = gql(
+                'mutation { unloadModel(name: "ovis-ocr2") { ok name state residentCount detail } }'
+            )
             p4["unload_ovis"] = {"result": ur, "seconds": round(time.time() - t_un, 1),
                                  "request_live_at_unload": it.is_alive()}  # fmt: skip
             it.join(timeout=600)
             p4["ovis_inflight"] = box.get("r")
             p4["health_after_unload"] = capacity()
-            p4["ovis_after_unload"] = vision(o1["prompt"], WL / o1["image"], 64, "ovis-ocr2")
+            p4["ovis_after_unload"] = vision(
+                o1["prompt"], WL / o1["image"], 64, "ovis-ocr2"
+            )
             print("P4 unload", p4["unload_ovis"], {k: (box.get("r") or {}).get(k) for k in
                   ("handler", "errors", "transport_error", "seconds", "generatedTokens")}, flush=True)  # fmt: skip
         save()
@@ -349,13 +417,17 @@ def main() -> int:
         print("P4 busy first", {k: (busy_box.get("first") or {}).get(k) for k in ("errors", "seconds", "handler")},
               flush=True)  # fmt: skip
         if sessions[0]:
-            gql('mutation($s: String!){ endSession(sessionId: $s) }', {"s": sessions[0]})
-        p4["retry"] = vision("Transcribe the table on this page.", page, 160, PRIMARY, timeout=900)
+            gql(
+                "mutation($s: String!){ endSession(sessionId: $s) }", {"s": sessions[0]}
+            )
+        p4["retry"] = vision(
+            "Transcribe the table on this page.", page, 160, PRIMARY, timeout=900
+        )
         print("P4 retry", {k: p4["retry"].get(k) for k in ("handler", "visionModel", "seconds", "errors")},
               flush=True)  # fmt: skip
         for s in sessions[1:]:
             if s:
-                gql('mutation($s: String!){ endSession(sessionId: $s) }', {"s": s})
+                gql("mutation($s: String!){ endSession(sessionId: $s) }", {"s": s})
         p4["capacity_end"] = capacity()
         p4["text_after_all"] = gql(
             'query { completion(request: {prompt: "Name one mineral that contains iron.", maxTokens: 40, '
