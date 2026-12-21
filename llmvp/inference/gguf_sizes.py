@@ -1,5 +1,5 @@
 """GGUF sizing, in one place: the header facts LLMVP sizes from, a split model's parts, its weights on disk, the KV
-bytes a token costs, and the bytes of its routed experts.
+bytes a token costs, the bytes of its routed experts, and the rows of its output head.
 
 Used by the backend's KV preflight and seq-map planning (inference/backends/llama_cpp_backend.py), the memory
 governor (core/resident_models.py), the context probe (core/context_probe.py) and ``llmvp.py --gguf-geometry``
@@ -36,6 +36,8 @@ def _facts(get: Callable[[str], Any]) -> dict:
         "embedding_length": a("embedding_length"),
         "sliding_window": a("attention.sliding_window"),
         "split_count": get("split.count"),
+        # llama.cpp's n_layer() is block_count less these (llama-hparams.cpp)
+        "nextn_predict_layers": a("nextn_predict_layers"),
     }
 
 
@@ -57,6 +59,41 @@ def header(path: str) -> dict:
 
         _HEADERS[key] = _facts(get)
     return _HEADERS[key]
+
+
+#: the tensors that can score the vocabulary: the head, and the embedding a tied head reuses
+HEAD_TENSORS = ("output.weight", "token_embd.weight")
+
+_HEADS: dict = {}
+
+
+def head(path: str) -> tuple:
+    """(the header's scalar keys, ``{name: rows}`` for each of HEAD_TENSORS the model has) for ``path``, every part of
+    a split model read; rows are the tensor's second dimension, the vocabulary it scores (a DFlash drafter that
+    borrows its target's head has neither). Read with onboarding/gguf_geometry.py's parser, a few tenths of a second
+    where GGUFReader takes seconds, and kept while the file's size and mtime stay; arrays (the vocabulary) are not
+    kept. Raises what the reader raises."""
+    st = os.stat(path)
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _HEADS:
+        from onboarding.gguf_geometry import read_dims
+
+        keys: dict = {}
+        rows: dict = {}
+        for part in split_parts(path):
+            kv, tensors = read_dims(part)
+            if "general.architecture" in kv and "general.architecture" not in keys:
+                keys = {k: v for k, v in kv.items() if not isinstance(v, list)}
+            rows.update(
+                {
+                    name: int(dims[1])
+                    for name, _, dims in tensors
+                    if name in HEAD_TENSORS
+                }
+            )
+        _HEADS[key] = (keys, rows)
+    keys, rows = _HEADS[key]
+    return dict(keys), dict(rows)
 
 
 def header_from_kv(kv: Mapping[str, Any]) -> dict:

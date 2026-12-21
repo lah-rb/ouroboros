@@ -272,10 +272,14 @@ def footprint_by_device(config: Any) -> dict:
     and killed the server with cudaMalloc OOM. projector_device() resolves
     where it will really go.
 
+    A tensor-split model with a DFlash2 drafter also claims what the meta
+    backend's gather of its logits allocates, on the cards it lands on
+    (gather_by_device).
+
     On a single-GPU host every term keys to 0 and this is the old arithmetic.
     """
     load, vision = _priced_by_device(config)
-    return _merge_devices(load, *vision.values())
+    return _merge_devices(load, *vision.values(), gather_by_device(config))
 
 
 @dataclass(frozen=True)
@@ -482,18 +486,306 @@ def _unmeasured_encoders(config: Any, copies: int) -> dict:
 
 
 def need_by_device(config: Any) -> dict:
-    """What loading ``config`` and the first request on each of its vision
-    paths allocate, keyed by device: the priced load (with the encoders made
-    at load and their compute allowance) and first_vision_by_device (each
-    path's measured figure, or its price). The compute buffers loading
-    reserves for the text context are not in it; the headroom covers them
-    (headroom_bytes)."""
+    """What loading ``config``, the first request on each of its vision
+    paths and its largest draft allocate, keyed by device: the priced load
+    (with the encoders made at load and their compute allowance),
+    first_vision_by_device (each path's measured figure, or its price) and
+    gather_by_device. The compute buffers loading reserves for the text
+    context are not in it; the headroom covers them (headroom_bytes)."""
     mcfg = config.model
     if not mcfg.mmproj_path:
         return footprint_by_device(config)
     load, _ = _priced_by_device(config)
     at_load = _unmeasured_encoders(config, vision_copies(config).at_load)
-    return _merge_devices(load, at_load, first_vision_by_device(config))
+    return _merge_devices(
+        load, at_load, first_vision_by_device(config), gather_by_device(config)
+    )
+
+
+# ── The meta backend's gather: tensor split and a DFlash2 drafter ────────
+# A DFlash2 (selector) drafter takes the TOP_K of its vocabulary logits and
+# reads their values by GET_ROWS (llama.cpp src/models/dflash.cpp:497-500).
+# Tensor split leaves those logits split by vocabulary across the cards, and
+# the meta backend's fix (dev/llama_bindings/meta_gather, bundle
+# fork-b11372-gather) gathers them onto one card, computes both nodes there
+# and sends the small results to the others. What that allocates comes at the
+# first draft, grows with the rows of a draft and stays while the drafter's
+# context lives, and a card that cannot give it aborts the process
+# (ggml-backend-meta.cpp:2340-2341 GGML_ASSERT(buf); the CUDA pool's
+# CU_CHECK). File:line below is fork-b11372-gather (e0f0e17ca) and the CUB of
+# the rig's CUDA 12.4 (CCCL 2.5, /usr/include/cub).
+
+#: CUDA's buffer alignment (ggml-cuda.cu:897-901), to which the gather pads
+#: every tensor it places (ggml-backend-meta.cpp:2265-2270).
+_CUDA_BUFFER_ALIGN = 128
+#: What the CUDA VMM pool rounds each allocation up to (ggml-cuda.cu:565-566).
+_CUDA_POOL_ALIGN = 128
+#: CUB's alignment of each part of its temporary storage; it adds
+#: _CUB_ALIGN - 1 bytes for the base (cub/util_temporary_storage.cuh:78-90).
+_CUB_ALIGN = 256
+#: The bytes of rows one CUB argsort sorts at once (argsort.cu:32-43).
+_SORT_CHUNK_BYTES = 1 << 26
+
+
+def _pad(nbytes: int, align: int) -> int:
+    return -(-int(nbytes) // align) * align
+
+
+@dataclass(frozen=True)
+class MetaGather:
+    """What a config's drafter gathers under tensor split (meta_gather).
+
+    ``n_vocab``: rows of the head that scores the vocabulary; ``top_k``: the
+    selector's candidates a row; ``slices``: the head's rows on each card, as
+    llama.cpp splits it (_head_slices); ``device``: the gather card, the one
+    with the largest slice, the lowest index on a tie
+    (ggml-backend-meta.cpp:2211-2219); ``rows``: the most rows one draft graph
+    holds; ``rows_below``: the most below that (0: none), the draft the
+    scratch last grew from before its largest (by_device)."""
+
+    n_vocab: int
+    top_k: int
+    slices: tuple
+    device: int
+    rows: int
+    rows_below: int
+
+    def arena(self, rows: int) -> dict:
+        """The meta backend's gather memory for a draft of ``rows`` rows
+        (bufs_gather, ggml-backend-meta.cpp:2262-2348), by card. On the
+        gather card a copy of every other card's slice of the logits
+        (:2287-2295) and the CONCATs that join the slices in card order,
+        each a tensor of its own (:2296-2306): 1.5 x the logits on two even
+        cards. The GET_ROWS reads the bytes the TOP_K gathered (an alias,
+        :2148-2177, :2241) and adds nothing. On every other card the two
+        results it receives: the TOP_K's ids and the GET_ROWS's values
+        (:2311-2325). Every tensor 4 bytes an element (F32 logits and values,
+        I32 ids) and padded to the buffer alignment."""
+        out = dict.fromkeys(range(len(self.slices)), 0)
+        joined = 0  # rows of the slices joined so far
+        for j, n in enumerate(self.slices):
+            if n:
+                if j != self.device:
+                    out[self.device] += _pad(4 * n * rows, _CUDA_BUFFER_ALIGN)
+                if joined:
+                    out[self.device] += _pad(
+                        4 * (joined + n) * rows, _CUDA_BUFFER_ALIGN
+                    )
+                joined += n
+            if j != self.device:
+                out[j] += 2 * _pad(4 * self.top_k * rows, _CUDA_BUFFER_ALIGN)
+        return out
+
+    def sort(self, rows: int) -> int:
+        """The gather card's CUDA pool at its peak while the TOP_K of a draft
+        of ``rows`` rows runs there. Without CUB's DeviceTopK (CCCL below
+        3.4.3) a TOP_K this wide is a full descending argsort of up to 64 MiB
+        of rows at a time and a copy of the first k (top-k.cu:238-263): the
+        sorted ids of a chunk (:247), and inside the sort its ids, its keys,
+        the sorted keys, the segment offsets and CUB's temporary storage, all
+        live together (argsort.cu:52-125). That storage is a keys and a
+        values buffer the size of the chunk, for DeviceSegmentedSort and for
+        DeviceSegmentedRadixSort under graph capture alike
+        (dispatch_segmented_sort.cuh:1188-1252, no partition buffers below
+        300 rows; dispatch_radix_sort.cuh:3062-3073). The VMM pool rounds
+        each allocation to 128 bytes and keeps its peak mapped
+        (ggml-cuda.cu:560-640)."""
+        chunk = min(rows, max(_SORT_CHUNK_BYTES // (4 * self.n_vocab), 1))
+        plane = 4 * self.n_vocab * chunk
+        cub = 2 * _pad(plane, _CUB_ALIGN) + _CUB_ALIGN - 1
+        return (
+            4 * _pad(plane, _CUDA_POOL_ALIGN)
+            + _pad(4 * (chunk + 1), _CUDA_POOL_ALIGN)
+            + _pad(cub, _CUDA_POOL_ALIGN)
+        )
+
+    @property
+    def by_device(self) -> dict:
+        """The charge, by card. The arena only grows, and it grows by
+        allocating the larger one before the smaller is freed
+        (std::unique_ptr::reset, ggml-backend-meta.cpp:2340) while the pool
+        still holds the sort of the draft before. So the gather card peaks at
+        arena(rows) + max(sort(rows), sort(rows_below) + arena(rows_below)),
+        and every other card at arena(rows) + arena(rows_below)."""
+        top = self.arena(self.rows)
+        below = self.arena(self.rows_below) if self.rows_below else {}
+        out = {}
+        for j, held in top.items():
+            grown_from = below.get(j, 0)
+            if j == self.device:
+                growing = (
+                    self.sort(self.rows_below) + grown_from if self.rows_below else 0
+                )
+                out[j] = held + max(self.sort(self.rows), growing)
+            else:
+                out[j] = held + grown_from
+        return {j: b for j, b in out.items() if b}
+
+
+def meta_gather(config: Any) -> Optional[MetaGather]:
+    """What ``config``'s drafter gathers under tensor split (MetaGather), or
+    None when it gathers nothing, each from what the files and the config
+    say: no drafter; not a tensor split over several cards (split_shares; a
+    layer split computes the head whole on one card); a first-kind DFlash
+    drafter, whose file states no selector (speculative_dflash
+    .selector_in_metadata) and whose rows are read on the host; a head that
+    tensor split does not divide (_split_head); a scheme that never drafts.
+    A drafter file that cannot be read is warned and gathers nothing: the
+    backend then serves without the drafter (_make_drafter)."""
+    from inference import gguf_sizes
+    from inference.speculative_dflash import drafter_n_max, selector_in_metadata
+
+    mcfg = config.model
+    if mcfg.speculative_type != "dflash":
+        return None
+    if mcfg.split_mode != "tensor" or split_shares(config) is None:
+        return None
+    draft = str(mcfg.speculative_draft_model)
+    try:
+        meta, own = gguf_sizes.head(draft)
+    except (OSError, ValueError) as exc:
+        log.warning(
+            "resident: drafter %s unreadable (%s) — its gather not counted",
+            draft,
+            exc,
+        )
+        return None
+    top_k = selector_in_metadata(meta)
+    if top_k <= 0:
+        return None
+    head = _split_head(draft, meta, own, str(mcfg.path))
+    if head is None:
+        return None
+    n_vocab, n_layer = head
+    n_max, _ = drafter_n_max(mcfg.speculative_n_max, meta)
+    rows = _draft_rows(config, n_max)
+    if not rows:
+        return None
+    slices = _head_slices(n_vocab, mcfg.tensor_split, len(gpu_devices()), n_layer)
+    return MetaGather(
+        n_vocab=n_vocab,
+        top_k=top_k,
+        slices=slices,
+        device=max(range(len(slices)), key=lambda j: (slices[j], -j)),
+        rows=rows[-1],
+        rows_below=rows[-2] if len(rows) > 1 else 0,
+    )
+
+
+def gather_by_device(config: Any) -> dict:
+    """The memory governor's charge for ``config``'s gather under tensor split
+    (MetaGather.by_device), keyed by device; empty when it gathers nothing."""
+    plan = meta_gather(config)
+    return plan.by_device if plan is not None else {}
+
+
+def _split_head(draft: str, meta: dict, own: dict, target: str) -> Optional[tuple]:
+    """(rows, its model's layer count) of the head whose logits the drafter at
+    ``draft`` scores, when tensor split divides it by vocabulary, else None;
+    ``meta`` and ``own`` are the drafter's header keys and head tensors
+    (gguf_sizes.head). The drafter's own output.weight if its file has one,
+    else its own token_embd (tied), else the target's head, which it borrows
+    (dflash.cpp:169-172, :803-813): the target's output.weight, or its
+    token_embd when the target ties them. Tensor split divides an
+    output.weight by its rows (llama-model.cpp:593-597) except a
+    DeepSeek-V4 model's (:383-384, :594-596), and mirrors a token_embd (the
+    rule for everything else, :605-606). The layer count (block_count less
+    the nextn layers, llama-hparams.cpp:348-350) sets the rounding's rotation
+    (_head_slices). An unreadable target raises ValueError, as its weights do
+    (_priced_by_device)."""
+    from inference import gguf_sizes
+
+    if "output.weight" in own:
+        keys, rows = meta, own["output.weight"]
+    elif own:
+        return None
+    else:
+        try:
+            keys, borrowed = gguf_sizes.head(target)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"cannot read the head of {target}: {exc}") from exc
+        if "output.weight" not in borrowed:
+            return None
+        rows = borrowed["output.weight"]
+    facts = gguf_sizes.header_from_kv(keys)
+    arch = facts["architecture"]
+    if arch == "deepseek4" or (
+        arch == "dflash" and int(keys.get("dflash.hyper_connection.count") or 0) > 0
+    ):
+        return None
+    n_layer = int(facts["block_count"] or 0) - int(facts["nextn_predict_layers"] or 0)
+    return rows, n_layer
+
+
+def _head_slices(
+    rows: int, tensor_split: Optional[list], n_devices: int, n_layer: int
+) -> tuple:
+    """The head's rows on each of the ``n_devices`` cards of a tensor split,
+    as llama.cpp splits a tensor outside the blocks
+    (llama_meta_device_get_split_state, llama-model.cpp:836-864): each card
+    the share tensor_split gives it, in float32 and rounded down, the
+    remainder to card (n_devices - 1 + r) % n_devices with r = n_layer %
+    n_devices (:468-470); granularity 1 for output.weight (:826-828). With no
+    tensor_split the shim passes none (ouro_llama.cpp:534-539), and each card
+    gets an equal share in integers."""
+    import numpy as np
+
+    f32 = np.float32
+    rot = n_layer % n_devices
+    shares = [float(x) for x in (tensor_split or [])] + [0.0] * n_devices
+    scan, acc = [], f32(0)
+    for j in range(n_devices):
+        acc = f32(acc + f32(shares[(j + rot) % n_devices]))
+        scan.append(acc)
+    out = [0] * n_devices
+    low = 0
+    for j in range(n_devices - 1):
+        if scan[-1] == 0:
+            high = rows * (j + 1) // n_devices
+        else:
+            high = int(f32(rows) * scan[j] / scan[-1])
+        out[(j + rot) % n_devices] = high - low
+        low = high
+    out[(n_devices - 1 + rot) % n_devices] = rows - low
+    return tuple(out)
+
+
+def _draft_rows(config: Any, n_max: int) -> list:
+    """Every row count one draft graph of ``config``'s selector drafter can
+    hold, ascending, for a drafter that takes ``n_max`` drafts a block. A
+    draft batch is, for each stream drafting, its last token and a block of
+    masks, every block as long as the longest one asked for
+    (speculative_dflash.py DFlashDrafter.draft, :735-758). With i streams
+    writing, n of them draft (the others are not covered, or have no budget
+    left) and the longest block is 1 to draft_block(i): n x (block + 1)
+    rows. A stream whose block no longer fits the drafter's n_batch is left
+    out (:745), and llama.cpp computes a batch past n_ubatch as graphs of
+    n_ubatch rows and the rest (split_simple on a unified cache,
+    llama-kv-cache-iswa.cpp:162-181, llama-kv-cache.cpp:713); both are the
+    target's, at most DRAFT_BATCH (create_ctx)."""
+    from inference.batched_engine import draft_block
+    from inference.load_options import context_options
+    from inference.speculative_dflash import DRAFT_BATCH
+
+    mcfg = config.model
+    co = context_options(mcfg)
+    n_batch = min(int(co["n_batch"]), DRAFT_BATCH)
+    n_ubatch = min(int(co["n_ubatch"]), DRAFT_BATCH)
+    widest: dict = {}  # a block -> the most streams writing that may draft it
+    for writing in range(1, config.working_seats + 1):
+        blocks = draft_block(
+            writing, n_max, mcfg.speculative_scheme, mcfg.speculative_max_streams
+        )
+        for block in range(1, blocks + 1):
+            widest[block] = writing
+    rows: set = set()
+    for block, streams in widest.items():
+        for n in range(1, min(streams, n_batch // (block + 1)) + 1):
+            batch = n * (block + 1)
+            rows.add(min(batch, n_ubatch))
+            if batch > n_ubatch and batch % n_ubatch:
+                rows.add(batch % n_ubatch)
+    return sorted(rows)
 
 
 def projector_on_gpu(config: Any) -> bool:
@@ -640,11 +932,12 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
     governor that ignored it would admit a second model into memory the
     primary already owns.
 
-    MEASURED (2026-12-12): what ``config`` needs (need_by_device: its load and
-    the first request of each of its vision paths) plus what every loaded
-    model still needs for the first request of each vision path it has not
-    served yet (first_vision_by_device: lazy, so free memory does not show
-    it), plus headroom, against the
+    MEASURED (2026-12-12): what ``config`` needs (need_by_device: its load,
+    the first request of each of its vision paths and its largest draft)
+    plus what every loaded model still needs for the first request of each
+    vision path it has not served yet (first_vision_by_device) and for its
+    drafter's gather until it has drafted its largest batch (gather_by_device;
+    both lazy, so free memory does not show them), plus headroom, against the
     device's free memory NOW (gpu_devices: ggml_backend_dev_memory). The price
     misses what nothing prices: compute buffers, a drafter, the CUDA context, a
     projector that landed elsewhere, other processes. Measured on the 2x3090
@@ -699,7 +992,8 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
     admission_check describes, per card: PRICED (what is hot by price plus
     what ``config`` will claim, against the card's capacity less headroom) and
     MEASURED (what ``config`` needs plus what loaded models still owe their
-    first vision requests, plus headroom, against the card's free memory now).
+    first vision requests and their drafters' gathers, plus headroom, against
+    the card's free memory now).
 
     What is hot: the primary (``factory.get_backend()``) and every secondary.
     At the primary's own load nothing is published yet (the factory publishes
@@ -743,6 +1037,7 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
     try:
         need_by_dev = need_by_device(config)
         owed_by_dev, owers = _owed_first_vision(primary)
+        gather_owed_by_dev, gather_owers = _owed_gather(primary)
     except ValueError as exc:
         return False, str(exc), facts
     devices = gpu_devices()
@@ -763,6 +1058,7 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
         used = used_by_dev.get(dev, 0)
         need = need_by_dev.get(dev, 0)
         owed = owed_by_dev.get(dev, 0)
+        gather_owed = gather_owed_by_dev.get(dev, 0)
         free = free_by_dev.get(dev)
         facts["perDevice"][str(dev)] = {
             "capacityBytes": capacity,
@@ -771,7 +1067,7 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
             "usedBytes": used,
             "requestedBytes": want,
             "needBytes": need,
-            "owedBytes": owed,
+            "owedBytes": owed + gather_owed,
             "freeBytes": free,
         }
         if used + want > budget:
@@ -796,20 +1092,31 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
                 name,
             )
             continue
-        if need + owed + headroom > free:
-            held = ", ".join(
-                f"{who} {amount / gb:.1f} GB" for who, amount in owers.get(dev, [])
-            )
+        if need + owed + gather_owed + headroom > free:
+
+            def held(by: dict, digits: int) -> str:
+                return ", ".join(
+                    f"{who} {amount / gb:.{digits}f} GB"
+                    for who, amount in by.get(dev, [])
+                )
+
             return (
                 False,
                 (
-                    f"{name} needs {need / gb:.1f} GB on {label} (loading it "
-                    f"and its first vision request); {label} has "
-                    f"{free / gb:.1f} GB free now"
+                    f"{name} needs {need / gb:.1f} GB on {label} (loading it, "
+                    f"its first vision request and its largest draft); {label} "
+                    f"has {free / gb:.1f} GB free now"
                     + (
                         f", {owed / gb:.1f} GB of which is held for the first "
-                        f"vision request of a model already loaded ({held})"
+                        f"vision request of a model already loaded "
+                        f"({held(owers, 1)})"
                         if owed
+                        else ""
+                    )
+                    + (
+                        f", {gather_owed / gb:.2f} GB for the drafter's gather of "
+                        f"a model already loaded ({held(gather_owers, 2)})"
+                        if gather_owed
                         else ""
                     )
                     + f", and keeps {headroom / gb:.1f} GB of headroom. "
@@ -842,6 +1149,32 @@ def _owed_first_vision(primary: Any) -> tuple[dict, dict]:
         if not first:
             continue
         for dev, amount in first.items():
+            owed[dev] = owed.get(dev, 0) + int(amount)
+            owers.setdefault(dev, []).append((backend.config.model.name, int(amount)))
+    return owed, owers
+
+
+def _owed_gather(primary: Any) -> tuple[dict, dict]:
+    """What the loaded models' drafters still need for their gathers under
+    tensor split (gather_by_device), keyed by device, and who needs it, as
+    _owed_first_vision returns it: each model whose drafter has not yet
+    drafted its largest batch (``backend.drafter_rows()`` below
+    MetaGather.rows; a batch reaches the largest graph exactly when its rows
+    do, since a longer one is computed as graphs of n_ubatch rows). One that
+    has owes nothing: its scratch exists, and free memory shows it; so does
+    one whose drafter will not draft again (None)."""
+    loaded = [primary] if primary is not None else []
+    loaded += [e.backend for e in _registry.entries.values()]
+    owed: dict = {}
+    owers: dict = {}
+    for backend in loaded:
+        plan = meta_gather(backend.config)
+        if plan is None:
+            continue
+        rows = backend.drafter_rows()
+        if rows is None or rows >= plan.rows:
+            continue
+        for dev, amount in plan.by_device.items():
             owed[dev] = owed.get(dev, 0) + int(amount)
             owers.setdefault(dev, []).append((backend.config.model.name, int(amount)))
     return owed, owers

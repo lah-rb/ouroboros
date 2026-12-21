@@ -169,6 +169,7 @@ def _bare_drafter():
     d._originals = {}
     d.target = None
     d.ctx = _Ctx()
+    d.rows_drafted = 0
     d.processed = []
     d.process = lambda batch: d.processed.append(batch)
     return d
@@ -641,6 +642,11 @@ def test_a_selector_drafter_makes_every_block_the_same_length():
     assert all(r[3] for r in rows), "equal blocks, every row an output"
     assert out == {4: [71, 80, 90], 5: [71]}, "each takes what it asked for"
     assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
+    # what the meta backend's gather has grown to under tensor split
+    # (LlamaCppBackend.drafter_rows, core/resident_models.py _owed_gather)
+    assert d.rows_drafted == 8
+    d.draft([(4, 50, 7, 1)])
+    assert d.rows_drafted == 8, "the most rows any draft held"
 
 
 def test_a_bundle_that_cannot_be_asked_reads_the_selector_from_the_file():

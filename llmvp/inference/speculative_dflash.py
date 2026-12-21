@@ -152,7 +152,9 @@ def selector_in_metadata(meta: Any) -> int:
     """The selector size a drafter's FILE states, 0 when it states none.
     llama.cpp writes the key under the file's architecture
     (``<arch>.selector_top_k``, llama-arch.cpp), so it is found by its ending.
-    For a bundle that cannot be asked (see DFlashDrafter.__init__)."""
+    For a bundle that cannot be asked (see DFlashDrafter.__init__), and for
+    the memory governor, which charges a selector drafter's gather under
+    tensor split (core/resident_models.meta_gather)."""
     best = 0
     for key, value in dict(meta or {}).items():
         if str(key).endswith(".selector_top_k"):
@@ -161,6 +163,24 @@ def selector_in_metadata(meta: Any) -> int:
             except (TypeError, ValueError):
                 continue
     return best
+
+
+def drafter_n_max(n_max: int, meta: Any) -> Tuple[int, int]:
+    """(the drafts a stream may take in one block, the block) for a drafter
+    whose file's metadata is ``meta``, asked for ``n_max``
+    (model.speculative_n_max). The block is the file's ``dflash.block_size``,
+    16 when it states none (the first DFlash files). DFlash denoises
+    [id_last, mask * (block-1)] in place: at most block-1. The drafter
+    (DFlashDrafter) and the memory governor's draft sizes
+    (core/resident_models.meta_gather) both read it here."""
+    block = 16
+    value = dict(meta or {}).get("dflash.block_size")
+    if value is not None:
+        try:
+            block = int(value)
+        except ValueError:
+            pass
+    return max(1, min(int(n_max), block - 1)), block
 
 
 def walk_lattice(rows: Any, first: int, k: int, top_k: int) -> List[int]:
@@ -206,7 +226,6 @@ class DFlashDrafter:
 
         # SAME placement as the target (see the module docstring's trap).
         t0 = time.perf_counter()
-        block = 16
         from inference.llama_compat import ouro_module
 
         placement = {
@@ -232,12 +251,6 @@ class DFlashDrafter:
         self.mask = int(self.model.special("mask"))
         self.n_vocab = int(self.model.n_vocab)
         meta_all = self.model.metadata()
-        meta = meta_all.get("dflash.block_size")
-        if meta is not None:
-            try:
-                block = int(meta)
-            except ValueError:
-                pass
         # Block attention as the file says (drafter_attends_causally).
         causal_meta = meta_all.get("dflash.attention.causal")
         # DFlash2: the selector's candidates a position (0 = the first kind).
@@ -259,8 +272,7 @@ class DFlashDrafter:
                 )
         # the sliding window (0 = no sliding-window layers: nothing trimmed)
         self.n_swa = max(0, int(self.model.int("n_swa")))
-        # DFlash denoises [id_last, mask * (block-1)] in place: at most block-1.
-        self.n_max = max(1, min(int(n_max), block - 1))
+        self.n_max, block = drafter_n_max(n_max, meta_all)
         self.causal = drafter_attends_causally(causal_meta)
 
         self.ctx: Any = None
@@ -336,6 +348,12 @@ class DFlashDrafter:
         self.n_batch = int(co["n_batch"])
         self.n_ubatch = int(co["n_ubatch"])
         self.n_seq_max = int(co["n_seq_max"])
+        # The most rows one draft batch has held on this context. Under tensor
+        # split a selector drafter's scratch grows with them and lives as long
+        # as the context (the meta backend's gather, a CUDA pool): the memory
+        # governor holds the rest free until they reach its largest batch
+        # (core/resident_models.meta_gather, LlamaCppBackend.drafter_rows).
+        self.rows_drafted = 0
         self._b_inject = ol.Batch(self.n_batch, self.n_embd_enc, self.n_seq_max)
         self._b_draft = ol.Batch(self.n_batch, 0, self.n_seq_max)
         self._attach(target_ctx)
@@ -747,6 +765,7 @@ class DFlashDrafter:
             if rc != 0:
                 self._fail(f"draft decode rc={rc}")
                 return {}
+            self.rows_drafted = max(self.rows_drafted, int(b.n_tokens()))
             if lattice:
                 ptr = self.ctx.get_embeddings_nextn()
                 if not ptr:
