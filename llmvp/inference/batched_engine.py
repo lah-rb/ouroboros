@@ -810,7 +810,7 @@ def build_sampling_params(
     backend's _build_generate_kwargs dict, keyed by SamplingParams' field
     names; a setting given as None is left at SamplingParams' own), the seed,
     the grammar, and the custom samplers the dict asks for. The batched
-    engine's streams and the private vision loop both sample with what this
+    engine's streams and the private generation loop both sample with what this
     builds.
     """
     from inference.llama_compat import sampling

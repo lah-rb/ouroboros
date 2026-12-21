@@ -45,7 +45,7 @@
 # `User: <|IMAGE_START|><|IMAGE_PLACEHOLDER|><|IMAGE_END|>{text}\nAssistant:\n`.
 #
 # PER-MACHINE DEVICE KEYS. main_gpu / split_mode / vision_projector_device /
-# vision_pool_size below describe THIS box (two 3090s since 2026-09-28; a
+# vision_encoders below describe THIS box (two 3090s since 2026-09-28; a
 # 3090 + 3060 before). Another host does not
 # edit them: it adds `paddle-ocr-vl-<host>.yaml` with `extends: paddle-ocr-vl`
 # overriding only the device keys (see paddle-ocr-vl-mac.yaml), restates
@@ -88,10 +88,12 @@
 # loading (muse-glimmer-30b-cuda.yaml, "BUT THE FIRST MISSION RUN"). Memory
 # fits; the two models in one process do not.
 #
-# n_ctx is small ON PURPOSE — the text pool is never used, so paying KV for it
-# would be pure waste. vision_n_ctx is what OCR actually consumes, and 32768 is
-# four times the `-c 8192` per slot the subprocess path was measured under
-# (2026-08-12: numeric recall 0.935 / span 0.900 held at 1, 4 and 8 slots).
+# Until 2026-12-21 n_ctx was small ON PURPOSE — the text pool was never used —
+# and vision_n_ctx 32768 was what OCR consumed: four times the `-c 8192` per
+# slot the subprocess path was measured under (2026-08-12: numeric recall
+# 0.935 / span 0.900 held at 1, 4 and 8 slots). Since the private vision path
+# went (2026-12-21) a crop's cells live in the text pool, so n_ctx is the
+# window OCR lands in (below).
 
 app:
   backend_timeout: 300
@@ -101,8 +103,10 @@ app:
 cache_strategy: batched
 model:
   swa_full: true  # no SWA layers: free; batched requires it
-  # Vision on the private (renderer) path since 2026-12-01 (was handler, kept 2026-10-06 until "an A/B on
-  # real crops"; the operator approved it), the only path since the fork went on 2026-12-11. The A/B
+  # Vision on the BATCHED path since 2026-12-21, the only one once the private path went (operator: an
+  # image is priced once and its tokens live in the model's KV). Before: the private (renderer) path since
+  # 2026-12-01 (was handler, kept 2026-10-06 until "an A/B on real crops"; the operator approved it), the
+  # only path since the fork went on 2026-12-11. The A/B
   # (dev/llama_bindings/paddle_ab.py, RESULTS.md "Paddle's vision path"): 287 PP-DocLayoutV3 crops + 16
   # whole pages from 24 corpus pages, greedy. Against the text layer the private path scores numeric 0.994 /
   # span 0.945 on crops (handler 0.988 / 0.914) and 0.895 / 0.805 on whole pages (0.838 / 0.727), with 0 / 3
@@ -113,52 +117,38 @@ model:
   family: "paddleocr"
   path: /home/lah-rb/models/PaddleOCR-VL-1.6.Q8_0.gguf
   mmproj_path: /home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf
-  # Text pool: minimal. This entry is never a text target.
+  # The text pool, which since 2026-12-21 is where every crop's cells live (an image of up to 1,225
+  # tokens at the projector's cap, plus the prompt and the answer). NOT YET SIZED FOR IT: 4096 was the
+  # minimal pool of a model that was never a text target; the rig measurement sizes it (reference.yaml,
+  # A VISION MODEL, V2: n_ctx >= streams x (largest image's cells + prompt + answer)) together with the
+  # seats (resources.max_concurrent_requests) and vision_batched_max_streams.
   n_ctx: 4096
   model_max_context: 131072  # trained range: GGUF header paddleocr.context_length 131072 (read 2026-12-20)
-  # Vision: the window OCR crops actually land in.
-  vision_n_ctx: 32768
-  # 2, AND MEASURED TO BE THE RIGHT NUMBER — not a hedge any more.
+  # The only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2): crops install on a seat of
+  # the text pool above.
+  vision_batched: true
+  # UNTIL 2026-12-21 a pool of private vision contexts, vision_pool_size 2 x vision_n_ctx 32768, and
+  # MEASURED to be the right width: swept on the real tool over real PDFs, iso-memory (2 x 32768 11.26
+  # pages/min, 4 x 16384 10.37, 8 x 8192 10.82). WIDTH BOUGHT NOTHING: an OCR request is ~80% FIXED
+  # per-request serving cost (~92 ms that scales with neither image area, output length, prompt length nor
+  # n_ctx); only ~14% is encode+decode+transport, and the fixed part did not parallelize across contexts
+  # (dev/OCR_LANE_2026-08-29.md). Raising DEFAULT_LANE_MAX_INFLIGHT["paddle"] with it only deepened the
+  # queue. Whether batched streams pay where private contexts did not is for the rig measurement.
   #
-  # The old reason for 2 was an OOM: the preflight counted ONE vision context
-  # instead of vision_pool_size, approved "1.49GB OK" for 4 x 32768, and then
-  # died building the pool it had just approved. That governor bug is fixed
-  # (llama_cpp_backend.py, "TIMES THE POOL WIDTH"), so the hazard is gone.
-  #
-  # Width was then swept on the real tool over real PDFs, iso-memory
-  # (vision_n_ctx is per CONTEXT, so 2x32768, 4x16384 and 8x8192 all preflight
-  # at 2.09 GB — verified byte-identical). Throughput on one workload:
-  #
-  #     2 x 32768 -> 11.26 pages/min      <- this config
-  #     4 x 16384 -> 10.37 pages/min
-  #     8 x  8192 -> 10.82 pages/min
-  #
-  # WIDTH BUYS NOTHING. An OCR request is ~80% FIXED per-request serving cost
-  # (~92 ms that scales with neither image area, output length, prompt length
-  # nor n_ctx); only ~14% is encode+decode+transport, and the fixed part does
-  # not parallelize across contexts. Do not raise this expecting throughput —
-  # raise DEFAULT_LANE_MAX_INFLIGHT["paddle"] with it and you get a deeper
-  # queue and noisier telemetry. See dev/OCR_LANE_2026-08-29.md.
-  vision_pool_size: 2
-  # One projector copy per vision context, so no crop waits for an encoder
-  # (the copies are shared by the contexts; each is ~0.9 GB on CUDA0). One
-  # copy would save 0.9 GB and its compute buffer at the price of queued
-  # encodes: not measured.
+  # Two projector copies, one per private context until 2026-12-21, so no crop waited for an encoder (each
+  # ~0.9 GB on CUDA0). One copy would save 0.9 GB and its compute buffer at the price of queued encodes:
+  # not measured. Kept at 2 until the rig measurement sizes it against the batched streams.
   vision_encoders: 2
-  # WHAT VISION TAKES ON THIS BOX (2026-12-12, fork-b11372 bundle,
-  # ~/tmp/editing_pass/gpu/k): CUDA0's free memory went 22,606 -> 19,002 MiB
-  # across the first private vision request and settled at 18,848 MiB once
-  # both vision contexts had served one (two projector copies, two 32,768-token
-  # contexts and the encoder's buffers). A 22-megapixel page took the same as
-  # a 2.5-megapixel one: the projector caps the image. The memory governor
-  # holds this free until the model has served a vision request.
-  # The figure since 2026-12-21 is the rig's measurement of 2026-12-20 (the
-  # private path, its one seat decoding text; a 4,096 px page, which the
-  # projector read at its cap, 980 x 980 px = 1,225 image tokens): the
-  # server's own use rose 3,600 MiB on CUDA0 at the first request and 3,736
-  # once both copies had served, nothing on CUDA1 (3,760 until then). Record:
-  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[0].
-  vision_first_request_bytes: {private: {0: 3917479936}}
+  # WHAT VISION TOOK ON THIS BOX, ON THE PRIVATE PATH (gone 2026-12-21), for the record: 2026-12-12
+  # (fork-b11372 bundle, ~/tmp/editing_pass/gpu/k), CUDA0's free memory went 22,606 -> 19,002 MiB across
+  # the first private vision request and settled at 18,848 MiB once both vision contexts had served one
+  # (two projector copies, two 32,768-token contexts and the encoder's buffers); a 22-megapixel page took
+  # the same as a 2.5-megapixel one: the projector caps the image. The rig's measurement of 2026-12-20 (a
+  # 4,096 px page, read at the cap, 980 x 980 px = 1,225 image tokens): +3,600 MiB on CUDA0 at the first
+  # request, 3,736 once both copies had served (dev/vision_cost/results_rig_20261220/
+  # vision_cost_rig_20261220.json, runs[0]); stated as vision_first_request_bytes.private until that path
+  # went. NO BATCHED FIGURE YET: the governor prices the first request (two projector copies plus the
+  # encoder allowance each) until the rig measurement records vision_first_request_bytes.batched (V4).
   # The projector does not follow main_gpu: left alone, mtmd puts it on the
   # first GPU, CUDA0, where muse already sits (that OOM killed the server
   # twice). vision_projector_device names its ggml device instead (a name
@@ -198,8 +188,9 @@ generation:
       dense figure costs the whole batch's wall time.
     costs: >-
       A transcription past 4,096 tokens from a caller that names no budget is
-      cut; at the window it could run to the vision context (32,768, less the
-      image and the prompt). The OCR client names its own budget
+      cut; at the window it could run to the stream's share of the text pool,
+      less the image and the prompt (the 32,768-token private vision context
+      until 2026-12-21). The OCR client names its own budget
       (tools/pdf_extract/extract_batch.py: 4,096).
   # THESE DEFAULTS ARE ALMOST NEVER CONSULTED, and knowing why is the whole
   # story of the "degenerate decode" class. paddlex pins `temperature: 0` in

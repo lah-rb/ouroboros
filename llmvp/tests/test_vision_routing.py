@@ -12,7 +12,8 @@ stream semaphore was process-wide, sized by the first config that used it.
 Now: the SERVING model's flag decides, whoever it is; a secondary is served on
 its own engine, with only the FSM split (which reads the active config's
 family) left out; each model has its own stream gate, sized by its own
-vision_batched_max_streams, and its own phase record.
+vision_batched_max_streams, and its own phase record. Since the private path
+went (2026-12-21) a model without vision_batched serves no vision request.
 """
 
 from __future__ import annotations
@@ -68,9 +69,6 @@ async def test_the_primary_takes_the_batched_path_named_or_not(monkeypatch, mode
     async def _gb(name=None):
         return rig.backend  # the active model's name resolves to the primary
 
-    async def _private(*a, **k):
-        raise AssertionError("the private path served a batched primary")
-
     seen = []
     finish = ci._vision_answer
 
@@ -79,7 +77,6 @@ async def test_the_primary_takes_the_batched_path_named_or_not(monkeypatch, mode
         return finish(raw, family, think, fsm=fsm)
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
-    monkeypatch.setattr(ci, "_run_vision_private", _private)
     monkeypatch.setattr(ci, "_vision_answer", _finish)
     out = await ci.run_vision_completion(messages=rig.msgs, model=model)
     assert out.handler == "batched-engine" and out.vision_model == "muse"
@@ -107,9 +104,6 @@ async def test_a_secondary_with_batched_vision_is_served_on_its_own_engine(
     async def _gb(name=None):
         return rig.backend if name == "paddle" else primary
 
-    async def _private(*a, **k):
-        raise AssertionError("the private path served a batched secondary")
-
     def _no_fsm(*a, **k):
         raise AssertionError("the active config's FSM split ran on a secondary")
 
@@ -121,7 +115,6 @@ async def test_a_secondary_with_batched_vision_is_served_on_its_own_engine(
         return finish(raw, family, think, fsm=fsm)
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
-    monkeypatch.setattr(ci, "_run_vision_private", _private)
     monkeypatch.setattr(ci, "_strip_delimiter", _no_fsm)
     monkeypatch.setattr(ci, "_vision_answer", _finish)
     out = await ci.run_vision_completion(messages=rig.msgs, model="paddle", effort=60)
@@ -136,30 +129,26 @@ async def test_a_secondary_with_batched_vision_is_served_on_its_own_engine(
 
 
 @pytest.mark.asyncio
-async def test_a_secondary_without_batched_vision_keeps_the_private_path(
-    monkeypatch,
-):
+async def test_a_secondary_without_batched_vision_is_refused(monkeypatch):
+    """The private path served it until 2026-12-21; since then a model whose
+    config does not set vision_batched serves no vision request, secondary or
+    primary, and says so by name."""
     from core import inference as ci
 
     rig = batched_vision_rig(monkeypatch, _answer)
     _serving(rig, "ovis-ocr2", batched=False)
-    entered = []
 
     async def _gb(name=None):
         return rig.backend if name == "ovis-ocr2" else _Untouchable()
 
-    async def _batched(*a, **k):
+    async def _batched(*a, **k):  # pragma: no cover — must not be reached
         raise AssertionError("batched vision entered with the flag off")
-
-    async def _private(backend, *a, fsm, **k):
-        entered.append((backend, fsm))
-        return ci.VisionOutcome(text="private")
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
     monkeypatch.setattr(ci, "_run_vision_batched", _batched)
-    monkeypatch.setattr(ci, "_run_vision_private", _private)
-    await ci.run_vision_completion(messages=rig.msgs, model="ovis-ocr2")
-    assert entered == [(rig.backend, False)]
+    with pytest.raises(RuntimeError, match="'ovis-ocr2' serves no vision request"):
+        await ci.run_vision_completion(messages=rig.msgs, model="ovis-ocr2")
+    assert rig.calls == []
 
 
 # ── the stream gate: one per model ────────────────────────────────────

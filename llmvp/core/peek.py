@@ -9,9 +9,10 @@ to add a peek ... that returns the generation up to the point of request for
 thinking and response blocks").
 
 Both decode paths register the raw text here as it streams, keyed by the
-caller's request id: the batched relay (``_batched_stream``) and the private
-vision loop (``generate_stream_sync``), which between them carry completions,
-streams, session turns and vision answers. ``view`` splits a snapshot into
+caller's request id: the batched relay (``_batched_stream``), which carries
+completions, streams, session turns and vision answers, and the private
+generation loop (``generate_stream_sync``; the private vision path's until it
+went on 2026-12-21). ``view`` splits a snapshot into
 thinking and answer with the same FSM labeller the completion path runs at the
 end of a turn.
 
@@ -58,8 +59,8 @@ class LiveGeneration:
 
 class PeekRegistry:
     """In-flight generations plus the last few finished ones. Thread-safe:
-    the private vision loop appends from a worker thread, the batched path
-    from the event loop."""
+    the private generation loop appends from a worker thread, the batched
+    path from the event loop."""
 
     def __init__(self, recent: int = RECENT) -> None:
         self._lock = threading.Lock()

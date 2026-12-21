@@ -2,13 +2,14 @@
 
 Three properties matter more than the feature working:
 
-1. The vision instance is NEVER a seat of the text path's context. The private
-   path works on seq 0 of its own single-sequence context (the fork's
-   MTMDChatHandler, until 2026-12-11, was hard-coded to seq_id=0 and called
-   memory_clear(True) on a prefix mismatch, clearing EVERY sequence: on a
-   shared context that destroys every pinned head and band, and the text path
-   keeps running afterwards producing wrong output with no error at all).
-   Pinned in test_vision_pool.py, where the pool is built.
+1. A vision install touches its own seat and nothing else of the text
+   path's context (the fork's MTMDChatHandler, until 2026-12-11, was
+   hard-coded to seq_id=0 and called memory_clear(True) on a prefix mismatch,
+   clearing EVERY sequence: on a shared context that destroys every pinned
+   head and band, and the text path keeps running afterwards producing wrong
+   output with no error at all). Until 2026-12-21 the private path kept to
+   seq 0 of a single-sequence context of its own; since it went, the batched
+   install's own guards pin this (test_vision_batched_install.py).
 2. Vision is INERT until called. A config that declares a projector must not
    change one byte of the text path.
 3. Image intake is a SECURITY boundary, not a convenience.
@@ -218,7 +219,7 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
         make_config(
             model_extra={
                 "mmproj_path": "/nonexistent/mmproj.gguf",
-                "vision_n_ctx": 4096,
+                "vision_batched": True,
                 "vision_image_roots": ["/tmp"],
             }
         )

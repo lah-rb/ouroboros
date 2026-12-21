@@ -1,9 +1,8 @@
 """One pool of projector copies per loaded model (backend ``vision_encoders``,
-model.vision_encoders), shared by the private vision contexts and batched
-vision: a context costs KV only, a request leases a copy for its tokenize +
-encode + install and gives it back, and no copy serves two requests at once.
-Each private context loaded a projector copy of its own before, beside the
-batched path's pool.
+model.vision_encoders): a batched vision request leases a copy for its
+tokenize + encode + install and gives it back, and no copy serves two requests
+at once. (Until 2026-12-21 the private vision contexts leased from the same
+pool; each had loaded a projector copy of its own before that.)
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ def mtmd(monkeypatch):
     return _Mtmd
 
 
-def _backend(*, pool=2, encoders=1, batched=True):
+def _backend(*, encoders=1, batched=True):
     config = SimpleNamespace(
         cache_strategy="batched",
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
@@ -50,31 +49,24 @@ def _backend(*, pool=2, encoders=1, batched=True):
             family="",
             name="paddle",
             mmproj_path="/proj.gguf",
-            vision_pool_size=pool,
             vision_encoders=encoders,
             vision_batched=batched,
-            vision_n_ctx=64,
         ),
     )
     b = LlamaCppBackend(schema_config(config))
     model = object()
-    b._primary_instance = SimpleNamespace(
-        _model=model,
-        sibling=lambda n_ctx, n_seq_max: SimpleNamespace(_model=model),
-    )
+    b._primary_instance = SimpleNamespace(_model=model)
     b._ready_event.set()  # generation_guard waits on it
     return b, model
 
 
 @pytest.mark.asyncio
-async def test_the_private_contexts_load_no_projector_and_the_pool_loads_once(mtmd):
-    b, model = _backend(pool=2, encoders=1)
-    await b._build_vision_pool()
-    assert len(b._vision_instances) == 2
-    assert mtmd.loads == []  # a private context is KV only
+@pytest.mark.parametrize("encoders", [1, 2])
+async def test_the_pool_loads_its_copies_once(mtmd, encoders):
+    b, model = _backend(encoders=encoders)
     pool = await b.vision_encoders()
     assert await b.vision_encoders() is pool  # one pool per model
-    assert [(p, m) for p, m, _ in mtmd.loads] == [("/proj.gguf", model)]
+    assert [(p, m) for p, m, _ in mtmd.loads] == [("/proj.gguf", model)] * encoders
 
 
 def _placed(b, ouro_test_binding, *, gpu=True):
@@ -102,7 +94,7 @@ async def test_every_copy_loads_where_the_config_places_it(
     """The governor charges the projector to vision_projector_device
     (resident_models.projector_device); a pool that dropped the option put
     every copy on device 0, the live OOM test_resident_models records."""
-    b, model = _backend(pool=1, encoders=2)
+    b, model = _backend(encoders=2)
     want = {**_placed(b, ouro_test_binding, gpu=gpu), "image_max_tokens": 777}
     await b.vision_encoders()
     assert mtmd.loads == [("/proj.gguf", model, want)] * 2
@@ -165,44 +157,79 @@ def _watch_copies(monkeypatch, meet: int = 1):
     return seen
 
 
+def _loaded_pool(size: int):
+    """The model's pool of projector copies (MtmdEncoderPool), each copy
+    already loaded."""
+    from inference.vision_batched import MtmdEncoderPool
+
+    pool = MtmdEncoderPool("mmproj.gguf", size=size)
+    for enc in pool._encoders:
+        enc._ctx, enc._marker = "MTMD", "<__media__>"
+    return pool
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoders", [1, 2])
-async def test_two_private_requests_never_lease_one_copy_at_once(monkeypatch, encoders):
-    from conftest import private_vision_rig
-
-    r = private_vision_rig(monkeypatch, encoders=encoders, contexts=2)
-    seen = _watch_copies(monkeypatch, meet=encoders)
-    outs = await asyncio.gather(
-        *(
-            r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
-            for _ in range(2)
-        )
-    )
-    assert all(o is not None for o in outs)
-    assert seen["peak"] == 1  # one request per copy
-    assert len(seen["copies"]) == encoders
-    assert seen["overlap"] == encoders  # two copies serve two at once
-
-
-@pytest.mark.asyncio
-async def test_a_private_and_a_batched_request_share_the_one_copy_in_turn(
-    monkeypatch,
-):
-    from conftest import batched_vision_rig, private_vision_rig
-
-    r = private_vision_rig(monkeypatch, encoders=1, contexts=1)
+async def test_two_batched_requests_never_lease_one_copy_at_once(monkeypatch, encoders):
+    """Through the request path: the lease covers the split, so with one copy
+    the two requests take it in turn, and with two each takes its own at
+    once. (Until 2026-12-21 the same held for a private and a batched request
+    sharing the copy.)"""
+    import inference.vision_batched as vb
+    from conftest import batched_vision_rig
+    from core import inference as ci
 
     async def _generate(**kw):
         kw["instance"]._last_completion_tokens = [1]
         return "ok"
 
-    rb = batched_vision_rig(monkeypatch, _generate, pool=r.pool)
-    seen = _watch_copies(monkeypatch)
-    private, batched = await asyncio.gather(
-        r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0),
-        r.ci._run_vision_batched(rb.backend, rb.mcfg, rb.msgs, None, [], 100, 0.0),
+    monkeypatch.setattr(
+        vb.MtmdEncoder,
+        "split_prompt",
+        lambda self, *a: SimpleNamespace(text2=[1, 2], free=lambda: None),
     )
-    assert private is not None and batched is not None
-    assert batched.handler == "batched-engine"
-    assert seen["peak"] == 1 and seen["overlap"] == 1
-    assert len(seen["copies"]) == 1
+    r = batched_vision_rig(monkeypatch, _generate, pool=_loaded_pool(encoders))
+    seen = _watch_copies(monkeypatch, meet=encoders)
+    outs = await asyncio.gather(
+        *(
+            ci._run_vision_batched(r.backend, r.mcfg, r.msgs, None, [], 100, 0.0)
+            for _ in range(2)
+        )
+    )
+    assert all(o.handler == "batched-engine" for o in outs)
+    assert seen["peak"] == 1  # one request per copy
+    assert len(seen["copies"]) == encoders
+    assert seen["overlap"] == encoders  # two copies serve two at once
+
+
+# ── teardown ──────────────────────────────────────────────────────────
+
+
+def test_shutdown_closes_every_projector_before_the_model():
+    """Each projector context binds the model and holds the projector's
+    weights on its device: the model's encoder pool and the head-image
+    projector. shutdown() closes them all before the primary (the model)
+    goes; a resident secondary's unload left them to garbage collection
+    after the model. (Moved from test_vision_pool.py when the private vision
+    contexts it also closed went, 2026-12-21.)"""
+    from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
+
+    closed = []
+
+    def _projector(name):
+        enc = MtmdEncoder("/proj.gguf")
+        enc._ctx = SimpleNamespace(close=lambda: closed.append(name))
+        return enc
+
+    b, _ = _backend()
+    pool = MtmdEncoderPool("/proj.gguf", size=2)
+    for i, enc in enumerate(pool._encoders):
+        enc._ctx = SimpleNamespace(close=lambda i=i: closed.append(f"pool {i}"))
+    b._vision_encoder_pool = pool
+    b._head_encoder = _projector("head")
+    b._primary_instance = SimpleNamespace(close=lambda: closed.append("primary"))
+
+    asyncio.run(b.shutdown())
+
+    assert closed == ["pool 0", "pool 1", "head", "primary"]
+    assert b._vision_encoder_pool is None and b._head_encoder is None

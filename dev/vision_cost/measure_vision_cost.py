@@ -3,36 +3,31 @@
 
 WHY (operator, 2026-12-20): "I would like to see measurements made today that declare the cost then I will want to
 full account for that cost before proceeding. Most of these seem too expensive for the size of the adapters." A held
-change would size every private vision context at the model's per-stream window instead of model.vision_n_ctx; its
-arithmetic priced large vision costs. This tool measures what the first vision request on each path really takes,
-and splits it into the parts llama.cpp and mtmd log.
+change would have sized every private vision context at the model's per-stream window instead of model.vision_n_ctx;
+its arithmetic priced large vision costs. This tool measures what the first vision request really takes, and splits
+it into the parts llama.cpp and mtmd log. Since 2026-12-21 the batched path is the only vision path (the private one
+went, and the held change with it), so that is the path measured; the records of 2026-12-20 also hold the private
+path's runs and llama.cpp's no_alloc sizing of its context, which this tool no longer makes.
 
 WHAT ONE RUN DOES (one config, the normal boot):
   1. Prices the config the governor's way, in a short-lived subprocess BEFORE the boot (it has to load the
      bundle to enumerate the cards, so it must not live beside the measured server): core/resident_models.py's
-     vision_cost and first_vision_by_device, as they stand, the recorded vision_first_request_bytes, and the
-     same functions with vision_n_ctx at the per-stream window (the held change's price).
+     vision_cost and first_vision_by_device, as they stand, and the recorded vision_first_request_bytes.
   2. Points llmvp/active_config.txt at the config and boots it with `llmvp.py --backend` (the pointer is put back
      afterwards, or removed if there was none). The server's pid is recorded; only that pid is ever signalled.
-  3. Keeps every seat decoding text: all seats for the private path; all but one for the batched path (the vision
-     stream takes the last seat, so every seat is decoding when it runs). Waits until the server's own memory is
-     steady, then records it.
+  3. Keeps every seat but one decoding text (the vision stream takes the last seat, so every seat is decoding when
+     it runs). Waits until the server's own memory is steady, then records it.
   4. Sends vision requests at the largest image the model reads (a 4096 x 4096 PNG by default: larger than every
-     projector's pixel cap, so the projector shrinks it to its own maximum): the batched path first (no model
-     named), then the private path (the config named). One request more than the copies a path round-robins
-     (vision_encoders projector copies, vision_pool_size private contexts), so the last one should add nothing.
+     projector's pixel cap, so the projector shrinks it to its own maximum) on the batched path. One request more
+     than the projector copies the requests round-robin over (vision_encoders), so the last one should add nothing.
      Memory is recorded after each. A request that does not answer within --vision-timeout ends the run: the
      server is read as it stands (health, the cards' utilisation, its busiest threads) and stopped.
-  5. Harvests, from the server log segment of the boot and of each request: model buffers, KV buffers of the main
-     and of each private context, recurrent state, compute buffers, output buffers, the tensor-split all-reduce
+  5. Harvests, from the server log segment of the boot and of each request: model buffers, KV buffers of every
+     llama context, recurrent state, compute buffers, output buffers, the tensor-split all-reduce
      staging, the projector (clip) load size and the encoder's reserved compute buffer.
   6. Stops the server (SIGTERM to its pid, SIGKILL after 60 s). Then, with the cards free again:
-     a. one projector copy alone, in a process of its own (the text model vocab-only): the projector's load and
-        how far its encoder's compute buffer grows at the test image, which no release build logs;
-     b. llama.cpp's own sizing of a private context, the model loaded no_alloc (nothing is allocated), at
-        vision_n_ctx (checked against the logged allocation), twice that, and the per-stream window (the held
-        change); for a sliding-window model that keeps a full-size window cache (swa_full), also with a windowed
-        one.
+     one projector copy alone, in a process of its own (the text model vocab-only): the projector's load and how
+     far its encoder's compute buffer grows at the test image, which no release build logs.
   7. Writes one JSON record: <out-dir>/<stem>.json, appended to <out-dir>/records.jsonl; the server log segment
      goes beside it.
 
@@ -80,7 +75,8 @@ DEFAULT_LLMVP = REPO / "llmvp"
 MiB = 1024 * 1024
 
 # The handler names the server reports for each path (core/inference.py VisionOutcome.handler).
-PATH_HANDLER = {"batched": "batched-engine", "private": "private-renderer"}
+# (The private path's "private-renderer" went with that path on 2026-12-21.)
+PATH_HANDLER = {"batched": "batched-engine"}
 
 TEXT_PROMPT = (
     "Write a very long, detailed technical essay on the geology of the European Alps: plate tectonics, nappe "
@@ -99,7 +95,7 @@ def say(*a: Any) -> None:
 
 # A 5 x 7 bitmap font (stdlib only, no Pillow on these machines' LLMVP interpreter): the test image carries lines of
 # printed text so that an OCR model reads something and every model writes tokens (a decode that writes nothing never
-# exercises the private context's generation step).
+# exercises the generation step).
 _FONT = {
     "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
     "B": ("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
@@ -391,10 +387,6 @@ _RX = {
     ),
     "mtmd_ready": re.compile(r"mtmd context ready \(projector=([^,)]+)"),
     "encoder_pool": re.compile(r"vision encoder pool ready: (\d+) projector copies"),
-    "vision_instance": re.compile(
-        r"Vision instance ready — private context n_ctx=(\d+)"
-    ),
-    "vision_pool": re.compile(r"vision pool ready: (\d+) context\(s\) @ n_ctx (\d+)"),
     "vision_phases": re.compile(r"vision phases: (.*)"),
     "image_tokens": re.compile(r"image tokens (\d+)"),
     "image_batch": re.compile(r"decoding image batch \d+/\d+, n_tokens_batch = (\d+)"),
@@ -536,7 +528,7 @@ def parse_log(text: str, split_devices: list) -> dict:
             m = _RX["clip_hparam"].search(line)
             if m and clip is not None:
                 clip["hparams"][m.group(1)] = m.group(2)
-            for key in ("mtmd_ready", "encoder_pool", "vision_instance", "vision_pool"):
+            for key in ("mtmd_ready", "encoder_pool"):
                 m = _RX[key].search(line)
                 if m:
                     out["vision"].setdefault(key, []).append(m.groups())
@@ -971,8 +963,7 @@ def measure(a: argparse.Namespace) -> int:
 
     # 1. the governor's price, before anything is loaded (the pricing process enumerates the cards and exits)
     say(f"[{stem}] pricing the config the governor's way")
-    held = ["--held-window", str(a.held_window)] if a.held_window else []
-    price = internal(python, llmvp, ["--internal-price", a.config, *held], timeout=600)
+    price = internal(python, llmvp, ["--internal-price", a.config], timeout=600)
     rec["governor"] = price
     if "error" in price:
         say("pricing failed:", price.get("error"), price.get("stderr_tail", "")[-800:])
@@ -1116,7 +1107,7 @@ def measure(a: argparse.Namespace) -> int:
         rec["paths"] = {}
         failed = None
         for path in paths:
-            n_text = seats - 1 if path == "batched" else seats
+            n_text = seats - 1  # the vision stream takes the last seat
             if a.text_streams is not None:
                 n_text = min(a.text_streams, n_text)
             load.grow_to(n_text)
@@ -1131,13 +1122,7 @@ def measure(a: argparse.Namespace) -> int:
                 "requests": [],
             }
             rec["paths"][path] = pr
-            n_req = (
-                max(
-                    facts["vision_encoders"],
-                    facts["vision_pool_size"] if path == "private" else 1,
-                )
-                + 1
-            )
+            n_req = facts["vision_encoders"] + 1
             before = st["snapshot"]
             prev = before
             for i in range(n_req):
@@ -1146,7 +1131,7 @@ def measure(a: argparse.Namespace) -> int:
                 r = vision_request(
                     srv,
                     uri,
-                    stem if path == "private" else None,
+                    None,
                     a.vision_max_tokens,
                     a.vision_prompt,
                     a.vision_timeout,
@@ -1157,8 +1142,8 @@ def measure(a: argparse.Namespace) -> int:
                     failed = f"{path} request {i + 1}: {r['errors'][0][:200]}"
                 elif r.get("handler") != PATH_HANDLER[path]:
                     rec["notes"].append(
-                        f"{path} request {i + 1} was served by {r.get('handler')!r}, not {PATH_HANDLER[path]!r}: "
-                        "the path fell back (see the server log); its figures are the serving path's"
+                        f"{path} request {i + 1} was served by {r.get('handler')!r}, not {PATH_HANDLER[path]!r} "
+                        "(see the server log)"
                     )
                 elif not r.get("generatedTokens"):
                     rec["notes"].append(
@@ -1275,11 +1260,6 @@ def measure(a: argparse.Namespace) -> int:
             )
             for i in range(len(steps) - 1)
         }
-    # 6b. llama.cpp's own sizing of a private context at vision_n_ctx and at the window (no_alloc: nothing allocated)
-    if booted and not a.no_dry:
-        rec["context_sizing"] = dry_sizing(
-            python, llmvp, a.config, rec, facts, split_devices
-        )
     rec["finished"] = _dt.datetime.now().isoformat(timespec="seconds")
     return write(rec, out_dir, stem)
 
@@ -1313,62 +1293,6 @@ def account(entry: dict) -> dict:
     }
 
 
-def dry_sizing(
-    python: str, llmvp: Path, config: str, rec: dict, facts: dict, split_devices: list
-) -> dict:
-    """llama.cpp's reserve for one private context at vision_n_ctx (checked against the logged allocation) and at
-    the per-stream window, the held change's size."""
-    # the private context the server built: on the private path's first request, or on a batched request that fell
-    # back to the private path
-    real = None
-    for pr in rec.get("paths", {}).values():
-        for q in pr.get("requests", []):
-            for c in q["log"]["contexts"]:
-                if c["params"].get("n_seq_max") == "1" and real is None:
-                    real = c
-    n_rs = int((real or {}).get("params", {}).get("n_rs_seq", 0) or 0)
-    out: dict = {"real_private_context": real, "n_rs_seq": n_rs}
-    window = int(rec["governor"]["held_change"]["vision_n_ctx"])
-    # vision_n_ctx (checked against the logged allocation), the held change's window, and twice vision_n_ctx: three
-    # points show which buffers grow with the context and how
-    sizes = sorted({facts["vision_n_ctx"], 2 * facts["vision_n_ctx"], window})
-    for n in sizes:
-        say(
-            f"[{facts['name']}] llama.cpp no_alloc sizing of a private context at n_ctx {n}"
-        )
-        r = internal(
-            python,
-            llmvp,
-            ["--internal-dry", config, "--n-ctx", str(n), "--n-rs-seq", str(n_rs)],
-            timeout=1800,
-        )
-        out[str(n)] = r
-    # A sliding-window model whose private context inherits swa_full (a full-size cache for its window layers too):
-    # what the same context would take with a windowed cache, the context the private path could use instead (not a
-    # setting LLMVP offers; sized for the record)
-    if facts.get("swa_full") and real and len(real.get("kv_lines") or []) >= 2:
-        for n in sorted({facts["vision_n_ctx"], window}):
-            say(
-                f"[{facts['name']}] llama.cpp no_alloc sizing at n_ctx {n} with a windowed sliding-window cache"
-            )
-            r = internal(
-                python,
-                llmvp,
-                [
-                    "--internal-dry",
-                    config,
-                    "--n-ctx",
-                    str(n),
-                    "--n-rs-seq",
-                    str(n_rs),
-                    "--swa-window",
-                ],
-                timeout=1800,
-            )
-            out[f"{n}_swa_window"] = r
-    return out
-
-
 def write(rec: dict, out_dir: Path, stem: str) -> int:
     path = out_dir / f"{stem}.json"
     path.write_text(json.dumps(rec, indent=1, default=str))
@@ -1391,7 +1315,7 @@ def _jsonable(d: Any) -> Any:
     return d
 
 
-def internal_price(name: str, held_window: Optional[int] = None) -> None:
+def internal_price(name: str) -> None:
     """The governor's price for ``name`` (core/resident_models.py, called, not re-implemented) and the config facts
     the measurement needs."""
     import dataclasses
@@ -1417,8 +1341,6 @@ def internal_price(name: str, held_window: Optional[int] = None) -> None:
             "n_ctx": m.n_ctx,
             "model_max_context": m.model_max_context,
             "stream_context_limit": m.stream_context_limit,
-            "vision_n_ctx": m.vision_n_ctx,
-            "vision_pool_size": m.vision_pool_size,
             "vision_encoders": m.vision_encoders,
             "vision_batched": m.vision_batched,
             "vision_paths": list(m.vision_paths),
@@ -1451,7 +1373,7 @@ def internal_price(name: str, held_window: Optional[int] = None) -> None:
         "vision_copies": dataclasses.asdict(rm.vision_copies(cfg)),
         "unmeasured_encoder_bytes": rm.UNMEASURED_ENCODER_BYTES,
     }
-    cost = rm.vision_cost(cfg, per_tok)
+    cost = rm.vision_cost(cfg)
     out["vision_cost_bytes"] = {**dataclasses.asdict(cost), "total": cost.total}
     paths = list(m.vision_paths)
     # what the governor holds today: the recorded figure where there is one, else the formula
@@ -1465,20 +1387,6 @@ def internal_price(name: str, held_window: Optional[int] = None) -> None:
     formula.model.vision_first_request_bytes = None
     out["formula_first_request_bytes"] = {
         p: rm.first_vision_by_device(formula, [p]) for p in paths
-    }
-    # the held change: every private vision context at the per-stream window (--held-window: the window the
-    # held change's own config gives, where it also moves n_ctx)
-    window = int(held_window or m.stream_context_limit)
-    held = formula.model_copy(deep=True)
-    held.model.vision_n_ctx = window
-    hcost = rm.vision_cost(held, per_tok)
-    out["held_change"] = {
-        "vision_n_ctx": window,
-        "window_source": "--held-window" if held_window else "stream_context_limit",
-        "vision_cost_bytes": {**dataclasses.asdict(hcost), "total": hcost.total},
-        "formula_first_request_bytes": {
-            p: rm.first_vision_by_device(held, [p]) for p in paths
-        },
     }
     print(json.dumps(_jsonable(out)))
 
@@ -1568,84 +1476,6 @@ def internal_encoder(name: str, side: int) -> None:
     print(json.dumps(_jsonable(out)))
 
 
-def internal_dry(
-    name: str, n_ctx: int, n_rs_seq: int, swa_window: bool = False
-) -> None:
-    """llama.cpp's sizing of one private vision context of ``n_ctx`` cells on ``name``'s model: the model loaded
-    with no_alloc (no weights, KV or compute buffer is allocated) and a context built from the config's context
-    options the way the private path's sibling is (n_seq_max 1, n_ctx replaced, the primary's n_rs_seq); every
-    llama.cpp log line is captured and parsed."""
-    import logging
-
-    sys.path.insert(0, os.getcwd())
-    logging.basicConfig(level=logging.WARNING)
-    from core.config import load_named_config, set_config
-
-    cfg = load_named_config(name)
-    set_config(cfg)
-    m = cfg.model
-    if m.ouro_env:
-        os.environ.update({str(k): str(v) for k, v in dict(m.ouro_env).items()})
-    from inference.llama_compat import llama_class, ouro_module
-    from inference.load_options import context_options, model_options
-
-    bundle = ouro_module().loaded()
-    lines: list = []
-    buf = {"s": ""}
-
-    def cb(level: int, text: str) -> None:
-        buf["s"] += text
-        while "\n" in buf["s"]:
-            ln, buf["s"] = buf["s"].split("\n", 1)
-            lines.append(ln)
-
-    bundle.set_log(cb)
-    mo = model_options(m)
-    # no_alloc places every tensor without allocating it; llama.cpp asserts against no_alloc with mmap, and nothing is
-    # read, so the file is not mapped either
-    mo["no_alloc"] = True
-    mo["load_mode"] = "none"
-    co = context_options(
-        m, n_seq_max=1, n_threads=cfg.resources.cpu_threads, n_rs_seq=n_rs_seq
-    )
-    co = dict(co, n_ctx=int(n_ctx), n_seq_max=1)
-    if swa_window:
-        co["swa_full"] = False
-    err = None
-    try:
-        Llama = llama_class()
-        inst = Llama(str(m.path), mo, co, seed=0, verbose=False)
-        inst.close()
-    except Exception as exc:  # noqa: BLE001
-        err = repr(exc)[:600]
-    text = "\n".join(lines)
-    shares = None
-    try:
-        from core import resident_models as rm
-
-        shares = rm.split_shares(cfg)
-    except Exception:  # noqa: BLE001
-        pass
-    split_devices = sorted(int(k) for k in shares) if shares else [int(m.main_gpu)]
-    parsed = parse_log(text, split_devices)
-    out = {
-        "n_ctx": n_ctx,
-        "n_rs_seq": n_rs_seq,
-        "context_options": co,
-        "error": err,
-        "contexts": parsed["contexts"],
-        "log_excerpt": [
-            ln
-            for ln in lines
-            if re.search(
-                r"llama_context|llama_kv_cache|llama_memory|sched_reserve|compute buffer|KV buffer|RS buffer|no_alloc",
-                ln,
-            )
-        ][:80],
-    }
-    print(json.dumps(_jsonable(out)))
-
-
 # ── command line ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -1703,7 +1533,7 @@ def main() -> int:
         "--text-streams",
         type=int,
         default=None,
-        help="cap the text streams of the load (default: every seat; the batched path: every seat but one). "
+        help="cap the text streams of the load (default: every seat but one). "
         "0 measures vision on an idle server",
     )
     ap.add_argument(
@@ -1751,33 +1581,14 @@ def main() -> int:
         default=512,
         help="refuse when another process holds more (CUDA)",
     )
-    ap.add_argument(
-        "--no-dry",
-        action="store_true",
-        help="skip llama.cpp's no_alloc sizing at the window",
-    )
-    ap.add_argument(
-        "--held-window",
-        type=int,
-        default=None,
-        help="the private context size the held change gives (default: the config's per-stream window, "
-        "stream_context_limit); for a config the held change also moves n_ctx on, its new window",
-    )
     ap.add_argument("--internal-price", metavar="CONFIG", help=argparse.SUPPRESS)
     ap.add_argument(
         "--no-encoder", action="store_true", help="skip the projector-alone measurement"
     )
-    ap.add_argument("--internal-dry", metavar="CONFIG", help=argparse.SUPPRESS)
     ap.add_argument("--internal-encoder", metavar="CONFIG", help=argparse.SUPPRESS)
-    ap.add_argument("--n-ctx", type=int, help=argparse.SUPPRESS)
-    ap.add_argument("--n-rs-seq", type=int, default=0, help=argparse.SUPPRESS)
-    ap.add_argument("--swa-window", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     if a.internal_price:
-        internal_price(a.internal_price, a.held_window)
-        return 0
-    if a.internal_dry:
-        internal_dry(a.internal_dry, a.n_ctx, a.n_rs_seq, a.swa_window)
+        internal_price(a.internal_price)
         return 0
     if a.internal_encoder:
         internal_encoder(a.internal_encoder, a.image_side)

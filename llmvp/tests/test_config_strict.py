@@ -100,6 +100,8 @@ def _archived(path) -> bool:
 _POOL_REFUSAL = re.compile(r"went with pool mode on 2026-12-11")
 #: How a removal that went with the llama-cpp-python fork reads (2026-12-11).
 _FORK_REFUSAL = re.compile(r"went with the llama-cpp-python fork on 2026-12-11")
+#: How a removal that went with the private vision path reads (2026-12-21).
+_VISION_REFUSAL = re.compile(r"went with the private vision path on 2026-12-21")
 
 
 def _load(path):
@@ -126,16 +128,16 @@ def test_every_config_loads_strictly_through_the_real_loader(path):
     stale key anywhere fails here, naming the config. archive/ holds records
     kept as they ran: one either loads, or is refused BY NAME for what was
     removed on 2026-12-11 (pool mode: a pool-only key or a pool strategy; the
-    fork: a key that went with it)."""
+    fork: a key that went with it) or on 2026-12-21 (the private vision path:
+    its window, its count, its first-request figure)."""
     if not _archived(path):
         _load(path)
         return
     try:
         _load(path)
     except ValueError as exc:
-        assert _POOL_REFUSAL.search(str(exc)) or _FORK_REFUSAL.search(str(exc)), str(
-            exc
-        )
+        refusals = (_POOL_REFUSAL, _FORK_REFUSAL, _VISION_REFUSAL)
+        assert any(r.search(str(exc)) for r in refusals), str(exc)
 
 
 def _was_pool(path) -> bool:
@@ -270,6 +272,40 @@ def test_each_key_that_went_with_the_fork_is_refused_with_its_line(section, key)
     assert "went with the llama-cpp-python fork on 2026-12-11" in expected
     if equivalent:
         assert f"the ouro_llama equivalent is {equivalent}" in expected
+
+
+@pytest.mark.parametrize("section,key", sorted(C.REMOVED_VISION_KEYS))
+def test_each_key_that_went_with_the_private_vision_path_is_refused(section, key):
+    """The same mechanism for the private vision path (removed 2026-12-21):
+    its contexts' window and count, and its member of the first-request
+    figure (a key inside a map: the section names the map), one line each,
+    with the batched equivalent. No migration: the config is refused."""
+    equivalent = C.REMOVED_VISION_KEYS[(section, key)]
+    where = f"{section}.{key}"
+    if "." in section:
+        top, inner = section.split(".", 1)
+        raw = _raw(**{top: {inner: {key: {0: 1}}}})
+    else:
+        raw = _raw(**{section: {key: 1}})
+    expected = C.removed_key_message(where, equivalent, "vision")
+    with pytest.raises(ValidationError) as err:
+        Config(**raw)
+    assert expected in str(err.value)
+    assert "went with the private vision path on 2026-12-21" in expected
+    assert f"the batched vision equivalent is {equivalent}" in expected
+
+
+def test_a_batched_first_request_figure_is_no_removed_key():
+    """The figure's surviving member loads; only the private one is refused."""
+    raw = _raw(
+        model={
+            "mmproj_path": "/p.gguf",
+            "vision_batched": True,
+            "vision_first_request_bytes": {"batched": {0: 1}},
+        }
+    )
+    assert C.removed_refusals(raw) == []
+    assert Config(**raw).model.vision_paths == ("batched",)
 
 
 def test_the_archive_holds_a_record_refused_for_the_fork():

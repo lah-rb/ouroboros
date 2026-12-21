@@ -17,7 +17,6 @@ Now:
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 from types import SimpleNamespace
 
@@ -139,7 +138,7 @@ def test_the_prompt_reads_the_one_resolution_it_is_handed():
 # ── run_vision_completion: one resolution, handed down and reported ────
 
 
-def _backend(mcfg, *, inst=None):
+def _backend(mcfg):
     class _Backend:
         config = SimpleNamespace(
             model=mcfg,
@@ -149,14 +148,6 @@ def _backend(mcfg, *, inst=None):
             prompt=SimpleNamespace(persona_file="", tools_file=""),
         )
         vision_paths_served: set = set()
-
-        @contextlib.asynccontextmanager
-        async def acquire_vision_instance(self):
-            yield inst
-
-        @contextlib.asynccontextmanager
-        async def generation_guard(self):
-            yield
 
     return _Backend()
 

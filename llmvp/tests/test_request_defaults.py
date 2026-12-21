@@ -130,6 +130,7 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
         model_extra={
             "name": "sec",
             "mmproj_path": "/x/mmproj.gguf",
+            "vision_batched": True,
             "model_max_context": 16384,
         },
         generation_extra={"temperature_default": 0.0},
@@ -140,22 +141,19 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
         config = secondary
         vision_paths_served: set = set()
 
-        async def acquire_vision_instance(self):  # pragma: no cover - never reached
-            raise AssertionError
-
     backend = _Backend()
 
     async def _get_backend(model=None):
         return backend
 
-    async def _private(
-        backend, mcfg, messages, effort, stops, resolved_max, resolved_temp, *, fsm=True
+    async def _batched(
+        backend, mcfg, messages, effort, stops, resolved_max, resolved_temp, *, fsm
     ):
         seen.update(max=resolved_max, temp=resolved_temp)
         return ci.VisionOutcome(text="ok")
 
     monkeypatch.setattr(ci, "_get_backend", _get_backend)
-    monkeypatch.setattr(ci, "_run_vision_private", _private)
+    monkeypatch.setattr(ci, "_run_vision_batched", _batched)
     msgs = [
         {
             "role": "user",

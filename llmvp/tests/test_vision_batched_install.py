@@ -277,7 +277,8 @@ def test_an_atomic_install_keeps_the_drafter_covered():
 
 def test_atomic_install_still_refuses_impossible_position_advances():
     """delta <= 0 or delta > n_tokens is not a divergence, it is
-    corruption — the install must fail (pool fallback), never book it."""
+    corruption — the install must fail (the request's error since 2026-12-21;
+    a fallback to the private path before), never book it."""
     eng = _InlineEngine()
     slot = _bare_slot(seq=1)
     split = SplitPrompt(pre=[_chunk(10, atomic=True)], text2=[1])
@@ -298,85 +299,25 @@ def test_atomic_install_still_refuses_impossible_position_advances():
         )
 
 
-# ── run_vision_completion routing (P2) ───────────────────────────────
+# ── run_vision_completion: a batched failure is the request's (P2) ──────
 
 
 @pytest.mark.asyncio
-async def test_flag_off_never_touches_the_batched_path(monkeypatch):
-    """vision_batched=False: a configured projector and an image, and the
-    request is served by the private path alone; the batched helper is never
-    entered."""
+async def test_a_batched_failure_is_the_requests_error(monkeypatch):
+    """Since 2026-12-21 nothing comes after the batched path: an install that
+    fails is the request's error, as itself. Until then a None from the
+    batched helper fell through to the private path, which then served the
+    request or failed with its own error."""
     from core import inference as ci
 
-    called = {"batched": 0, "private": 0}
+    seen = {"batched": 0}
 
-    async def _boom(*a, **k):
-        called["batched"] += 1
-        raise AssertionError("batched path entered with the flag off")
-
-    async def _private(*a, **k):
-        called["private"] += 1
-        return ci.VisionOutcome(text="private answer")
-
-    monkeypatch.setattr(ci, "_run_vision_batched", _boom)
-    monkeypatch.setattr(ci, "_run_vision_private", _private)
-
-    class _Cfg:
-        vision_batched = False
-        mmproj_path = "/nonexistent/mmproj.gguf"
-        family = "muse-glimmer"
-        name = "test"
-        vision_image_roots = []
-        vision_max_image_bytes = 1024
-
-    _gen = GenerationConfig.model_construct(
-        max_tokens_default=32, temperature_default=0.0
-    )
-
-    class _Backend:
-        config = type("C", (), {"model": _Cfg(), "generation": _gen})()
-        vision_paths_served: set = set()
-
-    async def _gb(model=None):
-        return _Backend()
-
-    monkeypatch.setattr(ci, "_get_backend", _gb)
-    uri = "data:image/png;base64," + base64.b64encode(b"png?").decode()
-    out = await ci.run_vision_completion(
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "x"},
-                    {"type": "image_url", "image_url": {"url": uri}},
-                ],
-            }
-        ]
-    )
-    assert out.text == "private answer"
-    assert called == {"batched": 0, "private": 1}
-
-
-@pytest.mark.asyncio
-async def test_batched_failure_falls_back_to_the_private_path(monkeypatch):
-    """A None from the batched helper must fall THROUGH to the private path
-    (here: reach it and fail on its own terms), never surface a batched-shaped
-    error. (Until 2026-12-11 the pool/handler path came after the private one;
-    it went with the fork.)"""
-    from core import inference as ci
-
-    seen = {"batched": 0, "private": 0}
-
-    async def _none(*a, **k):
+    async def _fails(*a, **k):
         seen["batched"] += 1
-        return None
+        raise VisionInstallError("embd decode failed")
 
-    async def _private(*a, **k):
-        seen["private"] += 1
-        raise RuntimeError("private-path-reached")
-
-    monkeypatch.setattr(ci, "_run_vision_batched", _none)
-    monkeypatch.setattr(ci, "_run_vision_private", _private)
+    monkeypatch.setattr(ci, "_run_vision_batched", _fails)
+    assert not hasattr(ci, "_run_vision_private"), "the private path went"
 
     class _Cfg:
         vision_batched = True
@@ -392,20 +333,16 @@ async def test_batched_failure_falls_back_to_the_private_path(monkeypatch):
 
     class _Backend:
         config = type("C", (), {"model": _Cfg(), "generation": _gen})()
+        vision_paths_served: set = set()
+
+    backend = _Backend()
 
     async def _gb(model=None):
-        return _Backend()
+        return backend
 
-    def _never(*a, **k):
-        raise AssertionError("no vision context outside the private path")
-
-    _Backend.acquire_vision_instance = _never
     monkeypatch.setattr(ci, "_get_backend", _gb)
-    # A tiny valid data URI gets past intake; the batched helper returns
-    # None; the request must then reach the PRIVATE path (our sentinel) —
-    # proving fall-through, not error surfacing.
     uri = "data:image/png;base64," + base64.b64encode(b"png?").decode()
-    with pytest.raises(RuntimeError, match="private-path-reached"):
+    with pytest.raises(VisionInstallError, match="embd decode failed"):
         await ci.run_vision_completion(
             messages=[
                 {
@@ -417,7 +354,52 @@ async def test_batched_failure_falls_back_to_the_private_path(monkeypatch):
                 }
             ]
         )
-    assert seen == {"batched": 1, "private": 1}
+    assert seen == {"batched": 1}
+    assert backend.vision_paths_served == set(), "nothing was served"
+
+
+@pytest.mark.asyncio
+async def test_a_model_whose_engine_is_not_up_is_told_to_retry(monkeypatch):
+    """No engine yet (a backend still warming): the request is refused as
+    retriable, before any seat or encoder is touched. Until 2026-12-21 the
+    batched helper returned None and the private path served it."""
+    from core import inference as ci
+    from core.errors import RetryShortly
+
+    async def _generate(**kw):  # pragma: no cover — must not be reached
+        raise AssertionError("generated without an engine")
+
+    rig = batched_vision_rig(monkeypatch, _generate)
+    rig.backend._engine = None
+    with pytest.raises(RetryShortly, match="batched engine is not up"):
+        await ci._run_vision_batched(
+            rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
+        )
+    assert rig.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_encoder_pool_that_cannot_load_fails_the_request(monkeypatch):
+    """The projector copies do not load (a missing file, no room on the
+    device): the request fails with that error, counted, before any seat is
+    taken. (The private path's own test of this went with it, 2026-12-21.)"""
+    from core import inference as ci
+
+    async def _generate(**kw):  # pragma: no cover — must not be reached
+        raise AssertionError("generated without an encoder")
+
+    rig = batched_vision_rig(monkeypatch, _generate)
+
+    async def _unloadable():
+        raise VisionInstallError("mtmd_init_from_file failed for mmproj.gguf")
+
+    rig.backend.vision_encoders = _unloadable
+    with pytest.raises(VisionInstallError, match="mtmd_init_from_file failed"):
+        await ci._run_vision_batched(
+            rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
+        )
+    assert rig.backend._vision_batched_stats["failed"] == 1
+    assert rig.calls == []
 
 
 def test_install_preflight_scrubs_disagreeing_kv():
@@ -489,9 +471,9 @@ async def test_encoder_pool_size_one_serializes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_encoder_pool_releases_on_exception(monkeypatch):
-    """A leaked lease silently shrinks the pool until vision deadlocks —
-    the acquire_vision_instance failure shape. Release must survive a
-    raise inside the lease."""
+    """A leaked lease silently shrinks the pool until vision deadlocks (the
+    failure shape the private path's context checkout guarded against, until
+    it went on 2026-12-21). Release must survive a raise inside the lease."""
     from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
 
     monkeypatch.setattr(MtmdEncoder, "ensure", lambda self, m: None)
@@ -521,14 +503,14 @@ async def test_encoder_pool_ensure_is_idempotent(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
+async def test_a_degenerate_generation_raises_as_itself(monkeypatch):
     """Live 2026-10-02 (tensor split): a table transcription looped on empty
     cells, the batched helper swallowed the DegenerateGenerationError and
     returned None, and the request failed with the private path's error
     instead (the backend then refused a private context under tensor split).
-    The abort is a verdict on the generation, which the private path would
-    only repeat: it must surface as itself, and the seat must still be
-    scrubbed and released."""
+    The abort is a verdict on the generation: it must surface as itself, not
+    as an install failure (it is not counted in ``failed``), and the seat
+    must still be scrubbed and released."""
     from core import inference as ci
     from inference.repetition import DegenerateGenerationError
 
@@ -541,7 +523,7 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
             rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
         )
     assert rig.calls[-2:] == [("scrub", "vision"), ("release", True)]
-    assert rig.backend._vision_batched_stats["fallbacks"] == 0
+    assert rig.backend._vision_batched_stats["failed"] == 0
 
 
 @pytest.mark.asyncio
@@ -554,7 +536,7 @@ async def test_install_and_generation_are_one_guarded_span(monkeypatch):
     the stream decoded its four tail tokens from position 0 and was aborted
     as a run of one token.
 
-    The request's GPU work is one span, as on the private path: the head is
+    The request's GPU work is one span, as it was on the private path: the head is
     forked again inside the guard (a rebuild may have run while the request
     waited at the gate with its seat in hand), then the install, then the
     generation, which is told the guard is already held (waiting at the gate
@@ -714,10 +696,13 @@ def test_preflight_refuses_a_seat_with_a_live_occupant_instead_of_scrubbing():
     [VisionInstallError("embd decode failed"), RuntimeError("unexpected")],
     ids=["install-error", "any-other-error"],
 )
-async def test_a_failed_install_falls_back_with_the_seat_scrubbed(monkeypatch, error):
-    """THE CONTRACT: a batched install that fails costs latency, never a new
-    error shape. The request falls back (None: the private path serves it),
-    the fallback is counted, and the seat goes back scrubbed and released."""
+async def test_a_failed_install_fails_the_request_with_the_seat_scrubbed(
+    monkeypatch, error
+):
+    """THE CONTRACT since 2026-12-21: a batched install that fails is the
+    request's error, as itself and counted (``failed``), and the seat goes
+    back scrubbed and released. Until then the request fell back to the
+    private path (None) and the fallback was counted."""
     from core import inference as ci
     from inference import vision_batched as vb
 
@@ -730,9 +715,10 @@ async def test_a_failed_install_falls_back_with_the_seat_scrubbed(monkeypatch, e
         raise error
 
     monkeypatch.setattr(vb, "install_multimodal_prefix", _install)
-    out = await ci._run_vision_batched(r.backend, r.mcfg, r.msgs, None, [], 100, 0.0)
-    assert out is None
-    assert r.backend._vision_batched_stats["fallbacks"] == 1
+    with pytest.raises(type(error), match=str(error)):
+        await ci._run_vision_batched(r.backend, r.mcfg, r.msgs, None, [], 100, 0.0)
+    assert r.backend._vision_batched_stats["failed"] == 1
+    assert r.backend._vision_batched_stats["served"] == 0
     assert r.calls[-2:] == [("scrub", "vision"), ("release", True)]
 
 

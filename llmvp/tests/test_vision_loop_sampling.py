@@ -1,6 +1,7 @@
-"""The private vision path's sampling: the backend's sampling dict, as the
-vision loop (``generate_stream_sync``) hands it to ``OuroLlama.generate``,
-reaches ouro's ``SamplingParams`` for every knob a config can set."""
+"""The private generation loop's sampling (the private vision path's, until
+that path went on 2026-12-21): the backend's sampling dict, as the loop
+(``generate_stream_sync``) hands it to ``OuroLlama.generate``, reaches ouro's
+``SamplingParams`` for every knob a config can set."""
 
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ class _ScriptedSamplingContext:
 
 
 class _VisionOuro(compat.OuroLlama):
-    """A private vision context with the real ``generate`` and a ledger-only
+    """A context of its own with the real ``generate`` and a ledger-only
     ``eval`` (nothing is decoded)."""
 
     def __init__(self) -> None:
@@ -51,7 +52,6 @@ class _VisionOuro(compat.OuroLlama):
         self._batch = None
         self._seed = 1234
         self._sampling_ctx = None
-        self._owns_model = False
         self._persona = "default"
 
     def eval(self, tokens, copy_logits=True) -> None:

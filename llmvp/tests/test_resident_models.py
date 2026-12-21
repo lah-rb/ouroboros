@@ -146,14 +146,16 @@ def test_the_wired_limit_is_sysctls_megabytes_or_the_default(
 def test_estimate_counts_weights_mmproj_and_kv(monkeypatch):
     cfg = _cfg("m", n_ctx=1000)
     cfg.model.mmproj_path = "/proj.gguf"
+    cfg.model.vision_batched = True
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 1_000)
     monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 7)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 500)
 
-    # weights 1000 + mmproj 500 + text kv 7*1000 + vision kv 7*8192*1
-    # (vision_n_ctx and vision_pool_size fall back to their defaults here)
-    assert rm.estimate_footprint_bytes(cfg) == 1_000 + 500 + 7_000 + 7 * 8192
+    # weights 1000 + mmproj 500 (one encoder copy) + text kv 7*1000; an image's
+    # cells are that text KV. (Until 2026-12-21 a private vision context's KV,
+    # 7*8192 at the defaults, came on top.)
+    assert rm.estimate_footprint_bytes(cfg) == 1_000 + 500 + 7_000
 
 
 def test_estimate_prices_kv_by_the_configs_measured_figure(monkeypatch):
@@ -175,28 +177,11 @@ def test_estimate_prices_kv_by_the_configs_measured_figure(monkeypatch):
     assert seen == [3], "the measured figure reaches the KV sizing"
 
 
-def test_estimate_prices_the_vision_pool(monkeypatch):
-    """The pool is real KV and is often LARGER than the weights: paddle at
-    vision_n_ctx 32768 x 4 is 2.25 GB against 1.36 GB of weights+projector.
-    Charging only the text n_ctx would let the governor admit a model whose
-    actual footprint it never saw."""
-    cfg = _cfg("m", n_ctx=100)
-    cfg.model.mmproj_path = "/proj.gguf"
-    cfg.model.vision_n_ctx = 1000
-    cfg.model.vision_pool_size = 4
-
-    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
-    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 10)
-    monkeypatch.setattr(rm.os.path, "getsize", lambda p: 0)
-
-    # text kv 10*100 + vision kv 10*1000*4
-    assert rm.estimate_footprint_bytes(cfg) == 1_000 + 40_000
-
-
-def test_no_mmproj_means_no_vision_kv_charged(monkeypatch):
+def test_no_mmproj_means_no_vision_charged(monkeypatch):
     """A text-only model must not be charged for a pool it cannot build."""
     cfg = _cfg("m", n_ctx=100)
-    cfg.model.vision_pool_size = 8  # ignored: no projector, so no vision
+    cfg.model.vision_batched = True  # ignored: no projector, so no vision
+    cfg.model.vision_encoders = 8
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
     monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 10)
@@ -494,8 +479,7 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     cfg = _cfg("paddle", n_ctx=100)
     cfg.model.mmproj_path = "/proj.gguf"
     cfg.model.main_gpu = 1
-    cfg.model.vision_n_ctx = 1000
-    cfg.model.vision_pool_size = 2
+    cfg.model.vision_batched = True
     cfg.model.vision_encoders = 2
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
@@ -503,11 +487,11 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 840)
 
     by_dev = rm.footprint_by_device(cfg)
-    # weights 500 + text KV 10*100 + vision KV 10*1000*2 on the PINNED card…
-    assert by_dev[1] == 500 + 1_000 + 20_000
+    # weights 500 + text KV 10*100 on the PINNED card…
+    assert by_dev[1] == 500 + 1_000
     # …and the projector copies alone on device 0.
     assert by_dev[0] == 2 * 840
-    assert rm.estimate_footprint_bytes(cfg) == 500 + 1_000 + 20_000 + 2 * 840
+    assert rm.estimate_footprint_bytes(cfg) == 500 + 1_000 + 2 * 840
 
 
 def test_a_cpu_projector_is_priced_but_not_charged_to_a_card(monkeypatch):
@@ -518,8 +502,7 @@ def test_a_cpu_projector_is_priced_but_not_charged_to_a_card(monkeypatch):
     cfg.model.mmproj_path = "/proj.gguf"
     cfg.model.main_gpu = 1
     cfg.model.vision_projector_gpu = False
-    cfg.model.vision_n_ctx = 100
-    cfg.model.vision_pool_size = 1
+    cfg.model.vision_batched = True
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
     monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 1)
@@ -528,7 +511,7 @@ def test_a_cpu_projector_is_priced_but_not_charged_to_a_card(monkeypatch):
     by_dev = rm.footprint_by_device(cfg)
     assert 0 not in by_dev, "a CPU projector must not be charged to a card"
     assert by_dev[rm._CPU_DEVICE] == 840
-    assert rm.estimate_footprint_bytes(cfg) == 840 + 100 + 100
+    assert rm.estimate_footprint_bytes(cfg) == 840 + 100
 
 
 def test_a_split_model_is_refused_rather_than_mischarged(monkeypatch):
@@ -596,27 +579,25 @@ def _split_primary(split_mode="tensor", tensor_split=(1, 1)):
     cfg.model.tensor_split = list(tensor_split) if tensor_split else None
     cfg.model.mmproj_path = "/proj.gguf"
     cfg.model.vision_projector_device = "CUDA1"
-    cfg.model.vision_n_ctx = 40
-    cfg.model.vision_pool_size = 1
+    cfg.model.vision_batched = True
     return cfg
 
 
 @pytest.mark.parametrize("split_mode", ["layer", "tensor"])
 def test_a_split_primary_is_charged_across_its_cards(monkeypatch, split_mode):
-    """Two 3090s, a model split [1, 1]: weights, text KV and the private
-    vision context's KV land half on each card; the projector goes where it
-    is named. Charging it all to main_gpu put ~34 GB of muse on CUDA0 and
-    ~1 GB on CUDA1 (2026-09-29). Muse runs tensor split; its private vision
-    context is built and priced as a layer split's is (until 2026-12-13 the
-    backend refused it under tensor split, and it was not priced)."""
+    """Two 3090s, a model split [1, 1]: weights and text KV (an image's cells
+    with it) land half on each card; the projector goes where it is named.
+    Charging it all to main_gpu put ~34 GB of muse on CUDA0 and ~1 GB on
+    CUDA1 (2026-09-29). (Until 2026-12-21 a private vision context's KV was
+    split the same way.)"""
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
     split = _split_primary(split_mode)
     by_dev = rm.footprint_by_device(split)
-    # weights 1000 + text KV 10*100 + vision KV 10*40, halved…
-    assert by_dev[0] == 500 + 500 + 200
+    # weights 1000 + text KV 10*100, halved…
+    assert by_dev[0] == 500 + 500
     # …and the projector on CUDA1 on top of its half.
-    assert by_dev[1] == 500 + 500 + 200 + 840
+    assert by_dev[1] == 500 + 500 + 840
     assert sum(by_dev.values()) == rm.estimate_footprint_bytes(split)
 
 
@@ -679,8 +660,7 @@ def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
     cfg.model.mmproj_path = "/proj.gguf"
     cfg.model.main_gpu = 1
     cfg.model.vision_projector_device = "CUDA1"
-    cfg.model.vision_n_ctx = 100
-    cfg.model.vision_pool_size = 1
+    cfg.model.vision_batched = True
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
     monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 1)
@@ -688,7 +668,7 @@ def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
 
     by_dev = rm.footprint_by_device(cfg)
     assert 0 not in by_dev, "everything belongs on the pinned card"
-    assert by_dev[1] == 500 + 100 + 100 + 840
+    assert by_dev[1] == 500 + 100 + 840
 
 
 def test_an_unknown_projector_device_name_is_refused(monkeypatch):
@@ -807,21 +787,23 @@ def _the_box(monkeypatch, cuda0_free_mib: int, *, muse_served: bool):
     monkeypatch.setattr(rm, "headroom_bytes", lambda d=0: 1 * gb)
     muse = _cfg("muse-glimmer-30b-cuda")
     muse.model.mmproj_path = "/muse-mmproj.gguf"
-    muse.model.vision_first_request_bytes = {"private": {0: 2750 * MiB}}
+    muse.model.vision_batched = True
+    muse.model.vision_first_request_bytes = {"batched": {0: 2750 * MiB}}
     ovis = _cfg("ovis-ocr2")
     ovis.model.mmproj_path = "/ovis-mmproj.gguf"
+    ovis.model.vision_batched = True
     ovis.model.main_gpu = 0
     ovis.model.vision_projector_device = "CUDA0"
     priced = {  # (load, vision by path)
         "muse-glimmer-30b-cuda": (
             {0: 17 * gb, 1: 17 * gb},
-            {"private": {0: int(0.86 * gb), 1: int(1.5 * gb)}},
+            {"batched": {0: int(0.86 * gb), 1: int(1.5 * gb)}},
         ),
-        "ovis-ocr2": ({0: int(0.85 * gb)}, {"private": {0: int(1.45 * gb)}}),
+        "ovis-ocr2": ({0: int(0.85 * gb)}, {"batched": {0: int(1.45 * gb)}}),
     }
     monkeypatch.setattr(rm, "_priced_by_device", lambda c: priced[c.model.name])
     primary = FakeBackend(muse)
-    primary.vision_paths_served = {"private"} if muse_served else set()
+    primary.vision_paths_served = {"batched"} if muse_served else set()
     monkeypatch.setattr(factory, "get_backend", lambda: primary)
     return ovis
 
@@ -868,23 +850,24 @@ def test_the_measured_check_admits_what_fits(monkeypatch):
 
 def test_a_measured_figure_replaces_the_priced_vision(monkeypatch):
     ovis = _the_box(monkeypatch, cuda0_free_mib=8000, muse_served=True)
-    ovis.model.vision_first_request_bytes = {"private": {0: 900 * MiB}}
+    ovis.model.vision_first_request_bytes = {"batched": {0: 900 * MiB}}
     gb = 1024**3
     assert rm.first_vision_by_device(ovis) == {0: 900 * MiB}
     assert rm.need_by_device(ovis) == {0: int(0.85 * gb) + 900 * MiB}
 
 
 def test_an_unmeasured_first_vision_request_is_priced_plus_the_encoder(monkeypatch):
-    """No measured figure: the projector and vision contexts as priced, and
-    the encoder's buffer on the projector's device; a CPU projector's encoder
-    runs in host RAM and charges no card."""
+    """No measured figure: the projector copies as priced, and the encoder's
+    buffer on the projector's device; a CPU projector's encoder runs in host
+    RAM and charges no card. (Until 2026-12-21 the private contexts' KV was
+    priced here too, split over the cards.)"""
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
     muse = _split_primary("layer")
     first = rm.first_vision_by_device(muse)
-    assert first == {0: 200, 1: 200 + 840 + rm.UNMEASURED_ENCODER_BYTES}
+    assert first == {1: 840 + rm.UNMEASURED_ENCODER_BYTES}
     muse.model.vision_projector_gpu = False
-    assert rm.first_vision_by_device(muse) == {0: 200, 1: 200, -1: 840}
+    assert rm.first_vision_by_device(muse) == {-1: 840}
     muse.model.mmproj_path = None
     assert rm.first_vision_by_device(muse) == {}
 
@@ -898,7 +881,8 @@ def test_a_hot_secondary_that_has_served_no_vision_request_is_owed_too(
     gb = 1024**3
     paddle = _cfg("paddle")
     paddle.model.mmproj_path = "/paddle-mmproj.gguf"
-    paddle.model.vision_first_request_bytes = {"private": {0: 4 * gb}}
+    paddle.model.vision_batched = True
+    paddle.model.vision_first_request_bytes = {"batched": {0: 4 * gb}}
     rm._registry.entries["paddle"] = rm.ResidentEntry(
         name="paddle",
         backend=FakeBackend(paddle),
@@ -908,109 +892,90 @@ def test_a_hot_secondary_that_has_served_no_vision_request_is_owed_too(
     )
     ok, why, _ = rm.admission_check(ovis)
     assert ok is False and "paddle 4.0 GB" in why
-    rm._registry.entries["paddle"].backend.vision_paths_served = {"private"}
+    rm._registry.entries["paddle"].backend.vision_paths_served = {"batched"}
     ok, why, _ = rm.admission_check(ovis)
     assert ok, why
 
 
 # ── every vision copy that is built is priced ───────────────────────────
 #
-# _build_vision_pool builds vision_pool_size private contexts (KV only); the
-# model's one encoder pool (vision_encoders projector copies) serves them and
-# batched vision alike. Priced once, by vision_cost, for the governor and the
-# backend's preflight.
+# The model's one encoder pool (vision_encoders projector copies) serves its
+# batched vision; the head-image encoder (knowledge.images) is made at load.
+# Priced once, by vision_cost, for the governor and the backend's preflight.
+# (Until 2026-12-21 the private path's contexts, vision_pool_size of them at
+# vision_n_ctx cells each, were priced beside them.)
 
 
-def _paddle(monkeypatch, *, pool=2, batched=False, encoders=1, split="none"):
+def _paddle(monkeypatch, *, batched=True, encoders=1, split="none"):
     _one_device(monkeypatch, total_gb=24, headroom_gb=1)
     _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
     cfg = _cfg("paddle", n_ctx=100)
     cfg.model.mmproj_path = "/proj.gguf"
     cfg.model.split_mode = split
-    cfg.model.vision_n_ctx = 40
-    cfg.model.vision_pool_size = pool
     cfg.model.vision_batched = batched
     cfg.model.vision_encoders = encoders
     return cfg
 
 
-def test_the_private_contexts_share_the_pools_projector_copies(monkeypatch):
-    """Two private contexts and one projector copy: the contexts cost KV, the
-    pool its copies (each private context loaded one of its own before)."""
-    cfg = _paddle(monkeypatch, pool=2, encoders=1)
-    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=1, contexts=2)
-    # weights 1000 + text KV 10*100, one projector 840, two contexts' KV 10*40
-    assert rm.footprint_by_device(cfg) == {0: 1000 + 1000 + 840 + 2 * 400}
-    assert rm.vision_cost(cfg, 10).total == 840 + 2 * 400
-    cfg.model.vision_encoders = 2
-    assert rm.vision_cost(cfg, 10).total == 2 * (840 + 400)
-
-
-def test_batched_vision_and_the_private_contexts_share_one_pool(monkeypatch):
-    """paddle-ocr-batched: 2 copies serve its batched requests and the private
-    contexts of the fallback (2 more were built for those before), each an
+def test_each_copy_of_the_pool_is_an_encoder_of_its_own(monkeypatch):
+    """paddle-ocr-batched: 2 copies serve its batched requests, each an
     encoder with a compute buffer of its own."""
-    cfg = _paddle(monkeypatch, pool=2, batched=True, encoders=2)
-    assert rm.vision_copies(cfg).lazy == 2
+    cfg = _paddle(monkeypatch, encoders=2)
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=2)
+    assert rm.vision_cost(cfg).total == 2 * 840
+    # weights 1000 + text KV 10*100 + two projector copies, and no vision KV
+    assert rm.footprint_by_device(cfg) == {0: 1000 + 1000 + 2 * 840}
     assert rm.first_vision_by_device(cfg) == {
-        0: 2 * 840 + 2 * 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
+        0: 2 * 840 + 2 * rm.UNMEASURED_ENCODER_BYTES
     }
     assert rm.need_by_device(cfg) == {
-        0: 1000 + 1000 + 2 * 840 + 2 * 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
+        0: 1000 + 1000 + 2 * 840 + 2 * rm.UNMEASURED_ENCODER_BYTES
     }
 
 
-def test_an_unstated_path_is_priced_by_the_formula_split_by_path(monkeypatch):
-    """Each path's first request builds its own part: the first path a model
-    serves (a request tries it first) the encoder pool, each copy priced with
-    its encoder's allowance; the private path its vision contexts. A path the
-    config states is its measured figure; the formula prices the others, and
-    over both paths it is the model's whole vision price, as before the
-    paths were split."""
-    cfg = _paddle(monkeypatch, pool=2, batched=True, encoders=2)
+def test_an_unstated_figure_is_priced_by_the_formula(monkeypatch):
+    """The first request builds the encoder pool, each copy priced with its
+    encoder's allowance; a stated figure replaces the price. A model with a
+    projector and no vision path (vision_batched false) builds no pool, so
+    nothing is priced for it."""
+    cfg = _paddle(monkeypatch, encoders=2)
     pool = 2 * 840 + 2 * rm.UNMEASURED_ENCODER_BYTES
     assert rm.first_vision_by_device(cfg, ["batched"]) == {0: pool}
-    assert rm.first_vision_by_device(cfg, ["private"]) == {0: 2 * 400}
     assert rm.first_vision_by_device(cfg, []) == {}
-    cfg.model.vision_first_request_bytes = {"private": {0: 5000}}
-    assert rm.first_vision_by_device(cfg) == {0: pool + 5000}
-    cfg.model.vision_batched = False  # one path: it builds the pool
+    cfg.model.vision_first_request_bytes = {"batched": {0: 5000}}
+    assert rm.first_vision_by_device(cfg) == {0: 5000}
     cfg.model.vision_first_request_bytes = None
-    assert rm.first_vision_by_device(cfg, ["private"]) == {0: pool + 2 * 400}
+    cfg.model.vision_batched = False
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=0)
+    assert rm.first_vision_by_device(cfg) == {}
+    assert rm.footprint_by_device(cfg) == {0: 1000 + 1000}
 
 
-def test_each_vision_path_is_owed_until_it_has_served(monkeypatch):
-    """Muse serves vision on the batched engine and on a private context when
-    every seat is busy; each allocates on its own first use (2026-12-13:
-    batched +22 / +2,750 MiB, private +1,146 / +1,144 MiB). Until 2026-12-14
-    one flag stood for both, so after muse's first batched request the
-    governor held nothing for the private fallback's first, 1.1 GiB a card it
-    would still take."""
+def test_the_vision_path_is_owed_until_it_has_served(monkeypatch):
+    """Muse's batched vision allocates on its first request (2026-12-13:
+    +22 / +2,750 MiB); the governor holds it free until then, and nothing
+    after. (Until 2026-12-14 one flag stood for the batched path and the
+    private fallback, which took another 1.1 GiB a card on its own first
+    request; the private path went on 2026-12-21.)"""
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     muse = _split_primary("tensor")
-    muse.model.vision_batched = True
-    batched, private = {0: 22 * MiB, 1: 2750 * MiB}, {0: 1146 * MiB, 1: 1144 * MiB}
-    muse.model.vision_first_request_bytes = {"batched": batched, "private": private}
+    batched = {0: 22 * MiB, 1: 2750 * MiB}
+    muse.model.vision_first_request_bytes = {"batched": batched}
     primary = FakeBackend(muse)
     owed = [rm._owed_first_vision(primary)[0]]
     primary.vision_paths_served.add("batched")
     owed.append(rm._owed_first_vision(primary)[0])
-    primary.vision_paths_served.add("private")
-    owed.append(rm._owed_first_vision(primary)[0])
-    assert owed == [rm._merge_devices(batched, private), private, {}]
-    # either order: the private fallback served first leaves the batched path
-    primary.vision_paths_served = {"private"}
-    assert rm._owed_first_vision(primary)[0] == batched
+    assert owed == [batched, {}]
 
 
 @pytest.mark.parametrize(
     "model, refused",
     [
         ({"vision_batched": True}, None),
-        ({}, "batched"),  # batched vision off
+        ({}, "the only vision path"),  # batched vision off
         ({"mmproj_path": None}, "no projector"),
     ],
-    ids=["both-paths", "batched-unserved", "no-projector"],
+    ids=["served", "batched-unserved", "no-projector"],
 )
 def test_a_first_request_figure_names_only_paths_the_model_serves(model, refused):
     """A figure for a path the model cannot serve would be held free for a
@@ -1023,10 +988,10 @@ def test_a_first_request_figure_names_only_paths_the_model_serves(model, refused
         name="m", family="chatml", path="/m.gguf", n_ctx=8, n_gpu_layers=0, seed=0
     )
     fields.update({"verbose": False, "mmproj_path": "/p.gguf", **model})
-    figure = {"batched": {0: 1}, "private": {0: 2}}
+    figure = {"batched": {0: 1}}
     if refused is None:
         built = ModelConfig(**fields, vision_first_request_bytes=figure)
-        assert built.vision_paths == ("batched", "private")
+        assert built.vision_paths == ("batched",)
         return
     with pytest.raises(ValidationError) as err:
         ModelConfig(**fields, vision_first_request_bytes=figure)
@@ -1039,13 +1004,15 @@ def test_a_first_request_figure_names_only_paths_the_model_serves(model, refused
         ({0: 2883584000}, "batched: {0:"),
         ({"0": {0: 1}}, "'0'"),
         ({"cpu": {0: 1}}, "'cpu'"),
-        ({"private": {0: -1}}, "private"),
+        ({"private": {0: 1}}, "'private', which is no vision path"),
+        ({"batched": {0: -1}}, "batched"),
         ({}, "batched: {0:"),
     ],
     ids=[
         "the-one-map-before-2026-12-14",
         "a-gpu-index",
         "no-path",
+        "the-private-path-gone-2026-12-21",
         "negative",
         "empty",
     ],
@@ -1073,36 +1040,31 @@ def test_a_first_request_figure_not_keyed_by_path_is_refused(figure, named):
     assert named in str(err.value)
 
 
-@pytest.mark.parametrize(
-    "batched",
-    [
-        pytest.param(False, id="qwen3.8-27b-cuda-translate"),
-        pytest.param(True, id="muse-glimmer-30b-cuda"),
-    ],
-)
-def test_every_split_mode_prices_the_same_vision_copies(monkeypatch, batched):
-    """Every split mode builds the private vision contexts, so every split
-    mode prices them, and the projector copies their requests lease. Until
-    2026-12-13 the backend refused a second llama context under tensor split
-    and the governor counted none there: the tensor-split translate config
-    (no batched vision) was priced at no vision memory at all, and muse at
-    its batched encoder alone."""
+def test_every_split_mode_prices_the_same_vision_copies(monkeypatch):
+    """Every split mode prices the projector copies a vision request leases.
+    Until 2026-12-13 the backend refused a second llama context under tensor
+    split and the governor counted none there (the private path's contexts,
+    gone 2026-12-21): muse was priced at its batched encoder alone."""
     priced = {}
     for split in ("none", "layer", "tensor"):
-        cfg = _paddle(monkeypatch, pool=1, batched=batched, encoders=1, split=split)
-        priced[split] = (rm.vision_copies(cfg), rm.vision_cost(cfg, 10).total)
-    # one projector copy (840) + one private context of 40 cells at 10 B a cell
-    expected = (rm.VisionCopies(at_load=0, lazy=1, contexts=1), 840 + 400)
+        cfg = _paddle(monkeypatch, encoders=1, split=split)
+        priced[split] = (rm.vision_copies(cfg), rm.vision_cost(cfg).total)
+    expected = (rm.VisionCopies(at_load=0, lazy=1), 840)  # one projector copy
     assert priced == {"none": expected, "layer": expected, "tensor": expected}
 
 
-def test_the_head_image_encoder_is_priced_at_load(monkeypatch):
-    """knowledge.images keeps one encoder for the head's images from boot."""
-    cfg = _paddle(monkeypatch, pool=1)
+@pytest.mark.parametrize("batched", [True, False], ids=["vision", "head-only"])
+def test_the_head_image_encoder_is_priced_at_load(monkeypatch, batched):
+    """knowledge.images keeps one encoder for the head's images from boot,
+    whether or not the model serves vision requests (vision_batched); the
+    pool's copy comes with the vision path alone."""
+    cfg = _paddle(monkeypatch, batched=batched)
     cfg.knowledge.images = True
-    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=1, lazy=1, contexts=1)
+    lazy = 1 if batched else 0
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=1, lazy=lazy)
     load, vision = rm._priced_by_device(cfg)
-    assert load == {0: 1000 + 1000 + 840} and vision == {"private": {0: 840 + 400}}
+    assert load == {0: 1000 + 1000 + 840}
+    assert vision == ({"batched": {0: 840}} if batched else {})
     assert rm.need_by_device(cfg) == {
-        0: 1000 + 1000 + 2 * 840 + 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
+        0: 1000 + 1000 + (1 + lazy) * (840 + rm.UNMEASURED_ENCODER_BYTES)
     }

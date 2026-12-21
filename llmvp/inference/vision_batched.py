@@ -1,11 +1,13 @@
 """Batched vision: multimodal prefixes installed into the shared text engine.
 
-The dedicated vision path holds one private single-seq context per request
-and pays a ~1.2 GiB compute buffer per context — a second context does not
+The dedicated vision path held one private single-seq context per request
+and paid a ~1.2 GiB compute buffer per context — a second context did not
 fit a 24 GB card (three ggml aborts, 2026-08-26), so vision throughput was
 pinned to one stream. This module is the other half of the answer the
 batched TEXT engine already gave: many sequences, one context, shared
-weight reads.
+weight reads. Since 2026-12-21 it is the only vision path (the private one
+went on the operator's ruling that an image is priced once and its tokens
+live in the model's KV).
 
 The pipeline (probe-verified 2026-08-26, probe_vision_kv_integrity.py —
 neighbour seqs stay byte-identical through an install):
@@ -38,9 +40,8 @@ log = logging.getLogger(__name__)
 
 
 class VisionInstallError(RuntimeError):
-    """The install could not complete. On the batched path the caller serves
-    the request on the private path instead; on the private path the request
-    is not served."""
+    """The install could not complete: the request is not served, and this is
+    its error (until 2026-12-21 the private path served it instead)."""
 
 
 def projector_device_option(name: Optional[str], use_gpu: bool) -> dict:
@@ -110,8 +111,8 @@ class MtmdEncoder:
     """One projector copy (an mtmd context) + its encode lock.
 
     The mtmd context binds the MODEL (not a llama_context), so one encoder
-    serves the batched context's seats and the private vision contexts
-    alike (they lease it from the model's MtmdEncoderPool). Encodes are
+    serves any of the batched context's seats (they lease it from the
+    model's MtmdEncoderPool). Encodes are
     serialized by `lock` (the helper APIs are not thread-safe against
     themselves) but run OFF the engine's decode thread — only the short
     embedding decode enters a control op."""
@@ -345,8 +346,8 @@ class MtmdEncoder:
 
 class MtmdEncoderPool:
     """K independent mtmd contexts, LEASED one per request: the model's ONE
-    pool of projector copies (model.vision_encoders), shared by its private
-    vision contexts and batched vision (backend ``vision_encoders``).
+    pool of projector copies (model.vision_encoders; backend
+    ``vision_encoders``).
 
     WHY A POOL. An encode is a ViT+projector forward writing the mtmd
     context's own output scratch — one context runs one forward at a time,
@@ -368,9 +369,8 @@ class MtmdEncoderPool:
     (install on ctx concurrent with another encode) production has always
     run. At size 1 this degrades to today's single-encoder behaviour with
     one improvement: split_prompt is now inside the lease, closing the
-    previously-unserialized concurrent-tokenize window on a shared ctx. A
-    private vision context leases for the same window (its install decodes
-    onto its own context) and gives the copy back before it generates.
+    previously-unserialized concurrent-tokenize window on a shared ctx. (A
+    private vision context, until 2026-12-21, leased for the same window.)
 
     asyncio-native on purpose: leases are awaited in request coroutines
     (never the decode thread), so a queue.Queue would block the loop.
@@ -432,8 +432,7 @@ class MtmdEncoderPool:
     def lease(self):
         """Async context manager yielding one member for the request's
         tokenize+encode+install window. Released on every exit path — a
-        leaked lease silently shrinks the pool until vision deadlocks,
-        the same failure shape acquire_vision_instance guards against."""
+        leaked lease silently shrinks the pool until vision deadlocks."""
         import contextlib
 
         assert self._q is not None, "ensure() first"

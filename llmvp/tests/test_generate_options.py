@@ -2,9 +2,10 @@
 
 A session turn says it is one (``GenerateOptions.session``, set by the session
 turn alone); the backend no longer infers it from the presence of stop strings.
-Both vision paths pass the family's vision stop strings, so before this every
+Both vision paths passed the family's vision stop strings, so before this every
 vision request ran as a session turn: the final-channel stop armed on the
 private loop and ``StreamRequest.session_mode`` was True on the batched path.
+(The private vision path, and its test here, went on 2026-12-21.)
 """
 
 from __future__ import annotations
@@ -125,33 +126,6 @@ async def test_a_batched_vision_request_with_stop_strings_is_not_a_session(
     (req,) = engine.submitted
     assert req.stop_texts == list(stops)
     assert req.session_mode is False
-
-
-@pytest.mark.asyncio
-async def test_a_private_vision_request_with_stop_strings_arms_no_final_stop(
-    monkeypatch, eog, armed
-):
-    from conftest import private_vision_rig
-
-    from inference.vision_text import stop_strings
-
-    real = make_generate_backend()  # harmony: its session turns arm the stop
-    r = private_vision_rig(monkeypatch)
-
-    def generate_sync(instance, toks, max_tokens, temperature, **kw):
-        instance._last_completion_tokens = [7]
-        return real.generate_sync(
-            FakeGenLlama([7, 0]), toks, max_tokens, temperature, **kw
-        )
-
-    r.backend.generate_sync = generate_sync
-    stops = stop_strings(r.mcfg.family)
-    assert stops, "the family has vision stop strings"
-    out = await r.ci._run_vision_private(
-        r.backend, r.mcfg, r.msgs, None, stops, 400, 0.0
-    )
-    assert out is not None
-    assert armed == [None]
 
 
 # ── a session turn is one ─────────────────────────────────────────────

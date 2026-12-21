@@ -1,6 +1,7 @@
 """Latch-aware decode-failure recovery: llama_decode -3/-2 marks the instance
-and counts. A batched context heals through the engine's rebuild; a private
-vision context is replaced at its next checkout (test_vision_pool.py)."""
+and counts. A batched context heals through the engine's rebuild. (A private
+vision context was replaced at its next checkout until the private vision
+path went, 2026-12-21.)"""
 
 from __future__ import annotations
 
@@ -24,9 +25,9 @@ def make_backend() -> LlamaCppBackend:
 
 
 def test_mark_decode_failure_flags_and_counts():
-    """A fatal decode on a private vision context is counted and the context
-    flagged; the vision pool replaces a flagged context before it serves
-    again (test_vision_pool.py)."""
+    """A fatal decode in the private generation loop is counted and the
+    context flagged (the vision pool replaced a flagged context before it
+    served again, until that pool went on 2026-12-21)."""
     b = make_backend()
     inst = SimpleNamespace()
     assert b._h_decode_failures == 0

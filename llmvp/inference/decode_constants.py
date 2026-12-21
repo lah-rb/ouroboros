@@ -1,7 +1,7 @@
 """Shared per-token decode-loop thresholds.
 
 One source of truth for the numbers both token loops use (the batched
-engine and the private vision loop, llama_cpp_backend.generate_stream_sync,
+engine and the private generation loop, llama_cpp_backend.generate_stream_sync,
 through inference/token_pipeline.TokenPipeline).
 """
 

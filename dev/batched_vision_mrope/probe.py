@@ -6,10 +6,8 @@ boot, with --set overrides applied after) and runs, in order:
 
   batched     one image + question through run_vision_completion, batched vision
               on: the handler that served it, the batched stats (served,
-              fallbacks) and every log line that names a fallback, a seq
+              failed) and every log line that names a failure, a seq
               conflict or a scrub
-  private     the same request with model.vision_batched switched off for it:
-              the private path's answer, compared byte for byte
   neighbour   the 08-26 probe's P0-P1 check: stream A (a text completion, or
               with --neighbour vision a batched vision request on --image) alone
               twice, then once while ANOTHER seat takes an image install (no
@@ -33,6 +31,10 @@ boot, with --set overrides applied after) and runs, in order:
               reasoning) the checkpoints are refused by the engine; --force-spares
               plans them for the probe (measurement only)
 
+Until 2026-12-21 a `private` scenario sent the same request with batched vision
+switched off and compared the private path's answer byte for byte; that path went
+that day, and the records of results_20261221/ keep those comparisons.
+
 Temperature 0 at every step: the config's temperature floors are set to 0 here
 (--set generation.temperature_floor=0 and session_temp_floor=0 are applied
 unless given). Effort 0 for every request (no thinking).
@@ -55,6 +57,8 @@ import time
 from pathlib import Path
 
 LLMVP = Path.cwd()
+#: What the probe can run (--only), in order.
+SCENARIOS = ("batched", "neighbour", "session")
 DEFAULT_IMAGE = LLMVP / "onboarding" / "assets" / "ptal_probe.png"
 NEIGHBOUR_TEXT = (
     "In about 300 words, explain how the sieve of Eratosthenes works and why it "
@@ -63,7 +67,15 @@ NEIGHBOUR_TEXT = (
 NEIGHBOUR_CONTROL = (
     "Name three minerals that contain iron and give one property of each."
 )
-WATCH = ("fallback", "🧯", "scrubbed", "refused", "did not restore", "Traceback")
+WATCH = (
+    "not served",
+    "fallback",
+    "🧯",
+    "scrubbed",
+    "refused",
+    "did not restore",
+    "Traceback",
+)
 
 
 class Watch(logging.Handler):
@@ -175,19 +187,15 @@ def engine_counters(backend) -> dict:
     return out
 
 
-async def vision(backend, image, question, max_tokens, batched: bool) -> dict:
+async def vision(backend, image, question, max_tokens) -> dict:
+    """One vision request through run_vision_completion (batched vision, the
+    only path since 2026-12-21)."""
     from core.inference import run_vision_completion
 
-    mcfg = backend.config.model
-    was = mcfg.vision_batched
-    mcfg.vision_batched = batched
     t0 = time.monotonic()
-    try:
-        out = await run_vision_completion(
-            messages(image, question), max_tokens=max_tokens, temperature=0.0, effort=0
-        )
-    finally:
-        mcfg.vision_batched = was
+    out = await run_vision_completion(
+        messages(image, question), max_tokens=max_tokens, temperature=0.0, effort=0
+    )
     return {
         "handler": out.handler,
         "text": out.text,
@@ -316,7 +324,7 @@ async def neighbour(backend, a) -> dict:
 
     async def stream_a():
         if a.neighbour == "vision":
-            return (await vision(backend, image, a.question, a.neighbour_tokens, True))[
+            return (await vision(backend, image, a.question, a.neighbour_tokens))[
                 "text"
             ]
         r = await run_completion(
@@ -378,7 +386,7 @@ async def neighbour(backend, a) -> dict:
         lambda: install_only(backend, other, a.question)
     )
     with_full, full_info = await beside(
-        lambda: vision(backend, other, a.question, a.max_tokens, True)
+        lambda: vision(backend, other, a.question, a.max_tokens)
     )
 
     async def text_b():
@@ -611,11 +619,17 @@ def main() -> None:
         "--neighbour-at", type=int, default=24, help="A's tokens before the install"
     )
     ap.add_argument(
-        "--only", default="batched,private,neighbour,session", help="scenarios to run"
+        "--only",
+        default=",".join(SCENARIOS),
+        help=f"scenarios to run, of {', '.join(SCENARIOS)}",
     )
     ap.add_argument("--force-spares", action="store_true")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    unknown = sorted(set(a.only.split(",")) - set(SCENARIOS))
+    if unknown:
+        # "private" went with the private vision path (2026-12-21)
+        ap.error(f"no scenario {', '.join(unknown)}: the scenarios are {SCENARIOS}")
 
     logging.basicConfig(
         level=logging.INFO,
@@ -647,18 +661,8 @@ def main() -> None:
         record["profile"] = str(getattr(backend._engine, "profile", None))
         image = Path(a.image).read_bytes()
         if "batched" in only:
-            record["batched"] = await vision(
-                backend, image, a.question, a.max_tokens, True
-            )
+            record["batched"] = await vision(backend, image, a.question, a.max_tokens)
             record["batched_stats"] = dict(backend._vision_batched_stats or {})
-        if "private" in only:
-            record["private"] = await vision(
-                backend, image, a.question, a.max_tokens, False
-            )
-            if "batched" in only:
-                record["batched_equals_private"] = (
-                    record["batched"]["text"] == record["private"]["text"]
-                )
         if "neighbour" in only:
             record["neighbour"] = await neighbour(backend, a)
         if "session" in only:
