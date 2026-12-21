@@ -6,10 +6,20 @@
 # beside 20.7 GB of weights. The strategy (hybrid_batched, S4: the
 # restricted hybrid profile, see the base's step 4) is the base's since
 # 2026-12-11; this file changes the seat count.
+#
+# CONTEXT CEILING, PROBED 2026-12-20 ON THE MAC (the base's step 6 method,
+# --probe-no-write, value copied here): eight seats lower the base's 327,680
+# to 322,560, so this file states its own. The arithmetic's 503,808 and every
+# rung down to 329,728 failed at the first decode (measured overhead 4.6 GB
+# over the formula, against the base's 3.8 GB at one seat); 324,608 failed its
+# three completions at decode; 319,488 and 322,560 passed (at 322,560 the KV
+# was 60,480 MiB and the machine's wired peak 125.0 GB). Records:
+# ~/ouroboros-runs/ctx_probe_20261220-165752/ on the Mac.
 extends: inkling-2-mini-26b-a3
 
 model:
   name: "inkling-2-mini-26b-a3-batched"
+  probe_verified_n_ctx: 322560  # the Mac, 2026-12-20, eight seats (above)
 
 knowledge:
   tokens_bin: "./data/inkling-2-mini-26b-a3-batched.tokens.bin"
