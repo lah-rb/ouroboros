@@ -4,17 +4,29 @@
 LLMVP's real LlamaCppBackend loads one config (resolved as LLMVP resolves it at
 boot, with --set overrides applied after) and runs, in order:
 
-  batched     THE V3 GATE (operator, 2026-12-21, in place of the private path's
-              answer): the REFERENCE is the image request ALONE on an idle
-              engine, twice (it must repeat); then the same request while a
-              text stream decodes on another seat (beside_text); then while a
-              second image request decodes on another seat (beside_image),
-              when the seats and vision_batched_max_streams allow two. Each
-              answer must equal the reference byte for byte, and its neighbour
-              must have been decoding when it started; the record names the
-              arm that differed and where (first_difference). Also: the
-              batched stats (served, failed) and every log line that names a
-              failure, a seq conflict or a scrub
+  batched     THE V3 GATE (operator, 2026-12-21): the image request ALONE on an
+              idle engine, twice (it must repeat; the layout floor below is
+              measured against it); then, for each arm -- beside a text stream
+              (beside_text), and beside a second image request (beside_image)
+              when the seats and vision_batched_max_streams allow two -- the
+              arm's own REFERENCE: the request alone with the neighbour staged
+              on another seat, its prompt's cells (and its image's) HELD idle,
+              twice (it must repeat); then the ARM: the same staging, the
+              request's prompt installed while the neighbour still holds, and
+              the neighbour decoding beside the request's answer. The arm must
+              equal its held reference byte for byte; the cache trace of each
+              run (CacheTrace) must show the request's prompt laid out as the
+              held reference laid it (the same seats, the same cache
+              operations in the same order, up to its first answer row); and
+              the neighbour must have decoded beside the answer. The idle
+              answer against the held one (the layout floor) is REPORTED and
+              never fails the gate: on 2026-12-21 the request alone gave
+              another answer once another seat held idle cells (150 on gemma,
+              8 to 1,500 on paddle: results_20261221/v3_merged/RESULTS.md), so
+              the cells' places alone can move a near tie. The record names any run that
+              differed and where (first_difference). Also: the batched stats
+              (served, failed) and every log line that names a failure, a seq
+              conflict or a scrub
   neighbour   the 08-26 probe's P0-P1 check: stream A (a text completion, or
               with --neighbour vision a batched vision request on --image) alone
               twice, then once while ANOTHER seat takes an image install (no
@@ -41,9 +53,12 @@ boot, with --set overrides applied after) and runs, in order:
 Until 2026-12-21 a `private` scenario sent the same request with batched vision
 switched off and compared the private path's answer byte for byte; that path went
 that day, and the records of results_20261221/ keep those comparisons. The
-reference since is the request answered alone (the `batched` scenario above).
-Its concurrent arms need two seats: --set resources.max_concurrent_requests=2 on
-a one-seat config.
+reference was then the request answered alone on an idle engine, and every arm
+was compared with it; the same day the arms of two configs parted from it at a
+near tie because of where the request's cells landed, not because of the
+neighbour's decoding (results_20261221/v3_merged/RESULTS.md), and the operator
+approved the held reference above. The arms need two seats: --set
+resources.max_concurrent_requests=2 on a one-seat config.
 
 Temperature 0 at every step: the config's temperature floors are set to 0 here
 (--set generation.temperature_floor=0 and session_temp_floor=0 are applied
@@ -59,12 +74,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import os
 import sys
 import time
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 LLMVP = Path.cwd()
 #: What the probe can run (--only), in order.
@@ -78,8 +96,10 @@ NEIGHBOUR_CONTROL = (
     "Name three minerals that contain iron and give one property of each."
 )
 #: The V3 gate's image neighbour asks for a long answer, so it is still decoding
-#: when the request under test starts (and, ideally, until it ends).
+#: when the request under test ends.
 BESIDE_QUESTION = "Transcribe every cell of this table, row by row."
+#: The persona a text completion's seat takes (acquire_instance with none).
+TEXT_PERSONA = "default"
 WATCH = (
     "not served",
     "fallback",
@@ -257,7 +277,21 @@ async def overlap(engine, neighbour, work, at_tokens: int, wait_s: float = 600):
     )
 
 
-# ── the V3 gate: the answer alone is the reference ─────────────────────
+# ── the V3 gate: the request alone at the arm's own layout is the reference ──
+#
+# Until 2026-12-21 every arm was compared with the request answered alone on an
+# idle engine. That day two configs (paddle-ocr-vl-3060, gemma-4-12b-3060-vl)
+# parted from it at a near tie in every arm, and the cause was WHERE the
+# request's cells landed: the request alone, with idle text cells held on
+# another seat (150 on gemma; 8 to 1,500 on paddle) and nothing decoding, gave
+# the arms' alternative answers byte for byte; moving it to another seat with the same free cells changed nothing;
+# no neighbour's content ever appeared; and on gemma plain text with no image
+# moved the same way (results_20261221/v3_merged/RESULTS.md, its tools/diag.py).
+# So each arm now has its own reference at its own layout: the neighbour staged
+# on its seat and held while the request runs alone. The arm, the same staging
+# with the neighbour decoding beside the request's answer, must equal it byte
+# for byte, which still catches any interference or install fault; the idle
+# answer against the held one (the layout floor) is reported, never failed.
 
 
 def first_difference(reference: str, answer: str, context: int = 40) -> dict | None:
@@ -282,31 +316,269 @@ def first_difference(reference: str, answer: str, context: int = 40) -> dict | N
     }
 
 
-#: The concurrent arms of the gate, in the order they run. beside_text is
-#: required; beside_image runs only when the model can serve two vision
-#: streams at once.
+@contextlib.contextmanager
+def shadowed(obj: Any, name: str, value: Any):
+    """``obj.<name>`` is ``value`` while open, then what it was: an attribute of
+    the instance put back, a method of the class uncovered. Something that
+    replaced ``value`` meanwhile is left in place (the drafter's detach drops
+    its own decode hook and the shadows above it; putting a stale one back
+    would re-attach it)."""
+    own = vars(obj)
+    had, before = name in own, own.get(name)
+    setattr(obj, name, value)
+    try:
+        yield
+    finally:
+        if vars(obj).get(name) is value:
+            if had:
+                setattr(obj, name, before)
+            else:
+                delattr(obj, name)
+
+
+def batch_runs(batch: Any) -> list:
+    """A batch's rows in batch order as [sequence, first position, last
+    position] runs: consecutive rows of one sequence at consecutive positions
+    are one run. A row in several sequences names the list of them."""
+    pos, n_seq, seqs = batch.rows()
+    runs: list = []
+    for i in range(len(pos)):
+        k = int(n_seq[i])
+        owner = int(seqs[i][0]) if k == 1 else [int(seqs[i][j]) for j in range(k)]
+        p = int(pos[i])
+        if runs and runs[-1][0] == owner and runs[-1][2] == p - 1:
+            runs[-1][2] = p
+        else:
+            runs.append([owner, p, p])
+    return runs
+
+
+def _owners(owner: Any) -> list:
+    return list(owner) if isinstance(owner, list) else [owner]
+
+
+#: The context's cache operations a trace records besides decode: the entry's
+#: name and the arguments it keeps, in the call's order.
+CACHE_OPS = {
+    "memory_seq_rm": ("rm", ("seq", "p0", "p1")),
+    "memory_seq_cp": ("cp", ("src", "dst", "p0", "p1")),
+    "memory_seq_add": ("add", ("seq", "p0", "p1", "delta")),
+    "memory_seq_div": ("div", ("seq", "p0", "p1", "d")),
+    "memory_seq_keep": ("keep", ("seq",)),
+    "memory_clear": ("clear", ("data",)),
+}
+
+
+class CacheTrace:
+    """Every operation on the engine's KV cache while open, in the order the
+    decode thread ran it: each decode's rows (batch_runs) and return code, each
+    removal, copy, shift and keep of a sequence's cells, and each image an
+    atomic decode wrote (BatchedEngine.eval_image_on_slot: mtmd decodes it into
+    the context itself, past the context's decode), each with the KV end
+    (memory_seq_pos_max) of every sequence it touched, read right after it.
+
+    Why a trace proves a layout: llama.cpp places a ubatch's cells by a
+    deterministic search from the cache's state (llama_kv_cache::find_slot
+    from the cache's head, which seq_rm moves back to the lowest cell it
+    frees), and the cache's API names no cell. Two runs that find every seat
+    alike (seats_at_start: each seat's KV end) and run the same operations one
+    for one put every cell in the same place."""
+
+    def __init__(self, engine: Any) -> None:
+        self.engine = engine
+        self.ctx = engine._llama._ctx
+        self.ops: list = []
+        self._stack = contextlib.ExitStack()
+
+    def _ends(self, seqs) -> dict:
+        return {str(s): int(self.ctx.memory_seq_pos_max(s)) for s in seqs}
+
+    def _record(self, entry: dict, seqs) -> None:
+        entry["ends"] = self._ends(sorted(set(seqs)))
+        self.ops.append(entry)
+
+    def __enter__(self) -> "CacheTrace":
+        ctx, engine = self.ctx, self.engine
+        decode = ctx.decode
+
+        def traced_decode(batch, _decode=decode):
+            runs = batch_runs(batch)  # before the call: the batch is reused
+            ret = _decode(batch)
+            self._record(
+                {"op": "decode", "rows": runs, "ret": int(ret)},
+                [s for r in runs for s in _owners(r[0])],
+            )
+            return ret
+
+        self._stack.enter_context(shadowed(ctx, "decode", traced_decode))
+        for method, (op, names) in CACHE_OPS.items():
+
+            def traced(*args, _orig=getattr(ctx, method), _op=op, _names=names):
+                result = _orig(*args)
+                entry = {"op": _op, **{k: int(v) for k, v in zip(_names, args)}}
+                self._record(
+                    entry,
+                    [entry[k] for k in ("seq", "dst") if entry.get(k, -1) >= 0],
+                )
+                return result
+
+            self._stack.enter_context(shadowed(ctx, method, traced))
+        image = engine.eval_image_on_slot
+
+        def traced_image(slot, n_cells, decode, _image=image):
+            before = int(slot.n_tokens)
+            try:
+                return _image(slot, n_cells, decode)
+            finally:
+                self._record(
+                    {
+                        "op": "image",
+                        "seq": int(slot.seq),
+                        "cells": int(n_cells),
+                        "from": before,
+                        "to": int(slot.n_tokens),
+                    },
+                    [int(slot.seq)],
+                )
+
+        self._stack.enter_context(shadowed(engine, "eval_image_on_slot", traced_image))
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stack.close()
+
+
+def prompt_span(ops: list, seq: int, prompt_end: int) -> int | None:
+    """How many of ``ops`` came before the request's answer: the index of the
+    first decode that writes a row of ``seq`` at or past ``prompt_end`` (the
+    position of the request's first answer token: its prompt's positions,
+    VisionOutcome.prompt_tokens); None when no decode does."""
+    for i, op in enumerate(ops):
+        if op["op"] == "decode" and any(
+            seq in _owners(owner) and last >= prompt_end
+            for owner, _first, last in op["rows"]
+        ):
+            return i
+    return None
+
+
+def layout_of(
+    ops: list,
+    *,
+    neighbour_seq: int,
+    request_seq: int,
+    prompt_end: int,
+    seats_at_start: dict,
+) -> dict:
+    """What a staged run's trace says about where the request's prompt went:
+    the seats as the run found them, the two seats it used, and every cache
+    operation up to the request's first answer row (prompt_ops); for reading,
+    the KV end of each sequence and the cells each wrote by then."""
+    span = prompt_span(ops, request_seq, prompt_end)
+    prompt_ops = list(ops if span is None else ops[:span])
+    ends: dict = {}
+    written: dict = {}
+    for op in prompt_ops:
+        ends.update(op.get("ends") or {})
+        if op["op"] == "decode":
+            for owner, first, last in op["rows"]:
+                for s in _owners(owner):
+                    written[str(s)] = written.get(str(s), 0) + last - first + 1
+        elif op["op"] == "image":
+            written[str(op["seq"])] = written.get(str(op["seq"]), 0) + op["cells"]
+    return {
+        "neighbour_seq": neighbour_seq,
+        "request_seq": request_seq,
+        "prompt_end": prompt_end,
+        "seats_at_start": dict(seats_at_start),
+        "answer_seen": span is not None,
+        "prompt_ops": prompt_ops,
+        "ops_after_prompt": len(ops) - len(prompt_ops),
+        "kv_ends_at_prompt_end": ends,
+        "cells_written_by_prompt_end": written,
+    }
+
+
+def compare_layouts(reference: dict, other: dict) -> dict | None:
+    """None when ``other`` laid the request's prompt out as ``reference`` did:
+    both found the same seats, used the same two, saw the request's first
+    answer row at the same position, and ran the same cache operations one for
+    one up to it; else the first thing that differs, with a ``line`` that says
+    it."""
+    for key in ("seats_at_start", "neighbour_seq", "request_seq", "prompt_end"):
+        if reference[key] != other[key]:
+            return {
+                "what": key,
+                "reference": reference[key],
+                "other": other[key],
+                "line": f"{key} {reference[key]} against {other[key]}",
+            }
+    for name, layout in (("reference", reference), ("other", other)):
+        if not layout.get("answer_seen"):
+            return {
+                "what": "answer_seen",
+                "line": f"the {name} run wrote no answer row, so its prompt's "
+                "end is unknown",
+            }
+    a, b = reference["prompt_ops"], other["prompt_ops"]
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            return {
+                "what": "op",
+                "op": i,
+                "reference": x,
+                "other": y,
+                "line": f"cache operation {i} of the prompt differs",
+            }
+    if len(a) != len(b):
+        return {
+            "what": "op count",
+            "reference": len(a),
+            "other": len(b),
+            "line": f"{len(a)} cache operations to the prompt's end against {len(b)}",
+        }
+    return None
+
+
+#: The arms of the gate, in the order they run. beside_text is required;
+#: beside_image runs only when the model can serve two vision streams at once.
 GATE_ARMS = ("beside_text", "beside_image")
+#: The runs of one arm, in order, and whether the neighbour decodes in it: the
+#: request alone beside the neighbour's held cells, twice (the reference must
+#: repeat), then beside the neighbour decoding.
+ARM_RUNS = (("held", False), ("held_again", False), ("arm", True))
 #: The handler of a request the batched engine served (VisionOutcome.handler).
 BATCHED_HANDLER = "batched-engine"
 
 
+def _served(failures: list, name: str, run: dict) -> bool:
+    """Whether ``run`` was served by the batched engine; a failure line when not."""
+    if run.get("handler") == BATCHED_HANDLER:
+        return True
+    failures.append(
+        f"{name}: served by {run.get('handler')!r}, not {BATCHED_HANDLER!r}"
+    )
+    return False
+
+
 def judge_gate(reference: dict, again: dict, arms: dict, skipped: dict) -> dict:
     """The V3 verdict. ``reference`` and ``again``: the request answered alone
-    on an idle engine, twice (vision()'s dicts); ``arms``: each concurrent arm
-    run, its answer (vision()'s dict) with the overlap (overlap()'s);
-    ``skipped``: each arm not run, and why. It passes when the reference was
-    served batched, is not empty, and repeats alone; beside_text ran; and every
-    arm that ran was served batched, started while its neighbour was decoding,
-    and equals the reference byte for byte. beside_image may be skipped (the
-    seats or the vision streams allow one image at a time); the record says
-    so. Returns {"pass", "failures": one line each, "arms": per arm its
-    verdict and first_difference, "skipped"}."""
+    on an idle engine, twice (vision()'s dicts); ``arms``: each arm that ran,
+    its runs by ARM_RUNS name (staged_run's dicts: the answer, its ``layout``,
+    and for the arm its ``overlap``); ``skipped``: each arm not run, and why.
+
+    It passes when the idle reference was served batched, is not empty and
+    repeats; beside_text ran; and in every arm that ran, each run was served
+    batched, the held reference is not empty and repeats, both repeat runs and
+    the arm laid the request's prompt out as the held reference did
+    (compare_layouts), the neighbour decoded beside the request's answer, and
+    the arm's answer equals the held reference byte for byte. The idle answer
+    against each held one, the layout floor, is reported and never fails.
+    Returns {"pass", "failures": one line each, "arms": per arm its verdict,
+    "skipped", "reference_repeats", "layout_floor": per arm}."""
     failures: list = []
     ref_text = reference.get("text") or ""
-    if reference.get("handler") != BATCHED_HANDLER:
-        failures.append(
-            f"reference: served by {reference.get('handler')!r}, not {BATCHED_HANDLER!r}"
-        )
+    _served(failures, "reference", reference)
     if not ref_text:
         failures.append("reference: an empty answer, which anything would match")
     repeat = first_difference(ref_text, again.get("text") or "")
@@ -315,42 +587,70 @@ def judge_gate(reference: dict, again: dict, arms: dict, skipped: dict) -> dict:
             f"reference: does not repeat alone, first apart at char {repeat['char']}"
         )
     verdicts: dict = {}
+    floor: dict = {}
     for name in GATE_ARMS:
         if name not in arms:
             why = skipped.get(name, "not run")
             if name == "beside_text":
                 failures.append(f"beside_text: not run ({why})")
             continue
-        arm = arms[name]
-        diff = first_difference(ref_text, arm.get("text") or "")
-        overlapped = bool(arm.get("neighbour_live_at_start"))
-        batched = arm.get("handler") == BATCHED_HANDLER
-        verdicts[name] = {
-            "identical": diff is None,
-            "overlapped": overlapped,
-            "overlapped_through": overlapped and bool(arm.get("neighbour_live_at_end")),
-            "batched": batched,
-            "difference": diff,
-        }
-        if not batched:
+        runs = arms[name]
+        held, held_again, arm = runs["held"], runs["held_again"], runs["arm"]
+        held_text = held.get("text") or ""
+        batched = all(
+            [_served(failures, f"{name} {run}", runs[run]) for run, _beside in ARM_RUNS]
+        )
+        if not held_text:
             failures.append(
-                f"{name}: served by {arm.get('handler')!r}, not {BATCHED_HANDLER!r}"
+                f"{name}: the held reference is empty, which anything would match"
             )
-        if not overlapped:
+        held_repeat = first_difference(held_text, held_again.get("text") or "")
+        if held_repeat is not None:
             failures.append(
-                f"{name}: its neighbour was not decoding when the request started"
+                f"{name}: the held reference does not repeat, first apart at char "
+                f"{held_repeat['char']}"
             )
+        layout_again = compare_layouts(held["layout"], held_again["layout"])
+        if layout_again is not None:
+            failures.append(
+                f"{name}: the held reference's second run laid the prompt out "
+                f"otherwise ({layout_again['line']})"
+            )
+        layout_arm = compare_layouts(held["layout"], arm["layout"])
+        if layout_arm is not None:
+            failures.append(
+                f"{name}: the arm laid the request's prompt out otherwise than its "
+                f"held reference ({layout_arm['line']})"
+            )
+        ov = arm.get("overlap") or {}
+        decoded_beside = bool(ov.get("neighbour_decoding_beside"))
+        if not decoded_beside:
+            failures.append(f"{name}: its neighbour never decoded beside the answer")
+        diff = first_difference(held_text, arm.get("text") or "")
         if diff is not None:
             failures.append(
-                f"{name}: differs from the reference at char {diff['char']} "
+                f"{name}: differs from its held reference at char {diff['char']} "
                 f"(byte {diff['byte']})"
             )
+        apart = first_difference(ref_text, held_text)
+        floor[name] = {"identical": apart is None, "difference": apart}
+        verdicts[name] = {
+            "identical": diff is None,
+            "difference": diff,
+            "batched": batched,
+            "held_repeats": held_repeat is None,
+            "layout_reproduced": layout_arm is None and layout_again is None,
+            "layout_difference": layout_arm or layout_again,
+            "beside": decoded_beside,
+            "beside_through": decoded_beside and bool(ov.get("neighbour_live_at_end")),
+        }
     return {
         "pass": not failures,
         "failures": failures,
         "arms": verdicts,
         "skipped": dict(skipped),
         "reference_repeats": repeat is None,
+        "layout_floor": floor,
     }
 
 
@@ -369,17 +669,283 @@ async def text_completion(prompt: str, max_tokens: int):
     return {"text": text if text is not None else r[0]}
 
 
+def order_seats(backend) -> list:
+    """Put the idle seats back in the pool in sequence order, so the next two
+    acquires take the two lowest: the neighbour's seat and the request's are
+    then the same in every run (the pool requeues a released seat at its back,
+    so its order follows each run's releases). Every seat must be idle; the
+    sequences in order are returned."""
+    queue = backend._pool_queue
+    seats: list = []
+    while True:
+        try:
+            seats.append(queue.get_nowait())
+        except asyncio.QueueEmpty:
+            break
+    seats.sort(key=lambda s: int(s.seq))
+    for seat in seats:
+        queue.put_nowait(seat)
+    if len(seats) != int(backend._pool_size):
+        raise RuntimeError(
+            f"{len(seats)} of {backend._pool_size} seats idle before a staged run: "
+            "an earlier run kept one"
+        )
+    return [int(s.seq) for s in seats]
+
+
+async def seat_ends(engine) -> dict:
+    """Every seat's KV end (memory_seq_pos_max: -1 empty, else its head's last
+    position), read on the decode thread."""
+    ctx = engine._llama._ctx
+
+    def read() -> dict:
+        return {
+            str(int(s.seq)): int(ctx.memory_seq_pos_max(s.seq)) for s in engine._seats
+        }
+
+    return await asyncio.wrap_future(engine.control(read))
+
+
+@contextlib.contextmanager
+def seats_taken(backend):
+    """The sequences of the seats acquire_instance hands out while open, in
+    order."""
+    taken: list = []
+    acquire = backend.acquire_instance
+
+    async def recorded(persona=None):
+        inst = await acquire(persona=persona)
+        taken.append(int(inst.seq))
+        return inst
+
+    with shadowed(backend, "acquire_instance", recorded):
+        yield taken
+
+
+@dataclass
+class Neighbour:
+    """A neighbour staged on its own seat: its prompt's cells (and an image
+    neighbour's image) on the seat and held, nothing decoding. decode() starts
+    its stream there, which prefills ``tail`` and decodes up to ``max_tokens``;
+    release() strips the seat and returns it."""
+
+    kind: str
+    seat: Any
+    persona: str
+    tail: list
+    options: Any
+    max_tokens: int
+
+    async def decode(self, backend) -> dict:
+        try:
+            text = await backend.generate_async(
+                instance=self.seat,
+                prompt_tokens=list(self.tail),
+                max_tokens=self.max_tokens,
+                temperature=0.0,
+                options=self.options,
+            )
+        except Exception as exc:  # noqa: BLE001 -- an OCR model looping on text
+            return {"error": f"{type(exc).__name__}: {exc}"}
+        return {
+            "text_head": text[:200],
+            "tokens": len(getattr(self.seat, "_last_completion_tokens", None) or []),
+        }
+
+    async def release(self, backend) -> None:
+        engine = backend._engine
+        try:
+            await asyncio.wrap_future(
+                engine.control(lambda: engine.prepare_seat(self.seat, self.persona))
+            )
+        finally:
+            backend._vision_installing.discard(id(self.seat))
+            await backend.release_instance(self.seat)
+
+
+async def stage_neighbour(backend, a, kind: str, other: bytes) -> Neighbour:
+    """The arm's neighbour on the next seat, staged and held (the caller holds
+    generation_guard). ``kind`` "text": the text path's prompt for
+    NEIGHBOUR_TEXT at effort 0 (core.inference._prepare_text) on the text
+    persona's head, read onto the seat but for its last token; "image": ``other``
+    and a.beside_question installed as a batched vision request installs them
+    (install_image), its tokens after the image held back."""
+    from core.inference import _gen_options, _prepare_text, _vision_options
+    from inference.vision_text import stop_strings
+
+    engine = backend._engine
+    persona = TEXT_PERSONA if kind == "text" else "vision"
+    plan = None
+    if kind == "text":
+        plan = await _prepare_text(NEIGHBOUR_TEXT, a.beside_tokens, 0.0, 0)
+    seat = await backend.acquire_instance(persona=persona)
+    # The seat reaper leaves a seat that is installing alone; this one is held
+    # with no stream for the length of the request beside it.
+    backend._vision_installing.add(id(seat))
+    neighbour = Neighbour(kind, seat, persona, [], None, a.beside_tokens)
+    try:
+        if plan is None:
+            neighbour.tail = await install_image(
+                backend, seat, other, a.beside_question
+            )
+            neighbour.options = _vision_options(
+                stop_strings(backend.config.model.family), nested_guard=True
+            )
+            return neighbour
+        await asyncio.wrap_future(
+            engine.control(lambda: engine.prepare_seat(seat, persona))
+        )
+        head = int(seat.static_len)
+        if list(plan.prompt_tokens[:head]) != list(seat.input_ids[:head]):
+            raise RuntimeError(
+                f"the text neighbour's prompt does not start with the {persona!r} "
+                f"head its seat holds ({head} tokens)"
+            )
+        body = list(plan.prompt_tokens[head:])
+        if len(body) < 2:
+            raise RuntimeError(
+                f"the text neighbour's prompt has {len(body)} token(s) above the "
+                "head: nothing to hold"
+            )
+        await asyncio.wrap_future(
+            engine.control(lambda: engine.eval_tokens_on_slot(seat, body[:-1]))
+        )
+        neighbour.tail = body[-1:]
+        neighbour.options = replace(
+            _gen_options(plan.point, plan.renderer),
+            static_in_prompt=False,
+            nested_guard=True,
+        )
+        neighbour.max_tokens = plan.max_tokens
+        return neighbour
+    except BaseException:
+        await neighbour.release(backend)
+        raise
+
+
+def _streams_beside(engine, seat) -> tuple:
+    """(the request's live stream, the neighbour's): the live streams off and
+    on ``seat``."""
+    mine = theirs = None
+    for s in list(engine._streams.values()):
+        if s.phase.name == "DONE":
+            continue
+        if s.slot is seat:
+            theirs = s
+        else:
+            mine = s
+    return mine, theirs
+
+
+async def run_beside(engine, request, neighbour: Neighbour, start, poll_s=0.001):
+    """Run ``request()`` while ``neighbour`` holds still until the request's
+    prompt is in (its stream DECODING), then start ``start()``, the neighbour's
+    stream, beside the request's answer. Returns (the request's result, the
+    neighbour's or None if it never started, the overlap: the request's tokens
+    when the neighbour started and when both were seen decoding, whether they
+    were, and the neighbour's state when the request ended)."""
+    task = asyncio.create_task(request())
+    ov = {
+        "request_tokens_at_neighbour_start": None,
+        "request_tokens_when_beside": None,
+        "neighbour_decoding_beside": False,
+        "neighbour_live_at_end": False,
+        "neighbour_tokens_at_end": None,
+    }
+    started = None
+    while not task.done():
+        mine, _theirs = _streams_beside(engine, neighbour.seat)
+        if mine is not None and mine.phase.name == "DECODING":
+            ov["request_tokens_at_neighbour_start"] = len(mine.completion_tokens)
+            started = asyncio.create_task(start())
+            break
+        await asyncio.sleep(poll_s)
+    while started is not None and not task.done():
+        mine, theirs = _streams_beside(engine, neighbour.seat)
+        if (
+            theirs is not None
+            and theirs.phase.name == "DECODING"
+            and mine is not None
+            and mine.phase.name == "DECODING"
+        ):
+            ov["neighbour_decoding_beside"] = True
+            ov["request_tokens_when_beside"] = len(mine.completion_tokens)
+            break
+        await asyncio.sleep(poll_s)
+    try:
+        got = await task
+    finally:
+        theirs_result = None
+        if started is not None:
+            _mine, theirs = _streams_beside(engine, neighbour.seat)
+            ov["neighbour_live_at_end"] = not started.done()
+            ov["neighbour_tokens_at_end"] = (
+                len(theirs.completion_tokens) if theirs is not None else None
+            )
+            theirs_result = await started
+    return got, theirs_result, ov
+
+
+async def staged_run(backend, a, kind: str, request, *, decoding: bool) -> dict:
+    """One run of an arm: the seats put in order, the neighbour of ``kind``
+    staged on the first and held, the request (``request()``) on the second,
+    beside the neighbour decoding when ``decoding`` (run_beside()), alone otherwise,
+    the cache traced throughout (CacheTrace) and the neighbour released. One
+    generation_guard covers the run, as one covers a vision request's install
+    and generation: no refresh rebuilds the context under the held seat.
+    Returns the request's answer (vision()'s dict) with its ``layout``
+    (layout_of), and in the arm the ``overlap`` and the ``neighbour``'s
+    result."""
+    engine = backend._engine
+    other = Path(a.other_image or a.image).read_bytes()
+    order = order_seats(backend)
+    start = await seat_ends(engine)
+    out: dict = {}
+    with seats_taken(backend) as taken, CacheTrace(engine) as trace:
+        async with backend.generation_guard():
+            neighbour = await stage_neighbour(backend, a, kind, other)
+            try:
+                if decoding:
+                    got, theirs, ov = await run_beside(
+                        engine, request, neighbour, lambda: neighbour.decode(backend)
+                    )
+                    out.update(overlap=ov, neighbour=theirs)
+                else:
+                    got = await request()
+            finally:
+                await neighbour.release(backend)
+    if taken != order[:2]:
+        raise RuntimeError(
+            f"the run took seats {taken}, not the two lowest {order[:2]}: the "
+            "neighbour's and the request's seats are not the arm's own"
+        )
+    prompt_end = int(got.get("prompt_tokens") or 0)
+    if prompt_end <= 0:
+        # Every row would count as the answer's: the layout would compare
+        # nothing of the request's prompt and pass.
+        raise RuntimeError(f"the request reported {prompt_end} prompt positions")
+    out.update(got)
+    out["layout"] = layout_of(
+        trace.ops,
+        neighbour_seq=taken[0],
+        request_seq=taken[1],
+        prompt_end=prompt_end,
+        seats_at_start=start,
+    )
+    return out
+
+
 async def gate(backend, a) -> dict:
-    """The `batched` scenario, the V3 gate (judge_gate): the reference alone
-    on an idle engine, twice, then each concurrent arm the model can run."""
+    """The `batched` scenario, the V3 gate (judge_gate): the request alone on
+    an idle engine, twice; then each arm the model can run, its runs in
+    ARM_RUNS order (staged_run)."""
     engine = backend._engine
     image = Path(a.image).read_bytes()
-    other = Path(a.other_image or a.image).read_bytes()
 
     async def request():
         return await vision(backend, image, a.question, a.max_tokens)
 
-    await backend.vision_encoders()  # the projector loaded before any arm
+    await backend.vision_encoders()  # the projector loaded before any run
     idle = not engine._streams
     reference = await request()
     again = await request()
@@ -387,33 +953,27 @@ async def gate(backend, a) -> dict:
     skipped: dict = {}
     seats = int(backend._pool_size)
     streams = int(backend.config.model.vision_batched_max_streams)
+    kinds = {"beside_text": "text", "beside_image": "image"}
     if seats < 2:
         why = (
             f"{seats} seat: a neighbour needs another "
             "(--set resources.max_concurrent_requests=2)"
         )
         skipped = {name: why for name in GATE_ARMS}
-    else:
-        theirs, got, ov = await overlap(
-            engine,
-            lambda: text_completion(NEIGHBOUR_TEXT, a.beside_tokens),
-            request,
-            a.neighbour_at,
+    elif streams < 2:
+        skipped["beside_image"] = (
+            f"vision_batched_max_streams {streams}: one image at a time "
+            "(--set model.vision_batched_max_streams=2)"
         )
-        arms["beside_text"] = {**got, **ov, "neighbour": theirs}
-        if streams < 2:
-            skipped["beside_image"] = (
-                f"vision_batched_max_streams {streams}: one image at a time "
-                "(--set model.vision_batched_max_streams=2)"
+    for name in GATE_ARMS:
+        if name in skipped:
+            continue
+        arms[name] = {}
+        for run, decoding in ARM_RUNS:
+            arms[name][run] = await staged_run(
+                backend, a, kinds[name], request, decoding=decoding
             )
-        else:
-            theirs, got, ov = await overlap(
-                engine,
-                lambda: vision(backend, other, a.beside_question, a.beside_tokens),
-                request,
-                a.neighbour_at,
-            )
-            arms["beside_image"] = {**got, **ov, "neighbour": theirs}
+    verdict = judge_gate(reference, again, arms, skipped)
     return {
         "engine_idle_for_reference": idle,
         "seats": seats,
@@ -421,13 +981,19 @@ async def gate(backend, a) -> dict:
         "reference": reference,
         "reference_again": again,
         "arms": arms,
-        "verdict": judge_gate(reference, again, arms, skipped),
+        "layout_floor": verdict["layout_floor"],
+        "verdict": verdict,
     }
 
 
-async def install_only(backend, image: bytes, question: str) -> dict:
-    """An image installed onto a seat as a batched vision request installs it,
-    and no generation: the seat scrubbed and released after."""
+async def install_image(backend, inst, image: bytes, question: str) -> list:
+    """Install ``image`` and ``question`` on ``inst`` as a batched vision
+    request installs them, with no generation: the seat's vision head forked
+    again, the encoder leased, the prompt (effort 0) split, the text before
+    the image and the image decoded onto the seat. Returns the tokens after the
+    image, which the request's stream prefills. The caller holds
+    generation_guard (core.inference._run_vision_batched holds one over its
+    install and generation)."""
     from fastapi.concurrency import run_in_threadpool
 
     from core.inference import (
@@ -452,38 +1018,44 @@ async def install_only(backend, image: bytes, question: str) -> dict:
     prompt = render_vision_prompt(
         mcfg.family, system_text, user_text, pool.marker, 1, effort=0, model_cfg=mcfg
     )
+    await asyncio.wrap_future(
+        engine.control(lambda: engine.prepare_seat(inst, "vision"))
+    )
+    async with pool.lease() as enc:
+        split = await run_in_threadpool(
+            enc.split_prompt, prompt, images, inst.n_tokens == 0
+        )
+        try:
+            await install_multimodal_prefix(
+                engine,
+                enc,
+                inst,
+                split,
+                backend._primary_instance._model.int("n_embd_inp"),
+                backend._primary_instance.n_batch,
+            )
+            return list(split.text2)
+        finally:
+            split.free()
+
+
+async def install_only(backend, image: bytes, question: str) -> dict:
+    """An image installed onto a seat as a batched vision request installs it
+    (install_image), and no generation: the seat scrubbed and released after."""
+    engine = backend._engine
     inst = await backend.acquire_instance(persona="vision")
     backend._vision_installing.add(id(inst))
     t0 = time.monotonic()
     try:
         async with backend.generation_guard():
-            await asyncio.wrap_future(
-                engine.control(lambda: engine.prepare_seat(inst, "vision"))
-            )
-            async with pool.lease() as enc:
-                split = await run_in_threadpool(
-                    enc.split_prompt, prompt, images, inst.n_tokens == 0
-                )
-                try:
-                    await install_multimodal_prefix(
-                        engine,
-                        enc,
-                        inst,
-                        split,
-                        backend._primary_instance._model.int("n_embd_inp"),
-                        backend._primary_instance.n_batch,
-                    )
-                    got = {
-                        "seq": inst.seq,
-                        "n_tokens": inst.n_tokens,
-                        "cell_debt": inst.cell_debt,
-                        "media_gaps": [
-                            list(g.__dict__.values()) for g in inst.media_gaps
-                        ],
-                        "kv_end": await kv_end_of(engine, inst.seq),
-                    }
-                finally:
-                    split.free()
+            await install_image(backend, inst, image, question)
+            got = {
+                "seq": inst.seq,
+                "n_tokens": inst.n_tokens,
+                "cell_debt": inst.cell_debt,
+                "media_gaps": [list(g.__dict__.values()) for g in inst.media_gaps],
+                "kv_end": await kv_end_of(engine, inst.seq),
+            }
     finally:
         backend._vision_installing.discard(id(inst))
         await asyncio.wrap_future(
@@ -631,34 +1203,15 @@ async def session(backend, a) -> dict:
     """One seat, the image held across turns, checkpoints and rollbacks."""
     from fastapi.concurrency import run_in_threadpool
 
-    from core.inference import (
-        _vision_intake,
-        _vision_media_first,
-        _vision_media_wrappers,
-    )
     from formats.effort import resolve_effort
     from formats.registry import load_schema
     from formats.renderer import FormatRenderer
     from inference.generate_options import GenerateOptions
-    from inference.vision_batched import install_multimodal_prefix, render_vision_prompt
     from inference.vision_text import stop_strings
 
     mcfg = backend.config.model
     engine = backend._engine
     image = Path(a.image).read_bytes()
-    pool = await backend.vision_encoders()
-    media_open, media_close = _vision_media_wrappers(mcfg.family)
-    system_text, user_text, images = _vision_intake(
-        messages(image, a.question),
-        mcfg,
-        pool.marker,
-        media_open,
-        media_close,
-        media_first=_vision_media_first(mcfg.family),
-    )
-    prompt = render_vision_prompt(
-        mcfg.family, system_text, user_text, pool.marker, 1, effort=0, model_cfg=mcfg
-    )
     schema = load_schema(mcfg.family)
     r = FormatRenderer(schema)
     resolved = resolve_effort(schema, 0, model_cfg=mcfg)
@@ -669,25 +1222,7 @@ async def session(backend, a) -> dict:
     backend._vision_installing.add(id(inst))
     try:
         async with backend.generation_guard():
-            await asyncio.wrap_future(
-                engine.control(lambda: engine.prepare_seat(inst, "vision"))
-            )
-            async with pool.lease() as enc:
-                split = await run_in_threadpool(
-                    enc.split_prompt, prompt, images, inst.n_tokens == 0
-                )
-                try:
-                    await install_multimodal_prefix(
-                        engine,
-                        enc,
-                        inst,
-                        split,
-                        backend._primary_instance._model.int("n_embd_inp"),
-                        backend._primary_instance.n_batch,
-                    )
-                    first = list(split.text2)
-                finally:
-                    split.free()
+            first = await install_image(backend, inst, image, a.question)
         inst.pinned = True  # a session's seat from here on
         out["after_install"] = {
             "n_tokens": inst.n_tokens,
@@ -823,7 +1358,11 @@ def main() -> None:
         help="the V3 gate's image neighbour's question (on --other-image)",
     )
     ap.add_argument(
-        "--neighbour-at", type=int, default=24, help="A's tokens before the install"
+        "--neighbour-at",
+        type=int,
+        default=24,
+        help="the neighbour scenario's: A's tokens before the install (the V3 "
+        "gate's neighbour holds until the request's prompt is in)",
     )
     ap.add_argument(
         "--only",

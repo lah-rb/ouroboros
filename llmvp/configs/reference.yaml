@@ -746,23 +746,46 @@
 # (two seats at least: --set resources.max_concurrent_requests=2 on a one-seat
 # config; --set model.vision_batched_max_streams=2 for the image arm.)
 # Pass (temperature 0 throughout: the probe pins the floors off):
-#   • THE REFERENCE is the image answered ALONE on an idle server, served by the
-#     batched path, not empty, and the same again when asked twice;
-#   • the same request answered while a text stream decodes on another seat, and
-#     (when two vision streams are allowed) while a second image request decodes
-#     on another seat, EQUALS THE REFERENCE BYTE FOR BYTE; each arm counts only if
-#     its neighbour was decoding when the request started. The record's
-#     batched.verdict names any arm that differed and where (char and byte);
+#   • the image answered ALONE on an idle server is served by the batched path,
+#     is not empty, and is the same again when asked twice (the idle answer);
+#   • for each arm -- a text stream on another seat, and (when two vision
+#     streams are allowed) a second image request on another seat -- THE ARM'S
+#     REFERENCE is the image answered alone with that neighbour STAGED on the
+#     next seat and HELD idle (its prompt's cells, and its image's, installed by
+#     the paths' own operations; nothing decoding), served batched, not empty,
+#     and the same again when asked twice;
+#   • the ARM is the same staging, the request's prompt installed while the
+#     neighbour still holds, then the neighbour decoding beside the request's
+#     answer: its answer EQUALS ITS HELD REFERENCE BYTE FOR BYTE, and counts only
+#     if the neighbour was seen decoding beside the answer;
+#   • the layout is proven, not assumed: every run of an arm finds the seats
+#     alike, puts the neighbour and the request on the same two seats, and runs
+#     the same cache operations one for one up to the request's first answer
+#     row (the record's layout.prompt_ops, with each sequence's KV end and cells
+#     written by then), so the held reference's cells sit where the arm's do;
+#   • the LAYOUT FLOOR -- the idle answer against each held reference, and where
+#     they part -- is REPORTED (batched.layout_floor) and never fails the gate.
+#     Why: on 2026-12-21 paddle-ocr-vl-3060 and gemma-4-12b-3060-vl gave other
+#     answers at a near tie beside any neighbour, and the request ALONE gave the
+#     same answers once another seat held idle text cells (150 on gemma; 8 to
+#     1,500 on paddle), with nothing decoding; moving it to another seat with the same free cells changed
+#     nothing; no neighbour's content appeared; and on gemma plain text with no
+#     image moved the same way (dev/batched_vision_mrope/results_20261221/
+#     v3_merged/RESULTS.md). Where the cells land moves a near tie; the arm
+#     against its held reference is what isolates interference or an install
+#     fault. The record's batched.verdict names any run that differed and where
+#     (char and byte, or the first cache operation);
 #   • a neighbour text stream stays byte-identical while an image installs on
 #     another seat (the neighbour scenario);
 #   • a session holding the image rolls back to the image's end and repeats byte
 #     for byte (the session scenario).
-# (Operator, 2026-12-21, approving the reference once the private path went: until
-# then the answer was compared with the private path's byte for byte, and the
-# records below hold that comparison for the models gated before.) A family that
-# keeps earlier reasoning plans no spares, so its checkpoints need --force-spares
-# (measurement only). Records: dev/batched_vision_mrope/results_20261221/. A
-# windowed, non-causal model (gemma) has not been gated on this path yet.
+# (Operator, 2026-12-21: the idle answer replaced the private path's as the
+# reference once that path went, and the held reference replaced the idle answer
+# the same evening; the records below hold the earlier comparisons for the models
+# gated before.) A family that keeps earlier reasoning plans no spares, so its
+# checkpoints need --force-spares (measurement only). Records:
+# dev/batched_vision_mrope/results_20261221/; paddle-ocr-vl-3060 and
+# gemma-4-12b-3060-vl had not run under the held reference on 2026-12-21.
 #
 # ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
 #   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>
