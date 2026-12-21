@@ -1,0 +1,21 @@
+#!/bin/bash
+# A stand-in for pgrep, put first on PATH for ONE run of the context probe (core/context_probe.py) by the
+# vision-v3-remote agent, 2026-12-21. The probe finds its rung servers with `pgrep -f api/main.py` and
+# signals every match but itself; on a machine that runs another LLMVP (the website's) that would reach a
+# process it never started, and the machines' rule is that no process is looked up by name. This lists
+# only the DESCENDANTS of its caller (the probe: this script's parent) whose command line runs the
+# pattern's program, so the probe signals only the servers it started. The pattern is the last argument.
+pat="${@: -1}"
+root=$PPID
+me=$$
+ps -A -o pid=,ppid=,command= | awk -v root="$root" -v me="$me" -v p1="${pat%%/*}" -v p2="${pat#*/}" '
+{ pid=$1; ppid=$2; $1=""; $2=""; cmd[pid]=$0; par[pid]=ppid }
+END {
+  want = p1 "/" p2
+  for (p in par) {
+    if (p == root || p == me) continue
+    q = p; n = 0
+    while ((q in par) && q != root && q > 1 && n < 64) { q = par[q]; n++ }
+    if (q == root && index(cmd[p], want) > 0 && par[p] != me) print p
+  }
+}'

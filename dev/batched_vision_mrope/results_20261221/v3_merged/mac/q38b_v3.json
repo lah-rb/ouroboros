@@ -1,0 +1,238 @@
+{
+  "config": "qwen3.8-27b-batched",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/Users/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "host": "Mac.localdomain",
+  "boot_s": 18.6,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=5, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 16,
+    "vision_streams": 3,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+      "prompt_tokens": 86,
+      "generated_tokens": 160,
+      "seconds": 16.59
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+      "prompt_tokens": 86,
+      "generated_tokens": 160,
+      "seconds": 16.46
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "prompt_tokens": 86,
+        "generated_tokens": 160,
+        "seconds": 18.24,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 230,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "text": "The sieve of Eratosthenes finds all primes up to a limit *N* by elimination. Start with a list of integers from 2 to *N*. The first number, 2, is prime. Cross out every multiple of 2 (4, 6, 8, \u2026). Move to the next uncrossed number, 3, which is prime, and cross out its multiples (9, 15, 21, \u2026 \u2014 6 is already gone). Continue: the next survivor is 5, cross out 25, 35, \u2026; then 7, cross out 49, \u2026; and so on. Each time you reach an uncrossed number, it must be prime, because if it had a smaller prime factor, that factor would have already crossed it out.\n\nThe key insight is that you only need to sieve up to \u221a*N*. Any composite number \u2264 *N* has at least one prime factor \u2264 \u221a*N*, so once you've processed all primes up to that point, every remaining uncrossed number is guaranteed prime. This is why the algorithm terminates: the outer loop runs a finite number of times (at most \u221a*N* iterations), and each inner loop crosses out a finite set of multiples.\n\nHere are the first twenty primes, which the sieve would produce in order:\n\n2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71\n\nNotice the pattern: after 2, all primes are odd, and after 3, all primes are of the form 6k\u00b11. The gaps between consecutive primes tend to grow (though not monotonically), which is why the sieve's inner loops become sparser as you progress. The algorithm's time complexity is O(*N* log log *N*), making it remarkably efficient for generating all primes up to a large bound \u2014 far faster than testing each number for divisibility individually."
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "prompt_tokens": 86,
+        "generated_tokens": 160,
+        "seconds": 18.24,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 213,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "**Table 1**\n\n| Context | White | Yellow | Red | Green | Grey | Black |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| Domus Aurea, Esquiline wing | Gypsum | Orpiment | Cinnabar | Malachite | Lead white | Carbon black |\n| | | Lead-tin yellow | Red lead | | | |\n| | | | Red ochre | | | |\n| | | | | | | |\n| Domus Aurea, Nymphaeum | Gypsum | Orpiment | Cinnabar | Malachite | Lead white | Carbon black |\n| | | Lead-tin yellow | Red lead | | | |\n| | | | Red ochre | | | |\n| | | | | | | |\n| Domus Aurea, Room 72 | Gypsum | Orpiment | Cinnabar | Malachite | Lead white | Carbon black |\n| | | Lead-tin yellow | Red lead | | | |\n| | | | Red ochre | | | |\n| | | | | | | |",
+          "prompt_tokens": 84,
+          "generated_tokens": 252,
+          "seconds": 31.82
+        }
+      }
+    },
+    "verdict": {
+      "pass": true,
+      "failures": [],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 11169.1,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 45,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 8,
+          "a_tokens": []
+        },
+        {
+          "seq": 9,
+          "a_tokens": [
+            37
+          ]
+        }
+      ],
+      "other": {
+        "seq": 9,
+        "n_tokens": 62,
+        "cell_debt": 2320,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 12.6
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 10,
+          "a_tokens": []
+        },
+        {
+          "seq": 11,
+          "a_tokens": [
+            37
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "prompt_tokens": 86,
+        "generated_tokens": 160,
+        "seconds": 18.01
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 128,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 12,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "text": "1. **Hematite** (Fe\u2082O\u2083) \u2014 Hardness of 5.5\u20136.5 on the Mohs scale; produces a distinctive red streak.\n2. **Magnetite** (Fe\u2083O\u2084) \u2014 Strongly magnetic; one of the few naturally magnetic minerals.\n3. **Pyrite** (FeS\u2082) \u2014 Brassy-yellow metallic luster; often called \"fool's gold\" due to its resemblance to native gold."
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 37,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 14,
+          "a_tokens": []
+        },
+        {
+          "seq": 15,
+          "a_tokens": [
+            31
+          ]
+        },
+        {
+          "seq": 15,
+          "a_tokens": [
+            33
+          ]
+        }
+      ],
+      "other": {
+        "seq": 15,
+        "n_tokens": 2382,
+        "seconds": 9.4
+      }
+    },
+    "texts": {
+      "alone": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and from already damaged edges of the decorated walls. A previous study, mainly based on non-destructive",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "batched_stats_end": {
+    "served": 12,
+    "failed": 0,
+    "install_ms_last": 10764.9,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0,
+    "speculative": {
+      "enabled": true,
+      "drafted": 2858,
+      "accepted": 1839,
+      "verify_steps": 959,
+      "failures": 0,
+      "uncovered": null,
+      "lost_seqs": 0,
+      "bridged_rows": 754
+    }
+  },
+  "watch": []
+}

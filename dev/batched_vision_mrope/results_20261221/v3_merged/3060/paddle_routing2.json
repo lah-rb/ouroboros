@@ -1,0 +1,141 @@
+{
+ "config": "paddle-ocr-vl-3060",
+ "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+ "question": "OCR:",
+ "max_tokens": 160,
+ "started": "2026-12-21T23:12:08",
+ "server_pid": 131715,
+ "boot_s": 6.1,
+ "health_idle": {
+  "status": "ok",
+  "poolSize": 6,
+  "availableInstances": 6,
+  "inFlight": 0,
+  "engineActiveStreams": 0,
+  "checkedOut": 0
+ },
+ "unnamed": {
+  "seconds": 2.72,
+  "t0": 1797894734.78,
+  "generatedTokens": 160,
+  "promptTokens": 54,
+  "imageCount": 1,
+  "visionModel": "paddle-ocr-vl-3060",
+  "handler": "batched-engine",
+  "decodeMs": 1809.7,
+  "text_sha": "62281b6a4fa5",
+  "text_chars": 322,
+  "text_head": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. "
+ },
+ "named": {
+  "seconds": 1.61,
+  "t0": 1797894737.5,
+  "generatedTokens": 160,
+  "promptTokens": 54,
+  "imageCount": 1,
+  "visionModel": "paddle-ocr-vl-3060",
+  "handler": "batched-engine",
+  "decodeMs": 1560.1,
+  "text_sha": "62281b6a4fa5",
+  "text_chars": 322,
+  "text_head": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. "
+ },
+ "named_served_batched": true,
+ "named_equals_unnamed": true,
+ "not_loaded": {
+  "seconds": 0.39,
+  "t0": 1797894739.11,
+  "errors": [
+   {
+    "message": "model 'ovis-ocr2-3060' is a local config but is not hot \u2014 run loadModel('ovis-ocr2-3060') first (a request never loads weights)",
+    "extensions": {
+     "code": "MODEL_NOT_LOADED"
+    }
+   }
+  ]
+ },
+ "sessions_started": 6,
+ "session_ttl": 900,
+ "health_all_seats_held": {
+  "status": "ok",
+  "poolSize": 6,
+  "availableInstances": 0,
+  "inFlight": 0,
+  "engineActiveStreams": 0,
+  "checkedOut": 6
+ },
+ "busy_request": {
+  "seconds": 300.06,
+  "t0": 1797894739.52,
+  "errors": [
+   {
+    "message": "All inference instances are busy [vision] \u2014 try again later (seats=6)",
+    "extensions": {
+     "code": "BUSY"
+    }
+   }
+  ]
+ },
+ "busy_code": [
+  "BUSY"
+ ],
+ "one_session_ended": true,
+ "health_one_seat_free": {
+  "status": "ok",
+  "poolSize": 6,
+  "availableInstances": 1,
+  "inFlight": 0,
+  "engineActiveStreams": 0,
+  "checkedOut": 5
+ },
+ "retry": {
+  "seconds": 1.55,
+  "t0": 1797895039.59,
+  "generatedTokens": 160,
+  "promptTokens": 54,
+  "imageCount": 1,
+  "visionModel": "paddle-ocr-vl-3060",
+  "handler": "batched-engine",
+  "decodeMs": 1539.9,
+  "text_sha": "62281b6a4fa5",
+  "text_chars": 322,
+  "text_head": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. "
+ },
+ "retry_served_batched": true,
+ "retry_equals_named": true,
+ "health_after_busy": {
+  "status": "ok",
+  "poolSize": 6,
+  "availableInstances": 6,
+  "inFlight": 0,
+  "engineActiveStreams": 0,
+  "checkedOut": 0
+ },
+ "gate_queue": {
+  "requests": 7,
+  "wall_s": 9.02,
+  "served_batched": 7,
+  "errors": [],
+  "seconds": [
+   7.44,
+   7.44,
+   7.48,
+   7.48,
+   7.76,
+   7.76,
+   9.01
+  ],
+  "identical_to_named": 0
+ },
+ "health_end": {
+  "status": "ok",
+  "poolSize": 6,
+  "availableInstances": 6,
+  "inFlight": 0,
+  "engineActiveStreams": 0,
+  "checkedOut": 0
+ },
+ "outcome": "ok",
+ "stop": "stopped (SIGTERM), exit -15",
+ "ended": "2026-12-21T23:17:30"
+}

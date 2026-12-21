@@ -1,0 +1,118 @@
+{
+  "config": "qwen3.8-27b-nothink",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": true,
+  "image": "/Users/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "host": "Mac.localdomain",
+  "boot_s": 16.0,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 62,
+        "end": 245,
+        "kv_end": 244,
+        "checkpoint": 62,
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "error": null
+      },
+      {
+        "rollback_to": 62,
+        "ok": true,
+        "n_tokens": 62,
+        "kv_end": 4,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "cell_debt": 2320
+      },
+      {
+        "turn": "1 again",
+        "start": 62,
+        "end": 245,
+        "kv_end": 244,
+        "checkpoint": 62,
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 245,
+        "end": 286,
+        "kv_end": 285,
+        "checkpoint": 246,
+        "text": "The table in the document has 4 rows of data.",
+        "error": null
+      },
+      {
+        "rollback_to": 246,
+        "ok": true,
+        "n_tokens": 246,
+        "kv_end": 245,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "cell_debt": 2320
+      },
+      {
+        "turn": "2 again",
+        "start": 246,
+        "end": 286,
+        "kv_end": 285,
+        "checkpoint": 246,
+        "text": "The table in the document has 4 rows of data.",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 62,
+      "cell_debt": 2320,
+      "media_gaps": [
+        [
+          4,
+          62,
+          2320
+        ]
+      ],
+      "kv_end": 4,
+      "spare_seq": 3
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {},
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

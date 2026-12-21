@@ -1,0 +1,28 @@
+[
+  {
+    "config": "qwen3.8-27b",
+    "trained_ctx": 262144,
+    "original_n_ctx": 262144,
+    "ceiling": 262144,
+    "calc_start": 262144,
+    "weights_bytes": 29047086048,
+    "kv_bytes_per_token_actual": 65536,
+    "bound_by": "trained-range",
+    "rungs": [
+      {
+        "n_ctx": 262144,
+        "verdict": "pass",
+        "detail": "health={'decodeFailures': 0, 'unhealedDecodeFailures': 0, 'unservable': False}",
+        "kv_mib": 16384.0,
+        "peak_wired_gb": 54.912,
+        "gens_ok": 3,
+        "gens_fail": 0,
+        "seconds": 90,
+        "guard_saw": false,
+        "guard_acted": false,
+        "vision_ok": true
+      }
+    ],
+    "note": "ceiling is the trained range \u2014 nothing here limits it"
+  }
+]

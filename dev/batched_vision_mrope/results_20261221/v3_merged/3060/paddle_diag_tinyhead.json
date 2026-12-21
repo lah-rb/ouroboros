@@ -1,0 +1,246 @@
+{
+  "config": "paddle-ocr-vl-3060",
+  "sets": [
+    "prompt.persona_file=/home/lah-rb/tmp/vision_v3_remote/tiny_head.md",
+    "knowledge.tokens_bin=./data/paddle-v3tinyhead.tokens.bin",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "other_image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "OCR:",
+  "max_tokens": 160,
+  "host": "ai-debian",
+  "force_spares": false,
+  "boot_s": 3.3,
+  "seats": 6,
+  "vision_streams": 6,
+  "arms": {
+    "ref": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.87,
+      "seq": 0,
+      "difference": null,
+      "identical": true
+    },
+    "ref_again": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.5,
+      "seq": 1,
+      "difference": null,
+      "identical": true
+    },
+    "beside_text": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.5,
+      "seq": 3,
+      "neighbour_tokens_at_start": 0,
+      "neighbour_tokens_at_end": 0,
+      "neighbour_live_at_start": false,
+      "neighbour_live_at_end": false,
+      "neighbour_sha": "e3b0c44298fc",
+      "difference": null,
+      "identical": true
+    },
+    "beside_text_again": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.52,
+      "seq": 5,
+      "neighbour_tokens_at_start": 0,
+      "neighbour_tokens_at_end": 0,
+      "neighbour_live_at_start": false,
+      "neighbour_live_at_end": false,
+      "neighbour_sha": "e3b0c44298fc",
+      "difference": null,
+      "identical": true
+    },
+    "held_8": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.5,
+      "seq": 1,
+      "held_seq": 0,
+      "held_kv_end": 7,
+      "difference": {
+        "char": 210,
+        "byte": 215,
+        "reference_chars": 322,
+        "answer_chars": 321,
+        "reference_from": "a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S ",
+        "answer_from": "a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S"
+      },
+      "identical": false
+    },
+    "held_150": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.49,
+      "seq": 3,
+      "held_seq": 2,
+      "held_kv_end": 149,
+      "difference": null,
+      "identical": true
+    },
+    "held_1500": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-63",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.51,
+      "seq": 5,
+      "held_seq": 4,
+      "held_kv_end": 1499,
+      "difference": {
+        "char": 210,
+        "byte": 215,
+        "reference_chars": 322,
+        "answer_chars": 532,
+        "reference_from": "a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S ",
+        "answer_from": "a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Po"
+      },
+      "identical": false
+    },
+    "empty_seats_2": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.49,
+      "seq": 3,
+      "held_seqs": [
+        1,
+        0
+      ],
+      "difference": null,
+      "identical": true
+    },
+    "beside_other_image": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\ncattle samples analyzed present majority the sulphate species in its formulation, and six samples the elemental sulphur species. Studies have shown that sulphate species is recommended as a source of S in mineral supplements, considering that this species presents good bioavailability to cattle when compared to S\u03b1. In this way, WD-XRF can contribute to a direct, fast and simple verification",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.62,
+      "seq": 5,
+      "neighbour_tokens_at_start": 24,
+      "neighbour_tokens_at_end": 222,
+      "neighbour_live_at_start": true,
+      "neighbour_live_at_end": true,
+      "neighbour_text_head": "minerals<|LOC_126|><|LOC_61|><|LOC_279|><|LOC_61|><|LOC_279|><|LOC_86|><|LOC_126|><|LOC_86|>\nMDPI<|LOC_866|><|LOC_72|><|LOC_929|><|LOC_72|><|LOC_929|><|LOC_87|><|LOC_866|><|LOC_87|>\nArticle<|LOC_64|><",
+      "difference": {
+        "char": 239,
+        "byte": 250,
+        "reference_chars": 322,
+        "answer_chars": 632,
+        "reference_from": "\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 1",
+        "answer_from": "\u2032 lines.\n\ncattle samples analyzed present majority"
+      },
+      "identical": false
+    }
+  },
+  "seqs": [
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      null,
+      2
+    ],
+    [
+      "vision",
+      3
+    ],
+    [
+      null,
+      4
+    ],
+    [
+      "vision",
+      5
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      "vision",
+      2
+    ],
+    [
+      "vision",
+      3
+    ],
+    [
+      "vision",
+      4
+    ],
+    [
+      "vision",
+      5
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      3
+    ],
+    [
+      "vision",
+      2
+    ],
+    [
+      "vision",
+      5
+    ]
+  ],
+  "batched_stats": {
+    "served": 10,
+    "failed": 0,
+    "install_ms_last": 1130.9,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

@@ -1,0 +1,359 @@
+{
+  "config": "gemma-4-12b-3060-vl",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "other_image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "max_tokens": 160,
+  "host": "ai-debian",
+  "force_spares": false,
+  "boot_s": 33.8,
+  "seats": 2,
+  "vision_streams": 2,
+  "text_control": {
+    "text_alone": {
+      "text": "1. Hematite: It is the primary ore of iron and is known for its high iron content and metallic luster.\n2. Magnetite: It is a naturally magnetic mineral, making it highly useful in industrial applications involving magnetism.\n3. Pyrite: Also known as \"fool's gold,\" it has a brassy appearance and is a common sulfide mineral containing iron.",
+      "identical_to_text_alone": true,
+      "difference": null
+    },
+    "text_alone_again": {
+      "text": "1. Hematite: It is the primary ore of iron and is known for its high iron content and metallic luster.\n2. Magnetite: It is a naturally magnetic mineral, making it highly useful in industrial applications involving magnetism.\n3. Pyrite: Also known as \"fool's gold,\" it has a brassy appearance and is a common sulfide mineral containing iron.",
+      "identical_to_text_alone": true,
+      "difference": null
+    },
+    "text_beside_text": {
+      "text": "1. Hematite: It is the primary ore of iron and is known for its reddish-brown to metallic grey color.\n2. Magnetite: It is a naturally magnetic mineral with a high iron content.\n3. Pyrite: Also known as \"fool's gold,\" it is a sulfide mineral that has a metallic luster and brassy-yellow color.",
+      "neighbour_tokens_at_start": 24,
+      "neighbour_tokens_at_end": 103,
+      "neighbour_live_at_start": true,
+      "neighbour_live_at_end": true,
+      "identical_to_text_alone": false,
+      "difference": {
+        "char": 64,
+        "byte": 64,
+        "reference_chars": 340,
+        "answer_chars": 292,
+        "reference_from": "n for its high iron content and metallic luster.\n2",
+        "answer_from": "n for its reddish-brown to metallic grey color.\n2."
+      }
+    },
+    "text_held_8": {
+      "text": "1. Hematite: Known for its high iron content and its primary use as an ore for producing iron.\n2. Magnetite: Possesses strong natural magnetic properties.\n3. Pyrite: Often referred to as \"fool's gold\" due to its metallic luster and brassy-yellow color.",
+      "identical_to_text_alone": false,
+      "difference": {
+        "char": 13,
+        "byte": 13,
+        "reference_chars": 340,
+        "answer_chars": 252,
+        "reference_from": "Hematite: It is the primary ore of iron and is kno",
+        "answer_from": "Hematite: Known for its high iron content and its "
+      }
+    },
+    "text_held_150": {
+      "text": "1. Hematite: It is the primary ore of iron and is known for its metallic luster and reddish-brown to black color.\n2. Magnetite: It is a naturally magnetic mineral with a high iron content.\n3. Pyrite: Also known as \"fool's gold,\" it is a sulfide mineral that contains iron and is characterized by its brassy-yellow metallic appearance.",
+      "identical_to_text_alone": false,
+      "difference": {
+        "char": 64,
+        "byte": 64,
+        "reference_chars": 340,
+        "answer_chars": 334,
+        "reference_from": "n for its high iron content and metallic luster.\n2",
+        "answer_from": "n for its metallic luster and reddish-brown to bla"
+      }
+    },
+    "text_held_1500": {
+      "text": "1. Hematite: Known for its high iron content and its primary use as an ore for producing iron.\n2. Magnetite: Possesses strong natural magnetic properties.\n3. Pyrite: Often referred to as \"fool's gold\" due to its metallic luster and brassy-yellow color.",
+      "identical_to_text_alone": false,
+      "difference": {
+        "char": 13,
+        "byte": 13,
+        "reference_chars": 340,
+        "answer_chars": 252,
+        "reference_from": "Hematite: It is the primary ore of iron and is kno",
+        "answer_from": "Hematite: Known for its high iron content and its "
+      }
+    }
+  },
+  "arms": {
+    "ref": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 6.04,
+      "seq": 0,
+      "difference": null,
+      "identical": true
+    },
+    "ref_again": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 4.84,
+      "seq": 1,
+      "difference": null,
+      "identical": true
+    },
+    "beside_text": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 5.45,
+      "seq": 1,
+      "neighbour_tokens_at_start": 24,
+      "neighbour_tokens_at_end": 193,
+      "neighbour_live_at_start": true,
+      "neighbour_live_at_end": true,
+      "neighbour_sha": "c6776552de1a",
+      "difference": {
+        "char": 265,
+        "byte": 265,
+        "reference_chars": 638,
+        "answer_chars": 641,
+        "reference_from": "ni $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Ma",
+        "answer_from": "ni $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo"
+      },
+      "identical": false
+    },
+    "beside_text_again": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 5.32,
+      "seq": 0,
+      "neighbour_tokens_at_start": 24,
+      "neighbour_tokens_at_end": 193,
+      "neighbour_live_at_start": true,
+      "neighbour_live_at_end": true,
+      "neighbour_sha": "c6776552de1a",
+      "difference": {
+        "char": 265,
+        "byte": 265,
+        "reference_chars": 638,
+        "answer_chars": 641,
+        "reference_from": "ni $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Ma",
+        "answer_from": "ni $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo"
+      },
+      "identical": false
+    },
+    "held_8": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 4.87,
+      "seq": 1,
+      "held_seq": 0,
+      "held_kv_end": 7,
+      "difference": null,
+      "identical": true
+    },
+    "held_150": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 4.96,
+      "seq": 0,
+      "held_seq": 1,
+      "held_kv_end": 149,
+      "difference": {
+        "char": 265,
+        "byte": 265,
+        "reference_chars": 638,
+        "answer_chars": 641,
+        "reference_from": "ni $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Ma",
+        "answer_from": "ni $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo"
+      },
+      "identical": false
+    },
+    "held_1500": {
+      "handler": "batched-engine",
+      "text": "Based on the image provided, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 5.39,
+      "seq": 1,
+      "held_seq": 0,
+      "held_kv_end": 1499,
+      "difference": {
+        "char": 13,
+        "byte": 13,
+        "reference_chars": 638,
+        "answer_chars": 641,
+        "reference_from": "ed on the provided image, here is the requested in",
+        "answer_from": "ed on the image provided, here is the requested in"
+      },
+      "identical": false
+    },
+    "empty_seats_1": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 4.85,
+      "seq": 0,
+      "held_seqs": [
+        1
+      ],
+      "difference": null,
+      "identical": true
+    },
+    "beside_other_image": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 5.42,
+      "seq": 1,
+      "neighbour_tokens_at_start": 24,
+      "neighbour_tokens_at_end": 193,
+      "neighbour_live_at_start": true,
+      "neighbour_live_at_end": true,
+      "neighbour_text_head": "| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines | | | |\n|---|---|---|---|---|---|\n| | | | S K$\\alpha_{1,2}$ | S K$\\beta_1$ | S K$\\beta^0$ |\n| | | | 110.688\u00b0 |",
+      "difference": {
+        "char": 265,
+        "byte": 265,
+        "reference_chars": 638,
+        "answer_chars": 641,
+        "reference_from": "ni $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Ma",
+        "answer_from": "ni $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo"
+      },
+      "identical": false
+    }
+  },
+  "seqs": [
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      null,
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      null,
+      1
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      null,
+      1
+    ],
+    [
+      null,
+      0
+    ],
+    [
+      null,
+      1
+    ],
+    [
+      null,
+      0
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      null,
+      1
+    ],
+    [
+      "vision",
+      1
+    ],
+    [
+      null,
+      0
+    ],
+    [
+      "vision",
+      0
+    ],
+    [
+      null,
+      1
+    ]
+  ],
+  "batched_stats": {
+    "served": 10,
+    "failed": 0,
+    "install_ms_last": 314.8,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

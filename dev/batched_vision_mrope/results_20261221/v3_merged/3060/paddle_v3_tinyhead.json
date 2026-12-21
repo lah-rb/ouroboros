@@ -1,0 +1,127 @@
+{
+  "config": "paddle-ocr-vl-3060",
+  "sets": [
+    "prompt.persona_file=/home/lah-rb/tmp/vision_v3_remote/tiny_head.md",
+    "knowledge.tokens_bin=./data/paddle-v3tinyhead.tokens.bin",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "OCR:",
+  "host": "ai-debian",
+  "boot_s": 14.2,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 6,
+    "vision_streams": 6,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.89
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.5
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 1.52,
+        "neighbour_tokens_at_start": 0,
+        "neighbour_tokens_at_end": 0,
+        "neighbour_live_at_start": false,
+        "neighbour_live_at_end": false,
+        "neighbour": {
+          "text": ""
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 1.63,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 223,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "D.V. Babos, et al.<|LOC_16|><|LOC_23|><|LOC_142|><|LOC_23|><|LOC_142|><|LOC_33|><|LOC_16|><|LOC_33|>\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.<|LOC_16|><|LOC_68|><|LOC_498|><|LOC_68|><|LOC_498|><|LOC_79|><|LOC_16|><|LOC_79|>\nTable 1<|LOC_16|><|LOC_76|><|LOC_85|><|LOC_76|><|LOC_85|><|LOC_87|><|LOC_16|><|LOC_87|>\nD.V. Babos, et al.<|LOC_16|><|LOC_23|><|LOC_142|><|LOC_23|><|LOC_142|><|LOC_33|><|LOC_16|><|LOC_33|>\nMicrochemical Journal 147 (2019) 628-634<|LOC_808|><|LOC_23|><|LOC_962|><|LOC_23|><|LOC_962|><|LOC_33|><|LOC_808|><|LOC_33|>\nSpecies<|LOC_17|><|LOC_92|><|LOC_70|><|LOC_92|><|LOC_70|><|LOC_103|><|LOC_17|><|LOC_103|>\nOxidation state of Sulphur Electronic distribution<|LOC_209|><|LOC_92|><|LOC_498|><|LOC_92|><|LOC_498|><|LOC_103|><|LOC_209|><|LOC_103|>\nObserved spectral lines<|LOC_544|><|LOC_105|><|LOC_688|><|LOC_105|><|LOC_688|><|LOC_116|><|LOC_544|><|LOC_116|>\nS K\u03b1\\(_{1,2}\\) S K\u03b2\\(_{1}\\) S K\u03b2'<|LOC_544|><|LOC_123|><|LOC_848|><|LOC_123|><|LOC_848|><|LOC_134|><|LOC_544|><|LOC_134|>\n110.688\u00b0 100.762\u00b0 101.390\u00b0<|LOC_545|><|LOC_141|><|LOC_848|><|LOC_141|><|LOC_848|><|LOC_152|><|LOC_545|><|LOC_152|>\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.054 \u00c5 0.505 nm<|LOC_545|><|LOC_159|><|LOC_938|><|LOC_159|><|LOC_938|><|LOC_170|><|LOC_545|><|LOC_170|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 Yes Yes Not observable  \nElemental Sulphur\u2089  \n0 [Ne] 3s\u00b23p\u2074  \n0 [Ne] 3s\u00b33p\u00b3  \n0 + II [Ne] 3s\u00b3[Ne] 3s\u00b2[Ne] [Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + IV [Ne] 3s\u00b2[Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s\u00b3[Ne] Yes Yes  \nSulphide/SO\u2082\u00b2\u207b + VI [Ne] 3s",
+          "prompt_tokens": 64,
+          "generated_tokens": 1024,
+          "seconds": 4.73
+        }
+      }
+    },
+    "verdict": {
+      "pass": false,
+      "failures": [
+        "beside_text: its neighbour was not decoding when the request started",
+        "beside_image: differs from the reference at char 210 (byte 215)"
+      ],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": false,
+          "overlapped_through": false,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": false,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": {
+            "char": 210,
+            "byte": 215,
+            "reference_chars": 322,
+            "answer_chars": 321,
+            "reference_from": "a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S ",
+            "answer_from": "a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S"
+          }
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 1131.7,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "batched_stats_end": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 1131.7,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

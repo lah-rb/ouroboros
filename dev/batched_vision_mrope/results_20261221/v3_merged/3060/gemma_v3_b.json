@@ -1,0 +1,134 @@
+{
+  "config": "gemma-4-12b-3060-vl",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "host": "ai-debian",
+  "boot_s": 38.8,
+  "profile": "CacheProfile(restricted=True, recurrent=False, swa_window=1024, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 2,
+    "vision_streams": 2,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 7.13
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+      "prompt_tokens": 523,
+      "generated_tokens": 160,
+      "seconds": 4.85
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+        "prompt_tokens": 523,
+        "generated_tokens": 160,
+        "seconds": 5.33,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 193,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "text": "The Sieve of Eratosthenes is an ancient and efficient algorithm for finding all prime numbers up to a specified limit. It operates on the principle of elimination rather than primality testing. Instead of checking if each individual number is prime, the sieve systematically \"marks off\" the multiples of every prime it discovers.\n\nThe process begins with a list of integers from 2 to the target limit. Starting with the first prime, 2, the algorithm marks all of its multiples (4, 6, 8, 10,...) as composite. The next unmarked number in the sequence is 3; the algorithm then marks all of its multiples (6, 9, 12, 15,...). This continues iteratively: every time an unmarked number is encountered, it is identified as a prime, and all of its multiples are struck out.\n\nThe first twenty prime numbers identified by this process are:\n2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71.\n\nThe algorithm is guaranteed to terminate because it operates on a finite set of integers. Mathematically, the sieve only needs to iterate up to the square root of the limit ($ \\sqrt{n} $). This is because if a number $n$ is composite, it must have a factor less than or equal to its square root. Once the algorithm has processed all primes up to $\\sqrt{n}$, every remaining unmarked number in the list is guaranteed to be prime. By systematically reducing the search space through elimination, the sieve efficiently isolates the primes from the composite noise."
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image, here is the requested information:\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^1$, Maria Cristina Caggiani $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo Mazzoleni $^1$, Alessandro D\u2019Alessio $^2$, Alfonsina Russo $^2$ and Germana Barone $^1$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (Rome, Italy), were studied. They were respectively taken from the debris in the vicinity of the walls and",
+        "prompt_tokens": 523,
+        "generated_tokens": 160,
+        "seconds": 5.41,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 193,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines | | | |\n|---|---|---|---|---|---|\n| | | | S K$\\alpha_{1,2}$ | S K$\\beta_1$ | S K$\\beta^0$ |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.057 nm | 5.031 \u00c5 0.053 nm | 5.054 \u00c5 0.055 nm |\n| Sulphate/$\\text{SO}_4^{2-}$ | -II | [Ne] $3s^2 3p^4$ | Yes | Yes | Not observable |\n| Elemental Sulphur | 0 | [Ne] $3s^2 3p^4$ | Yes | Yes | Not observable |\n| Thiosulphate/$\\text{S}_2\\text{O}_3^{2-}$ | +II | [Ne] $3s^2 3p^3$ | Yes | Yes | Yes |\n| Sulphite/$\\text{SO}_3^{2-}$ | +IV | [Ne] $3s^2$ | Yes | Yes | Yes |\n| Sulphate/$\\text{SO}_4^{2-}$ | +VI | [Ne] | Yes | Yes | Yes |",
+          "prompt_tokens": 521,
+          "generated_tokens": 324,
+          "seconds": 10.26
+        }
+      }
+    },
+    "verdict": {
+      "pass": false,
+      "failures": [
+        "beside_text: differs from the reference at char 265 (byte 265)",
+        "beside_image: differs from the reference at char 265 (byte 265)"
+      ],
+      "arms": {
+        "beside_text": {
+          "identical": false,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": {
+            "char": 265,
+            "byte": 265,
+            "reference_chars": 638,
+            "answer_chars": 641,
+            "reference_from": "ni $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Ma",
+            "answer_from": "ni $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo"
+          }
+        },
+        "beside_image": {
+          "identical": false,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": {
+            "char": 265,
+            "byte": 265,
+            "reference_chars": 638,
+            "answer_chars": 641,
+            "reference_from": "ni $^{1, \\ast}$, Roberta Occhipinti $^1$, Paolo Ma",
+            "answer_from": "ni $^{1, \\bullet}$, Roberta Occhipinti $^1$, Paolo"
+          }
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 314.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "batched_stats_end": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 314.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

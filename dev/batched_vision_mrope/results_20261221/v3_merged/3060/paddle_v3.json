@@ -1,0 +1,328 @@
+{
+  "config": "paddle-ocr-vl-3060",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "OCR:",
+  "host": "ai-debian",
+  "boot_s": 14.8,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 6,
+    "vision_streams": 6,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 2.59
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 1.56
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082      S K\u03b2\ufffd",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 1.68,
+        "neighbour_tokens_at_start": 26,
+        "neighbour_tokens_at_end": 226,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "text": "```json\n{\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description\": \"The first prime number called Eratosthenes is the first prime number called Eratosthenes. The first prime number called Eratosthenes is the first prime number called Eratosthenes.\n  \"name\": \"Eratosthenes\"\n  \"description"
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-634",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 1.69,
+        "neighbour_tokens_at_start": 25,
+        "neighbour_tokens_at_end": 222,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "D.V. Babos, et al.<|LOC_16|><|LOC_23|><|LOC_142|><|LOC_23|><|LOC_142|><|LOC_33|><|LOC_16|><|LOC_33|>\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.<|LOC_16|><|LOC_68|><|LOC_498|><|LOC_68|><|LOC_498|><|LOC_79|><|LOC_16|><|LOC_79|>\nTable 1<|LOC_16|><|LOC_76|><|LOC_85|><|LOC_76|><|LOC_85|><|LOC_87|><|LOC_16|><|LOC_87|>\nD.V. Babos, et al.<|LOC_16|><|LOC_23|><|LOC_142|><|LOC_23|><|LOC_142|><|LOC_33|><|LOC_16|><|LOC_33|>\nMicrochemical Journal 147 (2019) 628-634<|LOC_808|><|LOC_23|><|LOC_962|><|LOC_23|><|LOC_962|><|LOC_33|><|LOC_808|><|LOC_33|>\nSpecies<|LOC_17|><|LOC_92|><|LOC_70|><|LOC_92|><|LOC_70|><|LOC_103|><|LOC_17|><|LOC_103|>\nOxidation state of Sulphur Electronic distribution<|LOC_209|><|LOC_92|><|LOC_498|><|LOC_92|><|LOC_498|><|LOC_103|><|LOC_209|><|LOC_103|>\nObserved spectral lines<|LOC_544|><|LOC_105|><|LOC_675|><|LOC_105|><|LOC_675|><|LOC_116|><|LOC_544|><|LOC_116|>\nS K\u03b1\\(_{1,2}\\) S K\u03b2\\(_{1}\\) S K\u03b2'<|LOC_544|><|LOC_123|><|LOC_848|><|LOC_123|><|LOC_848|><|LOC_134|><|LOC_544|><|LOC_134|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_164|><|LOC_939|><|LOC_164|><|LOC_939|><|LOC_175|><|LOC_544|><|LOC_175|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_175|><|LOC_939|><|LOC_175|><|LOC_939|><|LOC_186|><|LOC_544|><|LOC_186|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_186|><|LOC_939|><|LOC_186|><|LOC_939|><|LOC_197|><|LOC_544|><|LOC_197|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_197|><|LOC_939|><|LOC_197|><|LOC_939|><|LOC_208|><|LOC_544|><|LOC_208|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_208|><|LOC_939|><|LOC_208|><|LOC_939|><|LOC_219|><|LOC_544|><|LOC_219|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_219|><|LOC_939|><|LOC_219|><|LOC_939|><|LOC_230|><|LOC_544|><|LOC_230|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_230|><|LOC_939|><|LOC_230|><|LOC_939|><|LOC_241|><|LOC_544|><|LOC_241|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_241|><|LOC_939|><|LOC_241|><|LOC_939|><|LOC_252|><|LOC_544|><|LOC_252|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_252|><|LOC_939|><|LOC_252|><|LOC_939|><|LOC_263|><|LOC_544|><|LOC_263|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_263|><|LOC_939|><|LOC_263|><|LOC_939|><|LOC_274|><|LOC_544|><|LOC_274|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_274|><|LOC_939|><|LOC_274|><|LOC_939|><|LOC_285|><|LOC_544|><|LOC_285|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_285|><|LOC_939|><|LOC_285|><|LOC_939|><|LOC_296|><|LOC_544|><|LOC_296|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_296|><|LOC_939|><|LOC_296|><|LOC_939|><|LOC_307|><|LOC_544|><|LOC_307|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_307|><|LOC_939|><|LOC_307|><|LOC_939|><|LOC_318|><|LOC_544|><|LOC_318|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_318|><|LOC_939|><|LOC_318|><|LOC_939|><|LOC_329|><|LOC_544|><|LOC_329|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_329|><|LOC_939|><|LOC_329|><|LOC_939|><|LOC_340|><|LOC_544|><|LOC_340|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_340|><|LOC_939|><|LOC_340|><|LOC_939|><|LOC_351|><|LOC_544|><|LOC_351|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_351|><|LOC_939|><|LOC_351|><|LOC_939|><|LOC_362|><|LOC_544|><|LOC_362|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_362|><|LOC_939|><|LOC_362|><|LOC_939|><|LOC_373|><|LOC_544|><|LOC_373|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_373|><|LOC_939|><|LOC_373|><|LOC_939|><|LOC_384|><|LOC_544|><|LOC_384|>\nSulphide/S\u00b2\u207b -II [Ne] 3s\u00b23p\u2076 [Ne] Yes Yes Not observable<|LOC_544|><|LOC_384|><|LOC_939|><|LOC_384|><|LOC_939|><|LOC_395|><|LOC_544|><|LOC_395|>\nSulphide/",
+          "prompt_tokens": 64,
+          "generated_tokens": 1024,
+          "seconds": 4.91
+        }
+      }
+    },
+    "verdict": {
+      "pass": false,
+      "failures": [
+        "beside_text: differs from the reference at char 239 (byte 250)",
+        "beside_image: differs from the reference at char 239 (byte 250)"
+      ],
+      "arms": {
+        "beside_text": {
+          "identical": false,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": {
+            "char": 239,
+            "byte": 250,
+            "reference_chars": 322,
+            "answer_chars": 535,
+            "reference_from": "\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 1",
+            "answer_from": "\u2032 lines.\n\nFig. 2. Polynomial model obtained with t"
+          }
+        },
+        "beside_image": {
+          "identical": false,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": {
+            "char": 239,
+            "byte": 250,
+            "reference_chars": 322,
+            "answer_chars": 532,
+            "reference_from": "\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 1",
+            "answer_from": "\u2032 lines.\n\nFig. 2. Polynomial model obtained with t"
+          }
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 1176.8,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": false,
+    "full_arm_identical": true,
+    "text_control_identical": false,
+    "text_install_control_identical": false,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 66,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 3,
+          "a_tokens": []
+        },
+        {
+          "seq": 2,
+          "a_tokens": [
+            63
+          ]
+        }
+      ],
+      "other": {
+        "seq": 2,
+        "n_tokens": 46,
+        "cell_debt": 1189,
+        "media_gaps": [
+          [
+            5,
+            46,
+            1189
+          ]
+        ],
+        "kv_end": 5,
+        "seconds": 1.17
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 5,
+          "a_tokens": []
+        },
+        {
+          "seq": 4,
+          "a_tokens": [
+            61
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 1.69
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 75,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "error": "DegenerateGenerationError: run-length 48 of token 23 (aborted after 48 generated tokens)"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 30,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 2,
+          "a_tokens": []
+        },
+        {
+          "seq": 3,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "seq": 3,
+        "n_tokens": 1235,
+        "seconds": 0.08
+      }
+    },
+    "texts": {
+      "alone": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.054 \u00c5 0.505 nm\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\nS K\u03b2\u2081",
+      "alone_again": "(identical)",
+      "beside_install": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.054 \u00c5 0.505 nm\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032",
+      "beside_full": "(identical)",
+      "beside_text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.054 \u00c5 0.505 nm\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\nS K\u03b2\ufffd",
+      "beside_text_install": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-634\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082      S K\u03b2\u2081      S K\u03b2\u2032\n110.688\u00b0"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 46,
+        "end": 213,
+        "kv_end": 212,
+        "checkpoint": 46,
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+        "error": null
+      },
+      {
+        "rollback_to": 46,
+        "ok": true,
+        "n_tokens": 46,
+        "kv_end": 5,
+        "media_gaps": [
+          [
+            5,
+            46,
+            1189
+          ]
+        ],
+        "cell_debt": 1189
+      },
+      {
+        "turn": "1 again",
+        "start": 46,
+        "end": 213,
+        "kv_end": 212,
+        "checkpoint": 46,
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 213,
+        "end": 394,
+        "kv_end": 393,
+        "checkpoint": 214,
+        "text": "Sulphide/S\u00b2\u207b: -II [Ne] 3s\u00b23p\u2076\nElemental Sulphur\u2089: 0 [Ne] 3s\u00b23p\u2074\nThiosulphate/S\u2082O\u2083\u00b2\u207b: +II [Ne] 3s\u00b23p\u00b2\nSulphite/SO\u2084\u00b2\u207b: +IV [Ne] 3s\u00b2 [S]\nSulphate/SO\u2082\u00b2\u207b: +VI [S]\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\n110.688\u00b0 1",
+        "error": null
+      },
+      {
+        "rollback_to": 214,
+        "ok": true,
+        "n_tokens": 214,
+        "kv_end": 213,
+        "media_gaps": [
+          [
+            5,
+            46,
+            1189
+          ]
+        ],
+        "cell_debt": 1189
+      },
+      {
+        "turn": "2 again",
+        "start": 214,
+        "end": 394,
+        "kv_end": 393,
+        "checkpoint": 214,
+        "text": "Sulphide/S\u00b2\u207b: -II [Ne] 3s\u00b23p\u2076\nElemental Sulphur\u2089: 0 [Ne] 3s\u00b23p\u2074\nThiosulphate/S\u2082O\u2083\u00b2\u207b: +II [Ne] 3s\u00b23p\u00b2\nSulphite/SO\u2084\u00b2\u207b: +IV [Ne] 3s\u00b2 [S]\nSulphate/SO\u2082\u00b2\u207b: +VI [S]\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\n110.688\u00b0 1",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 46,
+      "cell_debt": 1189,
+      "media_gaps": [
+        [
+          5,
+          46,
+          1189
+        ]
+      ],
+      "kv_end": 5,
+      "spare_seq": null
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 12,
+    "failed": 0,
+    "install_ms_last": 1121.0,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

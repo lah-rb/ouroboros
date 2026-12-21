@@ -1,0 +1,213 @@
+{
+  "config": "qwen3.8-27b-nothink",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/Users/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "host": "Mac.localdomain",
+  "boot_s": 16.1,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 2,
+    "vision_streams": 2,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+      "prompt_tokens": 86,
+      "generated_tokens": 160,
+      "seconds": 19.84
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+      "prompt_tokens": 86,
+      "generated_tokens": 160,
+      "seconds": 19.73
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "prompt_tokens": 86,
+        "generated_tokens": 160,
+        "seconds": 22.52,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 193,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "text": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer `n`. It works by iteratively marking the multiples of each prime, starting with the first prime number, 2.\n\n**How it works:**\n1.  Create a list of consecutive integers from 2 through `n`.\n2.  Initially, let `p` equal 2, the smallest prime.\n3.  Starting from `p^2`, count up in increments of `p` and mark each of the numbers as non-prime. These are the multiples of `p`.\n4.  Find the next unmarked number in the list. This is the next prime. Set `p` to this number and repeat step 3.\n5.  The process can be stopped when `p^2` is greater than `n`. All unmarked numbers in the list are prime.\n\n**Why it terminates:**\nThe algorithm terminates because the set of integers from 2 to `n` is finite. Each iteration selects the next smallest unmarked number as a prime and marks its multiples. Since we only need to check primes up to `\u221an` (because any composite number `k` less than or equal to `n` must have a factor less than or equal to `\u221ak`, and thus `\u221an`), the number of iterations is bounded. Specifically, the loop runs for each prime `p` such that `p \u2264 \u221an`. Since there are finitely many such primes, the process must end.\n\n**First twenty primes:**\nApplying the sieve, the first twenty prime numbers are:\n2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71.\n\nFor example, to find primes up to 30:\n- Start with 2. Mark 4, 6, 8, ..., 30.\n- Next unmarked is 3. Mark 9, 12, 15, ..., 30 (skipping even multiples already marked).\n- Next unmarked is 5. Mark 25 (since 5^2=25, and 10, 15, 20, 25, 30 are already marked or out of range for new marks).\n- Next unmarked is 7. 7^2 = 49 > 30, so stop.\n- Remaining unmarked numbers: 2, 3, 5, 7, 11, 13, 17, 19, 23, 29."
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "prompt_tokens": 86,
+        "generated_tokens": 160,
+        "seconds": 22.65,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 193,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "**Table 1**\n\n| Context | White | Yellow | Red | Green | Grey | Black |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| Domus Aurea, Esquiline wing | Gypsum | Orpiment | Cinnabar | Malachite | Lead white | Carbon black |\n| | | Lead-tin yellow | Red lead | | | |\n| | | | Red ochre | | | |\n| | | | | | | |\n| Domus Aurea, Nymphaeum | Gypsum | Orpiment | Cinnabar | Malachite | Lead white | Carbon black |\n| | | Lead-tin yellow | Red lead | | | |\n| | | | Red ochre | | | |\n| | | | | | | |\n| Domus Aurea, Room 72 | Gypsum | Orpiment | Cinnabar | Malachite | Lead white | Carbon black |\n| | | Lead-tin yellow | Red lead | | | |\n| | | | Red ochre | | | |\n| | | | | | | |",
+          "prompt_tokens": 84,
+          "generated_tokens": 252,
+          "seconds": 38.94
+        }
+      }
+    },
+    "verdict": {
+      "pass": true,
+      "failures": [],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 11122.7,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 33,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": [
+            30
+          ]
+        }
+      ],
+      "other": {
+        "seq": 1,
+        "n_tokens": 62,
+        "cell_debt": 2320,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 12.5
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 193,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": [
+            30
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "Based on the provided image of the academic paper, here is the transcription of the title, authors, and abstract.\n\n**Title:**\nThe Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\n\n**Authors:**\nAlessia Coccato $^{1}$, Maria Cristina Caggiani $^{1,*}$, Roberta Occhipinti $^{1}$, Paolo Mazzoleni $^{1}$, Alessandro D\u2019Alessio $^{2}$, Alfonsina Russo $^{2}$ and Germana Barone $^{1}$\n\n**Abstract:**\nFragments and micro-fragments of painted plasters from the Sphinx Room, recently discovered in the Domus Aurea Esquiline wing (R",
+        "prompt_tokens": 86,
+        "generated_tokens": 160,
+        "seconds": 22.65
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 119,
+      "a_live_through_install": true,
+      "image_decoded_beside": [],
+      "other": {
+        "text": "```json\n{\"minerals\": [{\"name\": \"Hematite\", \"property\": \"High density and metallic to earthy luster, often used as an iron ore\"}, {\"name\": \"Magnetite\", \"property\": \"Strongly magnetic, allowing it to be attracted to a magnet\"}, {\"name\": \"Pyrite\", \"property\": \"Brassy yellow metallic luster, often called 'fool's gold'\"}]}\n```"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 30,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": [
+            27
+          ]
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 2382,
+        "seconds": 9.26
+      }
+    },
+    "texts": {
+      "alone": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer `n`. It works by iteratively marking the multiples of each prime, starting with the first prime number, 2.\n\n**How it works:**\n1.  Create a list of consecutive integers from 2 through `n`.\n2.  Initially, let `p` equal 2, the smallest prime.\n3.  Starting from `p^2`, count up in increments of `p` and mark each of the numbers as non-prime. These are the multiples of `p`.\n4.  Find the next unmarked number in the list. This is the next prime. Set `p` to this number and repeat step 3.\n5.  The process can be stopped when `p^2` is greater than `n`. All unmarked numbers in the list are prime.\n\n**Why it terminates:**\nThe algorithm",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "batched_stats_end": {
+    "served": 6,
+    "failed": 0,
+    "install_ms_last": 11129.1,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

@@ -1,0 +1,13 @@
+2:INFO:     Started server process [87320]
+188:2026-12-21 16:19:34,415 INFO 👁  Vision adds 0.93GB to the preflight (1 projector copies)
+397:2026-12-21 16:19:55,334 INFO ✅ Batched decode engine ready (1 seats, one context, personas=['default', 'vision'], n_seq_max=2)
+814:2026-12-21 16:20:20,217 INFO 🧵 stream 7cfe9d431514 admitted [seq 0, vision]: dynamic=8 tok, kv_base=125, max_gen=64
+816:2026-12-21 16:20:24,955 INFO 📊 Generation complete: request=7cfe9d431514, prompt=133 tok, generated=64 tok, eval=0.0s, gen=4.7s, total=4.7s, speed=13.5 tok/s
+818:2026-12-21 16:20:24,961 INFO 👁  vision phases: sem 0.0s seat 0.0s encoder 0.0s install 21.1s decode 5.1s | gen 64, max_gen 64, image tokens 4096
+822:2026-12-21 16:20:24,969 INFO 🧵 stream cbf089f37591 admitted [seq 0, default]: dynamic=25 tok, kv_base=1965, max_gen=600
+824:2026-12-21 16:20:39,255 INFO 📊 Generation complete: request=cbf089f37591, prompt=1990 tok, generated=304 tok, eval=0.0s, gen=14.3s, total=14.3s, speed=21.3 tok/s
+833:2026-12-21 16:20:39,263 INFO 🧵 stream 3f7072a685da admitted [seq 0, default]: dynamic=25 tok, kv_base=1965, max_gen=600
+835:2026-12-21 16:20:47,067 INFO 📊 Generation complete: request=3f7072a685da, prompt=1990 tok, generated=164 tok, eval=0.0s, gen=7.8s, total=7.8s, speed=21.0 tok/s
+844:2026-12-21 16:20:47,073 INFO 🧵 stream aa9fc3a8d588 admitted [seq 0, default]: dynamic=25 tok, kv_base=1965, max_gen=600
+846:2026-12-21 16:20:58,353 INFO 📊 Generation complete: request=aa9fc3a8d588, prompt=1990 tok, generated=239 tok, eval=0.0s, gen=11.3s, total=11.3s, speed=21.2 tok/s
+865:INFO:     Finished server process [87320]
