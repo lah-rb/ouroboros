@@ -87,6 +87,19 @@
 # first mission run wedged muse's decode thread within a minute of this
 # loading (muse-glimmer-30b-cuda.yaml, "BUT THE FIRST MISSION RUN"). Memory
 # fits; the two models in one process do not.
+# TESTED DELIBERATELY 2026-12-21 on the batched path (the private path the
+# wedge ran on is gone), on the rig, from the tree without it: muse-glimmer-
+# 30b-cuda (tensor split, DFlash) decoding 8 text streams, this model hot-
+# loaded beside it mid-decode (3.3 s), then 67 crops read on it while muse
+# kept decoding, muse's own image requests (named and unnamed) beside, and
+# 10 muse images with 8 crops at once: no wedge; muse's drafter drafted
+# through the load with no gap over ~5 s and every essay ran to its 1,536
+# tokens; CUDA0 peaked at 22,599 of 24,576 MiB, CUDA1 at 22,486
+# (dev/batched_vision_mrope/results_20261221/rig/t3_routing_muse_paddle_ovis.json).
+# One clean run: the 2026-09-29 race was intermittent (the ladder had passed
+# the pairing three times before it wedged), so this does not clear it;
+# whether the ocr lane comes back beside tensor-split muse is the operator's
+# call.
 #
 # Until 2026-12-21 n_ctx was small ON PURPOSE — the text pool was never used —
 # and vision_n_ctx 32768 was what OCR consumed: four times the `-c 8192` per
@@ -167,8 +180,10 @@ model:
   # the governor prices them together (core/resident_models.cards_check): loading paddle wants its need
   # (weights, pool, copies and first-request figure) plus 1 GiB of headroom free on CUDA0, 4.2 GB with two
   # copies and 3.2 with one, and muse holds 19,864 MiB of that card with its text decoding (its V4 record,
-  # 2026-12-21; the desktop ~450 more). And they buy nothing at six seats. Measured on the rig with the
-  # bench above, the same 287 crops at six seats:
+  # 2026-12-21; the desktop ~450 more). Live the same day, with muse's 8 text streams decoding, CUDA0 had
+  # 3.7 GB free: loadModel refused two copies ("needs 3.2 GB ... and keeps 1.0 GB of headroom") and
+  # admitted one (1.87 GB). And two buy nothing at six seats. Measured on the rig with the bench above,
+  # the same 287 crops at six seats:
   #   two copies   25.22, 25.32, 25.32 s; 3,640 MiB peak own
   #   one copy     25.32 s, and 30.34 s in a run where one crop ran to its 4,096-token cap (co-batching
   #                moves greedy numerics; the 3060 saw the same in 3 of 15 runs); 2,558 MiB peak own

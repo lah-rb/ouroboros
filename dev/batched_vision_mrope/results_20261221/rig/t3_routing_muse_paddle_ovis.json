@@ -1,0 +1,2720 @@
+{
+ "notes": [
+  "T3 of the rig window 2026-12-21 (routing on integrate-20261221c, 391a5b68 + the rig's vision config commits) and T2's paddle-beside-muse pairing; driver: t3_routing.py beside this file; server log kept outside the repo (/mnt/rockolmo2/vision_step45/rig/t3/t3.server.log).",
+  "watchdog_freeze is a FALSE POSITIVE of the driver, not a muse freeze: the watchdog read health { capacity { engineSteps activeStreams } }, and health's capacity is the process-wide capacity bus's LAST snapshot, which every loaded model's engine publishes to (inference/batched_engine._publish_capacity -> inference.capacity.BUS; api/graphql_api._health_capacity overlays only the primary's seat counts). After ovis-ocr2 was unloaded with a request in flight, its last snapshot (1 active stream, 934 steps) stayed on the bus while muse sat idle with every seat pinned by sessions. P3's samples show the same mixing live: engineSteps alternates between muse's engine (~849-907) and paddle's (~1,988-2,265).",
+  "Muse kept decoding through paddle's load (its DFlash stats lines: drafted 1,597 at 16:19:11, load at 16:19:12, 1,797 at 16:19:13, no gap over ~5 s after), and all 8 essays ran to 1,536 tokens."
+ ],
+ "started": "2026-12-21 16:18:51",
+ "primary": "muse-glimmer-30b-cuda",
+ "phases": {
+  "P1_pairing": {
+   "capacity_before_load": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 4,
+    "activeStreams": 8,
+    "engineSteps": 2,
+    "visionStreamsCap": 8,
+    "visionRequests": 0,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "cards_before_load": {
+    "t": 1797895152.02,
+    "cards": {
+     "0": {
+      "used_mib": 20322,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 19890,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 19864,
+     "1": 19864
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 79
+     }
+    ]
+   },
+   "load_paddle_two_copies": {
+    "data": {
+     "loadModel": {
+      "ok": false,
+      "name": "paddle-ocr-vl-e2-measure",
+      "state": "cold",
+      "footprintGb": 0.0,
+      "residentCount": 0,
+      "detail": "paddle-ocr-vl-e2-measure needs 3.2 GB on CUDA0 (loading it, its first vision request and its largest draft); CUDA0 has 3.7 GB free now, 0.0 GB of which is held for the first vision request of a model already loaded (muse-glimmer-30b 0.0 GB), and keeps 1.0 GB of headroom. Unload something on that device, lower its n_ctx or vision_encoders, or pin it elsewhere with main_gpu."
+     }
+    }
+   },
+   "load_paddle": {
+    "result": {
+     "data": {
+      "loadModel": {
+       "ok": true,
+       "name": "paddle-ocr-vl",
+       "state": "hot",
+       "footprintGb": 1.87,
+       "residentCount": 1,
+       "detail": ""
+      }
+     }
+    },
+    "seconds": 3.3
+   },
+   "capacity_after_load": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 4,
+    "activeStreams": 0,
+    "engineSteps": 0,
+    "visionStreamsCap": 8,
+    "visionRequests": 0,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "cards_after_load": {
+    "t": 1797895155.79,
+    "cards": {
+     "0": {
+      "used_mib": 21506,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 19890,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 21048,
+     "1": 19864
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 79
+     }
+    ]
+   },
+   "paddle_crops": {
+    "requests": 67,
+    "wall_s": 9.6,
+    "handlers": [
+     "batched-engine"
+    ],
+    "models": [
+     "paddle-ocr-vl"
+    ],
+    "errors": [],
+    "generated": 7151
+   },
+   "text_done_during": {
+    "completions": 0,
+    "tokens": 0,
+    "errors": []
+   },
+   "capacity_end": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 4,
+    "activeStreams": 0,
+    "engineSteps": 1410,
+    "visionStreamsCap": 8,
+    "visionRequests": 0,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "freeze": null,
+   "text_after_stop": {
+    "completions": 8,
+    "tokens": 12288
+   }
+  },
+  "P2_routing": {
+   "named_primary": {
+    "t0": 1797895165.4,
+    "seconds": 9.64,
+    "model_asked": "muse-glimmer-30b-cuda",
+    "generatedTokens": 160,
+    "promptTokens": 2982,
+    "imageCount": 1,
+    "visionModel": "muse-glimmer-30b",
+    "handler": "batched-engine",
+    "decodeMs": 9220.1,
+    "text_head": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie",
+    "text_chars": 432
+   },
+   "unnamed": {
+    "t0": 1797895175.04,
+    "seconds": 8.99,
+    "model_asked": null,
+    "generatedTokens": 160,
+    "promptTokens": 2982,
+    "imageCount": 1,
+    "visionModel": "muse-glimmer-30b",
+    "handler": "batched-engine",
+    "decodeMs": 8879.2,
+    "text_head": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie",
+    "text_chars": 432
+   },
+   "named_paddle": {
+    "t0": 1797895184.04,
+    "seconds": 1.52,
+    "model_asked": "paddle-ocr-vl",
+    "generatedTokens": 512,
+    "promptTokens": 54,
+    "imageCount": 1,
+    "visionModel": "paddle-ocr-vl",
+    "handler": "batched-engine",
+    "decodeMs": 1516.9,
+    "text_head": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics ",
+    "text_chars": 808
+   },
+   "capacity": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 4,
+    "activeStreams": 0,
+    "engineSteps": 1922,
+    "visionStreamsCap": 8,
+    "visionRequests": 2,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   }
+  },
+  "P3_streams": {
+   "capacity_before": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 12,
+    "activeStreams": 0,
+    "engineSteps": 849,
+    "visionStreamsCap": 8,
+    "visionRequests": 2,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "results": [
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 40.76,
+     "t0": 1797895202.52,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 43.5,
+     "t0": 1797895202.52,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 48.53,
+     "t0": 1797895202.52,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 52.7,
+     "t0": 1797895202.53,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 51.73,
+     "t0": 1797895202.53,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 52.33,
+     "t0": 1797895202.53,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 52.97,
+     "t0": 1797895202.53,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 55.13,
+     "t0": 1797895202.54,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 53.55,
+     "t0": 1797895202.53,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "muse-glimmer-30b-cuda",
+     "visionModel": "muse-glimmer-30b",
+     "handler": "batched-engine",
+     "seconds": 54.86,
+     "t0": 1797895202.54,
+     "generatedTokens": 256,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.27,
+     "t0": 1797895202.54,
+     "generatedTokens": 14,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.18,
+     "t0": 1797895202.54,
+     "generatedTokens": 5,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.68,
+     "t0": 1797895202.54,
+     "generatedTokens": 149,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.9,
+     "t0": 1797895202.54,
+     "generatedTokens": 207,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.42,
+     "t0": 1797895202.54,
+     "generatedTokens": 27,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.96,
+     "t0": 1797895202.54,
+     "generatedTokens": 226,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 1.05,
+     "t0": 1797895202.54,
+     "generatedTokens": 278,
+     "errors": null
+    },
+    {
+     "model_asked": "paddle-ocr-vl",
+     "visionModel": "paddle-ocr-vl",
+     "handler": "batched-engine",
+     "seconds": 0.47,
+     "t0": 1797895202.54,
+     "generatedTokens": 29,
+     "errors": null
+    }
+   ],
+   "capacity_after": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 12,
+    "activeStreams": 0,
+    "engineSteps": 1074,
+    "visionStreamsCap": 8,
+    "visionRequests": 12,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "primary_record": {
+    "cap": 8,
+    "max_running": 8,
+    "max_sem_waiting": 2,
+    "requests_delta": 10,
+    "samples": 538
+   },
+   "samples": [
+    {
+     "t": 1797895202.52,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 12,
+     "activeStreams": 0,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895203.03,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 1988,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895203.54,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 2201,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895204.06,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895204.57,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895205.08,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895205.59,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895206.11,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895206.62,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895207.13,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 7,
+     "visionInstalling": 1,
+     "visionDecoding": 0
+    },
+    {
+     "t": 1797895207.64,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895208.16,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895208.67,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895209.18,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895209.69,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895210.21,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895210.72,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895211.23,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895211.74,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 1,
+     "engineSteps": 849,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 6,
+     "visionInstalling": 1,
+     "visionDecoding": 1
+    },
+    {
+     "t": 1797895212.25,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895212.77,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895213.28,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895213.79,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895214.3,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895214.81,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895215.33,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 2,
+     "engineSteps": 864,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895215.84,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895216.36,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 0,
+     "engineSteps": 2265,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 5,
+     "visionInstalling": 1,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895216.87,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895217.38,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895217.89,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895218.41,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895218.92,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895219.43,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895219.94,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895220.45,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895220.97,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895221.48,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 3,
+     "engineSteps": 878,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 4,
+     "visionInstalling": 1,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895221.99,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895222.51,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895223.02,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895223.53,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895224.04,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895224.56,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895225.08,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895225.59,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895226.1,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895226.61,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 4,
+     "engineSteps": 890,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 3,
+     "visionInstalling": 1,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895227.13,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895227.64,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895228.15,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895228.66,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895229.17,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895229.69,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895230.2,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895230.71,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895231.22,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 5,
+     "engineSteps": 899,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 2,
+     "visionInstalling": 1,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895231.74,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895232.25,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895232.76,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895233.27,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895233.79,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895234.3,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895234.81,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895235.32,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895235.84,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895236.35,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 907,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 1,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895236.86,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895237.38,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895237.9,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895238.42,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895238.93,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895239.45,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895239.97,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895240.48,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895241.0,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895241.52,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 915,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895242.04,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 8,
+     "engineSteps": 923,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 8
+    },
+    {
+     "t": 1797895242.56,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 8,
+     "engineSteps": 923,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 8
+    },
+    {
+     "t": 1797895243.07,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 8,
+     "engineSteps": 923,
+     "visionStreamsCap": 8,
+     "visionRequests": 2,
+     "visionSemWaiting": 2,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 8
+    },
+    {
+     "t": 1797895243.59,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 944,
+     "visionStreamsCap": 8,
+     "visionRequests": 3,
+     "visionSemWaiting": 1,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895244.1,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 944,
+     "visionStreamsCap": 8,
+     "visionRequests": 3,
+     "visionSemWaiting": 1,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895244.61,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 944,
+     "visionStreamsCap": 8,
+     "visionRequests": 3,
+     "visionSemWaiting": 1,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895245.12,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 944,
+     "visionStreamsCap": 8,
+     "visionRequests": 3,
+     "visionSemWaiting": 1,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895245.64,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 944,
+     "visionStreamsCap": 8,
+     "visionRequests": 3,
+     "visionSemWaiting": 1,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895246.15,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 954,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 1,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895246.66,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 954,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 1,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895247.17,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 954,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 1,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895247.68,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 954,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 1,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895248.2,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 954,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 1,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895248.71,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 956,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895249.23,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 956,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895249.74,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 7,
+     "engineSteps": 956,
+     "visionStreamsCap": 8,
+     "visionRequests": 4,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 7
+    },
+    {
+     "t": 1797895250.25,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895250.76,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 4,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895251.28,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 5,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895251.79,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 5,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895252.3,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 5,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895252.81,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 5,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895253.33,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 5,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895253.84,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 5,
+     "activeStreams": 6,
+     "engineSteps": 963,
+     "visionStreamsCap": 8,
+     "visionRequests": 5,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 1,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895254.35,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 6,
+     "activeStreams": 6,
+     "engineSteps": 970,
+     "visionStreamsCap": 8,
+     "visionRequests": 6,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 6
+    },
+    {
+     "t": 1797895254.87,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 7,
+     "activeStreams": 5,
+     "engineSteps": 982,
+     "visionStreamsCap": 8,
+     "visionRequests": 7,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 5
+    },
+    {
+     "t": 1797895255.38,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 8,
+     "activeStreams": 4,
+     "engineSteps": 990,
+     "visionStreamsCap": 8,
+     "visionRequests": 8,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 4
+    },
+    {
+     "t": 1797895255.89,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 9,
+     "activeStreams": 3,
+     "engineSteps": 996,
+     "visionStreamsCap": 8,
+     "visionRequests": 9,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 3
+    },
+    {
+     "t": 1797895256.41,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 10,
+     "activeStreams": 2,
+     "engineSteps": 1013,
+     "visionStreamsCap": 8,
+     "visionRequests": 10,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895256.92,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 10,
+     "activeStreams": 2,
+     "engineSteps": 1013,
+     "visionStreamsCap": 8,
+     "visionRequests": 10,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 2
+    },
+    {
+     "t": 1797895257.43,
+     "status": "ok",
+     "model": "",
+     "seatsTotal": 12,
+     "seatsFree": 11,
+     "activeStreams": 1,
+     "engineSteps": 1062,
+     "visionStreamsCap": 8,
+     "visionRequests": 11,
+     "visionSemWaiting": 0,
+     "visionSeatWaiting": 0,
+     "visionEncoderWaiting": 0,
+     "visionInstalling": 0,
+     "visionDecoding": 1
+    }
+   ]
+  },
+  "P4_busy_unload": {
+   "load_ovis_beside_paddle": {
+    "data": {
+     "loadModel": {
+      "ok": false,
+      "name": "ovis-ocr2",
+      "state": "cold",
+      "footprintGb": 0.0,
+      "residentCount": 1,
+      "detail": "ovis-ocr2 needs 2.4 GB on CUDA0 (loading it, its first vision request and its largest draft); CUDA0 has 1.5 GB free now, and keeps 1.0 GB of headroom. Unload something on that device, lower its n_ctx or vision_encoders, or pin it elsewhere with main_gpu."
+     }
+    }
+   },
+   "unload_paddle": {
+    "data": {
+     "unloadModel": {
+      "ok": true,
+      "state": "cold",
+      "residentCount": 0,
+      "detail": ""
+     }
+    }
+   },
+   "cards_after_paddle_unload": {
+    "t": 1797895258.46,
+    "cards": {
+     "0": {
+      "used_mib": 20345,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 22486,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 19888,
+     "1": 22460
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 79
+     }
+    ]
+   },
+   "sessions": 12,
+   "capacity_pinned": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 0,
+    "activeStreams": 0,
+    "engineSteps": 1074,
+    "visionStreamsCap": 8,
+    "visionRequests": 12,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "load_ovis": {
+    "result": {
+     "data": {
+      "loadModel": {
+       "ok": true,
+       "name": "ovis-ocr2",
+       "state": "hot",
+       "footprintGb": 1.99,
+       "residentCount": 1,
+       "detail": ""
+      }
+     }
+    },
+    "seconds": 8.3
+   },
+   "ovis_named": {
+    "t0": 1797895266.83,
+    "seconds": 3.1,
+    "model_asked": "ovis-ocr2",
+    "generatedTokens": 933,
+    "promptTokens": 185,
+    "imageCount": 1,
+    "visionModel": "ovis-ocr2",
+    "handler": "batched-engine",
+    "decodeMs": 3046.4,
+    "text_head": "Minerals 2021, 11, 4\n\n9 of 14\n\nThese were carried out on the uncoated sample, using low vacuum. As c",
+    "text_chars": 3065
+   },
+   "unload_ovis": {
+    "result": {
+     "data": {
+      "unloadModel": {
+       "ok": true,
+       "name": "ovis-ocr2",
+       "state": "cold",
+       "residentCount": 0,
+       "detail": ""
+      }
+     }
+    },
+    "seconds": 0.0,
+    "request_live_at_unload": false
+   },
+   "ovis_inflight": {
+    "t0": 1797895269.94,
+    "seconds": 2.51,
+    "model_asked": "ovis-ocr2",
+    "errors": [
+     {
+      "message": "engine shut down",
+      "extensions": {
+       "code": "RETRIABLE"
+      }
+     }
+    ]
+   },
+   "health_after_unload": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 0,
+    "activeStreams": 1,
+    "engineSteps": 934,
+    "visionStreamsCap": 8,
+    "visionRequests": 12,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 1,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "ovis_after_unload": {
+    "t0": 1797895272.47,
+    "seconds": 0.3,
+    "model_asked": "ovis-ocr2",
+    "errors": [
+     {
+      "message": "model 'ovis-ocr2' is a local config but is not hot \u2014 run loadModel('ovis-ocr2') first (a request never loads weights)",
+      "extensions": {
+       "code": "MODEL_NOT_LOADED"
+      }
+     }
+    ]
+   },
+   "busy_first": {
+    "t0": 1797895258.49,
+    "seconds": 187.81,
+    "model_asked": "muse-glimmer-30b-cuda",
+    "errors": [
+     {
+      "message": "All inference instances are busy [vision] \u2014 try again later (seats=12)",
+      "extensions": {
+       "code": "BUSY"
+      }
+     }
+    ]
+   },
+   "retry": {
+    "t0": 1797895446.3,
+    "seconds": 5.9,
+    "model_asked": "muse-glimmer-30b-cuda",
+    "generatedTokens": 160,
+    "promptTokens": 2982,
+    "imageCount": 1,
+    "visionModel": "muse-glimmer-30b",
+    "handler": "batched-engine",
+    "decodeMs": 5893.1,
+    "text_head": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie",
+    "text_chars": 432
+   },
+   "capacity_end": {
+    "status": "ok",
+    "model": "",
+    "seatsTotal": 12,
+    "seatsFree": 12,
+    "activeStreams": 0,
+    "engineSteps": 1130,
+    "visionStreamsCap": 8,
+    "visionRequests": 13,
+    "visionSemWaiting": 0,
+    "visionSeatWaiting": 0,
+    "visionEncoderWaiting": 0,
+    "visionInstalling": 0,
+    "visionDecoding": 0
+   },
+   "text_after_all": {
+    "data": {
+     "completion": {
+      "tokensGenerated": 40,
+      "finished": true
+     }
+    }
+   }
+  }
+ },
+ "card_before": {
+  "t": 1797895131.45,
+  "cards": {
+   "0": {
+    "used_mib": 450,
+    "total_mib": 24576
+   },
+   "1": {
+    "used_mib": 18,
+    "total_mib": 24576
+   }
+  },
+  "process_mib": {},
+  "others": [
+   {
+    "pid": 7731,
+    "card": 0,
+    "mib": 16
+   },
+   {
+    "pid": 7511,
+    "card": 0,
+    "mib": 49
+   },
+   {
+    "pid": 3486634,
+    "card": 0,
+    "mib": 79
+   }
+  ]
+ },
+ "pid": 1181711,
+ "boot_s": 14.4,
+ "after_boot": {
+  "t": 1797895145.91,
+  "cards": {
+   "0": {
+    "used_mib": 20295,
+    "total_mib": 24576
+   },
+   "1": {
+    "used_mib": 19864,
+    "total_mib": 24576
+   }
+  },
+  "process_mib": {
+   "0": 19838,
+   "1": 19838
+  },
+  "others": [
+   {
+    "pid": 7731,
+    "card": 0,
+    "mib": 16
+   },
+   {
+    "pid": 7511,
+    "card": 0,
+    "mib": 49
+   },
+   {
+    "pid": 3486634,
+    "card": 0,
+    "mib": 79
+   }
+  ]
+ },
+ "capacity_boot": {
+  "status": "ok",
+  "model": "",
+  "seatsTotal": 12,
+  "seatsFree": 12,
+  "activeStreams": 0,
+  "engineSteps": 0,
+  "visionStreamsCap": 8,
+  "visionRequests": 0,
+  "visionSemWaiting": 0,
+  "visionSeatWaiting": 0,
+  "visionEncoderWaiting": 0,
+  "visionInstalling": 0,
+  "visionDecoding": 0
+ },
+ "watchdog_freeze": {
+  "at": "16:22:42",
+  "steps": 934,
+  "row": {
+   "t": 1797895362.5,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20346,
+    "1": 22486
+   }
+  }
+ },
+ "outcome": "ok",
+ "watchdog": [
+  {
+   "t": 1797895146.0,
+   "steps": 0,
+   "active": 0,
+   "seats_free": 12,
+   "own_mib": {
+    "0": 19838,
+    "1": 19838
+   },
+   "card_used": {
+    "0": 20295,
+    "1": 19864
+   }
+  },
+  {
+   "t": 1797895161.1,
+   "steps": 653,
+   "active": 4,
+   "seats_free": 4,
+   "own_mib": {
+    "0": 22132,
+    "1": 19864
+   },
+   "card_used": {
+    "0": 22587,
+    "1": 19890
+   }
+  },
+  {
+   "t": 1797895176.3,
+   "steps": 387,
+   "active": 8,
+   "seats_free": 3,
+   "own_mib": {
+    "0": 22142,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22599,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895191.4,
+   "steps": 1922,
+   "active": 0,
+   "seats_free": 4,
+   "own_mib": {
+    "0": 22142,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22599,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895206.6,
+   "steps": 2265,
+   "active": 0,
+   "seats_free": 4,
+   "own_mib": {
+    "0": 22142,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22599,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895221.8,
+   "steps": 878,
+   "active": 3,
+   "seats_free": 4,
+   "own_mib": {
+    "0": 22142,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22599,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895236.9,
+   "steps": 915,
+   "active": 7,
+   "seats_free": 4,
+   "own_mib": {
+    "0": 22142,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22599,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895252.1,
+   "steps": 963,
+   "active": 6,
+   "seats_free": 5,
+   "own_mib": {
+    "0": 22142,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22599,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895271.4,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 21936,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 22394,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895286.6,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20345,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895301.8,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20345,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895317.0,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20345,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895332.2,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20346,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895347.4,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20346,
+    "1": 22486
+   }
+  },
+  {
+   "t": 1797895362.5,
+   "steps": 934,
+   "active": 1,
+   "seats_free": 0,
+   "own_mib": {
+    "0": 19888,
+    "1": 22460
+   },
+   "card_used": {
+    "0": 20346,
+    "1": 22486
+   }
+  }
+ ],
+ "cards_end": {
+  "t": 1797895452.77,
+  "cards": {
+   "0": {
+    "used_mib": 20350,
+    "total_mib": 24576
+   },
+   "1": {
+    "used_mib": 22486,
+    "total_mib": 24576
+   }
+  },
+  "process_mib": {
+   "0": 19888,
+   "1": 22460
+  },
+  "others": [
+   {
+    "pid": 7731,
+    "card": 0,
+    "mib": 16
+   },
+   {
+    "pid": 7511,
+    "card": 0,
+    "mib": 49
+   },
+   {
+    "pid": 3486634,
+    "card": 0,
+    "mib": 83
+   }
+  ]
+ },
+ "stop": "stopped (SIGTERM)",
+ "ended": "2026-12-21 16:24:13"
+}
