@@ -1,8 +1,9 @@
 """What a caller asks of one generation, beside its prompt tokens, budget and
 temperature: the one vocabulary between core/ and the backend's generate
 methods (``LlamaCppBackend.generate_async`` / ``generate_stream_async`` on the
-batched engine, ``generate_sync`` / ``generate_stream_sync`` on a private
-vision context).
+batched engine, ``generate_sync`` / ``generate_stream_sync`` on a context of
+their own: the private generation loop, the private vision path's until it went
+on 2026-12-21).
 
 Each entry path builds one (core/inference.py's text, tool and vision paths,
 core/session_manager.py's session turn); the backend reads it by attribute.
@@ -12,8 +13,8 @@ The engine's own request type, ``inference.batched_engine.StreamRequest``, is
 what the backend submits to the decode thread: it is built from these options
 plus what only the backend knows (the prompt's split after the seat's head,
 the merged sampler settings, the output bridge, the seat, the KV base and the
-flow build), so a caller cannot build one, and the private vision loop never
-does.
+flow build), so a caller cannot build one, and the private generation loop
+never does.
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ class GenerateOptions:
     turn checkpoint once the seat holds the prompt up to there
     (``StreamRequest.checkpoint_at``; inference/batched_engine.py, TURN
     CHECKPOINTS). None = no checkpoint. The batched engine's only: the private
-    vision loop refuses it.
+    generation loop refuses it.
     """
 
     session: bool = False
@@ -96,7 +97,7 @@ class GenerateOptions:
         return [f.name for f in fields(self) if getattr(self, f.name) != f.default]
 
 
-#: The fields the private vision loop (``generate_stream_sync``) acts on. It
+#: The fields the private generation loop (``generate_stream_sync``) acts on. It
 #: has no head swap, grammar, ban samplers, sampler overrides or flow cache;
 #: ``nested_guard`` concerns the engine wrappers' guard, which this loop does
 #: not take, so a caller holding the guard is served as any other.

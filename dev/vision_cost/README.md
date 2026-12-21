@@ -1,7 +1,9 @@
 # vision_cost: what vision costs in memory, measured, every byte accounted
 
-`measure_vision_cost.py` measures, on the machine it runs on, what the first vision request on each path of one
-LLMVP config allocates, and splits that into the parts llama.cpp and mtmd log. It was written for the operator's
+`measure_vision_cost.py` measures, on the machine it runs on, what the first vision request of one LLMVP config
+allocates, and splits that into the parts llama.cpp and mtmd log. Since 2026-12-21 that is the batched path, the
+only vision path (the private one went that day; the records of 2026-12-20 also hold its runs and llama.cpp's sizing
+of its context, which the tool no longer makes). It was written for the operator's
 question of 2026-12-20: "I would like to see measurements made today that declare the cost then I will want to full
 account for that cost before proceeding. Most of these seem too expensive for the size of the adapters."
 
@@ -20,28 +22,27 @@ run. When it ends, the pointer is restored, or removed if there was none.
      figure set aside;
    - `need_by_device`.
 
-   It also prices the same functions with `vision_n_ctx` at the per-stream window, which is the held change's size.
    The process has to load the bundle to enumerate the cards, so it exits before the server starts.
 2. **Boots the server the normal way.** It writes the pointer and runs `llmvp.py --backend`, then records the
    server's pid. Only that pid is ever signalled: SIGTERM, then SIGKILL after 60 s.
 3. **Keeps every seat decoding text.** Each client thread asks for a long essay and sends again the moment one
-   ends. The private path runs with all seats busy. The batched path runs with all but one seat busy, so the vision
-   stream takes the last seat and every seat is decoding. The run then waits until the server's own memory is steady
+   ends, on all but one seat, so the vision stream takes the last seat and every seat is decoding. The run then waits until the server's own memory is steady
    (five readings 2 s apart within 4 MiB, after at least 20 s) and records it.
 4. **Sends vision requests at the largest image the model reads.** The default is a 4096 x 4096 PNG of printed text
    (stdlib-rendered, about 330 KB, far under `vision_max_image_bytes`). That is larger than every projector's pixel
    cap, so mtmd shrinks it to the projector's own maximum. The record keeps the encoded size (`image_inputs`) and the
    image tokens (`image_batches`).
-   - The batched path goes first, with no model named; then the private path, naming the config.
-   - A path gets one request more than the copies it round-robins: `vision_encoders` projector copies, and
-     `vision_pool_size` private contexts on the private path. So the last request should add nothing.
+   - The batched path, with no model named.
+   - One request more than the projector copies the requests round-robin over (`vision_encoders`). So the last
+     request should add nothing.
    - Memory is read 3 s after each response.
    - A request that does not answer within `--vision-timeout` (600 s) ends the run. The server is read as it
      stands (health, the cards' utilisation and power, its busiest threads) and stopped.
-   - A request served by the other path is noted in the record (a batched request that fell back).
+   - A request served by another handler is noted in the record. (Until 2026-12-21 that was a batched request
+     that fell back to the private path; since then a failed request is an error, which ends the run.)
 5. **Harvests every buffer the server log names**, for the boot and for each request's slice of the log:
    - model buffers;
-   - the KV buffers of the main context and of each private vision context;
+   - the KV buffers of every llama context;
    - recurrent state;
    - compute and output buffers;
    - the tensor split's all-reduce staging;
@@ -52,12 +53,7 @@ run. When it ends, the pointer is restored, or removed if there was none.
    - how far the encoder's compute buffer grows past its warmup reservation at the real image (ggml logs that
      reallocation only in debug builds);
    - the CUDA context's fixed cost.
-7. **Asks llama.cpp to size one private context** at `vision_n_ctx`, at twice that, and at the held change's window.
-   The model is loaded with `no_alloc`, so nothing is allocated. The `vision_n_ctx` answer is checked against the
-   allocation the server logged. A sliding-window model whose private context keeps a full-size window cache
-   (`swa_full`, inherited from the primary) is also sized with a windowed cache, at `vision_n_ctx` and at the
-   window. LLMVP offers no such setting; the sizing is for the record.
-8. **Writes one JSON record** to `<out-dir>/<stem>.json` and appends it to `<out-dir>/records.jsonl`. The server's
+7. **Writes one JSON record** to `<out-dir>/<stem>.json` and appends it to `<out-dir>/records.jsonl`. The server's
    log slice goes beside it as `<stem>.server.log`.
 
 ## Memory sources
@@ -113,34 +109,30 @@ Run one config at a time. Each run takes a few minutes past the boot.
 
 **Useful options:**
 - `--out-dir DIR`: where the records go (default `dev/vision_cost/results_<host>_<date>/`).
-- `--held-window N`: the private context size the held change gives. The default is the config's
-  `stream_context_limit`. Pass it for a config whose `n_ctx` the held change also moves:
-  - on the rig, `paddle-ocr-vl` 32768 and `ovis-ocr2` 24576;
-  - on the 3060, `paddle-ocr-vl-3060` 32768 and `ovis-ocr2-3060` 24576;
-  - on the Mac, `paddle-ocr-vl-mac` 32768 and `muse-glimmer-30b-mac` 131072.
 - `--vision-prompt`: PaddleOCR answers "OCR:". A request that writes no tokens is noted in the record, because its
   generation step was not exercised.
 - `--image-side`: the side of the square test image, 4096 by default. Raise it only for a projector whose pixel cap
   is above 16.7 megapixels.
 - `--text-streams N`: cap the text load. `0` measures vision on an idle server. On the rig, a tensor-split config
-  (`muse-glimmer-30b-cuda`, `qwen3.8-27b-cuda-translate`) stalls when a private vision request runs while text
-  decodes (2026-12-20). Its private path was measured with `--text-streams 0`.
-- `--paths private`: measure only the named paths, in the config's order. Use it with `--image-side 896` for a
-  private context whose first request, at the largest image, does not fit beside the batched path's encoder
-  (muse-glimmer-30b-cuda on the rig).
+  (`muse-glimmer-30b-cuda`, `qwen3.8-27b-cuda-translate`) stalled when a PRIVATE vision request ran while text
+  decoded (2026-12-20); whether a batched request does on `qwen3.8-27b-cuda-translate` is not yet measured.
+- `--paths batched`: measure only the named paths, in the config's order (batched is the only one since
+  2026-12-21).
 - `--vision-timeout S`: how long a vision request may take before the server is read as stalled (600 s).
-- `--no-encoder`, `--no-dry`: skip the projector-alone measurement, or llama.cpp's sizing at the window.
+- `--no-encoder`: skip the projector-alone measurement. (`--no-dry` and `--held-window` went with the private path's
+  sizing, 2026-12-21.)
 - `--python`: the interpreter that boots LLMVP, if it is not the one running the tool.
 
 ## Reading a record
 
 - `governor`: the price as the governor computes it, all in bytes.
-  - `vision_cost_bytes`: the projector copies plus `per_tok x vision_n_ctx x vision_pool_size`.
+  - `vision_cost_bytes`: the projector copies (plus `per_tok x vision_n_ctx x vision_pool_size` in records made
+    before 2026-12-21).
   - `governor_first_request_bytes`: per path, what the governor holds today. That is the recorded
     `vision_first_request_bytes` where there is one, else the formula.
   - `formula_first_request_bytes`: the formula with the recorded figure set aside. On the first path served it
     includes `UNMEASURED_ENCODER_BYTES` (1.5 GiB) per encoder.
-  - `held_change`: the same at the held change's window.
+  - `held_change` (records before 2026-12-21): the same at the held change's window.
 - `adapter.file_mib`: the size of the `mmproj` file.
 - `boot.components`: what the boot allocated, by device and kind (MiB).
 - `paths.<path>.requests[i]`: each vision request, with:
@@ -155,7 +147,7 @@ Run one config at a time. Each run takes a few minutes past the boot.
   - the projector load (weights plus the warmup reservation);
   - the first encode at the test image (the growth past warmup);
   - a second encode, which should add nothing.
-- `context_sizing`: llama.cpp's no-alloc sizing of one private context.
+- `context_sizing` (records before 2026-12-21): llama.cpp's no-alloc sizing of one private context.
   - `<n_ctx>.contexts[0].kv_lines` and `.compute`: the KV total and the compute buffers.
   - `real_private_context`: what the server logged when it built one.
 

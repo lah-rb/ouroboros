@@ -322,6 +322,12 @@
 # ceiling measured under other flags is invalid (it OOMed the swarm once).
 # NOTE the ceiling is a fraction of PHYSICAL memory; `iogpu.wired_limit_mb` is
 # NOT a ceiling — four passing measurements have crossed it.
+# A model that serves vision (one with a projector, mmproj_path) is measured WITH
+# ITS ADAPTER ATTACHED (2026-12-21): every rung first sends one vision request at
+# an image larger than any projector's cap, which builds the encoder pool at its
+# largest and installs the image on a seat, and the arithmetic counts the
+# governor's first-request figure (vision_first_request_bytes, else its price).
+# A rung whose vision request fails is a failing rung (vision_failed).
 #
 # ── 7. LAYER FEATURES, GUIDED BY THE STRATEGY ────────────────────────
 # See dev/caching/FEATURE_MATRIX.md §2 for what each strategy supports and §3
@@ -701,10 +707,13 @@
 # path: the projector encodes it once and its tokens are decoded onto an
 # ordinary seat of the text pool, where they stay like prompt tokens. The
 # adapter's cost is its weights plus its encoder's work at the largest image,
-# priced once. The private path (a second single-sequence context per request,
-# sized vision_n_ctx) is a fallback while it exists, not a design target: do not
-# size a new config around it. The measured costs and their accounting:
-# dev/vision_cost/RESULTS_20261220.md. Steps 1-8 above still apply.
+# priced once. It is the only vision path: the private path (a second
+# single-sequence context per request, sized vision_n_ctx, the batched path's
+# fallback) went on 2026-12-21, and a config that still names vision_n_ctx,
+# vision_pool_size or a private first-request figure is refused at load. A
+# batched request that fails is the request's error. The measured costs and
+# their accounting: dev/vision_cost/RESULTS_20261220.md. Steps 1-8 above still
+# apply.
 #
 # ── V1. READ THE PROJECTOR ───────────────────────────────────────────
 # Its header gives the projector type, image size, patch and merge sizes and the
@@ -716,27 +725,44 @@
 # machine has room, else cap the image with vision_image_max_tokens <= n_ubatch.
 #
 # ── V2. SERVE IMAGES IN THE POOL ─────────────────────────────────────
-# `vision_batched: true`. M-RoPE and hybrid (recurrent) models work on this path
-# since 2026-12-21: the engine records where an M-RoPE image's cells really end
-# (all at the image's first position, while the position jumps past it); before,
-# every such image fell back to private. Size the pool for it: n_ctx >= streams x
+# A model with a projector (mmproj_path) serves images on the batched path; there
+# is no switch to set (vision_batched went on 2026-12-21, once its one useful
+# value was true, and a config that still states it is refused at load). M-RoPE
+# and hybrid (recurrent) models work on this path since 2026-12-21: the engine
+# records where an M-RoPE image's cells really end (all at the image's first
+# position, while the position jumps past it); before, every such image fell back
+# to the private path. Size the pool for it: n_ctx >= streams x
 # (largest image's cells + prompt + answer budget), seats >=
 # vision_batched_max_streams, and a seat count that pays in throughput, not only
-# one that fits (operator, 2026-12-21). Until the routing fix lands, a request
-# that NAMES a model skips the batched path (core/inference.py,
-# run_vision_completion), and the OCR clients always name it.
+# one that fits (operator, 2026-12-21). A request that NAMES the model takes the
+# batched path too, and so does a hot secondary, on its own engine (2026-12-21;
+# until then any named request skipped it, and the OCR clients always name theirs).
+# A request that finds every seat busy after backend_timeout fails with BUSY (the
+# client's retry), so the seats are what bound the streams.
 #
 # ── V3. GATE IT ──────────────────────────────────────────────────────
 #   cd llmvp && PYTHONPATH=$PWD .venv/bin/python ../dev/batched_vision_mrope/probe.py \
 #       --config <cfg> --image <a real page> --out <dir>
-# Pass: the batched path served it (no fallback in the log); its answer equals the
-# private path's byte for byte at temperature 0 (the probe pins the floors); a
-# neighbour text stream stays byte-identical while an image installs on another
-# seat; a session holding the image rolls back to the image's end and repeats byte
-# for byte. A family that keeps earlier reasoning plans no spares, so its
-# checkpoints need --force-spares (measurement only). Records:
-# dev/batched_vision_mrope/results_20261221/. A windowed, non-causal model
-# (gemma) has not been gated on this path yet.
+# (two seats at least: --set resources.max_concurrent_requests=2 on a one-seat
+# config; --set model.vision_batched_max_streams=2 for the image arm.)
+# Pass (temperature 0 throughout: the probe pins the floors off):
+#   • THE REFERENCE is the image answered ALONE on an idle server, served by the
+#     batched path, not empty, and the same again when asked twice;
+#   • the same request answered while a text stream decodes on another seat, and
+#     (when two vision streams are allowed) while a second image request decodes
+#     on another seat, EQUALS THE REFERENCE BYTE FOR BYTE; each arm counts only if
+#     its neighbour was decoding when the request started. The record's
+#     batched.verdict names any arm that differed and where (char and byte);
+#   • a neighbour text stream stays byte-identical while an image installs on
+#     another seat (the neighbour scenario);
+#   • a session holding the image rolls back to the image's end and repeats byte
+#     for byte (the session scenario).
+# (Operator, 2026-12-21, approving the reference once the private path went: until
+# then the answer was compared with the private path's byte for byte, and the
+# records below hold that comparison for the models gated before.) A family that
+# keeps earlier reasoning plans no spares, so its checkpoints need --force-spares
+# (measurement only). Records: dev/batched_vision_mrope/results_20261221/. A
+# windowed, non-causal model (gemma) has not been gated on this path yet.
 #
 # ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
 #   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>
@@ -1200,77 +1226,55 @@ model:
   reasoning_head_graft_window: 16
 
   # ── VISION (mtmd) ───────────────────────────────────────────────────────
-  # Setting mmproj_path is what turns the vision endpoint on. Absent = the
-  # server is text-only, which is why every config without these stays valid.
+  # Setting mmproj_path is what turns the vision endpoint on: a model with a
+  # projector serves image requests on the batched path, one without serves
+  # none. It is the one switch (vision_batched went on 2026-12-21, refused at
+  # load since). A config with head images (knowledge.images) serves image
+  # requests too: no config uses head images today, so that needs no special
+  # case. Absent = the server is text-only.
   #
   # COSTS NO SECOND WEIGHT LOAD. mtmd binds the llama_model, not a context, so
   # the projector attaches to weights already resident (muse: 1.40GB beside
-  # 19.65GB). It DOES cost a private single-sequence context (n_seq_max 1),
-  # apart from the context the text path's heads and seats live in.
+  # 19.65GB). It DOES cost its projector copies (vision_encoders) and their
+  # encoders' compute buffers; an image's cells live in the text pool (n_ctx),
+  # on a seat. (Until 2026-12-21 a private single-sequence context per request
+  # too, sized by vision_n_ctx and counted by vision_pool_size: both keys are
+  # refused at load since.)
   #
   # [O] Type: path — the multimodal projector beside the model.
   # Default: unset (no vision)
   mmproj_path: /path/to/mmproj-F16.gguf
-  # [O] Type: int — window for the vision context. The 8192 default is a
-  # CONSERVATIVE INTAKE VALUE, not a recommendation: it is enough for one
-  # image plus a turn, because the vision context is per-request and carries
-  # no static prefix. Once the model is proven through the endpoint, raise it
-  # to the trained/probe-verified ceiling the same way n_ctx is raised — the
-  # context is lazy (nothing allocated until the first vision request), so the
-  # only cost is KV held for the process lifetime after the first call, and
-  # the room buys multi-image requests and long transcription turns.
-  # Preflight scales the text path's measured KV/token by this window, so a
-  # ceiling-sized value is accounted for at boot rather than discovered later.
-  # >= 1. Default: 8192
-  vision_n_ctx: 8192
   # [O] Type: int — the projector's image token budget (mtmd image_max_tokens).
   # Default: unset (the projector's own). Cap at n_ubatch on a tight machine for a
   # non-causal vision model (see n_ubatch); fewer tokens = a lower-resolution image.
   # vision_image_max_tokens: 512
-  # [O] Type: int — how many PRIVATE single-sequence vision contexts to serve
-  # from. 1 (the default) is the original single-instance behaviour. Raise it
-  # for a workload that fans out: PaddleOCR fires region crops concurrently
-  # and its subprocess path was MEASURED to saturate at 4 (2026-08-12), so a
-  # 1-wide pool serves those crops strictly serially.
-  # WIDTH IS CONTEXTS, NOT SEQUENCES, and that is the safety argument: the
-  # private path works on seq 0 and keeps its token ledger on the Llama
-  # object (n_tokens, input_ids), so N sequences in ONE context would race on
-  # that ledger whatever seq id the eval was handed. N contexts each holding
-  # one sequence keeps that assumption true by construction.
-  # Weights are shared (the projector binds the MODEL), so the cost is KV
-  # only: vision_n_ctx x kv_bytes_per_token x width. Paddle at 32768 is
-  # 0.56 GB per context. >= 1. Default: 1
-  vision_pool_size: 1
-
-  # [O] Type: bool — route vision requests through the batched multi-seq
-  #     TEXT engine instead of a private vision context. Image
-  #     embeddings are encoded once by a process-wide mtmd context and
-  #     decoded onto an ordinary working seat's seq, so N concurrent
-  #     vision streams cost KV only (~0.4 GB at 8192) instead of a
-  #     ~1.2 GB compute buffer per private context. The private path
-  #     serves whenever this is false, the request names a model (any
-  #     model, the primary too, until the routing fix: V2 at the top), or
-  #     an install fails. Probe-gated:
-  #     see dev/BATCHED_VISION_2026-08-26.md (neighbour-KV byte
-  #     identity verified before this flag existed). M-RoPE and hybrid
-  #     models since 2026-12-21; onboarding a vision model is the V-steps
-  #     at the top of this file.
-  vision_batched: false
-  # [O] Type: int — client-side cap on concurrent batched-vision
-  #     streams (a semaphore in run_vision_completion). Seats are the
-  #     hard bound; this keeps vision from starving text lanes. >= 1.
-  #     Default: 3
+  # Vision requests are served on the batched multi-seq TEXT engine, the
+  # only vision path since 2026-12-21, for every model with a projector: image
+  # embeddings are encoded by the model's encoder pool and decoded onto an
+  # ordinary working seat's seq, so N concurrent vision streams cost KV only
+  # (~0.4 GB at 8192) instead of a ~1.2 GB compute buffer per private context.
+  # Served on the serving model's own engine, named or not, a hot secondary's
+  # too (2026-12-21: V2 at the top). A failed install is the request's error.
+  # Probe-gated: see dev/BATCHED_VISION_2026-08-26.md (neighbour-KV byte
+  # identity verified before the flag that turned it on existed: vision_batched,
+  # which went on 2026-12-21). M-RoPE and hybrid models since 2026-12-21;
+  # onboarding a vision model is the V-steps at the top of this file.
+  # [O] Type: int — cap on this model's concurrent batched-vision
+  #     streams (a semaphore of the model's own; one process-wide
+  #     semaphore, sized by the first config to use it, until 2026-12-21).
+  #     Seats are the hard bound; this keeps vision from starving text
+  #     lanes. >= 1. Default: 3
   vision_batched_max_streams: 3
-  # [O] Type: int — the projector copies (mtmd ENCODER contexts) this
-  #     model's vision paths share: one pool per loaded model. A private
-  #     vision context and a batched vision stream each lease one copy for
-  #     a request's tokenize + encode + image install (an encode is a
-  #     ViT+projector forward; one copy runs one at a time). Each copy
-  #     uploads the whole projector on the projector device (~0.9 GB for
-  #     paddle's mmproj); the governor and the preflight price them. As
-  #     many as vision_pool_size: no private request ever waits for one.
-  #     Fewer: encodes queue on the pool (paddle crops pay a constant
-  #     57-73 ms encode, ~38% of a request; dev/OCR_LANE_2026-08-29.md).
+  # [O] Type: int — the projector copies (mtmd ENCODER contexts) of this
+  #     model's vision path: one pool per loaded model. A batched vision
+  #     stream leases one copy for its tokenize + encode + image install
+  #     (an encode is a ViT+projector forward; one copy runs one at a
+  #     time). Each copy uploads the whole projector on the projector
+  #     device (~0.9 GB for paddle's mmproj); the governor and the
+  #     preflight price them. As many as vision_batched_max_streams: no
+  #     stream ever waits for one. Fewer: encodes queue on the pool (paddle
+  #     crops pay a constant 57-73 ms encode, ~38% of a request;
+  #     dev/OCR_LANE_2026-08-29.md).
   #     Health's encoder_wait_ms_last (batched path): sustained tens of ms
   #     at load means this is set too low. Head images (knowledge.images)
   #     load a projector of their own. >= 1. Default: 1
@@ -1298,27 +1302,24 @@ model:
   vision_projector_device: null
   # [O] Type: map[path, map[int, int]]|null — device memory (bytes, by GPU
   # index in main_gpu order) the FIRST request on each vision path allocates
-  # and keeps. The paths: batched (vision_batched: true) and private (every
-  # model with a projector; the batched path's fallback). The first path a
-  # model serves builds its encoder pool (the projector copies and the
-  # encoder's compute buffers); the private path's first request builds its
-  # vision contexts. All lazy, so free memory does not show them until that
-  # request has run. MEASURE each: a device's free memory (nvidia-smi) before
-  # and after the path's first request at the largest image the model reads,
-  # on every card, batched first. On Metal, the machine's wired memory
+  # and keeps. The one path: batched (every model with a projector); the
+  # private path's member went with that path on 2026-12-21 and is refused at
+  # load.
+  # The first request builds the encoder pool (the projector copies and the
+  # encoder's compute buffers), lazily, so free memory does not show it until
+  # that request has run. MEASURE it: a device's free memory (nvidia-smi)
+  # before and after the first request at the largest image the model reads,
+  # on every card. On Metal, the machine's wired memory
   # (vm_stat), not the process footprint: ggml's free reading there subtracts
   # the process's Metal allocations, which are wired whole as they are made
   # (qwen3.8-27b.yaml, 2026-12-21; dev/vision_cost/measure_vision_cost.py
   # records both). The memory governor (core/resident_models.py)
-  # holds free, for a loaded model, each path's figure until that path has
-  # served a request, and adds every path's to what a model it admits needs.
-  # A path the model cannot serve is refused; a path left out (or null) is
-  # priced by formula: the projector copies plus UNMEASURED_ENCODER_BYTES
-  # (1.5 GiB) each on the first path, the private contexts' KV on the private
-  # path. Default: null
+  # holds the figure free for a loaded model until the path has served a
+  # request, and adds it to what a model it admits needs. A path the model
+  # cannot serve is refused; left out (or null) it is priced by formula: the
+  # projector copies plus UNMEASURED_ENCODER_BYTES (1.5 GiB) each. Default: null
   # vision_first_request_bytes:
   #   batched: {0: 23068672, 1: 2883584000}
-  #   private: {0: 1201668096, 1: 1199570944}
   # [O] Type: int — reject an image larger than this rather than letting mtmd
   # OOM. Default: 33554432 (32MB)
   vision_max_image_bytes: 33554432

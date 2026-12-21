@@ -124,7 +124,7 @@ def catalog(tmp_path, models_root):
             {
                 "extends": "base",
                 "notes": "documentation only",
-                "model": {"name": "base-mac", "main_gpu": 0, "vision_pool_size": 1},
+                "model": {"name": "base-mac", "main_gpu": 0, "vision_encoders": 1},
             }
         )
     )
@@ -138,7 +138,7 @@ def test_named_loader_applies_extends_and_the_redirect(
     cfg = load_named_config("base-mac", root=catalog)
     assert cfg.model.name == "base-mac"
     assert cfg.model.family == "chatml", "inherited"
-    assert cfg.model.vision_pool_size == 1
+    assert cfg.model.vision_encoders == 1
     # ModelConfig coerces to Path; compare as paths.
     assert Path(cfg.model.path) == models_root / "w.gguf"
     assert Path(cfg.model.mmproj_path) == models_root / "p.gguf"

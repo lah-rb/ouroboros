@@ -194,7 +194,7 @@ class GenerationTracker:
         The authoritative completion path: updates the post-mortem
         snapshot, folds the throughput trend (health drift baseline), and
         emits the "Generation complete" log line. Called by finish() on
-        the single-stream private vision loop, and DIRECTLY by the batched engine at
+        the single-stream private generation loop, and DIRECTLY by the batched engine at
         stream retirement with per-stream spans (which the shared status
         cannot provide under concurrency).
         """

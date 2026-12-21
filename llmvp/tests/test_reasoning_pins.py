@@ -371,7 +371,7 @@ def _graft_batched(monkeypatch, heads, **kw):
     from inference.batched_engine import plan_seq_map
 
     b = _graft_backend(monkeypatch, heads, **kw)
-    b.config.model.vision_batched = False
+    b.config.model.mmproj_path = None  # no projector: no vision head
     # 4 seats; default persona head on seq 4; low on 5, high on 6
     b._batched_map = plan_seq_map(4, [], list(b._reasoning_pins))
     monkeypatch.setattr(

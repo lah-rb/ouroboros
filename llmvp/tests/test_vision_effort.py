@@ -17,7 +17,6 @@ Now:
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 from types import SimpleNamespace
 
@@ -139,7 +138,7 @@ def test_the_prompt_reads_the_one_resolution_it_is_handed():
 # ── run_vision_completion: one resolution, handed down and reported ────
 
 
-def _backend(mcfg, *, inst=None):
+def _backend(mcfg):
     class _Backend:
         config = SimpleNamespace(
             model=mcfg,
@@ -149,14 +148,6 @@ def _backend(mcfg, *, inst=None):
             prompt=SimpleNamespace(persona_file="", tools_file=""),
         )
         vision_paths_served: set = set()
-
-        @contextlib.asynccontextmanager
-        async def acquire_vision_instance(self):
-            yield inst
-
-        @contextlib.asynccontextmanager
-        async def generation_guard(self):
-            yield
 
     return _Backend()
 
@@ -192,13 +183,14 @@ async def test_the_batched_path_gets_the_resolution_and_the_response_reports_it(
     from core import inference as ci
     from inference.vision_batched import VisionEffort
 
-    be = _backend(_muse_cfg(vision_batched=True))
+    be = _backend(_muse_cfg())
     seen = []
 
     async def _gb(model=None):
         return be
 
-    async def _batched(backend, mcfg, messages, eff, *rest):
+    async def _batched(backend, mcfg, messages, eff, *rest, fsm):
+        assert fsm, "the primary's reply goes through the FSM split"
         seen.append(eff)
         return ci.VisionOutcome(text="ok", vision_model="muse", handler="batched")
 

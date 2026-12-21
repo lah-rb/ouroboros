@@ -1,6 +1,7 @@
 """OuroLlama's Python over ouro's Context (ouro_llama/compat.py, core.py): the
-decode contract every engine double assumes, ``eval``'s chunking and context
-shift, and ``sibling``'s ownership of the shared weights.
+decode contract every engine double assumes, and ``eval``'s chunking and
+context shift. (``sibling``, the private vision context on the primary's
+weights, and its test went with the private vision path on 2026-12-21.)
 
 Nothing here needs the shim: the Context, Batch and Model the code calls are
 recorders, and OuroLlama is built without its loader (``object.__new__``).
@@ -8,25 +9,21 @@ recorders, and OuroLlama is built without its loader (``object.__new__``).
 - ``Context.decode`` maps llama_decode's code: 0 done, 1 no KV slot
   (recoverable), 2 aborted (DecodeAbort), negative fatal (DecodeError carrying
   the code, which the backend's ``_is_fatal_decode`` reads).
-- ``eval`` decodes every pinned head, the head graft, the vision heads and the
-  private path. On "no KV slot" it halves the chunk and continues: a slip
-  there writes later chunks at the wrong positions, silent KV corruption seen
-  only under memory pressure, which no gate provokes.
-- ``sibling`` is the private vision context on the primary's weights: closing
-  or collecting it must never free them under the live engine.
+- ``eval`` decodes every pinned head, the head graft and the vision heads. On
+  "no KV slot" it halves the chunk and continues: a slip there writes later
+  chunks at the wrong positions, silent KV corruption seen only under memory
+  pressure, which no gate provokes.
 """
 
 from __future__ import annotations
 
 import ctypes
-import gc
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
-from ouro_llama import compat
 from ouro_llama.compat import OuroLlama
 from ouro_llama.core import Context, DecodeAbort, DecodeError
 
@@ -200,53 +197,3 @@ def test_a_token_outside_the_vocabulary_is_refused_before_any_decode(bad):
     with pytest.raises(RuntimeError, match="invalid token ids"):
         _llama(ctx).eval([1, bad])
     assert ctx.decoded == []
-
-
-# ── OuroLlama.sibling ─────────────────────────────────────────────────
-
-
-class _Closing:
-    def __init__(self, log, name):
-        self.log, self.name = log, name
-
-    def close(self):
-        self.log.append(self.name)
-
-
-def test_a_sibling_never_frees_the_shared_weights(monkeypatch):
-    log: list[str] = []
-    built: list[dict] = []
-
-    class _SibCtx(_Closing):
-        def __init__(self, model, options):
-            super().__init__(log, "sibling ctx")
-            built.append(dict(options, model=model))
-
-        def n_ctx(self):
-            return built[-1]["n_ctx"]
-
-        def int(self, key):
-            return {"n_batch": 512, "n_ubatch": 512}.get(key, built[-1].get(key))
-
-    monkeypatch.setattr(compat, "Context", _SibCtx)
-    monkeypatch.setattr(compat, "Batch", lambda n, embd, n_seq: _Closing(log, "batch"))
-
-    primary = object.__new__(OuroLlama)
-    primary._model = _Closing(log, "model")
-    primary._owns_model, primary._n_vocab = True, N_VOCAB
-    primary.context_options = {"n_ctx": 32768, "n_seq_max": 8, "flash_attn": True}
-    primary._ctx = _Closing(log, "primary ctx")
-    primary._batch = None
-
-    sib = primary.sibling(n_ctx=64)
-    assert built == [
-        {"n_ctx": 64, "n_seq_max": 1, "flash_attn": True, "model": primary._model}
-    ]
-    assert primary.context_options["n_ctx"] == 32768  # the primary's untouched
-
-    sib.close()
-    del sib
-    gc.collect()
-    assert "model" not in log and "sibling ctx" in log
-    primary.close()
-    assert log[-2:] == ["primary ctx", "model"]

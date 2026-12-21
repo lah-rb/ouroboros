@@ -137,30 +137,23 @@ model:
   # [40, 12] was the 3090 + 3060 rung. Two equal cards: an even split.
   split_mode: tensor
   tensor_split: [1, 1]
-  # The base declares vision_n_ctx 131072 — an M1 sizing (7 GB of lazy KV
-  # against 123 GB) that on this card is a landmine: never built, costing
-  # nothing, until one stray vision request tries to allocate 6.5 GiB into
-  # ~3 GiB of free VRAM and kills the primary. Paddle owns page OCR here;
-  # muse vision remains available for figure work at a window that fits.
-  # 8192 = 0.42 GiB, ~5x a dense figure answer (figure work peaks ~1.6k
-  # answer + split-panel image tokens; book pages ride paddle, not muse).
-  # Halved from 16384 (2026-08-17) to fund the batched cell's growth to
-  # 65536 for the curate drain.
-  # Vision grows 8192 -> 24576 with the freed 3090 VRAM (the 8192 cap
-  # existed only because the un-split 3090 could not hold more beside
-  # the 65k text pool).
-  # 8192 -> 24576 (2026-09-29): the grow the note above planned, now funded by
-  # the second 24 GiB card (+0.85 GiB of vision KV).
-  vision_n_ctx: 24576
+  # THE PRIVATE VISION CONTEXT, until it went on 2026-12-21: vision_n_ctx
+  # 24576 here (the base's 131072, an M1 sizing, would have tried to allocate
+  # 6.5 GiB into ~3 GiB of free VRAM at one stray request; 16384 -> 8192 on
+  # 2026-08-17 to fund the batched cell's growth, 8192 -> 24576 on 2026-09-29
+  # with the second 24 GiB card, +0.85 GiB of vision KV). A figure's cells
+  # now live in the text pool above (n_ctx 327,680: 40,960 cells a seat).
   # ── BATCHED VISION LEG (2026-08-26, dev/BATCHED_VISION doc) ────────
-  # Vision decodes as ordinary streams in the shared batched context; the
-  # private vision context above (vision_n_ctx, one: vision_pool_size's
-  # default) is the automatic fallback, built at the first request that
-  # falls back (an install failure, or every seat still busy after
-  # backend_timeout). Under tensor split too since 2026-12-13.
+  # Vision decodes as ordinary streams in the shared batched context
+  # (vision_batched: true turned it on here from 2026-08-26; since
+  # 2026-12-21 the projector does, for every model, and the key went). Until
+  # 2026-12-21 the private vision context was the automatic fallback (an
+  # install failure, or every seat still busy after backend_timeout); since
+  # then such a request fails as itself (every seat busy: BUSY, the client's
+  # retry). Under tensor split since 2026-12-13.
   # P5 ramp: raise max_streams 1 -> 2 -> 3 watching figs/h, install p95
-  # and vision_fallbacks in health.
-  vision_batched: true
+  # and the batched path's failures in health (vision_fallbacks until
+  # 2026-12-21).
   # 2 -> 3 (P5 ramp step 1, 2026-08-26 21:40; 2-stream soak closed at
   # 415 figs/h, zero faults over 6 h).
   # 3 -> 4 (P5 ramp step 2, 2026-08-27 08:05; 3-stream leg held 510-600
@@ -203,13 +196,11 @@ model:
   # 3,671 -> 3,659 MiB (the text context decoding the image rows). A larger
   # image grows the encoder's buffer: re-measure at the
   # largest. CUDA1 keeps about 1.5 GiB after that request.
-  # BOTH PATHS since 2026-12-13 (~/tmp/editing_pass/gpu/t): the private
-  # fallback can serve under tensor split now, and its first request builds the
+  # BOTH PATHS from 2026-12-13 until the private one went on 2026-12-21
+  # (~/tmp/editing_pass/gpu/t): the private fallback's first request built the
   # 24,576-token private context: +1,146 MiB on CUDA0 and +1,144 MiB on CUDA1,
   # measured with all 12 seats decoding, after the batched path's first
-  # (that day +22 / +2,750 MiB). The governor holds each path's figure free
-  # until that path has served a request. After both, CUDA1 keeps about
-  # 0.8 GiB.
+  # (that day +22 / +2,750 MiB). After both, CUDA1 kept about 0.8 GiB.
   # THE BATCHED FIGURE IS THE LARGEST IMAGE'S since 2026-12-21: measured on the
   # rig 2026-12-20, the batched path with 11 of 12 seats decoding text and a
   # 4,096 px page, which the projector read at its cap (1,792 x 1,792 px =
@@ -217,17 +208,15 @@ model:
   # reservation there, 92 at 1,024 tokens). The server's own use rose 4 MiB on
   # CUDA0 and 3,480 on CUDA1 at the first request, 4 / 3,492 after the second.
   # Record: dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json,
-  # runs[4]. THE PRIVATE FIGURE IS STILL 2026-12-13's: after that batched
-  # request the private context's first request ran out of memory on CUDA1
-  # and the server aborted (2 of 2; RESULTS_20261220.md section 4), so the
-  # private path could not be measured at the largest image, and the pair does
-  # not fit there. Measured alone at 896 px with text idle (runs[6]), the
-  # private path rose 1,110 MiB on CUDA0 at its first request and 1,130 after
-  # the second, about the figure kept (CUDA1's 2,804 in that run includes the
-  # projector, which it loaded on the private path).
+  # runs[4]. THE PRIVATE FIGURE (private: {0: 1201668096, 1: 1199570944},
+  # 2026-12-13's) went with the private path on 2026-12-21: after that batched
+  # request the private context's first request had run out of memory on
+  # CUDA1 and the server aborted (2 of 2; RESULTS_20261220.md section 4), so
+  # the pair did not fit there. Measured alone at 896 px with text idle
+  # (runs[6]), the private path rose 1,110 MiB on CUDA0 at its first request
+  # and 1,130 after the second.
   vision_first_request_bytes:
     batched: {0: 4194304, 1: 3661627392}
-    private: {0: 1201668096, 1: 1199570944}
 
   # ── REASONING FLAGS: PINNED TO MATCH THE BASE, NOT INHERITED ────────
   # The shared base turned both on (2026-08-16 port, bringing muse in

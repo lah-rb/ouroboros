@@ -3,8 +3,8 @@
 What it adds to ouro's own Model / Context / Batch (ouro_llama/core.py), which callers reach as ``_model``,
 ``_ctx`` and ``_batch`` and call by ouro's names: the token ledger (``n_tokens``, ``input_ids``, ``scores``) with
 ``eval()`` over it (sequence 0, chunked by n_batch, the chunk halved on "no KV slot", the context shift past
-n_ctx), ``generate()``'s sampling loop on that ledger, ``sibling()`` (a second context on the same weights: the
-private vision path's) and ``rebuild_context()``.
+n_ctx), ``generate()``'s sampling loop on that ledger and ``rebuild_context()``. (``sibling()``, a second context on
+the same weights for the private vision path, went with that path on 2026-12-21.)
 """
 
 from __future__ import annotations
@@ -48,7 +48,6 @@ class OuroLlama:
         self._model = Model(
             self.model_path, self.model_options, kv_overrides=kv_overrides
         )
-        self._owns_model = True
         self._n_vocab = int(self._model.n_vocab)
         self.vocab_only = bool(self.model_options.get("vocab_only"))
         self._ctx: Optional[Context] = None
@@ -94,37 +93,8 @@ class OuroLlama:
         self._batch = None
         self._build_context()
 
-    def sibling(self, *, n_ctx: int, n_seq_max: int = 1) -> "OuroLlama":
-        """A second context on the same weights, built from this one's context options with ``n_ctx`` and
-        ``n_seq_max`` replaced: the private vision path's context. The sibling never frees the shared model.
-        """
-        sib = object.__new__(OuroLlama)
-        skip = (
-            "_ctx",
-            "_batch",
-            "context_params",
-            "input_ids",
-            "scores",
-            "_sampling_ctx",
-        )
-        sib.__dict__.update({k: v for k, v in self.__dict__.items() if k not in skip})
-        sib.context_options = dict(
-            self.context_options, n_ctx=int(n_ctx), n_seq_max=int(n_seq_max)
-        )
-        sib._owns_model = False
-        sib._ctx = None
-        sib._batch = None
-        sib._sampling_ctx = None
-        sib._build_context()
-        return sib
-
     def close(self) -> None:
-        names = (
-            ("_batch", "_ctx", "_model")
-            if getattr(self, "_owns_model", True)
-            else ("_batch", "_ctx")
-        )
-        for name in names:
+        for name in ("_batch", "_ctx", "_model"):
             obj = getattr(self, name, None)
             if obj is not None:
                 try:

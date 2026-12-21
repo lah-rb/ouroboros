@@ -47,18 +47,10 @@ def test_integrated_seconds_are_exact_averages():
     assert tr.snapshot()["live"]["decode"] == 0
 
 
-def _fresh_tracker(monkeypatch):
-    tr = vp.VisionPhases()
-    monkeypatch.setattr(vp, "TRACKER", tr)
-    return tr
-
-
 @pytest.mark.asyncio
 async def test_a_served_request_walks_every_phase_and_leaves_none_live(monkeypatch):
     from core import inference as ci
     from conftest import batched_vision_rig
-
-    tr = _fresh_tracker(monkeypatch)
 
     async def _gen(**kw):
         return "VERDICT: ok"
@@ -68,7 +60,7 @@ async def test_a_served_request_walks_every_phase_and_leaves_none_live(monkeypat
         rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
     )
     assert out is not None
-    snap = tr.snapshot()
+    snap = rig.backend.vision_phases.snapshot()  # the serving model's record
     assert snap["live"] == dict.fromkeys(vp.PHASES, 0)
     assert snap["requests"] == 1
 
@@ -79,8 +71,6 @@ async def test_a_degenerate_abort_closes_its_phase_and_is_not_served(monkeypatch
     from inference.repetition import DegenerateGenerationError
     from conftest import batched_vision_rig
 
-    tr = _fresh_tracker(monkeypatch)
-
     async def _loop(**kw):
         raise DegenerateGenerationError("cycle period 4 x 12", tokens_generated=9)
 
@@ -89,27 +79,52 @@ async def test_a_degenerate_abort_closes_its_phase_and_is_not_served(monkeypatch
         await ci._run_vision_batched(
             rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
         )
-    snap = tr.snapshot()
+    snap = rig.backend.vision_phases.snapshot()
     assert snap["live"] == dict.fromkeys(vp.PHASES, 0)
     assert snap["requests"] == 0
 
 
-def test_the_capacity_type_carries_the_phases(monkeypatch):
-    import core.config as cc
-    from api import graphql_api as ga
+@pytest.mark.asyncio
+async def test_each_model_keeps_its_own_record(monkeypatch):
+    """A hot secondary serves batched vision on its own engine (2026-12-21):
+    its requests are counted in its record, never in the primary's, which is
+    the one the capacity type reports."""
+    from core import inference as ci
+    from conftest import batched_vision_rig
 
-    tr = _fresh_tracker(monkeypatch)
+    async def _gen(**kw):
+        return "ok"
+
+    primary = batched_vision_rig(monkeypatch, _gen)
+    secondary = batched_vision_rig(monkeypatch, _gen)
+    await ci._run_vision_batched(
+        secondary.backend, secondary.mcfg, secondary.msgs, None, [], 100, 0.0
+    )
+    assert secondary.backend.vision_phases.snapshot()["requests"] == 1
+    assert primary.backend.vision_phases.snapshot()["requests"] == 0
+
+
+def test_the_capacity_type_carries_the_primarys_phases(monkeypatch):
+    from api import graphql_api as ga
+    from inference.backends import factory
+
+    tr = vp.VisionPhases()
     r = vp.RequestPhases(tr)
     r.begin("install")
-    cfg = SimpleNamespace(
-        model=SimpleNamespace(vision_batched=True, vision_batched_max_streams=4)
+    primary = SimpleNamespace(
+        config=SimpleNamespace(
+            model=SimpleNamespace(mmproj_path="/p.gguf", vision_batched_max_streams=4)
+        ),
+        vision_phases=tr,
     )
-    monkeypatch.setattr(cc, "get_config", lambda: cfg)
+    monkeypatch.setattr(factory, "get_backend", lambda: primary)
     fields = ga._vision_phase_fields()
     assert fields["vision_streams_cap"] == 4
     assert fields["vision_installing"] == 1 and fields["vision_decoding"] == 0
     cap = ga.Capacity(**fields)
     assert cap.vision_install_s >= 0.0
-    cfg.model.vision_batched = False
+    primary.config.model.mmproj_path = None  # no projector: no vision
+    assert ga._vision_phase_fields() == {}
+    monkeypatch.setattr(factory, "get_backend", lambda: None)  # none up yet
     assert ga._vision_phase_fields() == {}
     r.end()

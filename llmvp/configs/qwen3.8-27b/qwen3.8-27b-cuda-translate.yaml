@@ -11,6 +11,7 @@
 # WEIGHTS. unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-IQ4_XS.gguf (14.25 GB, the
 # i-quant-4 the operator asked for) + mmproj-F16.gguf, fetched 2026-09-18 to
 # ~/models/unsloth/… mirroring the repo layout the base path uses on the M1.
+# The projector is no longer loaded (2026-12-21: model.mmproj_path below).
 # The base's probe ledger (262144 / 22,884,408,288 bytes) was measured against
 # Q6_K on the M1; the weights-bytes binding no longer matches, so the KV
 # preflight falls back to arithmetic — which passes at this n_ctx: 14.25 GB
@@ -37,25 +38,19 @@ app:
 
 model:
   path: /home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf
-  mmproj_path: /home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
-  # WHAT THE FIRST VISION REQUEST TAKES (2026-12-13, ~/tmp/editing_pass/gpu/t):
-  # across the first private-path request (the projector and its encoder
-  # buffers on CUDA0, the 8,192-token private context over both cards) used
-  # memory rose 2,244 MiB on CUDA0 and 956 MiB on CUDA1; the second request
-  # added nothing.
-  # MEASURED AGAIN 2026-12-20 on the rig, the figure since 2026-12-21: the
-  # private path with text IDLE (with its one seat decoding text the request
-  # froze the server, 2 of 2: tensor split, dev/vision_cost/RESULTS_20261220.md
-  # section 4), a 4,096 px page, which the projector read at its cap (2,048 x
-  # 2,048 px = 4,096 image tokens). The server's own use rose 2,512 MiB on
-  # CUDA0 and 956 on CUDA1 at the first request, 2,516 / 958 after the second.
-  # Record: dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json,
-  # runs[3].
-  vision_first_request_bytes: {private: {0: 2638217216, 1: 1004535808}}
-  # Not the base's batched vision (the Mac's, since 2026-12-21) yet: the batched path has not been gated on
-  # this machine or on tensor split (V3 in reference.yaml; the rig's GPUs served an overnight run that day),
-  # and its first request here is unmeasured. Moving this file is its own step 4, on the rig.
-  vision_batched: false
+  # NO PROJECTOR since 2026-12-21 (operator), as qwen3.8-27b-cuda: the figure lanes are disabled in the
+  # translation stretch (below, at split_mode), so no request ever allocated the projector, and a lazy
+  # projector is still priced at boot. Without one the model serves no image (the projector is the one
+  # switch since that day), so there is nothing to gate on the rig and no first request to measure.
+  # Until then it was mmproj-F16.gguf (/home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/), served on the
+  # private path; its first request there measured 2,512 MiB on CUDA0 and 956 on CUDA1 on 2026-12-20 with
+  # text idle (with its one seat decoding text the request froze the server, 2 of 2, tensor split:
+  # dev/vision_cost/RESULTS_20261220.md section 4; record
+  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[3]).
+  mmproj_path: null
+  # Nor the base's first vision request figure (the Mac's): a figure for a model with no projector is
+  # refused at load (core/config.py, _first_request_figures_name_served_paths).
+  vision_first_request_bytes: null
   # 65536 -> 262144, the trained ceiling (2026-09-29): one seat at 262,144
   # PASSED with a real 243k-token prompt, peak 15.8 / 16.1 GB (8.5 GB free a
   # card), no Xid, 64 / 75 C (~/tmp/analysis/ctx_ladder_2x3090/).
@@ -71,8 +66,8 @@ model:
   # A layer split would only add memory, which one card already had enough
   # of. The model now spans both cards, so muse cannot be resident beside it:
   # the stretch swaps the active config, as it always did.
-  # Vision stays lazy (figtext lanes are disabled in the stretch env, so no
-  # request ever allocates the projector).
+  # Figtext lanes are disabled in the stretch env, so no request ever
+  # allocated the projector; since 2026-12-21 there is none (mmproj_path).
   split_mode: tensor
   tensor_split: [1, 1]
   # Translation does not need thinking at all, and on this family thinking is

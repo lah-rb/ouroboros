@@ -1984,8 +1984,8 @@ def main() -> int:
         ):
             print(json.dumps({"error": f"{args.vl_backend} server failed to start"}))
             return 3
-        # The fleet server's parallelism is its OWN vision_pool_size, not a
-        # flag here — but the CLIENT still has to fan out to use it, so the
+        # The fleet server's parallelism is its OWN vision_batched_max_streams
+        # (and seats), not a flag here — but the CLIENT still has to fan out to use it, so the
         # crop concurrency is passed through (extra requests queue there).
         pipe = _build_pipe(
             args.vl_backend,

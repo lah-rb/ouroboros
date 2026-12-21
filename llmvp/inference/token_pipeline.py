@@ -6,7 +6,7 @@ guards, bounded-tail stop scan, FinalChannelStop, buffer_mode, and
 UTF-8-boundary text emission — driven by both token loops:
 
 - the batched engine (``batched_engine``) binds one pipeline per StreamState;
-- the private vision loop (``llama_cpp_backend.generate_stream_sync``) feeds
+- the private generation loop (``llama_cpp_backend.generate_stream_sync``) feeds
   one inside its generator loop (EOG check, tracker marks, and the
   effective_max budget stay caller-side, as the engine keeps them
   engine-side).

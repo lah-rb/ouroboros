@@ -17,7 +17,7 @@ from typing import Any, AsyncGenerator, List, Optional, Tuple
 
 # Local imports
 from core.config import ActiveConfigView, get_config
-from core.errors import PromptTooLarge, SeatBusy
+from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.backends.factory import get_backend, initialize_backend_async
 from inference.generate_options import GenerateOptions
 from inference.repetition import DegenerateGenerationError
@@ -2517,25 +2517,17 @@ async def refresh_context(reason: str = "manual") -> dict:
 # is typed `prompt_tokens: List[int]` — image embeddings are not token ids and
 # cannot cross that boundary. So vision renders its own prompt from `messages`
 # (the family renderer: render_vision_prompt) and installs the media through
-# an mtmd context: on a batched seat, or on a private vision context. (Until
-# 2026-12-11 the fork's mtmd chat handler was a third path, built from the
-# model's chat template; it went with the fork.)
+# an mtmd context onto a batched seat. (Until 2026-12-11 the fork's mtmd chat
+# handler was a third path, built from the model's chat template; it went with
+# the fork. Until 2026-12-21 a private single-sequence vision context was the
+# second, the batched path's fallback; it went on the operator's ruling that
+# an image is priced once and its tokens live in the model's KV.)
 #
 # What that means, stated plainly so nobody looks for it later: the vision path
 # has NO static prefix (SOUL.md), NO resident-seq cache and NO flow cache. Its
 # response therefore reports no cache telemetry rather than reporting zeros
 # that would read as cache misses.
 # ══════════════════════════════════════════════════════════════════════
-
-
-_VISION_BATCHED_SEM: Optional[Any] = None  # asyncio.Semaphore, lazy
-
-
-def _vision_batched_semaphore(mcfg) -> Any:
-    global _VISION_BATCHED_SEM
-    if _VISION_BATCHED_SEM is None:
-        _VISION_BATCHED_SEM = asyncio.Semaphore(mcfg.vision_batched_max_streams)
-    return _VISION_BATCHED_SEM
 
 
 def _vision_media_wrappers(family: str) -> Tuple[str, str]:
@@ -2573,16 +2565,16 @@ def _vision_intake(
     media_close: str,
     media_first: bool = False,
 ):
-    """(system_text, user_text, images) for the request shape the RENDERER-
-    DRIVEN paths serve -- one user message (text + images) and an optional
-    system message -- or None for anything else (multi-turn, assistant
-    history, unknown parts), which no vision path serves. Images come
-    back as raw BYTES (the encoder wants buffers, not data URIs); the media
-    marker stands where each image sat. ImageIntakeError raises straight
-    through: it is the shared 4xx shape.
+    """(system_text, user_text, images) for the request shape the vision
+    path serves -- one user message (text + images) and an optional system
+    message -- or None for anything else (multi-turn, assistant history,
+    unknown parts), which it does not serve. Images come back as raw BYTES
+    (the encoder wants buffers, not data URIs); the media marker stands where
+    each image sat. ImageIntakeError raises straight through: it is the
+    shared 4xx shape.
 
-    ONE intake for the batched and the private path (2026-10-06): the two
-    used to be written separately, and a fix landed in only one of them."""
+    ONE intake since 2026-10-06, when the batched and the private path (gone
+    2026-12-21) each had one and a fix landed in only one of them."""
     from inference.vision_images import resolve_image_part
 
     roots = list(mcfg.vision_image_roots)
@@ -2625,11 +2617,11 @@ def _vision_intake(
 
 
 def _vision_options(stops: list, *, nested_guard: bool = False) -> GenerateOptions:
-    """The generate options of a vision request, on either path: its prompt
-    is appended after the media install, and it stops on the family's vision
-    stop strings (none: the renderer's completion stops). A vision request is
-    not a session turn, whatever stops it carries. ``nested_guard``: the
-    batched path generates inside the guard that covers its install."""
+    """The generate options of a vision request: its prompt is appended
+    after the media install, and it stops on the family's vision stop strings
+    (none: the renderer's completion stops). A vision request is not a
+    session turn, whatever stops it carries. ``nested_guard``: the batched
+    path generates inside the guard that covers its install."""
     return GenerateOptions(
         static_in_prompt=False,
         stop_texts=tuple(stops) if stops else None,
@@ -2638,7 +2630,7 @@ def _vision_options(stops: list, *, nested_guard: bool = False) -> GenerateOptio
 
 
 def _vision_answer(raw: str, family: str, think: bool, *, fsm: bool) -> str:
-    """THE ONE place a vision reply becomes the caller's text, on EVERY path.
+    """THE ONE place a vision reply becomes the caller's text.
 
     ``think``: the resolved request let the model think (VisionEffort.think),
     so it thought in its own channel, and the text path's FSM
@@ -2661,7 +2653,7 @@ def _vision_answer(raw: str, family: str, think: bool, *, fsm: bool) -> str:
     return vision_clean(raw, family)
 
 
-async def _run_vision_private(
+async def _run_vision_batched(
     backend,
     mcfg,
     messages: list,
@@ -2672,198 +2664,30 @@ async def _run_vision_private(
     *,
     fsm: bool = True,
 ):
-    """THE RENDERER-DRIVEN PRIVATE PATH (2026-10-06): the batched path's
-    prompt, install and generation, on a private vision context instead of an
-    engine seat. Returns a VisionOutcome, or None when it cannot serve the
-    request (run_vision_completion then raises: since 2026-12-11 there is no
-    handler path to fall back to).
+    """The engine-resident vision path, the only one (every model with a
+    projector, model.mmproj_path): returns the request's VisionOutcome, or
+    raises. Since 2026-12-21 nothing falls back: the private path, which every
+    failure here used to fall back to, went with the operator's ruling that an
+    image is priced once and its tokens live in the model's KV. So a failure is the request's error, as
+    itself and loudly (counted in ``failed``, logged): an encoder pool that
+    cannot load, an install that fails (VisionInstallError), every seat still
+    busy after the backend's wait (SeatBusy, the client's retry), a request
+    shape the path does not serve (ValueError). ImageIntakeError is the
+    shared 4xx shape. DegenerateGenerationError is a verdict on the
+    GENERATION (2026-10-02: a looped table transcription was swallowed here
+    and the request failed with the private path's error instead).
 
-    ``backend`` may be a HOT SECONDARY's (2026-12-11): everything here reads
-    the serving backend and ``mcfg``, except the FSM split, which reads the
-    active config's family -- ``fsm`` is False for a secondary
-    (_vision_answer).
+    ``backend`` is the SERVING model's, the primary or a hot secondary
+    (2026-12-21): every LlamaCppBackend runs its own engine, seats and
+    encoder pool, and pins the empty "vision" head when its config has a
+    projector, so the path reads nothing but ``backend`` and ``mcfg``,
+    except the FSM split, which reads the active config's family: ``fsm`` is
+    False for a secondary (_vision_answer). The
+    stream gate and the phase record are the serving model's own
+    (``backend.vision_streams``, ``backend.vision_phases``).
 
-    WHY. The handler path (the fork's, removed 2026-12-11) handed the whole
-    request to llama-cpp-python's MTMD handler: ITS prompt (the GGUF chat template), ITS decode loop (stopping on
-    any end-of-generation token) and only vision_clean on the way out. So a
-    reasoning request opened the model's thinking and nothing brought it back
-    out: muse on the Mac reasoned its way to the right table defects, ended
-    "Let's produce final." -- and stopped. Here the prompt comes from the
-    repo's OWN family renderer (render_vision_prompt: effort heads, forced
-    or open content channel, gemma's pre-closed thought), the media go in
-    through the instance's own mtmd context, and generate_sync drives the
-    decode with the family's stop text and guards. Only WHERE the tokens
-    decode differs from the batched path.
-
-    The instance checkout makes a private context exclusive; its install
-    leases a projector copy from the model's pool (backend
-    ``vision_encoders``, shared with batched vision) and gives it back before
-    generating."""
-    import time as _time
-
-    from fastapi.concurrency import run_in_threadpool
-
-    from inference.vision_batched import (
-        MediaChunk,
-        VisionInstallError,
-        render_vision_prompt,
-        resolve_vision_effort,
-    )
-    from inference.vision_images import ImageIntakeError
-
-    # ``effort``: run_vision_completion's VisionEffort (or a bare effort);
-    # one resolution serves the prompt and the reply's FSM split below.
-    try:
-        vis = resolve_vision_effort(mcfg.family, effort, mcfg)
-    except Exception:  # noqa: BLE001 — the request fails with a clear error
-        log.exception("private vision: effort resolution failed — not served")
-        return None
-    stats = backend._vision_private_stats
-    if stats is None:
-        stats = {"served": 0, "fallbacks": 0, "install_ms_last": 0.0}
-        backend._vision_private_stats = stats
-
-    t0 = _time.time()
-    try:
-        async with backend.acquire_vision_instance() as inst:
-            # THE WHOLE REQUEST IS GPU WORK, so the guard covers all of it --
-            # the projector pool's first load, the install's llama_decode
-            # calls, generation and the scrub -- as the handler path's did. Refreshes and latch
-            # heals drain on _active_generations alone; an unguarded install
-            # was invisible to them, and a proactive refresh freed Metal under
-            # a live decode: SIGSEGV in llama_decode on the Mac, 2026-10-06
-            # 07:48Z, 2 s after `ggml_metal_free` (the first overlap, at
-            # 00:08:45, happened to survive).
-            async with backend.generation_guard():
-                encoders = await backend.vision_encoders()
-                media_open, media_close = _vision_media_wrappers(mcfg.family)
-                intake = _vision_intake(
-                    messages,
-                    mcfg,
-                    encoders.marker,
-                    media_open,
-                    media_close,
-                    media_first=_vision_media_first(mcfg.family),
-                )
-                if intake is None:
-                    return None
-                system_text, user_text, images = intake
-                prompt_text = render_vision_prompt(
-                    mcfg.family,
-                    system_text,
-                    user_text,
-                    encoders.marker,
-                    len(images),
-                    effort=vis,
-                    model_cfg=mcfg,
-                )
-                n_embd = int(inst._model.int("n_embd_inp"))
-                n_batch = inst.n_batch
-
-                def _scrub() -> None:
-                    inst._ctx.memory_seq_rm(0, 0, -1)
-                    inst.n_tokens = 0
-
-                def _install(enc: Any) -> List[int]:
-                    """Tokenize, encode and decode the media onto this
-                    context with the leased projector copy ``enc``."""
-                    _scrub()  # a fresh request on a single-seq private context
-                    split = enc.split_prompt(prompt_text, images, True)
-                    try:
-                        for seg in split.pre:
-                            if isinstance(seg, MediaChunk):
-                                embd = enc.encode(seg, n_embd)
-                                before = int(inst.n_tokens)
-                                # The atomic helper serves causal, non-causal and
-                                # M-RoPE media alike and returns the position
-                                # authority (paddle: 1,240 cells move n_past 40).
-                                new_past = enc.decode_image_atomic(
-                                    inst._ctx, seg, embd, before, 0, n_batch
-                                )
-                                if new_past <= before:
-                                    raise VisionInstallError(
-                                        f"image decode moved n_past {before} -> {new_past}"
-                                    )
-                                inst.input_ids[before:new_past] = 0  # media sentinels
-                                inst.n_tokens = new_past
-                            elif seg:
-                                inst.eval(list(seg))
-                        return list(split.text2)
-                    finally:
-                        split.free()
-
-                try:
-                    # The lease covers the install alone, as on the batched
-                    # path: generation needs no projector.
-                    async with encoders.lease() as enc:
-                        text2 = await run_in_threadpool(_install, enc)
-                    stats["install_ms_last"] = round((_time.time() - t0) * 1000.0, 1)
-                    prompt_tokens_total = int(inst.n_tokens) + len(text2)
-                    answer = await run_in_threadpool(
-                        lambda: backend.generate_sync(
-                            inst,
-                            text2,
-                            resolved_max,
-                            resolved_temp,
-                            options=_vision_options(stops),
-                        )
-                    )
-                    generated = len(
-                        getattr(inst, "_last_completion_tokens", None) or []
-                    )
-                finally:
-                    try:
-                        await run_in_threadpool(_scrub)  # never hand on a used context
-                    except Exception:  # noqa: BLE001
-                        log.exception("private vision: context scrub failed")
-        text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=fsm)
-        stats["served"] += 1
-        return VisionOutcome(
-            text=text,
-            generated_tokens=generated,
-            prompt_tokens=int(prompt_tokens_total),
-            image_count=len(images),
-            vision_model=mcfg.name,
-            handler="private-renderer",
-            decode_ms=round((_time.time() - t0) * 1000.0, 1),
-        )
-    except (DegenerateGenerationError, ImageIntakeError):
-        raise
-    except VisionInstallError as exc:
-        # (the "fallbacks" counter keeps its name: since 2026-12-11 each is a
-        # request the private path failed, with nothing to fall back to)
-        log.warning("private vision install failed (%s) — not served", exc)
-        stats["fallbacks"] += 1
-        return None
-    except Exception:  # noqa: BLE001 — the request fails with a clear error
-        log.exception("private vision failed — not served")
-        stats["fallbacks"] += 1
-        return None
-
-
-async def _run_vision_batched(
-    backend,
-    mcfg,
-    messages: list,
-    effort: Optional[int],
-    stops: list,
-    resolved_max: int,
-    resolved_temp: float,
-):
-    """The engine-resident vision path (model.vision_batched). Returns a
-    VisionOutcome, or None to fall back to the private path (the fallback is
-    the CONTRACT: any install-side failure must cost this request a slower
-    answer, never an error the private path would not have produced).
-    ImageIntakeError propagates — it is the shared 4xx shape.
-    DegenerateGenerationError propagates too: it is a verdict on the
-    GENERATION, not the install. The private path would only replay the same
-    loop on the same prompt, at the cost of a second full generation, and the
-    caller would read that path's outcome in place of the abort that names
-    the loop (2026-10-02: a looped table transcription was swallowed here and
-    the request failed with the private path's error instead).
-
-    v1 scope: the primary model only, one user message (text + images),
-    an optional system message. Anything else falls back."""
+    Scope: one user message (text + images), an optional system message.
+    Anything else is refused (ValueError)."""
     import time as _time
 
     from fastapi.concurrency import run_in_threadpool
@@ -2878,12 +2702,14 @@ async def _run_vision_batched(
 
     engine = backend._engine
     if engine is None:
-        return None
+        raise RetryShortly(f"{mcfg.name}: its batched engine is not up yet")
     stats = backend._vision_batched_stats
     if stats is None:
         stats = {
             "served": 0,
-            "fallbacks": 0,
+            # requests that failed (until 2026-12-21 "fallbacks": each fell
+            # back to the private path)
+            "failed": 0,
             "install_ms_last": 0.0,
             "active": 0,
             # Lease-acquire wait: the direct read on whether
@@ -2894,13 +2720,12 @@ async def _run_vision_batched(
         backend._vision_batched_stats = stats
 
     try:
-        # The model's one pool of projector copies, shared with the private
-        # path (backend vision_encoders).
+        # The model's one pool of projector copies (backend vision_encoders).
         enc_pool = await backend.vision_encoders()
-    except Exception:  # noqa: BLE001 — encoder init failure => private path
-        log.exception("batched vision: encoder init failed — private-path fallback")
-        stats["fallbacks"] += 1
-        return None
+    except Exception:
+        log.exception("batched vision: the encoder pool did not load — not served")
+        stats["failed"] += 1
+        raise
     marker = enc_pool.marker
     media_open, media_close = _vision_media_wrappers(mcfg.family)
     intake = _vision_intake(
@@ -2912,20 +2737,25 @@ async def _run_vision_batched(
         media_first=_vision_media_first(mcfg.family),
     )
     if intake is None:
-        return None
+        raise ValueError(
+            "vision serves one user message (its text and images) and an "
+            "optional system message; this request is another shape (earlier "
+            "turns, a second user message, or a part that is neither text nor "
+            "an image)"
+        )
     system_text, user_text, images = intake
 
-    from inference.vision_phases import TRACKER as _PHASES
     from inference.vision_phases import RequestPhases
 
-    sem = _vision_batched_semaphore(mcfg)
-    # Where this request's time goes (inference/vision_phases.py): every
-    # phase below is opened by `begin` and the finally at the bottom closes
-    # whichever is open, so a cancelled request never leaves a live count.
-    phases = RequestPhases()
+    # Where this request's time goes (inference/vision_phases.py), in the
+    # serving model's record: every phase below is opened by `begin` and the
+    # finally at the bottom closes whichever is open, so a cancelled request
+    # never leaves a live count.
+    record = backend.vision_phases
+    phases = RequestPhases(record)
     phases.begin("sem_wait")
     try:
-        async with sem:
+        async with backend.vision_streams:
             phases.begin("seat_wait")
             stats["active"] += 1
             instance = None
@@ -2944,11 +2774,13 @@ async def _run_vision_batched(
                     model_cfg=mcfg,
                 )
                 # One wait for a seat (backend_timeout). With every seat still
-                # busy it raises SeatBusy and the request falls back to the
-                # private path, which every split mode serves. (Run v50g,
-                # 2026-10-01: all 8 seats held text turns and tensor split had
-                # no private path then, so figure reads failed; until
-                # 2026-12-13 a seat wait of up to 900 s stood in for it.)
+                # busy it raises SeatBusy, the request's error: the client
+                # retries (BUSY). (Run v50g, 2026-10-01: all 8 seats held text
+                # turns and tensor split had no private path then, so figure
+                # reads failed; until 2026-12-13 a seat wait of up to 900 s
+                # stood in for it, and until 2026-12-21 the private path served
+                # the request instead. Size seats for vision:
+                # resources.max_concurrent_requests >= the streams.)
                 instance = await backend.acquire_instance(persona="vision")
                 # Visible to the seat reaper for the whole install window —
                 # without this the reaper reclaims the seat mid-install (19
@@ -2962,7 +2794,8 @@ async def _run_vision_batched(
                 # and its generation looked like that: the rebuild dropped the
                 # image's cells and the stream decoded its tail from position 0
                 # (soak, 2026-12-13 01:23: "run-length 48 of token 200023").
-                # The private path learned the same on 2026-10-06.
+                # The private path (gone 2026-12-21) learned the same on
+                # 2026-10-06.
                 async with backend.generation_guard():
                     # A rebuild may have run while this request waited at the
                     # gate with its seat in hand: fork the vision head again,
@@ -3020,12 +2853,12 @@ async def _run_vision_batched(
                         options=_vision_options(stops, nested_guard=True),
                     )
                 phases.end()
-                text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=True)
+                text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=fsm)
                 generated = len(
                     getattr(instance, "_last_completion_tokens", None) or []
                 )
                 stats["served"] += 1
-                _PHASES.served()
+                record.served()
                 log.info(
                     "👁  vision phases: %s | gen %d, max_gen %d, image tokens %d",
                     phases.summary(),
@@ -3047,19 +2880,17 @@ async def _run_vision_batched(
             except SeatBusy:
                 # Every seat stayed busy for the whole wait: the ordinary case
                 # on a loaded server, not a fault, so one line and no traceback.
-                log.info("batched vision: every seat busy — private-path fallback")
-                stats["fallbacks"] += 1
-                return None
+                log.info("batched vision: every seat busy — not served (BUSY)")
+                stats["failed"] += 1
+                raise
             except VisionInstallError as exc:
-                log.warning(
-                    "batched vision install failed (%s) — private-path fallback", exc
-                )
-                stats["fallbacks"] += 1
-                return None
-            except Exception:  # noqa: BLE001 — never worse than the private path
-                log.exception("batched vision failed — private-path fallback")
-                stats["fallbacks"] += 1
-                return None
+                log.error("batched vision install failed (%s) — not served", exc)
+                stats["failed"] += 1
+                raise
+            except Exception:
+                log.exception("batched vision failed — not served")
+                stats["failed"] += 1
+                raise
             finally:
                 stats["active"] -= 1
                 if instance is not None:
@@ -3106,8 +2937,9 @@ async def run_vision_completion(
     model: Optional[str] = None,
     effort: Optional[int] = None,
 ) -> VisionOutcome:
-    """Run one image+text completion: batched vision, else the renderer-driven
-    private path (a failure there is the request's error).
+    """Run one image+text completion on the serving model's batched engine
+    (_run_vision_batched: a failure there is the request's error; since
+    2026-12-21 there is no other vision path).
 
     ``effort``: reasoning effort 0-100; None = the serving config's
     default_effort, as on the text path; 0 = no thinking wherever the path can
@@ -3120,10 +2952,11 @@ async def run_vision_completion(
     configured root — see inference/vision_images.resolve_image_part, which is
     also where the path allowlist is enforced.
 
-    ``model`` routes to a HOT SECONDARY (Phase 2b). Vision is the path where
+    ``model`` routes to a HOT SECONDARY (Phase 2b); the active model's own
+    name is the primary. Vision is the path where
     that works with almost no surgery, and the reason is structural: unlike
     ``run_completion`` it never touches ``static_tokens_manager`` or
-    ``get_cached_tokenizer`` — the private path renders the prompt from the
+    ``get_cached_tokenizer`` — the vision path renders the prompt from the
     SERVING config's family and tokenizes it with the serving model's mtmd
     context. The text path resolves its tokenizer and static
     buffer through the ACTIVE config, so routing text to a secondary would
@@ -3143,6 +2976,8 @@ async def run_vision_completion(
     backend = await _get_backend(model)
     serving = backend.config
     mcfg = serving.model
+    # The projector is the one source of truth (since 2026-12-21: with the
+    # private path gone, model.vision_batched's one useful value was true).
     if not mcfg.mmproj_path:
         raise RuntimeError(
             f"vision is not configured for {mcfg.name!r}: set model.mmproj_path"
@@ -3152,8 +2987,8 @@ async def run_vision_completion(
     limit = mcfg.vision_max_image_bytes
 
     # Check every image part up front, so intake errors surface as a clean
-    # 4xx-shaped failure BEFORE the model is touched (the private path reads
-    # the images only once a vision context is checked out).
+    # 4xx-shaped failure BEFORE the model is touched (the batched path reads
+    # the images again once its encoder pool is up).
     image_count = 0
     for msg in messages:
         content = msg.get("content")
@@ -3171,9 +3006,9 @@ async def run_vision_completion(
 
     # The request's effort, resolved ONCE against the SERVING model's config
     # (a hot secondary has its own policy, points and default), and handed to
-    # every site: the batched and private prompts, the reply's FSM split and
-    # the outcome's report. An absent effort is the config's default_effort,
-    # as on text (D1, 2026-12-04).
+    # every site: the prompt, the reply's FSM split and the outcome's report.
+    # An absent effort is the config's default_effort, as on text (D1,
+    # 2026-12-04).
     _vis = None
     try:
         from inference.vision_batched import resolve_vision_effort
@@ -3181,8 +3016,8 @@ async def run_vision_completion(
         _vis = resolve_vision_effort(mcfg.family, effort, mcfg)
     except Exception:  # noqa: BLE001 — a dial failure must not kill the request
         log.debug("vision effort resolution failed", exc_info=True)
-    # What the batched/private paths receive: the resolution, or (failed) the
-    # bare effort, which they resolve themselves and fall back on failure.
+    # What the batched path receives: the resolution, or (failed) the bare
+    # effort, which it resolves itself (and fails the request on failure).
     _path_effort = _vis if _vis is not None else effort
 
     def _stamp(outcome: VisionOutcome, path: str) -> VisionOutcome:
@@ -3215,33 +3050,21 @@ async def run_vision_completion(
     # correctly on its own.
     stops = vision_stop_strings(mcfg.family)
 
-    # ── BATCHED VISION (model.vision_batched) ───────────────────────────
-    # The engine-resident path: encode once, decode as an ordinary stream
-    # in the shared batched context. Primary model only (the engine is the
-    # primary's); every failure inside falls back to the private path below,
-    # so a broken install costs latency, never a new error shape.
-    if mcfg.vision_batched and not model:
-        outcome = await _run_vision_batched(
-            backend,
-            mcfg,
-            messages,
-            _path_effort,
-            stops,
-            resolved_max,
-            resolved_temp,
-        )
-        if outcome is not None:
-            return _stamp(outcome, "batched")
-
-    # ── THE RENDERER-DRIVEN PRIVATE PATH ──────────────────────────────────
-    # The batched path's prompt, install and generation on a private vision
-    # context; since 2026-12-11 the only path past batched vision (the fork's
-    # mtmd handler path, its fallback until then, went with the fork). A hot
-    # secondary too (2026-12-11): its backend has its own config and vision
-    # contexts. Only the FSM split reads the active config, so a secondary
-    # skips it.
+    # Only the FSM split reads the ACTIVE config (the primary's family), so a
+    # hot secondary skips it. A request that names the primary is the
+    # primary's: _get_backend resolves the active model's own name to it.
     is_primary = (not model) or backend is await _get_backend(None)
-    outcome = await _run_vision_private(
+
+    # ── BATCHED VISION (every model with a projector) ───────────────────
+    # The engine-resident path: encode once, decode as an ordinary stream
+    # in the SERVING model's batched context, whoever it is: the primary,
+    # named or not, or a hot secondary on its own engine (2026-12-21). Until
+    # then any request that named a model skipped it, the primary's own name
+    # included, and the OCR clients always name theirs
+    # (tools/pdf_extract/extract_batch.py, agent/roles.py). The only vision
+    # path since the private one went (2026-12-21): a failure inside is the
+    # request's error.
+    outcome = await _run_vision_batched(
         backend,
         mcfg,
         messages,
@@ -3251,9 +3074,4 @@ async def run_vision_completion(
         resolved_temp,
         fsm=is_primary,
     )
-    if outcome is not None:
-        return _stamp(outcome, "private")
-    raise RuntimeError(
-        "vision: the private path did not serve this request (no vision path "
-        "is left to try); see the log for why"
-    )
+    return _stamp(outcome, "batched")

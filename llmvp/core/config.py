@@ -55,11 +55,16 @@ def _strict_default_effort(v: Any) -> Optional[int]:
     return v
 
 
-#: The paths a vision request is served on, in the order a request tries
-#: them: the batched engine's (model.vision_batched, the primary's only), then
-#: a private vision context (every model with a projector: a secondary, the
-#: batched path's fallback). ModelConfig.vision_paths names a model's.
-VISION_PATHS = ("batched", "private")
+#: The paths a vision request is served on: the serving model's batched
+#: engine (a hot secondary's own engine too, since 2026-12-21), for every model
+#: with a projector (model.mmproj_path). ModelConfig.vision_paths names a
+#: model's. The private path (a single-sequence vision context per request,
+#: the batched path's fallback and the only path of a model without
+#: vision_batched) went on 2026-12-21 (operator: an image is priced once and its
+#: tokens live in the model's KV); since then a batched request that fails is
+#: the request's error, and the projector alone says whether a model serves
+#: images (vision_batched, whose one useful value was true, went the same day).
+VISION_PATHS = ("batched",)
 
 
 class ModelConfig(_StrictSection):
@@ -559,60 +564,47 @@ class ModelConfig(_StrictSection):
     #
     # COSTS NO EXTRA WEIGHTS. mtmd_init_from_file binds the llama_model, not a
     # context, so the projector attaches to the model already resident (muse:
-    # 1.40GB beside 19.65GB). What it DOES cost is a private single-seq context
-    # — see _create_vision_instance.
+    # 1.40GB beside 19.65GB). What it DOES cost is its projector copies
+    # (vision_encoders) and their encoders' compute buffers; an image's cells
+    # live in the text pool (n_ctx), on a seat. (Until 2026-12-21 a private
+    # single-seq context of vision_n_ctx per request too.) THE ONE SOURCE OF
+    # TRUTH for vision since 2026-12-21: a model with a projector serves image
+    # requests on the batched path, one without serves none (model.vision_batched,
+    # which also had to say so, went that day). A config with head images
+    # (knowledge.images) serves image requests too: no config uses head images
+    # today, so that needs no special case.
     mmproj_path: Optional[Path] = None
-    # Window for the vision context. Small on purpose — it is per-request and
-    # carries no static prefix, so it needs room for one image plus a turn,
-    # not a session. 0 is refused at load (not llama.cpp's "the trained
-    # context").
-    vision_n_ctx: int = Field(default=8192, ge=1)
     # The projector's image token budget (mtmd image_max_tokens); None = the
     # projector's own. Cap it at n_ubatch on a tight machine for a non-causal vision
     # model (see n_ubatch); a smaller budget means a lower-resolution image.
     vision_image_max_tokens: Optional[int] = None
-    # How many PRIVATE single-sequence vision contexts to serve from.
-    #
-    # 1 (the default) preserves the original single-instance behaviour.
-    # Raise it for a vision workload that fans out — PaddleOCR fires region
-    # crops concurrently and its subprocess path was MEASURED to saturate at
-    # 4 (2026-08-12), so a 1-wide pool serves those crops strictly serially
-    # and gives back exactly that parallelism.
-    #
-    # WIDTH IS CONTEXTS, NOT SEQUENCES, and that is the whole safety argument.
-    # The private path keeps its token ledger on the Llama object (`n_tokens`,
-    # `input_ids`) and works on seq 0, so N sequences in ONE context would
-    # race on that ledger no matter what seq id the eval was handed. N
-    # contexts each holding one sequence keeps that assumption true by
-    # construction. Weights are shared
-    # (mtmd_init_from_file binds the MODEL), so the cost is KV only:
-    # vision_n_ctx x kv_bytes_per_token x width.
-    vision_pool_size: int = Field(default=1, ge=1)
     # ── BATCHED VISION (2026-08-26 build; dev/BATCHED_VISION doc) ──────
-    # Route vision requests through the batched multi-seq text engine:
-    # image embeddings are encoded once (process-wide mtmd context) and
-    # decoded onto an ordinary working seat's seq, so N vision streams
-    # cost KV only — no per-stream 1.2 GiB compute buffer. The private
-    # path serves whenever this is false, the request names a secondary,
-    # or an install fails.
-    vision_batched: bool = False
-    # Client-side cap on concurrent batched-vision streams (a semaphore
-    # in run_vision_completion). Seats are the hard bound; this keeps
-    # vision from starving text lanes of seats.
+    # Vision requests go through the batched multi-seq text engine: image
+    # embeddings are encoded by the model's projector copies and decoded onto
+    # an ordinary working seat's seq, so N vision streams cost KV only — no
+    # per-stream 1.2 GiB compute buffer. Served on the SERVING model's engine:
+    # the primary, named or not, or a hot secondary (until 2026-12-21 any
+    # request that named a model, the primary's own name included, went to the
+    # private path). The only vision path since the private one went
+    # (2026-12-21), for every model with a projector; a batched request that
+    # fails is the request's error. (Until then model.vision_batched turned it
+    # on; a config that still states it is refused by name.)
+    # Cap on this model's concurrent batched-vision streams (the backend's
+    # vision_streams semaphore, one per loaded model since 2026-12-21; it was
+    # process-wide, sized by the first config that used it). Seats are the
+    # hard bound; this keeps vision from starving text lanes of seats.
     vision_batched_max_streams: int = Field(default=3, ge=1)
-    # The projector copies (mtmd ENCODER contexts) this model's vision paths
-    # share: ONE pool per loaded model (backend ``vision_encoders``), built at
-    # the first vision request. A private vision context and a batched vision
-    # stream each lease one copy for a request's tokenize + encode + image
-    # install, so one copy serves one request at a time (an encode is a
-    # ViT+projector forward writing the copy's own scratch). Each copy
-    # uploads the whole projector (~0.9 GB for paddle's mmproj) on the
-    # projector device; the memory governor and the preflight count them.
-    # Fewer copies than private contexts (vision_pool_size) plus batched
-    # streams queue their encodes on the pool; as many as the private
-    # contexts never queue a private request. Head images (knowledge.images)
-    # use a projector of their own: their image budget is
-    # knowledge.image_max_tokens, fixed when a copy is loaded.
+    # The projector copies (mtmd ENCODER contexts) of this model's vision
+    # path: ONE pool per loaded model (backend ``vision_encoders``), built at
+    # the first vision request. A batched vision stream leases one copy for
+    # its tokenize + encode + image install, so one copy serves one request
+    # at a time (an encode is a ViT+projector forward writing the copy's own
+    # scratch). Each copy uploads the whole projector (~0.9 GB for paddle's
+    # mmproj) on the projector device; the memory governor and the preflight
+    # count them. Fewer copies than vision_batched_max_streams queue their
+    # encodes on the pool. Head images (knowledge.images) use a projector of
+    # their own: their image budget is knowledge.image_max_tokens, fixed when
+    # a copy is loaded.
     vision_encoders: int = Field(default=1, ge=1)
     # Offload the mtmd projector to the GPU. TRUE IS NOT "the model's GPU":
     # the projector does not follow main_gpu. Unless vision_projector_device
@@ -635,27 +627,23 @@ class ModelConfig(_StrictSection):
     vision_projector_device: Optional[str] = None
     # Device memory the FIRST request on each vision path allocates and keeps,
     # in bytes: {path: {GPU index (main_gpu order): bytes}}, the paths
-    # VISION_PATHS names. Each path allocates on its own first use: the
-    # model's encoder pool (projector copies and their compute buffers) at the
-    # first request on the path a request tries first, a private path's
-    # vision contexts at its first request. Lazy, so a device's free memory
-    # does not show them until that request has run. MEASURED: a device's
-    # free memory before and after the path's first request at the largest
-    # image the model reads, the paths in the order a request tries them (a
-    # model that serves both: batched first, then private). The memory
-    # governor (core/resident_models.py) holds free, for a loaded model, the
-    # sum over the paths it serves and has not served yet, and charges the
-    # sum over its paths to a model it admits. A path the model cannot serve
-    # (vision_paths) is refused; a path it serves and does not state, or
-    # None, is priced by formula: the encoder pool (projector copies plus
-    # UNMEASURED_ENCODER_BYTES each, on the projector's device) on the first
-    # path, the private contexts' KV on the private path. Until 2026-12-14
-    # this was one {GPU: bytes} map for the model, and the first request on
-    # either path cleared it: muse's first batched request left nothing held
-    # for its private fallback's first (1.1 GiB a card).
-    vision_first_request_bytes: Optional[
-        Dict[Literal["batched", "private"], Dict[int, int]]
-    ] = None
+    # VISION_PATHS names (batched alone since 2026-12-21). The first request
+    # builds the model's encoder pool (projector copies and their compute
+    # buffers). Lazy, so a device's free memory does not show it until that
+    # request has run. MEASURED: a device's free memory before and after the
+    # first request at the largest image the model reads. The memory governor
+    # (core/resident_models.py) holds it free for a loaded model until the
+    # path has served, and charges it to a model it admits. A path the model
+    # cannot serve (vision_paths) is refused; unstated, or None, it is priced
+    # by formula: the encoder pool (projector copies plus
+    # UNMEASURED_ENCODER_BYTES each, on the projector's device). Until
+    # 2026-12-14 this was one {GPU: bytes} map for the model, and the first
+    # request on either path cleared it: muse's first batched request left
+    # nothing held for its private fallback's first (1.1 GiB a card). The
+    # private path's figure went with that path (2026-12-21), refused by name.
+    vision_first_request_bytes: Optional[Dict[Literal["batched"], Dict[int, int]]] = (
+        None
+    )
     # Reject an image larger than this rather than letting mtmd OOM. 32MB.
     vision_max_image_bytes: int = 33_554_432
     # Directories a vision request may read image PATHS from. Empty = paths are
@@ -687,9 +675,8 @@ class ModelConfig(_StrictSection):
         if v is None:
             return None
         shape = (
-            "{batched: {0: <bytes>, 1: <bytes>}, private: {0: <bytes>}}: for "
-            "each vision path the model serves, what its first request "
-            "allocates on each GPU index"
+            "{batched: {0: <bytes>, 1: <bytes>}}: for each vision path the "
+            "model serves, what its first request allocates on each GPU index"
         )
         if not isinstance(v, dict) or not v:
             raise ValueError(f"vision_first_request_bytes is {shape}; got {v!r}")
@@ -717,13 +704,10 @@ class ModelConfig(_StrictSection):
 
     @property
     def vision_paths(self) -> tuple:
-        """The vision paths this model can serve (VISION_PATHS' names, in
-        their order): none without a projector; the private path with one;
-        batched vision first when vision_batched (a request tries it first,
-        and the private path serves its fallback)."""
-        if not self.mmproj_path:
-            return ()
-        return VISION_PATHS if self.vision_batched else ("private",)
+        """The vision paths this model can serve (VISION_PATHS' names): batched
+        vision with a projector (mmproj_path), else none (since 2026-12-21: the
+        private path went, and vision_batched with it)."""
+        return VISION_PATHS if self.mmproj_path else ()
 
     @model_validator(mode="after")
     def _first_request_figures_name_served_paths(self):
@@ -732,14 +716,9 @@ class ModelConfig(_StrictSection):
         stated = sorted(set(self.vision_first_request_bytes or {}))
         unserved = [path for path in stated if path not in self.vision_paths]
         if unserved:
-            why = (
-                "it has no projector (mmproj_path)"
-                if not self.mmproj_path
-                else "batched vision is off (vision_batched: false)"
-            )
             raise ValueError(
                 f"vision_first_request_bytes states {', '.join(unserved)}, a "
-                f"path this model cannot serve: {why}"
+                f"path this model cannot serve: it has no projector (mmproj_path)"
             )
         return self
 
@@ -1297,11 +1276,13 @@ def resolve_working_seats(resources) -> int:
 # refused, with "remove the line". One mechanism: the tables below,
 # removed_refusals() and Config._refuse_removed.
 # They go, as one block, once the 3060 box and the Mac run this code (the
-# owner's criterion).
+# owner's criterion). The private vision path's keys (2026-12-21) joined the
+# same mechanism and go by the same criterion.
 #: removal -> (what went, the day, whose equivalent the tables name)
 REMOVALS: Dict[str, tuple] = {
     "pool": ("pool mode", "2026-12-11", "batched"),
     "fork": ("the llama-cpp-python fork", "2026-12-11", "ouro_llama"),
+    "vision": ("the private vision path", "2026-12-21", "batched vision"),
 }
 # (section, key) -> the equivalent, or None where there is none; "personas.*"
 # is any entry of the personas map.
@@ -1331,17 +1312,45 @@ REMOVED_POOL_KEYS: Dict[tuple, Optional[str]] = {
 }
 REMOVED_FORK_KEYS: Dict[tuple, Optional[str]] = {
     ("model", "vision_handler"): (
-        "model.family (the private path renders the family's own prompt)"
+        "model.family (the vision path renders the family's own prompt)"
     ),
     ("model", "ctx_checkpoints"): None,
     ("model", "llama_backend"): None,
     # The fork's mtmd chat handler was the one other value; "auto" and
-    # "private" both named the private path, which is the only one since.
+    # "private" both named the private path, which was the only one past
+    # batched vision until it went too (2026-12-21).
     ("model", "vision_path"): None,
     # The fork's ReasoningBudgetSampler; ouro_llama's sampling refuses a budget.
     ("generation", "reasoning_budget"): None,
     ("generation", "reasoning_start"): None,
     ("generation", "reasoning_end"): None,
+}
+# The private vision path (operator, 2026-12-21: "A vision adapter should be
+# able to be priced once at the max native resolution that adaptor parses.
+# Once it converts an image into tokens the tokens should be stored in the
+# models KV cache"): its single-sequence contexts went with their window and
+# their count, and so did the private member of the first-request figure. A
+# section with a dot names a map inside a section. vision_batched went the same
+# day: with the private path gone its one useful value was true, which the
+# projector (mmproj_path) already says.
+REMOVED_VISION_KEYS: Dict[tuple, Optional[str]] = {
+    ("model", "vision_n_ctx"): (
+        "model.n_ctx (an image's cells live in the text pool: n_ctx >= streams "
+        "x (the largest image's cells + prompt + answer))"
+    ),
+    ("model", "vision_pool_size"): (
+        "model.vision_batched_max_streams (each stream on a seat: "
+        "resources.max_concurrent_requests)"
+    ),
+    ("model.vision_first_request_bytes", "private"): (
+        "model.vision_first_request_bytes.batched"
+    ),
+    # Left with one useful value once the private path went: true. The
+    # projector says it (operator, 2026-12-21).
+    ("model", "vision_batched"): (
+        "model.mmproj_path (a model with a projector serves images on the "
+        "batched path; one without serves none)"
+    ),
 }
 #: The pool cache strategies: name -> its batched equivalent.
 REMOVED_CACHE_STRATEGIES: Dict[str, str] = {
@@ -1363,10 +1372,22 @@ def removed_key_message(
     return f"{where} went with {what} on {day}; {tail}"
 
 
+def _removed_block(data: dict, section: str) -> Any:
+    """The raw value at ``section``, a dotted path of keys ("model",
+    "model.vision_first_request_bytes"); None where any step is absent or
+    not a map."""
+    block: Any = data
+    for part in section.split("."):
+        if not isinstance(block, dict):
+            return None
+        block = block.get(part)
+    return block
+
+
 def removed_refusals(data: Any) -> List[str]:
     """Every refusal a raw config dict earns for what was removed (pool mode,
-    the fork): a pool cache strategy and each removed key it states, one line
-    each (empty when none)."""
+    the fork, the private vision path): a pool cache strategy and each removed
+    key it states, one line each (empty when none)."""
     if not isinstance(data, dict):
         return []
     lines: List[str] = []
@@ -1378,7 +1399,11 @@ def removed_refusals(data: Any) -> List[str]:
                 f"cache_strategy {REMOVED_CACHE_STRATEGIES[strategy]}",
             )
         )
-    tables = (("pool", REMOVED_POOL_KEYS), ("fork", REMOVED_FORK_KEYS))
+    tables = (
+        ("pool", REMOVED_POOL_KEYS),
+        ("fork", REMOVED_FORK_KEYS),
+        ("vision", REMOVED_VISION_KEYS),
+    )
     for removal, table in tables:
         for (section, key), equivalent in table.items():
             if section == "personas.*":
@@ -1391,7 +1416,7 @@ def removed_refusals(data: Any) -> List[str]:
                             )
                         )
                 continue
-            block = data.get(section)
+            block = _removed_block(data, section)
             if isinstance(block, dict) and key in block:
                 lines.append(
                     removed_key_message(f"{section}.{key}", equivalent, removal)
@@ -1486,9 +1511,10 @@ class Config(_StrictSection):
     @classmethod
     def _refuse_removed(cls, data):
         # Pool decode mode and the llama-cpp-python fork were removed on
-        # 2026-12-11: their keys and the pool cache strategies are refused by
-        # name (REMOVED_POOL_KEYS, REMOVED_FORK_KEYS,
-        # REMOVED_CACHE_STRATEGIES), one line each.
+        # 2026-12-11, the private vision path on 2026-12-21: their keys and
+        # the pool cache strategies are refused by name (REMOVED_POOL_KEYS,
+        # REMOVED_FORK_KEYS, REMOVED_VISION_KEYS, REMOVED_CACHE_STRATEGIES),
+        # one line each.
         lines = removed_refusals(data)
         if lines:
             raise ValueError("\n".join(lines))

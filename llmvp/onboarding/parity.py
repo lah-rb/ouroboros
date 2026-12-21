@@ -640,7 +640,7 @@ def worker(a) -> None:
             "gold": gold,
             "hit": isinstance(text, str) and gold in text,
         }
-        if config.model.mmproj_path:  # batched vision, or the dedicated private path
+        if config.model.mmproj_path:  # batched vision, the only vision path
             img = Path(a.image) if a.image else IMAGE
             uri = "data:image/png;base64," + base64.b64encode(img.read_bytes()).decode()
             msgs = [

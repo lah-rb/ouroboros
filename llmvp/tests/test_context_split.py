@@ -483,8 +483,9 @@ def test_the_preflight_prices_vision_with_the_governors_function(
 ):
     """The KV preflight and the memory governor price the vision path with one
     function (core/resident_models.vision_cost): the model's projector copies
-    (vision_encoders, shared by the private contexts and batched vision) and
-    every private context's KV."""
+    (vision_encoders). An image's cells are the text KV the preflight already
+    counts. (Until 2026-12-21 every private vision context's KV was priced
+    too.)"""
     import logging
 
     from core import resident_models
@@ -498,8 +499,7 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     model = _model_cfg(1000)
     model.path = gguf_path
     model.mmproj_path = mmproj
-    model.vision_n_ctx = 100
-    model.vision_pool_size = 2
+    model.vision_encoders = 2
     be = _backend(model)
     be.config.knowledge = SimpleNamespace(images=False)
     seen = []
@@ -507,16 +507,15 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     monkeypatch.setattr(
         resident_models,
         "vision_cost",
-        lambda config, per_tok: seen.append(per_tok) or real(config, per_tok),
+        lambda config: seen.append(config) or real(config),
     )
     with caplog.at_level(logging.INFO):
         be._kv_preflight()
-    per_tok = 2 * (4 + 4) * 2  # two layers, one kv head, K + V, f16
-    assert seen == [per_tok]
-    # one projector copy + two contexts of 100 cells: 1000 + 2 * 100 * 32
+    assert seen == [be.config]
+    # two projector copies of 1000 bytes, and nothing else
     assert "Vision adds 0.00GB" in caplog.text
-    assert "(1 projector copies + 2 x 100-token contexts)" in caplog.text
-    assert real(be.config, per_tok).total == 1000 + 2 * 100 * per_tok
+    assert "(2 projector copies)" in caplog.text
+    assert real(be.config).total == 2 * 1000
 
 
 # ── an expert-streamed model's host memory (MiMo, M5 2026-12-01) ──────
@@ -700,20 +699,18 @@ def test_a_card_another_process_holds_is_checked_by_its_free_memory(
 def test_a_measured_first_vision_request_replaces_its_price_on_the_card(
     tmp_path, monkeypatch
 ):
-    """paddle-ocr-vl-3060's shape: four projector copies (0.9 GB each), four
-    private contexts, no measured first-request figure, so the governor prices
-    each encoder with UNMEASURED_ENCODER_BYTES (1.5 GiB, muse's). On a card with
-    8 GiB free that price refuses, and the refusal names the figure that
-    replaces it; the measured figure (4 GiB here) is admitted."""
+    """paddle-ocr-vl-3060's shape: four projector copies (0.9 GB each), no
+    measured first-request figure, so the governor prices each encoder with
+    UNMEASURED_ENCODER_BYTES (1.5 GiB, muse's). On a card with 8 GiB free that
+    price refuses, and the refusal names the figure that replaces it; the
+    measured figure (4 GiB here) is admitted."""
     be = _card_backend(
         tmp_path,
         monkeypatch,
         weights=5 * 10**8,
         n_ctx=4096,
         per_tok=1024,
-        vision_pool_size=4,
         vision_encoders=4,
-        vision_n_ctx=1024,
     )
     mmproj = tmp_path / "mmproj.gguf"
     with open(mmproj, "wb") as f:
@@ -723,7 +720,7 @@ def test_a_measured_first_vision_request_replaces_its_price_on_the_card(
     with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
         be._kv_preflight()
     assert "vision_first_request_bytes" in str(exc.value)
-    be.config.model.vision_first_request_bytes = {"private": {0: 4 * GIB}}
+    be.config.model.vision_first_request_bytes = {"batched": {0: 4 * GIB}}
     be._kv_preflight()
 
 
@@ -779,7 +776,11 @@ def test_host_side_bytes_still_meet_the_host_rule(tmp_path, monkeypatch, case):
             ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "20"},
         )
     else:
-        model = dict(weights=10**9, per_tok=1024, vision_projector_gpu=False)
+        model = dict(
+            weights=10**9,
+            per_tok=1024,
+            vision_projector_gpu=False,
+        )
     weights = model.pop("weights")
     per_tok = model.pop("per_tok")
     be = _card_backend(

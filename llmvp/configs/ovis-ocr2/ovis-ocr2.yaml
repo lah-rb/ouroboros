@@ -29,14 +29,17 @@
 # tokenize with the primary's tokenizer. Only visionCompletion reaches it.
 #
 # BUDGET. Weights 0.81 GB (Q8_0) + projector 0.20 GB (f16) + vision KV for one
-# context. Qwen3.5 is hybrid (linear-attention layers carry no per-token KV), so a
-# 24,576-token context costs little; compute buffers dominate. About 2 GB on the
+# context (the private path's, until 2026-12-21; since then a page's cells are
+# text-pool KV). Qwen3.5 is hybrid (linear-attention layers carry no per-token
+# KV), so a 24,576-token context costs little; compute buffers dominate. About 2 GB on the
 # 3060 beside gemma-4-12b (8.8 of 12 GB), the pairing resident_models.py measured
 # as the best overlap: a compute-bound OCR tenant beside a bandwidth-bound decoder.
 #
-# vision_n_ctx 24,576: a page is ~2.5k image tokens (448^2..2880^2 px; 160 DPI
-# renders land at ~2.5k), and a wide table of empty cells ran 8,000+ output
-# tokens in the bench (the German identity-check matrix hit an 8k cap).
+# vision_n_ctx 24,576 until 2026-12-21 (the private path's context): a page is
+# ~2.5k image tokens (448^2..2880^2 px; 160 DPI renders land at ~2.5k; 4,096 at
+# the projector's cap), and a wide table of empty cells ran 8,000+ output tokens
+# in the bench (the German identity-check matrix hit an 8k cap). Since the
+# private path went, that room is the text pool's (n_ctx, below).
 #
 # PER-MACHINE DEVICE KEYS follow paddle's pattern: another host adds
 # `ovis-ocr2-<host>.yaml` with `extends: ovis-ocr2`, restating model.name and
@@ -52,21 +55,27 @@ model:
   family: "qwen"
   path: /home/lah-rb/models/OvisOCR2-GGUF/ATH-MaaS_OvisOCR2-Q8_0.gguf
   mmproj_path: /home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf
+  # The text pool, where a page's cells live since 2026-12-21 (up to 4,096 image tokens at the
+  # projector's cap, plus the prompt and an answer that ran past 8,000 tokens in the bench). NOT YET
+  # SIZED FOR IT: 4096 was the minimal pool of a vision-only secondary (its page went to a 24,576-token
+  # private context); the rig measurement sizes it (reference.yaml, A VISION MODEL, V2) together with the
+  # seats (resources.max_concurrent_requests) and vision_batched_max_streams.
   n_ctx: 4096
   model_max_context: 262144  # trained range: GGUF header qwen35.context_length 262144 (read 2026-12-20)
-  vision_n_ctx: 24576
-  vision_pool_size: 1
+  # Batched vision, the only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2), for every
+  # model with a projector (mmproj_path above): a page installs on a seat of the text pool above, on
+  # this secondary's own engine.
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
-  # WHAT THE FIRST VISION REQUEST TAKES (measured on the rig 2026-12-20: the
-  # private path, its one seat decoding text; a 4,096 px page, which the
-  # projector read at its cap, 2,048 x 2,048 px = 4,096 image tokens): the
-  # server's own use rose 1,492 MiB on CUDA0 at the first request and 1,498
-  # after the second, nothing on CUDA1. Until 2026-12-21 the governor priced it
-  # by formula at 2,884 MiB (the projector, a 1.5 GiB encoder guess and the
-  # context's KV). Record:
-  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[1].
-  vision_first_request_bytes: {private: {0: 1570766848}}
+  # WHAT THE FIRST VISION REQUEST TOOK ON THE PRIVATE PATH (gone 2026-12-21), for the record: measured
+  # on the rig 2026-12-20 (its one seat decoding text; a 4,096 px page, which the projector read at its
+  # cap, 2,048 x 2,048 px = 4,096 image tokens), the server's own use rose 1,492 MiB on CUDA0 at the first
+  # request and 1,498 after the second, nothing on CUDA1; stated as vision_first_request_bytes.private
+  # until that path went (the governor's formula had priced it at 2,884 MiB: the projector, a 1.5 GiB
+  # encoder guess and the context's KV). Record:
+  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[1]. NO BATCHED FIGURE YET:
+  # the governor prices the first request until the rig measurement records
+  # vision_first_request_bytes.batched (V4).
   vision_image_roots:
     - "~/corpora"
     - "~/ouroboros-runs"
@@ -98,8 +107,9 @@ generation:
       of the bench's 20 pages, and a looping read ends here.
     costs: >-
       A read past 16,384 tokens from a caller that names no budget is cut; at
-      the window it could run to the vision context (24,576, less the image and
-      the prompt). The OCR-loop stage names its own budget
+      the window it could run to the stream's share of the text pool, less the
+      image and the prompt (the 24,576-token private vision context until
+      2026-12-21). The OCR-loop stage names its own budget
       (agent/actions/ocr_loop_actions.py: 16,000).
   temperature_default: 0.0
   top_p: 0.95

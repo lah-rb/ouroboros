@@ -7,8 +7,8 @@ mid-rebuild (refresh or latch heal free the context before recreating it)
 dereferenced the freed pointer. A native segfault is uncatchable by the
 try/except that wrapped it. n_ctx_seq is immutable per built context, so the
 value is cached at every build (the primary's clamp after the load,
-test_session_strategy_report.py; a private vision context's own window,
-test_vision_pool.py) and the health path reads the int.
+test_session_strategy_report.py; a private vision context's own window too,
+until those went on 2026-12-21) and the health path reads the int.
 """
 
 from types import SimpleNamespace

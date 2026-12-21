@@ -4,12 +4,17 @@
 LLMVP's real LlamaCppBackend loads one config (resolved as LLMVP resolves it at
 boot, with --set overrides applied after) and runs, in order:
 
-  batched     one image + question through run_vision_completion, batched vision
-              on: the handler that served it, the batched stats (served,
-              fallbacks) and every log line that names a fallback, a seq
-              conflict or a scrub
-  private     the same request with model.vision_batched switched off for it:
-              the private path's answer, compared byte for byte
+  batched     THE V3 GATE (operator, 2026-12-21, in place of the private path's
+              answer): the REFERENCE is the image request ALONE on an idle
+              engine, twice (it must repeat); then the same request while a
+              text stream decodes on another seat (beside_text); then while a
+              second image request decodes on another seat (beside_image),
+              when the seats and vision_batched_max_streams allow two. Each
+              answer must equal the reference byte for byte, and its neighbour
+              must have been decoding when it started; the record names the
+              arm that differed and where (first_difference). Also: the
+              batched stats (served, failed) and every log line that names a
+              failure, a seq conflict or a scrub
   neighbour   the 08-26 probe's P0-P1 check: stream A (a text completion, or
               with --neighbour vision a batched vision request on --image) alone
               twice, then once while ANOTHER seat takes an image install (no
@@ -33,6 +38,13 @@ boot, with --set overrides applied after) and runs, in order:
               reasoning) the checkpoints are refused by the engine; --force-spares
               plans them for the probe (measurement only)
 
+Until 2026-12-21 a `private` scenario sent the same request with batched vision
+switched off and compared the private path's answer byte for byte; that path went
+that day, and the records of results_20261221/ keep those comparisons. The
+reference since is the request answered alone (the `batched` scenario above).
+Its concurrent arms need two seats: --set resources.max_concurrent_requests=2 on
+a one-seat config.
+
 Temperature 0 at every step: the config's temperature floors are set to 0 here
 (--set generation.temperature_floor=0 and session_temp_floor=0 are applied
 unless given). Effort 0 for every request (no thinking).
@@ -55,6 +67,8 @@ import time
 from pathlib import Path
 
 LLMVP = Path.cwd()
+#: What the probe can run (--only), in order.
+SCENARIOS = ("batched", "neighbour", "session")
 DEFAULT_IMAGE = LLMVP / "onboarding" / "assets" / "ptal_probe.png"
 NEIGHBOUR_TEXT = (
     "In about 300 words, explain how the sieve of Eratosthenes works and why it "
@@ -63,7 +77,18 @@ NEIGHBOUR_TEXT = (
 NEIGHBOUR_CONTROL = (
     "Name three minerals that contain iron and give one property of each."
 )
-WATCH = ("fallback", "🧯", "scrubbed", "refused", "did not restore", "Traceback")
+#: The V3 gate's image neighbour asks for a long answer, so it is still decoding
+#: when the request under test starts (and, ideally, until it ends).
+BESIDE_QUESTION = "Transcribe every cell of this table, row by row."
+WATCH = (
+    "not served",
+    "fallback",
+    "🧯",
+    "scrubbed",
+    "refused",
+    "did not restore",
+    "Traceback",
+)
 
 
 class Watch(logging.Handler):
@@ -92,13 +117,11 @@ def build_config(a):
     )
     sets = list(a.set or [])
     keys = {s.partition("=")[0] for s in sets}
-    for key in (
-        "generation.temperature_floor",
-        "generation.session_temp_floor",
-        "model.vision_batched",
-    ):
+    # (model.vision_batched=true was forced here too until 2026-12-21, when the
+    # projector became the one switch and the key went)
+    for key in ("generation.temperature_floor", "generation.session_temp_floor"):
         if key not in keys:
-            sets.append(f"{key}={'true' if key.endswith('batched') else '0'}")
+            sets.append(f"{key}=0")
     for item in sets:
         key, _, value = item.partition("=")
         node = raw
@@ -175,25 +198,230 @@ def engine_counters(backend) -> dict:
     return out
 
 
-async def vision(backend, image, question, max_tokens, batched: bool) -> dict:
+async def vision(backend, image, question, max_tokens) -> dict:
+    """One vision request through run_vision_completion (batched vision, the
+    only path since 2026-12-21)."""
     from core.inference import run_vision_completion
 
-    mcfg = backend.config.model
-    was = mcfg.vision_batched
-    mcfg.vision_batched = batched
     t0 = time.monotonic()
-    try:
-        out = await run_vision_completion(
-            messages(image, question), max_tokens=max_tokens, temperature=0.0, effort=0
-        )
-    finally:
-        mcfg.vision_batched = was
+    out = await run_vision_completion(
+        messages(image, question), max_tokens=max_tokens, temperature=0.0, effort=0
+    )
     return {
         "handler": out.handler,
         "text": out.text,
         "prompt_tokens": out.prompt_tokens,
         "generated_tokens": out.generated_tokens,
         "seconds": round(time.monotonic() - t0, 2),
+    }
+
+
+def decoding_tokens(engine) -> int:
+    """The most tokens any DECODING stream on ``engine`` has generated (0: none
+    is decoding)."""
+    best = 0
+    for s in list(engine._streams.values()):
+        if s.phase.name == "DECODING":
+            best = max(best, len(s.completion_tokens))
+    return best
+
+
+async def overlap(engine, neighbour, work, at_tokens: int, wait_s: float = 600):
+    """Start ``neighbour()`` (a coroutine function: the stream that must be
+    decoding), wait until a stream has decoded ``at_tokens`` (or the neighbour
+    ended, or ``wait_s`` passed), run ``work()`` beside it, then wait for the
+    neighbour. Returns (the neighbour's result, work's result, the overlap: the
+    neighbour's tokens and whether it was still running when work started and
+    when it ended)."""
+    task = asyncio.create_task(neighbour())
+    t0 = time.monotonic()
+    while decoding_tokens(engine) < at_tokens and not task.done():
+        if time.monotonic() - t0 > wait_s:
+            break
+        await asyncio.sleep(0.005)
+    at_start = decoding_tokens(engine)
+    live_at_start = not task.done()
+    got = await work()
+    at_end = decoding_tokens(engine)
+    live_at_end = not task.done()
+    theirs = await task
+    return (
+        theirs,
+        got,
+        {
+            "neighbour_tokens_at_start": at_start,
+            "neighbour_tokens_at_end": at_end,
+            "neighbour_live_at_start": live_at_start,
+            "neighbour_live_at_end": live_at_end,
+        },
+    )
+
+
+# ── the V3 gate: the answer alone is the reference ─────────────────────
+
+
+def first_difference(reference: str, answer: str, context: int = 40) -> dict | None:
+    """None when ``answer`` equals ``reference`` byte for byte (two str are
+    equal exactly when their UTF-8 bytes are); else where they first part:
+    the character and byte offset, each side's length, and ``context``
+    characters of each from a little before that point."""
+    if answer == reference:
+        return None
+    at = next(
+        (i for i, (x, y) in enumerate(zip(reference, answer)) if x != y),
+        min(len(reference), len(answer)),
+    )
+    lo = max(0, at - context // 4)
+    return {
+        "char": at,
+        "byte": len(reference[:at].encode("utf-8")),
+        "reference_chars": len(reference),
+        "answer_chars": len(answer),
+        "reference_from": reference[lo : at + context],
+        "answer_from": answer[lo : at + context],
+    }
+
+
+#: The concurrent arms of the gate, in the order they run. beside_text is
+#: required; beside_image runs only when the model can serve two vision
+#: streams at once.
+GATE_ARMS = ("beside_text", "beside_image")
+#: The handler of a request the batched engine served (VisionOutcome.handler).
+BATCHED_HANDLER = "batched-engine"
+
+
+def judge_gate(reference: dict, again: dict, arms: dict, skipped: dict) -> dict:
+    """The V3 verdict. ``reference`` and ``again``: the request answered alone
+    on an idle engine, twice (vision()'s dicts); ``arms``: each concurrent arm
+    run, its answer (vision()'s dict) with the overlap (overlap()'s);
+    ``skipped``: each arm not run, and why. It passes when the reference was
+    served batched, is not empty, and repeats alone; beside_text ran; and every
+    arm that ran was served batched, started while its neighbour was decoding,
+    and equals the reference byte for byte. beside_image may be skipped (the
+    seats or the vision streams allow one image at a time); the record says
+    so. Returns {"pass", "failures": one line each, "arms": per arm its
+    verdict and first_difference, "skipped"}."""
+    failures: list = []
+    ref_text = reference.get("text") or ""
+    if reference.get("handler") != BATCHED_HANDLER:
+        failures.append(
+            f"reference: served by {reference.get('handler')!r}, not {BATCHED_HANDLER!r}"
+        )
+    if not ref_text:
+        failures.append("reference: an empty answer, which anything would match")
+    repeat = first_difference(ref_text, again.get("text") or "")
+    if repeat is not None:
+        failures.append(
+            f"reference: does not repeat alone, first apart at char {repeat['char']}"
+        )
+    verdicts: dict = {}
+    for name in GATE_ARMS:
+        if name not in arms:
+            why = skipped.get(name, "not run")
+            if name == "beside_text":
+                failures.append(f"beside_text: not run ({why})")
+            continue
+        arm = arms[name]
+        diff = first_difference(ref_text, arm.get("text") or "")
+        overlapped = bool(arm.get("neighbour_live_at_start"))
+        batched = arm.get("handler") == BATCHED_HANDLER
+        verdicts[name] = {
+            "identical": diff is None,
+            "overlapped": overlapped,
+            "overlapped_through": overlapped and bool(arm.get("neighbour_live_at_end")),
+            "batched": batched,
+            "difference": diff,
+        }
+        if not batched:
+            failures.append(
+                f"{name}: served by {arm.get('handler')!r}, not {BATCHED_HANDLER!r}"
+            )
+        if not overlapped:
+            failures.append(
+                f"{name}: its neighbour was not decoding when the request started"
+            )
+        if diff is not None:
+            failures.append(
+                f"{name}: differs from the reference at char {diff['char']} "
+                f"(byte {diff['byte']})"
+            )
+    return {
+        "pass": not failures,
+        "failures": failures,
+        "arms": verdicts,
+        "skipped": dict(skipped),
+        "reference_repeats": repeat is None,
+    }
+
+
+async def text_completion(prompt: str, max_tokens: int):
+    """A text stream for a neighbour (temperature 0, no thinking): its text, or
+    the error an OCR model may give a text prompt."""
+    from core.inference import run_completion
+
+    try:
+        r = await run_completion(
+            prompt, max_tokens=max_tokens, temperature=0.0, effort=0
+        )
+    except Exception as exc:  # noqa: BLE001 -- an OCR model looping on text
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    text = getattr(r, "text", None)
+    return {"text": text if text is not None else r[0]}
+
+
+async def gate(backend, a) -> dict:
+    """The `batched` scenario, the V3 gate (judge_gate): the reference alone
+    on an idle engine, twice, then each concurrent arm the model can run."""
+    engine = backend._engine
+    image = Path(a.image).read_bytes()
+    other = Path(a.other_image or a.image).read_bytes()
+
+    async def request():
+        return await vision(backend, image, a.question, a.max_tokens)
+
+    await backend.vision_encoders()  # the projector loaded before any arm
+    idle = not engine._streams
+    reference = await request()
+    again = await request()
+    arms: dict = {}
+    skipped: dict = {}
+    seats = int(backend._pool_size)
+    streams = int(backend.config.model.vision_batched_max_streams)
+    if seats < 2:
+        why = (
+            f"{seats} seat: a neighbour needs another "
+            "(--set resources.max_concurrent_requests=2)"
+        )
+        skipped = {name: why for name in GATE_ARMS}
+    else:
+        theirs, got, ov = await overlap(
+            engine,
+            lambda: text_completion(NEIGHBOUR_TEXT, a.beside_tokens),
+            request,
+            a.neighbour_at,
+        )
+        arms["beside_text"] = {**got, **ov, "neighbour": theirs}
+        if streams < 2:
+            skipped["beside_image"] = (
+                f"vision_batched_max_streams {streams}: one image at a time "
+                "(--set model.vision_batched_max_streams=2)"
+            )
+        else:
+            theirs, got, ov = await overlap(
+                engine,
+                lambda: vision(backend, other, a.beside_question, a.beside_tokens),
+                request,
+                a.neighbour_at,
+            )
+            arms["beside_image"] = {**got, **ov, "neighbour": theirs}
+    return {
+        "engine_idle_for_reference": idle,
+        "seats": seats,
+        "vision_streams": streams,
+        "reference": reference,
+        "reference_again": again,
+        "arms": arms,
+        "verdict": judge_gate(reference, again, arms, skipped),
     }
 
 
@@ -316,7 +544,7 @@ async def neighbour(backend, a) -> dict:
 
     async def stream_a():
         if a.neighbour == "vision":
-            return (await vision(backend, image, a.question, a.neighbour_tokens, True))[
+            return (await vision(backend, image, a.question, a.neighbour_tokens))[
                 "text"
             ]
         r = await run_completion(
@@ -325,14 +553,6 @@ async def neighbour(backend, a) -> dict:
         return (
             getattr(r, "text", None) if getattr(r, "text", None) is not None else r[0]
         )
-
-    def decoding_tokens() -> int:
-        eng = backend._engine
-        best = 0
-        for s in list(eng._streams.values()):
-            if s.phase.name == "DECODING":
-                best = max(best, len(s.completion_tokens))
-        return best
 
     engine = backend._engine
     image_rows: list = []  # A's progress when another seat's image decoded
@@ -351,22 +571,13 @@ async def neighbour(backend, a) -> dict:
 
     async def beside(other_work):
         image_rows.clear()
-        task = asyncio.create_task(stream_a())
-        t0 = time.monotonic()
-        while decoding_tokens() < a.neighbour_at and not task.done():
-            if time.monotonic() - t0 > 600:
-                break
-            await asyncio.sleep(0.005)
-        at_start = decoding_tokens()
-        live_at_start = not task.done()
-        info = await other_work()
-        at_end = decoding_tokens()
-        live_at_end = not task.done()
-        text = await task
+        text, info, ov = await overlap(engine, stream_a, other_work, a.neighbour_at)
         return text, {
-            "a_tokens_at_install_start": at_start,
-            "a_tokens_at_install_end": at_end,
-            "a_live_through_install": live_at_start and live_at_end,
+            "a_tokens_at_install_start": ov["neighbour_tokens_at_start"],
+            "a_tokens_at_install_end": ov["neighbour_tokens_at_end"],
+            "a_live_through_install": (
+                ov["neighbour_live_at_start"] and ov["neighbour_live_at_end"]
+            ),
             # A's tokens (each other DECODING stream's) when the image decoded
             "image_decoded_beside": list(image_rows),
             "other": info,
@@ -378,19 +589,12 @@ async def neighbour(backend, a) -> dict:
         lambda: install_only(backend, other, a.question)
     )
     with_full, full_info = await beside(
-        lambda: vision(backend, other, a.question, a.max_tokens, True)
+        lambda: vision(backend, other, a.question, a.max_tokens)
     )
 
-    async def text_b():
-        try:
-            r = await run_completion(
-                NEIGHBOUR_CONTROL, max_tokens=a.max_tokens, temperature=0.0, effort=0
-            )
-        except Exception as exc:  # noqa: BLE001 -- an OCR model looping on text
-            return {"error": f"{type(exc).__name__}: {exc}"}
-        return {"text": getattr(r, "text", None)}
-
-    with_text, text_info = await beside(text_b)
+    with_text, text_info = await beside(
+        lambda: text_completion(NEIGHBOUR_CONTROL, a.max_tokens)
+    )
     other_cells = int(install_info["other"]["n_tokens"]) + int(
         install_info["other"]["cell_debt"]
     )
@@ -608,14 +812,31 @@ def main() -> None:
     ap.add_argument("--neighbour", choices=("text", "vision"), default="text")
     ap.add_argument("--neighbour-tokens", type=int, default=200)
     ap.add_argument(
+        "--beside-tokens",
+        type=int,
+        default=1024,
+        help="the V3 gate's neighbours' budget: long, so they outlast the request",
+    )
+    ap.add_argument(
+        "--beside-question",
+        default=BESIDE_QUESTION,
+        help="the V3 gate's image neighbour's question (on --other-image)",
+    )
+    ap.add_argument(
         "--neighbour-at", type=int, default=24, help="A's tokens before the install"
     )
     ap.add_argument(
-        "--only", default="batched,private,neighbour,session", help="scenarios to run"
+        "--only",
+        default=",".join(SCENARIOS),
+        help=f"scenarios to run, of {', '.join(SCENARIOS)}",
     )
     ap.add_argument("--force-spares", action="store_true")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    unknown = sorted(set(a.only.split(",")) - set(SCENARIOS))
+    if unknown:
+        # "private" went with the private vision path (2026-12-21)
+        ap.error(f"no scenario {', '.join(unknown)}: the scenarios are {SCENARIOS}")
 
     logging.basicConfig(
         level=logging.INFO,
@@ -645,20 +866,9 @@ def main() -> None:
         backend = await _get_backend()
         record["boot_s"] = round(time.monotonic() - t0, 1)
         record["profile"] = str(getattr(backend._engine, "profile", None))
-        image = Path(a.image).read_bytes()
         if "batched" in only:
-            record["batched"] = await vision(
-                backend, image, a.question, a.max_tokens, True
-            )
+            record["batched"] = await gate(backend, a)
             record["batched_stats"] = dict(backend._vision_batched_stats or {})
-        if "private" in only:
-            record["private"] = await vision(
-                backend, image, a.question, a.max_tokens, False
-            )
-            if "batched" in only:
-                record["batched_equals_private"] = (
-                    record["batched"]["text"] == record["private"]["text"]
-                )
         if "neighbour" in only:
             record["neighbour"] = await neighbour(backend, a)
         if "session" in only:

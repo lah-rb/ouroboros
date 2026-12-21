@@ -1,7 +1,8 @@
 """LLMVP calls ouro_llama by ouro's own names.
 
-OuroLlama (ouro_llama/compat.py) adds the token ledger, eval, generate and
-sibling contexts to ouro's Model / Context / Batch; everything else is reached
+OuroLlama (ouro_llama/compat.py) adds the token ledger, eval and generate
+to ouro's Model / Context / Batch (its sibling contexts went with the private
+vision path, 2026-12-21); everything else is reached
 as ``_model`` / ``_ctx`` / ``_batch`` and called by ouro's names
 (``tokenize(add_special=, parse_special=)``, ``special("bos")``,
 ``int("n_batch")``, the ``n_vocab`` value).
@@ -19,7 +20,7 @@ def test_ouro_llama_adds_what_the_backend_calls():
     the backend on the primary or a vision context."""
     from ouro_llama import compat
 
-    for name in ("eval", "generate", "reset", "sibling", "rebuild_context"):
+    for name in ("eval", "generate", "reset", "rebuild_context"):
         assert callable(getattr(compat.OuroLlama, name)), name
 
 

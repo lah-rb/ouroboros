@@ -213,8 +213,9 @@ model:
   context_refresh_drain_s: 300
   # VISION. muse was the most faithful figure transcriber in the 2026-08-11
   # bake-off (145/192). The projector is 1.40GB and binds the MODEL, not a
-  # context, so it costs no second weight load — just a private single-seq
-  # context that the pool never sees. Budget sweep 2026-08-12: no ceiling,
+  # context, so it costs no second weight load (until 2026-12-21 a private
+  # single-seq context that the pool never saw came with it; since then a
+  # figure's cells live in the text pool, on a seat). Budget sweep 2026-08-12: no ceiling,
   # answers a dense figure in ~1500 tokens (3200 and 6400 both stop naturally).
   #
   # PROVEN THROUGH THE ENDPOINT 2026-08-12: the same 10 held-out figures and
@@ -223,15 +224,16 @@ model:
   # blind), but well inside the band — the endpoint assembles the prompt the
   # way the direct harness does.
   #
-  # vision_n_ctx raised 8192 -> 131072, the model's trained ceiling, which is
-  # the standing practice once a model has been proven on the framework. It is
-  # LAZY: nothing is allocated until the first vision request, and the text
-  # path never touches it. Once built it holds its own KV for the process
-  # lifetime — ~7GB at this ceiling, on top of the text path's ~30GB against a
-  # 123.7GB budget. Headroom for many images in one request, or a long
-  # transcription turn, instead of one figure and a short answer.
+  # vision_n_ctx was raised 8192 -> 131072, the model's trained ceiling (the
+  # private vision context's window, ~7GB of lazy KV at that ceiling), until
+  # the private path went on 2026-12-21. Batched vision is the only path since:
+  # a figure's cells live in the text pool (n_ctx), so many images in one
+  # request or a long transcription turn now need room there. The pool and its
+  # seats are not re-sized for it here: that is this machine's measurement
+  # (reference.yaml, A VISION MODEL, V2), with its vision_first_request_bytes
+  # (V4; unset, so the governor prices it). The projector alone puts the
+  # model on the batched path (vision_batched went on 2026-12-21).
   mmproj_path: /home/lah-rb/models/mmproj-kquant.gguf
-  vision_n_ctx: 131072
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

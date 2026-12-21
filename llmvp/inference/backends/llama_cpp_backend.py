@@ -3,8 +3,9 @@
 Llama.cpp Backend Implementation
 
 One context serves every stream: the batched decode engine
-(inference/batched_engine.py) decodes N working sequences per step.
-Private vision contexts share the primary's weights.
+(inference/batched_engine.py) decodes N working sequences per step, vision
+streams too (an image's cells on a seat; the private vision contexts went on
+2026-12-21).
 """
 
 import asyncio
@@ -51,6 +52,7 @@ from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.generate_options import PRIVATE_LOOP_FIELDS, GenerateOptions
 from inference.token_pipeline import TokenPipeline, build_capture_meta
+from inference.vision_phases import VisionPhases
 
 log = logging.getLogger("llm-mvp")
 
@@ -267,9 +269,9 @@ class LlamaCppBackend:
     One primary ``Llama`` instance loads the model weights and owns the
     ONE context the batched decode engine runs every seat on (ONE
     context, N working seqs, one llama_decode per step — the
-    llama-server slot pattern; see inference/batched_engine.py). Private
-    vision contexts share the same weights. Hybrid/recurrent models run
-    the restricted profile (cache_strategy hybrid_batched).
+    llama-server slot pattern; see inference/batched_engine.py), vision
+    streams included. Hybrid/recurrent models run the restricted profile
+    (cache_strategy hybrid_batched).
     """
 
     #: The name the boot and shutdown logs give this backend.
@@ -294,28 +296,30 @@ class LlamaCppBackend:
         self._spec: Any = None
         self._engine_seats: List[Any] = []  # SeqSlot seats (batched mode)
         self._batched_map: Any = None  # memoized SeqMap (batched mode)
-        # The vision POOL: N private single-seq contexts, checked out one
-        # owner at a time. None until the first vision request builds it.
-        # Never a seat and never in _pool_queue (see _create_vision_instance
-        # for why that would corrupt the text path's KV bands); shutdown
-        # closes every one explicitly.
-        self._vision_instances: list = []
-        self._vision_pool: Optional[asyncio.Queue] = None
         # The vision paths (core.config.VISION_PATHS) this model has served a
         # request on, added by core/inference.py run_vision_completion: each
         # path's lazy buffers exist from its first request on (the encoder
-        # pool, the private contexts), and the memory governor stops holding
-        # memory free for that path (core/resident_models.py).
+        # pool), and the memory governor stops holding memory free for that
+        # path (core/resident_models.py).
         self.vision_paths_served: set = set()
-        # The vision request paths' counters, kept per model and filled by
-        # core/inference.py (None until the path's first request; health
-        # reports the batched path's from then on). The model's ONE pool of
-        # projector copies, shared by the private contexts and batched vision
+        # The batched vision path's counters, kept per model and filled by
+        # core/inference.py (None until its first request; health reports
+        # them from then on). The model's ONE pool of projector copies
         # (vision_encoders(), made at the first vision request). The
         # projector for head images (knowledge.images) is made at the first
-        # pin. shutdown() closes the projectors.
-        self._vision_private_stats: Optional[dict] = None
+        # pin. shutdown() closes the projectors. (The private vision path's
+        # contexts, their pool and its counters went on 2026-12-21.)
         self._vision_batched_stats: Optional[dict] = None
+        # The batched vision path's gate and phase record, this model's own
+        # (core/inference.py _run_vision_batched): at most
+        # model.vision_batched_max_streams of its vision requests inside the
+        # path at once, and where their time goes (inference/vision_phases.py).
+        # Until 2026-12-21 both were process-wide: one semaphore sized by the
+        # first config that used it, and one record that would have blended a
+        # hot secondary's requests into the primary's once secondaries served
+        # batched. They go with the backend, so a swap starts both afresh.
+        self.vision_streams = asyncio.Semaphore(config.model.vision_batched_max_streams)
+        self.vision_phases = VisionPhases()
         self._vision_encoder_pool: Any = None
         self._head_encoder: Any = None
         self._tokenizer = None
@@ -349,13 +353,11 @@ class LlamaCppBackend:
         # cache's are the engine's). Runaway captures indicate generation
         # pathologies.
         self._h_runaway_captures = 0
-        # Fatal decode failures (llama_decode -3/-2 — the Metal error latch) on
-        # the private vision contexts; the shared context's, its heals and the
-        # heal-then-fail-again count are the engine's (BatchedEngine._on_fatal).
+        # Fatal decode failures (llama_decode -3/-2 — the Metal error latch) in
+        # the private generation loop (generate_stream_sync); the shared
+        # context's, its heals and the heal-then-fail-again count are the
+        # engine's (BatchedEngine._on_fatal).
         self._h_decode_failures = 0
-        # Private vision contexts replaced after such a failure
-        # (_replace_vision_instance).
-        self._h_vision_context_refreshes = 0
         # Set once the engine's heal-then-fail-again count reached its limit
         # and the process was told to stop (_declare_unservable).
         self._unservable = False
@@ -516,8 +518,6 @@ class LlamaCppBackend:
         self._read_points: Dict[str, int] = {}
         self._h_reasoning_kept: Dict[HeadKept, int] = {why: 0 for why in HeadKept}
         self._h_refresh_deferred = 0
-        # One builder of the vision contexts at a time (_build_vision_pool).
-        self._spawn_lock: asyncio.Lock = asyncio.Lock()
         # Proactive in-process context refresh (see _refresh_loop). Pre-empts the
         # LLMVP-process rot — BOTH stub-emission AND no-task-confusion thrashing —
         # before it spoils a run; a premature ~0.85s refresh beats a spoiled mission.
@@ -605,9 +605,9 @@ class LlamaCppBackend:
         # generate_stream_async: generation_guard(stream=True)), one per
         # stream. The seat reaper compares THIS with the engine's live streams
         # (counter drift): _active_generations is no measure of streams, since
-        # a session turn holds its own guard around its stream's, and a
-        # private vision request or a seat's control op holds one and no
-        # stream.
+        # a session turn holds its own guard around its stream's, a batched
+        # vision request holds one around its install and its stream's, and
+        # a seat's control op holds one and no stream.
         self._stream_guards: int = 0
         self._checked_out: int = 0
         self._drain_event: asyncio.Event = asyncio.Event()
@@ -836,7 +836,7 @@ class LlamaCppBackend:
             )
 
     # ------------------------------------------------------------------
-    # Vision (mtmd) — a private single-seq instance, never in the pool
+    # Vision (mtmd): the projector copies; images install on a seat
     # ------------------------------------------------------------------
 
     def _check_projector_device(self) -> None:
@@ -870,48 +870,12 @@ class LlamaCppBackend:
             "" if opt else " (mtmd's default; this bundle cannot place it elsewhere)",
         )
 
-    def _create_vision_instance(self, primary: Any) -> Any:
-        """A private single-sequence vision instance for the renderer-driven
-        private path: a second context on the primary's weights
-        (``primary.sibling``, n_seq_max 1, vision_n_ctx). Its encodes lease a
-        projector copy from the model's pool (``vision_encoders``).
-
-        WHY THIS IS NOT A SEAT, AND MUST NEVER BECOME ONE. The private path
-        works on seq 0 and keeps its token ledger on the Llama object; a
-        context of its own with ``n_seq_max=1`` makes seq 0 the only sequence
-        it can reach, so nothing it does to its memory touches the batched
-        context's heads and seats.
-
-        The projector binds the MODEL, not a context (mtmd_init_from_file), so
-        this costs one small context, never a second weight load or a
-        projector copy.
-
-        Every split mode builds it. Under split_mode tensor llama.cpp's
-        tensor-parallel ("meta") backend aborted on a second context in
-        2026-09 (GGML_ASSERT(meta_buf_ctx->bufs[i])) and this refused one;
-        on bundle fork-b11372 a second context builds (2026-12-13: qwen3.8-27b
-        at its 262,144-token primary plus a vision-sized context and the
-        projector, and two 131,072 contexts, the September case), and
-        qwen3.8-27b-cuda-translate answered vision through this path.
-        """
-        mcfg = self.config.model
-        n_ctx = mcfg.vision_n_ctx
-        inst = primary.sibling(n_ctx=n_ctx, n_seq_max=1)
-        inst._n_ctx_seq = n_ctx
-        inst._persona_n_ctx = None
-        # Set by _mark_decode_failure; the pool replaces such a context
-        # before it serves again (acquire_vision_instance).
-        inst._needs_context_refresh = False
-        log.info("👁  Vision instance ready — private context n_ctx=%d", n_ctx)
-        return inst
-
     async def vision_encoders(self) -> Any:
         """The model's ONE pool of projector copies (MtmdEncoderPool,
         model.vision_encoders), made and loaded at its first use and kept
-        until shutdown: the private vision contexts and batched vision each
-        lease a copy from it for a request's tokenize + encode + install. A
-        copy binds the model (mtmd_init_from_file), not a llama context, so
-        one copy serves either path."""
+        until shutdown: a batched vision request leases a copy from it for
+        its tokenize + encode + install. A copy binds the model
+        (mtmd_init_from_file), not a llama context."""
         from inference.vision_batched import MtmdEncoderPool
 
         mcfg = self.config.model
@@ -930,113 +894,6 @@ class LlamaCppBackend:
         pool = self._vision_encoder_pool
         await pool.ensure(self._primary_instance._model)
         return pool
-
-    async def _build_vision_pool(self) -> None:
-        """Build the vision contexts on first use (idempotent).
-
-        Lazy so a config that declares a projector pays nothing until a vision
-        request actually arrives. Built under BOTH the spawn lock (one builder)
-        and the generation guard — creating a context while a generation is
-        live on the same Metal device crashes ggml.
-        """
-        if self._vision_pool is not None:
-            return
-        if not self.config.model.mmproj_path:
-            raise RuntimeError(
-                "vision is not configured: set model.mmproj_path for "
-                f"{self.config.model.name!r}"
-            )
-
-        async with self._spawn_lock:
-            if self._vision_pool is not None:  # re-check under the lock
-                return
-            width = self.config.model.vision_pool_size
-            pool: asyncio.Queue = asyncio.Queue()
-            built: list = []
-            async with self.generation_guard():
-                for _ in range(width):
-                    inst = self._create_vision_instance(self._primary_instance)
-                    built.append(inst)
-                    pool.put_nowait(inst)
-            self._vision_instances = built
-            self._vision_pool = pool
-            log.info(
-                "👁️  vision pool ready: %d context(s) @ n_ctx %d",
-                width,
-                self.config.model.vision_n_ctx,
-            )
-
-    @contextlib.asynccontextmanager
-    async def acquire_vision_instance(self):
-        """Check out ONE vision context for the life of a request.
-
-        THE EXCLUSION IS THE POINT, not just the concurrency. Before this,
-        every vision request shared one instance and nothing serialized them:
-        ``generation_guard`` is a COUNTING guard (it holds off drains,
-        and deliberately lets generations run together), so two
-        concurrent vision calls landed on the same Llama object and raced on
-        the handler's own token ledger — ``n_tokens`` and ``input_ids`` — plus
-        its KV. It never fired only because every caller so far is sequential:
-        fig_review loops figures one at a time. A queue gives exactly one
-        owner per context, so the race is gone at width 1 and the pool is
-        genuinely parallel above it.
-
-        The instance is returned even when the request raises; losing one to
-        an exception would shrink the pool silently until vision deadlocked.
-
-        A context whose decode failed (_mark_decode_failure: the Metal latch,
-        an allocation failure) is closed and replaced before it is handed out
-        again, the engine's rule for a context that failed: it serves no
-        request until rebuilt (_replace_vision_instance).
-        """
-        await self._build_vision_pool()
-        assert self._vision_pool is not None
-        inst = await self._vision_pool.get()
-        try:
-            if inst._needs_context_refresh:
-                inst = await self._replace_vision_instance(inst)
-            yield inst
-        finally:
-            # CLEAR THE CONTEXT BEFORE THE NEXT OWNER TAKES IT. A vision
-            # request is one image and one answer — there is no prefix worth
-            # carrying over — but the token ledger and KV persist on the
-            # instance, and for a DEEPSTACK projector (qwen3vl_merger,
-            # clip.vision.is_deepstack_layers) the position accounting drifts
-            # across the image-embedding splice. Measured 2026-08-23 on
-            # qwen3.8-27b: request 1 answered, requests 2+ died with
-            # `find_slot: non-consecutive token position` ->
-            # `mtmd_helper_eval_chunk_single: Media evaluation failed with
-            # error code -1`, permanently, for the life of the process. Muse
-            # tolerates the carry-over, which is why this went unseen: every
-            # caller so far served one family. The ledger is rewound and the
-            # KV cells cleared.
-            try:
-                soft_reset(inst)
-                inst._ctx.memory_clear(True)
-            except Exception:  # noqa: BLE001 — never lose an instance to cleanup
-                log.debug("vision context clear failed", exc_info=True)
-            self._vision_pool.put_nowait(inst)
-
-    async def _replace_vision_instance(self, failed: Any) -> Any:
-        """Close a private vision context whose decode failed and build its
-        replacement in its place, under the spawn lock and the generation
-        guard as the pool's build is. The failed context is closed first, so
-        its memory is free for the new one. A build that fails raises to the
-        request; the closed context, still marked, goes back to the pool and
-        the next request tries again, so the pool never shrinks."""
-        async with self._spawn_lock:
-            async with self.generation_guard():
-                self._close_shared_context(failed)
-                fresh = self._create_vision_instance(self._primary_instance)
-        self._vision_instances = [
-            fresh if v is failed else v for v in self._vision_instances
-        ]
-        self._h_vision_context_refreshes += 1
-        log.warning(
-            "🩹 private vision context replaced after a fatal decode (#%d)",
-            self._h_vision_context_refreshes,
-        )
-        return fresh
 
     # ------------------------------------------------------------------
     # The batched engine: its seq map, heads and seats
@@ -1382,8 +1239,10 @@ class LlamaCppBackend:
         seq_map = self._batched_seq_map()
 
         heads: Dict[str, PersonaHead] = {}
-        if self.config.model.vision_batched:
-            # BATCHED VISION: a synthetic persona with an EMPTY head.
+        if self.config.model.mmproj_path:
+            # BATCHED VISION (every model with a projector, since 2026-12-21;
+            # model.vision_batched until then): a synthetic persona with an
+            # EMPTY head.
             # prepare_seat skips the memory_seq_cp entirely when a head
             # holds zero tokens, so no band seq is consumed (seq=-1 is
             # never dereferenced) and the seq map is untouched — a vision
@@ -1684,7 +1543,7 @@ class LlamaCppBackend:
     def _repetition_guard(self) -> Optional[RepetitionGuard]:
         """A fresh degenerate-repetition guard for one generation, from
         config.generation; None when the config turns it off. The engine's
-        streams and the vision loop both build theirs here."""
+        streams and the private generation loop both build theirs here."""
         gen_cfg = self.config.generation
         if not gen_cfg.repetition_guard_enabled:
             return None
@@ -2466,11 +2325,12 @@ class LlamaCppBackend:
         return getattr(exc, "rc", 0) in (-3, -2, -1)
 
     def _mark_decode_failure(self, inst: Any, exc: Exception) -> None:
-        """Record a fatal decode failure on a private vision context and flag
-        it. The Metal backend's sticky error latch means THIS context will fail
-        every subsequent decode, so the pool replaces it before it is handed
-        out again (acquire_vision_instance). The failing request still errors
-        (the caller sees it)."""
+        """Record a fatal decode failure in the private generation loop
+        (generate_stream_sync) and flag the context it drove. The Metal
+        backend's sticky error latch means THAT context will fail every
+        subsequent decode. The failing request still errors (the caller sees
+        it). (Until 2026-12-21 the private vision pool read the flag and
+        replaced the context before handing it out again.)"""
         self._h_decode_failures += 1
         inst._needs_context_refresh = True
         log.error(
@@ -3453,11 +3313,10 @@ class LlamaCppBackend:
         return
 
     async def shutdown(self) -> None:
-        """Clean up the engine, the vision contexts and the primary.
+        """Clean up the engine, the projectors and the primary.
 
-        The vision contexts are freed first, then the primary instance
-        (which owns the model weights) is closed last to avoid
-        use-after-free.
+        The projectors are freed first, then the primary instance (which
+        owns the model weights) is closed last to avoid use-after-free.
         """
         if self._refresh_loop_task is not None:
             self._refresh_loop_task.cancel()
@@ -3484,19 +3343,15 @@ class LlamaCppBackend:
                 log.exception("DFlash drafter close failed at shutdown")
             self._spec = None
 
-        # Free the projectors and the vision contexts FIRST — each binds the
-        # shared model. EVERY one, not just the first: a context left behind
-        # is wired GPU memory with no handle left, which is the leak class the
-        # factory's teardown latch exists for.
+        # Free the projectors FIRST — each binds the shared model. EVERY one,
+        # not just the first: a copy left behind is wired GPU memory with no
+        # handle left, which is the leak class the factory's teardown latch
+        # exists for.
         for enc in (self._vision_encoder_pool, self._head_encoder):
             if enc is not None:
                 enc.close()
         self._vision_encoder_pool = None
         self._head_encoder = None
-        for vinst in self._vision_instances:
-            self._close_shared_context(vinst)
-        self._vision_instances = []
-        self._vision_pool = None
 
         # Free the primary instance (model + context).
         if self._primary_instance is not None:
@@ -3909,30 +3764,26 @@ class LlamaCppBackend:
         # is correct for a text-only load and must stay, so the projector is
         # added HERE instead, where we know we are actually going to load it.
         # Step-3.7's projector is 7.92GB, so under-counting is not academic.
-        # EVERY COPY: one projector upload per encoder (each private vision
-        # context makes its own, and the batched encoder pool one a member),
-        # and each private context's KV at this model's KV a token. Priced by
-        # the one function the memory governor prices with
-        # (core/resident_models.vision_cost): a preflight that priced one copy
-        # approved paddle's pool of 4 at "1.49GB OK" and then OOMed the
-        # process while building it.
+        # EVERY COPY: one projector upload per encoder (the head-image
+        # encoder, and the batched encoder pool one a member). An image's cells
+        # are the text KV above. Priced by the one function the memory governor
+        # prices with (core/resident_models.vision_cost): a preflight that
+        # priced one copy approved paddle's pool of 4 at "1.49GB OK" and then
+        # OOMed the process while building it. (Until 2026-12-21 each private
+        # vision context's KV was priced here too.)
         vision_bytes = 0
         if self.config.model.mmproj_path:
             from core.resident_models import vision_copies, vision_cost
 
-            per_tok = kv_bytes // m.n_ctx if kv_bytes and m.n_ctx else 0
-            vision_bytes = vision_cost(self.config, per_tok).total
+            vision_bytes = vision_cost(self.config).total
             copies = vision_copies(self.config)
 
         total_gb = (kv_bytes + weights_bytes + vision_bytes) / 1e9
         if vision_bytes:
             log.info(
-                "👁  Vision adds %.2fGB to the preflight (%d projector "
-                "copies + %d x %d-token contexts)",
+                "👁  Vision adds %.2fGB to the preflight (%d projector copies)",
                 vision_bytes / 1e9,
                 copies.at_load + copies.lazy,
-                copies.contexts,
-                self.config.model.vision_n_ctx,
             )
 
         # ── A PROBE-VERIFIED CEILING OUTRANKS THE ARITHMETIC ─────────
@@ -4157,33 +4008,6 @@ class LlamaCppBackend:
         return
 
     # ------------------------------------------------------------------
-    # Context teardown (the private vision contexts)
-    # ------------------------------------------------------------------
-
-    def _close_shared_context(self, inst: Any) -> None:
-        """Free the C-level resources of a shared instance.
-
-        Resources are closed in reverse creation order so that
-        objects referencing the context are released before the
-        context itself is freed.
-        """
-        try:
-            # The sampling context generate() builds
-            obj = getattr(inst, "_sampling_ctx", None)
-            if obj is not None:
-                with contextlib.suppress(Exception):
-                    obj.close()
-                inst._sampling_ctx = None
-            if inst._ctx is not None:
-                inst._ctx.close()
-                inst._ctx = None
-            if inst._batch is not None:
-                inst._batch.close()
-                inst._batch = None
-        except Exception as exc:
-            log.warning(f"⚠️ Error closing shared context: {exc}")
-
-    # ------------------------------------------------------------------
     # Generation
     # ------------------------------------------------------------------
 
@@ -4192,8 +4016,9 @@ class LlamaCppBackend:
         SamplingParams field names, which are the config's own: the request's
         ``temp`` and the config's generation settings.
         ``inference.batched_engine.build_sampling_params`` builds the
-        SamplingParams from it, for the engine's streams and the private vision
-        loop alike; ``max_tokens`` and stops are the callers' own loops."""
+        SamplingParams from it, for the engine's streams and the private
+        generation loop alike; ``max_tokens`` and stops are the callers' own
+        loops."""
         gen = self.config.generation
         kwargs: dict[str, Any] = {
             "temp": float(temperature),
@@ -4276,9 +4101,13 @@ class LlamaCppBackend:
         temperature: float,
         options: GenerateOptions = GenerateOptions(),
     ) -> Iterator[str]:
-        """Synchronous streaming text generation (the private vision path),
-        registered with the peek registry as it streams. The generation itself is
-        ``_generate_stream_sync_body`` (see its docstring).
+        """Synchronous streaming text generation on a context of its own,
+        outside the engine, registered with the peek registry as it streams.
+        The generation itself is ``_generate_stream_sync_body`` (see its
+        docstring). It was the private vision path's; since that path went
+        (2026-12-21) nothing in production drives it, and the session-layer
+        tests drive it as the engine stream's stand-in
+        (tests/test_session_replay_invariant.py).
 
         This loop serves the options in ``PRIVATE_LOOP_FIELDS``; a request
         that sets any other (a head swap, a grammar, a ban sampler, sampler
@@ -4369,10 +4198,10 @@ class LlamaCppBackend:
         instance._last_temperature = None
 
         # The whole prompt is evaluated: nothing of it sits in the KV ahead of
-        # it. ``static_in_prompt`` False (the private vision path, and the
-        # session tests that drive this loop) means the prompt is appended
-        # after what the context already holds, so the KV base is its current
-        # occupancy; True counts from an empty context.
+        # it. ``static_in_prompt`` False (the session tests that drive this
+        # loop; the private vision path's until 2026-12-21) means the prompt is
+        # appended after what the context already holds, so the KV base is its
+        # current occupancy; True counts from an empty context.
         static_in_prompt = options.static_in_prompt
         dynamic_tokens = list(prompt_tokens)
 
@@ -4610,8 +4439,9 @@ class LlamaCppBackend:
 
         The async wrappers are the only sanctioned serving entry points:
         they hold generation_guard, whose count a refresh drain waits on.
-        (generate_sync / generate_stream_sync drive a private vision
-        context directly, outside the engine.)
+        (generate_sync / generate_stream_sync drive a context directly,
+        outside the engine: no production caller since the private vision
+        path went, 2026-12-21.)
 
         ``options.nested_guard`` marks a call made from inside an enclosing
         generation_guard (session_turn) — the guard then only balances the
@@ -5128,17 +4958,16 @@ class LlamaCppBackend:
         info["flow_hits"] = _engine_count("h_flow_hits")
         info["flow_evicts"] = _engine_count("h_flow_evicts")
         info["runaway_captures"] = self._h_runaway_captures
-        # Fatal decodes on the shared context and the vision contexts, their
-        # heals (the engine's rebuilds, the vision contexts replaced) and the
-        # engine's heal-then-fail-again count.
+        # Fatal decodes on the shared context and in the private generation
+        # loop, the shared context's heals (the engine's rebuilds) and the
+        # engine's heal-then-fail-again count. (Until 2026-12-21 the private
+        # vision contexts' failures and replacements were counted here too.)
         info["decode_failures"] = self._h_decode_failures + _engine_count(
             "h_decode_failures"
         )
         info["unhealed_decode_failures"] = _engine_count("h_unhealed_decode_failures")
         info["unservable"] = self._unservable
-        info["latch_heals"] = self._h_vision_context_refreshes + _engine_count(
-            "h_latch_heals"
-        )
+        info["latch_heals"] = _engine_count("h_latch_heals")
         info["final_channel_stops"] = self._h_final_channel_stops
         info["context_refreshes"] = self._h_context_refreshes
         info["requests_since_refresh"] = self._h_requests_since_refresh

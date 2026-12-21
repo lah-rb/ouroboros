@@ -89,8 +89,7 @@ _CPU_DEVICE = -1
 
 # The image encoder's compute buffer for a model whose config declares no
 # measured vision_first_request_bytes: what its first vision request allocates
-# on the projector's device beyond the projector and vision contexts the formula
-# prices. Muse's encoder took 1,256 MiB for a 3,185-token figure (2026-12-12,
+# on the projector's device beyond the projector copies the formula prices. Muse's encoder took 1,256 MiB for a 3,185-token figure (2026-12-12,
 # ~/tmp/editing_pass/gpu/layer); this is that, rounded up. A guess for
 # any other model, which is why a measured figure in the config replaces it.
 UNMEASURED_ENCODER_BYTES = 1536 * 1024**2
@@ -261,8 +260,7 @@ def footprint_by_device(config: Any) -> dict:
     on CUDA1, so admission refused paddle on the card that had room and
     would have admitted it on the one that was full.
 
-    ``_create_vision_instance`` builds its context from the primary's model
-    (placed correctly), but the projector goes where mtmd puts it: the device
+    The projector goes where mtmd puts it: the device
     ``vision_projector_device`` names (the shim's mtmd "device" option), else
     mtmd's default, the first GPU (device 0), whatever main_gpu says. Charging
     the projector to the model's device would under-count the device it
@@ -284,22 +282,19 @@ def footprint_by_device(config: Any) -> dict:
 
 @dataclass(frozen=True)
 class VisionCopies:
-    """The vision copies a config builds, counted where each is made.
+    """The projector copies a config builds, counted where each is made.
 
     ``at_load``: projector copies made while loading: the head-image encoder
     (knowledge.images; backend ``_head_image_encoder``), kept for re-pins. It
     is not one of the pool's: its image budget is knowledge.image_max_tokens.
     ``lazy``: projector copies the first vision request makes: the model's
     one encoder pool (``vision_encoders`` copies; backend ``vision_encoders``),
-    which the private contexts and batched vision share.
-    ``contexts``: the private vision contexts, ``vision_n_ctx`` cells of KV
-    each (backend ``_build_vision_pool`` builds them all at the first private
-    request).
+    which batched vision leases from. Every model with a projector serves
+    vision requests (since 2026-12-21), so every one builds it.
 
-    Worst case on purpose, because an under-count is what fails: a primary
-    with ``vision_batched`` builds the private contexts as well once an
-    install fails or every seat is busy, or whenever it serves as a secondary
-    (batched vision is the primary's only). Every split mode builds them.
+    An image's cells live in the text pool (n_ctx), so the vision path adds no
+    KV of its own. (Until 2026-12-21 the private path's single-sequence
+    contexts were a third term, ``vision_n_ctx`` cells each.)
 
     Not counted, because nothing on disk says how big they are: the encoders'
     compute buffers (UNMEASURED_ENCODER_BYTES each stands in for them in the
@@ -307,7 +302,6 @@ class VisionCopies:
 
     at_load: int
     lazy: int
-    contexts: int
 
 
 def vision_copies(config: Any) -> VisionCopies:
@@ -315,36 +309,32 @@ def vision_copies(config: Any) -> VisionCopies:
     projector."""
     mcfg = config.model
     if not mcfg.mmproj_path:
-        return VisionCopies(at_load=0, lazy=0, contexts=0)
+        return VisionCopies(at_load=0, lazy=0)
     return VisionCopies(
         at_load=1 if config.knowledge.images else 0,
         lazy=mcfg.vision_encoders,
-        contexts=mcfg.vision_pool_size,
     )
 
 
 @dataclass(frozen=True)
 class VisionCost:
-    """Bytes of every vision copy ``config`` builds (vision_copies), by when
-    it is made: projector copies (the projector file's size each, on the
-    projector's device) and the private contexts' KV (where the weights are).
-    THE one price of the vision path: the memory governor places it per
-    device (_priced_by_device), the backend's KV preflight takes the total."""
+    """Bytes of every projector copy ``config`` builds (vision_copies), by
+    when it is made: the projector file's size each, on the projector's
+    device. THE one price of the vision path: the memory governor places it
+    per device (_priced_by_device), the backend's KV preflight takes the
+    total."""
 
     projector_at_load: int
     projector_lazy: int
-    contexts_lazy: int
 
     @property
     def total(self) -> int:
-        return self.projector_at_load + self.projector_lazy + self.contexts_lazy
+        return self.projector_at_load + self.projector_lazy
 
 
-def vision_cost(config: Any, per_tok: int) -> VisionCost:
-    """The vision path's price for ``config`` at ``per_tok`` bytes of KV a
-    token (the text context's figure: a vision context is built on the same
-    model). An unreadable projector is not counted (a warning; its load fails
-    anyway)."""
+def vision_cost(config: Any) -> VisionCost:
+    """The vision path's price for ``config``. An unreadable projector is not
+    counted (a warning; its load fails anyway)."""
     copies = vision_copies(config)
     projector = 0
     if copies.at_load or copies.lazy:
@@ -358,7 +348,6 @@ def vision_cost(config: Any, per_tok: int) -> VisionCost:
     return VisionCost(
         projector_at_load=projector * copies.at_load,
         projector_lazy=projector * copies.lazy,
-        contexts_lazy=int(per_tok) * config.model.vision_n_ctx * copies.contexts,
     )
 
 
@@ -386,11 +375,9 @@ def _priced_by_device(config: Any) -> tuple[dict, dict]:
     """(what loading ``config`` allocates, keyed by device; what the first
     request on each of its vision paths allocates, ``{path: {device:
     bytes}}``), as priced: weights + text KV + the projector copies made at
-    load; the encoder pool's projector copies on the first path the model
-    serves (a request tries it first, and either path's first request builds
-    the pool) and the private vision contexts on the private path
-    (vision_cost). The second is empty for a model without a projector. See
-    footprint_by_device for where each term is charged."""
+    load; the encoder pool's projector copies on the vision path
+    (vision_cost). The second is empty for a model that serves no vision
+    request. See footprint_by_device for where each term is charged."""
     from inference import gguf_sizes
 
     mcfg = config.model
@@ -430,22 +417,20 @@ def _priced_by_device(config: Any) -> tuple[dict, dict]:
     # weights_bytes_total deliberately excludes a sibling mmproj-*.gguf, and
     # probe_verified_weights_bytes was measured without it too. Each copy is
     # charged to the device the projector will actually land on (see
-    # projector_device and footprint_by_device). THE VISION CONTEXTS ARE REAL
-    # KV and are priced too — paddle at vision_n_ctx 32768 x 4 is 2.25 GB,
-    # larger than its weights and projector combined — whether or not vision
-    # has been used yet: the pool is built on first request and never
-    # released, so "not yet allocated" is a timing detail, not a saving. They
-    # follow the weights (main_gpu, or the split): they are built from the
-    # primary's model with ordinary context params, and only the mtmd
-    # projector escapes placement.
+    # projector_device and footprint_by_device), whether or not vision has
+    # been used yet: the pool is built on first request and never released,
+    # so "not yet allocated" is a timing detail, not a saving. An image's
+    # cells are the text KV above. (Until 2026-12-21 the private path's
+    # vision contexts were priced here too, following the weights: paddle at
+    # vision_n_ctx 32768 x 4 was 2.25 GB, more than its weights and projector
+    # together.)
+    cost = vision_cost(config)
+    where = projector_device(config) if mcfg.mmproj_path else _CPU_DEVICE
+    _charge(load, where, cost.projector_at_load)
     paths = mcfg.vision_paths
     if paths:
-        cost = vision_cost(config, per_tok)
-        where = projector_device(config)
-        _charge(load, where, cost.projector_at_load)
         vision = {path: {} for path in paths}
         _charge(vision[paths[0]], where, cost.projector_lazy)
-        _place(config, vision["private"], cost.contexts_lazy)
     return load, vision
 
 
@@ -456,9 +441,9 @@ def first_vision_by_device(config: Any, paths: Optional[Iterable] = None) -> dic
     ``vision_first_request_bytes[path]``, else its price (_priced_by_device)
     plus, on the first path the model serves, UNMEASURED_ENCODER_BYTES for
     each encoder of the pool on the projector's device (host RAM for a CPU
-    projector: no card charge). Empty for a model without a projector. Lazy
-    memory: a device's free memory shows none of it until that path's first
-    request has run."""
+    projector: no card charge). Empty for a model that serves no vision
+    request. Lazy memory: a device's free memory shows none of it until that
+    path's first request has run."""
     served = config.model.vision_paths
     paths = served if paths is None else tuple(paths)
     measured = config.model.vision_first_request_bytes or {}
@@ -1079,7 +1064,7 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
                     f"{budget / gb:.1f} GB budget "
                     f"({capacity / gb:.1f} GB capacity − {headroom / gb:.1f} GB "
                     f"headroom). Unload something on that device, lower its "
-                    f"n_ctx or vision_pool_size, or pin it elsewhere with "
+                    f"n_ctx or vision_encoders, or pin it elsewhere with "
                     f"main_gpu."
                 ),
                 facts,
@@ -1121,7 +1106,7 @@ def cards_check(config: Any) -> tuple[bool, str, dict]:
                     )
                     + f", and keeps {headroom / gb:.1f} GB of headroom. "
                     f"Unload something on that device, lower its n_ctx or "
-                    f"vision_pool_size, or pin it elsewhere with main_gpu."
+                    f"vision_encoders, or pin it elsewhere with main_gpu."
                 ),
                 facts,
             )

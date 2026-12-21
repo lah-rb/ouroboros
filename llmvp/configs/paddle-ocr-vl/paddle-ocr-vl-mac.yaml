@@ -1,9 +1,9 @@
 # PaddleOCR-VL-1.6 on the Apple Silicon fleet — the per-machine variant.
 #
 # ONLY THE DEVICE KEYS DIFFER. Everything else (family, the vision-only
-# entry, generation defaults, the 32k vision context) is inherited from
+# entry, generation defaults, batched vision) is inherited from
 # paddle-ocr-vl.yaml, whose device block describes the CUDA box (3090 + 3060:
-# main_gpu 1, projector on CUDA1, a pool of two contexts).
+# main_gpu 1, projector on CUDA1, a pool of two contexts; two 3090s since).
 #
 # `model.name` IS RESTATED ON PURPOSE. LLMVP's visionCompletion reports
 # `visionModel = mcfg.name`, and the OCR tool refuses an answer whose
@@ -11,9 +11,10 @@
 # ends). A variant that omitted the name would route fine and then fail
 # every crop with "was served by 'paddle-ocr-vl'".
 #
-# vision_pool_size 1: multi-context simultaneous decode on Metal is a closed
-# dead end (memory: the batched single-context engine is what scales there).
-# Widen only by measurement on this host.
+# One projector copy: multi-context simultaneous decode on Metal was a closed
+# dead end (the batched single-context engine is what scales there), so this
+# host had one private vision context (vision_pool_size 1) until that path went
+# on 2026-12-21. Widen only by measurement on this host.
 #
 # Weights: STATED EXPLICITLY (2026-09-06), not left to the LLMVP_MODELS_ROOT
 # basename redirect. Per-machine paths belong in the per-machine file — the
@@ -38,9 +39,7 @@ model:
   path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-Q8_0.gguf
   mmproj_path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-mmproj.gguf
   vision_projector_device: null   # mtmd default device (Metal)
-  vision_pool_size: 1
-  vision_encoders: 1  # the base's 2 is one per context; this has one context
-  # Not measured on this machine (one vision context on Metal): the base's figure is the
-  # box's, for its pool of two, so it is unset here and the governor prices
-  # each copy with its allowance until someone measures it.
+  vision_encoders: 1  # the base's 2 was one per private context; this had one
+  # Not measured on this machine: the base's figure would be the box's, so it is unset here and the
+  # governor prices each copy with its allowance until someone measures it (V4).
   vision_first_request_bytes: null
