@@ -215,8 +215,24 @@ model:
   # the pair did not fit there. Measured alone at 896 px with text idle
   # (runs[6]), the private path rose 1,110 MiB on CUDA0 at its first request
   # and 1,130 after the second.
+  # RE-MEASURED 2026-12-21 on the tree without the private path (V4), the
+  # same way (11 of 12 seats decoding text, the 4,096 px page read at 4,096
+  # image tokens): 6 / 3,480 MiB at the first request, 6 / 3,492 after the
+  # second, so the figure stands but for CUDA0's 4 -> 6 MiB. The server held
+  # 19,864 MiB on each card before it, with the text decoding. Record:
+  # dev/vision_cost/results_rig_20261221/muse-glimmer-30b-cuda.json.
+  # V3 PASSED on the rig the same day (a corpus table page, effort 0,
+  # greedy): the page answered alone repeats, and is byte-identical beside a
+  # decoding text stream and beside a second image, both decoding throughout;
+  # the session rolls back to the image's end and repeats. A neighbour's
+  # greedy text parts at a near tie (char 149 of 208) across an image install,
+  # and at the same character with the same words beside a plain text
+  # completion and beside a text read of the image's cells (the probe's
+  # controls, no image anywhere): co-batching moves it, the image adds
+  # nothing. Record: dev/batched_vision_mrope/results_20261221/rig/
+  # muse-glimmer-30b-cuda.json.
   vision_first_request_bytes:
-    batched: {0: 4194304, 1: 3661627392}
+    batched: {0: 6291456, 1: 3661627392}
 
   # ── REASONING FLAGS: PINNED TO MATCH THE BASE, NOT INHERITED ────────
   # The shared base turned both on (2026-08-16 port, bringing muse in

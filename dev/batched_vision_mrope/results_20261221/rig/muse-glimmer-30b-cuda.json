@@ -1,0 +1,272 @@
+{
+  "config": "muse-glimmer-30b-cuda",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_seats_3060/workloads/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "Transcribe the table on this page.",
+  "host": "Theseus-Wilhelm",
+  "boot_s": 13.2,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 12,
+    "vision_streams": 8,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+      "prompt_tokens": 2981,
+      "generated_tokens": 160,
+      "seconds": 6.44
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+      "prompt_tokens": 2981,
+      "generated_tokens": 160,
+      "seconds": 5.97
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+        "prompt_tokens": 2981,
+        "generated_tokens": 160,
+        "seconds": 7.06,
+        "neighbour_tokens_at_start": 25,
+        "neighbour_tokens_at_end": 219,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "text": "The sieve of Eratosthenes finds all primes up to a chosen limit N by repeatedly eliminating multiples.\n\nStart with the list of integers 2,3,4,...,N. The smallest unmarked number is prime. Take it, p, and mark for removal every multiple of p starting at p\u00b2: p*p, p*(p+1), p*(p+2), ... up to N. Those numbers are composite by construction, so they can never be prime. Then move to the next unmarked number and repeat.\n\nWhy p\u00b2? All smaller multiples of p have already been crossed out by a smaller prime factor. For example, when p=5, 10=2*5 and 15=3*5 are already gone. So starting at p\u00b2 is sufficient and efficient.\n\nAfter processing p, the next unmarked number is guaranteed prime because any composite number m has a prime factor \u2264 sqrt(m). If m \u2264 N and m is composite, that prime factor would have been processed earlier and m would have been marked. Hence the first unmarked number you encounter is prime.\n\nThe process terminates because the list is finite. Each iteration picks the smallest remaining unmarked number and removes a finite set of its multiples. There are only N-1 numbers to remove, and each number is marked at most once. Once you reach a number > sqrt(N), all composites \u2264 N have already been eliminated by primes \u2264 sqrt(N). The remaining unmarked numbers are all prime, and the algorithm stops when you pass N.\n\nRunning the sieve up to 71 yields the first twenty primes:\n\n2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71\n\nThese are exactly the numbers that survive the successive elimination of multiples."
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+        "prompt_tokens": 2981,
+        "generated_tokens": 160,
+        "seconds": 7.11,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 244,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |  |  |\n|---|---|---|---|---|---|\n|  |  |  | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n|  |  |  | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n|  |  |  | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0 | [Ne] 3s\u00b23p\u2074 | Yes | Yes | Not observable |\n| Thiosulphate/S\u2082O\u2083\u00b2\u207b | + II | [Ne] 3s\u00b23p\u00b2 | Yes | Yes | Yes |\n| Sulphite/SO\u2083\u00b2\u207b | + IV | [Ne] 3s\u00b2 | Yes | Yes | Yes |\n| Sulphate/SO\u2084\u00b2\u207b | + VI | [Ne] | Yes | Yes | Yes |",
+          "prompt_tokens": 2985,
+          "generated_tokens": 276,
+          "seconds": 12.29
+        }
+      }
+    },
+    "verdict": {
+      "pass": true,
+      "failures": [],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 4796.8,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": false,
+    "full_arm_identical": false,
+    "text_control_identical": false,
+    "text_install_control_identical": false,
+    "install_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 66,
+      "a_live_through_install": true,
+      "image_decoded_beside": [],
+      "other": {
+        "seq": 9,
+        "n_tokens": 2966,
+        "cell_debt": 0,
+        "media_gaps": [],
+        "kv_end": 2965,
+        "seconds": 4.77
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [],
+      "other": {
+        "handler": "batched-engine",
+        "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+        "prompt_tokens": 2981,
+        "generated_tokens": 160,
+        "seconds": 6.89
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [],
+      "other": {
+        "text": "**1. Hematite (Fe\u2082O\u2083)**\n- Property: Red to black metallic luster and a characteristic red-brown streak. It is the principal ore of iron.\n\n**2. Magnetite (Fe\u2083O\u2084)**\n- Property: Strongly magnetic. It is the most magnetic naturally occurring mineral.\n\n**3. Pyrite (FeS"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 40,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 2,
+          "a_tokens": [
+            34
+          ]
+        },
+        {
+          "seq": 2,
+          "a_tokens": [
+            35
+          ]
+        }
+      ],
+      "other": {
+        "seq": 2,
+        "n_tokens": 2966,
+        "seconds": 2.23
+      }
+    },
+    "texts": {
+      "alone": "The sieve of Eratosthenes finds all primes up to a chosen limit N by repeatedly eliminating multiples.\n\nStart with the list of integers 2,3,4,...,N. The smallest unmarked number is prime. Take it, p, and mark",
+      "alone_again": "(identical)",
+      "beside_install": "The sieve of Eratosthenes finds all primes up to a chosen limit N by repeatedly eliminating multiples.\n\nStart with the list of integers 2,3,4,...,N. Assume they are all candidates. Take the smallest unmarked number, 2. It",
+      "beside_full": "The sieve of Eratosthenes finds all primes up to a chosen limit N by repeatedly eliminating multiples.\n\nStart with the list of integers 2,3,4,...,N. The smallest unmarked number is prime. Take it, p, and mark for removal",
+      "beside_text": "The sieve of Eratosthenes finds all primes up to a chosen limit N by repeatedly eliminating multiples.\n\nStart with the list of integers 2,3,4,...,N. Assume they are all candidates. Take the smallest unmarked number, p. p must",
+      "beside_text_install": "The sieve of Eratosthenes finds all primes up to a chosen limit N by repeatedly eliminating multiples.\n\nStart with the list of integers 2,3,4,...,N. Assume they are all candidates. Take the smallest unmarked number, p. p must"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 2966,
+        "end": 3140,
+        "kv_end": 3139,
+        "checkpoint": 2966,
+        "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+        "error": null
+      },
+      {
+        "rollback_to": 2966,
+        "ok": true,
+        "n_tokens": 2966,
+        "kv_end": 2965,
+        "media_gaps": [],
+        "cell_debt": 0
+      },
+      {
+        "turn": "1 again",
+        "start": 2966,
+        "end": 3140,
+        "kv_end": 3139,
+        "checkpoint": 2966,
+        "text": "Table 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n| Specie | Oxidation state of Sulphur | Electronic distribution | Observed spectral lines |\n|---|---|---|---|\n| | | | S K\u03b1\u2081,\u2082 | S K\u03b2\u2081 | S K\u03b2\u2032 |\n| | | | 110.688\u00b0 | 100.762\u00b0 | 101.390\u00b0 |\n| | | | 5.373 \u00c5 0.537 nm | 5.031 \u00c5 0.503 nm | 5.054 \u00c5 0.505 nm |\n| Sulphide/S\u00b2\u207b | -II | [Ne] 3s\u00b23p\u2075 | Yes | Yes | Not observable |\n| Elemental Sulphur\u2088 | 0",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 3140,
+        "end": 3166,
+        "kv_end": 3165,
+        "checkpoint": 3141,
+        "text": " to=user<|message|>5",
+        "error": null
+      },
+      {
+        "rollback_to": 3141,
+        "ok": true,
+        "n_tokens": 3141,
+        "kv_end": 3140,
+        "media_gaps": [],
+        "cell_debt": 0
+      },
+      {
+        "turn": "2 again",
+        "start": 3141,
+        "end": 3166,
+        "kv_end": 3165,
+        "checkpoint": 3141,
+        "text": " to=user<|message|>5",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 2966,
+      "cell_debt": 0,
+      "media_gaps": [],
+      "kv_end": 2965,
+      "spare_seq": null
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 6,
+    "failed": 0,
+    "install_ms_last": 4713.1,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0,
+    "speculative": {
+      "enabled": true,
+      "drafted": 2292,
+      "accepted": 1817,
+      "verify_steps": 1473,
+      "failures": 0,
+      "uncovered": null,
+      "lost_seqs": 0,
+      "bridged_rows": 0
+    }
+  },
+  "watch": []
+}
