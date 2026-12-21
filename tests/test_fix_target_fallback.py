@@ -134,9 +134,10 @@ async def test_an_unresolved_target_is_recorded_with_its_cause(inference_error, 
 @pytest.mark.asyncio
 async def test_an_answered_menu_sends_the_fix_to_the_chosen_file():
     """Every functional fix whose diagnosis named no file comes through here:
-    the chosen file goes into the dispatch, its structural goal is reopened
-    (with regression provenance) so its gates re-run, and the startup goal is
-    reopened so the startup check re-verifies the edit. Nothing else moves."""
+    the chosen file goes into the dispatch and its structural goal is reopened
+    (with regression provenance) so its gates re-run. Nothing else moves: the
+    startup goal stays complete, since the smoke run after the edit is what
+    reopens it, and only if the program no longer starts (2026-12-21)."""
     goal = _goal()
     engine = GoalRecord(
         description="engine",
@@ -181,7 +182,7 @@ async def test_an_answered_menu_sends_the_fix_to_the_chosen_file():
     assert "engine.py" in dc["flow_directive"]
     assert "the boss never drops the key" in dc["flow_directive"]
     assert (engine.status, engine.regression_reopened) == ("incomplete", True)
-    assert startup.status == "incomplete"
+    assert startup.status == "complete"
     assert (models.status, goal.status) == ("complete", "incomplete")
 
 

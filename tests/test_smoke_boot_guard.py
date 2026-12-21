@@ -202,7 +202,8 @@ async def test_the_startup_goal_keeps_file_ops_smoke_pass_while_nothing_changed(
 
 
 @pytest.mark.asyncio
-async def test_a_changed_program_file_sends_the_startup_goal_to_its_test():
+async def test_a_changed_program_file_sends_an_open_startup_goal_to_its_test():
+    """An open startup goal keeps file_ops' recorded pass only while the program files are the ones it ran on."""
     from agent.actions.mission_actions import action_functional_sweep_next
 
     mission = _startup_mission()
@@ -213,6 +214,9 @@ async def test_a_changed_program_file_sends_the_startup_goal_to_its_test():
     )
     await action_run_validation_checks_from_env(_si(fx))
     await fx.write_file("main.py", "print('changed')\n")
+    mission.goals[1].status = (
+        "incomplete"  # open again, with the program changed since its pass
+    )
 
     out = await action_functional_sweep_next(_sweep_si(fx, mission))
     assert mission.goals[1].status == "incomplete"
@@ -242,3 +246,89 @@ async def test_a_smoke_run_whose_output_shows_an_error_is_not_kept():
     out = await action_functional_sweep_next(_sweep_si(fx, mission))
     assert mission.goals[1].status == "incomplete"
     assert out.result.get("needs_test") is True
+
+
+# ── The smoke run is the startup goal's check (2026-12-21) ───────────
+#
+# The operator: "starts cleanly and exits without errors should be a framework
+# autocheck that the run command does not throw tracebacks". The smoke run
+# after every write gives the startup goal its verdict, so the goal stays
+# complete through edits that keep the program starting and reopens when one
+# does not, and the sweep takes it before anything else.
+
+
+@pytest.mark.asyncio
+async def test_a_smoke_run_that_starts_the_program_completes_the_startup_goal():
+    mission = _startup_mission()
+    assert mission.goals[1].status == "incomplete"
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": _OK},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    assert mission.goals[1].status == "complete"
+    assert fx.call_count("save_mission") >= 1
+
+
+@pytest.mark.asyncio
+async def test_a_smoke_run_that_starts_the_program_leaves_a_complete_goal_alone():
+    mission = _startup_mission()
+    mission.goals[1].status = "complete"
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": _OK},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    assert mission.goals[1].status == "complete"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "run",
+    [
+        _BOOM,
+        CommandResult(
+            return_code=0,
+            stdout="Traceback (most recent call last):\n  ...\nKeyError: 'x'\n",
+            stderr="",
+            command="x",
+        ),
+    ],
+    ids=["exits-with-an-error", "clean-exit-with-a-traceback"],
+)
+async def test_a_smoke_run_that_does_not_start_the_program_reopens_the_goal(run):
+    mission = _startup_mission()
+    mission.goals[1].status = "complete"
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": run},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    assert mission.goals[1].status == "incomplete"
+    assert fx.call_count("save_mission") >= 1
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_takes_an_open_startup_goal_before_a_directive_goal():
+    """A directive goal goes before every other goal, except a startup goal that is open: every play test needs a
+    program that starts."""
+    from agent.actions.mission_actions import action_functional_sweep_next
+    from agent.persistence.models import GoalRecord
+
+    mission = _startup_mission()
+    directive = GoalRecord(
+        description="The help screen names the dialogue commands",
+        type="functional",
+        origin="directive",
+        interaction_mode="exploratory",
+    )
+    mission.goals.insert(1, directive)  # listed before the startup goal
+    fx = MockEffects(mission=mission, files={"main.py": "print('hi')\n"})
+
+    out = await action_functional_sweep_next(_sweep_si(fx, mission))
+    dc = out.context_updates["dispatch_config"]
+    assert dc["goal_id"] == mission.goals[2].id  # the startup goal
+    assert dc["run_command"] == _SMOKE
