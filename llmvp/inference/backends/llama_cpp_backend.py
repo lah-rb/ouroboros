@@ -1586,6 +1586,18 @@ class LlamaCppBackend:
             )
             return None
 
+    def drafter_rows(self) -> Optional[int]:
+        """The most rows one draft batch has held since the drafter's context
+        was made (DFlashDrafter.rows_drafted), or None when no drafter will
+        draft again: none was made, or it was switched off. Under tensor split
+        a selector drafter's gather scratch has grown to that many rows; the
+        memory governor holds free what it has still to grow
+        (core/resident_models.py _owed_gather)."""
+        spec = self._spec
+        if spec is None or not spec.enabled:
+            return None
+        return int(spec.rows_drafted)
+
     def _rebuild_batched_context(self) -> None:
         """Drop + rebuild the shared llama_context (a refresh, or a latch heal:
         a fresh Metal backend clears the sticky error latch), then re-pin

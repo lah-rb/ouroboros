@@ -983,6 +983,23 @@ model:
   #                                          #     stream when 1, 2, 3 ... streams write in the step;
   #                                          #     0 or past the end = plain. Replaces max_streams.
   #                                          #     Measure it per machine: llmvp.py --draft-scheme
+  # The memory governor does not price the drafter's weights or KV, but it does
+  # price one lazy cost of a DFlash2 drafter (its file states
+  # <arch>.selector_top_k) under split_mode tensor: its top-k and lookup need
+  # whole rows of the vocabulary logits, which the meta backend gathers onto
+  # the card with the largest slice of the head (a bundle with
+  # dev/llama_bindings/meta_gather). That card takes a copy of the other
+  # slices, the joined logits (1.5 x the logits on two even cards) and the
+  # full-vocabulary sort's temporaries (6 x the logits, in chunks of 64 MiB);
+  # the others the small results. All of it at the first draft, growing with
+  # the rows of a draft: the most streams writing x (their block + 1), from
+  # speculative_scheme (or speculative_n_max and speculative_max_streams),
+  # resources.max_concurrent_requests and the drafter's block_size. The
+  # governor charges it at the largest draft, grown into from the one below
+  # (core/resident_models.py meta_gather), and holds it free beside a loaded
+  # model until its drafter has drafted that batch. qwen3.8-27b-cuda-tensor,
+  # [3, 4] on two seats: 10 rows, 74.5 MB on CUDA0 and 2.3 KB on CUDA1. A
+  # layer split, a first-kind drafter and no drafter are charged nothing.
 
   # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
   # The model loads through LLMVP's own bindings (llmvp/ouro_llama), a C shim

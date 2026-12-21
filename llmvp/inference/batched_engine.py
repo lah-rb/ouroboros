@@ -373,6 +373,28 @@ HEAD_READ_TIMEOUT_S = 1800
 CONTROL_TIMEOUT_S = 30
 
 
+def draft_block(
+    writing: int,
+    n_max: int,
+    scheme: Optional[Sequence[int]],
+    max_streams: Optional[int],
+) -> int:
+    """Drafts a stream takes in a step with ``writing`` streams writing: the
+    scheme's entry for that load (model.speculative_scheme; 0, or a load past
+    its end, decodes plainly), else ``n_max`` while at most ``max_streams``
+    write (model.speculative_max_streams; None: at any load); never past the
+    drafter's ``n_max``. The engine decides each step by it
+    (BatchedEngine._block_for); the memory governor sizes a drafter's largest
+    draft batch by it (core/resident_models.meta_gather)."""
+    if scheme is not None:
+        if not 0 < writing <= len(scheme):
+            return 0
+        return min(int(n_max), int(scheme[writing - 1]))
+    if max_streams is not None and writing > int(max_streams):
+        return 0
+    return int(n_max)
+
+
 def head_op_timeout(head: "PersonaHead") -> int:
     """How long a control op that puts ``head`` on a sequence may take."""
     return CONTROL_TIMEOUT_S if head.pinned else HEAD_READ_TIMEOUT_S
@@ -2143,16 +2165,11 @@ class BatchedEngine:
         self._spec_scheme = blocks
 
     def _block_for(self, writing: int, n_max: int) -> int:
-        """Drafts a stream this step, with ``writing`` streams writing."""
-        scheme = self._spec_scheme
-        if scheme is not None:
-            if not 0 < writing <= len(scheme):
-                return 0
-            return min(int(n_max), int(scheme[writing - 1]))
-        limit = self.options.spec_max_streams
-        if limit is not None and writing > int(limit):
-            return 0
-        return int(n_max)
+        """Drafts a stream this step, with ``writing`` streams writing
+        (draft_block)."""
+        return draft_block(
+            writing, n_max, self._spec_scheme, self.options.spec_max_streams
+        )
 
     def _draft_cut_refused(self, s: "StreamState", rows: int) -> None:
         """The target would not cut a draft's rejected rows (restricted profile,

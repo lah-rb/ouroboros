@@ -125,10 +125,12 @@ def read_kv(path: str) -> dict:
     return kv
 
 
-def read(path: str):
+def read_dims(path: str):
+    """The header's keys and its tensor table: (kv, [(name, ggml type, dims)]), dims in ggml's order (ne0 first)."""
     with open(path, "rb") as f:
         r = R(f)
-        assert f.read(4) == b"GGUF", "not a GGUF"
+        if f.read(4) != b"GGUF":
+            raise ValueError(f"{path}: not a GGUF")
         r.u32()
         n_tensors, n_kv = r.u64(), r.u64()
         kv = {}
@@ -141,11 +143,20 @@ def read(path: str):
             dims = [r.u64() for _ in range(r.u32())]
             ttype = r.u32()
             r.u64()
-            n = 1
-            for d in dims:
-                n *= d
-            tensors.append((name, ttype, n))
+            tensors.append((name, ttype, dims))
     return kv, tensors
+
+
+def read(path: str):
+    """The header's keys and its tensor table: (kv, [(name, ggml type, elements)])."""
+    kv, tensors = read_dims(path)
+    out = []
+    for name, ttype, dims in tensors:
+        n = 1
+        for d in dims:
+            n *= d
+        out.append((name, ttype, n))
+    return kv, out
 
 
 def main() -> int:
