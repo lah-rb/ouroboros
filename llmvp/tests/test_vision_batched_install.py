@@ -125,23 +125,35 @@ def test_prepare_seat_clears_media_and_serves_empty_vision_head():
 
 class _InlineEngine:
     """control() executes the fn inline and returns a done Future —
-    the decode-thread contract without the thread."""
+    the decode-thread contract without the thread. The atomic image install
+    and the seat scrub are the REAL engine's (its bookkeeping is under test)."""
 
     MEDIA_SENTINEL = BatchedEngine.MEDIA_SENTINEL
 
     class _MemCtx:
-        """Just enough context for the install preflight: an empty seq."""
+        """Just enough context for an install: each seq's KV end (-1: empty)."""
+
+        def __init__(self):
+            self.end = {}
 
         def memory_seq_pos_max(self, seq):
-            return -1
+            return self.end.get(seq, -1)
 
         def memory_seq_rm(self, seq, p0, p1):
+            if p0 <= 0 and p1 < 0:
+                self.end.pop(seq, None)
             return True
+
+    eval_image_on_slot = BatchedEngine.eval_image_on_slot
+    empty_seat = BatchedEngine.empty_seat
+    _seat_rm = BatchedEngine._seat_rm
+    _drop_checkpoint = BatchedEngine._drop_checkpoint
 
     def __init__(self):
         self.ops = []
         self._llama = type("L", (), {})()
         self._llama._ctx = self._MemCtx()
+        self._seats, self._copied_seqs, self._ring_cut_seqs = [], set(), set()
 
     def control(self, fn):
         fut: Future = Future()
@@ -152,20 +164,32 @@ class _InlineEngine:
             fut.set_exception(exc)
         return fut
 
+    def _wrote(self, slot):
+        end = getattr(self._llama._ctx, "end", None)
+        if end is not None:
+            end[slot.seq] = slot.n_tokens - 1
+
     def eval_tokens_on_slot(self, slot, tokens):
         slot.input_ids.extend(tokens)
         slot.n_tokens += len(tokens)
+        self._wrote(slot)
 
     def eval_embd_on_slot(self, slot, embd, n_rows, n_embd):
         slot.input_ids.extend([self.MEDIA_SENTINEL] * n_rows)
         slot.n_tokens += n_rows
         slot.has_media = True
+        self._wrote(slot)
 
 
 class _FakeEncoder:
-    def __init__(self, atomic_delta=None):
+    """``atomic_delta``: the positions an atomic image takes (None: one per
+    cell). ``mrope``: its cells all sit at its first position (M-RoPE), so the
+    KV ends there; else they sit one a position."""
+
+    def __init__(self, atomic_delta=None, mrope=False):
         self.encoded = []
         self.atomic_delta = atomic_delta
+        self.mrope = mrope
 
     def encode(self, chunk, n_embd_inp):
         self.encoded.append(chunk)
@@ -173,6 +197,8 @@ class _FakeEncoder:
 
     def decode_image_atomic(self, lctx, chunk, embd, n_past, seq_id, n_batch):
         delta = self.atomic_delta if self.atomic_delta is not None else chunk.n_tokens
+        if hasattr(lctx, "end") and delta > 0:
+            lctx.end[seq_id] = n_past if self.mrope else n_past + delta - 1
         return n_past + delta
 
 
@@ -205,7 +231,9 @@ def test_atomic_install_books_mrope_divergence_as_cell_debt():
     slot = _bare_slot(seq=1)
     split = SplitPrompt(pre=[_chunk(10, atomic=True)], text2=[1])
     asyncio.run(
-        install_multimodal_prefix(eng, _FakeEncoder(atomic_delta=7), slot, split, 16, 8)
+        install_multimodal_prefix(
+            eng, _FakeEncoder(atomic_delta=7, mrope=True), slot, split, 16, 8
+        )
     )
     assert slot.n_tokens == 7, "position authority is new_n_past"
     assert slot.input_ids == [BatchedEngine.MEDIA_SENTINEL] * 7

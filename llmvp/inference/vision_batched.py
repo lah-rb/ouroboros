@@ -615,10 +615,10 @@ async def install_multimodal_prefix(
     Encode runs on THIS (event-loop-adjacent) thread pool under the
     encoder lock; only the decodes enter control ops. Positions are
     verified after every image: for the embd path new position MUST equal
-    old + chunk tokens (guaranteed — we assign positions ourselves); for
-    the atomic path a divergence (M-RoPE cell law) raises rather than
-    silently corrupting occupancy — such models need the cell-debt
-    machinery before they may ride the batched path."""
+    old + chunk tokens (guaranteed — we assign positions ourselves); the
+    atomic path takes mtmd's new n_past as the position and books an M-RoPE
+    image's cells beyond its positions as cell debt and its cell-less
+    positions as a media gap (BatchedEngine.eval_image_on_slot)."""
     import asyncio
 
     loop = asyncio.get_running_loop()
@@ -634,7 +634,7 @@ async def install_multimodal_prefix(
         # writing row one, scrub loudly if not.
         ctx = engine._llama._ctx
         mx = ctx.memory_seq_pos_max(slot.seq)
-        expect = slot.n_tokens - 1
+        expect = slot.kv_end()
         if mx != expect:
             # A LIVE OCCUPANT IS NOT STALE KV (2026-10-10, the seq-6
             # incident): on a seat that was issued twice, the "stale" cells
@@ -671,59 +671,22 @@ async def install_multimodal_prefix(
                 mx,
                 expect,
             )
-            ctx.memory_seq_rm(slot.seq, 0, -1)
-            slot.n_tokens = 0
-            slot.input_ids = []
-            if getattr(
-                slot, "shared_pins", None
-            ):  # its cells are gone (SeqSlot.shared_pins)
-                slot.cut_shared(0)
-            slot.has_media = False
-            slot.cell_debt = 0
+            engine.empty_seat(slot)
 
     await asyncio.wrap_future(engine.control(_preflight))
     for seg in split.pre:
         if isinstance(seg, MediaChunk):
             embd = await loop.run_in_executor(None, encoder.encode, seg, n_embd_inp)
             if seg.needs_atomic:
-                before = slot.n_tokens
 
-                def _atomic(seg=seg, embd=embd, before=before):
-                    new_past = encoder.decode_image_atomic(
-                        engine._llama._ctx,
-                        seg,
-                        embd,
-                        before,
-                        slot.seq,
-                        n_batch,
+                def _atomic(seg=seg, embd=embd):
+                    engine.eval_image_on_slot(
+                        slot,
+                        seg.n_tokens,
+                        lambda pos: encoder.decode_image_atomic(
+                            engine._llama._ctx, seg, embd, pos, slot.seq, n_batch
+                        ),
                     )
-                    # POSITION AUTHORITY IS new_past (the original plan's
-                    # R3). Under M-RoPE the chunk's n_tokens CELLS advance
-                    # n_past by only max(t,h,w) POSITIONS — paddle: a full
-                    # page is 1,240 cells moving n_past by 40. input_ids
-                    # stays position-dense (every rollback/purge removes by
-                    # position), so it gains exactly `delta` sentinels; the
-                    # remaining cells are booked as cell_debt, which
-                    # _occupancy adds so admission sees the physical cache.
-                    # Muse advances 1:1 (delta == n_tokens): debt 0,
-                    # sentinels n_tokens — byte-identical to the previous
-                    # behaviour, one code path.
-                    delta = new_past - before
-                    if delta <= 0 or delta > seg.n_tokens:
-                        raise VisionInstallError(
-                            f"M-RoPE position law violated: +{seg.n_tokens} "
-                            f"cells moved n_past by {delta} (expected "
-                            "1..n_tokens) — refusing the install"
-                        )
-                    # Past the drafter's decode hook too: keep the seat covered
-                    # (speculative_dflash.DFlashDrafter.bridge).
-                    drafter = getattr(engine._llama._ctx, "_dflash", None)
-                    if drafter is not None:
-                        drafter.bridge(slot.seq, before, new_past)
-                    slot.input_ids.extend([engine.MEDIA_SENTINEL] * delta)
-                    slot.cell_debt += seg.n_tokens - delta
-                    slot.n_tokens = new_past
-                    slot.has_media = True
 
                 await asyncio.wrap_future(engine.control(_atomic))
             else:

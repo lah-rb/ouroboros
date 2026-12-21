@@ -1087,6 +1087,34 @@ def test_a_seat_cut_back_past_the_drafters_window_is_covered_again():
     assert d.stats()["lost_seqs"] == 1 and d.stats()["resumed_seqs"] == 1
 
 
+def test_an_image_whose_positions_outrun_its_cells_leaves_the_seat_covered():
+    """M-RoPE (2026-12-21, the engine's MediaGap): the target holds every cell
+    of the image at its first position and ends THERE until the next row,
+    while bridge() gave the drafter a row a position. A mirrored op at that
+    moment (a rollback to the image's end, a turn checkpoint copied onto a
+    spare) found the drafter's copy past the target's end and dropped it as
+    lost, and the seat was never covered again."""
+    d, target, own = _lost_rig(window=64)
+    _decode(target, 0, 0, 20)  # the text before the image
+    target.held[0].add(20)  # the image's cells, all at its first position
+    d.bridge(0, 20, 30)  # mtmd's new n_past: 30
+    assert d.covered(0, 30)
+    target.memory_seq_rm(0, 30, -1)  # a rollback to the image's end
+    target.memory_seq_cp(0, 9, -1, -1)  # a checkpoint onto a spare
+    assert d.covered(0, 30) and d.h_lost == 0 and not d._resume
+    assert own.memory_seq_pos_max(9) == 29
+
+    def mrope_place(rows):  # llama.cpp under M-RoPE: above the KV's end
+        for pos, seqs in rows:
+            for q in seqs:
+                target.held.setdefault(q, set()).add(pos)
+        return 0
+
+    target.place = mrope_place
+    _decode(target, 0, 30, 4)  # the next rows land past the image
+    assert d.covered(0, 34) and own.bad_decodes == 0 and d.h_skipped_rows == 0
+
+
 def test_a_head_forked_beneath_a_cut_does_not_strand_the_seat():
     """A cut past the drafter's window, then the head spliced in beneath it (a
     session turn at another effort): the drafter's copy is the head's, which

@@ -479,15 +479,16 @@ class DFlashDrafter:
 
     def _follow(self, name: str, args: Sequence[Any]) -> None:
         """After a mirrored op: compare where the drafter's copy of the seq it
-        touched ends with where the target's ends. Equal (or both empty): the
-        seq is the drafter's as before. Not equal: the drafter LOST rows the
-        target holds (module doc), so it drops what it still has of the seq (a
-        later row could not extend it: llama.cpp takes a row of a seq it holds
-        only at the position right after its end) and takes the seq up again
-        at the target's next position (_resume). It drafts there once the
-        target's rows from that position on are injected (covered()), from a
-        window that fills as they are: only acceptance can suffer, since the
-        target verifies every draft."""
+        touched ends with where the target's ends. Equal (or both empty), or
+        the drafter's past the target's (an M-RoPE image's gap at the top of
+        the seq): the seq is the drafter's as before. Short: the drafter LOST
+        rows the target holds (module doc), so it drops what it still has of
+        the seq (a later row could not extend it: llama.cpp takes a row of a
+        seq it holds only at the position right after its end) and takes the
+        seq up again at the target's next position (_resume). It drafts there
+        once the target's rows from that position on are injected (covered()),
+        from a window that fills as they are: only acceptance can suffer,
+        since the target verifies every draft."""
         if name == "memory_clear":
             self._resume.clear()
             return
@@ -499,6 +500,16 @@ class DFlashDrafter:
         have = self._pos_max(seq)
         target = int(self.target.memory_seq_pos_max(seq))
         if have == target:
+            self._resume.pop(seq, None)
+            return
+        if 0 <= target < have:
+            # The drafter's copy runs past the target's KV end: an image at the
+            # top of the seq whose positions outrun its cells on the target
+            # (M-RoPE: every cell at the image's first position; the engine's
+            # MediaGap, 2026-12-21), for which bridge() gave the drafter one
+            # row per position. Every op on the target is mirrored here, so
+            # that is the only way the drafter holds a position past the
+            # target's end: its copy is the seq's, up to the next row.
             self._resume.pop(seq, None)
             return
         if have >= 0:
