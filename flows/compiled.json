@@ -20148,7 +20148,8 @@
         },
         "params": {
           "max_workers": 32,
-          "pool_budget": 131072
+          "pool_budget": 131072,
+          "worker_max_tokens": 2048
         },
         "config": {},
         "resolver": {

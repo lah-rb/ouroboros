@@ -92,11 +92,11 @@ def _sweep_si(mission, effects=None):
     )
 
 
-def _batch_si(mission, fx, tmp_path):
+def _batch_si(mission, fx, tmp_path, params=None):
     return StepInput(
         context={"mission": mission},
         inputs={"working_directory": str(tmp_path)},
-        params={},
+        params=params if params is not None else {"worker_max_tokens": 2048},
         meta=FlowMeta(flow_name="diagnose_batch", step_id="fan_out_triage"),
         effects=fx,
     )
@@ -206,3 +206,43 @@ def test_all_three_controllers_carry_diagnose_batch_dispatch():
         )
         rules = steps["structural_sweep_next"]["resolver"]["rules"]
         assert any("needs_diagnose_batch" in r.get("condition", "") for r in rules)
+
+
+# ── one budget for the request and the gate ───────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_request_and_the_pool_gate_read_one_budget(tmp_path, monkeypatch):
+    """Until 2026-12-20 each triage sent max_tokens 2,048 while the pool-fit
+    gate estimated its draw with 1,024. The operator: "ideally these consume
+    the same field so they don't drift". Both now read worker_max_tokens."""
+    import agent.actions.fanout as fanout
+
+    seen: dict = {}
+    real = fanout.estimate_draw
+
+    def spy(prompt, gen_margin=None):
+        seen.setdefault("margins", []).append(gen_margin)
+        return real(prompt, gen_margin)
+
+    monkeypatch.setattr(fanout, "estimate_draw", spy)
+    mission = _mission(tmp_path)
+    fx = MockEffects(mission=mission, inference_responses=[_CONFIDENT, _CONFIDENT])
+    await action_swarm_diagnose_batch(
+        _batch_si(mission, fx, tmp_path, params={"worker_max_tokens": 3000})
+    )
+    sent = [
+        c.args["config_overrides"]["max_tokens"] for c in fx.calls_to("run_inference")
+    ]
+    assert sent == [3000, 3000]
+    assert seen["margins"] == [3000, 3000]
+
+
+def test_the_flow_sets_the_triage_budget():
+    """The burst's budget is set and specified in the flow, as the operator
+    ruled for every worker budget."""
+    import json
+
+    compiled = json.loads(Path("flows/compiled.json").read_text())
+    params = compiled["diagnose_batch"]["steps"]["fan_out_triage"]["params"]
+    assert params["worker_max_tokens"] == 2048

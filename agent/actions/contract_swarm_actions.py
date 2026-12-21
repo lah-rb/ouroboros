@@ -2113,7 +2113,12 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
 
     Context required: mission
     Params: max_workers (default 32), pool_budget (default 131072 —
-        FALLBACK only; the pool-fit gate asks the server for kvPoolTokens)
+        FALLBACK only; the pool-fit gate asks the server for kvPoolTokens),
+        worker_max_tokens (each worker's output budget; the flow sets 2,048:
+        fanout.worker_budget). One field feeds both the request's max_tokens
+        and the gate's estimate, so they cannot drift: until 2026-12-20 the
+        request sent 2,048 while the gate estimated 1,024 (the operator:
+        "ideally these consume the same field so they don't drift").
     Publishes: directive_report
 
     Confident workers book a diagnose-family DirectiveReport (the exact
@@ -2127,7 +2132,12 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
     """
     import os
 
-    from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
+    from agent.actions.fanout import (
+        FanoutPerf,
+        estimate_draw,
+        pool_fit_width,
+        worker_budget,
+    )
     from agent.persistence.models import (
         DirectiveReport,
         NoteRecord,
@@ -2140,6 +2150,10 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
     working_directory = str(step_input.inputs.get("working_directory", "") or "")
     max_workers = int(step_input.params.get("max_workers", 32) or 32)
     pool_budget = int(step_input.params.get("pool_budget", 131072) or 131072)
+    budget = worker_budget(step_input.params)
+    worker_config: dict = {"temperature": "t*0.3", "effort": 10}
+    if budget is not None:
+        worker_config["max_tokens"] = budget
 
     targets = _diagnose_batch_candidates(mission, working_directory) if mission else []
     if not effects or not mission or not targets:
@@ -2180,7 +2194,7 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
 
     decision = await pool_fit_width(
         effects,
-        [estimate_draw(p, gen_margin=1024) for p in prompts.values()],
+        [estimate_draw(p, budget) for p in prompts.values()],
         max_workers=max_workers,
         pool_budget_fallback=pool_budget,
         label="diagnose_batch",
@@ -2205,13 +2219,11 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
         try:
             async with sem:
                 # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
-                # triage under a 2,048 cap with a JSON answer; an unconfident
-                # answer falls back to the full diagnose_issue. Unset, it served
-                # default_effort (75–100 can think through the cap).
-                res = await effects.run_inference(
-                    prompts[goal.id],
-                    {"temperature": "t*0.3", "max_tokens": 2048, "effort": 10},
-                )
+                # triage under the flow's worker_max_tokens (2,048) with a JSON
+                # answer; an unconfident answer falls back to the full
+                # diagnose_issue. Unset, effort served default_effort (75–100
+                # can think through the cap).
+                res = await effects.run_inference(prompts[goal.id], worker_config)
             tokens = int(getattr(res, "tokens_generated", 0) or 0)
             if not getattr(res, "error", None):
                 p = parse_llm_json(getattr(res, "text", "") or "")

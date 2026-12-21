@@ -61,6 +61,10 @@ diagnose_batch: #FlowDefinition & {
 				// FALLBACK only — the pool-fit gate asks the server for its
 				// real KV budget (health kvPoolTokens) at burst time.
 				pool_budget: 131072
+				// Each triage's output budget: a JSON verdict at effort 10. One
+				// field feeds the request and the pool-fit gate's estimate
+				// (fanout.worker_budget), so the two cannot drift (2026-12-20).
+				worker_max_tokens: 2048
 			}
 			resolver: {
 				type: "rule"
