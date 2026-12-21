@@ -141,7 +141,7 @@ def test_a_one_position_per_cell_image_books_no_gap():
     [
         (0, True, "position law"),
         (CELLS + 1, True, "position law"),
-        (POSITIONS, False, "KV ends at 4, outside"),
+        (POSITIONS, False, "KV ends at 4 after"),
     ],
     ids=["no-advance", "past-the-cells", "no-cells-written"],
 )
@@ -159,6 +159,51 @@ def test_an_install_the_cache_disagrees_with_is_refused_before_anything_is_booke
         )
     assert seat.n_tokens == IMAGE_AT and seat.input_ids == [1, 2, *TEXT1]
     assert (seat.cell_debt, seat.media_gaps, seat.has_media) == (0, (), False)
+
+
+class _Spread(_Encoder):
+    """An image of ``CELLS`` cells over ``POSITIONS`` positions laid out
+    neither a cell a position nor all at its first position: ``at`` gives
+    each cell's offset from the image's start (a video or multi-frame
+    layout the seat's record and its cuts do not model)."""
+
+    def __init__(self, at):
+        super().__init__()
+        self.at = at
+
+    def decode_image_atomic(self, lctx, chunk, embd, n_past, seq_id, n_batch):
+        for i in range(chunk.n_tokens):
+            lctx.decode_image(seq_id, n_past + self.at(i), 1)
+        return n_past + self.positions
+
+
+@pytest.mark.parametrize(
+    "at",
+    [lambda i: i % 2, lambda i: i % POSITIONS],
+    ids=["two-frames", "cells-over-every-position"],
+)
+def test_an_image_laid_out_any_other_way_is_refused_at_the_install(at):
+    """cut_gaps counts every cell of a recorded image at its first position;
+    an install that books another layout would miscount the debt at the
+    first cut through it. Refused at the install, loudly, with nothing
+    booked."""
+    ctx, eng, (seat, _) = _rig(False)
+    eng.control = inline_control
+    split = SplitPrompt(pre=[list(TEXT1), _chunk()], text2=[30])
+    with pytest.raises(VisionInstallError, match="neither a cell a position"):
+        asyncio.run(install_multimodal_prefix(eng, _Spread(at), seat, split, 16, 64))
+    assert seat.n_tokens == IMAGE_AT and seat.input_ids == [1, 2, *TEXT1]
+    assert (seat.cell_debt, seat.media_gaps, seat.has_media) == (0, (), False)
+
+
+def test_a_one_by_n_m_rope_image_is_a_gap_without_debt():
+    """A 1 x N grid: as many positions as cells, all at the image's first
+    position. No debt, and the KV still ends at that first position."""
+    ctx, eng, (seat, _) = _rig(False)
+    _install(eng, seat, _Encoder(positions=CELLS))
+    assert seat.cell_debt == 0
+    assert seat.media_gaps == (MediaGap(IMAGE_AT, IMAGE_AT + CELLS, 0),)
+    assert seat.kv_end() == IMAGE_AT == ctx.memory_seq_pos_max(seat.seq)
 
 
 @PROFILES

@@ -268,7 +268,9 @@ def test_an_atomic_install_keeps_the_drafter_covered():
     slot = _bare_slot(seq=3)
     split = SplitPrompt(pre=[_chunk(10, atomic=True)], text2=[1])
     asyncio.run(
-        install_multimodal_prefix(eng, _FakeEncoder(atomic_delta=7), slot, split, 16, 8)
+        install_multimodal_prefix(
+            eng, _FakeEncoder(atomic_delta=7, mrope=True), slot, split, 16, 8
+        )
     )
     assert bridged == [(3, 0, 7)]
 

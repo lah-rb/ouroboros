@@ -494,9 +494,10 @@ class MediaGap:
     (mtmd_image_tokens_get_n_pos). The positions after ``last`` up to ``end``
     therefore hold no cell: the seat's KV ends at ``last`` until a row lands
     at ``end``, and llama.cpp takes that row (it asks an M-RoPE sequence's
-    next position only to lie above its last). ``last``: the KV's last
-    position once the image is in (the cache's own reading, taken by the
-    install); ``end``: the position after the image (mtmd's new n_past);
+    next position only to lie above its last). ``last``: the position the
+    image's cells sit at, its first (the install refuses any other layout,
+    and cut_gaps counts on it); ``end``: the position after the image (mtmd's
+    new n_past);
     ``debt``: its cells beyond its positions, booked in SeqSlot.cell_debt.
     A head's images are not recorded here: a head never ends on an image
     (vision_head refuses it), so its gaps lie below every position a seat is
@@ -3186,13 +3187,16 @@ class BatchedEngine:
         next row lands (MediaGap; 2026-12-21). input_ids stays position-dense
         (every rollback and purge removes by position): it gains one
         MEDIA_SENTINEL per position the image took; the cells beyond them are
-        booked as cell_debt, which occupancy adds; and the KV's end, read from
-        the cache, is recorded as the image's gap when it lies below the
-        position before the next row (SeqSlot.kv_end). A 1:1 image (muse,
-        gemma) has neither debt nor gap. Refused, before anything is booked,
-        when the position did not move forward within the cells, or the cache
-        does not end between the image's first position and the one before
-        the next (VisionInstallError: the request falls back)."""
+        booked as cell_debt, which occupancy adds; and the image is recorded
+        as a gap (SeqSlot.kv_end, cut_gaps). Two layouts are taken, read from
+        where the cache ends: a cell a position (the KV ends right before the
+        next row and the image took as many positions as cells: muse, gemma),
+        which books neither debt nor gap; and every cell at the image's first
+        position (the KV ends there: M-RoPE), the layout cut_gaps assumes.
+        Anything else -- a position moved backwards or past the cells, or the
+        cells spread some other way (a video or multi-frame layout) -- is
+        refused before anything is booked (VisionInstallError: the request
+        falls back), not left for a later cut to miscount."""
         from inference.vision_batched import VisionInstallError
 
         ctx = self._llama._ctx
@@ -3205,11 +3209,14 @@ class BatchedEngine:
                 f"{delta} (expected 1..n_tokens) -- refusing the install"
             )
         last = int(ctx.memory_seq_pos_max(slot.seq))
-        if not before <= last < new_past:
+        sequential = last == new_past - 1 and delta == int(n_cells)
+        if not sequential and last != before:
             raise VisionInstallError(
-                f"image install on seq {slot.seq}: the KV ends at {last}, outside "
-                f"the image's positions {before}..{new_past - 1} -- refusing the "
-                "install"
+                f"image install on seq {slot.seq}: the KV ends at {last} after "
+                f"{n_cells} cells over positions {before}..{new_past - 1}: neither "
+                "a cell a position nor every cell at the image's first position "
+                "(M-RoPE), the two layouts a seat's record and its cuts know -- "
+                "refusing the install"
             )
         # Past the drafter's decode hook too: keep the seat covered
         # (speculative_dflash.DFlashDrafter.bridge).
@@ -3219,8 +3226,8 @@ class BatchedEngine:
         debt = int(n_cells) - delta
         slot.input_ids.extend([self.MEDIA_SENTINEL] * delta)
         slot.cell_debt += debt
-        if last < new_past - 1 or debt:
-            slot.media_gaps += (MediaGap(last=last, end=new_past, debt=debt),)
+        if not sequential:
+            slot.media_gaps += (MediaGap(last=before, end=new_past, debt=debt),)
         slot.n_tokens = new_past
         slot.has_media = True
 
