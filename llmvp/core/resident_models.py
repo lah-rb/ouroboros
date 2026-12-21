@@ -296,10 +296,11 @@ class VisionCopies:
     each (backend ``_build_vision_pool`` builds them all at the first private
     request).
 
-    Worst case on purpose, because an under-count is what fails: a primary
+    Worst case on purpose, because an under-count is what fails: a model
     with ``vision_batched`` builds the private contexts as well once an
-    install fails or every seat is busy, or whenever it serves as a secondary
-    (batched vision is the primary's only). Every split mode builds them.
+    install fails or every seat is busy (as a secondary too: since 2026-12-21
+    a hot secondary serves batched vision on its own engine). Every split
+    mode builds them.
 
     Not counted, because nothing on disk says how big they are: the encoders'
     compute buffers (UNMEASURED_ENCODER_BYTES each stands in for them in the

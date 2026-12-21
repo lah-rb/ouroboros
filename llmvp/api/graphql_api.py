@@ -340,16 +340,21 @@ class Capacity:
 
 
 def _vision_phase_fields() -> dict:
-    """The Capacity type's vision fields; empty when vision is not batched
-    or the tracker is unreadable (health must never fail on telemetry)."""
+    """The Capacity type's vision fields: the PRIMARY's (the capacity is its
+    engine's), from its own record (backend ``vision_phases``); empty while no
+    backend is up, when its vision is not batched or the record is unreadable
+    (health must never fail on telemetry). A hot secondary's batched requests
+    are in its own record, not here."""
     try:
-        from core.config import get_config
-        from inference.vision_phases import TRACKER
+        from inference.backends.factory import get_backend
 
-        mcfg = get_config().model
+        backend = get_backend()
+        if backend is None:
+            return {}
+        mcfg = backend.config.model
         if not mcfg.vision_batched:
             return {}
-        snap = TRACKER.snapshot()
+        snap = backend.vision_phases.snapshot()
         live, secs = snap["live"], snap["seconds"]
         return {
             "vision_streams_cap": mcfg.vision_batched_max_streams,

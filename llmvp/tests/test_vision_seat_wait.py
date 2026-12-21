@@ -94,7 +94,9 @@ def _rig(monkeypatch, split_mode):
     backend._primary_instance = SimpleNamespace(
         _model=SimpleNamespace(), sibling=_sibling
     )
-    backend._engine = SimpleNamespace()  # batched vision is the primary engine's
+    backend._engine = (
+        SimpleNamespace()
+    )  # the model's own engine: its seats are all busy
 
     async def _every_seat_busy(persona=None):
         """A wait for a seat that ends busy (backend_timeout's worth)."""

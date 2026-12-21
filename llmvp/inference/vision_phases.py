@@ -11,8 +11,12 @@ This tracker answers that. Every request moves through the PHASES in order;
 `live` counts the requests in each phase now and `seconds` integrates those
 counts over time, so the average number of requests in a phase over ANY
 window is d(seconds)/d(wall time) -- exact, not sampled. The capacity
-GraphQL type carries both, and the mission's lane report prints the
+GraphQL type carries the primary's, and the mission's lane report prints the
 averages over each interval.
+
+One record per loaded model (the backend's ``vision_phases``), since
+2026-12-21: a hot secondary serves batched vision on its own engine, and one
+process-wide record would have counted its requests as the primary's.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ PHASES = ("sem_wait", "seat_wait", "encoder_wait", "install", "decode")
 
 
 class VisionPhases:
-    """Process-wide live counts and integrated seconds per phase."""
+    """One model's live counts and integrated seconds per phase."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -75,16 +79,14 @@ class VisionPhases:
             }
 
 
-TRACKER = VisionPhases()
-
-
 class RequestPhases:
-    """One request's walk through the phases. `begin` closes the open phase
-    and opens the next; `end` closes it. Call `end` on EVERY exit path (a
-    finally) so a cancelled or failed request never leaves a live count."""
+    """One request's walk through the phases of ``tracker`` (the serving
+    model's record). `begin` closes the open phase and opens the next; `end`
+    closes it. Call `end` on EVERY exit path (a finally) so a cancelled or
+    failed request never leaves a live count."""
 
-    def __init__(self, tracker: Optional[VisionPhases] = None) -> None:
-        self._tracker = tracker or TRACKER
+    def __init__(self, tracker: VisionPhases) -> None:
+        self._tracker = tracker
         self.durations: Dict[str, float] = {}
         self._open: Optional[str] = None
         self._since = 0.0

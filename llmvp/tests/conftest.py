@@ -1691,15 +1691,18 @@ def private_vision_rig(
     )
 
 
-def batched_vision_rig(monkeypatch, generate, pool=None):
+def batched_vision_rig(monkeypatch, generate, pool=None, *, max_streams=3):
     """_run_vision_batched over fakes: one seat, a no-op install, and
     ``generate(**kw)`` standing in for the engine's generation. ``pool``: the
     model's encoder pool the backend hands out (a one-copy double by
-    default)."""
+    default). ``max_streams``: the model's vision_batched_max_streams, which
+    sizes its stream gate as LlamaCppBackend sizes it."""
+    import asyncio
     import contextlib
 
     from core.config import ModelConfig
     from inference import vision_batched as vb
+    from inference.vision_phases import VisionPhases
 
     calls = []
 
@@ -1744,6 +1747,12 @@ def batched_vision_rig(monkeypatch, generate, pool=None):
             _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
         )
 
+        def __init__(self):
+            # the model's own stream gate and phase record, as LlamaCppBackend
+            # declares them
+            self.vision_streams = asyncio.Semaphore(mcfg.vision_batched_max_streams)
+            self.vision_phases = VisionPhases()
+
         @contextlib.asynccontextmanager
         async def generation_guard(self, *, nested: bool = False):
             guard["live"] += 1
@@ -1784,7 +1793,10 @@ def batched_vision_rig(monkeypatch, generate, pool=None):
         "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
     )
     mcfg = ModelConfig.model_construct(
-        family="muse-glimmer", name="muse", vision_image_roots=[]
+        family="muse-glimmer",
+        name="muse",
+        vision_image_roots=[],
+        vision_batched_max_streams=max_streams,
     )
     msgs = [{"role": "user", "content": [
         {"type": "text", "text": "x"},

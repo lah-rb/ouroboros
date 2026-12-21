@@ -56,9 +56,11 @@ def _strict_default_effort(v: Any) -> Optional[int]:
 
 
 #: The paths a vision request is served on, in the order a request tries
-#: them: the batched engine's (model.vision_batched, the primary's only), then
-#: a private vision context (every model with a projector: a secondary, the
-#: batched path's fallback). ModelConfig.vision_paths names a model's.
+#: them: the serving model's batched engine (model.vision_batched; a hot
+#: secondary's own engine too, since 2026-12-21), then a private vision
+#: context (every model with a projector: the batched path's fallback, and the
+#: only path of a model without vision_batched). ModelConfig.vision_paths names
+#: a model's.
 VISION_PATHS = ("batched", "private")
 
 
@@ -592,13 +594,16 @@ class ModelConfig(_StrictSection):
     # Route vision requests through the batched multi-seq text engine:
     # image embeddings are encoded once (process-wide mtmd context) and
     # decoded onto an ordinary working seat's seq, so N vision streams
-    # cost KV only — no per-stream 1.2 GiB compute buffer. The private
-    # path serves whenever this is false, the request names a secondary,
-    # or an install fails.
+    # cost KV only — no per-stream 1.2 GiB compute buffer. Served on the
+    # SERVING model's engine: the primary, named or not, or a hot secondary
+    # (until 2026-12-21 any request that named a model, the primary's own
+    # name included, went to the private path). The private path serves
+    # whenever this is false or an install fails.
     vision_batched: bool = False
-    # Client-side cap on concurrent batched-vision streams (a semaphore
-    # in run_vision_completion). Seats are the hard bound; this keeps
-    # vision from starving text lanes of seats.
+    # Cap on this model's concurrent batched-vision streams (the backend's
+    # vision_streams semaphore, one per loaded model since 2026-12-21; it was
+    # process-wide, sized by the first config that used it). Seats are the
+    # hard bound; this keeps vision from starving text lanes of seats.
     vision_batched_max_streams: int = Field(default=3, ge=1)
     # The projector copies (mtmd ENCODER contexts) this model's vision paths
     # share: ONE pool per loaded model (backend ``vision_encoders``), built at

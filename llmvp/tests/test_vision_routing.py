@@ -1,0 +1,222 @@
+"""Which vision path a request takes, and whose engine serves it (2026-12-21).
+
+Until 2026-12-21 run_vision_completion sent every request that NAMED a model
+to the private path (``if mcfg.vision_batched and not model``), the primary's
+own name included, and the OCR clients always name theirs
+(tools/pdf_extract/extract_batch.py, agent/roles.py): vision_batched served
+them nothing. A hot secondary was private-only too, although every
+LlamaCppBackend runs its own engine, seats and encoder pool and pins the empty
+"vision" head when its config sets vision_batched. And the batched path's
+stream semaphore was process-wide, sized by the first config that used it.
+
+Now: the SERVING model's flag decides, whoever it is; a secondary is served on
+its own engine, with only the FSM split (which reads the active config's
+family) left out; each model has its own stream gate, sized by its own
+vision_batched_max_streams, and its own phase record.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from core.config import GenerationConfig
+from conftest import batched_vision_rig, make_config, schema_config
+
+
+def _serving(rig, name: str, *, batched: bool = True) -> None:
+    """Give a batched rig's backend the config run_vision_completion reads."""
+    rig.mcfg.name = name
+    rig.mcfg.mmproj_path = "mmproj.gguf"
+    rig.mcfg.vision_batched = batched
+    rig.backend.config = schema_config(
+        model=rig.mcfg,
+        generation=GenerationConfig.model_construct(
+            max_tokens_default=64, temperature_default=0.0
+        ),
+    )
+    rig.backend.vision_paths_served = set()
+
+
+class _Untouchable:
+    """A backend the request must not reach."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the request reached this backend's {name}")
+
+
+async def _answer(**kw):
+    kw["instance"]._last_completion_tokens = [1, 2]
+    return "VERDICT: ok"
+
+
+# ── the named primary ─────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", [None, "muse"], ids=["unnamed", "named"])
+async def test_the_primary_takes_the_batched_path_named_or_not(monkeypatch, model):
+    """The OCR clients send the primary's own name; _get_backend resolves it
+    to the primary, and the request is the primary's: batched, FSM split
+    on."""
+    from core import inference as ci
+
+    rig = batched_vision_rig(monkeypatch, _answer)
+    _serving(rig, "muse")
+
+    async def _gb(name=None):
+        return rig.backend  # the active model's name resolves to the primary
+
+    async def _private(*a, **k):
+        raise AssertionError("the private path served a batched primary")
+
+    seen = []
+    finish = ci._vision_answer
+
+    def _finish(raw, family, think, *, fsm):
+        seen.append(fsm)
+        return finish(raw, family, think, fsm=fsm)
+
+    monkeypatch.setattr(ci, "_get_backend", _gb)
+    monkeypatch.setattr(ci, "_run_vision_private", _private)
+    monkeypatch.setattr(ci, "_vision_answer", _finish)
+    out = await ci.run_vision_completion(messages=rig.msgs, model=model)
+    assert out.handler == "batched-engine" and out.vision_model == "muse"
+    assert seen == [True], "the primary's reply goes through the FSM split"
+    assert rig.backend.vision_paths_served == {"batched"}
+
+
+# ── a hot secondary ───────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_secondary_with_batched_vision_is_served_on_its_own_engine(
+    monkeypatch,
+):
+    """paddle beside muse on the rig: loadModel + visionCompletion(model:
+    paddle). Its own engine, seat, encoder pool, gate and record serve it;
+    the primary is never touched, and the active config's FSM split never
+    runs on its reply (a thinking request here, so it would)."""
+    from core import inference as ci
+
+    rig = batched_vision_rig(monkeypatch, _answer)
+    _serving(rig, "paddle")
+    primary = _Untouchable()
+
+    async def _gb(name=None):
+        return rig.backend if name == "paddle" else primary
+
+    async def _private(*a, **k):
+        raise AssertionError("the private path served a batched secondary")
+
+    def _no_fsm(*a, **k):
+        raise AssertionError("the active config's FSM split ran on a secondary")
+
+    seen = []
+    finish = ci._vision_answer
+
+    def _finish(raw, family, think, *, fsm):
+        seen.append((think, fsm))
+        return finish(raw, family, think, fsm=fsm)
+
+    monkeypatch.setattr(ci, "_get_backend", _gb)
+    monkeypatch.setattr(ci, "_run_vision_private", _private)
+    monkeypatch.setattr(ci, "_strip_delimiter", _no_fsm)
+    monkeypatch.setattr(ci, "_vision_answer", _finish)
+    out = await ci.run_vision_completion(messages=rig.msgs, model="paddle", effort=60)
+    assert seen == [(True, False)], "a thinking request, finished without the FSM"
+    assert out.handler == "batched-engine" and out.vision_model == "paddle"
+    assert out.text == "VERDICT: ok" and out.generated_tokens == 2
+    assert ("install", 1) in rig.calls, "installed on the secondary's own seat"
+    assert rig.calls[-2:] == [("scrub", "vision"), ("release", True)]
+    assert rig.backend._vision_batched_stats["served"] == 1
+    assert rig.backend.vision_phases.snapshot()["requests"] == 1
+    assert rig.backend.vision_paths_served == {"batched"}
+
+
+@pytest.mark.asyncio
+async def test_a_secondary_without_batched_vision_keeps_the_private_path(
+    monkeypatch,
+):
+    from core import inference as ci
+
+    rig = batched_vision_rig(monkeypatch, _answer)
+    _serving(rig, "ovis-ocr2", batched=False)
+    entered = []
+
+    async def _gb(name=None):
+        return rig.backend if name == "ovis-ocr2" else _Untouchable()
+
+    async def _batched(*a, **k):
+        raise AssertionError("batched vision entered with the flag off")
+
+    async def _private(backend, *a, fsm, **k):
+        entered.append((backend, fsm))
+        return ci.VisionOutcome(text="private")
+
+    monkeypatch.setattr(ci, "_get_backend", _gb)
+    monkeypatch.setattr(ci, "_run_vision_batched", _batched)
+    monkeypatch.setattr(ci, "_run_vision_private", _private)
+    await ci.run_vision_completion(messages=rig.msgs, model="ovis-ocr2")
+    assert entered == [(rig.backend, False)]
+
+
+# ── the stream gate: one per model ────────────────────────────────────
+
+
+@pytest.mark.parametrize("streams", [2, 5])
+def test_each_backend_sizes_its_gate_by_its_own_config(streams):
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    cfg = make_config(model_extra={"vision_batched_max_streams": streams})
+    backend = LlamaCppBackend(cfg)
+    assert backend.vision_streams._value == streams
+    other = LlamaCppBackend(make_config())
+    assert other.vision_streams is not backend.vision_streams
+    assert other.vision_streams._value == 3  # the schema's default
+
+
+@pytest.mark.asyncio
+async def test_a_full_gate_holds_its_own_models_requests_only(monkeypatch):
+    """Model A allows one stream and has one in flight. A request on model B
+    is served at once; A's next waits at A's gate until A's first is done.
+    Under the process-wide semaphore (sized 1 by A, the first to use it) B's
+    request waited behind A's."""
+    from core import inference as ci
+
+    release = asyncio.Event()
+
+    async def _held(**kw):
+        await release.wait()
+        return "a"
+
+    async def _quick(**kw):
+        return "b"
+
+    a = batched_vision_rig(monkeypatch, _held, max_streams=1)
+    b = batched_vision_rig(monkeypatch, _quick, max_streams=4)
+    args = (None, [], 100, 0.0)
+    first = asyncio.create_task(
+        ci._run_vision_batched(a.backend, a.mcfg, a.msgs, *args)
+    )
+    for _ in range(100):
+        await asyncio.sleep(0)
+        if a.backend.vision_streams.locked():
+            break
+    assert a.backend.vision_streams.locked(), "A's one stream is in flight"
+    served = await asyncio.wait_for(
+        ci._run_vision_batched(b.backend, b.mcfg, b.msgs, *args), timeout=2
+    )
+    assert served is not None and served.text == "b"
+    second = asyncio.create_task(
+        ci._run_vision_batched(a.backend, a.mcfg, a.msgs, *args)
+    )
+    await asyncio.sleep(0.05)
+    assert not second.done()
+    assert a.backend.vision_phases.snapshot()["live"]["sem_wait"] == 1
+    assert b.backend.vision_phases.snapshot()["live"]["sem_wait"] == 0
+    release.set()
+    assert (await first).text == "a" and (await second).text == "a"
+    assert a.backend.vision_phases.snapshot()["requests"] == 2
+    assert b.backend.vision_phases.snapshot()["requests"] == 1

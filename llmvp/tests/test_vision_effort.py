@@ -198,7 +198,8 @@ async def test_the_batched_path_gets_the_resolution_and_the_response_reports_it(
     async def _gb(model=None):
         return be
 
-    async def _batched(backend, mcfg, messages, eff, *rest):
+    async def _batched(backend, mcfg, messages, eff, *rest, fsm):
+        assert fsm, "the primary's reply goes through the FSM split"
         seen.append(eff)
         return ci.VisionOutcome(text="ok", vision_model="muse", handler="batched")
 

@@ -334,9 +334,15 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
     [
         (False, False, "ovis-ocr2", {"private"}),
         (True, True, None, {"batched"}),
+        (True, True, "ovis-ocr2", {"batched"}),
         (True, False, None, {"private"}),
     ],
-    ids=["a-secondary", "the-batched-path", "the-batched-paths-fallback"],
+    ids=[
+        "a-secondary",
+        "the-batched-path",
+        "the-batched-path-named",
+        "the-batched-paths-fallback",
+    ],
 )
 async def test_a_served_request_marks_the_path_that_served_it(
     monkeypatch, batched, batched_serves, model, served

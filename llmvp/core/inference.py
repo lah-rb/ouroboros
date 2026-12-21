@@ -2528,16 +2528,6 @@ async def refresh_context(reason: str = "manual") -> dict:
 # ══════════════════════════════════════════════════════════════════════
 
 
-_VISION_BATCHED_SEM: Optional[Any] = None  # asyncio.Semaphore, lazy
-
-
-def _vision_batched_semaphore(mcfg) -> Any:
-    global _VISION_BATCHED_SEM
-    if _VISION_BATCHED_SEM is None:
-        _VISION_BATCHED_SEM = asyncio.Semaphore(mcfg.vision_batched_max_streams)
-    return _VISION_BATCHED_SEM
-
-
 def _vision_media_wrappers(family: str) -> Tuple[str, str]:
     """The family's media wrappers (paddleocr: <|IMAGE_START|>…<|IMAGE_END|>).
     The mtmd marker itself must stay bare for mtmd_tokenize to find; the
@@ -2849,6 +2839,8 @@ async def _run_vision_batched(
     stops: list,
     resolved_max: int,
     resolved_temp: float,
+    *,
+    fsm: bool = True,
 ):
     """The engine-resident vision path (model.vision_batched). Returns a
     VisionOutcome, or None to fall back to the private path (the fallback is
@@ -2862,8 +2854,17 @@ async def _run_vision_batched(
     the loop (2026-10-02: a looped table transcription was swallowed here and
     the request failed with the private path's error instead).
 
-    v1 scope: the primary model only, one user message (text + images),
-    an optional system message. Anything else falls back."""
+    ``backend`` is the SERVING model's, the primary or a hot secondary
+    (2026-12-21): every LlamaCppBackend runs its own engine, seats and
+    encoder pool, and pins the empty "vision" head when its config sets
+    vision_batched, so the path reads nothing but ``backend`` and ``mcfg``,
+    except the FSM split, which reads the active config's family: ``fsm`` is
+    False for a secondary (_vision_answer), as on the private path. The
+    stream gate and the phase record are the serving model's own
+    (``backend.vision_streams``, ``backend.vision_phases``).
+
+    Scope: one user message (text + images), an optional system message.
+    Anything else falls back."""
     import time as _time
 
     from fastapi.concurrency import run_in_threadpool
@@ -2915,17 +2916,17 @@ async def _run_vision_batched(
         return None
     system_text, user_text, images = intake
 
-    from inference.vision_phases import TRACKER as _PHASES
     from inference.vision_phases import RequestPhases
 
-    sem = _vision_batched_semaphore(mcfg)
-    # Where this request's time goes (inference/vision_phases.py): every
-    # phase below is opened by `begin` and the finally at the bottom closes
-    # whichever is open, so a cancelled request never leaves a live count.
-    phases = RequestPhases()
+    # Where this request's time goes (inference/vision_phases.py), in the
+    # serving model's record: every phase below is opened by `begin` and the
+    # finally at the bottom closes whichever is open, so a cancelled request
+    # never leaves a live count.
+    record = backend.vision_phases
+    phases = RequestPhases(record)
     phases.begin("sem_wait")
     try:
-        async with sem:
+        async with backend.vision_streams:
             phases.begin("seat_wait")
             stats["active"] += 1
             instance = None
@@ -3020,12 +3021,12 @@ async def _run_vision_batched(
                         options=_vision_options(stops, nested_guard=True),
                     )
                 phases.end()
-                text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=True)
+                text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=fsm)
                 generated = len(
                     getattr(instance, "_last_completion_tokens", None) or []
                 )
                 stats["served"] += 1
-                _PHASES.served()
+                record.served()
                 log.info(
                     "👁  vision phases: %s | gen %d, max_gen %d, image tokens %d",
                     phases.summary(),
@@ -3120,11 +3121,12 @@ async def run_vision_completion(
     configured root — see inference/vision_images.resolve_image_part, which is
     also where the path allowlist is enforced.
 
-    ``model`` routes to a HOT SECONDARY (Phase 2b). Vision is the path where
+    ``model`` routes to a HOT SECONDARY (Phase 2b); the active model's own
+    name is the primary. Vision is the path where
     that works with almost no surgery, and the reason is structural: unlike
     ``run_completion`` it never touches ``static_tokens_manager`` or
-    ``get_cached_tokenizer`` — the private path renders the prompt from the
-    SERVING config's family and tokenizes it with the serving model's mtmd
+    ``get_cached_tokenizer`` — both vision paths render the prompt from the
+    SERVING config's family and tokenize it with the serving model's mtmd
     context. The text path resolves its tokenizer and static
     buffer through the ACTIVE config, so routing text to a secondary would
     tokenize with the primary's tokenizer and prepend the primary's static
@@ -3215,12 +3217,22 @@ async def run_vision_completion(
     # correctly on its own.
     stops = vision_stop_strings(mcfg.family)
 
+    # Only the FSM split reads the ACTIVE config (the primary's family), so a
+    # hot secondary skips it on either path. A request that names the primary
+    # is the primary's: _get_backend resolves the active model's own name to
+    # it.
+    is_primary = (not model) or backend is await _get_backend(None)
+
     # ── BATCHED VISION (model.vision_batched) ───────────────────────────
     # The engine-resident path: encode once, decode as an ordinary stream
-    # in the shared batched context. Primary model only (the engine is the
-    # primary's); every failure inside falls back to the private path below,
+    # in the SERVING model's batched context, whoever it is: the primary,
+    # named or not, or a hot secondary on its own engine (2026-12-21). Until
+    # then any request that named a model skipped it, the primary's own name
+    # included, and the OCR clients always name theirs
+    # (tools/pdf_extract/extract_batch.py, agent/roles.py), so the flag served
+    # them nothing. Every failure inside falls back to the private path below,
     # so a broken install costs latency, never a new error shape.
-    if mcfg.vision_batched and not model:
+    if mcfg.vision_batched:
         outcome = await _run_vision_batched(
             backend,
             mcfg,
@@ -3229,6 +3241,7 @@ async def run_vision_completion(
             stops,
             resolved_max,
             resolved_temp,
+            fsm=is_primary,
         )
         if outcome is not None:
             return _stamp(outcome, "batched")
@@ -3238,9 +3251,7 @@ async def run_vision_completion(
     # context; since 2026-12-11 the only path past batched vision (the fork's
     # mtmd handler path, its fallback until then, went with the fork). A hot
     # secondary too (2026-12-11): its backend has its own config and vision
-    # contexts. Only the FSM split reads the active config, so a secondary
-    # skips it.
-    is_primary = (not model) or backend is await _get_backend(None)
+    # contexts.
     outcome = await _run_vision_private(
         backend,
         mcfg,

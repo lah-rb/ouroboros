@@ -51,6 +51,7 @@ from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.generate_options import PRIVATE_LOOP_FIELDS, GenerateOptions
 from inference.token_pipeline import TokenPipeline, build_capture_meta
+from inference.vision_phases import VisionPhases
 
 log = logging.getLogger("llm-mvp")
 
@@ -316,6 +317,16 @@ class LlamaCppBackend:
         # pin. shutdown() closes the projectors.
         self._vision_private_stats: Optional[dict] = None
         self._vision_batched_stats: Optional[dict] = None
+        # The batched vision path's gate and phase record, this model's own
+        # (core/inference.py _run_vision_batched): at most
+        # model.vision_batched_max_streams of its vision requests inside the
+        # path at once, and where their time goes (inference/vision_phases.py).
+        # Until 2026-12-21 both were process-wide: one semaphore sized by the
+        # first config that used it, and one record that would have blended a
+        # hot secondary's requests into the primary's once secondaries served
+        # batched. They go with the backend, so a swap starts both afresh.
+        self.vision_streams = asyncio.Semaphore(config.model.vision_batched_max_streams)
+        self.vision_phases = VisionPhases()
         self._vision_encoder_pool: Any = None
         self._head_encoder: Any = None
         self._tokenizer = None
