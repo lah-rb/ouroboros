@@ -1,0 +1,146 @@
+{
+  "config": "paddle-ocr-vl-3060",
+  "sets": [
+    "model.n_ctx=16384",
+    "resources.max_concurrent_requests=2",
+    "model.vision_pool_size=1",
+    "model.vision_encoders=1",
+    "model.vision_first_request_bytes=null",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "OCR:",
+  "host": "ai-debian",
+  "boot_s": 14.1,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 5,
+      "a_tokens_at_install_end": 46,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        },
+        {
+          "seq": 1,
+          "a_tokens": [
+            44
+          ]
+        }
+      ],
+      "other": {
+        "seq": 1,
+        "n_tokens": 47,
+        "cell_debt": 1218,
+        "media_gaps": [
+          [
+            5,
+            47,
+            1218
+          ]
+        ],
+        "kv_end": 5,
+        "seconds": 1.21
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 6,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            44
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+        "prompt_tokens": 55,
+        "generated_tokens": 118,
+        "seconds": 1.6
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 4,
+      "a_tokens_at_install_end": 71,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "error": "DegenerateGenerationError: run-length 48 of token 23 (aborted after 48 generated tokens)"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 6,
+      "a_tokens_at_install_end": 11,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        },
+        {
+          "seq": 1,
+          "a_tokens": [
+            9
+          ]
+        }
+      ],
+      "other": {
+        "seq": 1,
+        "n_tokens": 1265,
+        "seconds": 0.09
+      }
+    },
+    "texts": {
+      "alone": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "batched_stats_end": {
+    "served": 7,
+    "fallbacks": 0,
+    "install_ms_last": 1164.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

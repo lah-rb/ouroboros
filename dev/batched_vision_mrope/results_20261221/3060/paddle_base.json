@@ -1,0 +1,56 @@
+{
+  "config": "paddle-ocr-vl-3060",
+  "sets": [
+    "model.n_ctx=16384",
+    "resources.max_concurrent_requests=2",
+    "model.vision_pool_size=1",
+    "model.vision_encoders=1",
+    "model.vision_first_request_bytes=null",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope-base/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "OCR:",
+  "host": "ai-debian",
+  "boot_s": 14.6,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "private-renderer",
+    "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+    "prompt_tokens": 55,
+    "generated_tokens": 118,
+    "seconds": 13.92
+  },
+  "batched_stats": {
+    "served": 0,
+    "fallbacks": 1,
+    "install_ms_last": 1356.2,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "batched_stats_end": {
+    "served": 0,
+    "fallbacks": 1,
+    "install_ms_last": 1356.2,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 1,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": [
+    "ERROR inference.batched_engine: \ud83e\uddef seq 0 KV ends at 5 but stream 83c464b0cbce (vision, phase PREFILL) starts at 47 -- failing that stream ALONE (conflict #1); seq scrubbed",
+    "ERROR llm-mvp: batched vision failed \u2014 private-path fallback"
+  ]
+}
