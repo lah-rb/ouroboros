@@ -691,6 +691,66 @@
 # operator's word (S2).
 # =============================================================================
 #
+# =============================================================================
+# A VISION MODEL (a projector, mmproj_path) — the steps it adds
+# =============================================================================
+# The operator, 2026-12-21: "A vision adapter should be able to be priced once
+# at the max native resolution that adaptor parses. Once it converts an image
+# into tokens the tokens should be stored in the models KV cache and not need to
+# be recomputed by the vision adaptor." So an image is served on the BATCHED
+# path: the projector encodes it once and its tokens are decoded onto an
+# ordinary seat of the text pool, where they stay like prompt tokens. The
+# adapter's cost is its weights plus its encoder's work at the largest image,
+# priced once. The private path (a second single-sequence context per request,
+# sized vision_n_ctx) is a fallback while it exists, not a design target: do not
+# size a new config around it. The measured costs and their accounting:
+# dev/vision_cost/RESULTS_20261220.md. Steps 1-8 above still apply.
+#
+# ── V1. READ THE PROJECTOR ───────────────────────────────────────────
+# Its header gives the projector type, image size, patch and merge sizes and the
+# pixel cap, so the LARGEST image's token count (the cells one image takes in the
+# pool), whether the model positions images by M-RoPE (the Qwen 3.x VL family,
+# PaddleOCR-VL) and whether it attends to them non-causally (gemma). The cost
+# tool's record lists them (V4, `clips[].hparams`). A non-causal model must fit a
+# whole image in one micro-batch: raise n_ubatch to the image budget where the
+# machine has room, else cap the image with vision_image_max_tokens <= n_ubatch.
+#
+# ── V2. SERVE IMAGES IN THE POOL ─────────────────────────────────────
+# `vision_batched: true`. M-RoPE and hybrid (recurrent) models work on this path
+# since 2026-12-21: the engine records where an M-RoPE image's cells really end
+# (all at the image's first position, while the position jumps past it); before,
+# every such image fell back to private. Size the pool for it: n_ctx >= streams x
+# (largest image's cells + prompt + answer budget), seats >=
+# vision_batched_max_streams, and a seat count that pays in throughput, not only
+# one that fits (operator, 2026-12-21). Until the routing fix lands, a request
+# that NAMES a model skips the batched path (core/inference.py,
+# run_vision_completion), and the OCR clients always name it.
+#
+# ── V3. GATE IT ──────────────────────────────────────────────────────
+#   cd llmvp && PYTHONPATH=$PWD .venv/bin/python ../dev/batched_vision_mrope/probe.py \
+#       --config <cfg> --image <a real page> --out <dir>
+# Pass: the batched path served it (no fallback in the log); its answer equals the
+# private path's byte for byte at temperature 0 (the probe pins the floors); a
+# neighbour text stream stays byte-identical while an image installs on another
+# seat; a session holding the image rolls back to the image's end and repeats byte
+# for byte. A family that keeps earlier reasoning plans no spares, so its
+# checkpoints need --force-spares (measurement only). Records:
+# dev/batched_vision_mrope/results_20261221/. A windowed, non-causal model
+# (gemma) has not been gated on this path yet.
+#
+# ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
+#   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>
+# (dev/vision_cost/README.md: per path and per device, at the largest image the
+# projector reads, every part accounted.) Record `vision_first_request_bytes:
+# {batched: {<gpu>: bytes}}` from the record's figure after all copies, with a
+# comment naming the date, machine, image and record; on the Mac, wired memory
+# (the key's note below). Without it the governor prices the first request by
+# formula, with a flat 1.5 GiB for the encoder: 5-15x too much for a small one,
+# too little for muse's (2.1 GiB at 4,096 image tokens). The encoder's work grows
+# with the image's tokens (muse: +92 MiB at 1,024, +1,910 MiB at 4,096), so a
+# pixel cap is the lever when it does not fit.
+# =============================================================================
+#
 # ── THE CACHE STRATEGY: cache_strategy ──────────────────────────────
 # A top-level `cache_strategy:` names the memory profile the batched engine
 # runs the model's one context in: the one statement of that choice (the
@@ -1188,10 +1248,13 @@ model:
   #     decoded onto an ordinary working seat's seq, so N concurrent
   #     vision streams cost KV only (~0.4 GB at 8192) instead of a
   #     ~1.2 GB compute buffer per private context. The private path
-  #     serves whenever this is false, the request names a secondary, or
+  #     serves whenever this is false, the request names a model (any
+  #     model, the primary too, until the routing fix: V2 at the top), or
   #     an install fails. Probe-gated:
   #     see dev/BATCHED_VISION_2026-08-26.md (neighbour-KV byte
-  #     identity verified before this flag existed).
+  #     identity verified before this flag existed). M-RoPE and hybrid
+  #     models since 2026-12-21; onboarding a vision model is the V-steps
+  #     at the top of this file.
   vision_batched: false
   # [O] Type: int — client-side cap on concurrent batched-vision
   #     streams (a semaphore in run_vision_completion). Seats are the
