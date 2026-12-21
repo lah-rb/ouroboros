@@ -16,7 +16,7 @@ model:
   # V1 (the projector's header, 2026-12-21): qwen3vl-family projector, patch
   # 16 merged 2 x 2, so the largest image (2,048 x 2,048 px, the pixel cap) is
   # 4,096 image tokens; a 160 dpi page is ~2,200. M-RoPE positions; causal.
-  # THE POOL (2026-12-21; the base's 4,096 holds no page): the pinned default
+  # THE POOL (2026-12-21; the base held 4,096 until the rig's sizing the same day, which no page fits): the pinned default
   # persona head (1,927 cells, 2,048 kept) + one stream of 20,736 (the largest
   # image's 4,096 cells + a ~140-token prompt + 16,384 answer tokens, the
   # output default; the OCR-loop stage names 16,000) = 22,784 cells. 12 KiB a
