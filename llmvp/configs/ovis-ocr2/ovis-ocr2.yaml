@@ -55,16 +55,30 @@ model:
   family: "qwen"
   path: /home/lah-rb/models/OvisOCR2-GGUF/ATH-MaaS_OvisOCR2-Q8_0.gguf
   mmproj_path: /home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf
-  # The text pool, where a page's cells live since 2026-12-21 (up to 4,096 image tokens at the
-  # projector's cap, plus the prompt and an answer that ran past 8,000 tokens in the bench). NOT YET
-  # SIZED FOR IT: 4096 was the minimal pool of a vision-only secondary (its page went to a 24,576-token
-  # private context); the rig measurement sizes it (reference.yaml, A VISION MODEL, V2) together with the
-  # seats (resources.max_concurrent_requests) and vision_batched_max_streams.
-  n_ctx: 4096
+  # The text pool, where a page's cells live since 2026-12-21. 4096 until then, the minimal pool of a
+  # vision-only secondary (its page went to a 24,576-token private context). V1 (the projector's
+  # header): qwen3vl-family projector, patch 16 merged 2 x 2, so the largest image (2,048 x 2,048 px,
+  # the pixel cap) is 4,096 image tokens; a 160 dpi page is ~2,200; M-RoPE positions; causal.
+  # SIZED ON THE RIG 2026-12-21 (reference.yaml, A VISION MODEL, V2), as ovis-ocr2-3060 was the same
+  # day: the pinned default persona head (1,927 cells, 2,048 kept) + one stream of 20,736 (the largest
+  # image's 4,096 cells + a ~140-token prompt + 16,384 answer tokens, the output default below; the
+  # OCR-loop stage names 16,000) = 22,784 cells, 267 MiB at 12 KiB a cell on the six attention layers.
+  n_ctx: 22784
   model_max_context: 262144  # trained range: GGUF header qwen35.context_length 262144 (read 2026-12-20)
   # Batched vision, the only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2), for every
   # model with a projector (mmproj_path above): a page installs on a seat of the text pool above, on
   # this secondary's own engine.
+  # ONE STREAM ON ONE SEAT (resources.max_concurrent_requests, below; 2026-12-21). The OCR-loop stage
+  # reads one page at a time, one document at a time (agent/actions/ocr_loop_actions.py, repair_one and
+  # read_page), so a second seat has no client to pay for it: on the 3060 a second seat read the same
+  # 24 pages 44 % faster for 288 MiB, but only from a client sending two pages at once
+  # (dev/vision_seats/RESULTS_3060_20261221.md). Raise both with a concurrent reader.
+  # V3 PASSED on the rig 2026-12-21 (two seats and two streams set for the probe; a corpus table page,
+  # the official prompt, greedy): the page answered alone repeats, and equals itself byte for byte beside
+  # a decoding text stream and beside a second page; a neighbour's text is byte-identical across an image
+  # install and its controls; the session rolls back to the image's end and repeats. Record:
+  # dev/batched_vision_mrope/results_20261221/rig/ovis-ocr2.json.
+  vision_batched_max_streams: 1
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
   # WHAT THE FIRST VISION REQUEST TOOK ON THE PRIVATE PATH (gone 2026-12-21), for the record: measured
@@ -73,9 +87,16 @@ model:
   # request and 1,498 after the second, nothing on CUDA1; stated as vision_first_request_bytes.private
   # until that path went (the governor's formula had priced it at 2,884 MiB: the projector, a 1.5 GiB
   # encoder guess and the context's KV). Record:
-  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[1]. NO BATCHED FIGURE YET:
-  # the governor prices the first request until the rig measurement records
-  # vision_first_request_bytes.batched (V4).
+  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[1]. Until the batched figure
+  # below, the governor priced the first request by formula (the projector copy plus the 1.5 GiB encoder
+  # allowance: 1,731 MiB).
+  # THE BATCHED FIGURE (V4), measured on the rig 2026-12-21 with this file's pool and seat, ovis as the
+  # primary (its one seat takes the image: no text decoding), a 4,096 px page, which the projector read at
+  # its cap (2,048 x 2,048 px = 4,096 image tokens): the server's own use rose 650 MiB on CUDA0 at the
+  # first request (the projector copy, 195 MiB of weights and 161 of reserved encoder buffer, and 293
+  # unlogged, the encoder's growth at the image: 318 MiB alone) and 654 after the second, nothing on CUDA1
+  # (the 3060 measured 650 / 656). Record: dev/vision_cost/results_rig_20261221/ovis-ocr2.json.
+  vision_first_request_bytes: {batched: {0: 685768704}}
   vision_image_roots:
     - "~/corpora"
     - "~/ouroboros-runs"
