@@ -1,0 +1,572 @@
+From e0f0e17ca74a912d2d5cc26444ea3b47459c5d9b Mon Sep 17 00:00:00 2001
+From: ouroboros <ouroboros@localhost>
+Date: Sun, 20 Dec 2026 23:59:14 -0700
+Subject: [PATCH 1/2] ggml-backend-meta : gather row-split sources for per-row
+ ops and GET_ROWS
+
+The meta backend asserted when an op that reads whole rows (TOP_K, ARGSORT,
+ARGMAX, SUM_ROWS, CUMSUM, MEAN, COUNT_EQUAL, the norms, cross-entropy) got a
+source split along dim 0, and when GET_ROWS read a table whose rows (dim 1)
+are split. Under tensor split the logits of a head split by vocabulary are
+such a source, so a graph that runs top-k or a row lookup over its own logits
+(the DFlash2 candidate selector) aborted.
+
+Such a node is now computed on one device: the other devices' slices of the
+split source are copied to it and joined there with CONCAT, in device order,
+bit for bit; that device computes the node with its own kernel on the whole
+source; the result is copied to the other devices, so the node is MIRRORED.
+The gather device is the one holding the largest slice. A source that one
+device holds entirely is not copied. A second node reading the same bytes on
+the same device, with nothing writing them in between, reuses the first
+gather. Only sources with one segment and no repetition, non-quantized and
+contiguous, are gathered; anything else keeps the old assert.
+
+Each gathered node is a subgraph of its own, with no AllReduce on either side.
+The result reaches another device through scratch memory there and a copy on
+that device's own stream: the copy between devices runs on the gather
+device's stream, which has not necessarily waited for the receiving device,
+whose graph allocator may have given the node memory that its earlier work
+still uses. A delayed AllReduce over parallel branches is not delayed past a
+gathered node.
+
+No graph that ran before changes: the new rules apply only where the old ones
+asserted, and without a gathered node the subgraphs and reductions are as
+before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-backend-meta.cpp | 435 ++++++++++++++++++++++++++++++++-
+ 1 file changed, 429 insertions(+), 6 deletions(-)
+
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+index 0394433c0..cfe109df3 100644
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -491,6 +491,69 @@ static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct
+ 
+ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(const struct ggml_tensor * tensor, bool assume_sync);
+ 
++// Ops that read whole rows: every element along dim 0 of the source has to be on the device that computes them.
++// Keep in sync with the ops that use handle_per_row in ggml_backend_meta_get_split_state.
++static bool ggml_backend_meta_op_is_per_row(enum ggml_op op) {
++    switch (op) {
++        case GGML_OP_SUM_ROWS:
++        case GGML_OP_CUMSUM:
++        case GGML_OP_MEAN:
++        case GGML_OP_ARGMAX:
++        case GGML_OP_COUNT_EQUAL:
++        case GGML_OP_NORM:
++        case GGML_OP_RMS_NORM:
++        case GGML_OP_RMS_NORM_BACK:
++        case GGML_OP_GROUP_NORM:
++        case GGML_OP_L2_NORM:
++        case GGML_OP_ARGSORT:
++        case GGML_OP_TOP_K:
++        case GGML_OP_CROSS_ENTROPY_LOSS:
++        case GGML_OP_CROSS_ENTROPY_LOSS_BACK:
++            return true;
++        default:
++            return false;
++    }
++}
++
++// Sources of tensor that have to be gathered onto one device before tensor can be computed, as a bitmask over tensor->src:
++//   - an op that reads whole rows, with a source that is split along dim 0 (each device holds a part of every row)
++//   - GET_ROWS from a source whose rows (dim 1) are split across the devices, with indices that every device has
++// One device receives the other devices' slices, computes the node alone, and its result is copied to the other
++// devices, so such a node is MIRRORED. src_ss holds the split states of the sources (GGML_MAX_SRC entries).
++static uint32_t ggml_backend_meta_gather_mask(const struct ggml_tensor * tensor, const struct ggml_backend_meta_split_state * src_ss) {
++    if (tensor->view_src != nullptr) {
++        return 0; // an in-place op would write its result into the split source
++    }
++    auto can_gather = [&](int i) -> bool {
++        const ggml_tensor * src = tensor->src[i];
++        return src_ss[i].n_segments == 1 && src_ss[i].nr[0] == 1 && !ggml_is_quantized(src->type) && ggml_is_contiguous(src);
++    };
++    if (tensor->op == GGML_OP_GET_ROWS) {
++        if (src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_1 && src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED && can_gather(0)) {
++            return 1u << 0;
++        }
++        return 0;
++    }
++    if (!ggml_backend_meta_op_is_per_row(tensor->op)) {
++        return 0;
++    }
++    uint32_t mask = 0;
++    for (int i = 0; i < GGML_MAX_SRC; i++) {
++        if (tensor->src[i] == nullptr || tensor->src[i] == tensor) {
++            continue;
++        }
++        if (src_ss[i].axis == GGML_BACKEND_SPLIT_AXIS_0) {
++            if (!can_gather(i)) {
++                return 0;
++            }
++            mask |= 1u << i;
++        } else if (src_ss[i].axis != GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
++            return 0; // every other source has to be whole on the device that computes the node
++        }
++    }
++    return mask;
++}
++
+ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+         ggml_backend_meta_simple_tensor_container & stc, const struct ggml_tensor * tensor, bool assume_sync) {
+     // FIXME Currently this function preserves/erases the information in n_segments and nr in an inconsistent way.
+@@ -544,6 +607,11 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+ 
+     // Some ops process data on a per-row bases:
+     auto handle_per_row = [&](const std::vector<ggml_backend_meta_split_state> & src_ss) -> ggml_backend_meta_split_state {
++        GGML_ASSERT(ggml_backend_meta_op_is_per_row(tensor->op));
++        if (ggml_backend_meta_gather_mask(tensor, src_ss.data()) != 0) {
++            // the sources that are split along dim 0 are gathered onto one device, see ggml_backend_meta_graph_compute
++            return {GGML_BACKEND_SPLIT_AXIS_MIRRORED, {0}, {1}, 1};
++        }
+         GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0);
+         return src_ss[0];
+     };
+@@ -751,6 +819,10 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+         if (src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_0 && src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
+             return src_ss[0];
+         }
++        if (ggml_backend_meta_gather_mask(tensor, src_ss.data()) != 0) {
++            // the table is gathered onto one device, see ggml_backend_meta_graph_compute
++            return {GGML_BACKEND_SPLIT_AXIS_MIRRORED, {0}, {1}, 1};
++        }
+         return handle_generic(src_ss, /*scalar_only =*/ true);
+     };
+ 
+@@ -1813,12 +1885,44 @@ struct ggml_backend_meta_context {
+     size_t                      n_subgraphs   = 0;
+     uint64_t                    uid           = 0;
+ 
++    // Gathered nodes, see ggml_backend_meta_gather_mask. Rebuilt with the subgraphs.
++    struct gather {
++        int                        i_node  = -1;      // the node that reads the source
++        int                        i_src   = -1;      // which of its sources
++        size_t                     j_dev   = 0;       // the gather device
++        const ggml_tensor *        src     = nullptr; // the source (meta tensor)
++        int                        axis    = -1;      // its split axis
++        int64_t                    ne[GGML_BACKEND_META_MAX_DEVICES] = {0}; // its slice sizes along the axis
++        bool                       single  = false;   // one device holds all of it: nothing to copy
++        int                        i_alias = -1;      // >= 0: the same bytes as gathers[i_alias], nothing to copy
++        std::vector<ggml_tensor *> slices;            // per device: its slice, nullptr if empty
++        std::vector<ggml_tensor *> copies;            // per device: that slice on j_dev, nullptr for j_dev and empty slices
++        std::vector<ggml_cgraph *> cgraphs;           // one CONCAT each, in order; the last one writes `whole`
++        ggml_tensor *              whole   = nullptr; // the source in one piece on j_dev
++    };
++    struct gathered_node {
++        int                        i_node = -1;
++        size_t                     j_dev  = 0;
++        std::vector<int>           gathers;  // indices into `gathers`
++        std::vector<ggml_tensor *> received; // per device: where the result lands before the device copies it into its node, nullptr for j_dev
++    };
++    std::vector<gather>                  gathers;
++    std::vector<gathered_node>           gathered_nodes;
++    std::vector<int>                     subgraph_gathered; // per subgraph: index into gathered_nodes, or -1
++    std::vector<uint8_t>                 subgraph_reduce;   // per subgraph: AllReduce its last node afterwards
++    ggml_context_ptr                     ctx_gather;        // the tensors and graphs of the gathers
++    std::vector<ggml_backend_buffer_ptr> bufs_gather;       // per device: memory for the copies, the whole sources and the results received
++    int                                  debug = 0;         // GGML_META_DEBUG
++
+     void *                               comm_ctx       = nullptr;
+     ggml_backend_comm_allreduce_tensor_t comm_allreduce = nullptr;
+ 
+     ggml_backend_meta_context(ggml_backend_dev_t meta_dev, const char * params) {
+         const size_t n_devs = ggml_backend_meta_dev_n_devs(meta_dev);
+         n_reduce_steps = std::ceil(std::log2(n_devs));
++        bufs_gather.resize(n_devs);
++        const char * GGML_META_DEBUG = getenv("GGML_META_DEBUG");
++        debug = GGML_META_DEBUG ? atoi(GGML_META_DEBUG) : 0;
+         name = "Meta(";
+         std::vector<ggml_backend_t> simple_backends;
+         backend_configs.reserve(n_devs);
+@@ -2032,6 +2136,257 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+             }
+         }
+ 
++        // Nodes whose split sources have to be gathered onto one device, see ggml_backend_meta_gather_mask:
++        std::vector<int> node_gathered(cgraph->n_nodes, -1); // per node: index into gathered_nodes
++        backend_ctx->gathers.clear();
++        backend_ctx->gathered_nodes.clear();
++        {
++            auto root_of = [](const ggml_tensor * t) { return t->view_src != nullptr ? t->view_src : t; };
++            auto period  = [](const ggml_tensor * t, int axis) { return axis + 1 < GGML_MAX_DIMS ? t->nb[axis + 1] : ggml_nbytes(t); };
++
++            // An earlier gather on the same device that already holds the bytes g needs.
++            auto find_alias = [&](const ggml_backend_meta_context::gather & g) -> int {
++                const ggml_tensor * root = root_of(g.src);
++                for (int k = 0; k < (int) backend_ctx->gathers.size(); k++) {
++                    const auto & o = backend_ctx->gathers[k];
++                    if (o.single || o.i_alias >= 0 || o.j_dev != g.j_dev) {
++                        continue;
++                    }
++                    if (root_of(o.src) != root || o.src->view_offs != g.src->view_offs || o.src->type != g.src->type) {
++                        continue;
++                    }
++                    if (ggml_nbytes(o.src) != ggml_nbytes(g.src) || period(o.src, o.axis) != period(g.src, g.axis)) {
++                        continue;
++                    }
++                    bool same = true;
++                    for (size_t j = 0; j < n_backends; j++) {
++                        same = same && o.ne[j] * (int64_t) o.src->nb[o.axis] == g.ne[j] * (int64_t) g.src->nb[g.axis];
++                    }
++                    // nothing may have written the source in between: in-place ops are views of it with an op of their own
++                    for (int n = o.i_node; same && n < g.i_node; n++) {
++                        const ggml_tensor * t = cgraph->nodes[n];
++                        const bool pure_view = t->op == GGML_OP_NONE || t->op == GGML_OP_RESHAPE || t->op == GGML_OP_VIEW ||
++                                               t->op == GGML_OP_PERMUTE || t->op == GGML_OP_TRANSPOSE;
++                        same = t != root && !(t->view_src == root && !pure_view);
++                    }
++                    if (same) {
++                        return k;
++                    }
++                }
++                return -1;
++            };
++
++            for (int i = 0; i < cgraph->n_nodes; i++) {
++                const ggml_tensor * node = cgraph->nodes[i];
++                if (node->op != GGML_OP_GET_ROWS && !ggml_backend_meta_op_is_per_row(node->op)) {
++                    continue;
++                }
++                if (!ggml_backend_buffer_is_meta(node->buffer) || ggml_nelements(node) == 0 || (node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
++                    continue;
++                }
++                // only the axis is set for a source that is absent or not in a meta buffer: the mask reads nothing else of it
++                ggml_backend_meta_split_state src_ss[GGML_MAX_SRC];
++                for (int s = 0; s < GGML_MAX_SRC; s++) {
++                    const ggml_tensor * src = node->src[s];
++                    if (src != nullptr && src != node && ggml_backend_buffer_is_meta(src->buffer)) {
++                        src_ss[s] = ggml_backend_meta_get_split_state(src, /*assume_sync =*/ true);
++                    } else {
++                        src_ss[s].axis = GGML_BACKEND_SPLIT_AXIS_UNKNOWN;
++                    }
++                }
++                const uint32_t mask = ggml_backend_meta_gather_mask(node, src_ss);
++                if (mask == 0) {
++                    continue;
++                }
++                GGML_ASSERT(ggml_backend_meta_get_split_state(node, /*assume_sync =*/ true).axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED);
++
++                ggml_backend_meta_context::gathered_node gn;
++                gn.i_node = i;
++                bool have_dev = false;
++                for (int s = 0; s < GGML_MAX_SRC; s++) {
++                    if ((mask & (1u << s)) == 0) {
++                        continue;
++                    }
++                    const ggml_backend_meta_split_state & ss = src_ss[s];
++                    if (!have_dev) {
++                        // the device with the largest slice receives the others, the lowest index on a tie
++                        gn.j_dev = 0;
++                        for (size_t j = 1; j < n_backends; j++) {
++                            if (ss.ne[j] > ss.ne[gn.j_dev]) {
++                                gn.j_dev = j;
++                            }
++                        }
++                        have_dev = true;
++                    }
++                    ggml_backend_meta_context::gather g;
++                    g.i_node = i;
++                    g.i_src  = s;
++                    g.j_dev  = gn.j_dev;
++                    g.src    = node->src[s];
++                    g.axis   = ss.axis;
++                    g.slices.assign(n_backends, nullptr);
++                    g.copies.assign(n_backends, nullptr);
++                    size_t n_slices = 0;
++                    for (size_t j = 0; j < n_backends; j++) {
++                        g.ne[j] = ss.ne[j];
++                        if (ss.ne[j] > 0) {
++                            // from the meta tensor, not from the node's source: a node rewired by an earlier rebuild keeps its pointer
++                            g.slices[j] = ggml_backend_meta_buffer_simple_tensor(g.src, j);
++                            GGML_ASSERT(g.slices[j] != nullptr && ggml_is_contiguous(g.slices[j]));
++                            n_slices++;
++                        }
++                    }
++                    GGML_ASSERT(n_slices > 0);
++                    g.single  = n_slices == 1 && g.slices[g.j_dev] != nullptr;
++                    g.i_alias = g.single ? -1 : find_alias(g);
++                    gn.gathers.push_back((int) backend_ctx->gathers.size());
++                    backend_ctx->gathers.push_back(std::move(g));
++                }
++                node_gathered[i] = (int) backend_ctx->gathered_nodes.size();
++                backend_ctx->gathered_nodes.push_back(std::move(gn));
++            }
++
++            backend_ctx->ctx_gather.reset();
++            if (!backend_ctx->gathers.empty()) {
++                // per gather at most n_backends-1 copies, n_backends-1 CONCATs and one alias, per gathered node n_backends-1 results received
++                const size_t n_tensors = backend_ctx->gathers.size()*2*n_backends + backend_ctx->gathered_nodes.size()*n_backends;
++                const ggml_init_params params = {
++                    /*.mem_size   =*/ n_tensors*ggml_tensor_overhead() +
++                                      backend_ctx->gathers.size()*n_backends*ggml_graph_overhead_custom(1, /*grads =*/ false),
++                    /*.mem_buffer =*/ nullptr,
++                    /*.no_alloc   =*/ true,
++                };
++                backend_ctx->ctx_gather.reset(ggml_init(params));
++                ggml_context * ctx = backend_ctx->ctx_gather.get();
++
++                struct placed { ggml_tensor * t; size_t j; size_t offs; };
++                std::vector<placed> placed_tensors;
++                std::vector<size_t> arena_size(n_backends, 0);
++                auto place = [&](ggml_tensor * t, size_t j) {
++                    ggml_backend_t backend = backend_ctx->backend_configs[j].backend;
++                    const size_t size = ggml_backend_buft_get_alloc_size(ggml_backend_get_default_buffer_type(backend), t);
++                    placed_tensors.push_back({t, j, arena_size[j]});
++                    arena_size[j] += GGML_PAD(size, ggml_backend_get_alignment(backend));
++                };
++
++                for (auto & g : backend_ctx->gathers) {
++                    if (g.single) {
++                        g.whole = g.slices[g.j_dev]; // the device already holds all of it
++                        continue;
++                    }
++                    if (g.i_alias >= 0) {
++                        g.whole = ggml_new_tensor(ctx, g.src->type, GGML_MAX_DIMS, g.src->ne); // a second header on the same memory
++                        continue;
++                    }
++                    ggml_tensor * acc = nullptr;
++                    for (size_t j = 0; j < n_backends; j++) { // device order is the order along the split axis
++                        ggml_tensor * part = g.slices[j];
++                        if (part == nullptr) {
++                            continue;
++                        }
++                        if (j != g.j_dev) {
++                            ggml_tensor * copy = ggml_new_tensor(ctx, part->type, GGML_MAX_DIMS, part->ne);
++                            for (int d = 0; d < GGML_MAX_DIMS; d++) {
++                                copy->nb[d] = part->nb[d];
++                            }
++                            place(copy, g.j_dev);
++                            g.copies[j] = copy;
++                            part = copy;
++                        }
++                        if (acc == nullptr) {
++                            acc = part;
++                            continue;
++                        }
++                        acc = ggml_concat(ctx, acc, part, g.axis);
++                        acc->flags |= GGML_TENSOR_FLAG_COMPUTE;
++                        place(acc, g.j_dev);
++                        ggml_cgraph * cgraph_cat = ggml_new_graph_custom(ctx, 1, /*grads =*/ false);
++                        cgraph_cat->nodes[0] = acc;
++                        cgraph_cat->n_nodes  = 1;
++                        g.cgraphs.push_back(cgraph_cat);
++                    }
++                    g.whole = acc;
++                    GGML_ASSERT(ggml_are_same_shape(g.whole, g.src));
++                }
++                for (auto & gn : backend_ctx->gathered_nodes) {
++                    gn.received.assign(n_backends, nullptr);
++                    for (size_t j = 0; j < n_backends; j++) {
++                        if (j == gn.j_dev) {
++                            continue;
++                        }
++                        const ggml_tensor * node_j = backend_ctx->backend_configs[j].nodes[gn.i_node];
++                        ggml_tensor * received = ggml_new_tensor(ctx, node_j->type, GGML_MAX_DIMS, node_j->ne);
++                        for (int d = 0; d < GGML_MAX_DIMS; d++) {
++                            received->nb[d] = node_j->nb[d];
++                        }
++                        place(received, j);
++                        gn.received[j] = received;
++                    }
++                }
++
++                bool grow = false;
++                for (size_t j = 0; j < n_backends; j++) {
++                    const ggml_backend_buffer_ptr & buf = backend_ctx->bufs_gather[j];
++                    grow = grow || (arena_size[j] > 0 && (!buf || ggml_backend_buffer_get_size(buf.get()) < arena_size[j]));
++                }
++                if (grow) {
++                    // the copies are queued on the streams of other devices: none of them may still use the old memory
++                    for (size_t j = 0; j < n_backends; j++) {
++                        ggml_backend_synchronize(backend_ctx->backend_configs[j].backend);
++                    }
++                    for (size_t j = 0; j < n_backends; j++) {
++                        ggml_backend_buffer_ptr & buf = backend_ctx->bufs_gather[j];
++                        if (arena_size[j] > 0 && (!buf || ggml_backend_buffer_get_size(buf.get()) < arena_size[j])) {
++                            buf.reset(ggml_backend_alloc_buffer(backend_ctx->backend_configs[j].backend, arena_size[j]));
++                            GGML_ASSERT(buf);
++                        }
++                    }
++                }
++                for (const placed & p : placed_tensors) {
++                    ggml_backend_buffer_t buf = backend_ctx->bufs_gather[p.j].get();
++                    ggml_backend_tensor_alloc(buf, p.t, (char *) ggml_backend_buffer_get_base(buf) + p.offs);
++                }
++                for (auto & g : backend_ctx->gathers) {
++                    if (g.i_alias >= 0) {
++                        const ggml_tensor * whole = backend_ctx->gathers[g.i_alias].whole;
++                        ggml_backend_tensor_alloc(whole->buffer, g.whole, whole->data);
++                    }
++                    for (ggml_cgraph * cgraph_cat : g.cgraphs) {
++                        GGML_ASSERT(ggml_backend_supports_op(backend_ctx->backend_configs[g.j_dev].backend, cgraph_cat->nodes[0]));
++                    }
++                }
++                // the gather device reads the whole sources and computes the node, the other devices do not compute it
++                for (const auto & gn : backend_ctx->gathered_nodes) {
++                    ggml_tensor * node_dev = backend_ctx->backend_configs[gn.j_dev].nodes[gn.i_node];
++                    node_dev->flags |= GGML_TENSOR_FLAG_COMPUTE;
++                    for (const int ig : gn.gathers) {
++                        node_dev->src[backend_ctx->gathers[ig].i_src] = backend_ctx->gathers[ig].whole;
++                    }
++                }
++
++                if (backend_ctx->debug > 0) {
++                    for (const auto & gn : backend_ctx->gathered_nodes) {
++                        const ggml_tensor * node = cgraph->nodes[gn.i_node];
++                        std::string srcs_info;
++                        for (const int ig : gn.gathers) {
++                            const auto & g = backend_ctx->gathers[ig];
++                            size_t nbytes = 0;
++                            for (size_t j = 0; j < n_backends; j++) {
++                                nbytes += g.copies[j] != nullptr ? ggml_nbytes(g.copies[j]) : 0;
++                            }
++                            if (!srcs_info.empty()) {
++                                srcs_info += ", ";
++                            }
++                            srcs_info += std::string(g.src->name) + "[axis " + ggml_backend_meta_split_axis_name(ggml_backend_meta_split_axis(g.axis)) + ", " +
++                                (g.single ? std::string("single") : g.i_alias >= 0 ? "alias of " + std::to_string(g.i_alias) : std::to_string(nbytes) + " bytes copied") + "]";
++                        }
++                        GGML_LOG_DEBUG("GATHER: %s[%s] on device %zu: {%s}, result %zu bytes to each other device\n",
++                            node->name, ggml_op_name(node->op), gn.j_dev, srcs_info.c_str(), ggml_nbytes(node));
++                    }
++                }
++            }
++        }
++
+         {
+             // For MoE models it may make sense to delay the AllReduce in order to reduce I/O:
+             auto get_i_delayed_branch = [&](const int i) -> int {
+@@ -2144,6 +2499,9 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+                 }
+ 
+                 for (int id = i_delayed + 1; id < cgraph->n_nodes; id++) {
++                    if (node_gathered[id] >= 0) {
++                        return i_delayed; // a gathered node is a subgraph of its own, an AllReduce cannot be delayed past it
++                    }
+                     ggml_tensor * next = cgraph->nodes[id];
+                     if (next->view_src == node) {
+                         return i_delayed;
+@@ -2191,11 +2549,33 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+             };
+ 
+             int i_start = 0;
++            backend_ctx->subgraph_gathered.assign(cgraph->n_nodes, -1);
++            backend_ctx->subgraph_reduce  .assign(cgraph->n_nodes, 1);
++            auto close_subgraph = [&](const int i_gathered, const bool reduce) {
++                for (size_t j = 0; j < n_backends; j++) {
++                    auto & bcj = backend_ctx->backend_configs[j];
++                    bcj.cgraphs[n_subgraphs].offset = i_start;
++                }
++                backend_ctx->subgraph_gathered[n_subgraphs] = i_gathered;
++                backend_ctx->subgraph_reduce  [n_subgraphs] = reduce;
++                n_subgraphs++;
++            };
+             for (int i = 0; i < cgraph->n_nodes; i++) {
+                 ggml_tensor * node = cgraph->nodes[i];
+                 if (node->view_src != nullptr && node->view_src->op == GGML_OP_NONE && ggml_backend_buffer_is_host(node->view_src->buffer)) {
+                     continue;
+                 }
++                if (node_gathered[i] >= 0) {
++                    // a gathered node is a subgraph of its own: its sources are gathered before it and its result is
++                    // copied to the other devices after it, there is nothing to reduce on either side
++                    if (i > i_start) {
++                        close_subgraph(-1, /*reduce =*/ false);
++                        i_start = i;
++                    }
++                    close_subgraph(node_gathered[i], /*reduce =*/ false);
++                    i_start = i + 1;
++                    continue;
++                }
+                 const ggml_backend_meta_split_state split_state = ggml_backend_meta_get_split_state(node, /*assume_sync =*/ false);
+                 if (split_state.axis == GGML_BACKEND_SPLIT_AXIS_PARTIAL) {
+                     max_tmp_size = std::max(max_tmp_size, ggml_nbytes(node));
+@@ -2206,6 +2586,9 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+                 }
+ 
+                 const int i_delayed = get_i_delayed(i);
++                for (int ii = i + 1; ii <= i_delayed; ii++) {
++                    GGML_ASSERT(node_gathered[ii] < 0 && "a gathered node inside a delayed AllReduce is not supported");
++                }
+ 
+                 // If we can delay the AllReduce we need to consider the interaction with zero-sized tensor slices.
+                 // A backend with such a slice would normally have valid data after participating in the AllReduce with a node that has
+@@ -2224,11 +2607,7 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+ 
+                 i = i_delayed;
+ 
+-                for (size_t j = 0; j < n_backends; j++) {
+-                    auto & bcj = backend_ctx->backend_configs[j];
+-                    bcj.cgraphs[n_subgraphs].offset = i_start;
+-                }
+-                n_subgraphs++;
++                close_subgraph(-1, /*reduce =*/ true);
+                 i_start = i + 1;
+             }
+             GGML_ASSERT(i_start == cgraph->n_nodes);
+@@ -2443,8 +2822,52 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+         return GGML_STATUS_SUCCESS;
+     };
+ 
++    // A gathered node: the other devices' slices of its split sources are copied to the gather device and joined there,
++    // the gather device computes the node alone, then the result is copied to every other device.
++    auto compute_gathered = [&](const size_t i) -> ggml_status {
++        const auto & gn  = backend_ctx->gathered_nodes[backend_ctx->subgraph_gathered[i]];
++        auto       & bcd = backend_ctx->backend_configs[gn.j_dev];
++        for (const int ig : gn.gathers) {
++            const auto & g = backend_ctx->gathers[ig];
++            for (size_t j = 0; j < n_backends; j++) {
++                if (g.copies[j] != nullptr) {
++                    ggml_backend_tensor_copy_async(backend_ctx->backend_configs[j].backend, bcd.backend, g.slices[j], g.copies[j]);
++                }
++            }
++            for (ggml_cgraph * cgraph_cat : g.cgraphs) {
++                const ggml_status status = ggml_backend_graph_compute_async(bcd.backend, cgraph_cat);
++                if (status != GGML_STATUS_SUCCESS) {
++                    return status;
++                }
++            }
++        }
++        const ggml_status status = ggml_backend_graph_compute_async(bcd.backend, bcd.cgraphs[i].cgraph_main);
++        if (status != GGML_STATUS_SUCCESS) {
++            return status;
++        }
++        for (size_t j = 0; j < n_backends; j++) {
++            if (j == gn.j_dev) {
++                continue;
++            }
++            auto & bcj = backend_ctx->backend_configs[j];
++            // The copy between devices runs in the order of the gather device, which need not have waited for device j:
++            // it lands in memory of its own, and device j moves it into its node in its own order, after any earlier
++            // work of device j on the memory that the graph allocator gave the node.
++            ggml_backend_tensor_copy_async(bcd.backend, bcj.backend, bcd.nodes[gn.i_node], gn.received[j]);
++            ggml_backend_tensor_copy_async(bcj.backend, bcj.backend, gn.received[j], bcj.nodes[gn.i_node]);
++        }
++        return GGML_STATUS_SUCCESS;
++    };
+ 
+     for (size_t i = 0; i < backend_ctx->n_subgraphs; i++) {
++        if (backend_ctx->subgraph_gathered[i] >= 0) {
++            const ggml_status status = compute_gathered(i);
++            if (status != GGML_STATUS_SUCCESS) {
++                return status;
++            }
++            continue;
++        }
++
+         for (size_t j = 0; j < n_backends; j++) {
+             auto & bcj = backend_ctx->backend_configs[j];
+             const ggml_status status = ggml_backend_graph_compute_async(bcj.backend, bcj.cgraphs[i].cgraph_main);
+@@ -2453,7 +2876,7 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+             }
+         }
+ 
+-        if (n_backends > 1 && i < backend_ctx->n_subgraphs - 1) {
++        if (n_backends > 1 && i < backend_ctx->n_subgraphs - 1 && backend_ctx->subgraph_reduce[i]) {
+             bool backend_allreduce_success = false;
+             if (backend_ctx->comm_ctx) {
+                 std::vector<ggml_tensor *> nodes;
+-- 
+2.53.0
+

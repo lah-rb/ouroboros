@@ -1,0 +1,1520 @@
+From 4f5158b5c27126e8b573180d0121b7ea6165f19c Mon Sep 17 00:00:00 2001
+From: ouroboros <ouroboros@localhost>
+Date: Mon, 21 Dec 2026 00:06:42 -0700
+Subject: [PATCH 2/2] tests : add test-backend-meta-gather for row-split
+ sources on the meta backend
+
+A standalone test on the public ggml API, in the style of test-backend-allreduce: nodes
+that need whole rows of a source whose rows are split across the devices of a meta
+device. Per-row ops (TOP_K, ARGSORT, ARGMAX, SUM_ROWS, MEAN, CUMSUM, RMS_NORM, L2_NORM,
+NORM) on a source split along dim 0, GET_ROWS from a source split along dim 1 with
+mirrored indices, the DFlash2 candidate selector (build_dflash2_selector) transcribed in
+miniature, and the DFlash2 head at V = 248320.
+
+Every case runs on a meta device whose split-state callback splits the named leafs by
+the given shares, and on one plain device as the reference; share settings include
+uneven slices, empty slices and all of a source on the last device. "test" mode checks
+the results (top-k sets against the host and the reference, orders where the reference
+repeats itself, GET_ROWS bitwise against direct indexing, the selector's lattice against
+the reference), "perf" mode times the head on the meta device and on one device.
+--cpu N builds the meta device from N copies of the CPU device; --no-split is a control
+that mirrors every leaf.
+
+Build only (llama_build): it needs devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/CMakeLists.txt               |    1 +
+ tests/test-backend-meta-gather.cpp | 1468 ++++++++++++++++++++++++++++
+ 2 files changed, 1469 insertions(+)
+ create mode 100644 tests/test-backend-meta-gather.cpp
+
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 96d910a75..58225e49f 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -279,6 +279,7 @@ endif()
+ 
+ # TODO: make this test (and others) not link `libllama` as it is not needed [TAG_TESTS_LLAMA_LINK]
+ llama_build(test-backend-ops.cpp)
++llama_build(test-backend-meta-gather.cpp)
+ 
+ llama_build_and_test(test-tiled-mulmat.cpp)
+ llama_build_and_test(test-model-load-cancel.cpp LABEL "model")
+diff --git a/tests/test-backend-meta-gather.cpp b/tests/test-backend-meta-gather.cpp
+new file mode 100644
+index 000000000..cdd91b9cf
+--- /dev/null
++++ b/tests/test-backend-meta-gather.cpp
+@@ -0,0 +1,1468 @@
++// Tests how the meta backend (tensor parallelism) computes nodes that need whole rows of a source whose rows are
++// split across the devices:
++//   - ops that read whole rows (TOP_K, ARGSORT, ARGMAX, SUM_ROWS, MEAN, CUMSUM, the norms) of a source split along
++//     dim 0, so that each device holds a part of every row
++//   - GET_ROWS from a source whose rows (dim 1) are split across the devices, with indices that every device has
++// The meta backend gathers such a source onto one device, computes the node there and copies the result to the other
++// devices. The DFlash2 candidate selector (build_dflash2_selector in src/models/dflash.cpp) needs both: a TOP_K and a
++// GET_ROWS on the logits of a head that tensor split stores split along the vocabulary.
++//
++// Every case runs on a meta device built from the chosen devices, whose split-state callback splits the named leafs by
++// the given shares (everything else is mirrored), and on one plain device (the first one) as the reference.
++// "test" mode checks every case in every share setting, "perf" mode times case 8 (V = 248320) on the meta device and on
++// one device.
++
++#include "ggml.h"
++#include "ggml-alloc.h"
++#include "ggml-backend.h"
++#include "ggml-cpp.h"
++
++#include <algorithm>
++#include <array>
++#include <cinttypes>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <functional>
++#include <map>
++#include <memory>
++#include <string>
++#include <vector>
++
++enum test_mode {
++    MODE_TEST,
++    MODE_PERF,
++};
++
++static bool g_verbose = false;
++
++// debug lines only with -v or GGML_META_DEBUG set (the meta backend logs its split states and gathers as debug lines)
++static void log_callback(enum ggml_log_level level, const char * text, void * user_data) {
++    static enum ggml_log_level last = GGML_LOG_LEVEL_INFO;
++    if (level != GGML_LOG_LEVEL_CONT) {
++        last = level;
++    }
++    if (last == GGML_LOG_LEVEL_DEBUG && !g_verbose) {
++        return;
++    }
++    fputs(text, stderr);
++    fflush(stderr);
++    GGML_UNUSED(user_data);
++}
++
++static uint64_t splitmix64(uint64_t & state) {
++    uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
++    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
++    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
++    return z ^ (z >> 31);
++}
++
++// nrows rows of ne0 values that are distinct within a row: a random permutation p of 0..ne0-1 as (p - ne0/2)/64,
++// exact in F32 for ne0 < 2^24
++static std::vector<float> rows_distinct(int64_t ne0, int64_t nrows, uint64_t seed) {
++    std::vector<float>   out(ne0*nrows);
++    std::vector<int64_t> perm(ne0);
++    uint64_t state = seed;
++    for (int64_t r = 0; r < nrows; r++) {
++        for (int64_t i = 0; i < ne0; i++) {
++            perm[i] = i;
++        }
++        for (int64_t i = ne0 - 1; i > 0; i--) {
++            std::swap(perm[i], perm[splitmix64(state) % (uint64_t) (i + 1)]);
++        }
++        for (int64_t i = 0; i < ne0; i++) {
++            out[r*ne0 + i] = (float) (perm[i] - ne0/2) / 64.0f;
++        }
++    }
++    return out;
++}
++
++// uniform in [-1, 1)
++static std::vector<float> uniform(int64_t n, uint64_t seed) {
++    std::vector<float> out(n);
++    uint64_t state = seed;
++    for (int64_t i = 0; i < n; i++) {
++        out[i] = (float) (splitmix64(state) >> 40) * (2.0f / (1 << 24)) - 1.0f;
++    }
++    return out;
++}
++
++static std::string shares_str(const std::vector<float> & shares) {
++    std::string out;
++    for (size_t j = 0; j < shares.size(); j++) {
++        char buf[32];
++        snprintf(buf, sizeof(buf), "%s%g", j > 0 ? ":" : "", shares[j]);
++        out += buf;
++    }
++    return out;
++}
++
++//
++// the split-state callback
++//
++
++// slice sizes of ne elements split by shares, in device order
++static std::vector<int64_t> split_ne(int64_t ne, const std::vector<float> & shares) {
++    double total = 0.0;
++    for (float s : shares) {
++        total += s;
++    }
++    std::vector<int64_t> out(shares.size(), 0);
++    double  acc = 0.0;
++    int64_t low = 0;
++    for (size_t j = 0; j + 1 < shares.size(); j++) {
++        acc += shares[j];
++        const int64_t high = (int64_t) (ne * acc / total);
++        out[j] = high - low;
++        low    = high;
++    }
++    out[shares.size() - 1] = ne - low;
++    return out;
++}
++
++// the device that receives the other slices: the largest slice, the lowest index on a tie
++static size_t gather_device(const std::vector<int64_t> & slices) {
++    size_t j_dev = 0;
++    for (size_t j = 1; j < slices.size(); j++) {
++        if (slices[j] > slices[j_dev]) {
++            j_dev = j;
++        }
++    }
++    return j_dev;
++}
++
++// one per meta run, heap-allocated and never freed: meta devices are cached by (devices, callback, userdata) for the process
++struct split_config {
++    std::vector<float>                                  shares;
++    std::map<std::string, ggml_backend_meta_split_axis> axes; // by tensor name, everything else is mirrored
++};
++
++static ggml_backend_meta_split_state test_get_split_state(const ggml_tensor * tensor, void * userdata) {
++    const split_config * cfg = (const split_config *) userdata;
++    ggml_backend_meta_split_state ss;
++    memset(&ss, 0, sizeof(ss));
++    ss.axis       = GGML_BACKEND_SPLIT_AXIS_MIRRORED;
++    ss.nr[0]      = 1;
++    ss.n_segments = 1;
++    auto it = cfg->axes.find(tensor->name);
++    if (it != cfg->axes.end()) {
++        ss.axis = it->second;
++        const std::vector<int64_t> ne = split_ne(tensor->ne[ss.axis], cfg->shares);
++        for (size_t j = 0; j < ne.size(); j++) {
++            ss.ne[j] = ne[j];
++        }
++    }
++    return ss;
++}
++
++//
++// one run of a graph
++//
++
++struct leaf_def {
++    std::string            name;
++    ggml_type              type;
++    std::array<int64_t, 4> ne;
++    int                    axis; // split axis on the meta device, -1: mirrored
++    std::vector<uint8_t>   data;
++};
++
++template <typename T>
++static leaf_def make_leaf(const char * name, ggml_type type, std::array<int64_t, 4> ne, int axis, const std::vector<T> & values) {
++    leaf_def l;
++    l.name = name;
++    l.type = type;
++    l.ne   = ne;
++    l.axis = axis;
++    l.data.resize(values.size()*sizeof(T));
++    memcpy(l.data.data(), values.data(), l.data.size());
++    return l;
++}
++
++using tensor_map = std::map<std::string, ggml_tensor *>;
++using build_fn   = std::function<std::vector<ggml_tensor *>(ggml_context *, tensor_map &)>;
++
++enum run_status {
++    RUN_OK,
++    RUN_UNSUPPORTED,
++    RUN_FAILED,
++};
++
++struct run_result {
++    run_status                        status = RUN_FAILED;
++    std::string                       err;
++    std::vector<std::vector<uint8_t>> out; // the bytes of each output
++};
++
++static const int GRAPH_SIZE = 1024;
++
++// the leafs, allocated and set, and the graph built on them
++struct graph_inst {
++    ggml_context_ptr           ctx_leafs;
++    ggml_backend_buffer_ptr    buf_leafs;
++    tensor_map                 leafs;
++    ggml_context_ptr           ctx_graph;
++    ggml_cgraph *              gf = nullptr;
++    std::vector<ggml_tensor *> outs;
++};
++
++static bool graph_init(graph_inst & gi, ggml_backend_t backend, ggml_backend_buffer_type_t buft,
++        const std::vector<leaf_def> & leafs, const build_fn & build, run_result & res) {
++    const ggml_init_params params_leafs = {
++        /*.mem_size   =*/ (leafs.size() + 1)*ggml_tensor_overhead(),
++        /*.mem_buffer =*/ nullptr,
++        /*.no_alloc   =*/ true,
++    };
++    gi.ctx_leafs.reset(ggml_init(params_leafs));
++    for (const leaf_def & l : leafs) {
++        ggml_tensor * t = ggml_new_tensor(gi.ctx_leafs.get(), l.type, GGML_MAX_DIMS, l.ne.data());
++        ggml_set_name(t, l.name.c_str());
++        GGML_ASSERT(ggml_nbytes(t) == l.data.size());
++        gi.leafs[l.name] = t;
++    }
++    // on a meta buffer type the split-state callback is asked here, while the buffer's usage is not COMPUTE
++    gi.buf_leafs.reset(ggml_backend_alloc_ctx_tensors_from_buft(gi.ctx_leafs.get(), buft));
++    if (!gi.buf_leafs) {
++        res.err = "leaf allocation failed";
++        return false;
++    }
++    ggml_backend_buffer_set_usage(gi.buf_leafs.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
++    for (const leaf_def & l : leafs) {
++        ggml_backend_tensor_set(gi.leafs.at(l.name), l.data.data(), 0, l.data.size());
++    }
++
++    const ggml_init_params params_graph = {
++        /*.mem_size   =*/ GRAPH_SIZE*ggml_tensor_overhead() + ggml_graph_overhead_custom(GRAPH_SIZE, false),
++        /*.mem_buffer =*/ nullptr,
++        /*.no_alloc   =*/ true,
++    };
++    gi.ctx_graph.reset(ggml_init(params_graph));
++    gi.outs = build(gi.ctx_graph.get(), gi.leafs);
++    gi.gf   = ggml_new_graph_custom(gi.ctx_graph.get(), GRAPH_SIZE, false);
++    for (ggml_tensor * t : gi.outs) {
++        ggml_set_output(t);
++        ggml_build_forward_expand(gi.gf, t);
++    }
++
++    for (int i = 0; i < ggml_graph_n_nodes(gi.gf); i++) {
++        ggml_tensor * node = ggml_graph_node(gi.gf, i);
++        if (!ggml_backend_supports_op(backend, node)) {
++            res.status = RUN_UNSUPPORTED;
++            res.err    = std::string(ggml_op_desc(node)) + " (" + ggml_type_name(node->src[0] ? node->src[0]->type : node->type) +
++                ") on " + ggml_backend_name(backend);
++            return false;
++        }
++    }
++    return true;
++}
++
++static void read_outputs(const graph_inst & gi, run_result & res) {
++    res.out.clear();
++    for (ggml_tensor * t : gi.outs) {
++        std::vector<uint8_t> bytes(ggml_nbytes(t));
++        ggml_backend_tensor_get(t, bytes.data(), 0, bytes.size());
++        res.out.push_back(std::move(bytes));
++    }
++}
++
++// leafs, graph, ggml_gallocr_alloc_graph, ggml_backend_graph_compute, outputs
++static run_result run_graph(ggml_backend_t backend, ggml_backend_buffer_type_t buft, const std::vector<leaf_def> & leafs, const build_fn & build) {
++    run_result res;
++    graph_inst gi;
++    if (!graph_init(gi, backend, buft, leafs, build, res)) {
++        return res;
++    }
++    ggml_gallocr_ptr galloc(ggml_gallocr_new(buft));
++    if (!ggml_gallocr_alloc_graph(galloc.get(), gi.gf)) {
++        res.err = "graph allocation failed";
++        return res;
++    }
++    const ggml_status status = ggml_backend_graph_compute(backend, gi.gf);
++    if (status != GGML_STATUS_SUCCESS) {
++        res.err = std::string("graph compute failed: ") + ggml_status_to_string(status);
++        return res;
++    }
++    read_outputs(gi, res);
++    res.status = RUN_OK;
++    return res;
++}
++
++struct test_env {
++    std::vector<ggml_backend_dev_t> devs;
++    ggml_backend_t                  ref_backend = nullptr; // a plain backend of devs[0]
++    ggml_backend_buffer_type_t      ref_buft    = nullptr;
++    bool                            no_split    = false;   // control: every leaf mirrored, nothing to gather
++};
++
++static ggml_backend_dev_t make_meta_device(const test_env & env, const std::vector<float> & shares, const std::vector<leaf_def> & leafs) {
++    split_config * cfg = new split_config; // never freed, see split_config
++    cfg->shares = shares;
++    for (const leaf_def & l : leafs) {
++        if (l.axis >= 0 && !env.no_split) {
++            cfg->axes[l.name] = (ggml_backend_meta_split_axis) l.axis;
++        }
++    }
++    std::vector<ggml_backend_dev_t> devs = env.devs;
++    return ggml_backend_meta_device(devs.data(), devs.size(), test_get_split_state, cfg);
++}
++
++static run_result run_meta(const test_env & env, const std::vector<float> & shares, const std::vector<leaf_def> & leafs, const build_fn & build) {
++    ggml_backend_dev_t meta_dev = make_meta_device(env, shares, leafs);
++    ggml_backend_ptr   backend(ggml_backend_dev_init(meta_dev, nullptr));
++    if (!backend) {
++        run_result res;
++        res.err = "failed to initialize the meta backend";
++        return res;
++    }
++    return run_graph(backend.get(), ggml_backend_dev_buffer_type(meta_dev), leafs, build);
++}
++
++// the reference, twice: repeatable tells whether the device returns the same bytes for the same graph and inputs
++static run_result run_ref(const test_env & env, const std::vector<leaf_def> & leafs, const build_fn & build, bool & repeatable) {
++    run_result a = run_graph(env.ref_backend, env.ref_buft, leafs, build);
++    repeatable = false;
++    if (a.status != RUN_OK) {
++        return a;
++    }
++    const run_result b = run_graph(env.ref_backend, env.ref_buft, leafs, build);
++    repeatable = b.status == RUN_OK && b.out == a.out;
++    return a;
++}
++
++//
++// checks
++//
++
++enum case_status {
++    CASE_OK,
++    CASE_FAIL,
++    CASE_UNSUPPORTED,
++};
++
++struct case_result {
++    case_status status = CASE_FAIL;
++    std::string info;
++};
++
++static bool run_failed(const run_result & r, const char * what, case_result & cr) {
++    if (r.status == RUN_OK) {
++        return false;
++    }
++    cr.status = r.status == RUN_UNSUPPORTED ? CASE_UNSUPPORTED : CASE_FAIL;
++    cr.info   = std::string(what) + ": " + r.err;
++    return true;
++}
++
++static const float   * as_f32(const std::vector<uint8_t> & b) { return (const float   *) b.data(); }
++static const int32_t * as_i32(const std::vector<uint8_t> & b) { return (const int32_t *) b.data(); }
++
++static std::string ids_str(const int32_t * ids, int64_t n) {
++    std::string out = "{";
++    for (int64_t i = 0; i < n; i++) {
++        out += (i > 0 ? "," : "") + std::to_string(ids[i]);
++    }
++    return out + "}";
++}
++
++// the indices of the k largest values of a row, largest first
++static std::vector<int32_t> host_top_k(const float * x, int64_t ne0, int64_t k) {
++    std::vector<int32_t> ids(ne0);
++    for (int64_t i = 0; i < ne0; i++) {
++        ids[i] = (int32_t) i;
++    }
++    std::partial_sort(ids.begin(), ids.begin() + k, ids.end(), [x](int32_t a, int32_t b) { return x[a] > x[b]; });
++    ids.resize(k);
++    return ids;
++}
++
++// got: [k, nrows] indices into the rows of x ([ne0, nrows]); ref: the reference device's output for the same x.
++// Per row:
++//   - valid: k distinct indices whose values are the k largest values of the row (any choice among equal values),
++//     so with no tie at the k-th place the same set as the host's top-k
++//   - the same set as ref where there is no tie at the k-th place
++//   - if the reference repeats itself (its kernel has an order): the same order as ref where the row's k+1 largest
++//     values are distinct
++static bool check_top_k(const float * x, int64_t ne0, int64_t nrows, int64_t k, const int32_t * got,
++        const int32_t * ref, bool ref_repeatable, std::string & info) {
++    int64_t n_invalid = 0;
++    int64_t n_set     = 0;
++    int64_t n_order   = 0;
++    int64_t n_ties    = 0;
++    bool    sorted    = true;
++    std::string first_bad;
++
++    std::vector<float> top(ne0);
++    for (int64_t r = 0; r < nrows; r++) {
++        const float   * xr = x   + r*ne0;
++        const int32_t * gr = got + r*k;
++
++        const int64_t n_top = std::min(k + 1, ne0);
++        top.assign(xr, xr + ne0);
++        std::partial_sort(top.begin(), top.begin() + n_top, top.end(), std::greater<float>());
++        const bool tie_kth = k < ne0 && top[k - 1] == top[k];
++        bool ties = tie_kth;
++        for (int64_t i = 0; i + 1 < k; i++) {
++            ties = ties || top[i] == top[i + 1];
++        }
++        n_ties += ties;
++
++        bool valid = true;
++        std::vector<float> vals;
++        for (int64_t i = 0; i < k; i++) {
++            if (gr[i] < 0 || gr[i] >= ne0) {
++                valid = false;
++                break;
++            }
++            vals.push_back(xr[gr[i]]);
++        }
++        std::vector<int32_t> got_set(gr, gr + k);
++        std::sort(got_set.begin(), got_set.end());
++        valid = valid && std::adjacent_find(got_set.begin(), got_set.end()) == got_set.end();
++        if (valid) {
++            std::sort(vals.begin(), vals.end(), std::greater<float>());
++            for (int64_t i = 0; i < k; i++) {
++                valid = valid && vals[i] == top[i];
++            }
++            for (int64_t i = 0; i + 1 < k; i++) {
++                sorted = sorted && xr[gr[i]] >= xr[gr[i + 1]];
++            }
++        }
++        bool bad = !valid;
++        n_invalid += !valid;
++
++        if (ref != nullptr) {
++            const int32_t * rr = ref + r*k;
++            std::vector<int32_t> ref_set(rr, rr + k);
++            std::sort(ref_set.begin(), ref_set.end());
++            if (!tie_kth && got_set != ref_set) {
++                n_set++;
++                bad = true;
++            }
++            if (ref_repeatable && !ties && memcmp(gr, rr, k*sizeof(int32_t)) != 0) {
++                n_order++;
++                bad = true;
++            }
++        }
++        if (bad && first_bad.empty()) {
++            first_bad = " first_bad=[row " + std::to_string(r) + ": got " + ids_str(gr, k) + ", host " +
++                ids_str(host_top_k(xr, ne0, k).data(), k);
++            if (ref != nullptr) {
++                first_bad += ", ref " + ids_str(ref + r*k, k);
++            }
++            first_bad += "]";
++        }
++    }
++
++    char buf[256];
++    snprintf(buf, sizeof(buf), "rows=%" PRId64 " k=%" PRId64 " %s", nrows, k, sorted ? "sorted" : "unordered");
++    info = buf;
++    if (ref != nullptr) {
++        info += ref_repeatable ? " order=ref" : " order=free (ref not repeatable)";
++    }
++    if (n_ties > 0) {
++        info += " tied_rows=" + std::to_string(n_ties);
++    }
++    const bool ok = n_invalid == 0 && n_set == 0 && n_order == 0;
++    if (!ok) {
++        snprintf(buf, sizeof(buf), " invalid=%" PRId64 " set!=ref:%" PRId64 " order!=ref:%" PRId64, n_invalid, n_set, n_order);
++        info += buf + first_bad;
++    }
++    return ok;
++}
++
++// got[i] bitwise equal to expected[i]
++static bool check_bitwise(const float * got, const std::vector<float> & expected, const char * what, std::string & info) {
++    int64_t n_bad = 0;
++    int64_t first = -1;
++    for (size_t i = 0; i < expected.size(); i++) {
++        if (memcmp(&got[i], &expected[i], sizeof(float)) != 0) {
++            if (first < 0) {
++                first = (int64_t) i;
++            }
++            n_bad++;
++        }
++    }
++    if (n_bad == 0) {
++        info += std::string(" ") + what + "=bitwise";
++        return true;
++    }
++    char buf[256];
++    snprintf(buf, sizeof(buf), " %s: %" PRId64 "/%zu differ, first [%" PRId64 "] got %.9g expected %.9g", what, n_bad, expected.size(),
++        first, got[first], expected[first]);
++    info += buf;
++    return false;
++}
++
++// values[idx[i]] of a [ne0, nrows] tensor for idx [k, nrows], times scale
++static std::vector<float> host_get_rows(const float * values, int64_t ne0, int64_t nrows, const int32_t * idx, int64_t k, float scale = 1.0f) {
++    std::vector<float> out(k*nrows);
++    for (int64_t r = 0; r < nrows; r++) {
++        for (int64_t i = 0; i < k; i++) {
++            const int32_t id = idx[r*k + i];
++            out[r*k + i] = id >= 0 && id < ne0 ? values[r*ne0 + id]*scale : NAN;
++        }
++    }
++    return out;
++}
++
++// bitwise, or within 1e-6 relative if the reference device does not repeat itself bit for bit
++static bool check_same(const std::vector<uint8_t> & got, const std::vector<uint8_t> & ref, ggml_type type, bool ref_repeatable, std::string & info) {
++    GGML_ASSERT(got.size() == ref.size());
++    const size_t n     = got.size() / sizeof(float);
++    int64_t      n_bad = 0;
++    int64_t      first = -1;
++    double       max_rel = 0.0;
++    for (size_t i = 0; i < n; i++) {
++        if (memcmp(&got[i*4], &ref[i*4], 4) == 0) {
++            continue;
++        }
++        bool bad = true;
++        if (type == GGML_TYPE_F32 && !ref_repeatable) {
++            const double a = as_f32(got)[i];
++            const double b = as_f32(ref)[i];
++            const double rel = std::fabs(a - b) / std::max(std::fabs(a), std::fabs(b));
++            max_rel = std::max(max_rel, rel);
++            bad = !(rel <= 1e-6);
++        }
++        if (bad) {
++            if (first < 0) {
++                first = (int64_t) i;
++            }
++            n_bad++;
++        }
++    }
++    info += ref_repeatable ? " ref=bitwise" : " ref=1e-6 (ref not repeatable)";
++    if (!ref_repeatable) {
++        char buf[64];
++        snprintf(buf, sizeof(buf), " max_rel=%.2e", max_rel);
++        info += buf;
++    }
++    if (n_bad == 0) {
++        return true;
++    }
++    char buf[256];
++    if (type == GGML_TYPE_I32) {
++        snprintf(buf, sizeof(buf), ": %" PRId64 "/%zu differ, first [%" PRId64 "] got %d ref %d", n_bad, n, first,
++            as_i32(got)[first], as_i32(ref)[first]);
++    } else {
++        snprintf(buf, sizeof(buf), ": %" PRId64 "/%zu differ, first [%" PRId64 "] got %.9g ref %.9g", n_bad, n, first,
++            as_f32(got)[first], as_f32(ref)[first]);
++    }
++    info += buf;
++    return false;
++}
++
++static case_result finish(bool ok, const std::string & info) {
++    case_result cr;
++    cr.status = ok ? CASE_OK : CASE_FAIL;
++    cr.info   = info;
++    return cr;
++}
++
++//
++// cases 1 and 7: TOP_K of a leaf split along dim 0
++//
++
++static case_result case_top_k(const test_env & env, const std::vector<float> & shares, int64_t V, int64_t T, int64_t k, uint64_t seed) {
++    case_result cr;
++    const std::vector<float>    x     = rows_distinct(V, T, seed);
++    const std::vector<leaf_def> leafs = { make_leaf("x", GGML_TYPE_F32, {V, T, 1, 1}, GGML_BACKEND_SPLIT_AXIS_0, x) };
++    const build_fn build = [k](ggml_context * ctx, tensor_map & t) -> std::vector<ggml_tensor *> {
++        return { ggml_top_k(ctx, t.at("x"), k) };
++    };
++
++    const run_result meta = run_meta(env, shares, leafs, build);
++    if (run_failed(meta, "meta", cr)) {
++        return cr;
++    }
++    bool repeatable = false;
++    const run_result ref = run_ref(env, leafs, build, repeatable);
++    if (run_failed(ref, "reference", cr)) {
++        return cr;
++    }
++    std::string info;
++    const bool ok = check_top_k(x.data(), V, T, k, as_i32(meta.out[0]), as_i32(ref.out[0]), repeatable, info);
++    return finish(ok, info);
++}
++
++//
++// case 2: the other per-row ops on a leaf split along dim 0
++//
++
++struct per_row_op {
++    const char * name;
++    std::function<ggml_tensor *(ggml_context *, ggml_tensor *)> build;
++};
++
++static const std::vector<per_row_op> & per_row_ops() {
++    static const std::vector<per_row_op> ops = {
++        {"argmax",       [](ggml_context * ctx, ggml_tensor * x) { return ggml_argmax(ctx, x); }},
++        {"argsort_asc",  [](ggml_context * ctx, ggml_tensor * x) { return ggml_argsort(ctx, x, GGML_SORT_ORDER_ASC); }},
++        {"argsort_desc", [](ggml_context * ctx, ggml_tensor * x) { return ggml_argsort(ctx, x, GGML_SORT_ORDER_DESC); }},
++        {"sum_rows",     [](ggml_context * ctx, ggml_tensor * x) { return ggml_sum_rows(ctx, x); }},
++        {"mean",         [](ggml_context * ctx, ggml_tensor * x) { return ggml_mean(ctx, x); }},
++        {"cumsum",       [](ggml_context * ctx, ggml_tensor * x) { return ggml_cumsum(ctx, x); }},
++        {"rms_norm",     [](ggml_context * ctx, ggml_tensor * x) { return ggml_rms_norm(ctx, x, 1e-6f); }},
++        {"l2_norm",      [](ggml_context * ctx, ggml_tensor * x) { return ggml_l2_norm(ctx, x, 1e-6f); }},
++        {"norm",         [](ggml_context * ctx, ggml_tensor * x) { return ggml_norm(ctx, x, 1e-5f); }},
++    };
++    return ops;
++}
++
++static case_result case_per_row(const test_env & env, const std::vector<float> & shares, const per_row_op & op) {
++    case_result cr;
++    const int64_t V = 1003;
++    const int64_t T = 7;
++    const std::vector<float>    x     = rows_distinct(V, T, 2);
++    const std::vector<leaf_def> leafs = { make_leaf("x", GGML_TYPE_F32, {V, T, 1, 1}, GGML_BACKEND_SPLIT_AXIS_0, x) };
++    ggml_type out_type = GGML_TYPE_F32;
++    const build_fn build = [&op, &out_type](ggml_context * ctx, tensor_map & t) -> std::vector<ggml_tensor *> {
++        ggml_tensor * out = op.build(ctx, t.at("x"));
++        out_type = out->type;
++        return { out };
++    };
++
++    const run_result meta = run_meta(env, shares, leafs, build);
++    if (run_failed(meta, "meta", cr)) {
++        return cr;
++    }
++    bool repeatable = false;
++    const run_result ref = run_ref(env, leafs, build, repeatable);
++    if (run_failed(ref, "reference", cr)) {
++        return cr;
++    }
++
++    std::string info = "shape [" + std::to_string(meta.out[0].size()/4) + "]";
++    bool ok = check_same(meta.out[0], ref.out[0], out_type, repeatable, info);
++
++    // the index ops have one answer for distinct values: check it on the host as well
++    const std::string name = op.name;
++    if (name == "argmax" || name == "argsort_asc" || name == "argsort_desc") {
++        const int64_t n_out = name == "argmax" ? 1 : V;
++        std::vector<int32_t> expected;
++        for (int64_t r = 0; r < T; r++) {
++            const float * xr = x.data() + r*V;
++            std::vector<int32_t> ids(V);
++            for (int64_t i = 0; i < V; i++) {
++                ids[i] = (int32_t) i;
++            }
++            if (name == "argsort_asc") {
++                std::sort(ids.begin(), ids.end(), [xr](int32_t a, int32_t b) { return xr[a] < xr[b]; });
++            } else {
++                std::sort(ids.begin(), ids.end(), [xr](int32_t a, int32_t b) { return xr[a] > xr[b]; });
++            }
++            expected.insert(expected.end(), ids.begin(), ids.begin() + n_out);
++        }
++        const bool host_ok = memcmp(as_i32(meta.out[0]), expected.data(), expected.size()*sizeof(int32_t)) == 0;
++        info += host_ok ? " host=equal" : " host=DIFFERS";
++        ok = ok && host_ok;
++    }
++    return finish(ok, info);
++}
++
++//
++// case 3: GET_ROWS from a leaf whose rows are split, with mirrored indices
++//
++
++static case_result case_get_rows(const test_env & env, const std::vector<float> & shares) {
++    case_result cr;
++    const int64_t V = 1003;
++    const int64_t T = 7;
++    const int64_t k = 16;
++    const std::vector<float> t = rows_distinct(V, T, 3);
++
++    // ids at both ends of every slice, the rest random
++    std::vector<int32_t> special = {0, (int32_t) (V - 1)};
++    int64_t boundary = 0;
++    for (int64_t ne : split_ne(V, shares)) {
++        boundary += ne;
++        for (int64_t id : {boundary - 1, boundary}) {
++            if (id >= 0 && id < V && std::find(special.begin(), special.end(), (int32_t) id) == special.end()) {
++                special.push_back((int32_t) id);
++            }
++        }
++    }
++    GGML_ASSERT((int64_t) special.size() <= k);
++    std::vector<int32_t> idx;
++    uint64_t state = 33;
++    for (int64_t r = 0; r < T; r++) {
++        for (int64_t i = 0; i < k; i++) {
++            idx.push_back(i < (int64_t) special.size() ? special[i] : (int32_t) (splitmix64(state) % (uint64_t) V));
++        }
++    }
++
++    const std::vector<leaf_def> leafs = {
++        make_leaf("t",   GGML_TYPE_F32, {1, V, T, 1}, GGML_BACKEND_SPLIT_AXIS_1, t),
++        make_leaf("idx", GGML_TYPE_I32, {k, T, 1, 1}, -1, idx),
++    };
++    const build_fn build = [](ggml_context * ctx, tensor_map & tm) -> std::vector<ggml_tensor *> {
++        return { ggml_get_rows(ctx, tm.at("t"), tm.at("idx")) };
++    };
++
++    const run_result meta = run_meta(env, shares, leafs, build);
++    if (run_failed(meta, "meta", cr)) {
++        return cr;
++    }
++    std::string info = "ids " + ids_str(special.data(), special.size());
++    const bool ok = check_bitwise(as_f32(meta.out[0]), host_get_rows(t.data(), V, T, idx.data(), k), "rows", info);
++    return finish(ok, info);
++}
++
++//
++// case 4: the DFlash2 selector in miniature
++//
++
++struct selector_out {
++    ggml_tensor * candidates;
++    ggml_tensor * unary;
++    ggml_tensor * packed;
++};
++
++// build_dflash2_selector of src/models/dflash.cpp, transcribed: g.ctx0 -> ctx0, res->t_logits -> logits,
++// res->t_embd -> embd, model.dflash_selector_hidden/_prev/_next -> sel_hidden/sel_prev/sel_next,
++// g.build_lora_mm -> ggml_mul_mat, g.ubatch.n_seqs_unq -> n_blocks, hparams.dflash_selector_top_k/_rank and
++// hparams.dflash_block_size -> top_k/rank/dflash_block_size; returns the lattice (res->t_h_nextn) and the two
++// intermediate results the checks read
++static selector_out build_dflash2_selector(ggml_context * ctx0, ggml_tensor * logits, ggml_tensor * embd, ggml_tensor * tokens,
++        ggml_tensor * sel_hidden, ggml_tensor * sel_prev, ggml_tensor * sel_next,
++        int64_t n_embd, int64_t top_k, int64_t rank, int64_t dflash_block_size, int64_t n_blocks) {
++    const int64_t n_tokens = logits->ne[1];
++
++    GGML_ASSERT(n_blocks > 0 && n_tokens % n_blocks == 0);
++
++    const int64_t tokens_per_block = n_tokens / n_blocks;
++    const int64_t block_size = std::min<int64_t>(tokens_per_block, dflash_block_size);
++    const int64_t row_used   = top_k + top_k * top_k;
++
++    ggml_tensor * candidates  = ggml_top_k(ctx0, logits, top_k);
++    ggml_tensor * logits_rows = ggml_reshape_3d(ctx0, logits, 1, logits->ne[0], n_tokens);
++    ggml_tensor * unary       = ggml_reshape_2d(ctx0,
++            ggml_get_rows(ctx0, logits_rows, candidates), top_k, n_tokens);
++    ggml_tensor * gate        = ggml_mul_mat(ctx0, sel_hidden, embd);
++
++    // Everything below indexes [.., tokens_per_block, n_blocks]: the block
++    // position varies fastest, sequences are the outer dimension.
++    ggml_tensor * cand_blk  = ggml_reshape_3d(ctx0, candidates, top_k, tokens_per_block, n_blocks);
++    ggml_tensor * unary_blk = ggml_reshape_3d(ctx0, unary,      top_k, tokens_per_block, n_blocks);
++    ggml_tensor * gate_blk  = ggml_reshape_3d(ctx0, gate,       rank,  tokens_per_block, n_blocks);
++
++    // a position's score reads only the candidate sets at pos-1 and pos, so a run
++    // of positions has no internal dependency and scores in one batched matmul
++    auto score_run = [&](int64_t beg_pos, int64_t n_pos, ggml_tensor * pred_ids) {
++        ggml_tensor * cand_run = ggml_cont(ctx0, ggml_view_3d(ctx0, cand_blk, top_k, n_pos, n_blocks,
++                    cand_blk->nb[1], cand_blk->nb[2], beg_pos * cand_blk->nb[1]));
++        ggml_tensor * unary_run = ggml_cont(ctx0, ggml_view_3d(ctx0, unary_blk, top_k, n_pos, n_blocks,
++                    unary_blk->nb[1], unary_blk->nb[2], beg_pos * unary_blk->nb[1]));
++        ggml_tensor * gate_run = ggml_cont(ctx0, ggml_view_3d(ctx0, gate_blk, rank, n_pos, n_blocks,
++                    gate_blk->nb[1], gate_blk->nb[2], beg_pos * gate_blk->nb[1]));
++
++        const int64_t n_pred = pred_ids->ne[0] / (n_pos * n_blocks);
++
++        ggml_tensor * successor = ggml_reshape_4d(ctx0,
++                ggml_get_rows(ctx0, sel_next, ggml_reshape_1d(ctx0, cand_run, top_k * n_pos * n_blocks)),
++                rank, top_k, n_pos, n_blocks);
++        ggml_tensor * predecessor = ggml_reshape_4d(ctx0,
++                ggml_get_rows(ctx0, sel_prev, pred_ids),
++                rank, n_pred, n_pos, n_blocks);
++
++        ggml_tensor * gate_bcast = ggml_reshape_4d(ctx0, gate_run, rank, 1, n_pos, n_blocks);
++        ggml_tensor * cond  = ggml_mul(ctx0, predecessor, ggml_repeat(ctx0, gate_bcast, predecessor));
++        ggml_tensor * score = ggml_mul_mat(ctx0, successor, cond);
++        if (n_pred == 1) {
++            score = ggml_repeat_4d(ctx0, score, top_k, top_k, n_pos, n_blocks);
++        }
++        ggml_tensor * unary_bcast = ggml_reshape_4d(ctx0, unary_run, top_k, 1, n_pos, n_blocks);
++        score = ggml_add(ctx0, score, ggml_repeat(ctx0, unary_bcast, score));
++
++        ggml_tensor * row = ggml_concat(ctx0,
++                ggml_cast(ctx0, cand_run, GGML_TYPE_F32),
++                ggml_reshape_3d(ctx0, score, top_k * top_k, n_pos, n_blocks), 0);
++        return ggml_pad(ctx0, row, n_embd - row_used, 0, 0, 0);
++    };
++
++    ggml_tensor * packed = ggml_fill(ctx0,
++            ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, n_embd, 1, n_blocks), 0.0f);
++
++    if (block_size > 1) {
++        // Position 1 alone: its predecessor is the anchor token, one id per
++        // sequence rather than a candidate set.
++        ggml_tensor * anchor_ids = ggml_cont_1d(ctx0,
++                ggml_view_2d(ctx0, tokens, 1, n_blocks, tokens_per_block * tokens->nb[0], 0), n_blocks);
++        packed = ggml_concat(ctx0, packed, score_run(1, 1, anchor_ids), 1);
++    }
++    if (block_size > 2) {
++        ggml_tensor * prev_ids = ggml_reshape_1d(ctx0,
++                ggml_cont(ctx0, ggml_view_3d(ctx0, cand_blk, top_k, block_size - 2, n_blocks,
++                        cand_blk->nb[1], cand_blk->nb[2], cand_blk->nb[1])),
++                top_k * (block_size - 2) * n_blocks);
++        packed = ggml_concat(ctx0, packed, score_run(2, block_size - 2, prev_ids), 1);
++    }
++
++    packed = ggml_reshape_2d(ctx0, packed, n_embd, block_size * n_blocks);
++    ggml_set_name(packed, "dflash2_lattice");
++    return {candidates, unary, packed};
++}
++
++// the lattice of one run by (block, position, predecessor id, successor id)
++static std::map<std::array<int64_t, 4>, float> lattice_map(const float * packed, const int32_t * cand, const int32_t * tokens,
++        int64_t n_embd, int64_t k, int64_t tokens_per_block, int64_t block_size, int64_t n_blocks) {
++    std::map<std::array<int64_t, 4>, float> m;
++    for (int64_t b = 0; b < n_blocks; b++) {
++        for (int64_t p = 1; p < block_size; p++) {
++            const float   * col  = packed + (b*block_size + p)*n_embd;
++            const int32_t * succ = cand + (b*tokens_per_block + p)*k;
++            for (int64_t i = 0; i < k; i++) {
++                for (int64_t j = 0; j < k; j++) {
++                    const int64_t pred = p == 1 ? tokens[b*tokens_per_block] : cand[(b*tokens_per_block + p - 1)*k + j];
++                    m[{b, p, pred, succ[i]}] = col[k + i + j*k];
++                }
++            }
++        }
++    }
++    return m;
++}
++
++static case_result case_selector(const test_env & env, const std::vector<float> & shares) {
++    case_result cr;
++    const int64_t n_embd            = 64;
++    const int64_t V                 = 1003;
++    const int64_t rank              = 8;
++    const int64_t top_k             = 4;  // n_embd >= top_k*(top_k + 1)
++    const int64_t tokens_per_block  = 4;
++    const int64_t n_blocks          = 3;
++    const int64_t T                 = tokens_per_block*n_blocks;
++    const int64_t dflash_block_size = 16; // larger than a block: block_size = tokens_per_block
++    const int64_t block_size        = std::min(tokens_per_block, dflash_block_size);
++
++    std::vector<int32_t> tokens(T);
++    uint64_t state = 44;
++    for (int32_t & id : tokens) {
++        id = (int32_t) (splitmix64(state) % (uint64_t) V);
++    }
++    const std::vector<leaf_def> shared_leafs = {
++        make_leaf("h",          GGML_TYPE_F32, {n_embd, T,    1, 1}, -1, uniform(n_embd*T,    41)),
++        make_leaf("sel_hidden", GGML_TYPE_F32, {n_embd, rank, 1, 1}, -1, uniform(n_embd*rank, 42)),
++        make_leaf("sel_prev",   GGML_TYPE_F32, {rank,   V,    1, 1}, -1, uniform(rank*V,      43)),
++        make_leaf("sel_next",   GGML_TYPE_F32, {rank,   V,    1, 1}, -1, uniform(rank*V,      45)),
++        make_leaf("tokens",     GGML_TYPE_I32, {T,      1,    1, 1}, -1, tokens),
++    };
++    auto build_with = [=](bool logits_leaf) -> build_fn {
++        return [=](ggml_context * ctx, tensor_map & t) -> std::vector<ggml_tensor *> {
++            ggml_tensor * logits = logits_leaf ? t.at("logits") : ggml_mul_mat(ctx, t.at("head"), t.at("h"));
++            const selector_out s = build_dflash2_selector(ctx, logits, t.at("h"), t.at("tokens"),
++                t.at("sel_hidden"), t.at("sel_prev"), t.at("sel_next"), n_embd, top_k, rank, dflash_block_size, n_blocks);
++            return { logits, s.candidates, s.unary, s.packed };
++        };
++    };
++
++    // the meta device computes the logits with the head split along the vocabulary
++    std::vector<leaf_def> leafs = shared_leafs;
++    leafs.push_back(make_leaf("head", GGML_TYPE_F32, {n_embd, V, 1, 1}, GGML_BACKEND_SPLIT_AXIS_1, uniform(n_embd*V, 40)));
++    const run_result meta = run_meta(env, shares, leafs, build_with(false));
++    if (run_failed(meta, "meta", cr)) {
++        return cr;
++    }
++    const float   * logits = as_f32(meta.out[0]);
++    const int32_t * cand   = as_i32(meta.out[1]);
++    const float   * unary  = as_f32(meta.out[2]);
++    const float   * packed = as_f32(meta.out[3]);
++
++    // the reference takes the meta run's logits as a leaf: two half products and one full product differ in the last bits
++    std::vector<leaf_def> leafs_ref = shared_leafs;
++    leafs_ref.push_back(leaf_def{"logits", GGML_TYPE_F32, {V, T, 1, 1}, -1, meta.out[0]});
++    bool repeatable = false;
++    const run_result ref = run_ref(env, leafs_ref, build_with(true), repeatable);
++    if (run_failed(ref, "reference", cr)) {
++        return cr;
++    }
++
++    std::string info;
++    bool ok = check_top_k(logits, V, T, top_k, cand, as_i32(ref.out[1]), repeatable, info);
++
++    ok = check_bitwise(unary, host_get_rows(logits, V, T, cand, top_k), "unary", info) && ok;
++
++    // the lattice's rows: position 0 is zeros, position p >= 1 starts with the candidates of p as floats and ends in zeros
++    int64_t n_bad_ids = 0;
++    for (int64_t b = 0; b < n_blocks; b++) {
++        for (int64_t p = 0; p < block_size; p++) {
++            const float * col = packed + (b*block_size + p)*n_embd;
++            for (int64_t e = 0; e < n_embd; e++) {
++                float expected = 0.0f;
++                if (p > 0 && e < top_k) {
++                    expected = (float) cand[(b*tokens_per_block + p)*top_k + e];
++                } else if (p > 0 && e < top_k + top_k*top_k) {
++                    continue; // a score
++                }
++                n_bad_ids += col[e] != expected;
++            }
++        }
++    }
++    info += n_bad_ids == 0 ? " lattice_ids=candidates" : " lattice_ids: " + std::to_string(n_bad_ids) + " wrong";
++    ok = ok && n_bad_ids == 0;
++
++    // against the reference: bitwise when both list the candidates in the same order, else by key within 1e-5
++    const int32_t * cand_ref   = as_i32(ref.out[1]);
++    const float   * packed_ref = as_f32(ref.out[3]);
++    if (memcmp(cand, cand_ref, meta.out[1].size()) == 0) {
++        const bool same = meta.out[3] == ref.out[3];
++        info += same ? " lattice=bitwise" : " lattice: DIFFERS bitwise with the same candidate order";
++        ok = ok && same;
++    } else {
++        const auto m_meta = lattice_map(packed,     cand,     tokens.data(), n_embd, top_k, tokens_per_block, block_size, n_blocks);
++        const auto m_ref  = lattice_map(packed_ref, cand_ref, tokens.data(), n_embd, top_k, tokens_per_block, block_size, n_blocks);
++        int64_t n_missing = 0;
++        int64_t n_bad     = 0;
++        double  max_rel   = 0.0;
++        for (const auto & kv : m_meta) {
++            auto it = m_ref.find(kv.first);
++            if (it == m_ref.end()) {
++                n_missing++;
++                continue;
++            }
++            const double a = kv.second;
++            const double b = it->second;
++            const double rel = a == b ? 0.0 : std::fabs(a - b) / std::max(std::fabs(a), std::fabs(b));
++            max_rel = std::max(max_rel, rel);
++            n_bad += !(rel <= 1e-5);
++        }
++        char buf[128];
++        snprintf(buf, sizeof(buf), " lattice=by key (order differs): max_rel=%.2e bad=%" PRId64 " keys_not_in_ref=%" PRId64,
++            max_rel, n_bad, n_missing);
++        info += buf;
++        ok = ok && n_bad == 0; // keys missing in the reference can only come from ties at the k-th place, which check_top_k allows
++    }
++    return finish(ok, info);
++}
++
++//
++// cases 5 and 6: TOP_K, then GET_ROWS of the same source (the second gather is the same bytes, unless the source was
++// written in between)
++//
++
++static case_result case_top_k_get_rows(const test_env & env, const std::vector<float> & shares, bool scale_between) {
++    case_result cr;
++    const int64_t V = 1003;
++    const int64_t T = 7;
++    const int64_t k = 16;
++    const std::vector<float>    x     = rows_distinct(V, T, scale_between ? 6 : 5);
++    const std::vector<leaf_def> leafs = { make_leaf("x", GGML_TYPE_F32, {V, T, 1, 1}, GGML_BACKEND_SPLIT_AXIS_0, x) };
++    const build_fn build = [=](ggml_context * ctx, tensor_map & t) -> std::vector<ggml_tensor *> {
++        ggml_tensor * src = t.at("x");
++        if (scale_between) {
++            // the in-place op writes a computed copy of the leaf: on devices whose buffers are host memory the meta backend
++            // treats any node that is a view of a leaf as a host tensor and computes it on the meta tensor itself
++            src = ggml_cont(ctx, src);
++        }
++        ggml_tensor * top = ggml_top_k(ctx, src, k);
++        ggml_tensor * y   = scale_between ? ggml_scale_inplace(ctx, src, 2.0f) : src;
++        ggml_tensor * rows = ggml_get_rows(ctx, ggml_reshape_3d(ctx, y, 1, V, T), top);
++        return { top, rows };
++    };
++
++    const run_result meta = run_meta(env, shares, leafs, build);
++    if (run_failed(meta, "meta", cr)) {
++        return cr;
++    }
++    bool repeatable = false;
++    const run_result ref = run_ref(env, leafs, build, repeatable);
++    if (run_failed(ref, "reference", cr)) {
++        return cr;
++    }
++    std::string info;
++    const int32_t * top = as_i32(meta.out[0]);
++    bool ok = check_top_k(x.data(), V, T, k, top, as_i32(ref.out[0]), repeatable, info);
++    const std::vector<float> expected = host_get_rows(x.data(), V, T, top, k, scale_between ? 2.0f : 1.0f);
++    const bool rows_ok = check_bitwise(as_f32(meta.out[1]), expected, scale_between ? "rows=2x" : "rows", info);
++    if (!rows_ok && scale_between &&
++            memcmp(as_f32(meta.out[1]), host_get_rows(x.data(), V, T, top, k).data(), expected.size()*sizeof(float)) == 0) {
++        info += " (all rows unscaled: a gather from before the in-place op was reused)";
++    }
++    return finish(ok && rows_ok, info);
++}
++
++//
++// case 8: the DFlash2 head at the size of the Qwen3.8 vocabulary
++//
++
++static const int64_t HEAD_V      = 248320;
++static const int64_t HEAD_N_EMBD = 64;
++static const int64_t HEAD_K      = 16;
++
++static std::vector<leaf_def> head_leafs(int64_t T) {
++    return {
++        make_leaf("head", GGML_TYPE_F32, {HEAD_N_EMBD, HEAD_V, 1, 1}, GGML_BACKEND_SPLIT_AXIS_1, uniform(HEAD_N_EMBD*HEAD_V, 8)),
++        make_leaf("h",    GGML_TYPE_F32, {HEAD_N_EMBD, T,      1, 1}, -1,                        uniform(HEAD_N_EMBD*T, 80 + T)),
++    };
++}
++
++static build_fn head_build(int64_t T, bool logits_leaf) {
++    return [=](ggml_context * ctx, tensor_map & t) -> std::vector<ggml_tensor *> {
++        ggml_tensor * logits = logits_leaf ? t.at("logits") : ggml_mul_mat(ctx, t.at("head"), t.at("h"));
++        ggml_tensor * top    = ggml_top_k(ctx, logits, HEAD_K);
++        ggml_tensor * rows   = ggml_get_rows(ctx, ggml_reshape_3d(ctx, logits, 1, HEAD_V, T), top);
++        return { logits, top, rows };
++    };
++}
++
++static case_result case_head(const test_env & env, const std::vector<float> & shares, int64_t T) {
++    case_result cr;
++    const run_result meta = run_meta(env, shares, head_leafs(T), head_build(T, false));
++    if (run_failed(meta, "meta", cr)) {
++        return cr;
++    }
++    const float   * logits = as_f32(meta.out[0]);
++    const int32_t * top    = as_i32(meta.out[1]);
++
++    const std::vector<leaf_def> leafs_ref = { leaf_def{"logits", GGML_TYPE_F32, {HEAD_V, T, 1, 1}, -1, meta.out[0]} };
++    bool repeatable = false;
++    const run_result ref = run_ref(env, leafs_ref, head_build(T, true), repeatable);
++    if (run_failed(ref, "reference", cr)) {
++        return cr;
++    }
++    std::string info;
++    bool ok = check_top_k(logits, HEAD_V, T, HEAD_K, top, as_i32(ref.out[1]), repeatable, info);
++    ok = check_bitwise(as_f32(meta.out[2]), host_get_rows(logits, HEAD_V, T, top, HEAD_K), "rows", info) && ok;
++    return finish(ok, info);
++}
++
++//
++// perf: case 8 on the meta device and on one device
++//
++
++static double time_us_per_run(const std::function<bool()> & run_once, double target_us, int & n_runs) {
++    for (int i = 0; i < 2; i++) {
++        if (!run_once()) {
++            return -1.0;
++        }
++    }
++    const int n_calib = 4;
++    int64_t t_start = ggml_time_us();
++    for (int i = 0; i < n_calib; i++) {
++        run_once();
++    }
++    const double us_calib = std::max((double) (ggml_time_us() - t_start), 1.0);
++    n_runs  = (int) std::clamp(target_us / (us_calib/n_calib), 4.0, 100000.0);
++    t_start = ggml_time_us();
++    for (int i = 0; i < n_runs; i++) {
++        run_once();
++    }
++    return (double) (ggml_time_us() - t_start) / n_runs;
++}
++
++static std::string format_bytes(size_t nbytes) {
++    char buf[32];
++    if (nbytes >= 1024*1024) {
++        snprintf(buf, sizeof(buf), "%.2f MiB", nbytes / (1024.0*1024.0));
++    } else if (nbytes >= 1024) {
++        snprintf(buf, sizeof(buf), "%.2f KiB", nbytes / 1024.0);
++    } else {
++        snprintf(buf, sizeof(buf), "%zu B", nbytes);
++    }
++    return buf;
++}
++
++static void perf_head(const test_env & env, const std::vector<float> & shares, int64_t T, double target_us) {
++    const std::vector<leaf_def> leafs = head_leafs(T);
++    const build_fn              build = head_build(T, false);
++
++    printf("  T=%3" PRId64 " shares %-7s:", T, shares_str(shares).c_str());
++    fflush(stdout);
++
++    // one device
++    double us_one = -1.0;
++    int    n_one  = 0;
++    {
++        run_result res;
++        graph_inst gi;
++        if (graph_init(gi, env.ref_backend, env.ref_buft, leafs, build, res)) {
++            ggml_gallocr_ptr galloc(ggml_gallocr_new(env.ref_buft));
++            if (ggml_gallocr_alloc_graph(galloc.get(), gi.gf)) {
++                us_one = time_us_per_run([&]() { return ggml_backend_graph_compute(env.ref_backend, gi.gf) == GGML_STATUS_SUCCESS; },
++                    target_us, n_one);
++            }
++        }
++    }
++    printf(" one device %8.3f ms (%5d runs) |", us_one/1e3, n_one);
++    fflush(stdout);
++
++    ggml_backend_dev_t         meta_dev  = make_meta_device(env, shares, leafs);
++    ggml_backend_buffer_type_t meta_buft = ggml_backend_dev_buffer_type(meta_dev);
++
++    // meta, graph computed directly: the graph has no uid, the meta backend plans its subgraphs at every compute
++    double us_rebuilt = -1.0;
++    int    n_rebuilt  = 0;
++    {
++        ggml_backend_ptr backend(ggml_backend_dev_init(meta_dev, nullptr));
++        run_result res;
++        graph_inst gi;
++        if (backend && graph_init(gi, backend.get(), meta_buft, leafs, build, res)) {
++            ggml_gallocr_ptr galloc(ggml_gallocr_new(meta_buft));
++            if (ggml_gallocr_alloc_graph(galloc.get(), gi.gf)) {
++                us_rebuilt = time_us_per_run([&]() { return ggml_backend_graph_compute(backend.get(), gi.gf) == GGML_STATUS_SUCCESS; },
++                    target_us, n_rebuilt);
++            }
++        }
++    }
++    printf(" meta rebuilt %8.3f ms (%5d runs) |", us_rebuilt/1e3, n_rebuilt);
++    fflush(stdout);
++
++    // meta, graph computed by a scheduler, as llama.cpp does: the split has a uid, the plan is made once and reused
++    double us_reused = -1.0;
++    int    n_reused  = 0;
++    int    n_splits  = -1;
++    {
++        ggml_backend_ptr backend(ggml_backend_dev_init(meta_dev, nullptr));
++        ggml_backend_ptr backend_cpu(ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr));
++        run_result res;
++        graph_inst gi;
++        if (backend && backend_cpu && graph_init(gi, backend.get(), meta_buft, leafs, build, res)) {
++            ggml_backend_t backends[2] = { backend.get(), backend_cpu.get() };
++            ggml_backend_sched_ptr sched(ggml_backend_sched_new(backends, nullptr, 2, GRAPH_SIZE, false, false));
++            if (ggml_backend_sched_alloc_graph(sched.get(), gi.gf)) {
++                n_splits = ggml_backend_sched_get_n_splits(sched.get());
++                if (n_splits == 1) {
++                    us_reused = time_us_per_run([&]() { return ggml_backend_sched_graph_compute(sched.get(), gi.gf) == GGML_STATUS_SUCCESS; },
++                        target_us, n_reused);
++                }
++            }
++        }
++    }
++    if (n_splits == 1) {
++        printf(" meta reused %8.3f ms (%5d runs) |", us_reused/1e3, n_reused);
++    } else {
++        printf(" meta reused n/a (%d scheduler splits) |", n_splits);
++    }
++
++    // what the gather moves, by the design: the device with the largest slice receives the others' slices of the logits;
++    // the GET_ROWS reads the same bytes; both results are copied to every other device
++    const std::vector<int64_t> slices = split_ne(HEAD_V, shares);
++    const size_t j_dev = gather_device(slices);
++    size_t gather_bytes = 0;
++    for (size_t j = 0; j < slices.size(); j++) {
++        gather_bytes += j == j_dev ? 0 : slices[j]*T*sizeof(float);
++    }
++    const size_t bcast_bytes = (env.devs.size() - 1) * 2*HEAD_K*T*sizeof(float);
++    const double us_meta = n_splits == 1 ? us_reused : us_rebuilt;
++    printf(" meta - one %+8.3f ms (%+6.1f %%) |", (us_meta - us_one)/1e3, us_one > 0.0 ? 100.0*(us_meta - us_one)/us_one : 0.0);
++    if (env.no_split) {
++        printf(" no gather (--no-split)\n");
++    } else {
++        printf(" gather %s to device %zu, broadcast %s\n", format_bytes(gather_bytes).c_str(), j_dev, format_bytes(bcast_bytes).c_str());
++    }
++    fflush(stdout);
++}
++
++//
++// main
++//
++
++static std::vector<std::string> split_list(const std::string & str, char sep = ',') {
++    std::vector<std::string> out;
++    size_t start = 0;
++    while (start <= str.size()) {
++        const size_t end = std::min(str.find(sep, start), str.size());
++        if (end > start) {
++            out.push_back(str.substr(start, end - start));
++        }
++        start = end + 1;
++    }
++    return out;
++}
++
++// test mode: even, uneven both ways, all on the first device, all on the last device (the gather device is then not
++// the device that is read), and for three or more devices an empty slice in the middle and on the first device
++static std::vector<std::vector<float>> default_shares(size_t n, test_mode mode) {
++    std::vector<std::vector<float>> out;
++    out.push_back(std::vector<float>(n, 1.0f));
++    if (mode == MODE_PERF || n == 1) {
++        return out;
++    }
++    std::vector<float> s(n, 1.0f);
++    s[0] = 3.0f;
++    out.push_back(s);
++    s = std::vector<float>(n, 1.0f);
++    s[n - 1] = 3.0f;
++    out.push_back(s);
++    s = std::vector<float>(n, 0.0f);
++    s[0] = 1.0f;
++    out.push_back(s);
++    s = std::vector<float>(n, 0.0f);
++    s[n - 1] = 1.0f;
++    out.push_back(s);
++    if (n >= 3) {
++        s = std::vector<float>(n, 0.0f);
++        s[0]     = 1.0f;
++        s[n - 1] = 1.0f;
++        out.push_back(s);
++        s = std::vector<float>(n, 1.0f);
++        s[0] = 0.0f;
++        out.push_back(s);
++    }
++    return out;
++}
++
++static void usage(char ** argv) {
++    printf("Usage: %s [mode] [options]\n\n", argv[0]);
++    printf("Valid modes:\n");
++    printf("  test     (default) run the cases on the meta device and on the reference device and check the results\n");
++    printf("  perf     time case 8 (the DFlash2 head, V = %" PRId64 ") on the meta device and on one device\n\n", HEAD_V);
++    printf("Cases:\n");
++    printf("  1  TOP_K of [1003, 7] split along dim 0\n");
++    printf("  2  ARGMAX, ARGSORT, SUM_ROWS, MEAN, CUMSUM, RMS_NORM, L2_NORM, NORM of the same\n");
++    printf("  3  GET_ROWS from [1, 1003, 7] split along dim 1, mirrored indices\n");
++    printf("  4  the DFlash2 selector (build_dflash2_selector) in miniature, head split along the vocabulary\n");
++    printf("  5  TOP_K, then GET_ROWS of the same source\n");
++    printf("  6  TOP_K, an in-place SCALE of the source, then GET_ROWS of it\n");
++    printf("  7  TOP_K k = 16 of [20, 7]: slices smaller than k\n");
++    printf("  8  the DFlash2 head: [64, %" PRId64 "] split along the vocabulary times [64, T], TOP_K k = 16 and GET_ROWS\n\n", HEAD_V);
++    printf("Options:\n");
++    printf("  -d <dev,...>         devices of the meta device, a device can be given more than once (default: all GPU devices)\n");
++    printf("  --cpu <n>            build the meta device from n copies of the CPU device\n");
++    printf("  -c <case,...>        cases to run (default: 1-8 in test mode, 8 in perf mode)\n");
++    printf("  -o <op,...>          case 2 ops: argmax, argsort_asc, argsort_desc, sum_rows, mean, cumsum, rms_norm, l2_norm, norm\n");
++    printf("  --shares <a:b,...>   share settings, one share per device (default: test several, perf even)\n");
++    printf("  -T <n,...>           case 8 rows (default: 5,10,40)\n");
++    printf("  --no-split           control: every leaf mirrored, so nothing is split and nothing is gathered\n");
++    printf("  --perf-time <ms>     target time per perf measurement (default: 1000)\n");
++    printf("  -v                   print debug log lines (also printed when GGML_META_DEBUG is set)\n");
++    printf("  --list               list devices and exit\n\n");
++    printf("Examples:\n");
++    printf("  %s\n", argv[0]);
++    printf("  %s --cpu 3 -c 4 --shares 1:0:1\n", argv[0]);
++    printf("  GGML_CUDA_P2P=1 %s perf -d CUDA0,CUDA1\n", argv[0]);
++}
++
++int main(int argc, char ** argv) {
++    test_mode                       mode = MODE_TEST;
++    std::vector<std::string>        dev_names;
++    int                             n_cpu = 0;
++    std::vector<int>                cases;
++    std::vector<std::string>        op_filter;
++    std::vector<std::vector<float>> shares_list;
++    std::vector<int64_t>            Ts = { 5, 10, 40 };
++    bool                            no_split     = false;
++    double                          perf_time_ms = 1000.0;
++    bool                            list_only    = false;
++
++    for (int i = 1; i < argc; i++) {
++        const std::string arg = argv[i];
++        const bool has_value = i + 1 < argc;
++        if (arg == "test") {
++            mode = MODE_TEST;
++        } else if (arg == "perf") {
++            mode = MODE_PERF;
++        } else if (arg == "-d" && has_value) {
++            dev_names = split_list(argv[++i]);
++        } else if (arg == "--cpu" && has_value) {
++            n_cpu = std::stoi(argv[++i]);
++        } else if (arg == "-c" && has_value) {
++            for (const std::string & s : split_list(argv[++i])) {
++                cases.push_back(std::stoi(s));
++            }
++        } else if (arg == "-o" && has_value) {
++            op_filter = split_list(argv[++i]);
++        } else if (arg == "--shares" && has_value) {
++            for (const std::string & s : split_list(argv[++i])) {
++                std::vector<float> shares;
++                for (const std::string & v : split_list(s, ':')) {
++                    shares.push_back(std::stof(v));
++                }
++                shares_list.push_back(shares);
++            }
++        } else if (arg == "-T" && has_value) {
++            Ts.clear();
++            for (const std::string & s : split_list(argv[++i])) {
++                Ts.push_back(std::stoll(s));
++            }
++        } else if (arg == "--no-split") {
++            no_split = true;
++        } else if (arg == "--perf-time" && has_value) {
++            perf_time_ms = std::stod(argv[++i]);
++        } else if (arg == "-v") {
++            g_verbose = true;
++        } else if (arg == "--list") {
++            list_only = true;
++        } else {
++            usage(argv);
++            return 1;
++        }
++    }
++    if (getenv("GGML_META_DEBUG") != nullptr) {
++        g_verbose = true;
++    }
++    ggml_log_set(log_callback, nullptr);
++
++    ggml_time_init();
++    ggml_backend_load_all();
++
++    test_env env;
++    env.no_split = no_split;
++    if (n_cpu > 0) {
++        if (!dev_names.empty()) {
++            fprintf(stderr, "error: -d and --cpu exclude each other\n");
++            return 1;
++        }
++        ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
++        if (cpu == nullptr) {
++            fprintf(stderr, "error: no CPU device\n");
++            return 1;
++        }
++        env.devs.assign(n_cpu, cpu);
++    } else if (dev_names.empty()) {
++        for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
++            ggml_backend_dev_t dev = ggml_backend_dev_get(i);
++            const enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
++            if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
++                env.devs.push_back(dev);
++            }
++        }
++    } else {
++        for (const std::string & name : dev_names) {
++            ggml_backend_dev_t dev = ggml_backend_dev_by_name(name.c_str());
++            if (dev == nullptr) {
++                fprintf(stderr, "error: no device named '%s'\n", name.c_str());
++                return 1;
++            }
++            env.devs.push_back(dev);
++        }
++    }
++
++    printf("Devices of the meta device:\n");
++    for (size_t i = 0; i < env.devs.size(); i++) {
++        printf("  %zu: %s (%s, %s)\n", i, ggml_backend_dev_name(env.devs[i]), ggml_backend_dev_description(env.devs[i]),
++            ggml_backend_reg_name(ggml_backend_dev_backend_reg(env.devs[i])));
++    }
++    if (list_only) {
++        return 0;
++    }
++    if (env.devs.empty()) {
++        printf("No devices: give -d or --cpu, nothing to test\n");
++        return 0;
++    }
++    if (env.devs.size() > GGML_BACKEND_META_MAX_DEVICES) {
++        fprintf(stderr, "error: at most %d devices\n", GGML_BACKEND_META_MAX_DEVICES);
++        return 1;
++    }
++
++    ggml_backend_ptr ref_backend(ggml_backend_dev_init(env.devs[0], nullptr));
++    if (!ref_backend) {
++        fprintf(stderr, "error: failed to initialize %s\n", ggml_backend_dev_name(env.devs[0]));
++        return 1;
++    }
++    env.ref_backend = ref_backend.get();
++    env.ref_buft    = ggml_backend_dev_buffer_type(env.devs[0]);
++    printf("Reference: %s alone%s\n", ggml_backend_dev_name(env.devs[0]), no_split ? "; --no-split: every leaf mirrored (control)" : "");
++
++    if (shares_list.empty()) {
++        shares_list = default_shares(env.devs.size(), mode);
++    }
++    for (const std::vector<float> & shares : shares_list) {
++        float total = 0.0f;
++        for (float s : shares) {
++            total += s;
++        }
++        if (shares.size() != env.devs.size() || !(total > 0.0f) ||
++                std::any_of(shares.begin(), shares.end(), [](float s) { return s < 0.0f; })) {
++            fprintf(stderr, "error: share setting %s does not fit %zu devices\n", shares_str(shares).c_str(), env.devs.size());
++            return 1;
++        }
++    }
++    if (cases.empty()) {
++        cases = mode == MODE_TEST ? std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8} : std::vector<int>{8};
++    }
++
++    if (mode == MODE_PERF) {
++        printf("\nCase 8, perf (%.0f ms a measurement):\n", perf_time_ms);
++        if (std::any_of(cases.begin(), cases.end(), [](int c) { return c != 8; })) {
++            printf("  perf mode times case 8 only\n");
++        }
++        for (const std::vector<float> & shares : shares_list) {
++            for (int64_t T : Ts) {
++                perf_head(env, shares, T, perf_time_ms*1000.0);
++            }
++        }
++        return 0;
++    }
++
++    int n_tests = 0;
++    int n_ok    = 0;
++    int n_unsup = 0;
++    std::vector<std::string> failed;
++
++    // the name and shares are printed before the case runs, so that an abort shows which case it was
++    auto run_one = [&](const std::string & name, const std::vector<float> & shares, const std::function<case_result()> & fn) {
++        const std::string sh = shares_str(shares);
++        printf("  %-26s shares %-7s: ", name.c_str(), sh.c_str());
++        fflush(stdout);
++        const case_result r = fn();
++        if (r.status == CASE_UNSUPPORTED) {
++            printf("not supported (%s)\n", r.info.c_str());
++            n_unsup++;
++            return;
++        }
++        n_tests++;
++        if (r.status == CASE_OK) {
++            n_ok++;
++            printf("\033[1;32mOK\033[0m   %s\n", r.info.c_str());
++        } else {
++            printf("\033[1;31mFAIL\033[0m %s\n", r.info.c_str());
++            failed.push_back(name + " shares " + sh);
++        }
++        fflush(stdout);
++    };
++
++    for (int c : cases) {
++        printf("\nCase %d:\n", c);
++        for (const std::vector<float> & shares : shares_list) {
++            switch (c) {
++                case 1:
++                    run_one("1 top_k", shares, [&]() { return case_top_k(env, shares, 1003, 7, 16, 1); });
++                    break;
++                case 2:
++                    for (const per_row_op & op : per_row_ops()) {
++                        if (!op_filter.empty() && std::find(op_filter.begin(), op_filter.end(), op.name) == op_filter.end()) {
++                            continue;
++                        }
++                        run_one(std::string("2 ") + op.name, shares, [&]() { return case_per_row(env, shares, op); });
++                    }
++                    break;
++                case 3:
++                    run_one("3 get_rows", shares, [&]() { return case_get_rows(env, shares); });
++                    break;
++                case 4:
++                    run_one("4 dflash2 selector", shares, [&]() { return case_selector(env, shares); });
++                    break;
++                case 5:
++                    run_one("5 top_k, get_rows", shares, [&]() { return case_top_k_get_rows(env, shares, false); });
++                    break;
++                case 6:
++                    run_one("6 top_k, scale, get_rows", shares, [&]() { return case_top_k_get_rows(env, shares, true); });
++                    break;
++                case 7:
++                    run_one("7 top_k, slices < k", shares, [&]() { return case_top_k(env, shares, 20, 7, 16, 7); });
++                    break;
++                case 8:
++                    for (int64_t T : Ts) {
++                        run_one("8 dflash2 head T=" + std::to_string(T), shares, [&]() { return case_head(env, shares, T); });
++                    }
++                    break;
++                default:
++                    fprintf(stderr, "error: no case %d\n", c);
++                    return 1;
++            }
++        }
++    }
++
++    printf("\n%d/%d tests passed, %d not supported\n", n_ok, n_tests, n_unsup);
++    if (!failed.empty()) {
++        printf("Failed tests:\n");
++        for (const std::string & name : failed) {
++            printf("  %s\n", name.c_str());
++        }
++        printf("\033[1;31mFAIL\033[0m\n");
++        return 1;
++    }
++    printf("\033[1;32mOK\033[0m\n");
++    return 0;
++}
+-- 
+2.53.0
+
