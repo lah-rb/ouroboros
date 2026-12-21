@@ -1222,6 +1222,9 @@ class BatchedEngine:
         # Speculative drafter (inference/speculative_dflash.DFlashDrafter)
         # when the config asks for it; None = plain (and after it is disabled).
         self._spec: Any = drafter
+        if drafter is not None:
+            # the drafter's mirror reads where a seat's next row lands
+            drafter.next_row = self.next_row
         self.h_draft_cut_refusals = 0
         # The block by load (config model.speculative_scheme): entry i is
         # the drafts a stream when i + 1 streams are writing; 0 or past the
@@ -3490,18 +3493,43 @@ class BatchedEngine:
         cuts the seat's media gaps and their debt with its cells
         (SeqSlot.cut_media); a caller that removes the whole sequence writes
         the seat's record itself (SeqSlot.hold, or a restore)."""
+        seats = [seat for seat in self._seats if int(seat.seq) == int(seq)]
+        tail = int(p0) > 0 and int(p1) < 0
+        # The record is cut BEFORE the op, so a drafter mirroring it reads where
+        # the seat's next row lands after it (next_row); put back if the cache
+        # refuses the cut.
+        held = [(seat, seat.media_gaps, seat.cell_debt) for seat in seats]
+        if tail:
+            for seat in seats:
+                seat.cut_media(p0)
         ok = self._llama._ctx.memory_seq_rm(seq, p0, p1)
-        for seat in self._seats:
-            if int(seat.seq) == int(seq):
-                if seat.shared_pins:
-                    seat.cut_shared(p0)
-                if int(p0) > 0 and int(p1) < 0 and ok is not False:
-                    seat.cut_media(p0)
+        if tail and ok is False:
+            for seat, gaps, debt in held:
+                seat.media_gaps, seat.cell_debt = gaps, debt
+        for seat in seats:
+            if seat.shared_pins:
+                seat.cut_shared(p0)
         if int(p0) <= 0 and int(p1) < 0:
             # the whole sequence: no copy shares it, no ring cut waits on it
             self._copied_seqs.discard(int(seq))
             self._ring_cut_seqs.discard(int(seq))
         return ok
+
+    def next_row(self, seq: int, end: int) -> int:
+        """Where the next row of ``seq`` lands while its KV ends at ``end``
+        (DECODE THREAD: the drafter's mirror of an op, DFlashDrafter.next_row):
+        the row after ``end``, or, when ``end`` is the position a recorded
+        M-RoPE image's cells sit at (MediaGap.last) on the seat that holds
+        ``seq`` or whose spare it is, the image's end. A seat's KV ends there
+        only while nothing past the image is held, so the match is the seat's
+        position."""
+        for seat in self._seats:
+            if int(seq) in (int(seat.seq), seat.spare_seq):
+                for gap in seat.media_gaps:
+                    if gap.last == int(end):
+                        return int(gap.end)
+                break
+        return int(end) + 1
 
     def empty_seat(self, slot: SeqSlot) -> None:
         """Empty a seat (DECODE THREAD: a control op's body, or the decode
@@ -3731,6 +3759,9 @@ class BatchedEngine:
         # window layers may have given away while the turn ran.
         whole = self.profile.recurrent or self.profile.seq_streams
         self._seat_rm(slot.seq, 0 if whole else int(pos), -1)
+        # the checkpoint's media before the copy: a drafter mirroring it reads
+        # where the seat's next row lands (next_row)
+        slot.media_gaps = ck.media_gaps
         ctx.memory_seq_cp(slot.spare_seq, slot.seq, -1, -1)
         ctx.memory_seq_rm(slot.spare_seq, 0, -1)
         self._copied_seqs.discard(int(slot.seq))
@@ -3743,7 +3774,6 @@ class BatchedEngine:
         slot.static_len = ck.static_len
         slot.cell_debt = ck.cell_debt
         slot.has_media = ck.has_media
-        slot.media_gaps = ck.media_gaps
         # The whole sequence came back, its head included (a tail cut, on the
         # full profile, leaves the head the seat holds now).
         slot._reasoning_current = ck.reasoning_line

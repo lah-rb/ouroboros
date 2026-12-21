@@ -306,7 +306,17 @@ def test_the_restricted_restore_puts_the_records_media_back():
     _install(eng, seat)
     _run(eng, request("a", [30, 31], seat, checkpoint_at=0))
     seat.media_gaps, seat.cell_debt, seat.has_media = (), 0, False
+    # a drafter mirroring the copy back reads the record it brings (next_row)
+    seen = []
+    plain = ctx.memory_seq_cp
+
+    def mirrored(src, dst, p0, p1):
+        plain(src, dst, p0, p1)
+        seen.append(eng.next_row(dst, ctx.memory_seq_pos_max(dst)))
+
+    ctx.memory_seq_cp = mirrored
     assert eng._rollback_seat(seat, IMAGE_END) is True
+    assert seen == [IMAGE_END]
     assert seat.media_gaps == (MediaGap(IMAGE_AT, IMAGE_END, DEBT),)
     assert (seat.cell_debt, seat.has_media) == (DEBT, True)
 
@@ -484,3 +494,58 @@ def test_a_full_profile_restore_to_a_checkpoint_at_0_empties_the_record():
     assert eng._rollback_seat(seat, 0) is True
     assert (seat.n_tokens, seat.input_ids) == (0, [])
     assert (seat.media_gaps, seat.has_media, seat.cell_debt) == ((), False, 0)
+
+
+# ── where a seat's next row lands, for the drafter ────────────────────
+
+
+def test_the_engine_tells_its_drafter_where_a_seats_next_row_lands():
+    """DFlashDrafter._follow resumes a seq it lost at the target's next row.
+    Right after an M-RoPE image that is the image's end, not the row after
+    the KV's end (the image's first position): the engine answers from the
+    seat's record, for the seat and for its spare (a checkpoint's copy)."""
+    from types import SimpleNamespace
+
+    drafter = SimpleNamespace(enabled=False, n_max=0, next_row=None)
+    ctx = MropeCtx(recurrent=True)
+    eng, (seat, other) = make_engine(ctx, {}, restricted=True, drafter=drafter)
+    assert drafter.next_row == eng.next_row
+    _install(eng, seat)
+    assert eng.next_row(seat.seq, IMAGE_AT) == IMAGE_END
+    assert eng.next_row(seat.spare_seq, IMAGE_AT) == IMAGE_END
+    assert eng.next_row(seat.seq, IMAGE_AT - 1) == IMAGE_AT  # text: the row after
+    assert eng.next_row(other.seq, IMAGE_AT) == IMAGE_AT + 1  # no image there
+    assert eng.next_row(99, IMAGE_AT) == IMAGE_AT + 1  # not a seat's
+
+
+@PROFILES
+def test_a_drafter_mirroring_a_cut_reads_the_record_the_cut_leaves(restricted):
+    """The drafter's mirror runs inside the op on the target (its wrapper of
+    memory_seq_rm), so the seat's record must already be the one the cut
+    leaves: a cut inside an image's gap moves the next row to the cut."""
+    ctx = MropeCtx(recurrent=restricted)
+    eng, (seat, _) = make_engine(ctx, {}, restricted=restricted)
+    _install(eng, seat)
+    seen = []
+    plain = ctx.memory_seq_rm
+
+    def mirrored(seq, p0, p1):
+        ok = plain(seq, p0, p1)
+        seen.append(eng.next_row(seq, ctx.memory_seq_pos_max(seq)))
+        return ok
+
+    ctx.memory_seq_rm = mirrored
+    eng._seat_rm(seat.seq, IMAGE_AT + 2, -1)
+    assert seen == [IMAGE_AT + 2]
+    assert seat.media_gaps == (MediaGap(IMAGE_AT, IMAGE_AT + 2, DEBT + 2),)
+
+
+def test_a_refused_cut_leaves_the_record_as_it_was():
+    """The record is cut before the op; a cut the cache refuses (a recurrent
+    state that has absorbed the rows) puts it back."""
+    ctx = MropeCtx(recurrent=True)
+    eng, (seat, _) = make_engine(ctx, {}, restricted=True)
+    _install(eng, seat)
+    before = (seat.media_gaps, seat.cell_debt)
+    assert eng._seat_rm(seat.seq, IMAGE_AT, -1) is False  # through the image
+    assert (seat.media_gaps, seat.cell_debt) == before

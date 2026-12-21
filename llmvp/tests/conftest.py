@@ -842,10 +842,12 @@ def make_engine(
     seats=2,
     prefill_chunk=None,
     spares=None,
+    drafter=None,
 ):
     """A real BatchedEngine on ``ctx``: ``seats`` seats, the default head
     [1, 2] pinned (its cells seeded), and a spare per seat on the restricted
-    profile (``spares`` False: none). The profile says a stream per sequence
+    profile (``spares`` False: none); ``drafter`` is handed to it as its
+    drafter. The profile says a stream per sequence
     when ``ctx`` is such a cache (CellCtx.seq_streams). Returns (engine,
     seats)."""
     from inference.batched_engine import (
@@ -887,6 +889,7 @@ def make_engine(
             seq_streams=bool(getattr(ctx, "seq_streams", False)),
         ),
         options=engine_options(repetition_guard=lambda: None, long_cycle_guard=False),
+        drafter=drafter,
     )
     eng._batch = RowBatch()
     for slot in slots:
