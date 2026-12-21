@@ -1,0 +1,96 @@
+{
+  "config": "paddle-ocr-batched",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_seats_3060/workloads/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "OCR:",
+  "host": "Theseus-Wilhelm",
+  "boot_s": 2.8,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 8,
+    "vision_streams": 8,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 0.92
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 0.67
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 0.66,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 0,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": false,
+        "neighbour": {
+          "error": "DegenerateGenerationError: cycle period 2 x 12 (aborted after 40 generated tokens)"
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 0.75,
+        "neighbour_tokens_at_start": 26,
+        "neighbour_tokens_at_end": 232,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\ncattle samples analyzed present majority the sulphate species in its formulation, and six samples the elemental sulphur species. Studies have shown that sulphate species is recommended as a source of S in mineral supplements, considering that this species presents good bioavailability to cattle when compared to S\u03b1. In this way, WD-XRF can contribute to a direct, fast and simple verification of the predominant sulphur species in the commercialized formulations of these supplements, conferring greater reliability and safety in the commercialization of these livestock inputs.\n\n3.2. Calibration strategies to overcome matrix effects in WD-XRF\n\nIn direct analysis of solid, the sample matrix and analytes are analyzed integrally. Thus, the matrix can influence the X-ray fluorescence phenomenon, and consequently the analyte signal obtained may contain uncertainties regarding the identity (spectral interferences) and the amount of the analyte present in the analyzed portion. The main matrix effects described in the literature for X-ray fluorescence are related to i) elemental interactions (absorption and enhancement) and ii) physical effects (particle size and surface effects, and effects due to chemical state) [14].\n\nThus, we evaluated the matrix-matching method (MMC) as a calibration strategy for the determination of total S in mineral supplements for cattle. In this case, matrix effects can be minimized when the physical properties of the calibration standards closely match those of the\n\nSulphur oxidation state\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\n631",
+          "prompt_tokens": 54,
+          "generated_tokens": 443,
+          "seconds": 1.53
+        }
+      }
+    },
+    "verdict": {
+      "pass": true,
+      "failures": [],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": false,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": null
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 436.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "watch": []
+}
