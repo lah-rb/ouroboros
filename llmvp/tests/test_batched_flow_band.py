@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from inference.batched_engine import FlowPin, plan_seq_map
+from inference.batched_engine import FlowPin, SeqSlot, plan_seq_map
 
 # ── engine-side capture/install with a recording ctx ────────────────────
 
@@ -53,8 +53,10 @@ def _engine(flow_slots=2):
         profile=mod.CacheProfile(),
         _copied_seqs=set(),
         _ring_cut_seqs=set(),
+        _persona_heads={},
     )
     e._seat_rm = mod.BatchedEngine._seat_rm.__get__(e)
+    e._persona_debt = mod.BatchedEngine._persona_debt.__get__(e)
     e._drop_checkpoint = mod.BatchedEngine._drop_checkpoint.__get__(e)
     e._capture_flow = mod.BatchedEngine._capture_flow.__get__(e)
     e.control = lambda fn: SimpleNamespace(result=lambda timeout=None: fn())
@@ -125,9 +127,7 @@ class TestHitInstall:
         e = _engine()
         pin = FlowPin("ops:plan", 4, 8, list(range(8)))
         e._flow_pins["ops:plan"] = pin
-        seat = SimpleNamespace(
-            seq=2, n_tokens=3, static_len=3, input_ids=[0, 1, 2], checkpoint=None
-        )
+        seat = SeqSlot(seq=2, n_tokens=3, static_len=3, input_ids=[0, 1, 2])
         e.install_flow_sync(seat, pin)
         ctx = e._llama._ctx
         assert ("rm", 2, 0, -1) in ctx.ops

@@ -409,3 +409,78 @@ def test_a_slot_books_what_a_cut_does_to_its_gaps():
     assert slot.media_gaps == (MediaGap(5, 7, 10),) and slot.cell_debt == 10
     slot.cut_media(3)
     assert slot.media_gaps == () and slot.cell_debt == 0
+
+
+# ── whole-sequence installs and cuts to 0 replace the record ──────────
+
+
+def _stale(eng, seat):
+    """A seat that still says it holds an image (its record from a vision
+    request), whatever its cells are now."""
+    _install(eng, seat)
+    assert seat.media_gaps and seat.has_media and seat.cell_debt == DEBT
+
+
+@PROFILES
+def test_a_snapshot_forked_onto_a_seat_replaces_its_record(restricted):
+    ctx, eng, (seat, _) = _rig(restricted)
+    _stale(eng, seat)
+    ctx.seed(9, 6)  # a snapshot pinned on a band sequence: text over the head
+    tokens = [1, 2, 21, 22, 23, 24]
+    eng.install_snapshot_sync(seat, 9, "snap", tokens)
+    assert (seat.n_tokens, seat.input_ids) == (6, tokens)
+    assert (seat.media_gaps, seat.has_media, seat.cell_debt) == ((), False, 0)
+    assert seat.shared_pins == {"snap": 6} and seat.kv_end() == 5
+
+
+def test_a_flow_prefix_forked_onto_a_seat_replaces_its_record():
+    from inference.batched_engine import FlowPin
+
+    ctx, eng, (seat, _) = _rig(False)
+    _stale(eng, seat)
+    ctx.seed(9, 5)
+    pin = FlowPin("flow", 9, 5, [1, 2, 31, 32, 33])
+    eng._flow_pins["flow"] = pin
+    eng.install_flow_sync(seat, pin)
+    assert (seat.n_tokens, seat.input_ids) == (5, pin.tokens)
+    assert (seat.media_gaps, seat.has_media, seat.cell_debt) == ((), False, 0)
+
+
+def test_a_persona_heads_own_image_debt_comes_with_a_snapshot():
+    """The debt a seat books for its head's images (the head is counted once
+    per seat unless count_shared_head_once) is the persona head's, after
+    the fork as before it."""
+    from dataclasses import replace
+
+    ctx, eng, (seat, _) = _rig(False)
+    eng.control = inline_control
+    eng._persona_heads["default"] = replace(eng._persona_heads["default"], cell_debt=7)
+    eng.prepare_seat(seat, "default")
+    assert seat.cell_debt == 7
+    ctx.seed(9, 4)
+    eng.install_snapshot_sync(seat, 9, "snap", [1, 2, 21, 22])
+    assert seat.cell_debt == 7 and seat.media_gaps == ()
+
+
+def test_a_full_profile_purge_to_position_0_empties_the_record():
+    """_seat_rm cuts the record only for a tail cut (the splice copies the
+    whole sequence back after a whole one): a cut to 0 writes it itself."""
+    ctx, eng, (seat, _) = _rig(False)
+    _stale(eng, seat)
+    eng._purge_seat(seat, 0)
+    assert (seat.n_tokens, seat.input_ids) == (0, [])
+    assert (seat.media_gaps, seat.has_media, seat.cell_debt) == ((), False, 0)
+    assert ctx.positions(seat.seq) == []
+
+
+def test_a_full_profile_restore_to_a_checkpoint_at_0_empties_the_record():
+    from inference.batched_engine import TurnCheckpoint
+
+    ctx, eng, (seat, _) = _rig(False)
+    _stale(eng, seat)
+    seat.checkpoint = TurnCheckpoint(
+        pos=0, tokens=(), static_len=0, cell_debt=0, has_media=False
+    )
+    assert eng._rollback_seat(seat, 0) is True
+    assert (seat.n_tokens, seat.input_ids) == (0, [])
+    assert (seat.media_gaps, seat.has_media, seat.cell_debt) == ((), False, 0)

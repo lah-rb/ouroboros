@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from inference.batched_engine import BatchedEngine
+from inference.batched_engine import BatchedEngine, SeqSlot
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 from conftest import SessionTurnRenderer, schema_config, session_turn_stubs
 
@@ -51,10 +51,15 @@ class _Engine:
     install_snapshot_sync = BatchedEngine.install_snapshot_sync
     _seat_rm = BatchedEngine._seat_rm
     _drop_checkpoint = BatchedEngine._drop_checkpoint
+    _persona_debt = BatchedEngine._persona_debt
+    _fork_debt = BatchedEngine._fork_debt
+    options = SimpleNamespace(count_shared_head_once=False)
 
     def __init__(self, ctx=None):
         self._persona_heads = {
-            "default": SimpleNamespace(name="default", seq=4, tokens=[7, 8, 9])
+            "default": SimpleNamespace(
+                name="default", seq=4, tokens=[7, 8, 9], cell_debt=0
+            )
         }
         self.control_calls = 0
         self._llama = SimpleNamespace(_ctx=ctx)  # the backend's primary context
@@ -95,15 +100,13 @@ def _backend(snapshots=2) -> LlamaCppBackend:
 
 
 def _seat(seq=1, n_tokens=8, static_len=3, persona="default"):
-    return SimpleNamespace(
+    return SeqSlot(
         seq=seq,
         persona=persona,
         n_tokens=n_tokens,
         static_len=static_len,
         input_ids=[7, 8, 9, 20, 21, 22, 23, 24],  # head(3) + 5 dynamic
         _engine_ref=_Engine(),
-        shared_pins={},
-        checkpoint=None,
     )
 
 

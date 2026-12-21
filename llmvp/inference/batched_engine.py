@@ -672,8 +672,11 @@ class SeqSlot:
         """This seat now holds exactly ``tokens``, at positions [0, len), and
         no media above its head: its position, its ids, its media mark, its
         cell debt (``cell_debt``: its head's, as the seat books it) and its
-        media gaps. The ops that put a head on a seat, or empty it, write them
-        here; ``static_len`` is the caller's."""
+        media gaps. Every op that replaces a seat's whole sequence, or empties
+        it, writes them here (a head, a snapshot or a flow prefix forked onto
+        it; a cut or a full-profile restore to position 0; a scrub), except a
+        restricted restore, which puts the checkpoint's record back;
+        ``static_len`` is the caller's."""
         self.n_tokens = len(tokens)
         self.input_ids = list(tokens)
         self.has_media = False
@@ -1481,6 +1484,13 @@ class BatchedEngine:
             self._reasoning_heads.values()
         )
         return sum(int(h.n_tokens) + int(getattr(h, "cell_debt", 0)) for h in heads)
+
+    def _persona_debt(self, slot: SeqSlot) -> int:
+        """The media cell debt a seat books for its persona's head
+        (_fork_debt), for a whole-sequence install of something pinned above
+        that head (a session snapshot, a flow prefix); 0 without the head."""
+        head = self._persona_heads.get(slot.persona)
+        return self._fork_debt(head) if head is not None else 0
 
     def _fork_debt(self, head: "PersonaHead") -> int:
         """The head's media cell debt as a seat forking it books it: none when
@@ -3071,8 +3081,9 @@ class BatchedEngine:
             self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, 0, -1)
             self._llama._ctx.memory_seq_cp(seq, slot.seq, -1, -1)
-            slot.n_tokens = len(tokens)
-            slot.input_ids = list(tokens)
+            # a snapshot is text above its persona's head (one with media
+            # above its head is refused at capture)
+            slot.hold(tokens, self._persona_debt(slot))
             slot.shared_pins[key] = len(tokens)
 
         self.control(_do).result(timeout=30)
@@ -3087,8 +3098,8 @@ class BatchedEngine:
             self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, 0, -1)
             ctx.memory_seq_cp(pin.seq, slot.seq, -1, -1)
-            slot.n_tokens = pin.n_tokens
-            slot.input_ids = list(pin.tokens)
+            # a flow prefix is text above its persona's head
+            slot.hold(pin.tokens, self._persona_debt(slot))
             # static_len stays the PERSONA head length: the flow prefix sits
             # above it and the split arithmetic passes flow_prefix_len
             # explicitly as kv_base.
@@ -3583,6 +3594,11 @@ class BatchedEngine:
             if slot.checkpoint is not None and slot.checkpoint.pos > pos:
                 self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, pos, -1)
+            if int(pos) <= 0:
+                # the whole sequence went, and _seat_rm cuts the record only
+                # for a tail cut (the splice copies a whole sequence back)
+                slot.hold([])
+                return
             del slot.input_ids[pos:]
             slot.n_tokens = pos
             return
@@ -3696,8 +3712,11 @@ class BatchedEngine:
                 return False
             slot.checkpoint = None
             self._seat_rm(slot.seq, pos, -1)
-            del slot.input_ids[pos:]
-            slot.n_tokens = int(pos)
+            if int(pos) <= 0:
+                slot.hold([])  # the whole sequence went (as in _purge_seat)
+            else:
+                del slot.input_ids[pos:]
+                slot.n_tokens = int(pos)
             self.h_checkpoint_restores += 1
             return True
         if int(ck.pos) != int(pos):
