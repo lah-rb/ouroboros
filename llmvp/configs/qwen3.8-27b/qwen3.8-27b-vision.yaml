@@ -14,6 +14,11 @@
 # NOT a tuning change. Do not use this config for text work — 262144 is the
 # probe-verified ceiling and belongs to the canonical config.
 #
+# SINCE 2026-12-21 an image is served in the text pool (vision_batched, in
+# VISION below), so these 32,768 cells are a vision request's window as well,
+# and the vision path's own vision_n_ctx named above serves only the private
+# fallback. They hold the largest image and its answer (VISION below).
+#
 # ── Qwen 3.8 27B — takes the 3.6-27B slot (2026-08-17) ──────────────
 # Replaces llmvp/configs/archive/qwen3.6-27b.yaml, the greenfield Tier-1
 # UNANIMOUS winner (2026-07-24, two independent Opus judges, aggregate 48.0 vs
@@ -162,7 +167,16 @@ model:
   # above serves only the fallback until the private path is removed.
   # THE POOL HOLDS ONE: the largest image is 4,096 cells (the projector's cap,
   # 2,048 x 2,048 px), its prompt about 130 tokens, and the rest of the 32,768,
-  # about 28,500, is the answer's.
+  # about 28,500, is the answer's: under thinking "on" a read measured 949 to
+  # 2,091 tokens with its thought (qwen3.8-27b.yaml, THE ANSWER BUDGET; a
+  # reader's cap below that is the risk, as it says).
+  # SEATS: kept at one. Two measured here 2026-12-21 bought +24 % on four
+  # reads at once (qwen3.8-27b.yaml, SEATS).
+  # GATED on the Mac 2026-12-21 as the base was, at this n_ctx (two seats for
+  # the neighbour, a vision neighbour, --force-spares): batched = private byte
+  # for byte with no fallback, every neighbour arm byte-identical, the session
+  # rollbacks repeat byte for byte.
+  # Record: dev/batched_vision_mrope/results_20261221/mac/q38v_1.json.
   vision_batched: true
   vision_batched_max_streams: 1  # the seats (V2: seats >= vision streams)
   # WHAT THE FIRST VISION REQUEST TAKES (measured on the Mac 2026-12-20: the
@@ -171,7 +185,12 @@ model:
   # memory rose 2,565 MiB at the first request and 2,578 after the second
   # (phys_footprint 2,158 / 2,212); qwen3.8-27b.yaml says why the wired figure.
   # Record: dev/vision_cost/results_mac_20261220/qwen3.8-27b-vision.json.
-  vision_first_request_bytes: {private: {0: 2703228928}}
+  # THE BATCHED PATH'S, measured there 2026-12-21 the same way (batched first,
+  # the one seat taking the image): wired rose 1,381 MiB at the first request
+  # and stood at 1,369 after the second (phys_footprint 1,463 / 1,512);
+  # qwen3.8-27b.yaml says what it holds and why the private figure over-counts
+  # beside it. Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b-vision.json.
+  vision_first_request_bytes: {batched: {0: 1435500544}, private: {0: 2703228928}}
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

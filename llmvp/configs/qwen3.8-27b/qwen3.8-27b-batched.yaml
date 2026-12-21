@@ -62,10 +62,32 @@ model:
   # carrying 898 MiB of recurrent state against their 150
   # (dev/vision_cost/RESULTS_20261220.md section 4). Record:
   # dev/vision_cost/results_mac_20261220/qwen3.8-27b-batched.json.
-  vision_first_request_bytes: {private: {0: 4652531712}}
+  # THE BATCHED PATH'S, measured there 2026-12-21 the same way (batched first,
+  # fifteen seats decoding text and the image on the sixteenth), twice: wired
+  # rose 2,022 and 2,013 MiB at the first request and stood at 2,129 and
+  # 2,145 after the second (phys_footprint 1,440 / 1,493 both times); the
+  # figure is the larger. The base's one seat took 1,346 for the same
+  # projector copy and encode; the ~800 MiB more here is GPU memory the
+  # process's footprint does not show (the driver's "In use" agrees with
+  # wired) and the log names no buffer for it. The private figure over-counts
+  # beside it, as the base says. A morning reading on an earlier tree (before
+  # the DFlash and install fixes of 11:48-11:51), with two text streams, read
+  # 3,590 (dev/batched_vision_mrope/results_20261221/mac/qwen3.8-27b-batched-measure.json).
+  # Records: dev/vision_cost/results_mac_20261221/qwen3.8-27b-batched.json,
+  # qwen3.8-27b-batched_2.json.
+  vision_first_request_bytes: {batched: {0: 2249195520}, private: {0: 4652531712}}
   # Images on the batched path with the base (2026-12-21), up to the
   # reference's default three at once of the sixteen seats, so vision does not
-  # starve text of seats; the base's 1 is its one seat.
+  # starve text of seats; the base's 1 is its one seat. Thinking at low here,
+  # and a reader's effort 0 is no thinking, so the base's thought budget is
+  # not this config's.
+  # GATED on the Mac 2026-12-21 on the working tree (the morning's q38b_1.json
+  # ran before the DFlash and install fixes): batched = private byte for byte
+  # with no fallback, every neighbour arm byte-identical, the image held across
+  # two turns (no checkpoints: this family plans no spares); with
+  # --force-spares, both rollbacks verify and repeat byte for byte with the
+  # drafter covering the image. Records:
+  # dev/batched_vision_mrope/results_20261221/mac/q38b_2.json, q38b_spares3.json.
   vision_batched_max_streams: 3
 
 knowledge:

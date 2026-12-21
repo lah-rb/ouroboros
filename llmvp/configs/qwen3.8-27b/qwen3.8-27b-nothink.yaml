@@ -19,6 +19,16 @@ model:
   # read -55 while the GPU driver's "In use system memory" held at +2,557
   # (phys_footprint 2,156 / 2,211); the base says why the wired figure.
   # Record: dev/vision_cost/results_mac_20261220/qwen3.8-27b-nothink.json.
-  vision_first_request_bytes: {private: {0: 2626682880}}
+  # Images on the batched path with the base since 2026-12-21, in its one seat;
+  # with thinking off a read writes only its answer, so the base's thought
+  # budget is not this config's. Gated on the Mac that day as the base was,
+  # with a text neighbour (thinking off answers it):
+  # dev/batched_vision_mrope/results_20261221/mac/q38nt_1.json. Its batched
+  # first request, measured there the same way (batched first, its one seat
+  # taking the image): wired rose 1,378 MiB at the first request and stood at
+  # 1,379 after the second (phys_footprint 1,465 / 1,513); the base says what
+  # it holds and why the private figure over-counts beside it.
+  # Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b-nothink.json.
+  vision_first_request_bytes: {batched: {0: 1445986304}, private: {0: 2626682880}}
 knowledge:
   tokens_bin: "./data/qwen3.8-27b-nothink.tokens.bin"

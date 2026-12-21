@@ -185,6 +185,34 @@ model:
   # 2,048 x 2,048 px; an M-RoPE image takes a cell per image token, though its
   # positions advance only by the grid's longer side), its prompt about 130
   # tokens, and the rest of the 262,144 is the answer's.
+  # THE ANSWER BUDGET: under thinking "on" every image request thinks at the
+  # xhigh sentence, whatever effort it asks (the readers ask 0). Measured on
+  # the Mac 2026-12-21, batched, no cap (the window), this config's
+  # temperatures: a table page (extract_batch's page prompt) wrote 949 tokens,
+  # 506 of them thought; two paper figures (fig_review's prompt) 1,448 (798
+  # thought) and 2,091 (1,178 thought), at 20-21 tokens/s. A read needs
+  # about 1,000-2,100 tokens, and the window holds that many times over. A
+  # reader's cap below it is the risk: figtext_caption_vision (700) and
+  # fig_review (800) can end a figure read inside its thought, and a thought
+  # cut off comes back AS the text (the probe's 160-token reads returned their
+  # reasoning). The page reader's 3,584 held the page measured.
+  # (~/tmp/vision_step45/mac_configs/budget_q38.json, vision_budget_seats.py.)
+  # SEATS: kept at one, shared with text. Two were measured on
+  # qwen3.8-27b-vision that day: four table reads sent at once (348 tokens
+  # each, temperature 0) took 88.9 s against 110.3 s on one seat, +24 %. The
+  # one projector copy encodes one image at a time (a read waited 10.7 s
+  # for it), so a second seat buys only decode overlap; this seat is
+  # the agent's text work as well, and qwen3.8-27b-batched is this model's
+  # many-seat server (~/tmp/vision_step45/mac_configs/tp_vision_{1,2}.json).
+  # GATED on the Mac 2026-12-21 (dev/batched_vision_mrope/probe.py, two seats
+  # for its neighbour, --force-spares since this family plans no spares):
+  # batched served with no fallback and equals private byte for byte; a vision
+  # neighbour stays byte-identical beside an image install, a whole image
+  # request and both controls; a seat holding the image rolls back to the
+  # image's end and after an image turn, and repeats byte for byte. The
+  # neighbour is a vision request because a text one here writes only thought
+  # within its 200 tokens and compares two empty answers (as the morning's
+  # q38_1.json did). Record: dev/batched_vision_mrope/results_20261221/mac/q38_2.json.
   vision_batched: true
   vision_batched_max_streams: 1  # the seats (V2: seats >= vision streams)
   # WHAT THE FIRST VISION REQUEST TAKES ON THE MAC (measured there 2026-12-20,
@@ -205,7 +233,18 @@ model:
   # The governor's ceiling on this machine is the wired limit as well
   # (iogpu.wired_limit_mb). Record:
   # dev/vision_cost/results_mac_20261220/qwen3.8-27b.json.
-  vision_first_request_bytes: {private: {0: 2713714688}}
+  # THE BATCHED PATH'S, measured there 2026-12-21 the same way (batched first;
+  # the one seat takes the image, so no text beside it; the same 4,096 px
+  # page, 4,096 image tokens): wired rose 1,347 MiB at the first request and
+  # stood at 1,346 after the second (phys_footprint 1,465 / 1,514). It is one
+  # projector copy and its encoder: alone in a process of its own, the copy
+  # wired 1,116 at load and its first encode of this image 216 more; the
+  # image's cells sit in the pool, allocated at boot. The private figure was
+  # measured with the private path first, so it holds the encoder pool the
+  # batched path now builds (served second, the private context added 801
+  # wired): an over-count, on the safe side, until the private path is
+  # removed. Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b.json.
+  vision_first_request_bytes: {batched: {0: 1411383296}, private: {0: 2713714688}}
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

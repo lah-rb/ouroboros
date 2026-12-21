@@ -1,0 +1,257 @@
+{
+  "config": "qwen3.8-27b",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": true,
+  "image": "/Users/lah-rb/tmp/vcm_wt/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "Mac.localdomain",
+  "boot_s": 16.1,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "The user wants the mineral column headers from the table. I need to look at the table structure carefully.\n\nThe table has a top section \"Sample details\" spanning two columns (ID code, Sampling site). Then to the right, there's a row of column headers that are rotated 90 degrees (vertical text). These are the mineral names.\n\nLet me read them left to right:\n1. Quartz\n2. Hematite\n3. Goethite\n4. Jarosite\n5. Pyrite\n6. Biotite\n7. Anatase\n8. Rutile\n9. Calcite\n10. Carbon\n11. Barite\n\nI should double check by looking at the image. The vertical headers in order: Quartz, Hematite",
+    "prompt_tokens": 125,
+    "generated_tokens": 160,
+    "seconds": 19.19
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 10496.4,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "The user wants the mineral column headers from the table. I need to look at the table structure carefully.\n\nThe table has a top section \"Sample details\" spanning two columns (ID code, Sampling site). Then to the right, there's a row of column headers that are rotated 90 degrees (vertical text). These are the mineral names.\n\nLet me read them left to right:\n1. Quartz\n2. Hematite\n3. Goethite\n4. Jarosite\n5. Pyrite\n6. Biotite\n7. Anatase\n8. Rutile\n9. Calcite\n10. Carbon\n11. Barite\n\nI should double check by looking at the image. The vertical headers in order: Quartz, Hematite",
+    "prompt_tokens": 125,
+    "generated_tokens": 160,
+    "seconds": 18.95
+  },
+  "batched_equals_private": true,
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 33,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            30
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 108,
+        "cell_debt": 2145,
+        "media_gaps": [
+          [
+            53,
+            108,
+            2145
+          ]
+        ],
+        "kv_end": 53,
+        "seconds": 11.41
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        },
+        {
+          "seq": 1,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "The user wants the mineral column headers from the table. I need to look at the table structure carefully.\n\nThe table has a top section \"Sample details\" spanning two columns (ID code, Sampling site). Then to the right, there's a row of column headers that are rotated 90 degrees (vertical text). These are the mineral names.\n\nLet me read them left to right:\n1. Quartz\n2. Hematite\n3. Goethite\n4. Jarosite\n5. Pyrite\n6. Biotite\n7. Anatase\n8. Rutile\n9. Calcite\n10. Carbon\n11. Barite\n\nI should double check by looking at the image. The vertical headers in order: Quartz, Hematite",
+        "prompt_tokens": 125,
+        "generated_tokens": 160,
+        "seconds": 27.07
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 173,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "text": "- **Hematite** \u2014 has a distinctive reddish-brown streak.\n- **Magnetite** \u2014 is strongly magnetic.\n- **Pyrite** \u2014 has a metallic, brassy-yellow luster."
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 30,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            27
+          ]
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 2253,
+        "seconds": 8.58
+      }
+    },
+    "texts": {
+      "alone": "The user wants the mineral column headers from the table. I need to look at the table structure carefully.\n\nThe table has a top section \"Sample details\" spanning two columns (ID code, Sampling site). Then to the right, there's a row of column headers that are rotated 90 degrees (vertical text). These are the mineral names.\n\nLet me read them left to right:\n1. Quartz\n2. Hematite\n3. Goethite\n4. Jarosite\n5. Pyrite\n6. Biotite\n7. Anatase\n8. Rutile\n9. Calcite\n10. Carbon\n11. Barite\n\nI should double check by looking at the image. The vertical headers in order: Quartz, Hematite, Goethite, Jarosite, Pyrite, Biotite, Anatase, Rutile, Calcite, Carbon, Barite. Yes, that's 11 columns.\n\nThe",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 108,
+        "end": 284,
+        "kv_end": 283,
+        "checkpoint": 108,
+        "text": "The user wants the mineral column headers from the table. I need to look at the table structure carefully.\n\nThe table has a top section \"Sample details\" spanning two columns (ID code, Sampling site). Then to the right, there's a row of column headers that are rotated 90 degrees (vertical text). These are the mineral names.\n\nLet me read them left to right:\n1. Quartz\n2. Hematite\n3. Goethite\n4. Jarosite\n5. Pyrite\n6. Biotite\n7. Anatase\n8. Rutile\n9. Calcite\n10. Carbon\n11. Barite\n\nI should double check by looking at the image. The vertical headers in order: Quartz, Hematite",
+        "error": null
+      },
+      {
+        "rollback_to": 108,
+        "ok": true,
+        "n_tokens": 108,
+        "kv_end": 53,
+        "media_gaps": [
+          [
+            53,
+            108,
+            2145
+          ]
+        ],
+        "cell_debt": 2145
+      },
+      {
+        "turn": "1 again",
+        "start": 108,
+        "end": 284,
+        "kv_end": 283,
+        "checkpoint": 108,
+        "text": "The user wants the mineral column headers from the table. I need to look at the table structure carefully.\n\nThe table has a top section \"Sample details\" spanning two columns (ID code, Sampling site). Then to the right, there's a row of column headers that are rotated 90 degrees (vertical text). These are the mineral names.\n\nLet me read them left to right:\n1. Quartz\n2. Hematite\n3. Goethite\n4. Jarosite\n5. Pyrite\n6. Biotite\n7. Anatase\n8. Rutile\n9. Calcite\n10. Carbon\n11. Barite\n\nI should double check by looking at the image. The vertical headers in order: Quartz, Hematite",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 284,
+        "end": 470,
+        "kv_end": 469,
+        "checkpoint": 285,
+        "text": "The user wants the count of data rows in the table. I need to look at the table structure carefully.\n\nThe table has a header section. The top row is \"Sample details\" spanning the first two columns, with the rest blank (this is a header row for the mineral columns group). Then there's a second header row with \"ID code\", \"Sampling site\", and the mineral names (Quartz, Hematite, etc.).\n\nThen the data rows follow. Let me count them by the ID codes:\n1. JA08-501\n2. JA08-502\n3. JA08-503\n4. RT03-501\n5. RT03-502\n6. RT",
+        "error": null
+      },
+      {
+        "rollback_to": 285,
+        "ok": true,
+        "n_tokens": 285,
+        "kv_end": 284,
+        "media_gaps": [
+          [
+            53,
+            108,
+            2145
+          ]
+        ],
+        "cell_debt": 2145
+      },
+      {
+        "turn": "2 again",
+        "start": 285,
+        "end": 470,
+        "kv_end": 469,
+        "checkpoint": 285,
+        "text": "The user wants the count of data rows in the table. I need to look at the table structure carefully.\n\nThe table has a header section. The top row is \"Sample details\" spanning the first two columns, with the rest blank (this is a header row for the mineral columns group). Then there's a second header row with \"ID code\", \"Sampling site\", and the mineral names (Quartz, Hematite, etc.).\n\nThen the data rows follow. Let me count them by the ID codes:\n1. JA08-501\n2. JA08-502\n3. JA08-503\n4. RT03-501\n5. RT03-502\n6. RT",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 108,
+      "cell_debt": 2145,
+      "media_gaps": [
+        [
+          53,
+          108,
+          2145
+        ]
+      ],
+      "kv_end": 53,
+      "spare_seq": 3
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 8,
+    "fallbacks": 0,
+    "install_ms_last": 10492.1,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}
