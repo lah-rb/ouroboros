@@ -6,3 +6,11 @@
 extends: ovis-ocr2
 model:
   name: ovis-ocr2-3060
+  # The 3060's own first vision request (the base's figure is the rig's),
+  # measured there 2026-12-20: the private path, its one seat decoding text; a
+  # 4,096 px page, which the projector read at its cap, 2,048 x 2,048 px =
+  # 4,096 image tokens. The server's own use rose 1,486 MiB at the first
+  # request and 1,490 after the second. Until 2026-12-21 the governor priced it
+  # by formula at 2,884 MiB. Record:
+  # dev/vision_cost/results_3060_20261220/ovis-ocr2-3060.json.
+  vision_first_request_bytes: {private: {0: 1562378240}}

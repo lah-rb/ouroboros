@@ -43,7 +43,15 @@ model:
   # buffers on CUDA0, the 8,192-token private context over both cards) used
   # memory rose 2,244 MiB on CUDA0 and 956 MiB on CUDA1; the second request
   # added nothing.
-  vision_first_request_bytes: {private: {0: 2353004544, 1: 1002438656}}
+  # MEASURED AGAIN 2026-12-20 on the rig, the figure since 2026-12-21: the
+  # private path with text IDLE (with its one seat decoding text the request
+  # froze the server, 2 of 2: tensor split, dev/vision_cost/RESULTS_20261220.md
+  # section 4), a 4,096 px page, which the projector read at its cap (2,048 x
+  # 2,048 px = 4,096 image tokens). The server's own use rose 2,512 MiB on
+  # CUDA0 and 956 on CUDA1 at the first request, 2,516 / 958 after the second.
+  # Record: dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json,
+  # runs[3].
+  vision_first_request_bytes: {private: {0: 2638217216, 1: 1004535808}}
   # 65536 -> 262144, the trained ceiling (2026-09-29): one seat at 262,144
   # PASSED with a real 243k-token prompt, peak 15.8 / 16.1 GB (8.5 GB free a
   # card), no Xid, 64 / 75 C (~/tmp/analysis/ctx_ladder_2x3090/).

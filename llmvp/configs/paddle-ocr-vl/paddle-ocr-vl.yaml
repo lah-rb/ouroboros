@@ -152,7 +152,13 @@ model:
   # contexts and the encoder's buffers). A 22-megapixel page took the same as
   # a 2.5-megapixel one: the projector caps the image. The memory governor
   # holds this free until the model has served a vision request.
-  vision_first_request_bytes: {private: {0: 3942645760}}
+  # The figure since 2026-12-21 is the rig's measurement of 2026-12-20 (the
+  # private path, its one seat decoding text; a 4,096 px page, which the
+  # projector read at its cap, 980 x 980 px = 1,225 image tokens): the
+  # server's own use rose 3,600 MiB on CUDA0 at the first request and 3,736
+  # once both copies had served, nothing on CUDA1 (3,760 until then). Record:
+  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[0].
+  vision_first_request_bytes: {private: {0: 3917479936}}
   # The projector does not follow main_gpu: left alone, mtmd puts it on the
   # first GPU, CUDA0, where muse already sits (that OOM killed the server
   # twice). vision_projector_device names its ggml device instead (a name

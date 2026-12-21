@@ -157,6 +157,13 @@ model:
   # its own KV for the process lifetime once built.
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
   vision_n_ctx: 8192
+  # WHAT THE FIRST VISION REQUEST TAKES (measured on the Mac 2026-12-20: the
+  # private path, its one seat decoding text; a 4,096 px page, which the
+  # projector read at its cap, 2,048 x 2,048 px = 4,096 image tokens): wired
+  # memory rose 2,565 MiB at the first request and 2,578 after the second
+  # (phys_footprint 2,158 / 2,212); qwen3.8-27b.yaml says why the wired figure.
+  # Record: dev/vision_cost/results_mac_20261220/qwen3.8-27b-vision.json.
+  vision_first_request_bytes: {private: {0: 2703228928}}
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

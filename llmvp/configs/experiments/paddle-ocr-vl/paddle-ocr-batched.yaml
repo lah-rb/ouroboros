@@ -37,10 +37,25 @@ model:
   # context is ~0.9 GB projector; the preflight prices it. The same two
   # copies serve the private contexts of the fallback (the base's 2).
   vision_encoders: 2
-  # Not measured with batched vision (its streams' KV and buffers beside the
-  # private contexts): the base's figure is for the private path alone, so
-  # it is unset here and the governor prices each copy with its allowance.
-  vision_first_request_bytes: null
+  # MEASURED 2026-12-20 on the rig (both paths, 7 then all 8 seats decoding
+  # text; a 4,096 px page, which the projector read at its cap, 980 x 980 px =
+  # 1,225 image tokens), BUT BATCHED VISION NEVER SERVED: every batched
+  # request failed its install ("seq KV ends at 5, stream starts at 40": the
+  # M-RoPE image positions jump; dev/vision_cost/RESULTS_20261220.md section 4)
+  # and fell back to the private path, on an idle server too. So the first
+  # request, sent as batched and served by the private path, built everything
+  # (both projector copies and both 32,768-token private contexts): +3,718 MiB
+  # on CUDA0, 3,748 once both copies had served, nothing on CUDA1; the
+  # requests sent as private added nothing. The 3,748 is stated under private
+  # because a fallback marks the private path served (core/inference.py,
+  # _stamp), and batched's figure is 0: a figure there would be held free for
+  # a batched request that never serves. Re-measure both once batched vision
+  # installs. Until 2026-12-21 this was unset and priced by formula (4,754 MiB
+  # batched + 1,152 private). Record:
+  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[7].
+  vision_first_request_bytes:
+    batched: {0: 0}
+    private: {0: 3930062848}
 
 resources:
   max_concurrent_requests: 8

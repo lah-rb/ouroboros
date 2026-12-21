@@ -28,7 +28,9 @@
 # global layers 16 KB/token. Base config: ~8.4 GB (weights 6,638 MiB + KV
 # 1,248 + compute 527) + the layout server's 0.8 GB. Estimated here: +0.2 GB
 # projector, ~+0.6 GB vision KV, +compute -> ~10.5 of 12 GB. ESTIMATED, not
-# measured: the first load on the box replaces this line (nvidia-smi).
+# measured: the first load on the box replaces this line (nvidia-smi). The
+# first vision request was measured there on 2026-12-20: 1,932 MiB
+# (vision_first_request_bytes below).
 #
 # A page at 160 dpi + the mission charter (~0.9k tokens) + a short verdict
 # fits 8,192 with room; vision requests ask for no reasoning level, so the
@@ -63,3 +65,16 @@ model:
   vision_pool_size: 1
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
+  # WHAT THE FIRST VISION REQUEST TAKES (measured on the 3060 2026-12-20: the
+  # private path, its one seat decoding text; a 4,096 px page, which the
+  # projector read at the 512-token cap above, 1,056 x 1,056 px = 484 image
+  # tokens): the server's own use rose 1,918 MiB at the first request and
+  # 1,932 after the second. The projector loads as two encoder contexts, 334
+  # MiB for its 167 MiB file. Measured through gemma-4-12b-3060-vl-measure, a
+  # copy of this config whose stated 2 GiB figure was a stand-in to pass the
+  # preflight; the delta is the server's own. That day the formula's 3,303
+  # MiB (a 1.5 GiB encoder guess) refused this config's boot on the cards:
+  # 10.5 GB needed against 11.4 free less 1.0 of headroom. Record:
+  # dev/vision_cost/results_3060_20261220/gemma-4-12b-3060-vl-measure.json
+  # (the refused boot: gemma-4-12b-3060-vl.json beside it).
+  vision_first_request_bytes: {private: {0: 2025848832}}

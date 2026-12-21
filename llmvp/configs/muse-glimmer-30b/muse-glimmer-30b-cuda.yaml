@@ -210,8 +210,23 @@ model:
   # (that day +22 / +2,750 MiB). The governor holds each path's figure free
   # until that path has served a request. After both, CUDA1 keeps about
   # 0.8 GiB.
+  # THE BATCHED FIGURE IS THE LARGEST IMAGE'S since 2026-12-21: measured on the
+  # rig 2026-12-20, the batched path with 11 of 12 seats decoding text and a
+  # 4,096 px page, which the projector read at its cap (1,792 x 1,792 px =
+  # 4,096 image tokens; the encoder's buffer grows 1,910 MiB past its warmup
+  # reservation there, 92 at 1,024 tokens). The server's own use rose 4 MiB on
+  # CUDA0 and 3,480 on CUDA1 at the first request, 4 / 3,492 after the second.
+  # Record: dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json,
+  # runs[4]. THE PRIVATE FIGURE IS STILL 2026-12-13's: after that batched
+  # request the private context's first request ran out of memory on CUDA1
+  # and the server aborted (2 of 2; RESULTS_20261220.md section 4), so the
+  # private path could not be measured at the largest image, and the pair does
+  # not fit there. Measured alone at 896 px with text idle (runs[6]), the
+  # private path rose 1,110 MiB on CUDA0 at its first request and 1,130 after
+  # the second, about the figure kept (CUDA1's 2,804 in that run includes the
+  # projector, which it loaded on the private path).
   vision_first_request_bytes:
-    batched: {0: 23068672, 1: 2883584000}
+    batched: {0: 4194304, 1: 3661627392}
     private: {0: 1201668096, 1: 1199570944}
 
   # ── REASONING FLAGS: PINNED TO MATCH THE BASE, NOT INHERITED ────────

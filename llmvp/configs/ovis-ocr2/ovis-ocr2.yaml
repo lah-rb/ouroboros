@@ -58,6 +58,15 @@ model:
   vision_pool_size: 1
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
+  # WHAT THE FIRST VISION REQUEST TAKES (measured on the rig 2026-12-20: the
+  # private path, its one seat decoding text; a 4,096 px page, which the
+  # projector read at its cap, 2,048 x 2,048 px = 4,096 image tokens): the
+  # server's own use rose 1,492 MiB on CUDA0 at the first request and 1,498
+  # after the second, nothing on CUDA1. Until 2026-12-21 the governor priced it
+  # by formula at 2,884 MiB (the projector, a 1.5 GiB encoder guess and the
+  # context's KV). Record:
+  # dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json, runs[1].
+  vision_first_request_bytes: {private: {0: 1570766848}}
   vision_image_roots:
     - "~/corpora"
     - "~/ouroboros-runs"

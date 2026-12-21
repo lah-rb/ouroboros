@@ -53,6 +53,16 @@ model:
   speculative_n_max: 4
   speculative_scheme: [3, 3, 4, 1, 2, 4, 3, 3, 2, 2, 4, 4, 3, 3, 3, 3]
   speculative_max_streams: null
+  # Its own first vision request, measured on the Mac 2026-12-20 (the private
+  # path with all 16 seats decoding text; a 4,096 px page, which the projector
+  # read at its cap, 2,048 x 2,048 px = 4,096 image tokens): wired memory rose
+  # 4,433 MiB at the first request and 4,437 after the second (phys_footprint
+  # 2,876 / 2,925); the base says why the wired figure. More than the
+  # one-seat configs' 2,588: part of it is this config's private context
+  # carrying 898 MiB of recurrent state against their 150
+  # (dev/vision_cost/RESULTS_20261220.md section 4). Record:
+  # dev/vision_cost/results_mac_20261220/qwen3.8-27b-batched.json.
+  vision_first_request_bytes: {private: {0: 4652531712}}
 
 knowledge:
   tokens_bin: "./data/qwen3.8-27b-batched.tokens.bin"

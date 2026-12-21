@@ -1242,7 +1242,11 @@ model:
   # vision contexts. All lazy, so free memory does not show them until that
   # request has run. MEASURE each: a device's free memory (nvidia-smi) before
   # and after the path's first request at the largest image the model reads,
-  # on every card, batched first. The memory governor (core/resident_models.py)
+  # on every card, batched first. On Metal, the machine's wired memory
+  # (vm_stat), not the process footprint: ggml's free reading there subtracts
+  # the process's Metal allocations, which are wired whole as they are made
+  # (qwen3.8-27b.yaml, 2026-12-21; dev/vision_cost/measure_vision_cost.py
+  # records both). The memory governor (core/resident_models.py)
   # holds free, for a loaded model, each path's figure until that path has
   # served a request, and adds every path's to what a model it admits needs.
   # A path the model cannot serve is refused; a path left out (or null) is

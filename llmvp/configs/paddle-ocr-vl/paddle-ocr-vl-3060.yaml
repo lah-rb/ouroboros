@@ -33,6 +33,13 @@ model:
   # the first private vision request (it builds all four projector copies
   # and contexts) and settled at 3,482 MiB once all four contexts had served
   # (3,484 on a second boot that sent four at once first). 7,500 MiB, with
-  # the 3x test page sent inline; the base's 3,760 MiB is the rig's pool of
-  # two. The model itself takes 762 MiB at boot.
-  vision_first_request_bytes: {private: {0: 7864320000}}
+  # the 3x test page sent inline; the base's figure (3,760 MiB then, 3,736
+  # since 2026-12-21) is the rig's pool of two. The model itself takes 762
+  # MiB at boot.
+  # The figure since 2026-12-21 is the 3060's measurement of 2026-12-20 (the
+  # private path, its one seat decoding text; a 4,096 px page, which the
+  # projector read at its cap, 980 x 980 px = 1,225 image tokens): the
+  # server's own use rose 7,056 MiB at the first request and 7,436 once all
+  # four copies had served (7,500 until then). Record:
+  # dev/vision_cost/results_3060_20261220/paddle-ocr-vl-3060.json.
+  vision_first_request_bytes: {private: {0: 7797211136}}

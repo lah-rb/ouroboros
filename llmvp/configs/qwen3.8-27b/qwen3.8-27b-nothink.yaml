@@ -12,5 +12,13 @@ extends: qwen3.8-27b
 model:
   name: qwen3.8-27b-nothink
   thinking: "off"
+  # Its own first vision request, measured on the Mac 2026-12-20 (the private
+  # path, its one seat decoding text; a 4,096 px page, which the projector read
+  # at its cap, 2,048 x 2,048 px = 4,096 image tokens): wired memory rose
+  # 2,560 MiB at the first request and stood at 2,505 after the second, which
+  # read -55 while the GPU driver's "In use system memory" held at +2,557
+  # (phys_footprint 2,156 / 2,211); the base says why the wired figure.
+  # Record: dev/vision_cost/results_mac_20261220/qwen3.8-27b-nothink.json.
+  vision_first_request_bytes: {private: {0: 2626682880}}
 knowledge:
   tokens_bin: "./data/qwen3.8-27b-nothink.tokens.bin"

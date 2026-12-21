@@ -174,6 +174,25 @@ model:
   # transcription is one image and one answer anyway. Raise only with a probe.
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
   vision_n_ctx: 8192
+  # WHAT THE FIRST VISION REQUEST TAKES ON THE MAC (measured there 2026-12-20,
+  # the M1 Ultra: the private path, its one seat decoding text; a 4,096 px
+  # page, which the projector read at its cap, 2,048 x 2,048 px = 4,096 image
+  # tokens): the machine's WIRED memory rose 2,571 MiB at the first request
+  # and 2,588 after the second; the process's phys_footprint rose 2,153 /
+  # 2,207. THE FIGURE IS THE WIRED ONE because it follows what the governor
+  # compares on Metal. Its measured check holds a model's need against the
+  # device's free memory as ggml reports it, recommendedMaxWorkingSetSize less
+  # the process's Metal allocations (MTLDevice.currentAllocatedSize;
+  # ggml-metal-device.m, ggml_metal_device_get_memory), and ggml-metal makes
+  # every buffer resident in a residency set as it allocates it, so a buffer
+  # is wired whole from the start: the GPU driver's own "In use system memory"
+  # rose 2,583 against wired 2,588. phys_footprint is a different measure (the
+  # process's dirty pages, CPU-side buffers included) and ran lower here by
+  # 381 MiB, by 1,512 on qwen3.8-27b-batched; an under-count is what fails.
+  # The governor's ceiling on this machine is the wired limit as well
+  # (iogpu.wired_limit_mb). Record:
+  # dev/vision_cost/results_mac_20261220/qwen3.8-27b.json.
+  vision_first_request_bytes: {private: {0: 2713714688}}
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

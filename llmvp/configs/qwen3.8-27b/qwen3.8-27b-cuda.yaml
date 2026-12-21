@@ -31,6 +31,9 @@ model:
   path: /home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf
   # No projector: the agent's missions send no images, and a lazy projector is still priced at boot.
   mmproj_path: null
+  # Nor the base's first vision request figure (the Mac's, since 2026-12-21): a figure for a model with no
+  # projector is refused at load (core/config.py, _first_request_figures_name_served_paths).
+  vision_first_request_bytes: null
   n_ctx: 262144
   split_mode: layer
   tensor_split: [1, 1]
