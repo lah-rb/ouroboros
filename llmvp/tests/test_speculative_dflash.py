@@ -1056,7 +1056,7 @@ def _lost_rig(window=8):
     d.n_swa = window
     d._feat, d._b_inject = None, _Inject()
     d.h_uncovered = d.h_injected_rows = d.h_skipped_rows = d.h_failures = 0
-    d.h_forgotten = d.h_trimmed = d.h_lost = d.h_resumed = 0
+    d.h_forgotten = d.h_trimmed = d.h_lost = d.h_resumed = d.h_restarted = 0
     d.n_max, d.h_drafted, d.h_accepted, d.h_steps, d.h_by_kind = 3, 0, 0, 0, {}
     d._resume, d._originals = {}, {}
     d.target, d.ctx = None, own
@@ -1085,6 +1085,87 @@ def test_a_seat_cut_back_past_the_drafters_window_is_covered_again():
     assert d.covered(0, 62) and d.h_resumed == 1 and not d._resume
     assert own.bad_decodes == 0 and d.h_skipped_rows == 0 and d.h_failures == 0
     assert d.stats()["lost_seqs"] == 1 and d.stats()["resumed_seqs"] == 1
+
+
+def _image_rig():
+    """_lost_rig with an M-RoPE image on seq 0: text at 0-19, the image's
+    cells all at 20 and its positions to 30, and the engine's answer to where
+    a seq's next row lands (BatchedEngine.next_row) for that record: seq 0
+    and its spare 9 resume at 30 when their KV ends at 20."""
+    d, target, own = _lost_rig(window=64)
+    d.next_row = lambda seq, end: 30 if (seq in (0, 9) and end == 20) else end + 1
+    _decode(target, 0, 0, 20)  # the text before the image
+    target.held[0].add(20)  # the image's cells, all at its first position
+
+    def mrope_place(rows):  # llama.cpp under M-RoPE: above the KV's end
+        for pos, seqs in rows:
+            for q in seqs:
+                target.held.setdefault(q, set()).add(pos)
+        return 0
+
+    return d, target, own, mrope_place
+
+
+def test_an_image_whose_positions_outrun_its_cells_leaves_the_seat_covered():
+    """M-RoPE (2026-12-21, the engine's MediaGap): the target holds every cell
+    of the image at its first position and ends THERE until the next row,
+    while bridge() gave the drafter a row a position. A mirrored op at that
+    moment (a rollback to the image's end, a turn checkpoint copied onto a
+    spare) found the drafter's copy past the target's end and dropped it as
+    lost, and the seat was never covered again. The engine's record says
+    where the next row lands, and the copy that ends right before it is the
+    seq's."""
+    d, target, own, mrope_place = _image_rig()
+    d.bridge(0, 20, 30)  # mtmd's new n_past: 30
+    assert d.covered(0, 30)
+    target.memory_seq_rm(0, 30, -1)  # a rollback to the image's end
+    target.memory_seq_cp(0, 9, -1, -1)  # a checkpoint onto a spare
+    assert d.covered(0, 30) and d.h_lost == 0 and not d._resume
+    assert own.memory_seq_pos_max(9) == 29
+    target.place = mrope_place
+    _decode(target, 0, 30, 4)  # the next rows land past the image
+    assert d.covered(0, 34) and own.bad_decodes == 0 and d.h_skipped_rows == 0
+
+
+def test_a_seat_lost_at_an_image_is_taken_up_again_at_the_images_end():
+    """A seq the drafter lost while the target's KV ends at an image's cells
+    resumes at the image's end, where the target's next row lands. At the
+    row after the KV's end (the image's first position + 1) no row ever
+    came, and the seat decoded plainly for the rest of its life."""
+    d, target, own, mrope_place = _image_rig()
+    # no bridge: the drafter never saw the image, its copy ends at 19
+    target.memory_seq_rm(0, 30, -1)  # any mirrored op on the seq
+    assert d._resume == {0: 30} and d.h_lost == 1
+    target.place = mrope_place
+    _decode(target, 0, 30, 4)
+    assert d.covered(0, 34) and d.h_resumed == 1 and own.bad_decodes == 0
+
+
+def test_a_restart_at_an_image_resumes_at_the_images_end():
+    """BatchedEngine._splice_stale_body restarts a seat whose body ends on an
+    image: the drafter takes it up at the image's end, as on a loss."""
+    d, target, own, mrope_place = _image_rig()
+    d.bridge(0, 20, 30)
+    d.restart(0)
+    assert d._resume == {0: 30} and own.memory_seq_pos_max(0) == -1
+    target.place = mrope_place
+    _decode(target, 0, 30, 3)
+    assert d.covered(0, 33)
+
+
+def test_a_copy_past_the_target_that_no_image_explains_is_dropped():
+    """Only a recorded image explains a drafter copy that runs past the
+    target's KV end. Rows the drafter holds for any other reason (a mirror
+    gone wrong) are stale: the seq is lost and taken up again at the target's
+    next row, as before images (it heals itself)."""
+    d, target, own = _lost_rig(window=64)
+    d.next_row = lambda seq, end: end + 1  # the engine: no image on any seat
+    _decode(target, 0, 0, 20)
+    own.held[0].update(range(20, 25))  # five rows the target never wrote
+    target.memory_seq_rm(0, 30, -1)  # a mirrored op with nothing to cut
+    assert own.memory_seq_pos_max(0) == -1 and d._resume == {0: 20}
+    _decode(target, 0, 20, 4)
+    assert d.covered(0, 24) and own.bad_decodes == 0
 
 
 def test_a_head_forked_beneath_a_cut_does_not_strand_the_seat():

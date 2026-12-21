@@ -1,0 +1,193 @@
+{
+  "config": "paddle-ocr-vl-3060",
+  "sets": [
+    "model.n_ctx=16384",
+    "resources.max_concurrent_requests=2",
+    "model.vision_pool_size=1",
+    "model.vision_encoders=1",
+    "model.vision_first_request_bytes=null",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "OCR:",
+  "host": "ai-debian",
+  "boot_s": 14.0,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+    "prompt_tokens": 55,
+    "generated_tokens": 118,
+    "seconds": 12.74
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 1334.9,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+    "prompt_tokens": 55,
+    "generated_tokens": 118,
+    "seconds": 1.47
+  },
+  "batched_equals_private": true,
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 61,
+      "a_live_through_install": true,
+      "other": {
+        "seq": 0,
+        "n_tokens": 47,
+        "cell_debt": 1218,
+        "media_gaps": [
+          [
+            5,
+            47,
+            1218
+          ]
+        ],
+        "kv_end": 5,
+        "seconds": 1.19
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "other": {
+        "handler": "batched-engine",
+        "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+        "prompt_tokens": 55,
+        "generated_tokens": 118,
+        "seconds": 1.57
+      }
+    },
+    "texts": {
+      "alone": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 47,
+        "end": 173,
+        "kv_end": 172,
+        "checkpoint": 47,
+        "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+        "error": null
+      },
+      {
+        "rollback_to": 47,
+        "ok": true,
+        "n_tokens": 47,
+        "kv_end": 5,
+        "media_gaps": [
+          [
+            5,
+            47,
+            1218
+          ]
+        ],
+        "cell_debt": 1218
+      },
+      {
+        "turn": "1 again",
+        "start": 47,
+        "end": 173,
+        "kv_end": 172,
+        "checkpoint": 47,
+        "text": "Sample details\nID code Sampling site Quartz Hematite Goethite Jarosite Pyrite Biotite Anatase Rutile Calcite Carbon Barite\nJA08-501 Jaroso Ravine\nJA08-502 Jaroso Ravine\nJA08-503 Jaroso Ravine\nRT03-501 Rio Tinto\nRT03-502 Rio Tinto\nRT03-503 Rio Tinto\nBoth microRaman and RLS simulator RLS simulator microRaman",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 173,
+        "end": 193,
+        "kv_end": 192,
+        "checkpoint": 173,
+        "text": "3.2 Martian protoliths analogues",
+        "error": null
+      },
+      {
+        "rollback_to": 173,
+        "ok": true,
+        "n_tokens": 173,
+        "kv_end": 172,
+        "media_gaps": [
+          [
+            5,
+            47,
+            1218
+          ]
+        ],
+        "cell_debt": 1218
+      },
+      {
+        "turn": "2 again",
+        "start": 173,
+        "end": 193,
+        "kv_end": 192,
+        "checkpoint": 173,
+        "text": "3.2 Martian protoliths analogues",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 47,
+      "cell_debt": 1218,
+      "media_gaps": [
+        [
+          5,
+          47,
+          1218
+        ]
+      ],
+      "kv_end": 5,
+      "spare_seq": null
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 6,
+    "fallbacks": 0,
+    "install_ms_last": 1184.0,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

@@ -1,0 +1,149 @@
+{
+  "config": "ovis-ocr2-3060",
+  "sets": [
+    "model.n_ctx=16384",
+    "resources.max_concurrent_requests=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "ai-debian",
+  "boot_s": 10.5,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 4,
+      "a_tokens_at_install_end": 29,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        },
+        {
+          "seq": 1,
+          "a_tokens": [
+            27
+          ]
+        }
+      ],
+      "other": {
+        "seq": 1,
+        "n_tokens": 59,
+        "cell_debt": 2145,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 0.71
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 4,
+      "a_tokens_at_install_end": 191,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+        "prompt_tokens": 78,
+        "generated_tokens": 160,
+        "seconds": 1.75
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 4,
+      "a_tokens_at_install_end": 167,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "text": "1. Iron\n\n2. Iron\n\n3. Iron\n\n4. Iron\n\n5. Iron\n\n6. Iron\n\n7. Iron\n\n8. Iron\n\n9. Iron\n\n10. Iron\n\n11. Iron\n\n12. Iron\n\n13. Iron\n\n14. Iron\n\n15. Iron\n\n16. Iron\n\n17. Iron\n\n18. Iron\n\n19. Iron\n\n20. Iron\n\n21. Iron\n\n22. Iron\n\n23. Iron\n\n24. Iron\n\n25. Iron\n\n26. Iron\n\n27. Iron\n\n28. Iron\n\n29. Iron\n\n30. Iron\n\n31. Iron\n\n32. Iron\n\n33. Iron\n\n34. Iron"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 4,
+      "a_tokens_at_install_end": 10,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            7
+          ]
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            8
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 2204,
+        "seconds": 0.29
+      }
+    },
+    "texts": {
+      "alone": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>JA08-502</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>JA08-503</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>RT03-501</td><td>Rio Tinto</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>RT03-502</td><td>Rio Tinto</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>RT03-503</td><td>Rio Tinto</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr></table>\n\nThe image provided is a QR code. It does not contain any text, mathematical formulas, tables, or figures that can be processed according to the OCR instructions. Therefore, no textual content can be extracted from this image.\n\nBoth microRaman and RLS simulator\n\nThe image provided is a graphic design and does not contain any",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "batched_stats_end": {
+    "served": 7,
+    "fallbacks": 0,
+    "install_ms_last": 644.3,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

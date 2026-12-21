@@ -1,0 +1,202 @@
+{
+  "config": "qwen3.8-27b-batched",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/Users/lah-rb/ouroboros-wt-mrope/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "Mac.localdomain",
+  "boot_s": 29.1,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=5, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "Based on the provided table, the mineral column headers are:\n\n- Quartz\n- Hematite\n- Goethite\n- Jarosite\n- Pyrite\n- Biotite\n- Anatase\n- Rutile\n- Calcite\n- Carbon\n- Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 57,
+    "seconds": 13.01
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 10447.6,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "Based on the provided table, the mineral column headers are:\n\n- Quartz\n- Hematite\n- Goethite\n- Jarosite\n- Pyrite\n- Biotite\n- Anatase\n- Rutile\n- Calcite\n- Carbon\n- Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 57,
+    "seconds": 14.13
+  },
+  "batched_equals_private": true,
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 52,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 4,
+          "a_tokens": [
+            45
+          ]
+        }
+      ],
+      "other": {
+        "seq": 4,
+        "n_tokens": 59,
+        "cell_debt": 2145,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 11.48
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 107,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 6,
+          "a_tokens": [
+            45
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "Based on the provided table, the mineral column headers are:\n\n- Quartz\n- Hematite\n- Goethite\n- Jarosite\n- Pyrite\n- Biotite\n- Anatase\n- Rutile\n- Calcite\n- Carbon\n- Barite",
+        "prompt_tokens": 78,
+        "generated_tokens": 57,
+        "seconds": 13.32
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 148,
+      "a_live_through_install": true,
+      "image_decoded_beside": [],
+      "other": {
+        "text": "1. **Hematite** (Fe\u2082O\u2083) \u2014 Hardness of 5.5\u20136.5 on the Mohs scale; produces a distinctive red streak.\n2. **Magnetite** (Fe\u2083O\u2084) \u2014 Strongly magnetic; one of the few naturally magnetic minerals.\n3. **Pyrite** (FeS\u2082) \u2014 Brassy-yellow metallic luster; often called \"fool's gold\" due to its resemblance to native gold."
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 45,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 10,
+          "a_tokens": [
+            35
+          ]
+        },
+        {
+          "seq": 10,
+          "a_tokens": [
+            37
+          ]
+        }
+      ],
+      "other": {
+        "seq": 10,
+        "n_tokens": 2204,
+        "seconds": 8.7
+      }
+    },
+    "texts": {
+      "alone": "The sieve of Eratosthenes finds all primes up to a limit *N* by elimination. Start with a list of integers from 2 to *N*. The first number, 2, is prime. Cross out every multiple of 2 (4, 6, 8, \u2026). Move to the next uncrossed number, 3, which is prime, and cross out its multiples (9, 15, 21, \u2026 \u2014 6 is already gone). Continue: the next survivor is 5, cross out 25, 35, \u2026; then 7, cross out 49, \u2026; and so on. Each time you reach an uncrossed number, it must be prime, because if it had a smaller prime factor, that factor would have already crossed it out.\n\nThe key insight is that you only need to sieve up to \u221a*N*. Any composite number \u2264 *N* has at least one prime factor \u2264 \u221a*N*, so once you've processed all primes up to that point, every remaining uncrossed number is guaranteed prime. This is why the algorithm terminates: the outer loop runs a finite number of times (at most \u221a*N* iterations), and each inner loop crosses out a finite set of multiples.\n\nHere are the first twenty primes, which the sieve would produce in order:\n\n2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71\n\nNotice the pattern: after 2, all primes are odd, and after 3, all primes are of the form 6k\u00b11. The gaps between consecutive primes tend to grow (",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 59,
+        "end": 135,
+        "kv_end": 135,
+        "checkpoint": null,
+        "text": "Based on the provided table, the mineral column headers are:\n\n- Quartz\n- Hematite\n- Goethite\n- Jarosite\n- Pyrite\n- Biotite\n- Anatase\n- Rutile\n- Calcite\n- Carbon\n- Barite",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 135,
+        "end": 165,
+        "kv_end": 164,
+        "checkpoint": null,
+        "text": "6",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 59,
+      "cell_debt": 2145,
+      "media_gaps": [
+        [
+          4,
+          59,
+          2145
+        ]
+      ],
+      "kv_end": 4,
+      "spare_seq": null
+    },
+    "checkpoints": "refused by design: no spare sequence",
+    "checks": {
+      "turn1_answered": true,
+      "turn2_answered": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 2,
+    "fallbacks": 0,
+    "install_ms_last": 10790.6,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0,
+    "speculative": {
+      "enabled": true,
+      "drafted": 2514,
+      "accepted": 1831,
+      "verify_steps": 840,
+      "failures": 0,
+      "uncovered": null,
+      "lost_seqs": 0,
+      "bridged_rows": 220
+    }
+  },
+  "watch": []
+}

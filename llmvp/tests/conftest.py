@@ -805,6 +805,34 @@ class CellCtx:
         return min(self.positions(seq), default=-1)
 
 
+class MropeCtx(CellCtx):
+    """CellCtx under M-RoPE (llama-batch.cpp, n_pos_per_embd > 1; 2026-12-21,
+    tests/test_vision_mrope_seats.py): an image's cells all sit at its first
+    position (mtmd_image_tokens_get_decoder_pos, t = pos_0), and a token row of
+    a sequence that holds cells must lie ABOVE the KV's last position. A batch that breaks the rule fails the test:
+    llama.cpp rejects the whole batch, and every stream on the context dies."""
+
+    def decode(self, batch) -> int:
+        firsts: dict = {}
+        for _, pos, seqs, _ in batch.rows:
+            for q in seqs:
+                firsts.setdefault(q, pos)
+        for q, pos in firsts.items():
+            end = self.memory_seq_pos_max(q)
+            if end >= 0 and pos <= end:
+                pytest.fail(f"seq {q}: a row at {pos} with its KV ending at {end}")
+        return super().decode(batch)
+
+    def decode_image(self, seq: int, pos: int, cells: int) -> None:
+        """mtmd's atomic decode of an M-RoPE image: ``cells`` cells at
+        ``pos``, the recurrent state (a hybrid's) absorbing each row."""
+        self.ops.append(("image", seq, pos, cells))
+        for _ in range(cells):
+            cell = self._new(pos, {seq})
+            if self.recurrent:
+                self.tails[seq] = self.tails.get(seq, ()) + ((cell, pos),)
+
+
 def make_engine(
     ctx,
     samplers=None,
@@ -814,10 +842,12 @@ def make_engine(
     seats=2,
     prefill_chunk=None,
     spares=None,
+    drafter=None,
 ):
     """A real BatchedEngine on ``ctx``: ``seats`` seats, the default head
     [1, 2] pinned (its cells seeded), and a spare per seat on the restricted
-    profile (``spares`` False: none). The profile says a stream per sequence
+    profile (``spares`` False: none); ``drafter`` is handed to it as its
+    drafter. The profile says a stream per sequence
     when ``ctx`` is such a cache (CellCtx.seq_streams). Returns (engine,
     seats)."""
     from inference.batched_engine import (
@@ -859,6 +889,7 @@ def make_engine(
             seq_streams=bool(getattr(ctx, "seq_streams", False)),
         ),
         options=engine_options(repetition_guard=lambda: None, long_cycle_guard=False),
+        drafter=drafter,
     )
     eng._batch = RowBatch()
     for slot in slots:

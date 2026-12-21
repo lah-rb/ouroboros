@@ -26,6 +26,7 @@ from conftest import (
     EOG,
     CellCtx,
     FakeLlama,
+    MropeCtx,
     Rig,
     RowBatch,
     TextTok,
@@ -40,6 +41,7 @@ from inference.batched_engine import (
     BatchedEngine,
     CacheProfile,
     HeadSplice,
+    MediaGap,
     PersonaHead,
     SeqSlot,
     plan_seq_map,
@@ -992,6 +994,36 @@ def test_the_splice_puts_the_new_head_under_the_old_body_and_keeps_its_state():
         ("cp", scratch, seat.seq, -1, -1),
         ("rm", scratch, 0, -1),
     ]
+
+
+def test_the_splice_verifies_a_body_that_ends_on_an_m_rope_image():
+    """A seat whose body ends on an M-RoPE image (a turn put back to the
+    image's end; MediaGap, 2026-12-21): the KV ends at the image's cells, below
+    the seat's last position, on the scratch and on the seat alike. The
+    splice's two checks ask the seat where it ends; asked for n - 1, the
+    scratch read as UNVERIFIED and the level never took."""
+    b = swap_backend()
+    ctx, eng, seat = wired(b, MropeCtx(recurrent=True))
+    _body(eng, seat, 2)
+    at = seat.n_tokens
+
+    def image(pos):
+        ctx.decode_image(seat.seq, pos, 12)
+        return pos + 4  # a 3 x 4 grid: 12 cells over 4 positions
+
+    eng.eval_image_on_slot(seat, 12, image)
+    assert seat.kv_end() == at == ctx.memory_seq_pos_max(seat.seq)
+    gaps, debt = seat.media_gaps, seat.cell_debt
+    assert eng.splice_stale_body_sync(seat, head(b, 100)) is HeadSplice.SPLICED
+    assert seat.n_tokens == at + 4 and ctx.memory_seq_pos_max(seat.seq) == at
+    assert (
+        (seat.media_gaps, seat.cell_debt)
+        == (gaps, debt)
+        == (
+            (MediaGap(at, at + 4, 8),),
+            8,
+        )
+    )
 
 
 def test_llama_cpps_splice_stays_refused_on_the_restricted_profile():

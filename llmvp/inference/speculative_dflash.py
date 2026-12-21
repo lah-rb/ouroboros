@@ -68,7 +68,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -209,6 +209,14 @@ def walk_lattice(rows: Any, first: int, k: int, top_k: int) -> List[int]:
 
 class DFlashDrafter:
     """The drafter model + its context, attached to one target context."""
+
+    #: Where the target's next row on a seq lands when that seq's KV ends at a
+    #: position: ``next_row(seq, end)``. The batched engine sets it
+    #: (BatchedEngine.next_row): the row after ``end``, or, where ``end`` is
+    #: the position an M-RoPE image's cells sit at, the image's end
+    #: (MediaGap, 2026-12-21). None (no engine yet: the heads' evals): the row
+    #: after ``end``.
+    next_row: Optional[Callable[[int, int], int]] = None
 
     def __init__(
         self,
@@ -479,15 +487,17 @@ class DFlashDrafter:
 
     def _follow(self, name: str, args: Sequence[Any]) -> None:
         """After a mirrored op: compare where the drafter's copy of the seq it
-        touched ends with where the target's ends. Equal (or both empty): the
-        seq is the drafter's as before. Not equal: the drafter LOST rows the
-        target holds (module doc), so it drops what it still has of the seq (a
-        later row could not extend it: llama.cpp takes a row of a seq it holds
-        only at the position right after its end) and takes the seq up again
-        at the target's next position (_resume). It drafts there once the
-        target's rows from that position on are injected (covered()), from a
-        window that fills as they are: only acceptance can suffer, since the
-        target verifies every draft."""
+        touched ends with the position before the target's next row
+        (_next_row: the target's KV end, or the end of an M-RoPE image the
+        engine recorded there). Equal (or both empty): the seq is the drafter's
+        as before. Anything else -- short, or past it with no recorded image
+        to explain the rows -- the drafter LOST the seq (module doc), so it
+        drops what it still has of it (a later row could not extend it:
+        llama.cpp takes a row of a seq it holds only at the position right
+        after its end) and takes it up again at the target's next row
+        (_resume). It drafts there once the target's rows from that position
+        on are injected (covered()), from a window that fills as they are:
+        only acceptance can suffer, since the target verifies every draft."""
         if name == "memory_clear":
             self._resume.clear()
             return
@@ -498,7 +508,12 @@ class DFlashDrafter:
                 return
         have = self._pos_max(seq)
         target = int(self.target.memory_seq_pos_max(seq))
-        if have == target:
+        # The target's next row: the one after its KV's end, or, where the KV
+        # ends at the cells of an M-RoPE image the engine recorded (MediaGap),
+        # the image's end, which bridge() gave the drafter a row a position up
+        # to. The drafter's copy is the seq's when it ends right before it.
+        after = self._next_row(seq, target)
+        if have == after - 1:
             self._resume.pop(seq, None)
             return
         if have >= 0:
@@ -506,9 +521,9 @@ class DFlashDrafter:
         if target < 0:  # the target holds nothing of it either
             self._resume.pop(seq, None)
             return
-        if self._resume.get(seq) == target + 1:
+        if self._resume.get(seq) == after:
             return  # lost already, at the same place (a purge to where it was cut)
-        self._resume[seq] = target + 1
+        self._resume[seq] = after
         self.h_lost += 1
         if self.h_lost <= 5 or self.h_lost % 1000 == 0:
             logger.info(
@@ -519,9 +534,16 @@ class DFlashDrafter:
                 have,
                 target,
                 name,
-                target + 1,
+                after,
                 self.h_lost,
             )
+
+    def _next_row(self, seq: int, end: int) -> int:
+        """Where the target's next row on ``seq`` lands, its KV ending at
+        ``end`` (next_row; the row after ``end`` without an engine)."""
+        if self.next_row is None or end < 0:
+            return int(end) + 1
+        return int(self.next_row(int(seq), int(end)))
 
     def restart(self, seq: int) -> None:
         """Drop the drafter's copy of ``seq`` and take the seq up again at the
@@ -542,13 +564,14 @@ class DFlashDrafter:
         if target < 0:
             self._resume.pop(seq, None)
             return
-        self._resume[seq] = target + 1
+        after = self._next_row(seq, target)
+        self._resume[seq] = after
         self.h_restarted += 1
         logger.info(
             "DFlash: seq %d restarted (its head was swapped under its body) -- "
             "covered again from position %d as the target decodes it [%d such]",
             seq,
-            target + 1,
+            after,
             self.h_restarted,
         )
 

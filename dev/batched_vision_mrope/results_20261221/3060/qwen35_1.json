@@ -1,0 +1,189 @@
+{
+  "config": "qwen3.5-9b-3060-vl",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "ai-debian",
+  "boot_s": 38.0,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 90,
+    "seconds": 18.76
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 4223.9,
+    "active": 0,
+    "encoder_wait_ms_last": 0.1
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 90,
+    "seconds": 6.17
+  },
+  "batched_equals_private": true,
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": false,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 40,
+      "a_live_through_install": true,
+      "other": {
+        "seq": 0,
+        "n_tokens": 59,
+        "cell_debt": 2145,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 4.4
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "other": {
+        "handler": "batched-engine",
+        "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+        "prompt_tokens": 78,
+        "generated_tokens": 90,
+        "seconds": 6.67
+      }
+    },
+    "texts": {
+      "alone": "The first eight prime numbers are 2, 3, 5, 7, 11, 13, 17, and 19. The Sieve of Eratosthenes terminates because it only requires sieving up to the square root of the largest number in the range, as any composite number greater than that must have a prime factor less than or equal to the square root. Once all multiples of primes up to this limit are removed, no composite numbers remain unmarked, guaranteeing the algorithm finishes.",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "The first eight prime numbers are 2, 3, 5, 7, 11, 13, 17, and 19. The Sieve of Eratosthenes terminates because it iterates through integers up to the square root of the maximum number in the list, marking multiples of each prime as composite, and once all numbers up to that square root have been processed, no unmarked composites remain."
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 59,
+        "end": 168,
+        "kv_end": 167,
+        "checkpoint": 59,
+        "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+        "error": null
+      },
+      {
+        "rollback_to": 59,
+        "ok": true,
+        "n_tokens": 59,
+        "kv_end": 4,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "cell_debt": 2145
+      },
+      {
+        "turn": "1 again",
+        "start": 59,
+        "end": 168,
+        "kv_end": 167,
+        "checkpoint": 59,
+        "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 168,
+        "end": 198,
+        "kv_end": 197,
+        "checkpoint": 168,
+        "text": "6",
+        "error": null
+      },
+      {
+        "rollback_to": 168,
+        "ok": true,
+        "n_tokens": 168,
+        "kv_end": 167,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "cell_debt": 2145
+      },
+      {
+        "turn": "2 again",
+        "start": 168,
+        "end": 198,
+        "kv_end": 197,
+        "checkpoint": 168,
+        "text": "6",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 59,
+      "cell_debt": 2145,
+      "media_gaps": [
+        [
+          4,
+          59,
+          2145
+        ]
+      ],
+      "kv_end": 4,
+      "spare_seq": 3
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 2,
+    "fallbacks": 0,
+    "install_ms_last": 4159.8,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

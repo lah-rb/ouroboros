@@ -1,0 +1,239 @@
+{
+  "config": "ovis-ocr2-3060",
+  "sets": [
+    "model.n_ctx=16384",
+    "resources.max_concurrent_requests=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "ai-debian",
+  "boot_s": 22.3,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+    "prompt_tokens": 78,
+    "generated_tokens": 160,
+    "seconds": 7.39
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 735.1,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+    "prompt_tokens": 78,
+    "generated_tokens": 160,
+    "seconds": 1.46
+  },
+  "batched_equals_private": true,
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": true,
+    "text_control_identical": true,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 59,
+        "cell_debt": 2145,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 0.64
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+        "prompt_tokens": 78,
+        "generated_tokens": 160,
+        "seconds": 1.46
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [],
+      "other": {
+        "text": "1. Iron\n\n2. Iron\n\n3. Iron\n\n4. Iron\n\n5. Iron\n\n6. Iron\n\n7. Iron\n\n8. Iron\n\n9. Iron\n\n10. Iron\n\n11. Iron\n\n12. Iron\n\n13. Iron\n\n14. Iron\n\n15. Iron\n\n16. Iron\n\n17. Iron\n\n18. Iron\n\n19. Iron\n\n20. Iron\n\n21. Iron\n\n22. Iron\n\n23. Iron\n\n24. Iron\n\n25. Iron\n\n26. Iron\n\n27. Iron\n\n28. Iron\n\n29. Iron\n\n30. Iron\n\n31. Iron\n\n32. Iron\n\n33. Iron\n\n34. Iron"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 30,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": [
+            27
+          ]
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 2204,
+        "seconds": 0.28
+      }
+    },
+    "texts": {
+      "alone": "In about 300 words, explain how the sieve of Eratosthenes works and why it terminates, listing the first twenty prime numbers along the way.",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "(identical)",
+      "beside_text": "(identical)",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 59,
+        "end": 237,
+        "kv_end": 236,
+        "checkpoint": 59,
+        "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+        "error": null
+      },
+      {
+        "rollback_to": 59,
+        "ok": true,
+        "n_tokens": 59,
+        "kv_end": 4,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "cell_debt": 2145
+      },
+      {
+        "turn": "1 again",
+        "start": 59,
+        "end": 237,
+        "kv_end": 236,
+        "checkpoint": 59,
+        "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 237,
+        "end": 425,
+        "kv_end": 424,
+        "checkpoint": 237,
+        "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+        "error": null
+      },
+      {
+        "rollback_to": 237,
+        "ok": true,
+        "n_tokens": 237,
+        "kv_end": 236,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2145
+          ]
+        ],
+        "cell_debt": 2145
+      },
+      {
+        "turn": "2 again",
+        "start": 237,
+        "end": 425,
+        "kv_end": 424,
+        "checkpoint": 237,
+        "text": "<table border=1><tr><td colspan=\"2\">Sample details</td><td colspan=\"11\"></td></tr><tr><td>ID code</td><td>Sampling site</td><td>Quartz</td><td>Hematite</td><td>Goethite</td><td>Jarosite</td><td>Pyrite</td><td>Biotite</td><td>Anatase</td><td>Rutile</td><td>Calcite</td><td>Carbon</td><td>Barite</td></tr><tr><td>JA08-501</td><td>Jaroso Ravine</td><td></td><td></td><td></td><td></td><td",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 59,
+      "cell_debt": 2145,
+      "media_gaps": [
+        [
+          4,
+          59,
+          2145
+        ]
+      ],
+      "kv_end": 4,
+      "spare_seq": 3
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 2,
+    "fallbacks": 0,
+    "install_ms_last": 638.2,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

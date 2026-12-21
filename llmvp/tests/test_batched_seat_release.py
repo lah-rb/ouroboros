@@ -498,7 +498,7 @@ def test_clear_seat_refuses_an_occupied_seat():
     queued request) removes KV out from under an in-flight prefill and
     wedges the shared context. The engine's own registry is the truth on
     the decode thread, so the clear itself checks it."""
-    from inference.batched_engine import BatchedEngine
+    from inference.batched_engine import BatchedEngine, SeqSlot
 
     class _Ctx:
         def __init__(self):
@@ -520,14 +520,8 @@ def test_clear_seat_refuses_an_occupied_seat():
     eng._seat_rm = BatchedEngine._seat_rm.__get__(eng)
     eng._occupant = BatchedEngine._occupant.__get__(eng)
     eng._drop_checkpoint = BatchedEngine._drop_checkpoint.__get__(eng)
-    seat = SimpleNamespace(
-        seq=2,
-        n_tokens=9595,
-        static_len=1765,
-        input_ids=[1],
-        pinned=False,
-        checkpoint=None,
-    )
+    eng.empty_seat = BatchedEngine.empty_seat.__get__(eng)
+    seat = SeqSlot(seq=2, n_tokens=9595, static_len=1765, input_ids=[1])
 
     # Occupied by a live stream -> refused, KV untouched, counter up.
     eng._streams["s"] = SimpleNamespace(

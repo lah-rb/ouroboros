@@ -1,0 +1,124 @@
+{
+  "config": "qwen3.5-9b-3060-vl",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-mrope-base/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "ai-debian",
+  "boot_s": 18.1,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "private-renderer",
+    "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 90,
+    "seconds": 21.32
+  },
+  "batched_stats": {
+    "served": 0,
+    "fallbacks": 1,
+    "install_ms_last": 4145.7,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 59,
+        "end": 0,
+        "kv_end": -1,
+        "checkpoint": null,
+        "text": null,
+        "error": "RetriableEngineError: seq 1 KV ends at 4, stream starts at 59: the seat disagreed with the cache; retry lands on a clean seat"
+      },
+      {
+        "rollback_to": 59,
+        "ok": false,
+        "n_tokens": 0,
+        "kv_end": -1,
+        "media_gaps": [],
+        "cell_debt": 0
+      },
+      {
+        "turn": "1 again",
+        "start": 0,
+        "end": 128,
+        "kv_end": 127,
+        "checkpoint": 0,
+        "text": "Based on the table structure provided in the image, the mineral column headers are:\n\n*   **Mineral**\n*   **Formula**\n*   **Crystal System**\n*   **Hardness**\n*   **Luster**\n*   **Streak**\n*   **Cleavage**\n*   **Fracture**\n*   **Specific Gravity**\n*   **Diaphaneity**\n*   **Color**\n*   **Streak Color**\n*   **Other Properties**",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 128,
+        "end": 159,
+        "kv_end": 158,
+        "checkpoint": 128,
+        "text": "10",
+        "error": null
+      },
+      {
+        "rollback_to": 128,
+        "ok": true,
+        "n_tokens": 128,
+        "kv_end": 127,
+        "media_gaps": [],
+        "cell_debt": 0
+      },
+      {
+        "turn": "2 again",
+        "start": 128,
+        "end": 159,
+        "kv_end": 158,
+        "checkpoint": 128,
+        "text": "10",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 59,
+      "cell_debt": 2145,
+      "media_gaps": [],
+      "kv_end": 4,
+      "spare_seq": 4
+    },
+    "checks": {
+      "turn1_answered": false,
+      "rollback_at_image_end_ok": false,
+      "turn1_repeat_identical": false,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 0,
+    "fallbacks": 1,
+    "install_ms_last": 4145.7,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 2,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 1,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 3,
+    "draft_cut_refusals": 0
+  },
+  "watch": [
+    "ERROR inference.batched_engine: \ud83e\uddef seq 0 KV ends at 4 but stream 4d0afa8dbf88 (vision, phase PREFILL) starts at 59 -- failing that stream ALONE (conflict #1); seq scrubbed",
+    "ERROR llm-mvp: batched vision failed \u2014 private-path fallback",
+    "ERROR inference.batched_engine: \ud83e\uddef seq 1 KV ends at 4 but stream 326ea8fe30f8 (vision, phase PREFILL) starts at 59 -- failing that stream ALONE (conflict #2); seq scrubbed"
+  ]
+}

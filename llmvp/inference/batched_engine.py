@@ -485,13 +485,66 @@ class LostCells:
 
 
 @dataclass(frozen=True)
+class MediaGap:
+    """An image above a seat's head whose POSITIONS outrun its cells (M-RoPE:
+    PaddleOCR-VL, the Qwen 3.x VL family; 2026-12-21). mtmd writes every cell
+    of such an image at ONE position, the image's start on the temporal axis
+    (its rows and columns ride the other axes: mtmd_image_tokens_get_decoder_pos),
+    and moves the seat's position past max(rows, columns) of them
+    (mtmd_image_tokens_get_n_pos). The positions after ``last`` up to ``end``
+    therefore hold no cell: the seat's KV ends at ``last`` until a row lands
+    at ``end``, and llama.cpp takes that row (it asks an M-RoPE sequence's
+    next position only to lie above its last). ``last``: the position the
+    image's cells sit at, its first (the install refuses any other layout,
+    and cut_gaps counts on it); ``end``: the position after the image (mtmd's
+    new n_past);
+    ``debt``: its cells beyond its positions, booked in SeqSlot.cell_debt.
+    A head's images are not recorded here: a head never ends on an image
+    (vision_head refuses it), so its gaps lie below every position a seat is
+    cut to or compared at."""
+
+    last: int
+    end: int
+    debt: int = 0
+
+
+def kv_end(gaps: Sequence[MediaGap], pos: int) -> int:
+    """The last position a seat's KV holds when the seat holds positions
+    [0, ``pos``) with ``gaps``: ``pos - 1``, or, where that position lies in
+    an image's gap, the position the image's cells end at."""
+    for gap in gaps:
+        if gap.last < int(pos) <= gap.end:
+            return int(gap.last)
+    return int(pos) - 1
+
+
+def cut_gaps(gaps: Sequence[MediaGap], pos: int) -> Tuple[Tuple[MediaGap, ...], int]:
+    """``gaps`` after the seat's cells from ``pos`` on are removed, and the
+    change in the seat's cell debt. An image whose cells go goes with its
+    debt. A cut inside an image's gap keeps its cells and drops positions
+    that held none, so the cells those positions counted become debt."""
+    kept: List[MediaGap] = []
+    change = 0
+    for gap in gaps:
+        if int(pos) <= gap.last:
+            change -= gap.debt
+        elif int(pos) < gap.end:
+            change += gap.end - int(pos)
+            kept.append(MediaGap(gap.last, int(pos), gap.debt + gap.end - int(pos)))
+        else:
+            kept.append(gap)
+    return tuple(kept), change
+
+
+@dataclass(frozen=True)
 class TurnCheckpoint:
     """A seat's turn boundary (module doc, TURN CHECKPOINTS): the seat as it
     was when it held exactly positions [0, ``pos``). ``tokens``: its
-    ``input_ids`` then; ``static_len``, ``cell_debt``, ``has_media``: its
-    bookkeeping then, which a restore puts back with the cells. On the
-    restricted profile the seat's whole sequence sits on its spare beside
-    this record; on the full profile the record is all there is."""
+    ``input_ids`` then; ``static_len``, ``cell_debt``, ``has_media``,
+    ``media_gaps``: its bookkeeping then, which a restore puts back with the
+    cells. On the restricted profile the seat's whole sequence sits on its
+    spare beside this record; on the full profile the record is all there
+    is."""
 
     pos: int
     tokens: Tuple[int, ...]
@@ -502,6 +555,7 @@ class TurnCheckpoint:
     # restricted profile the restore copies the whole sequence back, its head
     # included, so the line comes back with it (2026-12-15).
     reasoning_line: Optional[str] = None
+    media_gaps: Tuple[MediaGap, ...] = ()
 
 
 @dataclass
@@ -533,6 +587,11 @@ class SeqSlot:
     # the physical cache. Muse-family installs advance positions 1:1, so
     # for them this is always 0 and nothing changes.
     cell_debt: int = 0
+    # The images above the head whose positions outrun their cells (MediaGap),
+    # in position order: where the seat's KV ends below its position (kv_end).
+    # Every op that compares the cache's end with a position asks kv_end; every
+    # tail cut of the seat's cells cuts these with it (BatchedEngine._seat_rm).
+    media_gaps: Tuple[MediaGap, ...] = ()
     pinned: bool = False  # held by a session between turns
     # Set when a context rebuild dropped the cells of this seat while a
     # session held it (lose_cells): what it held, for the session's next turn
@@ -601,6 +660,35 @@ class SeqSlot:
     # Engine backref (set at seat creation) — lets session-layer KV surgery
     # route through the decode thread without knowing about the engine.
     _engine_ref: Any = field(default=None, repr=False)
+
+    def kv_end(self, pos: Optional[int] = None) -> int:
+        """The last position this seat's KV holds when the seat holds
+        positions [0, ``pos``) (None: n_tokens, the seat as it stands):
+        ``pos - 1``, or the position an M-RoPE image's cells end at when that
+        position lies in the image's gap (MediaGap)."""
+        return kv_end(self.media_gaps, self.n_tokens if pos is None else pos)
+
+    def hold(self, tokens: Sequence[int], cell_debt: int = 0) -> None:
+        """This seat now holds exactly ``tokens``, at positions [0, len), and
+        no media above its head: its position, its ids, its media mark, its
+        cell debt (``cell_debt``: its head's, as the seat books it) and its
+        media gaps. Every op that replaces a seat's whole sequence, or empties
+        it, writes them here (a head, a snapshot or a flow prefix forked onto
+        it; a cut or a full-profile restore to position 0; a scrub), except a
+        restricted restore, which puts the checkpoint's record back;
+        ``static_len`` is the caller's."""
+        self.n_tokens = len(tokens)
+        self.input_ids = list(tokens)
+        self.has_media = False
+        self.cell_debt = int(cell_debt)
+        self.media_gaps = ()
+
+    def cut_media(self, pos: int) -> None:
+        """This seat's cells from ``pos`` on are gone: the media gaps and the
+        cell debt they booked are cut with them (cut_gaps)."""
+        if self.media_gaps:
+            self.media_gaps, change = cut_gaps(self.media_gaps, pos)
+            self.cell_debt = int(self.cell_debt) + change
 
     def purge_to(self, pos: int) -> None:
         """Drop this seat's KV from ``pos`` to the end and rewind the
@@ -1134,6 +1222,9 @@ class BatchedEngine:
         # Speculative drafter (inference/speculative_dflash.DFlashDrafter)
         # when the config asks for it; None = plain (and after it is disabled).
         self._spec: Any = drafter
+        if drafter is not None:
+            # the drafter's mirror reads where a seat's next row lands
+            drafter.next_row = self.next_row
         self.h_draft_cut_refusals = 0
         # The block by load (config model.speculative_scheme): entry i is
         # the drafts a stream when i + 1 streams are writing; 0 or past the
@@ -1396,6 +1487,13 @@ class BatchedEngine:
             self._reasoning_heads.values()
         )
         return sum(int(h.n_tokens) + int(getattr(h, "cell_debt", 0)) for h in heads)
+
+    def _persona_debt(self, slot: SeqSlot) -> int:
+        """The media cell debt a seat books for its persona's head
+        (_fork_debt), for a whole-sequence install of something pinned above
+        that head (a session snapshot, a flow prefix); 0 without the head."""
+        head = self._persona_heads.get(slot.persona)
+        return self._fork_debt(head) if head is not None else 0
 
     def _fork_debt(self, head: "PersonaHead") -> int:
         """The head's media cell debt as a seat forking it books it: none when
@@ -2013,7 +2111,7 @@ class BatchedEngine:
             for s in streams:
                 mark_past, mark_pos = s.mark
                 if s.n_past != mark_past:
-                    if not self._rewind_seq(s.slot.seq, mark_past):
+                    if not self._rewind_seq(s.slot, mark_past):
                         # HYBRID: the cells moved past the mark and cannot be cut
                         # back -- this stream fails ALONE and its seat is emptied.
                         self._scrub_stream(
@@ -2100,7 +2198,7 @@ class BatchedEngine:
                     # Mirrored onto the drafter's KV by the attachment. The
                     # hybrid profile checks the cut (_rewind_seq): recurrent
                     # state takes it only inside its ring.
-                    cut = self._rewind_seq(s.slot.seq, s.n_past)
+                    cut = self._rewind_seq(s.slot, s.n_past)
                     del s.slot.input_ids[len(s.slot.input_ids) - (written - s.n_past) :]
                     if not cut:
                         self._draft_cut_refused(s, written - s.n_past)
@@ -2540,7 +2638,11 @@ class BatchedEngine:
         the rule ggml applies (only a non-empty seq is checked). A stream
         that would break the batch fails ALONE with a retriable error; its
         seq is scrubbed unless another live stream on it agrees with the KV
-        (two owners of one seq: the consistent one keeps its cells)."""
+        (two owners of one seq: the consistent one keeps its cells).
+
+        Under M-RoPE llama.cpp asks only that the next position lie above the
+        KV's end, because an image's positions outrun its cells; the check
+        stays exact by asking the seat where its KV ends (SeqSlot.kv_end)."""
         pos_max = self._llama._ctx.memory_seq_pos_max
         if chaos.armed("seat_conflict"):
             for s in active:
@@ -2561,8 +2663,13 @@ class BatchedEngine:
             if s.phase is StreamPhase.DECODING and s.last_token is None:
                 keep.append(s)  # adds no row this step
                 continue
+            # Where the KV must end for the stream's next row: the row before
+            # it, or, right after an M-RoPE image, the position the image's
+            # cells sit at (SeqSlot.kv_end; 2026-12-21: paddle-ocr-batched
+            # failed every batched request here, "seq KV ends at 5, stream
+            # starts at 40", from 2026-10-06 on).
             p0 = int(pos_max(s.slot.seq))
-            if p0 >= 0 and s.n_past != p0 + 1:
+            if p0 >= 0 and p0 != s.slot.kv_end(s.n_past):
                 bad.append((s, p0))
             else:
                 keep.append(s)
@@ -2593,12 +2700,7 @@ class BatchedEngine:
             # wakes its consumer, whose release hands the seat on, and the
             # next holder must find it scrubbed already (2026-12-04).
             if owner is None:
-                self._drop_checkpoint(s.slot)
-                self._seat_rm(seq, 0, -1)
-                s.slot.n_tokens = 0
-                s.slot.input_ids = []
-                s.slot.has_media = False
-                s.slot.cell_debt = 0
+                self.empty_seat(s.slot)
                 # re-prepared (head re-forked) before the seat serves again
                 s.slot._needs_context_refresh = True
             elif owner.slot is not s.slot:
@@ -2784,21 +2886,15 @@ class BatchedEngine:
             self._head_onto(slot.seq, head)
         except RuntimeError:
             # the seat holds nothing now: its owner replays (as after a scrub)
-            slot.n_tokens = 0
+            slot.hold([])
             slot.static_len = 0
-            slot.input_ids = []
-            slot.has_media = False
-            slot.cell_debt = 0
             slot._reasoning_current = None
             slot._needs_context_refresh = True
             raise
-        slot.n_tokens = head.n_tokens
-        slot.static_len = head.n_tokens
-        slot.input_ids = list(head.tokens)
         # has_media is about rows ABOVE the head (they cannot be replayed); a
         # head's own images stay below every rollback, window and snapshot.
-        slot.has_media = False
-        slot.cell_debt = self._fork_debt(head)
+        slot.hold(head.tokens, self._fork_debt(head))
+        slot.static_len = head.n_tokens
         # The reasoning-head tracker: the line the forked head renders (None =
         # the default point's, a persona head). Left stale, a seat's next
         # session compared its splices against the LAST session's head: a
@@ -2856,13 +2952,8 @@ class BatchedEngine:
                 self.h_clear_refusals,
             )
             return False
-        self._drop_checkpoint(slot)
-        self._seat_rm(slot.seq, 0, -1)
-        slot.n_tokens = 0
+        self.empty_seat(slot)
         slot.static_len = 0
-        slot.input_ids = []
-        slot.has_media = False
-        slot.cell_debt = 0
         slot.pinned = False
         slot.cells_lost = None
         return True
@@ -2993,8 +3084,9 @@ class BatchedEngine:
             self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, 0, -1)
             self._llama._ctx.memory_seq_cp(seq, slot.seq, -1, -1)
-            slot.n_tokens = len(tokens)
-            slot.input_ids = list(tokens)
+            # a snapshot is text above its persona's head (one with media
+            # above its head is refused at capture)
+            slot.hold(tokens, self._persona_debt(slot))
             slot.shared_pins[key] = len(tokens)
 
         self.control(_do).result(timeout=30)
@@ -3009,8 +3101,8 @@ class BatchedEngine:
             self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, 0, -1)
             ctx.memory_seq_cp(pin.seq, slot.seq, -1, -1)
-            slot.n_tokens = pin.n_tokens
-            slot.input_ids = list(pin.tokens)
+            # a flow prefix is text above its persona's head
+            slot.hold(pin.tokens, self._persona_debt(slot))
             # static_len stays the PERSONA head length: the flow prefix sits
             # above it and the split arithmetic passes flow_prefix_len
             # explicitly as kv_base.
@@ -3027,7 +3119,7 @@ class BatchedEngine:
 
     # -- multimodal install (batched vision) -----------------------------
     #
-    # DECODE-THREAD ONLY: both helpers are control-op BODIES — callers wrap
+    # DECODE-THREAD ONLY: the three helpers are control-op BODIES — callers wrap
     # them in self.control(...) and never touch the context themselves.
     # They install a multimodal prefix onto a seat BEFORE admission, so
     # every row they add sits below any stream's rollback mark by
@@ -3094,6 +3186,65 @@ class BatchedEngine:
         slot.n_tokens = pos
         slot.has_media = True
 
+    def eval_image_on_slot(
+        self, slot: SeqSlot, n_cells: int, decode: Callable[[int], int]
+    ) -> None:
+        """Decode an image onto a seat's seq in one atomic call, the path for
+        images that need non-causal attention or M-RoPE: ``decode(pos)``
+        writes the image's ``n_cells`` cells from the seat's position ``pos``
+        (mtmd_helper_decode_image_chunk) and returns the position after it.
+
+        POSITION AUTHORITY IS THAT RETURN (mtmd's new n_past). Under M-RoPE
+        the image's cells advance the position by only max(rows, columns) --
+        paddle: a full page is 1,240 cells moving it by 40 -- and every cell
+        sits at the image's first position, so the KV ends THERE until the
+        next row lands (MediaGap; 2026-12-21). input_ids stays position-dense
+        (every rollback and purge removes by position): it gains one
+        MEDIA_SENTINEL per position the image took; the cells beyond them are
+        booked as cell_debt, which occupancy adds; and the image is recorded
+        as a gap (SeqSlot.kv_end, cut_gaps). Two layouts are taken, read from
+        where the cache ends: a cell a position (the KV ends right before the
+        next row and the image took as many positions as cells: muse, gemma),
+        which books neither debt nor gap; and every cell at the image's first
+        position (the KV ends there: M-RoPE), the layout cut_gaps assumes.
+        Anything else -- a position moved backwards or past the cells, or the
+        cells spread some other way (a video or multi-frame layout) -- is
+        refused before anything is booked (VisionInstallError: the request
+        falls back), not left for a later cut to miscount."""
+        from inference.vision_batched import VisionInstallError
+
+        ctx = self._llama._ctx
+        before = int(slot.n_tokens)
+        new_past = int(decode(before))
+        delta = new_past - before
+        if delta <= 0 or delta > int(n_cells):
+            raise VisionInstallError(
+                f"M-RoPE position law violated: +{n_cells} cells moved n_past by "
+                f"{delta} (expected 1..n_tokens) -- refusing the install"
+            )
+        last = int(ctx.memory_seq_pos_max(slot.seq))
+        sequential = last == new_past - 1 and delta == int(n_cells)
+        if not sequential and last != before:
+            raise VisionInstallError(
+                f"image install on seq {slot.seq}: the KV ends at {last} after "
+                f"{n_cells} cells over positions {before}..{new_past - 1}: neither "
+                "a cell a position nor every cell at the image's first position "
+                "(M-RoPE), the two layouts a seat's record and its cuts know -- "
+                "refusing the install"
+            )
+        # Past the drafter's decode hook too: keep the seat covered
+        # (speculative_dflash.DFlashDrafter.bridge).
+        drafter = getattr(ctx, "_dflash", None)
+        if drafter is not None:
+            drafter.bridge(slot.seq, before, new_past)
+        debt = int(n_cells) - delta
+        slot.input_ids.extend([self.MEDIA_SENTINEL] * delta)
+        slot.cell_debt += debt
+        if not sequential:
+            slot.media_gaps += (MediaGap(last=before, end=new_past, debt=debt),)
+        slot.n_tokens = new_past
+        slot.has_media = True
+
     def repin(
         self,
         persona_heads: Dict[str, PersonaHead],
@@ -3134,11 +3285,8 @@ class BatchedEngine:
                 marked += 1
             # The spare's cells went with the context: only the record goes.
             self._drop_checkpoint(seat, cells_gone=True)
-            seat.n_tokens = 0
+            seat.hold([])
             seat.static_len = 0
-            seat.input_ids = []
-            seat.has_media = False
-            seat.cell_debt = 0
             seat.shared_pins.clear()
             if not seat.pinned:
                 # A session's seat keeps the line of the head it runs on: its
@@ -3295,23 +3443,21 @@ class BatchedEngine:
             if int(ctx.memory_seq_pos_max(slot.seq)) != hlen - 1:
                 self._scrub_seat(slot, f"the head's move did not end at {hlen - 1}")
                 return HeadSplice.SCRUBBED
-            slot.n_tokens = hlen
+            slot.hold(head.tokens, self._fork_debt(head))
             slot.static_len = hlen
-            slot.input_ids = list(head.tokens)
-            slot.has_media = False
-            slot.cell_debt = self._fork_debt(head)
             slot._reasoning_current = head.line
             return HeadSplice.REPLAYED
+        end = slot.kv_end(n)  # where the seat's KV ends (an M-RoPE image's gap)
         ctx.memory_seq_cp(slot.seq, scratch, hlen, -1)
-        if int(ctx.memory_seq_pos_max(scratch)) != n - 1:
+        if int(ctx.memory_seq_pos_max(scratch)) != end:
             ctx.memory_seq_rm(scratch, 0, -1)
             return HeadSplice.UNVERIFIED
         self._drop_checkpoint(slot)
         self._seat_rm(slot.seq, 0, -1)
         ctx.memory_seq_cp(scratch, slot.seq, -1, -1)
         ctx.memory_seq_rm(scratch, 0, -1)
-        if int(ctx.memory_seq_pos_max(slot.seq)) != n - 1:
-            self._scrub_seat(slot, f"the head splice's move did not end at {n - 1}")
+        if int(ctx.memory_seq_pos_max(slot.seq)) != end:
+            self._scrub_seat(slot, f"the head splice's move did not end at {end}")
             return HeadSplice.SCRUBBED
         # Same token count, same persona's images (a level changes one line):
         # the head's cell debt and the seat's other bookkeeping stand.
@@ -3343,10 +3489,25 @@ class BatchedEngine:
 
     def _seat_rm(self, seq: int, p0: int, p1: int = -1):
         """memory_seq_rm on a SEAT's cells (decode thread). Ends any snapshot
-        sharing the seat recorded from p0 on (SeqSlot.shared_pins)."""
+        sharing the seat recorded from p0 on (SeqSlot.shared_pins). A tail cut
+        cuts the seat's media gaps and their debt with its cells
+        (SeqSlot.cut_media); a caller that removes the whole sequence writes
+        the seat's record itself (SeqSlot.hold, or a restore)."""
+        seats = [seat for seat in self._seats if int(seat.seq) == int(seq)]
+        tail = int(p0) > 0 and int(p1) < 0
+        # The record is cut BEFORE the op, so a drafter mirroring it reads where
+        # the seat's next row lands after it (next_row); put back if the cache
+        # refuses the cut.
+        held = [(seat, seat.media_gaps, seat.cell_debt) for seat in seats]
+        if tail:
+            for seat in seats:
+                seat.cut_media(p0)
         ok = self._llama._ctx.memory_seq_rm(seq, p0, p1)
-        for seat in self._seats:
-            if int(seat.seq) == int(seq) and seat.shared_pins:
+        if tail and ok is False:
+            for seat, gaps, debt in held:
+                seat.media_gaps, seat.cell_debt = gaps, debt
+        for seat in seats:
+            if seat.shared_pins:
                 seat.cut_shared(p0)
         if int(p0) <= 0 and int(p1) < 0:
             # the whole sequence: no copy shares it, no ring cut waits on it
@@ -3354,12 +3515,40 @@ class BatchedEngine:
             self._ring_cut_seqs.discard(int(seq))
         return ok
 
-    def _rewind_seq(self, seq: int, pos: int) -> bool:
-        """Cut seq back to [0, pos). DECODE THREAD. The full profile trusts the
-        tail rm (attention KV cuts exactly). The restricted profile VERIFIES it:
-        a windowed cache must still hold the window the next position attends to,
-        the recurrent half refuses a cut through cells it already absorbed (False),
-        and only a cache that now ends at pos - 1 counts as rewound."""
+    def next_row(self, seq: int, end: int) -> int:
+        """Where the next row of ``seq`` lands while its KV ends at ``end``
+        (DECODE THREAD: the drafter's mirror of an op, DFlashDrafter.next_row):
+        the row after ``end``, or, when ``end`` is the position a recorded
+        M-RoPE image's cells sit at (MediaGap.last) on the seat that holds
+        ``seq`` or whose spare it is, the image's end. A seat's KV ends there
+        only while nothing past the image is held, so the match is the seat's
+        position."""
+        for seat in self._seats:
+            if int(seq) in (int(seat.seq), seat.spare_seq):
+                for gap in seat.media_gaps:
+                    if gap.last == int(end):
+                        return int(gap.end)
+                break
+        return int(end) + 1
+
+    def empty_seat(self, slot: SeqSlot) -> None:
+        """Empty a seat (DECODE THREAD: a control op's body, or the decode
+        loop): its turn checkpoint dropped, its whole sequence removed, and its
+        record says it holds nothing (SeqSlot.hold). Its ``static_len``, its
+        session mark and its refresh flag are the caller's."""
+        self._drop_checkpoint(slot)
+        self._seat_rm(slot.seq, 0, -1)
+        slot.hold([])
+
+    def _rewind_seq(self, slot: SeqSlot, pos: int) -> bool:
+        """Cut the seat's seq back to [0, pos). DECODE THREAD. The full profile
+        trusts the tail rm (attention KV cuts exactly). The restricted profile
+        VERIFIES it: a windowed cache must still hold the window the next
+        position attends to, the recurrent half refuses a cut through cells it
+        already absorbed (False), and only a cache that now ends where the seat
+        says it must (SeqSlot.kv_end: pos - 1, or an M-RoPE image's cells)
+        counts as rewound."""
+        seq = int(slot.seq)
         ctx = self._llama._ctx
         window = self.profile.swa_window
         if self.profile.restricted and window > 0:
@@ -3393,7 +3582,7 @@ class BatchedEngine:
             # Taken inside the rollback ring: llama.cpp applies it when the
             # sequence next decodes (_checkpoint_refusal).
             self._ring_cut_seqs.add(int(seq))
-        return int(ctx.memory_seq_pos_max(seq)) == pos - 1
+        return int(ctx.memory_seq_pos_max(seq)) == slot.kv_end(pos)
 
     def _scrub_stream(self, s: StreamState, why: str) -> None:
         """Fail one stream with a retriable error and empty its seat (DECODE
@@ -3409,12 +3598,7 @@ class BatchedEngine:
         self._scrub_seat(s.slot, why)
 
     def _scrub_seat(self, slot: SeqSlot, why: str) -> None:
-        self._drop_checkpoint(slot)
-        self._seat_rm(slot.seq, 0, -1)
-        slot.n_tokens = 0
-        slot.input_ids = []
-        slot.has_media = False
-        slot.cell_debt = 0
+        self.empty_seat(slot)
         slot._needs_context_refresh = True
         self.h_hybrid_scrubs += 1
         logger.warning(
@@ -3438,6 +3622,11 @@ class BatchedEngine:
             if slot.checkpoint is not None and slot.checkpoint.pos > pos:
                 self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, pos, -1)
+            if int(pos) <= 0:
+                # the whole sequence went, and _seat_rm cuts the record only
+                # for a tail cut (the splice copies a whole sequence back)
+                slot.hold([])
+                return
             del slot.input_ids[pos:]
             slot.n_tokens = pos
             return
@@ -3517,13 +3706,17 @@ class BatchedEngine:
             ctx.memory_seq_rm(slot.spare_seq, 0, -1)
             ctx.memory_seq_cp(slot.seq, slot.spare_seq, self._spare_from(pos), -1)
             self._copied_seqs.add(int(slot.seq))
+        # the seat's media as it stood at the boundary (an image lies below
+        # every stream's first row: installed before it was admitted)
+        gaps, debt_change = cut_gaps(slot.media_gaps, pos)
         slot.checkpoint = TurnCheckpoint(
             pos=pos,
             tokens=tuple(slot.input_ids[:pos]),
             static_len=int(slot.static_len),
-            cell_debt=int(slot.cell_debt),
+            cell_debt=int(slot.cell_debt) + debt_change,
             has_media=bool(slot.has_media),
             reasoning_line=slot._reasoning_current,
+            media_gaps=gaps,
         )
         s.checkpointed = True
         self.h_checkpoint_captures += 1
@@ -3547,8 +3740,11 @@ class BatchedEngine:
                 return False
             slot.checkpoint = None
             self._seat_rm(slot.seq, pos, -1)
-            del slot.input_ids[pos:]
-            slot.n_tokens = int(pos)
+            if int(pos) <= 0:
+                slot.hold([])  # the whole sequence went (as in _purge_seat)
+            else:
+                del slot.input_ids[pos:]
+                slot.n_tokens = int(pos)
             self.h_checkpoint_restores += 1
             return True
         if int(ck.pos) != int(pos):
@@ -3563,10 +3759,13 @@ class BatchedEngine:
         # window layers may have given away while the turn ran.
         whole = self.profile.recurrent or self.profile.seq_streams
         self._seat_rm(slot.seq, 0 if whole else int(pos), -1)
+        # the checkpoint's media before the copy: a drafter mirroring it reads
+        # where the seat's next row lands (next_row)
+        slot.media_gaps = ck.media_gaps
         ctx.memory_seq_cp(slot.spare_seq, slot.seq, -1, -1)
         ctx.memory_seq_rm(slot.spare_seq, 0, -1)
         self._copied_seqs.discard(int(slot.seq))
-        if not self._holds_up_to(slot.seq, int(pos)):
+        if not self._holds_up_to(slot.seq, int(pos), kv_end(ck.media_gaps, pos)):
             self.h_checkpoint_restore_failures += 1
             self._scrub_seat(slot, f"its checkpoint at {pos} did not restore")
             return False
@@ -3609,15 +3808,16 @@ class BatchedEngine:
             return -1
         return max(0, int(pos) - int(self.profile.swa_window))
 
-    def _holds_up_to(self, seq: int, pos: int) -> bool:
-        """``seq`` ends at ``pos - 1`` and, on a windowed cache, still holds
-        every position the next one attends to (_rewind_seq's rule). A cache
-        that keeps a stream per sequence is read by its end alone: it reports
-        its last position as its first as well (so that nothing is cut back
-        inside its window), which says nothing about what a whole copy
-        brought back."""
+    def _holds_up_to(self, seq: int, pos: int, end: int) -> bool:
+        """``seq`` ends at ``end`` (``pos - 1``, or the cells of an M-RoPE
+        image whose gap ``pos - 1`` lies in: kv_end) and, on a windowed
+        cache, still holds every position the next one attends to
+        (_rewind_seq's rule). A cache that keeps a stream per sequence is read
+        by its end alone: it reports its last position as its first as well
+        (so that nothing is cut back inside its window), which says nothing
+        about what a whole copy brought back."""
         ctx = self._llama._ctx
-        if int(ctx.memory_seq_pos_max(seq)) != pos - 1:
+        if int(ctx.memory_seq_pos_max(seq)) != int(end):
             return False
         window = self.profile.swa_window
         if window > 0 and pos > 0 and not self.profile.seq_streams:

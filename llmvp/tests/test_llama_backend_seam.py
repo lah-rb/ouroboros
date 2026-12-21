@@ -277,7 +277,7 @@ def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
     # (dev/llama_bindings/window_draft_cut_probe.py, 2026-12-09)
     from types import SimpleNamespace
 
-    from inference.batched_engine import BatchedEngine, CacheProfile
+    from inference.batched_engine import BatchedEngine, CacheProfile, SeqSlot
 
     class Ctx:
         def __init__(self, pos_min, pos_max):
@@ -301,7 +301,7 @@ def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
             _seats=[],
         )
         e._seat_rm = BatchedEngine._seat_rm.__get__(e)
-        return BatchedEngine._rewind_seq(e, 0, pos)
+        return BatchedEngine._rewind_seq(e, SeqSlot(seq=0), pos)
 
     # a draft's rejected rows at the end of a long seq: 3,998 attends to 2975..3997
     assert rewind(Ctx(pos_min=2975, pos_max=4000), 3998) is True
