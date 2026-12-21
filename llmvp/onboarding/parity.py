@@ -9,7 +9,7 @@ One worker per bundle (one bundle per process; the same bundle twice is two proc
 through LLMVP's real LlamaCppBackend (batched engine, persona and reasoning heads, DFlash, batched vision, sessions)
 and running the same scenario in order:
 
-  stateless   two completions near-greedy (temperature 1e-6, fixed seed)
+  stateless   two completions near-greedy (temperature 1e-6, fixed seed; the config's temperature floors off)
   reasoning   the same prompt at efforts 0, 50 and 100 (10 and 75 until 2026-12-04; D23). Answers gated; the
               traces measured (reasoning tokens) and, unless --no-judge, judged blind for CHARACTER by a Claude
               judge after both workers (reasoning_character.json): depth, verification, structure and focus per
@@ -459,6 +459,35 @@ def rollback_checks(run: dict) -> dict:
     }
 
 
+def gate_raw_config(raw: dict, a) -> dict:
+    """The resolved config ``raw`` as the gate runs it: ``a.set`` applied (a YAML value each, after resolution), then
+    the gate's own pins, which no --set overrides: the seed, the bundle under test, logging off, the temperature floors
+    off, and ``a.n_ctx`` when given.
+
+    The floors are pinned off because the scenarios ask for near-greedy text (temperature 1e-6) to hold two runs to
+    byte-identity, and a config's floors lift every request to the floor: on qwen3.8 (0.7 and 0.7) the gate compared
+    two samples and read the family's sampled collapse as a tensor-split rollback fault (2026-12-21,
+    dev/llama_bindings/meta_gather/README.md). Approved by the operator the same day."""
+    import yaml
+
+    for item in a.set or []:  # --set model.swa_full=true
+        key, _, value = item.partition("=")
+        node = raw
+        parts = key.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = yaml.safe_load(value)
+    raw["model"]["seed"] = 12345
+    raw["model"]["ouro_bundle"] = a.bundle
+    raw["logging"] = {"enabled": False}
+    generation = raw.setdefault("generation", {})
+    generation["temperature_floor"] = None  # None: no floor (core/config.py)
+    generation["session_temp_floor"] = None
+    if a.n_ctx:
+        raw["model"]["n_ctx"] = a.n_ctx
+    return raw
+
+
 def worker(a) -> None:
     os.chdir(LLMVP)
     sys.path.insert(0, str(LLMVP))
@@ -471,23 +500,7 @@ def worker(a) -> None:
         Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("m3"),
     )
-    import yaml
-
-    for item in (
-        a.set or []
-    ):  # --set model.swa_full=true (a YAML value), applied after resolution
-        key, _, value = item.partition("=")
-        node = raw
-        parts = key.split(".")
-        for part in parts[:-1]:
-            node = node.setdefault(part, {})
-        node[parts[-1]] = yaml.safe_load(value)
-    raw["model"]["seed"] = 12345
-    raw["model"]["ouro_bundle"] = a.bundle
-    raw["logging"] = {"enabled": False}
-    if a.n_ctx:
-        raw["model"]["n_ctx"] = a.n_ctx
-    config = Config(**raw)
+    config = Config(**gate_raw_config(raw, a))
     set_config(config)
 
     from core.inference import (
