@@ -63,6 +63,10 @@ model:
   # (dev/vision_cost/RESULTS_20261220.md section 4). Record:
   # dev/vision_cost/results_mac_20261220/qwen3.8-27b-batched.json.
   vision_first_request_bytes: {private: {0: 4652531712}}
+  # Images on the batched path with the base (2026-12-21), up to the
+  # reference's default three at once of the sixteen seats, so vision does not
+  # starve text of seats; the base's 1 is its one seat.
+  vision_batched_max_streams: 3
 
 knowledge:
   tokens_bin: "./data/qwen3.8-27b-batched.tokens.bin"

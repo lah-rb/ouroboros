@@ -52,6 +52,10 @@ model:
   # Record: dev/vision_cost/results_rig_20261220/vision_cost_rig_20261220.json,
   # runs[3].
   vision_first_request_bytes: {private: {0: 2638217216, 1: 1004535808}}
+  # Not the base's batched vision (the Mac's, since 2026-12-21) yet: the batched path has not been gated on
+  # this machine or on tensor split (V3 in reference.yaml; the rig's GPUs served an overnight run that day),
+  # and its first request here is unmeasured. Moving this file is its own step 4, on the rig.
+  vision_batched: false
   # 65536 -> 262144, the trained ceiling (2026-09-29): one seat at 262,144
   # PASSED with a real 243k-token prompt, peak 15.8 / 16.1 GB (8.5 GB free a
   # card), no Xid, 64 / 75 C (~/tmp/analysis/ctx_ladder_2x3090/).

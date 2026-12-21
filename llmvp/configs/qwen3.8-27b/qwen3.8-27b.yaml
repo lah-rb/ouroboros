@@ -174,6 +174,19 @@ model:
   # transcription is one image and one answer anyway. Raise only with a probe.
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
   vision_n_ctx: 8192
+  # ON THE BATCHED PATH since 2026-12-21 (reference.yaml, "A VISION MODEL",
+  # V2; the operator that day: an adapter is priced once at the largest image
+  # it reads, and its tokens live in the model's KV). The projector encodes an
+  # image once and its tokens are decoded onto the seat, in the text pool,
+  # where they stay as prompt tokens do; the private context above serves only
+  # the fallback until the private path is removed. One seat, shared with text,
+  # as before: an image request waits while a text turn holds it.
+  # THE POOL HOLDS ONE: the largest image is 4,096 cells (the projector's cap,
+  # 2,048 x 2,048 px; an M-RoPE image takes a cell per image token, though its
+  # positions advance only by the grid's longer side), its prompt about 130
+  # tokens, and the rest of the 262,144 is the answer's.
+  vision_batched: true
+  vision_batched_max_streams: 1  # the seats (V2: seats >= vision streams)
   # WHAT THE FIRST VISION REQUEST TAKES ON THE MAC (measured there 2026-12-20,
   # the M1 Ultra: the private path, its one seat decoding text; a 4,096 px
   # page, which the projector read at its cap, 2,048 x 2,048 px = 4,096 image

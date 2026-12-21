@@ -157,6 +157,14 @@ model:
   # its own KV for the process lifetime once built.
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
   vision_n_ctx: 8192
+  # ON THE BATCHED PATH since 2026-12-21, as qwen3.8-27b.yaml says: an image's
+  # tokens are decoded onto the one seat, in the text pool; the private context
+  # above serves only the fallback until the private path is removed.
+  # THE POOL HOLDS ONE: the largest image is 4,096 cells (the projector's cap,
+  # 2,048 x 2,048 px), its prompt about 130 tokens, and the rest of the 32,768,
+  # about 28,500, is the answer's.
+  vision_batched: true
+  vision_batched_max_streams: 1  # the seats (V2: seats >= vision streams)
   # WHAT THE FIRST VISION REQUEST TAKES (measured on the Mac 2026-12-20: the
   # private path, its one seat decoding text; a 4,096 px page, which the
   # projector read at its cap, 2,048 x 2,048 px = 4,096 image tokens): wired
