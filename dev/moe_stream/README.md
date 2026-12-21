@@ -382,6 +382,8 @@ For MiMo the set is 8 parts, written in 5.6 min:
 - `~/models/moe_stream/mimo-v2.6-pro-rl-splitdown/`: 377 GB on the 4 TB drive.
 - `~/moe_stream_bootdrive/mimo/`: the 177 GB part 8, on the boot drive.
 
+Both were deleted on 2026-12-21, on the operator's word. No config used the set by then: the rig serves MiMo from its 7-part copy on the RAID0 stripe (`/mnt/stream`). `resplit_by_tensor.py` can write the set again from that copy.
+
 The check was all 691 tensors, VERIFY PASS. Before that, OLMoE was re-split the same way. It loads, and on CPU it gives text byte-identical to the single file, with and without streaming (`results/olmoe_20261014_213119_cpu_splitdown/`).
 
 **GPU window:** all arms tensor split, 2 MiB chunks, overlap, pinned, 16 slots, 8 I/O threads, `-ub 1`, 256 tokens (`results/mimo_measure_20261014_214107/`, `_214650/`, `_215135/`):
