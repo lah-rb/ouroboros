@@ -65,18 +65,24 @@ tok/s end to end, one / two askers:
 | Tensor split, plain | 67.5 | 100.0 |
 | **Tensor split + gather + drafter [3, 4]** (`qwen3.8-27b-cuda-tensor`) | **82.7** | **106.1** |
 
-## Open: tensor split loses a session turn after a rollback (not the fix)
-In LLMVP's parity rollback scenario, the turn after an ABANDONED session turn came back empty in 4 of 4 tensor-split
-runs:
-- both bundles;
-- with and without the drafter.
+## The rollback question (settled 2026-12-21: not a fault)
+In LLMVP's parity rollback scenario, the turn after an ABANDONED session turn came back empty on tensor split (both
+bundles, with and without the drafter), where the layer split answered. The arm was first kept on the layer split
+for it. Then an analysis and a GPU test (`~/tmp/tsplit_rollback/ANALYSIS.md`, records `/mnt/rockolmo2/tsplit_rollback/`)
+found no fault in the rollback path:
+- 8 seeds a variant answered 8/8 on both splits, with and without the starved turn, and with the two candidate
+  fixes for a thought left open in the history;
+- a replayed seat's logits against a fresh seat's sit at the same level on both splits (2-4.5 logits, first row);
+- with parity's temperature floors pinned to 0, tensor split passes every rollback check.
 
-Layer split answered in 2 of 2. It is pre-existing: tensor split on fork-b11372 without the drafter is byte-identical
-to the gather bundle, failure included.
+The empty answers are sampled paths at the family's 0.7 floors after a turn cut inside its thought: the collapse
+`qwen3.8-27b.yaml` describes. Parity itself samples, because the config's floors lift its 1e-6 temperature (a gate
+fix, pinning the floors to 0 in parity's worker, is proposed, not built). The polish arm moved to
+`qwen3.8-27b-cuda-tensor` on 2026-12-21, on the operator's "Ideally start the mission on the drafted tensor split
+config."
 
-Degenerate, cancelled and failed turns roll back through the same path. Polish sessions are exactly where those
-happen, so the overnight arm was resumed on the layer split (2026-12-21 01:05), not the faster tensor split. It is
-the operator's call.
+The same window measured the governor's gather charge (72 MiB charged on CUDA0, 72 MiB measured; CUDA1 about 0)
+and the drafter-no-logits change (byte-identical on both splits; -0.84 % a step at one stream, block 4).
 
 Records: `/mnt/rockolmo2/dflash2_tsplit/` (`t1/`, `t2/`, `t3/`, `t4_plain_b2b/`, `draft_scheme_tensor_gather/`).
 

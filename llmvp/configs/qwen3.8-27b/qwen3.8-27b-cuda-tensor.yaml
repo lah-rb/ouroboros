@@ -4,10 +4,15 @@
 # GET_ROWS (branch meta-gather, e0f0e17ca + the test 4f5158b5c); without it this drafter aborts at its first
 # draft under tensor split (ggml-backend-meta.cpp:547). Gated on the rig 2026-12-21 (the README there).
 #
-# NOT YET SERVING AN ARM, though faster: on this model tensor split (either bundle, with or without the
-# drafter) answered EMPTY on the session turn after an abandoned one in 4 of 4 parity rollback runs, where the
-# layer split answered in 2 of 2. Degenerate, cancelled and failed turns roll back through the same path. The
-# overnight polish arm stayed on qwen3.8-27b-cuda for that reason; the operator decides.
+# THE ROLLBACK QUESTION (2026-12-21). On this model, tensor split (either bundle, with or without the drafter)
+# answered EMPTY on the session turn after an abandoned one in parity's rollback scenario, where the layer split
+# answered. So the polish arm was first kept on qwen3.8-27b-cuda. Then the GPU test of that morning
+# (~/tmp/tsplit_rollback/ANALYSIS.md; records /mnt/rockolmo2/tsplit_rollback/) found NO fault in the rollback
+# path on either split: 8 seeds a variant answered 8/8 on both, a replayed seat's logits sit at the layer
+# split's level, and with parity's temperature floors pinned to 0 tensor split passes every rollback check.
+# The empty answers are sampled paths at this family's 0.7 floors after a turn cut inside its thought (the
+# collapse the base config describes), seen on 3 of 3 tensor sample paths and 0 of 2 layer ones. The operator,
+# 2026-12-21: "Ideally start the mission on the drafted tensor split config." The polish arm moved here then.
 extends: qwen3.8-27b-cuda
 
 model:
