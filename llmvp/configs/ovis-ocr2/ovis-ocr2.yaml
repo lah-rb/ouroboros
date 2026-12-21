@@ -74,11 +74,16 @@ prompt:
 
 generation:
   # Below the window (262,144) on purpose: the allowance says why (reference.yaml,
-  # generation.below_window), from the header's bench facts.
+  # generation.below_window). NO ONE STATED THIS REASON BESIDE THE VALUE: it was
+  # assembled on 2026-12-20 from the bench notes in this file's header (the
+  # 8k-capped table, the looping page), and the operator kept it as such ("Keep
+  # it and state the assembled notes"). Its costs text describes what the code
+  # does, not a measurement.
   max_tokens_default: 16384
   below_window:
     protects: >-
-      A read is bounded: a page is ~2.5k image tokens, and a wide table of empty
+      (Assembled from this file's header bench notes, 2026-12-20.) A read is
+      bounded: a page is ~2.5k image tokens, and a wide table of empty
       cells ran 8,000+ output tokens in the bench (the German identity-check
       matrix hit an 8k cap), which this holds twice over; OvisOCR2 looped on 1
       of the bench's 20 pages, and a looping read ends here.

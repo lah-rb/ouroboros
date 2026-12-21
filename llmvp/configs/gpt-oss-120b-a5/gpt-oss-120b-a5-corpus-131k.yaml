@@ -18,9 +18,13 @@
 # overstates the reservation; only the dirty half is a real constraint).
 #
 # 131,072 cells x 72 KiB = 9.0 GB, freeing ~31 GB for PaddleOCR-VL and
-# headroom. model_max_context 32768 caps any single stream at ~6x the
-# observed peak, so a long turn still cannot starve the pool: at 32k a
+# headroom. model_max_context 32768 capped any single stream at ~6x the
+# observed peak, so a long turn could not starve the pool: at 32k a
 # stream takes 2.25 GB, and four such streams still fit inside the pool.
+# SINCE 2026-12-20 the cap is the stated output default, with its reason in
+# generation.below_window, and model_max_context states the trained 131,072
+# (the operator, asked whether to move the choke there: "Yes"). A stream's
+# PROMPT is no longer capped at 32k; its output is.
 #
 # default_effort: 50 — MEDIUM (thinking_mode: medium until 2026-12-04).
 # The swarm config runs low for throughput on
@@ -65,7 +69,9 @@ model:
   # model max context (trained per-stream range) vs n_ctx (the swarm
   # max context: the shared KV cell pool). No single stream may exceed
   # this, however large the pool. (2026-07-24 context-ladder split.)
-  model_max_context: 32768
+  # It was 32,768, the per-stream choke, until 2026-12-20; the choke is
+  # now the output default below.
+  model_max_context: 131072  # trained range: GGUF header gpt-oss.context_length 131072
   n_gpu_layers: -1
   seed: -1
   verbose: false
@@ -99,9 +105,19 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # max_tokens_default is unstated: the window, which here is model_max_context's
-  # 32,768, the per-stream cap the header explains (reference.yaml,
-  # generation.max_tokens_default); this file stated it until 2026-12-20.
+  # Below the window (131,072) on purpose: the per-stream choke the header
+  # explains, moved here from model_max_context on 2026-12-20 (reference.yaml,
+  # generation.below_window).
+  max_tokens_default: 32768
+  below_window:
+    protects: >-
+      The shared 131,072-cell pool beside PaddleOCR-VL: a stream that names no
+      budget reserves at most 32,768 output cells (the engine reserves the whole
+      budget at admission), ~6x the observed corpus-turn peak, so several
+      streams still fit at once and one long turn cannot take the pool.
+    costs: >-
+      A reply past 32,768 tokens from a caller that names no budget is cut; a
+      turn that needs more must name its own budget.
   # Ample default — design_and_plan and the contract author run at high/
   # medium reasoning and must not be starved (a low default silently cut
   # the architecture generation to an EMPTY response: gpt-oss burns the
