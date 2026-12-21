@@ -86,24 +86,44 @@ config carries a probe-verified value — so the docstring was the stale half.)
 READ IT AS: `ceiling` is the largest rung that both LOADED and DECODED. Loading
 is not enough — the Hy3 ladder found 49152 loaded fine and could not decode a
 single token, which is why every rung generates.
+
+── A MODEL THAT SERVES VISION IS MEASURED WITH ITS ADAPTER ATTACHED ──
+The operator, 2026-12-20: "setting n_ctx measured with the vision adaptor
+attached would be sufficient"; 2026-12-21: an adapter is "priced once at the max
+native resolution that adaptor parses", and its image's tokens live in the
+model's KV. So on the batched path (the only vision path since 2026-12-21) an
+image's cells come out of n_ctx, and what the adapter adds is fixed: its
+projector copies and their encoders' compute buffers at the largest image. Every
+rung of a model that serves vision (ModelConfig.vision_paths) sends one vision
+request first, at an image larger than any projector reads (probe_image_png,
+which the projector shrinks to its own maximum): it builds the encoder pool at
+its largest and installs the image on a seat of the rung's pool. The rung passes
+only if that request answers too, and the arithmetic that opens the ladder and
+gates each rung counts the adapter's bytes (vision_bytes: the governor's own
+price of the first request). Ported 2026-12-21 from the held branch of
+2026-12-20, whose rung measured private vision contexts at each rung's window
+(that approach was abandoned with the private path).
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import functools
 import json
 import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import time
 import urllib.request
+import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 LLMVP = Path(__file__).resolve().parents[1]
 # the flight recorder run() launches beside the probe (dev/wired_mem_recorder.py until 2026-12-10)
@@ -178,12 +198,91 @@ PROBE_PROMPT = (
 # and the cap is generous enough that a normal model answers well inside it.
 PROBE_MAX_TOKENS = 600
 
+# A rung's vision request (a model that serves vision): one image and a short
+# answer. What it measures is the allocation (the projector copies and their
+# encoders' buffers at the largest image, the image's cells on a seat), not the
+# answer, so the budget is small and the health test is the text one's:
+# content, or still generating at the cap.
+PROBE_VISION_PROMPT = "Describe this image in one sentence."
+PROBE_VISION_MAX_TOKENS = 64
+# The side of the rung's image: larger than every projector's pixel cap, so
+# each reads it at its own maximum (dev/vision_cost/measure_vision_cost.py
+# sends the same size for the same reason). An encoder's compute buffer grows
+# with the image's tokens (muse: +92 MiB at 1,024, +1,910 MiB at 4,096), so a
+# small image would measure a ceiling the largest one does not fit.
+PROBE_IMAGE_SIDE = 4096
+
+
+@functools.lru_cache(maxsize=4)
+def probe_image_png(side: int = PROBE_IMAGE_SIDE) -> bytes:
+    """The rung's test image: a ``side`` x ``side`` RGB PNG (a gradient under a
+    16-pixel checkerboard), built here so the probe carries no image file. Not
+    blank, so no projector sees a degenerate input."""
+    import numpy as np
+
+    axis = np.arange(side)
+    ramp = (axis * 255 // (side - 1)).astype(np.uint8)
+    pixels = np.empty((side, side, 3), dtype=np.uint8)
+    pixels[:, :, 0] = ramp[None, :]  # red follows x
+    pixels[:, :, 1] = ramp[:, None]  # green follows y
+    pixels[:, :, 2] = ((axis[None, :] // 16 + axis[:, None] // 16) % 2) * 255
+    rows = np.zeros((side, 1 + side * 3), dtype=np.uint8)  # filter type 0 a row
+    rows[:, 1:] = pixels.reshape(side, side * 3)
+    raw = rows.tobytes()
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)  # 8-bit RGB
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(bytes(raw)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def vision_request(model: str) -> str:
+    """The rung's vision request, a visionCompletion mutation naming ``model``
+    (the config under test, the server's active name, so the server refuses it
+    if another model is up). The active model's name is the primary's, served
+    on its batched engine (inference.run_vision_completion), so the request
+    builds the encoder pool and installs the image on a seat of the rung's
+    pool."""
+    uri = "data:image/png;base64," + base64.b64encode(probe_image_png()).decode()
+    return (
+        "mutation { visionCompletion(request: {prompt: %s, images: [{url: %s}], "
+        "maxTokens: %d, model: %s}) { text generatedTokens } }"
+        % (
+            json.dumps(PROBE_VISION_PROMPT),
+            json.dumps(uri),
+            PROBE_VISION_MAX_TOKENS,
+            json.dumps(model),
+        )
+    )
+
+
+def vision_bytes(config: Any) -> int:
+    """What vision adds to a rung, whatever its n_ctx (0 for a model that
+    serves no vision request): the memory governor's own figures, summed over
+    the devices, of the projector copies made at load (vision_cost) and of
+    the first vision request (first_vision_by_device: the config's measured
+    vision_first_request_bytes, else the projector copies plus an encoder
+    allowance each). The image's cells are the rung's KV."""
+    from core.resident_models import first_vision_by_device, vision_cost
+
+    if not config.model.mmproj_path:
+        return 0
+    first = first_vision_by_device(config)
+    return vision_cost(config).projector_at_load + sum(first.values())
+
 
 @dataclass
 class Rung:
     n_ctx: int
     verdict: str  # pass | boot_fail | preflight_refused | decode_code
-    detail: str = ""  # | guard_sigterm | no_output | server_gone
+    detail: str = ""  # | guard_sigterm | no_output | server_gone | vision_failed
     kv_mib: float = 0.0
     peak_wired_gb: float = 0.0
     gens_ok: int = 0
@@ -193,6 +292,9 @@ class Rung:
     # act? A rung that fails with guard_saw=False is a rung the guard missed.
     guard_saw: bool = False
     guard_acted: bool = False
+    # The vision request's verdict: whether it answered; None when none was
+    # sent (a model without a projector, or a rung that failed before it).
+    vision_ok: Optional[bool] = None
 
 
 @dataclass
@@ -388,9 +490,12 @@ def calc_start(
     trained: int,
     ceiling_gb: float,
     resolution: int,
+    vision: int = 0,
 ) -> tuple[int, float]:
     """The ARITHMETIC's own answer: the largest n_ctx whose weights + KV fits
-    under the physical ceiling.
+    under the physical ceiling. ``vision``: the bytes a model that serves vision
+    adds whatever its n_ctx (vision_bytes), counted too, since every rung of
+    such a model builds them.
 
     This is the whole change of shape. The first probe bisected blindly from
     the trained range and its second rung — 6.3GB past physical — rebooted the
@@ -409,9 +514,11 @@ def calc_start(
     # which is the cheaper direction: a passing rung costs a load, a failing one
     # costs a load plus a guard teardown, and on the very first rung of an
     # unmeasured model it is the difference between refining and gambling.
-    n = int(((ceiling_gb * _PROBE_START_MARGIN - w) * 1e9) // per)
+    budget_gb = ceiling_gb * _PROBE_START_MARGIN
+    n = int(((budget_gb - w - vision / 1e9) * 1e9) // per)
     n -= n % resolution
-    return max(resolution, min(n, trained)), per / 1024.0
+    n = max(resolution, min(n, trained))
+    return n, per / 1024.0
 
 
 def trained_context(model_path: str, cfg_max: int) -> int:
@@ -548,8 +655,28 @@ class Probe:
         except Exception:  # noqa: BLE001
             return 0.0
 
+    def ask_vision(self, model: str) -> tuple[bool, str]:
+        """(answered, what came back) for the rung's vision request
+        (vision_request): answered = no errors, and content or still
+        generating at the cap, as a text generation is judged."""
+        try:
+            d = q(vision_request(model), timeout=600)
+        except Exception as exc:  # noqa: BLE001
+            return False, f"{type(exc).__name__} {str(exc)[:120]}"
+        if d.get("errors"):
+            return False, json.dumps(d["errors"])[:160]
+        c = (d.get("data") or {}).get("visionCompletion") or {}
+        t = c.get("text") or ""
+        gen = int(c.get("generatedTokens") or 0)
+        if t.strip() or gen >= PROBE_VISION_MAX_TOKENS:
+            return True, f"{gen} tokens"
+        return False, f"no output ({gen} tokens)"
+
     # ── one rung ──────────────────────────────────────────────────
-    def rung(self, cfg: str, cfg_path: Path, n: int) -> Rung:
+    def rung(self, cfg: str, cfg_path: Path, n: int, *, vision: bool) -> Rung:
+        """Boot ``cfg`` at n_ctx ``n`` and generate. ``vision``: the model serves
+        vision, so the rung also sends its vision request (first, so the text
+        generations decode beside the encoder pool it builds)."""
         t0 = time.time()
         self.log(f"  ── rung n_ctx={n}")
         stop_server(self.log)
@@ -657,6 +784,12 @@ class Probe:
             stop_server(self.log)
             return r
 
+        vision_ok: Optional[bool] = None
+        if vision:
+            # The active name is the config's file stem (model_registry.active_name).
+            vision_ok, said = self.ask_vision(cfg_path.stem)
+            self.log(f"     vision: {'ok' if vision_ok else 'FAIL'}  {said}")
+
         ok = bad = 0
         for i in range(self.args.gens):
             if server.poll() is not None:
@@ -688,8 +821,16 @@ class Probe:
         gone = server.poll() is not None
         verdict = (
             "pass"
-            if ok > 0 and not saw_code and not gone
-            else "server_gone" if gone else "decode_code" if saw_code else "no_output"
+            if ok > 0 and vision_ok is not False and not saw_code and not gone
+            else (
+                "server_gone"
+                if gone
+                else (
+                    "decode_code"
+                    if saw_code
+                    else "vision_failed" if vision_ok is False else "no_output"
+                )
+            )
         )
         r = Rung(
             n,
@@ -702,6 +843,7 @@ class Probe:
             int(time.time() - t0),
             saw_code,
             acted,
+            vision_ok,
         )
         self.log(
             f"     {verdict.upper()}  ok={ok} fail={bad} kv={kv:.0f}MiB "
@@ -776,6 +918,20 @@ class Probe:
         trained = trained_context(
             str(m["path"]), int(m.get("model_max_context") or orig)
         )
+        # A MODEL THAT SERVES VISION IS MEASURED WITH ITS ADAPTER ATTACHED:
+        # every rung sends a vision request at the largest image, which builds
+        # the encoder pool and installs the image on a seat, and the arithmetic
+        # below counts the adapter's bytes (the governor's price, read from the
+        # validated config so the vision fields' defaults are the schema's).
+        vision = 0
+        has_vision = False
+        if m.get("mmproj_path"):
+            from core.config import _build_config
+
+            typed = _build_config(raw)
+            has_vision = bool(typed.model.vision_paths)
+            vision = vision_bytes(typed) if has_vision else 0
+
         # POOL BUDGETS ARE NOT CAPPED BY THE TRAINED RANGE. Under batched decode
         # `n_ctx` is the SUM across streams while `model_max_context` bounds each
         # ONE — gpt-oss-swarm declares n_ctx 524288 against a 131072 trained
@@ -793,6 +949,7 @@ class Probe:
                 10**9,
                 self.ceiling_gb / _PROBE_START_MARGIN,
                 self.args.resolution,
+                vision,
             )
             self.log(
                 f"    POOL config (n_ctx {orig} > trained {trained}): "
@@ -813,13 +970,17 @@ class Probe:
             trained,
             self.ceiling_gb,
             self.args.resolution,
+            vision,
         )
         res.calc_start = start
         res.weights_bytes = int(weights_gb(str(m["path"])) * 1e9)
+
+        vision_gb = vision / 1e9
         self.log(
             f"    KV {kib:.0f} KiB/token "
             f"({'measured' if m.get('kv_bytes_per_token_measured') else 'formula'})"
             f" · arithmetic says {start} fits under {self.ceiling_gb:.1f}GB"
+            + (f" with the vision path's {vision_gb:.1f}GB" if has_vision else "")
         )
 
         try:
@@ -830,7 +991,7 @@ class Probe:
             # sits near a value the arithmetic already believes is close — so
             # failures arrive as decode codes rather than as reboots.
             ladder = [10240, 5120, self.args.resolution]
-            rung0 = self.rung(cfg, cfg_path, start)
+            rung0 = self.rung(cfg, cfg_path, start, vision=has_vision)
             res.rungs.append(rung0)
             self.save()
 
@@ -840,12 +1001,12 @@ class Probe:
             current = start
 
             w_gb = res.weights_bytes / 1e9
-            # LEARNED overhead: the formula predicts weights+KV only; the
+            # LEARNED overhead: the formula predicts weights+KV (+ vision) only; the
             # real footprint adds compute/layer buffers (hy3 rung 1: predicted
             # 118.5, wired 121.7 — a +3.2GB offset the gate must carry, or an
             # "admitted" rung lands past the wired limit anyway).
             overhead_gb = 0.0
-            _pred0 = w_gb + kib * 1024 * start / 1e9
+            _pred0 = w_gb + kib * 1024 * start / 1e9 + vision_gb
             if rung0.peak_wired_gb > _pred0:
                 overhead_gb = rung0.peak_wired_gb - _pred0
                 self.log(
@@ -866,7 +1027,7 @@ class Probe:
                     # opener respected the ceiling and the ladder then stepped
                     # blind — on hy3 (324 KiB/token) one 10k step was +3.3GB,
                     # from wired-saturation straight into the hard-reboot band.
-                    predicted = w_gb + kib * 1024 * nxt / 1e9 + overhead_gb
+                    predicted = w_gb + kib * 1024 * nxt / 1e9 + vision_gb + overhead_gb
                     if predicted > self.ceiling_gb:
                         self.log(
                             f"  ── rung n_ctx={nxt} ARITH-REFUSED "
@@ -881,7 +1042,7 @@ class Probe:
                             f"ceiling {self.ceiling_gb:.1f}GB",
                         )
                     else:
-                        r = self.rung(cfg, cfg_path, nxt)
+                        r = self.rung(cfg, cfg_path, nxt, vision=has_vision)
                         if nxt > max_booted:
                             max_booted = nxt
                             if r.peak_wired_gb > predicted:

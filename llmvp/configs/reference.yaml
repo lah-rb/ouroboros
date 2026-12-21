@@ -322,6 +322,12 @@
 # ceiling measured under other flags is invalid (it OOMed the swarm once).
 # NOTE the ceiling is a fraction of PHYSICAL memory; `iogpu.wired_limit_mb` is
 # NOT a ceiling — four passing measurements have crossed it.
+# A model that serves vision (mmproj_path and vision_batched) is measured WITH
+# ITS ADAPTER ATTACHED (2026-12-21): every rung first sends one vision request at
+# an image larger than any projector's cap, which builds the encoder pool at its
+# largest and installs the image on a seat, and the arithmetic counts the
+# governor's first-request figure (vision_first_request_bytes, else its price).
+# A rung whose vision request fails is a failing rung (vision_failed).
 #
 # ── 7. LAYER FEATURES, GUIDED BY THE STRATEGY ────────────────────────
 # See dev/caching/FEATURE_MATRIX.md §2 for what each strategy supports and §3
