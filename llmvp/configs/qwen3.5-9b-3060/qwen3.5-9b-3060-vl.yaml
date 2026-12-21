@@ -17,10 +17,9 @@
 # so the verdict comes back raw on the content channel.
 #
 # BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
-# MODEL", V1-V4): the page is read on the text pool's seat, the private
-# context is its fallback until step 5 removes it. Until the routing fix lands,
-# a request that names this model (tools/triage_pass.py does) still takes the
-# private path (core/inference.py, run_vision_completion). The measurements
+# MODEL", V1-V4): the page is read on the text pool's seat. Since step 5 (the
+# same day) there is no private path and no fallback, and a request that names
+# this model (tools/triage_pass.py does) is served batched too. The measurements
 # behind every number below: dev/vision_seats/RESULTS_3060_20261221.md.
 extends: qwen3.5-9b-3060
 model:
@@ -28,7 +27,6 @@ model:
   # V1 (the projector's header, 2026-12-21): qwen3vl-family projector, patch
   # 16 merged 2 x 2, so the largest image (2,048 x 2,048 px, the pixel cap) is
   # 4,096 image tokens; a 160 dpi page one is ~2,200. M-RoPE positions; causal.
-  vision_batched: true
   # The pool holds the pinned default persona head (1,927 cells) + one triage
   # stream of 5,376 (the largest image's 4,096 cells + the ~980-token prompt
   # with the charter + the 300-token verdict budget, OUROBOROS_TRIAGE_VL_MAX_TOKENS)
@@ -48,8 +46,6 @@ model:
   # seat (the base's max_concurrent_requests).
   vision_batched_max_streams: 1
   mmproj_path: /home/lah-rb/models/unsloth/Qwen3.5-9B-GGUF/mmproj-F16.gguf
-  vision_n_ctx: 8192
-  vision_pool_size: 1
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
   # WHAT THE FIRST VISION REQUEST TAKES (measured on the 3060 2026-12-20: the
@@ -71,4 +67,4 @@ model:
   # private figure counted the projector copy, which the batched path now
   # builds first. Record:
   # dev/vision_cost/results_3060_20261221/qwen3.5-9b-3060-vl-measure.json.
-  vision_first_request_bytes: {batched: {0: 1627389952}, private: {0: 876609536}}
+  vision_first_request_bytes: {batched: {0: 1627389952}}

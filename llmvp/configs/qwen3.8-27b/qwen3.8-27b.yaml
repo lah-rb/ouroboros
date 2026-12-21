@@ -165,21 +165,21 @@ model:
   # anything to serve. LAZY: nothing is allocated until the first vision
   # request, and the text path never touches it.
   #
-  # vision_n_ctx is 8192, NOT the text ceiling and not 32768 — MEASURED
-  # 2026-08-23: at 32768 every vision request died with
+  # UNTIL 2026-12-21 the private vision context held 8,192 cells, NOT the text
+  # ceiling and not 32768 — MEASURED 2026-08-23: at 32768 every vision request died with
   # `mtmd_helper_eval_chunk_single: Media evaluation failed with error code -1`
   # and `find_slot: non-consecutive token position`. This family's DEEPSTACK
   # projector (qwen3vl_merger, clip.vision.is_deepstack_layers) does not
-  # survive the larger context on this build; 8192 works, and a figure
-  # transcription is one image and one answer anyway. Raise only with a probe.
+  # survive the larger context on that build; 8192 worked. The batched path
+  # (below) reads images in the 262,144-cell text pool and was gated there on
+  # 2026-12-21; that context, and its key, went with the private path.
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
-  vision_n_ctx: 8192
   # ON THE BATCHED PATH since 2026-12-21 (reference.yaml, "A VISION MODEL",
   # V2; the operator that day: an adapter is priced once at the largest image
   # it reads, and its tokens live in the model's KV). The projector encodes an
   # image once and its tokens are decoded onto the seat, in the text pool,
-  # where they stay as prompt tokens do; the private context above serves only
-  # the fallback until the private path is removed. One seat, shared with text,
+  # where they stay as prompt tokens do; nothing falls back (the private path
+  # went the same day). One seat, shared with text,
   # as before: an image request waits while a text turn holds it.
   # THE POOL HOLDS ONE: the largest image is 4,096 cells (the projector's cap,
   # 2,048 x 2,048 px; an M-RoPE image takes a cell per image token, though its
@@ -213,7 +213,6 @@ model:
   # neighbour is a vision request because a text one here writes only thought
   # within its 200 tokens and compares two empty answers (as the morning's
   # q38_1.json did). Record: dev/batched_vision_mrope/results_20261221/mac/q38_2.json.
-  vision_batched: true
   vision_batched_max_streams: 1  # the seats (V2: seats >= vision streams)
   # WHAT THE FIRST VISION REQUEST TAKES ON THE MAC (measured there 2026-12-20,
   # the M1 Ultra: the private path, its one seat decoding text; a 4,096 px
@@ -239,12 +238,9 @@ model:
   # stood at 1,346 after the second (phys_footprint 1,465 / 1,514). It is one
   # projector copy and its encoder: alone in a process of its own, the copy
   # wired 1,116 at load and its first encode of this image 216 more; the
-  # image's cells sit in the pool, allocated at boot. The private figure was
-  # measured with the private path first, so it holds the encoder pool the
-  # batched path now builds (served second, the private context added 801
-  # wired): an over-count, on the safe side, until the private path is
-  # removed. Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b.json.
-  vision_first_request_bytes: {batched: {0: 1411383296}, private: {0: 2713714688}}
+  # image's cells sit in the pool, allocated at boot. (The private path's
+  # figure, measured beside this one, went with that path the same day.) Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b.json.
+  vision_first_request_bytes: {batched: {0: 1411383296}}
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

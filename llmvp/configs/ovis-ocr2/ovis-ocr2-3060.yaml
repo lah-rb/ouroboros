@@ -5,11 +5,10 @@
 # the OCR-loop stage address.
 #
 # BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
-# MODEL", V1-V4): a page is read on a seat of the text pool, the private
-# context is its fallback until step 5 removes it. Until the routing fix lands,
-# a request that names this model (the OCR-loop stage always does, and a hot
-# secondary is always named) still takes the private path (core/inference.py,
-# run_vision_completion). The measurements behind every number below:
+# MODEL", V1-V4): a page is read on a seat of the text pool. Since step 5 (the
+# same day) there is no private path and no fallback, and a request that names
+# this model (the OCR-loop stage always does, and a hot secondary is always
+# named) is served batched too, on this model's own engine. The measurements behind every number below:
 # dev/vision_seats/RESULTS_3060_20261221.md.
 extends: ovis-ocr2
 model:
@@ -17,7 +16,6 @@ model:
   # V1 (the projector's header, 2026-12-21): qwen3vl-family projector, patch
   # 16 merged 2 x 2, so the largest image (2,048 x 2,048 px, the pixel cap) is
   # 4,096 image tokens; a 160 dpi page is ~2,200. M-RoPE positions; causal.
-  vision_batched: true
   # THE POOL (2026-12-21; the base's 4,096 holds no page): the pinned default
   # persona head (1,927 cells, 2,048 kept) + one stream of 20,736 (the largest
   # image's 4,096 cells + a ~140-token prompt + 16,384 answer tokens, the
@@ -58,4 +56,4 @@ model:
   # with the one seat decoding text, rose 834 and 838. The old private figure
   # counted the projector copy, which the batched path now builds first.
   # Record: dev/vision_cost/results_3060_20261221/ovis-ocr2-3060-measure.json.
-  vision_first_request_bytes: {batched: {0: 687865856}, private: {0: 878706688}}
+  vision_first_request_bytes: {batched: {0: 687865856}}

@@ -14,10 +14,10 @@
 # of 12 GB.
 #
 # BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
-# MODEL", V1-V4): images are served on six seats of the text pool, the private
-# path's four contexts are its fallback until step 5 removes them. Until the
-# routing fix lands, a request that names this model (the OCR client always
-# does) still skips the batched path (core/inference.py, run_vision_completion).
+# MODEL", V1-V4): images are served on six seats of the text pool. The private
+# path's four contexts went with step 5 (the same day): no fallback, and a
+# request that names this model (the OCR client always does) is served batched
+# too.
 # The measurements behind every number below: dev/vision_seats/RESULTS_3060_20261221.md.
 #
 # Launch on the box: systemd user unit llmvp.service, with the cuBLAS
@@ -33,7 +33,6 @@ model:
   # merged 2 x 2, pixel cap 1,003,520, so the largest image is 980 x 980 px =
   # 1,225 image tokens (mtmd shrinks every larger page to it); M-RoPE
   # positions; causal (no one-micro-batch rule).
-  vision_batched: true
   # THE POOL (2026-12-21; the base's 4,096 holds no image stream): the pinned
   # default persona head (2,047 cells) + 6 streams x 5,376 (the largest image's
   # 1,225 cells + a ~55-token prompt + the OCR client's 4,096-token answer
@@ -60,7 +59,6 @@ model:
   # crops (extract_batch --vl-parallel 4); a second OCR lane on the box fills
   # seats five and six.
   vision_batched_max_streams: 6
-  vision_pool_size: 4
   # TWO COPIES (4 until 2026-12-21; "fewer would save memory at the price of
   # queued encodes: not measured"). Measured on the batched path with the
   # seats above: at four seats two copies read the crops in 60.9 s and four in
@@ -98,7 +96,7 @@ model:
   # figure counted the copies, which the batched path now builds first; held
   # beside the batched one it would price the pair at 9.6 GB. Record:
   # dev/vision_cost/results_3060_20261221/paddle-ocr-vl-3060-measure.json.
-  vision_first_request_bytes: {batched: {0: 2262827008}, private: {0: 3317694464}}
+  vision_first_request_bytes: {batched: {0: 2262827008}}
 
 resources:
   # Seats for the six image streams (vision_batched_max_streams); the base's

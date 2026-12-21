@@ -29,6 +29,6 @@ model:
   # 1,379 after the second (phys_footprint 1,465 / 1,513); the base says what
   # it holds and why the private figure over-counts beside it.
   # Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b-nothink.json.
-  vision_first_request_bytes: {batched: {0: 1445986304}, private: {0: 2626682880}}
+  vision_first_request_bytes: {batched: {0: 1445986304}}
 knowledge:
   tokens_bin: "./data/qwen3.8-27b-nothink.tokens.bin"

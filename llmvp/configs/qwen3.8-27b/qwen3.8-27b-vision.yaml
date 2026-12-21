@@ -6,18 +6,17 @@
 #   "qwen3.8-27b needs 89.2 GB on MTL0; 27.7 GB already hot there against a
 #    105.3 GB budget"
 # — 68 GB of that is TEXT KV at the 262144 ceiling (65536 B/tok measured),
-# and a figure-transcription bench never touches the text path. The vision
-# path has its own vision_n_ctx. Trimming the unused context is what makes
+# and a figure-transcription bench never touches the text path; until
+# 2026-12-21 the vision path had its own context. Trimming the unused context is what makes
 # both candidates resident at once, which is the point: routed per request
 # with nothing drained between them, so neither gets a cold-cache advantage.
 #
 # NOT a tuning change. Do not use this config for text work — 262144 is the
 # probe-verified ceiling and belongs to the canonical config.
 #
-# SINCE 2026-12-21 an image is served in the text pool (vision_batched, in
-# VISION below), so these 32,768 cells are a vision request's window as well,
-# and the vision path's own vision_n_ctx named above serves only the private
-# fallback. They hold the largest image and its answer (VISION below).
+# SINCE 2026-12-21 an image is served in the text pool (VISION below), so these
+# 32,768 cells are a vision request's window as well; the private vision
+# context went the same day. They hold the largest image and its answer.
 #
 # ── Qwen 3.8 27B — takes the 3.6-27B slot (2026-08-17) ──────────────
 # Replaces llmvp/configs/archive/qwen3.6-27b.yaml, the greenfield Tier-1
@@ -157,14 +156,12 @@ model:
   # anything to serve. LAZY: nothing is allocated until the first vision
   # request, and the text path never touches it.
   #
-  # vision_n_ctx is held at 32768 rather than the text ceiling: a figure
-  # transcription is one image and one answer, and the vision context holds
-  # its own KV for the process lifetime once built.
+  # (Until 2026-12-21 the private vision context was held at 8,192 cells, not
+  # the 32,768 this note once said; it went with the private path.)
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
-  vision_n_ctx: 8192
   # ON THE BATCHED PATH since 2026-12-21, as qwen3.8-27b.yaml says: an image's
-  # tokens are decoded onto the one seat, in the text pool; the private context
-  # above serves only the fallback until the private path is removed.
+  # tokens are decoded onto the one seat, in the text pool, and nothing falls
+  # back (the private path went the same day).
   # THE POOL HOLDS ONE: the largest image is 4,096 cells (the projector's cap,
   # 2,048 x 2,048 px), its prompt about 130 tokens, and the rest of the 32,768,
   # about 28,500, is the answer's: under thinking "on" a read measured 949 to
@@ -177,7 +174,6 @@ model:
   # for byte with no fallback, every neighbour arm byte-identical, the session
   # rollbacks repeat byte for byte.
   # Record: dev/batched_vision_mrope/results_20261221/mac/q38v_1.json.
-  vision_batched: true
   vision_batched_max_streams: 1  # the seats (V2: seats >= vision streams)
   # WHAT THE FIRST VISION REQUEST TAKES (measured on the Mac 2026-12-20: the
   # private path, its one seat decoding text; a 4,096 px page, which the
@@ -190,7 +186,7 @@ model:
   # and stood at 1,369 after the second (phys_footprint 1,463 / 1,512);
   # qwen3.8-27b.yaml says what it holds and why the private figure over-counts
   # beside it. Record: dev/vision_cost/results_mac_20261221/qwen3.8-27b-vision.json.
-  vision_first_request_bytes: {batched: {0: 1435500544}, private: {0: 2703228928}}
+  vision_first_request_bytes: {batched: {0: 1435500544}}
   vision_image_roots:
     - "~/ouroboros-runs"
     - "~/corpora"

@@ -75,7 +75,7 @@ model:
   # 3,590 (dev/batched_vision_mrope/results_20261221/mac/qwen3.8-27b-batched-measure.json).
   # Records: dev/vision_cost/results_mac_20261221/qwen3.8-27b-batched.json,
   # qwen3.8-27b-batched_2.json.
-  vision_first_request_bytes: {batched: {0: 2249195520}, private: {0: 4652531712}}
+  vision_first_request_bytes: {batched: {0: 2249195520}}
   # Images on the batched path with the base (2026-12-21), up to the
   # reference's default three at once of the sixteen seats, so vision does not
   # starve text of seats; the base's 1 is its one seat. Thinking at low here,
