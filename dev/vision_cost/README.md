@@ -5,6 +5,9 @@ LLMVP config allocates, and splits that into the parts llama.cpp and mtmd log. I
 question of 2026-12-20: "I would like to see measurements made today that declare the cost then I will want to full
 account for that cost before proceeding. Most of these seem too expensive for the size of the adapters."
 
+The measurements of 2026-12-20 on the rig, the 3060 and the Mac, with the accounting, are in `RESULTS_20261220.md`;
+`summarize_records.py` prints any record's accounting.
+
 It changes no config and no LLMVP code. It only points `llmvp/active_config.txt` at the config for the length of the
 run. When it ends, the pointer is restored, or removed if there was none.
 

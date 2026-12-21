@@ -1,0 +1,2836 @@
+{
+ "schema": "vision_cost/1",
+ "config": "qwen3.8-27b-batched",
+ "config_arg": "qwen3.8-27b-batched",
+ "host": "Mac",
+ "platform": "macOS-27.2.1-arm64-arm-64bit",
+ "memory_kind": "unified (Metal)",
+ "started": "2026-12-20T18:15:05",
+ "repo_head": "88a3e7c6648b3682018877e39908dd2a64e520d0",
+ "units": "MiB unless a key says bytes",
+ "notes": [],
+ "governor": {
+  "config": {
+   "name": "qwen3.8-27b-batched",
+   "path": "/Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf",
+   "mmproj_path": "/Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf",
+   "n_ctx": 262144,
+   "model_max_context": 262144,
+   "stream_context_limit": 262144,
+   "vision_n_ctx": 8192,
+   "vision_pool_size": 1,
+   "vision_encoders": 1,
+   "vision_batched": false,
+   "vision_paths": [
+    "private"
+   ],
+   "vision_image_max_tokens": null,
+   "vision_max_image_bytes": 33554432,
+   "vision_projector_gpu": true,
+   "vision_projector_device": null,
+   "vision_first_request_bytes": null,
+   "split_mode": "layer",
+   "tensor_split": null,
+   "main_gpu": 0,
+   "split_devices": [
+    0
+   ],
+   "n_batch": 2048,
+   "n_ubatch": 512,
+   "flash_attn_type": "auto",
+   "swa_full": false,
+   "kv_bytes_per_token_measured": 65536,
+   "cache_strategy": "hybrid_batched",
+   "seats": 16,
+   "speculative_type": "dflash",
+   "host": "0.0.0.0",
+   "port": 8008,
+   "knowledge_images": false
+  },
+  "gpu_devices": [
+   {
+    "index": 0,
+    "name": "MTL0",
+    "description": "Apple M1 Ultra",
+    "free_bytes": 121634422784,
+    "total_bytes": 121634816000
+   }
+  ],
+  "kv_bytes_per_token_priced": 65536,
+  "projector_device": 0,
+  "vision_copies": {
+   "at_load": 0,
+   "lazy": 1,
+   "contexts": 1
+  },
+  "unmeasured_encoder_bytes": 1610612736,
+  "vision_cost_bytes": {
+   "projector_at_load": 0,
+   "projector_lazy": 927607488,
+   "contexts_lazy": 536870912,
+   "total": 1464478400
+  },
+  "governor_first_request_bytes": {
+   "private": {
+    "0": 3075091136
+   }
+  },
+  "governor_first_request_all_paths_bytes": {
+   "0": 3075091136
+  },
+  "need_by_device_bytes": {
+   "0": 49302046368
+  },
+  "formula_first_request_bytes": {
+   "private": {
+    "0": 3075091136
+   }
+  },
+  "held_change": {
+   "vision_n_ctx": 262144,
+   "window_source": "stream_context_limit",
+   "vision_cost_bytes": {
+    "projector_at_load": 0,
+    "projector_lazy": 927607488,
+    "contexts_lazy": 17179869184,
+    "total": 18107476672
+   },
+   "formula_first_request_bytes": {
+    "private": {
+     "0": 19718089408
+    }
+   }
+  },
+  "stderr_tail": "ggml_metal_device_init: tensor API disabled for pre-M5 and pre-A19 devices\nggml_metal_library_init: using embedded metal library\nggml_metal_library_compile_all: compiled 'fa_aux' library in 0.028 sec\nggml_metal_library_compile_all: compiled 'fa_f16' library in 0.022 sec\nggml_metal_library_compile_all: compiled 'fa_f32' library in 0.053 sec\nggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.020 sec\nggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.027 sec\nggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.040 sec\nggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.046 sec\nggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.047 sec\nggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.057 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.023 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.044 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.032 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.035 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.052 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.039 sec\nggml_metal_library_compile_all: compiled 'mul_mv' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'mul_mm' library in 0.026 sec\nggml_metal_library_compile_all: compiled 'quantize' library in 0.058 sec\nggml_metal_library_compile_all: compiled 'softmax' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'norm' library in 0.047 sec\nggml_metal_library_compile_all: compiled 'unary' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'binbcast' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.040 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.046 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.052 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.040 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.027 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.047 sec\nggml_metal_library_compile_all: loaded 36 libraries from embedded data in 0.058 sec (max single = 0.058 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M1 Ultra)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple7  (1007)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 121634.82 MB",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  }
+ },
+ "config_facts": {
+  "name": "qwen3.8-27b-batched",
+  "path": "/Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf",
+  "mmproj_path": "/Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf",
+  "n_ctx": 262144,
+  "model_max_context": 262144,
+  "stream_context_limit": 262144,
+  "vision_n_ctx": 8192,
+  "vision_pool_size": 1,
+  "vision_encoders": 1,
+  "vision_batched": false,
+  "vision_paths": [
+   "private"
+  ],
+  "vision_image_max_tokens": null,
+  "vision_max_image_bytes": 33554432,
+  "vision_projector_gpu": true,
+  "vision_projector_device": null,
+  "vision_first_request_bytes": null,
+  "split_mode": "layer",
+  "tensor_split": null,
+  "main_gpu": 0,
+  "split_devices": [
+   0
+  ],
+  "n_batch": 2048,
+  "n_ubatch": 512,
+  "flash_attn_type": "auto",
+  "swa_full": false,
+  "kv_bytes_per_token_measured": 65536,
+  "cache_strategy": "hybrid_batched",
+  "seats": 16,
+  "speculative_type": "dflash",
+  "host": "0.0.0.0",
+  "port": 8008,
+  "knowledge_images": false
+ },
+ "adapter": {
+  "mmproj_path": "/Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf",
+  "file_mib": 884.64
+ },
+ "image": {
+  "width": 4096,
+  "height": 4096,
+  "png_bytes": 337150,
+  "vision_max_image_bytes": 33554432
+ },
+ "memory": {
+  "pre_boot": {
+   "t": 1797815705.85,
+   "process_mib": {},
+   "cards": {},
+   "raw": {
+    "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  7447457.\nPages active:                                 280029.\nPages inactive:                               248780.\nPages speculative:                             29593.\nPages throttled:                                   0.\nPages wired down:                             228612.\nPages purgeable:                                2883.\n\"Translation faults\":                     5633702431.\nPages copy-on-write:                       302281670.\nPages zero filled:                        3582233707.\nPages reactivated:                         198124321.\nPages purged:                               10017350.\nFile-backed pages:                            108956.\nAnonymous pages:                              449446.\nPages stored in compressor:                   152876.\nPages occupied by compressor:                  99974.\nDecompressions:                            572664710.\nCompressions:                              606563632.\nPageins:                                  5340976719.\nPageouts:                                      30565.\nSwapins:                                    10634489.\nSwapouts:                                   11409623.\n"
+   },
+   "wired_mib": 3572,
+   "gpu_driver_mib": {
+    "In use system memory": 164,
+    "Alloc system memory": 1374,
+    "In use system memory (driver)": 0
+   }
+  },
+  "idle": {
+   "t": 1797815739.51,
+   "process_mib": {
+    "0": 32990
+   },
+   "cards": {},
+   "raw": {
+    "footprint": "======================================================================\npython [70541]: 64-bit    Footprint: 34592390136 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n33927036928 B           0 B           0 B        341    Untagged\n457162752 B           0 B           0 B         42    Malloc Large\n166510592 B           0 B    46301184 B         66    Malloc Small\n 32914424 B           0 B           0 B          1    page table\n  2572223 B     5308416 B           0 B        389    __DATA\n  2342912 B           0 B       32768 B         13    Malloc Metadata\n  1310720 B           0 B           0 B        416    __DATA_CONST\n   917504 B           0 B    11452416 B        324    IOAccelerator (graphics)\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   262144 B           0 B           0 B          1    Malloc Tiny\n   212992 B           0 B           0 B         14    Stack\n   118247 B           0 B           0 B       1273    unused dyld shared cache area\n   114688 B           0 B           0 B          3    IOAccelerator\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Deferred Reclaim\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B 30182047744 B           0 B         13    mapped file\n        0 B    12926976 B           0 B        491    __TEXT\n        0 B     1310",
+    "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  3222922.\nPages active:                                 376575.\nPages inactive:                               388078.\nPages speculative:                             31260.\nPages throttled:                                   0.\nPages wired down:                            4215622.\nPages purgeable:                                4007.\n\"Translation faults\":                     5637824882.\nPages copy-on-write:                       302283184.\nPages zero filled:                        3584708018.\nPages reactivated:                         198124345.\nPages purged:                               10017367.\nFile-backed pages:                            229474.\nAnonymous pages:                              566439.\nPages stored in compressor:                   152946.\nPages occupied by compressor:                  99988.\nDecompressions:                            572664812.\nCompressions:                              606563632.\nPageins:                                  5342886390.\nPageouts:                                      30565.\nSwapins:                                    10634545.\nSwapouts:                                   11409623.\n"
+   },
+   "rss_mib": 61824,
+   "wired_mib": 65869,
+   "gpu_driver_mib": {
+    "In use system memory": 62342,
+    "Alloc system memory": 64402,
+    "In use system memory (driver)": 0
+   }
+  },
+  "end": {
+   "t": 1797816087.79,
+   "process_mib": {
+    "0": 36109
+   },
+   "cards": {},
+   "raw": {
+    "footprint": "======================================================================\npython [70541]: 64-bit    Footprint: 37863212592 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n36650156032 B           0 B           0 B        380    Untagged\n940310528 B           0 B           0 B         85    Malloc Large\n216743936 B           0 B    46301184 B         83    Malloc Small\n 34702896 B           0 B           0 B          1    page table\n 12369920 B           0 B     9584640 B        593    IOAccelerator (graphics)\n  3244032 B           0 B       32768 B         14    Malloc Metadata\n  2604991 B     5308416 B           0 B        389    __DATA\n  1310720 B           0 B           0 B        416    __DATA_CONST\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   311296 B           0 B           0 B         22    Stack\n   262144 B           0 B           0 B          1    Malloc Tiny\n   163840 B           0 B           0 B          4    IOAccelerator\n   118247 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Deferred Reclaim\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B 30184783872 B           0 B         13    mapped file\n        0 B    13565952 B           0 B        491    __TEXT\n        0 B     1310",
+    "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  2858869.\nPages active:                                 357273.\nPages inactive:                               382337.\nPages speculative:                             31455.\nPages throttled:                                   0.\nPages wired down:                            4604364.\nPages purgeable:                                3574.\n\"Translation faults\":                     5638811518.\nPages copy-on-write:                       302402907.\nPages zero filled:                        3585574853.\nPages reactivated:                         198124555.\nPages purged:                               10017973.\nFile-backed pages:                            220110.\nAnonymous pages:                              550955.\nPages stored in compressor:                   153134.\nPages occupied by compressor:                 100147.\nDecompressions:                            572665435.\nCompressions:                              606563632.\nPageins:                                  5342945124.\nPageouts:                                      30565.\nSwapins:                                    10635028.\nSwapouts:                                   11409623.\n"
+   },
+   "rss_mib": 64942,
+   "wired_mib": 71943,
+   "gpu_driver_mib": {
+    "In use system memory": 68409,
+    "Alloc system memory": 69640,
+    "In use system memory (driver)": 0
+   }
+  },
+  "after_stop": {
+   "t": 1797816091.53,
+   "process_mib": {},
+   "cards": {},
+   "raw": {
+    "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5536312.\nPages active:                                 417254.\nPages inactive:                              2018229.\nPages speculative:                             31557.\nPages throttled:                                   0.\nPages wired down:                             230802.\nPages purgeable:                                3127.\n\"Translation faults\":                     5638844612.\nPages copy-on-write:                       302403466.\nPages zero filled:                        3585586513.\nPages reactivated:                         198124555.\nPages purged:                               10017973.\nFile-backed pages:                           2018270.\nAnonymous pages:                              448770.\nPages stored in compressor:                   153511.\nPages occupied by compressor:                 100291.\nDecompressions:                            572665593.\nCompressions:                              606563632.\nPageins:                                  5342956108.\nPageouts:                                      30565.\nSwapins:                                    10635216.\nSwapouts:                                   11409623.\n"
+   },
+   "wired_mib": 3606,
+   "gpu_driver_mib": {
+    "In use system memory": 173,
+    "Alloc system memory": 1375,
+    "In use system memory (driver)": 0
+   }
+  }
+ },
+ "boot": {
+  "stdout_tail": "\u2139\ufe0f Removing stale PID file (no live server owns it)\n\u2705 Server started in background (PID: 70541)\n   Logs: logs/llmvp_server.log\n\u2705 Server ready (16 seats)\n",
+  "stderr_tail": "",
+  "returncode": 0,
+  "pid": 70541,
+  "seconds": 30.6,
+  "health": {
+   "status": "ok",
+   "poolSize": 16,
+   "availableInstances": 16,
+   "inFlight": 0,
+   "engineActiveStreams": 0,
+   "checkedOut": 0,
+   "memProcessRssMb": 64826.7,
+   "memSystemWiredMb": 69068.5,
+   "decodeFailures": 0
+  },
+  "seats": 16,
+  "log": {
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "17",
+      "n_ctx": "262144",
+      "n_ctx_seq": "262144",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "5",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 16384.0
+     },
+     "kv_lines": [
+      {
+       "mib": 16384.0,
+       "cells": 262144,
+       "layers": 16,
+       "seqs": "17/1"
+      }
+     ],
+     "rs": {
+      "0": 15261.75
+     },
+     "compute": {
+      "0": 1403.61,
+      "host": 304.7
+     },
+     "output": {
+      "host": 16.1
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CPU",
+      "MTL0",
+      "MTL0",
+      "MTL0",
+      "CPU"
+     ],
+     "rs_total_mib": 15261.75
+    },
+    {
+     "params": {
+      "n_seq_max": "17",
+      "n_ctx": "262144",
+      "n_ctx_seq": "262144",
+      "n_batch": "256",
+      "n_ubatch": "256",
+      "flash_attn": "enabled",
+      "kv_unified": "true",
+      "n_rs_seq": "0",
+      "n_outputs_max": "256"
+     },
+     "kv": {
+      "0": 363.91
+     },
+     "kv_lines": [
+      {
+       "mib": 0.0,
+       "cells": 262144,
+       "layers": 0,
+       "seqs": "17/1"
+      },
+      {
+       "mib": 363.91,
+       "cells": 35072,
+       "layers": 5,
+       "seqs": "17/1"
+      }
+     ],
+     "rs": {},
+     "compute": {
+      "0": 3042.54,
+      "host": 351.74
+     },
+     "output": {
+      "host": 16.1
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CPU",
+      "MTL0",
+      "MTL0",
+      "CPU",
+      "MTL0",
+      "CPU",
+      "MTL0",
+      "CPU"
+     ]
+    }
+   ],
+   "model_buffers": [
+    {
+     "buffer": "CPU_Mapped",
+     "mib": 1288.28,
+     "devices": [
+      "host"
+     ]
+    },
+    {
+     "buffer": "MTL0_Mapped",
+     "mib": 1288.3,
+     "devices": [
+      "host"
+     ]
+    },
+    {
+     "buffer": "MTL0_Mapped",
+     "mib": 24683.98,
+     "devices": [
+      "host"
+     ]
+    },
+    {
+     "buffer": "MTL0_Mapped",
+     "mib": 1950.71,
+     "devices": [
+      "host"
+     ]
+    }
+   ],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": "fork-b12625 (/Users/lah-rb/build/ouro_trees/fork-b12625 @ cbb1c1c50bba, built 2026-12-15T05:07:50)",
+   "preflight": [
+    "using MEASURED 0.07 MB/token (config) instead of the 0.27 MB/token header formula",
+    "n_ctx=262144 \u2192 17.2GB KV + 29.0GB weights = 47.7GB (budget 119.6GB, physical 137.4GB, swa_full=False) \u2014 OK"
+   ],
+   "errors": []
+  },
+  "components": {
+   "0": {
+    "kv:ctx0(n_ctx=262144,seqs=17)": 16384.0,
+    "recurrent_state:ctx0(n_ctx=262144,seqs=17)": 15261.75,
+    "compute:ctx0(n_ctx=262144,seqs=17)": 1708.31,
+    "output:ctx0(n_ctx=262144,seqs=17)": 16.1,
+    "kv:ctx1(n_ctx=262144,seqs=17)": 363.91,
+    "compute:ctx1(n_ctx=262144,seqs=17)": 3394.28,
+    "output:ctx1(n_ctx=262144,seqs=17)": 16.1,
+    "model:CPU_Mapped": 1288.28,
+    "model:MTL0_Mapped": 27922.99
+   }
+  },
+  "stop": "stopped (SIGTERM)"
+ },
+ "paths": {
+  "private": {
+   "text_streams": 16,
+   "settle": {
+    "steady": true,
+    "streams_live": 16,
+    "waited_s": 20.8
+   },
+   "before": {
+    "t": 1797815760.28,
+    "process_mib": {
+     "0": 33169
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [70541]: 64-bit    Footprint: 34780396776 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n34021818368 B           0 B           0 B        345    Untagged\n514293760 B           0 B           0 B         60    Malloc Large\n190365696 B           0 B    46301184 B         72    Malloc Small\n 33078504 B           0 B           0 B          1    page table\n 12271616 B           0 B       98304 B        324    IOAccelerator (graphics)\n  2736128 B           0 B       32768 B         13    Malloc Metadata\n  2604991 B     5308416 B           0 B        389    __DATA\n  1310720 B           0 B           0 B        416    __DATA_CONST\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   507904 B           0 B           0 B         54    Stack\n   262144 B           0 B           0 B          1    Malloc Tiny\n   118247 B           0 B           0 B       1273    unused dyld shared cache area\n   114688 B           0 B           0 B          3    IOAccelerator\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Deferred Reclaim\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B 30183571456 B           0 B         13    mapped file\n        0 B    13041664 B           0 B        491    __TEXT\n        0 B     1310",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  3169124.\nPages active:                                 328914.\nPages inactive:                               381995.\nPages speculative:                             31358.\nPages throttled:                                   0.\nPages wired down:                            4323066.\nPages purgeable:                                2970.\n\"Translation faults\":                     5637958513.\nPages copy-on-write:                       302298807.\nPages zero filled:                        3584840240.\nPages reactivated:                         198124345.\nPages purged:                               10017367.\nFile-backed pages:                            229599.\nAnonymous pages:                              512668.\nPages stored in compressor:                   152952.\nPages occupied by compressor:                  99988.\nDecompressions:                            572664841.\nCompressions:                              606563632.\nPageins:                                  5342886720.\nPageouts:                                      30565.\nSwapins:                                    10634561.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 61994,
+    "wired_mib": 67548,
+    "gpu_driver_mib": {
+     "In use system memory": 64022,
+     "Alloc system memory": 65237,
+     "In use system memory (driver)": 0
+    }
+   },
+   "requests": [
+    {
+     "i": 1,
+     "response": {
+      "text": "The user wants the text extracted from the image. The image contains a repeating block of mineral names with numeric values (likely specific gravity values). I need to transcribe all lines exactly as ",
+      "generatedTokens": 64,
+      "promptTokens": 122,
+      "imageCount": 1,
+      "visionModel": "qwen3.8-27b-batched",
+      "handler": "private-renderer",
+      "decodeMs": 36426.5,
+      "seconds": 36.4,
+      "t0": 1797815760.58,
+      "t1": 1797815797.02
+     },
+     "handler_ok": true,
+     "streams_live_before": 16,
+     "streams_live_after": 16,
+     "during": {
+      "samples": 17,
+      "peak_own_mib": {
+       "0": 36053
+      },
+      "active_streams_min": 16,
+      "active_streams_max": 16
+     },
+     "after": {
+      "t": 1797815800.03,
+      "process_mib": {
+       "0": 36045
+      },
+      "cards": {},
+      "raw": {
+       "footprint": "======================================================================\npython [70541]: 64-bit    Footprint: 37795726896 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n36644978688 B           0 B           0 B        378    Untagged\n889978880 B           0 B           0 B         84    Malloc Large\n204816384 B           0 B    46301184 B         80    Malloc Small\n 34702896 B           0 B           0 B          1    page table\n 12369920 B           0 B     9584640 B        593    IOAccelerator (graphics)\n  3178496 B           0 B       32768 B         14    Malloc Metadata\n  2604991 B     5308416 B           0 B        389    __DATA\n  1310720 B           0 B           0 B        416    __DATA_CONST\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   327680 B           0 B           0 B         24    Stack\n   262144 B           0 B           0 B          1    Malloc Tiny\n   163840 B           0 B           0 B          4    IOAccelerator\n   118247 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Deferred Reclaim\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B 30183899136 B           0 B         13    mapped file\n        0 B    13549568 B           0 B        491    __TEXT\n        0 B     1310",
+       "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  2867665.\nPages active:                                 346706.\nPages inactive:                               381939.\nPages speculative:                             31363.\nPages throttled:                                   0.\nPages wired down:                            4606778.\nPages purgeable:                                3408.\n\"Translation faults\":                     5638218162.\nPages copy-on-write:                       302311309.\nPages zero filled:                        3585290374.\nPages reactivated:                         198124394.\nPages purged:                               10017397.\nFile-backed pages:                            218638.\nAnonymous pages:                              541370.\nPages stored in compressor:                   152946.\nPages occupied by compressor:                  99994.\nDecompressions:                            572664944.\nCompressions:                              606563632.\nPageins:                                  5342943454.\nPageouts:                                      30565.\nSwapins:                                    10634621.\nSwapouts:                                   11409623.\n"
+      },
+      "rss_mib": 64877,
+      "wired_mib": 71981,
+      "gpu_driver_mib": {
+       "In use system memory": 68448,
+       "Alloc system memory": 69669,
+       "In use system memory (driver)": 0
+      }
+     },
+     "delta_vs_previous": {
+      "0": 2876,
+      "wired_mib": 4433,
+      "rss_mib": 2883,
+      "gpu_driver:In use system memory": 4426,
+      "gpu_driver:Alloc system memory": 4432,
+      "gpu_driver:In use system memory (driver)": 0
+     },
+     "delta_vs_path_before": {
+      "0": 2876,
+      "wired_mib": 4433,
+      "rss_mib": 2883,
+      "gpu_driver:In use system memory": 4426,
+      "gpu_driver:Alloc system memory": 4432,
+      "gpu_driver:In use system memory (driver)": 0
+     },
+     "log": {
+      "contexts": [
+       {
+        "params": {
+         "n_seq_max": "1",
+         "n_ctx": "8192",
+         "n_ctx_seq": "8192",
+         "n_batch": "2048",
+         "n_ubatch": "512",
+         "flash_attn": "auto",
+         "kv_unified": "true",
+         "n_rs_seq": "5",
+         "n_outputs_max": "2048"
+        },
+        "kv": {
+         "0": 512.0
+        },
+        "kv_lines": [
+         {
+          "mib": 512.0,
+          "cells": 8192,
+          "layers": 16,
+          "seqs": "1/1"
+         }
+        ],
+        "rs": {
+         "0": 897.75
+        },
+        "compute": {
+         "0": 533.02,
+         "host": 48.03
+        },
+        "output": {
+         "host": 0.95
+        },
+        "ar_staging_mib": 0.0,
+        "buffer_names": [
+         "CPU",
+         "MTL0",
+         "MTL0",
+         "MTL0",
+         "CPU"
+        ],
+        "rs_total_mib": 897.75
+       }
+      ],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {
+       "vision_instance": [
+        [
+         "8192"
+        ]
+       ],
+       "vision_pool": [
+        [
+         "1",
+         "8192"
+        ]
+       ],
+       "mtmd_ready": [
+        [
+         "default"
+        ]
+       ],
+       "encoder_pool": [
+        [
+         "1"
+        ]
+       ]
+      },
+      "image_tokens": [],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_batches": [
+       2048,
+       2048
+      ]
+     },
+     "components": {
+      "0": {
+       "kv:ctx0(n_ctx=8192,seqs=1)": 512.0,
+       "recurrent_state:ctx0(n_ctx=8192,seqs=1)": 897.75,
+       "compute:ctx0(n_ctx=8192,seqs=1)": 581.05,
+       "output:ctx0(n_ctx=8192,seqs=1)": 0.95
+      }
+     },
+     "components_sum": {
+      "0": 1991.75
+     }
+    },
+    {
+     "i": 2,
+     "response": {
+      "text": "The user wants the text extracted from the image. The image contains a repeating list of minerals with associated numerical values (likely specific gravity values). I need to transcribe exactly what a",
+      "generatedTokens": 64,
+      "promptTokens": 122,
+      "imageCount": 1,
+      "visionModel": "qwen3.8-27b-batched",
+      "handler": "private-renderer",
+      "decodeMs": 35645.5,
+      "seconds": 35.7,
+      "t0": 1797815800.27,
+      "t1": 1797815835.93
+     },
+     "handler_ok": true,
+     "streams_live_before": 16,
+     "streams_live_after": 16,
+     "during": {
+      "samples": 17,
+      "peak_own_mib": {
+       "0": 36103
+      },
+      "active_streams_min": 16,
+      "active_streams_max": 16
+     },
+     "after": {
+      "t": 1797815838.94,
+      "process_mib": {
+       "0": 36094
+      },
+      "cards": {},
+      "raw": {
+       "footprint": "======================================================================\npython [70541]: 64-bit    Footprint: 37847795272 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n36644978688 B           0 B           0 B        378    Untagged\n940310528 B           0 B           0 B         85    Malloc Large\n206520320 B           0 B    46301184 B         80    Malloc Small\n 34719304 B           0 B           0 B          1    page table\n 12369920 B           0 B     9584640 B        593    IOAccelerator (graphics)\n  3194880 B           0 B       32768 B         14    Malloc Metadata\n  2604991 B     5308416 B           0 B        389    __DATA\n  1310720 B           0 B           0 B        416    __DATA_CONST\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   327680 B           0 B           0 B         24    Stack\n   262144 B           0 B           0 B          1    Malloc Tiny\n   163840 B           0 B           0 B          4    IOAccelerator\n   118247 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Deferred Reclaim\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B 30184030208 B           0 B         13    mapped file\n        0 B    13549568 B           0 B        491    __TEXT\n        0 B     1310",
+       "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  2864243.\nPages active:                                 350101.\nPages inactive:                               381716.\nPages speculative:                             31355.\nPages throttled:                                   0.\nPages wired down:                            4607039.\nPages purgeable:                                3446.\n\"Translation faults\":                     5638296844.\nPages copy-on-write:                       302323666.\nPages zero filled:                        3585365713.\nPages reactivated:                         198124406.\nPages purged:                               10017461.\nFile-backed pages:                            218672.\nAnonymous pages:                              544500.\nPages stored in compressor:                   152944.\nPages occupied by compressor:                  99991.\nDecompressions:                            572664976.\nCompressions:                              606563632.\nPageins:                                  5342943567.\nPageouts:                                      30565.\nSwapins:                                    10634641.\nSwapouts:                                   11409623.\n"
+      },
+      "rss_mib": 64927,
+      "wired_mib": 71985,
+      "gpu_driver_mib": {
+       "In use system memory": 68453,
+       "Alloc system memory": 69674,
+       "In use system memory (driver)": 0
+      }
+     },
+     "delta_vs_previous": {
+      "0": 49,
+      "wired_mib": 4,
+      "rss_mib": 50,
+      "gpu_driver:In use system memory": 5,
+      "gpu_driver:Alloc system memory": 5,
+      "gpu_driver:In use system memory (driver)": 0
+     },
+     "delta_vs_path_before": {
+      "0": 2925,
+      "wired_mib": 4437,
+      "rss_mib": 2933,
+      "gpu_driver:In use system memory": 4431,
+      "gpu_driver:Alloc system memory": 4437,
+      "gpu_driver:In use system memory (driver)": 0
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {},
+      "image_tokens": [],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_batches": [
+       2048,
+       2048
+      ]
+     },
+     "components": {},
+     "components_sum": {}
+    }
+   ],
+   "first": {
+    "measured_delta_mib": {
+     "0": 2876
+    },
+    "logged_mib": {
+     "0": 1991.75
+    },
+    "unexplained_mib": {
+     "0": 884.2
+    },
+    "components": {
+     "0": {
+      "kv:ctx0(n_ctx=8192,seqs=1)": 512.0,
+      "recurrent_state:ctx0(n_ctx=8192,seqs=1)": 897.75,
+      "compute:ctx0(n_ctx=8192,seqs=1)": 581.05,
+      "output:ctx0(n_ctx=8192,seqs=1)": 0.95
+     }
+    }
+   },
+   "all_copies": {
+    "delta": {
+     "0": 2925,
+     "wired_mib": 4437,
+     "rss_mib": 2933,
+     "gpu_driver:In use system memory": 4431,
+     "gpu_driver:Alloc system memory": 4437,
+     "gpu_driver:In use system memory (driver)": 0
+    },
+    "components_sum": {
+     "0": 1991.75
+    }
+   }
+  }
+ },
+ "text_load": {
+  "completions": 0,
+  "tokens": 0,
+  "refused": 0,
+  "errors": [],
+  "threads_left": 0
+ },
+ "samples": [
+  {
+   "t": 1797815739.77,
+   "own": {
+    "0": 32992
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 16
+  },
+  {
+   "t": 1797815741.99,
+   "own": {
+    "0": 33021
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815744.22,
+   "own": {
+    "0": 33056
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815746.46,
+   "own": {
+    "0": 33074
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815748.77,
+   "own": {
+    "0": 33143
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815751.06,
+   "own": {
+    "0": 33168
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815753.36,
+   "own": {
+    "0": 33169
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815755.68,
+   "own": {
+    "0": 33169
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815757.98,
+   "own": {
+    "0": 33169
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815760.28,
+   "own": {
+    "0": 33169
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815762.59,
+   "own": {
+    "0": 35832
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815764.82,
+   "own": {
+    "0": 35832
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815767.06,
+   "own": {
+    "0": 35832
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815769.3,
+   "own": {
+    "0": 36006
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815771.54,
+   "own": {
+    "0": 36034
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815773.78,
+   "own": {
+    "0": 36027
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815776.02,
+   "own": {
+    "0": 36046
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815778.26,
+   "own": {
+    "0": 36047
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815780.49,
+   "own": {
+    "0": 36041
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815782.73,
+   "own": {
+    "0": 36049
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815784.97,
+   "own": {
+    "0": 36049
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815787.22,
+   "own": {
+    "0": 36053
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815789.49,
+   "own": {
+    "0": 36053
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815791.77,
+   "own": {
+    "0": 36053
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815794.03,
+   "own": {
+    "0": 36053
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815796.31,
+   "own": {
+    "0": 36053
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815798.56,
+   "own": {
+    "0": 36045
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815800.81,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815803.05,
+   "own": {
+    "0": 36089
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815805.28,
+   "own": {
+    "0": 36089
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815807.53,
+   "own": {
+    "0": 36089
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815809.77,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815812.0,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815814.24,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815816.47,
+   "own": {
+    "0": 36092
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815818.71,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815820.95,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815823.19,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815825.45,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815827.7,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815829.95,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815832.2,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815834.45,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 17,
+   "available": 0
+  },
+  {
+   "t": 1797815836.7,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815838.94,
+   "own": {
+    "0": 36094
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815841.26,
+   "own": {
+    "0": 36094
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815843.5,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815845.74,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815847.97,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815850.2,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815852.45,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815854.68,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815856.92,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815859.16,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815861.41,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815863.64,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815865.88,
+   "own": {
+    "0": 36095
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815868.12,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815870.36,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815872.6,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815874.83,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815877.06,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815879.3,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815881.54,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815883.79,
+   "own": {
+    "0": 36096
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815886.03,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815888.28,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815890.52,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815892.75,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815894.99,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815897.23,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815899.47,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815901.71,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815903.96,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815906.19,
+   "own": {
+    "0": 36097
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815908.43,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815910.66,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815912.9,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815915.14,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815917.4,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815919.64,
+   "own": {
+    "0": 36098
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815921.88,
+   "own": {
+    "0": 36099
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815924.12,
+   "own": {
+    "0": 36099
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815926.36,
+   "own": {
+    "0": 36099
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815928.6,
+   "own": {
+    "0": 36099
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815930.83,
+   "own": {
+    "0": 36099
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815933.08,
+   "own": {
+    "0": 36100
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815935.31,
+   "own": {
+    "0": 36100
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815937.53,
+   "own": {
+    "0": 36100
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815939.77,
+   "own": {
+    "0": 36100
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815942.0,
+   "own": {
+    "0": 36100
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815944.23,
+   "own": {
+    "0": 36100
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815946.48,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815948.71,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815950.95,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815953.18,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815955.42,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815957.67,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815959.9,
+   "own": {
+    "0": 36101
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815962.15,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815964.39,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815966.62,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815968.87,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815971.1,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815973.35,
+   "own": {
+    "0": 36102
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815975.59,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815977.82,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815980.06,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815982.31,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815984.53,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815986.76,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815989.0,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815991.24,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815993.48,
+   "own": {
+    "0": 36103
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815995.72,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797815997.96,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816000.19,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816002.43,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816004.67,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816006.91,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816009.15,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816011.39,
+   "own": {
+    "0": 36104
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816013.62,
+   "own": {
+    "0": 36105
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816015.87,
+   "own": {
+    "0": 36105
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816018.1,
+   "own": {
+    "0": 36105
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816020.34,
+   "own": {
+    "0": 36105
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816022.58,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816024.82,
+   "own": {
+    "0": 36105
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816027.06,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816029.3,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816031.53,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816033.78,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816036.02,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816038.25,
+   "own": {
+    "0": 36106
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816040.49,
+   "own": {
+    "0": 36107
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816042.73,
+   "own": {
+    "0": 36107
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816044.97,
+   "own": {
+    "0": 36107
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816047.22,
+   "own": {
+    "0": 36107
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816049.46,
+   "own": {
+    "0": 36107
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816051.7,
+   "own": {
+    "0": 36107
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816053.95,
+   "own": {
+    "0": 36108
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816056.18,
+   "own": {
+    "0": 36108
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816058.42,
+   "own": {
+    "0": 36108
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816060.66,
+   "own": {
+    "0": 36108
+   },
+   "active_streams": 16,
+   "in_flight": 16,
+   "available": 0
+  },
+  {
+   "t": 1797816062.89,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 14,
+   "in_flight": 14,
+   "available": 2
+  },
+  {
+   "t": 1797816065.14,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 14,
+   "in_flight": 14,
+   "available": 2
+  },
+  {
+   "t": 1797816067.37,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 14,
+   "in_flight": 14,
+   "available": 2
+  },
+  {
+   "t": 1797816069.61,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 13,
+   "in_flight": 13,
+   "available": 2
+  },
+  {
+   "t": 1797816071.85,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 13,
+   "in_flight": 13,
+   "available": 3
+  },
+  {
+   "t": 1797816074.09,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 12,
+   "in_flight": 12,
+   "available": 4
+  },
+  {
+   "t": 1797816076.34,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 11,
+   "in_flight": 11,
+   "available": 5
+  },
+  {
+   "t": 1797816078.57,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 9,
+   "in_flight": 9,
+   "available": 6
+  },
+  {
+   "t": 1797816080.82,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 9,
+   "in_flight": 9,
+   "available": 7
+  },
+  {
+   "t": 1797816083.06,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 9,
+   "in_flight": 9,
+   "available": 7
+  },
+  {
+   "t": 1797816085.31,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 7,
+   "in_flight": 7,
+   "available": 9
+  },
+  {
+   "t": 1797816087.56,
+   "own": {
+    "0": 36109
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 15
+  }
+ ],
+ "outcome": "measured",
+ "encoder_alone": {
+  "image_side": 4096,
+  "stages": {
+   "start": {
+    "t": 1797816091.91,
+    "process_mib": {
+     "0": 84
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [71285]: 64-bit    Footprint: 88294288 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n 45170688 B           0 B           0 B         20    Malloc Small\n 18120704 B           0 B           0 B         35    Untagged\n 16482304 B           0 B           0 B          7    Malloc Large\n  2566232 B     5308416 B           0 B        387    __DATA\n  1277952 B           0 B           0 B        414    __DATA_CONST\n  1081344 B           0 B           0 B          9    Malloc Metadata\n   901120 B           0 B           0 B         18    IOAccelerator (graphics)\n   720896 B           0 B           0 B         74    Stack\n   639888 B           0 B           0 B          1    page table\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   229376 B           0 B           0 B          1    Malloc Tiny\n   140622 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          2    IOAccelerator\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Deferred Reclaim\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B    28983296 B           0 B          9    mapped file\n        0 B    11042816 B           0 B        489    __TEXT\n        0 B     1277952 B",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5528858.\nPages active:                                 422564.\nPages inactive:                              2018963.\nPages speculative:                             31557.\nPages throttled:                                   0.\nPages wired down:                             232212.\nPages purgeable:                                3258.\n\"Translation faults\":                     5638858268.\nPages copy-on-write:                       302404557.\nPages zero filled:                        3585593991.\nPages reactivated:                         198124555.\nPages purged:                               10017973.\nFile-backed pages:                           2019005.\nAnonymous pages:                              454079.\nPages stored in compressor:                   153511.\nPages occupied by compressor:                 100291.\nDecompressions:                            572665593.\nCompressions:                              606563632.\nPageins:                                  5342956114.\nPageouts:                                      30565.\nSwapins:                                    10635216.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 138,
+    "wired_mib": 3628,
+    "gpu_driver_mib": {
+     "In use system memory": 194,
+     "Alloc system memory": 1397,
+     "In use system memory (driver)": 0
+    }
+   },
+   "model_vocab_only": {
+    "t": 1797816092.13,
+    "process_mib": {
+     "0": 151
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [71285]: 64-bit    Footprint: 158696408 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n 87195648 B           0 B           0 B         30    Malloc Small\n 44531712 B           0 B           0 B         12    Malloc Large\n 18153472 B           0 B           0 B         35    Untagged\n  2566232 B     5308416 B           0 B        387    __DATA\n  1327104 B           0 B           0 B         10    Malloc Metadata\n  1277952 B           0 B           0 B        414    __DATA_CONST\n   901120 B           0 B           0 B         18    IOAccelerator (graphics)\n   720896 B           0 B           0 B         74    Stack\n   689112 B           0 B           0 B          1    page table\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   229376 B           0 B           0 B          1    Malloc Tiny\n   140622 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          2    IOAccelerator\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Deferred Reclaim\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B    28999680 B           0 B          9    mapped file\n        0 B    11780096 B           0 B        489    __TEXT\n        0 B     1277952 ",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5524561.\nPages active:                                 426859.\nPages inactive:                              2018965.\nPages speculative:                             31557.\nPages throttled:                                   0.\nPages wired down:                             232215.\nPages purgeable:                                3258.\n\"Translation faults\":                     5638866407.\nPages copy-on-write:                       302405255.\nPages zero filled:                        3585599190.\nPages reactivated:                         198124555.\nPages purged:                               10017973.\nFile-backed pages:                           2019006.\nAnonymous pages:                              458375.\nPages stored in compressor:                   153508.\nPages occupied by compressor:                 100288.\nDecompressions:                            572665596.\nCompressions:                              606563632.\nPageins:                                  5342956120.\nPageouts:                                      30565.\nSwapins:                                    10635216.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 206,
+    "wired_mib": 3628,
+    "gpu_driver_mib": {
+     "In use system memory": 194,
+     "Alloc system memory": 1397,
+     "In use system memory (driver)": 0
+    }
+   },
+   "projector_loaded": {
+    "t": 1797816093.69,
+    "process_mib": {
+     "0": 1159
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [71285]: 64-bit    Footprint: 1215252256 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n945913856 B           0 B           0 B         47    Untagged\n170868736 B           0 B           0 B         18    Malloc Large\n 89440256 B           0 B           0 B         32    Malloc Small\n  2566232 B     5308416 B           0 B        387    __DATA\n  1441792 B           0 B           0 B         10    Malloc Metadata\n  1277952 B           0 B           0 B        414    __DATA_CONST\n  1263392 B           0 B           0 B          1    page table\n   770048 B           0 B           0 B         80    Stack\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   376832 B           0 B      524288 B         18    IOAccelerator (graphics)\n   229376 B           0 B           0 B          1    Malloc Tiny\n   140622 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          2    IOAccelerator\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Deferred Reclaim\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B    28999680 B           0 B          9    mapped file\n        0 B    12222464 B           0 B        489    __TEXT\n        0 B     1277952",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5387474.\nPages active:                                 436696.\nPages inactive:                              2075586.\nPages speculative:                             31557.\nPages throttled:                                   0.\nPages wired down:                             302847.\nPages purgeable:                                3439.\n\"Translation faults\":                     5638934628.\nPages copy-on-write:                       302405966.\nPages zero filled:                        3585680278.\nPages reactivated:                         198124555.\nPages purged:                               10017973.\nFile-backed pages:                           2075627.\nAnonymous pages:                              468212.\nPages stored in compressor:                   153498.\nPages occupied by compressor:                 100285.\nDecompressions:                            572665606.\nCompressions:                              606563632.\nPageins:                                  5343012672.\nPageouts:                                      30565.\nSwapins:                                    10635216.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 1214,
+    "wired_mib": 4732,
+    "gpu_driver_mib": {
+     "In use system memory": 1296,
+     "Alloc system memory": 2528,
+     "In use system memory (driver)": 0
+    }
+   },
+   "after_encode_1": {
+    "t": 1797816102.73,
+    "process_mib": {
+     "0": 1548
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [71285]: 64-bit    Footprint: 1623492720 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n1131003904 B           0 B           0 B         49    Untagged\n333398016 B           0 B           0 B         22    Malloc Large\n150011904 B           0 B           0 B         46    Malloc Small\n  2566232 B     5308416 B           0 B        387    __DATA\n  1736704 B           0 B           0 B         11    Malloc Metadata\n  1493104 B           0 B           0 B          1    page table\n  1277952 B           0 B           0 B        414    __DATA_CONST\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   458752 B           0 B     3817472 B        113    IOAccelerator (graphics)\n   262144 B           0 B           0 B          1    Malloc Tiny\n   180224 B           0 B           0 B         16    Stack\n   140622 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          2    IOAccelerator\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Deferred Reclaim\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B    29310976 B           0 B          9    mapped file\n        0 B    12468224 B           0 B        489    __TEXT\n        0 B     127795",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5335302.\nPages active:                                 474377.\nPages inactive:                              2075123.\nPages speculative:                             31543.\nPages throttled:                                   0.\nPages wired down:                             317824.\nPages purgeable:                                3631.\n\"Translation faults\":                     5638971852.\nPages copy-on-write:                       302406733.\nPages zero filled:                        3585752700.\nPages reactivated:                         198124578.\nPages purged:                               10017973.\nFile-backed pages:                           2075061.\nAnonymous pages:                              505982.\nPages stored in compressor:                   153480.\nPages occupied by compressor:                 100276.\nDecompressions:                            572665654.\nCompressions:                              606563632.\nPageins:                                  5343012685.\nPageouts:                                      30565.\nSwapins:                                    10635228.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 1607,
+    "wired_mib": 4966,
+    "gpu_driver_mib": {
+     "In use system memory": 1529,
+     "Alloc system memory": 3092,
+     "In use system memory (driver)": 0
+    }
+   },
+   "after_encode_2": {
+    "t": 1797816111.66,
+    "process_mib": {
+     "0": 1596
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [71285]: 64-bit    Footprint: 1673939104 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n1131020288 B           0 B           0 B         49    Untagged\n383746048 B           0 B           0 B         23    Malloc Large\n150044672 B           0 B           0 B         46    Malloc Small\n  2566232 B     5308416 B           0 B        387    __DATA\n  1753088 B           0 B           0 B         11    Malloc Metadata\n  1525920 B           0 B           0 B          1    page table\n  1277952 B           0 B           0 B        414    __DATA_CONST\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   458752 B           0 B     3817472 B        113    IOAccelerator (graphics)\n   262144 B           0 B           0 B          1    Malloc Tiny\n   180224 B           0 B           0 B         16    Stack\n   140622 B           0 B           0 B       1273    unused dyld shared cache area\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          2    IOAccelerator\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Deferred Reclaim\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B    29310976 B           0 B          9    mapped file\n        0 B    12468224 B           0 B        489    __TEXT\n        0 B     127795",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5457842.\nPages active:                                 362172.\nPages inactive:                              2064217.\nPages speculative:                             31477.\nPages throttled:                                   0.\nPages wired down:                             318468.\nPages purgeable:                                3443.\n\"Translation faults\":                     5638998546.\nPages copy-on-write:                       302407464.\nPages zero filled:                        3585758674.\nPages reactivated:                         198124578.\nPages purged:                               10017973.\nFile-backed pages:                           1949463.\nAnonymous pages:                              508403.\nPages stored in compressor:                   153471.\nPages occupied by compressor:                 100269.\nDecompressions:                            572665663.\nCompressions:                              606563632.\nPageins:                                  5343012691.\nPageouts:                                      30565.\nSwapins:                                    10635228.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 1655,
+    "wired_mib": 4976,
+    "gpu_driver_mib": {
+     "In use system memory": 1540,
+     "Alloc system memory": 3092,
+     "In use system memory (driver)": 0
+    }
+   },
+   "projector_closed": {
+    "t": 1797816113.22,
+    "process_mib": {
+     "0": 535
+    },
+    "cards": {},
+    "raw": {
+     "footprint": "======================================================================\npython [71285]: 64-bit    Footprint: 560547184 B (16384 bytes per page)\n======================================================================\n\n      Dirty         Clean   Reclaimable    Regions    Category\n        ---           ---           ---        ---    ---\n383746048 B           0 B           0 B         23    Malloc Large\n150077440 B           0 B           0 B         47    Malloc Small\n 18186240 B           0 B           0 B         35    Untagged\n  2566232 B     5308416 B           0 B        387    __DATA\n  1769472 B           0 B           0 B         11    Malloc Metadata\n  1277952 B           0 B           0 B        414    __DATA_CONST\n   968048 B           0 B           0 B          1    page table\n   533482 B           0 B           0 B        403    __DATA_DIRTY\n   458752 B           0 B     3817472 B        113    IOAccelerator (graphics)\n   262144 B           0 B           0 B          1    Malloc Tiny\n   140622 B           0 B           0 B       1273    unused dyld shared cache area\n   131072 B           0 B           0 B         10    Stack\n    81920 B           0 B           0 B          3    Malloc Nano\n    65536 B           0 B           0 B          2    IOAccelerator\n    65536 B           0 B           0 B          4    IOKit\n    65464 B           0 B           0 B          4    __TPRO_CONST\n    36424 B           0 B           0 B          1    __OBJC_RW\n    32880 B           0 B           0 B        179    __AUTH\n    32768 B           0 B           0 B          1    Activity Tracing\n    16384 B           0 B           0 B          1    Deferred Reclaim\n    16384 B           0 B           0 B          1    Owned physical footprint (unmapped) (graphics)\n    16384 B           0 B           0 B          1    OS Alloc Once\n        0 B    29310976 B           0 B          9    mapped file\n        0 B    12468224 B           0 B        489    __TEXT\n        0 B     1277952 ",
+     "vm_stat": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                  5548815.\nPages active:                                 358820.\nPages inactive:                              2064180.\nPages speculative:                             31471.\nPages throttled:                                   0.\nPages wired down:                             230891.\nPages purgeable:                                3564.\n\"Translation faults\":                     5639002606.\nPages copy-on-write:                       302408177.\nPages zero filled:                        3585760131.\nPages reactivated:                         198124578.\nPages purged:                               10017973.\nFile-backed pages:                           1949049.\nAnonymous pages:                              505422.\nPages stored in compressor:                   153468.\nPages occupied by compressor:                 100268.\nDecompressions:                            572665666.\nCompressions:                              606563632.\nPageins:                                  5343012697.\nPageouts:                                      30565.\nSwapins:                                    10635228.\nSwapouts:                                   11409623.\n"
+    },
+    "rss_mib": 594,
+    "wired_mib": 3608,
+    "gpu_driver_mib": {
+     "In use system memory": 177,
+     "Alloc system memory": 1728,
+     "In use system memory (driver)": 0
+    }
+   }
+  },
+  "image_tokens": [
+   4096,
+   4096
+  ],
+  "embedding_floats": 0,
+  "log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  },
+  "log_excerpt": [],
+  "stderr_tail": "ggml_metal_device_init: tensor API disabled for pre-M5 and pre-A19 devices\nggml_metal_library_init: using embedded metal library\nggml_metal_library_compile_all: compiled 'fa_aux' library in 0.001 sec\nggml_metal_library_compile_all: compiled 'fa_f16' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_f32' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.016 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.011 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.017 sec\nggml_metal_library_compile_all: compiled 'mul_mv' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.010 sec\nggml_metal_library_compile_all: compiled 'mul_mm' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'quantize' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'softmax' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'norm' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'unary' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'binbcast' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.010 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.010 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.005 sec\nggml_metal_library_compile_all: loaded 36 libraries from embedded data in 0.017 sec (max single = 0.017 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M1 Ultra)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple7  (1007)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 121634.82 MB\nmtmd_model_loader: model name:   Qwen3.8-27B\nmtmd_model_loader: description:  Renewal of the beloved Qwen model, delivering unmatched intelligence density.\nmtmd_model_loader: GGUF version: 3\nmtmd_model_loader: alignment:    32\nmtmd_model_loader: n_tensors:    334\nmtmd_model_loader: n_kv:         35\n\nmtmd_model_loader: has vision encoder\nload_hparams: Qwen-VL models require at minimum 1024 image tokens to function correctly on grounding tasks\nload_hparams: if you encounter problems with accuracy, try adding --image-min-tokens 1024\nload_hparams: more info: https://github.com/ggml-org/llama.cpp/issues/16842\n\nload_hparams: projector:          qwen3vl_merger\nload_hparams: n_embd:             1152\nload_hparams: n_head:             16\nload_hparams: n_ff:               4304\nload_hparams: n_layer:            27\nload_hparams: ffn_op:             gelu\nload_hparams: projection_dim:     5120\n\n--- vision hparams ---\nload_hparams: image_size:         768\nload_hparams: patch_size:         16\nload_hparams: has_llava_proj:     0\nload_hparams: minicpmv_version:   0\nload_hparams: n_merge:            2\nload_hparams: n_wa_pattern: 0\nload_hparams: image_min_pixels:   8192\nload_hparams: image_max_pixels:   4194304\n\nload_hparams: model size:         884.62 MiB\nload_hparams: metadata size:      0.12 MiB\nload_tensors: loaded 334 tensors from /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf\nmtmd_backends: using MTL0 backend\nget_dummy_batch: warmup with image size = 1472 x 1472\nreserve_compute_meta: graph splits = 1, nodes = 823\nwarmup: flash attention is enabled\nmtmd_context:       MTL0 compute buffer size =   248.10 MiB\nmtmd_context:        CPU compute buffer size =    24.93 MiB\nmtmd_group_mergeable_bitmaps: no merging for part index 0\nadd_text: <|vision_start|>\nadd_media: preproc_out has 1 entries, grid_x = 0, grid_y = 0, has_overview = 0\nimage_tokens->nx = 64\nimage_tokens->ny = 64\nbatch_f32 size = 1\nadd_text: <|vision_end|>\nadd_text: \nDescribe this image.\nencode: copying image 1/1 to input buffer (nx=2048, ny=2048)\nencode: output embedding shape [5120, 4096, 1]\nmtmd_group_mergeable_bitmaps: no merging for part index 0\nadd_text: <|vision_start|>\nadd_media: preproc_out has 1 entries, grid_x = 0, grid_y = 0, has_overview = 0\nimage_tokens->nx = 64\nimage_tokens->ny = 64\nbatch_f32 size = 1\nadd_text: <|vision_end|>\nadd_text: \nDescribe this image.\nencode: copying image 1/1 to input buffer (nx=2048, ny=2048)\nencode: output embedding shape [5120, 4096, 1]",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  },
+  "deltas": {
+   "start->model_vocab_only": {
+    "0": 67,
+    "wired_mib": 0,
+    "rss_mib": 68,
+    "gpu_driver:In use system memory": 0,
+    "gpu_driver:Alloc system memory": 0,
+    "gpu_driver:In use system memory (driver)": 0
+   },
+   "model_vocab_only->projector_loaded": {
+    "0": 1008,
+    "wired_mib": 1104,
+    "rss_mib": 1008,
+    "gpu_driver:In use system memory": 1102,
+    "gpu_driver:Alloc system memory": 1131,
+    "gpu_driver:In use system memory (driver)": 0
+   },
+   "projector_loaded->after_encode_1": {
+    "0": 389,
+    "wired_mib": 234,
+    "rss_mib": 393,
+    "gpu_driver:In use system memory": 233,
+    "gpu_driver:Alloc system memory": 564,
+    "gpu_driver:In use system memory (driver)": 0
+   },
+   "after_encode_1->after_encode_2": {
+    "0": 48,
+    "wired_mib": 10,
+    "rss_mib": 48,
+    "gpu_driver:In use system memory": 11,
+    "gpu_driver:Alloc system memory": 0,
+    "gpu_driver:In use system memory (driver)": 0
+   },
+   "after_encode_2->projector_closed": {
+    "0": -1061,
+    "wired_mib": -1368,
+    "rss_mib": -1061,
+    "gpu_driver:In use system memory": -1363,
+    "gpu_driver:Alloc system memory": -1364,
+    "gpu_driver:In use system memory (driver)": 0
+   }
+  }
+ },
+ "context_sizing": {
+  "real_private_context": {
+   "params": {
+    "n_seq_max": "1",
+    "n_ctx": "8192",
+    "n_ctx_seq": "8192",
+    "n_batch": "2048",
+    "n_ubatch": "512",
+    "flash_attn": "auto",
+    "kv_unified": "true",
+    "n_rs_seq": "5",
+    "n_outputs_max": "2048"
+   },
+   "kv": {
+    "0": 512.0
+   },
+   "kv_lines": [
+    {
+     "mib": 512.0,
+     "cells": 8192,
+     "layers": 16,
+     "seqs": "1/1"
+    }
+   ],
+   "rs": {
+    "0": 897.75
+   },
+   "compute": {
+    "0": 533.02,
+    "host": 48.03
+   },
+   "output": {
+    "host": 0.95
+   },
+   "ar_staging_mib": 0.0,
+   "buffer_names": [
+    "CPU",
+    "MTL0",
+    "MTL0",
+    "MTL0",
+    "CPU"
+   ],
+   "rs_total_mib": 897.75
+  },
+  "n_rs_seq": 5,
+  "8192": {
+   "n_ctx": 8192,
+   "n_rs_seq": 5,
+   "context_options": {
+    "n_ctx": 8192,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_seq_max": 1,
+    "n_rs_seq": 5,
+    "n_outputs_max": 0,
+    "n_outputs_max_per_seq": 1,
+    "n_threads": 15,
+    "n_threads_batch": 20,
+    "rope_scaling_type": "unspecified",
+    "flash_attn": "auto",
+    "rope_freq_base": 0.0,
+    "rope_freq_scale": 0.0,
+    "yarn_ext_factor": -1.0,
+    "yarn_attn_factor": 1.0,
+    "yarn_beta_fast": 32.0,
+    "yarn_beta_slow": 1.0,
+    "yarn_orig_ctx": 0,
+    "embeddings": false,
+    "offload_kqv": true,
+    "no_perf": false,
+    "swa_full": false,
+    "kv_unified": true
+   },
+   "error": null,
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "1",
+      "n_ctx": "8192",
+      "n_ctx_seq": "8192",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "5",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 0.0
+     },
+     "kv_lines": [
+      {
+       "mib": 512.0,
+       "cells": 8192,
+       "layers": 16,
+       "seqs": "1/1"
+      }
+     ],
+     "rs": {
+      "0": 0.0
+     },
+     "compute": {
+      "0": 533.05,
+      "host": 96.12
+     },
+     "output": {
+      "host": 0.95
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CPU",
+      "MTL0",
+      "MTL0",
+      "MTL0",
+      "CPU",
+      "CPU"
+     ],
+     "rs_total_mib": 897.75
+    }
+   ],
+   "log_excerpt": [
+    "print_info: no_alloc              = 1",
+    "llama_context: constructing llama_context",
+    "llama_context: n_seq_max             = 1",
+    "llama_context: n_ctx                 = 8192",
+    "llama_context: n_ctx_seq             = 8192",
+    "llama_context: n_batch               = 2048",
+    "llama_context: n_ubatch              = 512",
+    "llama_context: causal_attn           = 1",
+    "llama_context: flash_attn            = auto",
+    "llama_context: kv_unified            = true",
+    "llama_context: freq_base             = 10000000.0",
+    "llama_context: freq_scale            = 1",
+    "llama_context: n_rs_seq              = 5",
+    "llama_context: n_outputs_max         = 2048",
+    "llama_context: n_outputs_max_per_seq = 1",
+    "llama_context: n_ctx_seq (8192) < n_ctx_train (262144) -- the full capacity of the model will not be utilized",
+    "llama_context:        CPU  output buffer size =     0.95 MiB",
+    "llama_kv_cache: layer   0: filtered",
+    "llama_kv_cache: layer   1: filtered",
+    "llama_kv_cache: layer   2: filtered",
+    "llama_kv_cache: layer   3: dev = MTL0",
+    "llama_kv_cache: layer   4: filtered",
+    "llama_kv_cache: layer   5: filtered",
+    "llama_kv_cache: layer   6: filtered",
+    "llama_kv_cache: layer   7: dev = MTL0",
+    "llama_kv_cache: layer   8: filtered",
+    "llama_kv_cache: layer   9: filtered",
+    "llama_kv_cache: layer  10: filtered",
+    "llama_kv_cache: layer  11: dev = MTL0",
+    "llama_kv_cache: layer  12: filtered",
+    "llama_kv_cache: layer  13: filtered",
+    "llama_kv_cache: layer  14: filtered",
+    "llama_kv_cache: layer  15: dev = MTL0",
+    "llama_kv_cache: layer  16: filtered",
+    "llama_kv_cache: layer  17: filtered",
+    "llama_kv_cache: layer  18: filtered",
+    "llama_kv_cache: layer  19: dev = MTL0",
+    "llama_kv_cache: layer  20: filtered",
+    "llama_kv_cache: layer  21: filtered",
+    "llama_kv_cache: layer  22: filtered",
+    "llama_kv_cache: layer  23: dev = MTL0",
+    "llama_kv_cache: layer  24: filtered",
+    "llama_kv_cache: layer  25: filtered",
+    "llama_kv_cache: layer  26: filtered",
+    "llama_kv_cache: layer  27: dev = MTL0",
+    "llama_kv_cache: layer  28: filtered",
+    "llama_kv_cache: layer  29: filtered",
+    "llama_kv_cache: layer  30: filtered",
+    "llama_kv_cache: layer  31: dev = MTL0",
+    "llama_kv_cache: layer  32: filtered",
+    "llama_kv_cache: layer  33: filtered",
+    "llama_kv_cache: layer  34: filtered",
+    "llama_kv_cache: layer  35: dev = MTL0",
+    "llama_kv_cache: layer  36: filtered",
+    "llama_kv_cache: layer  37: filtered",
+    "llama_kv_cache: layer  38: filtered",
+    "llama_kv_cache: layer  39: dev = MTL0",
+    "llama_kv_cache: layer  40: filtered",
+    "llama_kv_cache: layer  41: filtered",
+    "llama_kv_cache: layer  42: filtered",
+    "llama_kv_cache: layer  43: dev = MTL0",
+    "llama_kv_cache: layer  44: filtered",
+    "llama_kv_cache: layer  45: filtered",
+    "llama_kv_cache: layer  46: filtered",
+    "llama_kv_cache: layer  47: dev = MTL0",
+    "llama_kv_cache: layer  48: filtered",
+    "llama_kv_cache: layer  49: filtered",
+    "llama_kv_cache: layer  50: filtered",
+    "llama_kv_cache: layer  51: dev = MTL0",
+    "llama_kv_cache: layer  52: filtered",
+    "llama_kv_cache: layer  53: filtered",
+    "llama_kv_cache: layer  54: filtered",
+    "llama_kv_cache: layer  55: dev = MTL0",
+    "llama_kv_cache: layer  56: filtered",
+    "llama_kv_cache: layer  57: filtered",
+    "llama_kv_cache: layer  58: filtered",
+    "llama_kv_cache: layer  59: dev = MTL0",
+    "llama_kv_cache: layer  60: filtered",
+    "llama_kv_cache: layer  61: filtered",
+    "llama_kv_cache: layer  62: filtered"
+   ],
+   "stderr_tail": "ggml_metal_device_init: tensor API disabled for pre-M5 and pre-A19 devices\nggml_metal_library_init: using embedded metal library\nggml_metal_library_compile_all: compiled 'fa_aux' library in 0.001 sec\nggml_metal_library_compile_all: compiled 'fa_f16' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_f32' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.004 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.011 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.017 sec\nggml_metal_library_compile_all: compiled 'mul_mv' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'mul_mm' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'quantize' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'softmax' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'norm' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'unary' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'binbcast' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.005 sec\nggml_metal_library_compile_all: loaded 36 libraries from embedded data in 0.017 sec (max single = 0.017 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M1 Ultra)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple7  (1007)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 121634.82 MB",
+   "stderr_log": {
+    "contexts": [],
+    "model_buffers": [],
+    "clips": [],
+    "vision": {},
+    "image_tokens": [],
+    "bundle": null,
+    "preflight": [],
+    "errors": []
+   }
+  },
+  "16384": {
+   "n_ctx": 16384,
+   "n_rs_seq": 5,
+   "context_options": {
+    "n_ctx": 16384,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_seq_max": 1,
+    "n_rs_seq": 5,
+    "n_outputs_max": 0,
+    "n_outputs_max_per_seq": 1,
+    "n_threads": 15,
+    "n_threads_batch": 20,
+    "rope_scaling_type": "unspecified",
+    "flash_attn": "auto",
+    "rope_freq_base": 0.0,
+    "rope_freq_scale": 0.0,
+    "yarn_ext_factor": -1.0,
+    "yarn_attn_factor": 1.0,
+    "yarn_beta_fast": 32.0,
+    "yarn_beta_slow": 1.0,
+    "yarn_orig_ctx": 0,
+    "embeddings": false,
+    "offload_kqv": true,
+    "no_perf": false,
+    "swa_full": false,
+    "kv_unified": true
+   },
+   "error": null,
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "1",
+      "n_ctx": "16384",
+      "n_ctx_seq": "16384",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "5",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 0.0
+     },
+     "kv_lines": [
+      {
+       "mib": 1024.0,
+       "cells": 16384,
+       "layers": 16,
+       "seqs": "1/1"
+      }
+     ],
+     "rs": {
+      "0": 0.0
+     },
+     "compute": {
+      "0": 541.08,
+      "host": 112.18
+     },
+     "output": {
+      "host": 0.95
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CPU",
+      "MTL0",
+      "MTL0",
+      "MTL0",
+      "CPU",
+      "CPU"
+     ],
+     "rs_total_mib": 897.75
+    }
+   ],
+   "log_excerpt": [
+    "print_info: no_alloc              = 1",
+    "llama_context: constructing llama_context",
+    "llama_context: n_seq_max             = 1",
+    "llama_context: n_ctx                 = 16384",
+    "llama_context: n_ctx_seq             = 16384",
+    "llama_context: n_batch               = 2048",
+    "llama_context: n_ubatch              = 512",
+    "llama_context: causal_attn           = 1",
+    "llama_context: flash_attn            = auto",
+    "llama_context: kv_unified            = true",
+    "llama_context: freq_base             = 10000000.0",
+    "llama_context: freq_scale            = 1",
+    "llama_context: n_rs_seq              = 5",
+    "llama_context: n_outputs_max         = 2048",
+    "llama_context: n_outputs_max_per_seq = 1",
+    "llama_context: n_ctx_seq (16384) < n_ctx_train (262144) -- the full capacity of the model will not be utilized",
+    "llama_context:        CPU  output buffer size =     0.95 MiB",
+    "llama_kv_cache: layer   0: filtered",
+    "llama_kv_cache: layer   1: filtered",
+    "llama_kv_cache: layer   2: filtered",
+    "llama_kv_cache: layer   3: dev = MTL0",
+    "llama_kv_cache: layer   4: filtered",
+    "llama_kv_cache: layer   5: filtered",
+    "llama_kv_cache: layer   6: filtered",
+    "llama_kv_cache: layer   7: dev = MTL0",
+    "llama_kv_cache: layer   8: filtered",
+    "llama_kv_cache: layer   9: filtered",
+    "llama_kv_cache: layer  10: filtered",
+    "llama_kv_cache: layer  11: dev = MTL0",
+    "llama_kv_cache: layer  12: filtered",
+    "llama_kv_cache: layer  13: filtered",
+    "llama_kv_cache: layer  14: filtered",
+    "llama_kv_cache: layer  15: dev = MTL0",
+    "llama_kv_cache: layer  16: filtered",
+    "llama_kv_cache: layer  17: filtered",
+    "llama_kv_cache: layer  18: filtered",
+    "llama_kv_cache: layer  19: dev = MTL0",
+    "llama_kv_cache: layer  20: filtered",
+    "llama_kv_cache: layer  21: filtered",
+    "llama_kv_cache: layer  22: filtered",
+    "llama_kv_cache: layer  23: dev = MTL0",
+    "llama_kv_cache: layer  24: filtered",
+    "llama_kv_cache: layer  25: filtered",
+    "llama_kv_cache: layer  26: filtered",
+    "llama_kv_cache: layer  27: dev = MTL0",
+    "llama_kv_cache: layer  28: filtered",
+    "llama_kv_cache: layer  29: filtered",
+    "llama_kv_cache: layer  30: filtered",
+    "llama_kv_cache: layer  31: dev = MTL0",
+    "llama_kv_cache: layer  32: filtered",
+    "llama_kv_cache: layer  33: filtered",
+    "llama_kv_cache: layer  34: filtered",
+    "llama_kv_cache: layer  35: dev = MTL0",
+    "llama_kv_cache: layer  36: filtered",
+    "llama_kv_cache: layer  37: filtered",
+    "llama_kv_cache: layer  38: filtered",
+    "llama_kv_cache: layer  39: dev = MTL0",
+    "llama_kv_cache: layer  40: filtered",
+    "llama_kv_cache: layer  41: filtered",
+    "llama_kv_cache: layer  42: filtered",
+    "llama_kv_cache: layer  43: dev = MTL0",
+    "llama_kv_cache: layer  44: filtered",
+    "llama_kv_cache: layer  45: filtered",
+    "llama_kv_cache: layer  46: filtered",
+    "llama_kv_cache: layer  47: dev = MTL0",
+    "llama_kv_cache: layer  48: filtered",
+    "llama_kv_cache: layer  49: filtered",
+    "llama_kv_cache: layer  50: filtered",
+    "llama_kv_cache: layer  51: dev = MTL0",
+    "llama_kv_cache: layer  52: filtered",
+    "llama_kv_cache: layer  53: filtered",
+    "llama_kv_cache: layer  54: filtered",
+    "llama_kv_cache: layer  55: dev = MTL0",
+    "llama_kv_cache: layer  56: filtered",
+    "llama_kv_cache: layer  57: filtered",
+    "llama_kv_cache: layer  58: filtered",
+    "llama_kv_cache: layer  59: dev = MTL0",
+    "llama_kv_cache: layer  60: filtered",
+    "llama_kv_cache: layer  61: filtered",
+    "llama_kv_cache: layer  62: filtered"
+   ],
+   "stderr_tail": "ggml_metal_device_init: tensor API disabled for pre-M5 and pre-A19 devices\nggml_metal_library_init: using embedded metal library\nggml_metal_library_compile_all: compiled 'fa_aux' library in 0.001 sec\nggml_metal_library_compile_all: compiled 'fa_f16' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_f32' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.004 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.011 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.010 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.016 sec\nggml_metal_library_compile_all: compiled 'mul_mv' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'mul_mm' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'quantize' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'softmax' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'norm' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'unary' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'binbcast' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.006 sec\nggml_metal_library_compile_all: loaded 36 libraries from embedded data in 0.017 sec (max single = 0.016 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M1 Ultra)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple7  (1007)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 121634.82 MB",
+   "stderr_log": {
+    "contexts": [],
+    "model_buffers": [],
+    "clips": [],
+    "vision": {},
+    "image_tokens": [],
+    "bundle": null,
+    "preflight": [],
+    "errors": []
+   }
+  },
+  "262144": {
+   "n_ctx": 262144,
+   "n_rs_seq": 5,
+   "context_options": {
+    "n_ctx": 262144,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_seq_max": 1,
+    "n_rs_seq": 5,
+    "n_outputs_max": 0,
+    "n_outputs_max_per_seq": 1,
+    "n_threads": 15,
+    "n_threads_batch": 20,
+    "rope_scaling_type": "unspecified",
+    "flash_attn": "auto",
+    "rope_freq_base": 0.0,
+    "rope_freq_scale": 0.0,
+    "yarn_ext_factor": -1.0,
+    "yarn_attn_factor": 1.0,
+    "yarn_beta_fast": 32.0,
+    "yarn_beta_slow": 1.0,
+    "yarn_orig_ctx": 0,
+    "embeddings": false,
+    "offload_kqv": true,
+    "no_perf": false,
+    "swa_full": false,
+    "kv_unified": true
+   },
+   "error": null,
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "1",
+      "n_ctx": "262144",
+      "n_ctx_seq": "262144",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "5",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 0.0
+     },
+     "kv_lines": [
+      {
+       "mib": 16384.0,
+       "cells": 262144,
+       "layers": 16,
+       "seqs": "1/1"
+      }
+     ],
+     "rs": {
+      "0": 0.0
+     },
+     "compute": {
+      "0": 2418.52,
+      "host": 594.06
+     },
+     "output": {
+      "host": 0.95
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CPU",
+      "MTL0",
+      "MTL0",
+      "MTL0",
+      "CPU",
+      "CPU"
+     ],
+     "rs_total_mib": 897.75
+    }
+   ],
+   "log_excerpt": [
+    "print_info: no_alloc              = 1",
+    "llama_context: constructing llama_context",
+    "llama_context: n_seq_max             = 1",
+    "llama_context: n_ctx                 = 262144",
+    "llama_context: n_ctx_seq             = 262144",
+    "llama_context: n_batch               = 2048",
+    "llama_context: n_ubatch              = 512",
+    "llama_context: causal_attn           = 1",
+    "llama_context: flash_attn            = auto",
+    "llama_context: kv_unified            = true",
+    "llama_context: freq_base             = 10000000.0",
+    "llama_context: freq_scale            = 1",
+    "llama_context: n_rs_seq              = 5",
+    "llama_context: n_outputs_max         = 2048",
+    "llama_context: n_outputs_max_per_seq = 1",
+    "llama_context:        CPU  output buffer size =     0.95 MiB",
+    "llama_kv_cache: layer   0: filtered",
+    "llama_kv_cache: layer   1: filtered",
+    "llama_kv_cache: layer   2: filtered",
+    "llama_kv_cache: layer   3: dev = MTL0",
+    "llama_kv_cache: layer   4: filtered",
+    "llama_kv_cache: layer   5: filtered",
+    "llama_kv_cache: layer   6: filtered",
+    "llama_kv_cache: layer   7: dev = MTL0",
+    "llama_kv_cache: layer   8: filtered",
+    "llama_kv_cache: layer   9: filtered",
+    "llama_kv_cache: layer  10: filtered",
+    "llama_kv_cache: layer  11: dev = MTL0",
+    "llama_kv_cache: layer  12: filtered",
+    "llama_kv_cache: layer  13: filtered",
+    "llama_kv_cache: layer  14: filtered",
+    "llama_kv_cache: layer  15: dev = MTL0",
+    "llama_kv_cache: layer  16: filtered",
+    "llama_kv_cache: layer  17: filtered",
+    "llama_kv_cache: layer  18: filtered",
+    "llama_kv_cache: layer  19: dev = MTL0",
+    "llama_kv_cache: layer  20: filtered",
+    "llama_kv_cache: layer  21: filtered",
+    "llama_kv_cache: layer  22: filtered",
+    "llama_kv_cache: layer  23: dev = MTL0",
+    "llama_kv_cache: layer  24: filtered",
+    "llama_kv_cache: layer  25: filtered",
+    "llama_kv_cache: layer  26: filtered",
+    "llama_kv_cache: layer  27: dev = MTL0",
+    "llama_kv_cache: layer  28: filtered",
+    "llama_kv_cache: layer  29: filtered",
+    "llama_kv_cache: layer  30: filtered",
+    "llama_kv_cache: layer  31: dev = MTL0",
+    "llama_kv_cache: layer  32: filtered",
+    "llama_kv_cache: layer  33: filtered",
+    "llama_kv_cache: layer  34: filtered",
+    "llama_kv_cache: layer  35: dev = MTL0",
+    "llama_kv_cache: layer  36: filtered",
+    "llama_kv_cache: layer  37: filtered",
+    "llama_kv_cache: layer  38: filtered",
+    "llama_kv_cache: layer  39: dev = MTL0",
+    "llama_kv_cache: layer  40: filtered",
+    "llama_kv_cache: layer  41: filtered",
+    "llama_kv_cache: layer  42: filtered",
+    "llama_kv_cache: layer  43: dev = MTL0",
+    "llama_kv_cache: layer  44: filtered",
+    "llama_kv_cache: layer  45: filtered",
+    "llama_kv_cache: layer  46: filtered",
+    "llama_kv_cache: layer  47: dev = MTL0",
+    "llama_kv_cache: layer  48: filtered",
+    "llama_kv_cache: layer  49: filtered",
+    "llama_kv_cache: layer  50: filtered",
+    "llama_kv_cache: layer  51: dev = MTL0",
+    "llama_kv_cache: layer  52: filtered",
+    "llama_kv_cache: layer  53: filtered",
+    "llama_kv_cache: layer  54: filtered",
+    "llama_kv_cache: layer  55: dev = MTL0",
+    "llama_kv_cache: layer  56: filtered",
+    "llama_kv_cache: layer  57: filtered",
+    "llama_kv_cache: layer  58: filtered",
+    "llama_kv_cache: layer  59: dev = MTL0",
+    "llama_kv_cache: layer  60: filtered",
+    "llama_kv_cache: layer  61: filtered",
+    "llama_kv_cache: layer  62: filtered",
+    "llama_kv_cache: layer  63: dev = MTL0"
+   ],
+   "stderr_tail": "ggml_metal_device_init: tensor API disabled for pre-M5 and pre-A19 devices\nggml_metal_library_init: using embedded metal library\nggml_metal_library_compile_all: compiled 'fa_aux' library in 0.001 sec\nggml_metal_library_compile_all: compiled 'fa_f16' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_f32' library in 0.002 sec\nggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.004 sec\nggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.003 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.011 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.010 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.017 sec\nggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.015 sec\nggml_metal_library_compile_all: compiled 'mul_mv' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.013 sec\nggml_metal_library_compile_all: compiled 'mul_mm' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'quantize' library in 0.006 sec\nggml_metal_library_compile_all: compiled 'softmax' library in 0.009 sec\nggml_metal_library_compile_all: compiled 'norm' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'unary' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'binbcast' library in 0.011 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.011 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.014 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.007 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.005 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.005 sec\nggml_metal_library_compile_all: loaded 36 libraries from embedded data in 0.017 sec (max single = 0.017 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M1 Ultra)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple7  (1007)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 121634.82 MB",
+   "stderr_log": {
+    "contexts": [],
+    "model_buffers": [],
+    "clips": [],
+    "vision": {},
+    "image_tokens": [],
+    "bundle": null,
+    "preflight": [],
+    "errors": []
+   }
+  }
+ },
+ "finished": "2026-12-20T18:21:54"
+}

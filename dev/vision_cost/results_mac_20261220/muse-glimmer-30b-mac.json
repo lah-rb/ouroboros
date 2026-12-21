@@ -1,0 +1,18 @@
+{
+ "schema": "vision_cost/1",
+ "config": "muse-glimmer-30b-mac",
+ "config_arg": "muse-glimmer-30b-mac",
+ "host": "Mac",
+ "platform": "macOS-27.2.1-arm64-arm-64bit",
+ "memory_kind": "unified (Metal)",
+ "started": "2026-12-20T18:15:04",
+ "repo_head": "88a3e7c6648b3682018877e39908dd2a64e520d0",
+ "units": "MiB unless a key says bytes",
+ "notes": [],
+ "governor": {
+  "error": "exit 1",
+  "stderr_tail": "Traceback (most recent call last):\n  File \"/Users/lah-rb/Repos/ouroboros/dev/vision_cost/measure_vision_cost.py\", line 1791, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/Users/lah-rb/Repos/ouroboros/dev/vision_cost/measure_vision_cost.py\", line 1777, in main\n    internal_price(a.internal_price, a.held_window)\n  File \"/Users/lah-rb/Repos/ouroboros/dev/vision_cost/measure_vision_cost.py\", line 1410, in internal_price\n    per_tok = kv_bytes_per_token(str(m.path), m.kv_bytes_per_token_measured)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/lah-rb/Repos/ouroboros/llmvp/core/context_probe.py\", line 322, in kv_bytes_per_token\n    kv, _ = gguf_geometry.read(model_path)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/lah-rb/Repos/ouroboros/llmvp/onboarding/gguf_geometry.py\", line 129, in read\n    with open(path, \"rb\") as f:\n         ^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '/Users/lah-rb/.lmstudio/models/meta-models/Muse-Glimmer-30B-GGUF/muse-glimmer-30B-kquant-dynamic.gguf'\n",
+  "stdout_tail": ""
+ },
+ "outcome": "pricing failed"
+}

@@ -1,0 +1,190 @@
+{
+ "schema": "vision_cost/1",
+ "config": "gemma-4-12b-3060-vl",
+ "config_arg": "gemma-4-12b-3060-vl",
+ "host": "ai-debian",
+ "platform": "Linux-6.12.117+deb13-amd64-x86_64-with-glibc2.41",
+ "memory_kind": "discrete (CUDA)",
+ "started": "2026-12-21T01:13:51",
+ "repo_head": "88a3e7c6648b3682018877e39908dd2a64e520d0",
+ "units": "MiB unless a key says bytes",
+ "notes": [],
+ "governor": {
+  "config": {
+   "name": "gemma-4-12b-3060-vl",
+   "path": "/home/lah-rb/models/gemma-4-12b-it-qat/gemma-4-12b-it-qat-q4_0.gguf",
+   "mmproj_path": "/home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf",
+   "n_ctx": 16384,
+   "model_max_context": 262144,
+   "stream_context_limit": 16384,
+   "vision_n_ctx": 32768,
+   "vision_pool_size": 1,
+   "vision_encoders": 1,
+   "vision_batched": false,
+   "vision_paths": [
+    "private"
+   ],
+   "vision_image_max_tokens": 512,
+   "vision_max_image_bytes": 33554432,
+   "vision_projector_gpu": true,
+   "vision_projector_device": "CUDA0",
+   "vision_first_request_bytes": null,
+   "split_mode": "none",
+   "tensor_split": null,
+   "main_gpu": 0,
+   "split_devices": [
+    0
+   ],
+   "n_batch": 2048,
+   "n_ubatch": 512,
+   "flash_attn_type": "auto",
+   "swa_full": false,
+   "kv_bytes_per_token_measured": 51200,
+   "cache_strategy": "windowed_batched",
+   "seats": 1,
+   "speculative_type": null,
+   "host": "0.0.0.0",
+   "port": 8008,
+   "knowledge_images": false
+  },
+  "gpu_devices": [
+   {
+    "index": 0,
+    "name": "CUDA0",
+    "description": "NVIDIA GeForce RTX 3060",
+    "free_bytes": 12204769280,
+    "total_bytes": 12622168064
+   }
+  ],
+  "kv_bytes_per_token_priced": 51200,
+  "projector_device": 0,
+  "vision_copies": {
+   "at_load": 0,
+   "lazy": 1,
+   "contexts": 1
+  },
+  "unmeasured_encoder_bytes": 1610612736,
+  "vision_cost_bytes": {
+   "projector_at_load": 0,
+   "projector_lazy": 175115616,
+   "contexts_lazy": 1677721600,
+   "total": 1852837216
+  },
+  "governor_first_request_bytes": {
+   "private": {
+    "0": 3463449952
+   }
+  },
+  "governor_first_request_all_paths_bytes": {
+   "0": 3463449952
+  },
+  "need_by_device_bytes": {
+   "0": 11278190048
+  },
+  "formula_first_request_bytes": {
+   "private": {
+    "0": 3463449952
+   }
+  },
+  "held_change": {
+   "vision_n_ctx": 16384,
+   "window_source": "stream_context_limit",
+   "vision_cost_bytes": {
+    "projector_at_load": 0,
+    "projector_lazy": 175115616,
+    "contexts_lazy": 838860800,
+    "total": 1013976416
+   },
+   "formula_first_request_bytes": {
+    "private": {
+     "0": 2624589152
+    }
+   }
+  },
+  "stderr_tail": "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 12037 MiB):\n  Device 0: NVIDIA GeForce RTX 3060, compute capability 8.6, VMM: yes, VRAM: 12037 MiB",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  }
+ },
+ "config_facts": {
+  "name": "gemma-4-12b-3060-vl",
+  "path": "/home/lah-rb/models/gemma-4-12b-it-qat/gemma-4-12b-it-qat-q4_0.gguf",
+  "mmproj_path": "/home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf",
+  "n_ctx": 16384,
+  "model_max_context": 262144,
+  "stream_context_limit": 16384,
+  "vision_n_ctx": 32768,
+  "vision_pool_size": 1,
+  "vision_encoders": 1,
+  "vision_batched": false,
+  "vision_paths": [
+   "private"
+  ],
+  "vision_image_max_tokens": 512,
+  "vision_max_image_bytes": 33554432,
+  "vision_projector_gpu": true,
+  "vision_projector_device": "CUDA0",
+  "vision_first_request_bytes": null,
+  "split_mode": "none",
+  "tensor_split": null,
+  "main_gpu": 0,
+  "split_devices": [
+   0
+  ],
+  "n_batch": 2048,
+  "n_ubatch": 512,
+  "flash_attn_type": "auto",
+  "swa_full": false,
+  "kv_bytes_per_token_measured": 51200,
+  "cache_strategy": "windowed_batched",
+  "seats": 1,
+  "speculative_type": null,
+  "host": "0.0.0.0",
+  "port": 8008,
+  "knowledge_images": false
+ },
+ "adapter": {
+  "mmproj_path": "/home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf",
+  "file_mib": 167.0
+ },
+ "image": {
+  "width": 4096,
+  "height": 4096,
+  "png_bytes": 337150,
+  "vision_max_image_bytes": 33554432
+ },
+ "memory": {
+  "pre_boot": {
+   "t": 1797815632.34,
+   "cards": {
+    "0": {
+     "used_mib": 294,
+     "total_mib": 12288
+    }
+   },
+   "process_mib": {},
+   "others": [
+    {
+     "pid": 779,
+     "card": 0,
+     "mib": 288
+    }
+   ]
+  }
+ },
+ "boot": {
+  "stdout_tail": "\u2139\ufe0f Removing stale PID file (no live server owns it)\n\u2705 Server started in background (PID: 114041)\n   Logs: logs/llmvp_server.log\n",
+  "stderr_tail": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros/llmvp/llmvp.py\", line 174, in <module>\n    sys.exit(main())\n             ~~~~^^\n  File \"/home/lah-rb/ouroboros/llmvp/llmvp.py\", line 170, in main\n    return api_main()\n  File \"/home/lah-rb/ouroboros/llmvp/api/main.py\", line 579, in main\n    start_background_server()\n    ~~~~~~~~~~~~~~~~~~~~~~~^^\n  File \"/home/lah-rb/ouroboros/llmvp/api/main.py\", line 197, in start_background_server\n    raise RuntimeError(\n    ...<2 lines>...\n    ) from None\nRuntimeError: \u274c Server did not start: the server process exited with code 3. Last lines of logs/llmvp_server.log:\n    ...<5 lines>...\n        hint,\n        ^^^^^\n    )\n    ^\n  File \"/home/lah-rb/ouroboros/llmvp/inference/backends/llama_cpp_backend.py\", line 3741, in _preflight_on_cards\n    raise RuntimeError(\n    ...<2 lines>...\n    )\nRuntimeError: KV preflight REFUSED on the cards: gemma-4-12b-3060-vl needs 10.5 GB on CUDA0 (loading it and its first vision request); CUDA0 has 11.4 GB free now, and keeps 1.0 GB of headroom. Unload something on that device, lower its n_ctx or vision_pool_size, or pin it elsewhere with main_gpu. KV computed from MEASURED bytes/token. The first vision request on the private path is PRICED, not measured (vision_first_request_bytes unset: its projector copies plus 1.5 GiB of encoder allowance each, a guess from muse's encoder); measuring it on this machine (reference.yaml) replaces the price.\n\nERROR:    Application startup failed. Exiting.\n",
+  "returncode": 1,
+  "pid": 114041,
+  "log_tail": "ch=gemma4, add_bos=True, bos='<bos>' (id=2), eos='<eos>' (id=1), has_thinking=True\n2026-12-21 01:13:54,244 INFO \u2705 Thinking: config and metadata agree (thinking=True)\n2026-12-21 01:13:54,244 INFO Loaded format schema for gemma (Google Gemma 4)\n2026-12-21 01:13:54,244 INFO \ud83d\udcce EOS note: schema gen_stop='<turn|>', metadata eos='<eos>' (may differ for families with role-specific stop tokens)\n2026-12-21 01:13:54,244 INFO \ud83d\udd27 Creating llama.cpp backend\n2026-12-21 01:13:54,244 INFO \ud83d\udd27 Initializing llama_cpp backend\n2026-12-21 01:14:08,339 INFO \ud83e\uddee KV preflight: using MEASURED 0.05 MB/token (config) instead of the 0.67 MB/token header formula\n2026-12-21 01:14:08,342 INFO \ud83d\udc41  Vision adds 1.85GB to the preflight (1 projector copies + 1 x 32768-token contexts)\n2026-12-21 01:14:08,348 ERROR \u274c Startup failed: KV preflight REFUSED on the cards: gemma-4-12b-3060-vl needs 10.5 GB on CUDA0 (loading it and its first vision request); CUDA0 has 11.4 GB free now, and keeps 1.0 GB of headroom. Unload something on that device, lower its n_ctx or vision_pool_size, or pin it elsewhere with main_gpu. KV computed from MEASURED bytes/token. The first vision request on the private path is PRICED, not measured (vision_first_request_bytes unset: its projector copies plus 1.5 GiB of encoder allowance each, a guess from muse's encoder); measuring it on this machine (reference.yaml) replaces the price.\nERROR:    Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros/llmvp/.venv/lib/python3.13/site-packages/starlette/routing.py\", line 638, in lifespan\n    async with self.lifespan_context(app) as maybe_state:\n               ~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/usr/lib/python3.13/contextlib.py\", line 214, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/lah-rb/ouroboros/llmvp/.venv/lib/python3.13/site-packages/fastapi/routing.py\", line 216, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ~~~~~~~~~~~~~~~~^^^^^\n  File \"/home/lah-rb/ouroboros/llmvp/.venv/lib/python3.13/site-packages/fastapi/routing.py\", line 241, in __aenter__\n    await self._router._startup()\n  File \"/home/lah-rb/ouroboros/llmvp/.venv/lib/python3.13/site-packages/fastapi/routing.py\", line 4884, in _startup\n    await handler()\n  File \"/home/lah-rb/ouroboros/llmvp/api/graphql_api.py\", line 2192, in startup_event\n    await initialize_server_async()\n  File \"/home/lah-rb/ouroboros/llmvp/core/lifecycle.py\", line 118, in initialize_server_async\n    backend = await initialize_backend_async(get_config())\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/lah-rb/ouroboros/llmvp/inference/backends/factory.py\", line 132, in initialize_backend_async\n    await backend.initialize()\n  File \"/home/lah-rb/ouroboros/llmvp/inference/backends/llama_cpp_backend.py\", line 3412, in initialize\n    self._kv_preflight()\n    ~~~~~~~~~~~~~~~~~~^^\n  File \"/home/lah-rb/ouroboros/llmvp/inference/backends/llama_cpp_backend.py\", line 3981, in _kv_preflight\n    self._preflight_on_cards(\n    ~~~~~~~~~~~~~~~~~~~~~~~~^\n        placement.cards,\n        ^^^^^^^^^^^^^^^^\n    ...<5 lines>...\n        hint,\n        ^^^^^\n    )\n    ^\n  File \"/home/lah-rb/ouroboros/llmvp/inference/backends/llama_cpp_backend.py\", line 3741, in _preflight_on_cards\n    raise RuntimeError(\n    ...<2 lines>...\n    )\nRuntimeError: KV preflight REFUSED on the cards: gemma-4-12b-3060-vl needs 10.5 GB on CUDA0 (loading it and its first vision request); CUDA0 has 11.4 GB free now, and keeps 1.0 GB of headroom. Unload something on that device, lower its n_ctx or vision_pool_size, or pin it elsewhere with main_gpu. KV computed from MEASURED bytes/token. The first vision request on the private path is PRICED, not measured (vision_first_request_bytes unset: its projector copies plus 1.5 GiB of encoder allowance each, a guess from muse's encoder); measuring it on this machine (reference.yaml) replaces the price.\n\nERROR:    Application startup failed. Exiting.\n"
+ },
+ "outcome": "boot failed: the server exited"
+}
