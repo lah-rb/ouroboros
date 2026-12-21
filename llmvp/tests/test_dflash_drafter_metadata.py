@@ -1,11 +1,15 @@
 """A DFlash drafter is loaded with its own metadata overrides
-(model.speculative_draft_kv_overrides) and attends as its file says
-(dflash.attention.causal), as llama.cpp's own loop does. (The fork's ctypes
-override array and its three tests went with the fork on 2026-12-11; ouro's
-Model takes the overrides as a dict: tests/test_kv_overrides.py.)"""
+(model.speculative_draft_kv_overrides), attends as its file says
+(dflash.attention.causal) and, with a selector, reads its lattice for every
+row of a draft that asks llama.cpp for no logits -- as llama.cpp's own loop
+does. (The fork's ctypes override array and its three tests went with the fork
+on 2026-12-11; ouro's Model takes the overrides as a dict:
+tests/test_kv_overrides.py.)"""
 
+import ctypes
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 
@@ -33,6 +37,25 @@ class _Target:
 
     memory_seq_rm = memory_seq_cp = memory_seq_add = lambda self, *a: True
     memory_seq_div = memory_seq_keep = memory_clear = lambda self, *a: None
+
+
+class _Batch:
+    """ouro_llama's Batch as draft() fills it: (token, pos, seqs, logits)."""
+
+    def __init__(self):
+        self.rows = []
+
+    def reset(self):
+        self.rows.clear()
+
+    def n_tokens(self):
+        return len(self.rows)
+
+    def pos(self, i):
+        return self.rows[i][1]
+
+    def add_token(self, token, pos, seqs, logits):
+        self.rows.append((token, pos, tuple(seqs), logits))
 
 
 def _drafter(binding, *, meta=None, selector=0, kv_overrides=None, n_max=3):
@@ -64,8 +87,19 @@ def _drafter(binding, *, meta=None, selector=0, kv_overrides=None, n_max=3):
             return dict(meta or {})
 
     class _Context:
+        """A draft decode hands its outputs to the host the way
+        llama_context::decode does for a DFlash graph (one ubatch, rows in
+        batch order). The graph computes the nextn slot for EVERY row: no
+        step of it drops a row that is not an output. Logits are copied for
+        the output rows only. The slot, MASKED, is copied for as many rows as
+        there are outputs, the graph's first ones; UNMASKED, for every row.
+        Host rows nothing was copied to keep what they held."""
+
         def __init__(self, model, options, other=None):
             self.options, self.other, self.causal = options, other, None
+            self.graph = None  # the slot's rows as the graph computes them
+            self.host = None  # llama.cpp's host buffer for the slot
+            self.logit_rows = 0  # rows of logits copied to the host
             built["contexts"].append(self)
 
         def set_embeddings_nextn(self, value, masked):
@@ -74,9 +108,22 @@ def _drafter(binding, *, meta=None, selector=0, kv_overrides=None, n_max=3):
         def set_causal_attn(self, value):
             self.causal = value
 
+        def decode(self, batch):
+            n_out = sum(1 for row in batch.rows if row[3])
+            self.logit_rows += n_out
+            n_slot = n_out if self.nextn[1] else batch.n_tokens()
+            self.host[:n_slot] = self.graph[:n_slot]
+            return 0
+
+        def get_embeddings_nextn(self):
+            return self.host.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+        def memory_seq_rm(self, *a):
+            return True
+
     binding.module.Model = _Model
     binding.module.Context = _Context
-    binding.module.Batch = lambda *a: built["batches"].append(a) or SimpleNamespace()
+    binding.module.Batch = lambda *a: built["batches"].append(a) or _Batch()
     target = _Target()
     primary = SimpleNamespace(
         model_options={
@@ -164,6 +211,55 @@ def test_a_selector_drafter_on_a_bundle_that_cannot_read_it_is_refused(
         _drafter(ouro_test_binding, meta={"qwen4.selector_top_k": 8}, selector=None)
     d, _, _ = _drafter(ouro_test_binding, selector=None)  # a plain drafter loads
     assert d.selector_top_k == 0
+
+
+@pytest.mark.parametrize(
+    "selector, masked", [(0, True), (8, False)], ids=["plain", "selector"]
+)
+def test_only_a_selector_drafter_reads_the_nextn_slot_unmasked(
+    ouro_test_binding, selector, masked
+):
+    """Unmasked, llama.cpp copies the slot for every row, output or not; the
+    first kind reads no slot and keeps the mode it always had."""
+    _, built, _ = _drafter(ouro_test_binding, selector=selector)
+    (ctx,) = built["contexts"]
+    assert ctx.nextn == (True, masked)
+
+
+def _lattice_row(cands, table, width=64):
+    """One row of the slot: the candidates, then the score of each candidate
+    given the candidate taken before it (table[pred][cand])."""
+    row = np.zeros(width, dtype=np.float32)
+    k = len(cands)
+    row[:k] = cands
+    for pred in range(k):
+        row[k + pred * k : k + (pred + 1) * k] = table[pred]
+    return row
+
+
+def test_a_selector_drafter_walks_its_whole_lattice_with_no_logits_copied(
+    ouro_test_binding,
+):
+    """Its draft rows are not outputs, so llama.cpp copies no logits to the
+    host: rows x n_vocab floats a draft that the walk never read (4.97 MB for
+    Qwen3.8-27B at one stream, block 4, until 2026-12-21). Every row of the
+    lattice still arrives, the slot being read unmasked. Rows taken out of
+    the outputs with the slot still masked would copy none of it: the walk
+    would read what the host buffer held before (zeros here) and draft
+    badly, which only acceptance would show."""
+    d, built, _ = _drafter(ouro_test_binding, selector=2)
+    (ctx,) = built["contexts"]
+    block = [
+        np.zeros(64, dtype=np.float32),  # the anchor's row: nothing to read
+        _lattice_row([70, 71], [[0.1, 0.9], [0.1, 0.9]]),
+        _lattice_row([80, 81], [[0.2, 0.8], [0.7, 0.3]]),
+        _lattice_row([90, 91], [[0.6, 0.4], [0.1, 0.5]]),
+    ]
+    ctx.graph = np.stack(block + block)
+    ctx.host = np.zeros_like(ctx.graph)
+    # one stream may take three drafts, the other has room for one
+    assert d.draft([(4, 50, 7, 3), (5, 20, 8, 1)]) == {4: [71, 80, 90], 5: [71]}
+    assert ctx.logit_rows == 0, "no logits copied to the host"
 
 
 def test_the_backend_passes_the_drafter_its_config(monkeypatch):

@@ -54,7 +54,9 @@ block in a draft batch to be the SAME length: it reshapes the batch into
 [block, sequences] and aborts the process otherwise (models/dflash2.cpp,
 GGML_ASSERT(n_tokens % n_blocks == 0)), which two streams near their budgets
 would trip. So for such a drafter every block of a draft batch is as long as
-the longest one asked for, and each stream takes the tokens it asked for.
+the longest one asked for, and each stream takes the tokens it asked for. It
+reads no logits: its draft rows are not outputs, and the lattice is read for
+every row all the same (draft(), since 2026-12-21).
 
 PLACEMENT TRAP. The drafter borrows the target's output.weight through
 ctx_other; under tensor split that tensor lives in the meta backend's buffer,
@@ -313,6 +315,15 @@ class DFlashDrafter:
             ),
         )
 
+    @property
+    def walks_lattice(self) -> bool:
+        """A selector drafter (DFlash2) drafts by walking the lattice its
+        selector leaves in the nextn slot and reads no logits; the first kind
+        takes each row's argmax. create_ctx (the slot's mode) and draft()
+        (each row's output flag) both decide from this: rows that are not
+        outputs with the slot masked would bring none of the lattice over."""
+        return self.selector_top_k > 0
+
     # ── context lifecycle ─────────────────────────────────────────
 
     def create_ctx(self, target_ctx: Any) -> None:
@@ -329,7 +340,10 @@ class DFlashDrafter:
         co["n_ubatch"] = min(int(co["n_ubatch"]), DRAFT_BATCH)
         co["swa_full"] = DRAFT_SWA_FULL
         self.ctx = ol.Context(self.model, co, other=target_ctx)
-        self.ctx.set_embeddings_nextn(True, True)
+        # The nextn slot is UNMASKED for a drafter that walks a lattice, whose
+        # draft rows are not outputs (draft()), and masked, as it always was,
+        # for the first kind.
+        self.ctx.set_embeddings_nextn(True, not self.walks_lattice)
         self.ctx.set_causal_attn(self.causal)
         for lid in self.layers:
             target_ctx.set_embeddings_layer_inp(lid, True)
@@ -716,9 +730,34 @@ class DFlashDrafter:
         spans: List[Tuple[int, int, int]] = []  # (seq, first mask row, k)
         # A selector drafter needs equal blocks (module docstring): every
         # block is the longest asked for, and a stream takes its first k.
-        top_k = int(getattr(self, "selector_top_k", 0) or 0)
-        lattice = top_k > 0
+        top_k = self.selector_top_k
+        lattice = self.walks_lattice
         block = max((int(k) for _, _, _, k in items), default=0) if lattice else 0
+        # The first kind reads each mask row's logits, and EVERY row is an
+        # output, the anchor included: llama.cpp drops non-output rows before
+        # the last layer, which a CAUSAL model never notices -- but this
+        # drafter attends across its block non-causally, so dropping the
+        # anchor shifted every mask's prediction one position behind (drafts
+        # read [t1, t1, t2] instead of [t1, t2, t3]: 20% acceptance instead of
+        # 54%, live 2026-10-02). llama.cpp's own loop adds them all with
+        # logits on. (On the trees served since, the DFlash graph drops no
+        # row, but llama_context::decode copies the logits of the graph's
+        # FIRST n_outputs rows: the anchor left out puts each mask one row
+        # behind all the same.)
+        #
+        # A drafter that walks a lattice reads no logits, so its rows are NOT
+        # outputs and llama.cpp copies none of them to the host: rows x
+        # n_vocab floats a draft that the walk never read, until 2026-12-21
+        # (4.97 MB for Qwen3.8-27B's 248,320 at one stream, block 4). The
+        # lattice still arrives whole: the graph computes it for every row,
+        # output or not (build_dflash2_selector asserts the logits are
+        # n_tokens wide), and the slot, unmasked (create_ctx), is copied for
+        # every row and put back in batch order (llama_context::decode,
+        # output_reorder). Read in the three trees that serve one:
+        # fork-b11372, the Mac's b12625 and upstream-b13358. llama.cpp's own
+        # loop does the same (common/speculative.cpp: nextn_masked false, the
+        # block's rows added with output false).
+        row_logits = not lattice
         asked: Dict[int, int] = {}
         for seq, n_past, last, k in items:
             asked[int(seq)] = int(k)
@@ -726,17 +765,10 @@ class DFlashDrafter:
                 k = block
             if b.n_tokens() + 1 + k > self.n_batch:
                 break
-            # EVERY row an output, the anchor included: llama.cpp drops
-            # non-output rows before the last layer, which a CAUSAL model never
-            # notices -- but this drafter attends across its block
-            # non-causally, so dropping the anchor shifted every mask's
-            # prediction one position behind (drafts read [t1, t1, t2]
-            # instead of [t1, t2, t3]: 20% acceptance instead of 54%, live
-            # 2026-10-02). llama.cpp's own loop adds them all with logits on.
-            b.add_token(int(last), int(n_past), [int(seq)], True)
+            b.add_token(int(last), int(n_past), [int(seq)], row_logits)
             first = int(b.n_tokens())
             for j in range(k):
-                b.add_token(self.mask, int(n_past) + 1 + j, [int(seq)], True)
+                b.add_token(self.mask, int(n_past) + 1 + j, [int(seq)], row_logits)
             spans.append((int(seq), first, int(k)))
         try:
             rc = self.ctx.decode(b)

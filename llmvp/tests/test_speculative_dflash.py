@@ -169,6 +169,7 @@ def _bare_drafter():
     d._originals = {}
     d.target = None
     d.ctx = _Ctx()
+    d.selector_top_k = 0  # the first kind
     d.processed = []
     d.process = lambda batch: d.processed.append(batch)
     return d
@@ -320,10 +321,11 @@ class _OuroBatch:
         self.rows.append((token, pos, tuple(seqs), logits))
 
 
-def test_every_draft_row_is_an_output_the_anchor_included():
-    """Live 2026-10-02: with the anchor row's logits off, llama.cpp dropped it
-    before the drafter's last layer; the non-causal block then predicted one
-    position behind ([t1, t1, t2]) and acceptance fell from 54% to 20%."""
+def test_every_row_of_a_plain_draft_is_an_output_the_anchor_included():
+    """The first kind. Live 2026-10-02: with the anchor row's logits off,
+    llama.cpp dropped it before the drafter's last layer; the non-causal block
+    then predicted one position behind ([t1, t1, t2]) and acceptance fell from
+    54% to 20%."""
     from types import SimpleNamespace
 
     d = _bare_drafter()
@@ -638,7 +640,7 @@ def test_a_selector_drafter_makes_every_block_the_same_length():
         (7, 50, (4,)), (999, 51, (4,)), (999, 52, (4,)), (999, 53, (4,)),
         (8, 20, (5,)), (999, 21, (5,)), (999, 22, (5,)), (999, 23, (5,)),
     ]  # fmt: skip
-    assert all(r[3] for r in rows), "equal blocks, every row an output"
+    assert not any(r[3] for r in rows), "no row an output: the walk reads no logits"
     assert out == {4: [71, 80, 90], 5: [71]}, "each takes what it asked for"
     assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
 
