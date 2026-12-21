@@ -2098,9 +2098,16 @@ class BatchedEngine:
 
         # 3. Decode — fatal errors propagate to _run's handler; ret==1 is
         # KV pressure (recoverable): physically truncate every touched seq
-        # back to its mark (sound even if the batch was PARTIALLY applied
-        # across ubatches), rewind bookkeeping, and relieve pressure. Streams
-        # an earlier pass of this step decoded keep what they wrote.
+        # back to its mark, rewind bookkeeping, and relieve pressure. Streams
+        # an earlier pass of this step decoded keep what they wrote. On this
+        # tree ret==1 means the memory's placement check failed before any
+        # compute, so nothing of the batch was applied and the truncation
+        # cuts past each seq's end. A decode that fails PART-WAY returns 2 or
+        # a negative code, which raises (ouro_llama core) into the in-place
+        # rebuild. Do not rely on this truncation for a partly applied batch
+        # on a hybrid: a ring cut that takes back every row of the last
+        # decode is accepted but inexact there (fork-b11372, 2026-12-21:
+        # 0.37-1.47 logits; dev/batched_vision_mrope/).
         ret = self._llama._ctx.decode(batch)
         self._step_decodes += 1
         if self._step_decodes == 1:
