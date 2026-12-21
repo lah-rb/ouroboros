@@ -742,15 +742,26 @@
 # ── V3. GATE IT ──────────────────────────────────────────────────────
 #   cd llmvp && PYTHONPATH=$PWD .venv/bin/python ../dev/batched_vision_mrope/probe.py \
 #       --config <cfg> --image <a real page> --out <dir>
-# Pass: the batched path served it (no failure in the log); a neighbour text stream
-# stays byte-identical while an image installs on another seat; a session holding
-# the image rolls back to the image's end and repeats byte for byte (temperature 0:
-# the probe pins the floors). Until 2026-12-21 the answer was also compared with the
-# private path's byte for byte; that path went, and the probe has no second path to
-# compare with (the records below hold that comparison for the models gated before). A family that keeps earlier reasoning plans no spares, so its
-# checkpoints need --force-spares (measurement only). Records:
-# dev/batched_vision_mrope/results_20261221/. A windowed, non-causal model
-# (gemma) has not been gated on this path yet.
+# (two seats at least: --set resources.max_concurrent_requests=2 on a one-seat
+# config; --set model.vision_batched_max_streams=2 for the image arm.)
+# Pass (temperature 0 throughout: the probe pins the floors off):
+#   • THE REFERENCE is the image answered ALONE on an idle server, served by the
+#     batched path, not empty, and the same again when asked twice;
+#   • the same request answered while a text stream decodes on another seat, and
+#     (when two vision streams are allowed) while a second image request decodes
+#     on another seat, EQUALS THE REFERENCE BYTE FOR BYTE; each arm counts only if
+#     its neighbour was decoding when the request started. The record's
+#     batched.verdict names any arm that differed and where (char and byte);
+#   • a neighbour text stream stays byte-identical while an image installs on
+#     another seat (the neighbour scenario);
+#   • a session holding the image rolls back to the image's end and repeats byte
+#     for byte (the session scenario).
+# (Operator, 2026-12-21, approving the reference once the private path went: until
+# then the answer was compared with the private path's byte for byte, and the
+# records below hold that comparison for the models gated before.) A family that
+# keeps earlier reasoning plans no spares, so its checkpoints need --force-spares
+# (measurement only). Records: dev/batched_vision_mrope/results_20261221/. A
+# windowed, non-causal model (gemma) has not been gated on this path yet.
 #
 # ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
 #   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>
