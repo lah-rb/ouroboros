@@ -41,7 +41,6 @@ def _rig(monkeypatch, split_mode):
         name="muse",
         mmproj_path="mmproj.gguf",
         split_mode=split_mode,
-        vision_batched=True,
         vision_encoders=1,
         vision_image_roots=[],
         vision_max_image_bytes=1024,

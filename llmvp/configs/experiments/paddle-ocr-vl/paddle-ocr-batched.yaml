@@ -30,7 +30,8 @@ app:
 
 model:
   n_ctx: 65536
-  vision_batched: true
+  # (vision_batched: true here until 2026-12-21; the base's projector puts it
+  # on the batched path since, and the key went)
   vision_batched_max_streams: 8
   # Per-stream encode (2026-08-29): 2 mtmd contexts so concurrent crops
   # encode in parallel — encode is the constant 57-73 ms / ~38% of a crop

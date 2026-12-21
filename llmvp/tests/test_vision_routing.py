@@ -13,7 +13,8 @@ Now: the SERVING model's flag decides, whoever it is; a secondary is served on
 its own engine, with only the FSM split (which reads the active config's
 family) left out; each model has its own stream gate, sized by its own
 vision_batched_max_streams, and its own phase record. Since the private path
-went (2026-12-21) a model without vision_batched serves no vision request.
+went (2026-12-21) the projector is the one switch (vision_batched went too): a
+model without one serves no vision request.
 """
 
 from __future__ import annotations
@@ -26,11 +27,10 @@ from core.config import GenerationConfig
 from conftest import batched_vision_rig, make_config, schema_config
 
 
-def _serving(rig, name: str, *, batched: bool = True) -> None:
+def _serving(rig, name: str, *, projector: bool = True) -> None:
     """Give a batched rig's backend the config run_vision_completion reads."""
     rig.mcfg.name = name
-    rig.mcfg.mmproj_path = "mmproj.gguf"
-    rig.mcfg.vision_batched = batched
+    rig.mcfg.mmproj_path = "mmproj.gguf" if projector else None
     rig.backend.config = schema_config(
         model=rig.mcfg,
         generation=GenerationConfig.model_construct(
@@ -129,24 +129,25 @@ async def test_a_secondary_with_batched_vision_is_served_on_its_own_engine(
 
 
 @pytest.mark.asyncio
-async def test_a_secondary_without_batched_vision_is_refused(monkeypatch):
-    """The private path served it until 2026-12-21; since then a model whose
-    config does not set vision_batched serves no vision request, secondary or
-    primary, and says so by name."""
+async def test_a_secondary_without_a_projector_is_refused(monkeypatch):
+    """A model without a projector serves no vision request, secondary or
+    primary, and says so by name. (Until 2026-12-21 a projector without
+    vision_batched went to the private path; with both gone the projector is
+    the one switch.)"""
     from core import inference as ci
 
     rig = batched_vision_rig(monkeypatch, _answer)
-    _serving(rig, "ovis-ocr2", batched=False)
+    _serving(rig, "ovis-ocr2", projector=False)
 
     async def _gb(name=None):
         return rig.backend if name == "ovis-ocr2" else _Untouchable()
 
     async def _batched(*a, **k):  # pragma: no cover — must not be reached
-        raise AssertionError("batched vision entered with the flag off")
+        raise AssertionError("batched vision entered without a projector")
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
     monkeypatch.setattr(ci, "_run_vision_batched", _batched)
-    with pytest.raises(RuntimeError, match="'ovis-ocr2' serves no vision request"):
+    with pytest.raises(RuntimeError, match="vision is not configured for 'ovis-ocr2'"):
         await ci.run_vision_completion(messages=rig.msgs, model="ovis-ocr2")
     assert rig.calls == []
 

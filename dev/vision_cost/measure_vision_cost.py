@@ -1342,7 +1342,6 @@ def internal_price(name: str) -> None:
             "model_max_context": m.model_max_context,
             "stream_context_limit": m.stream_context_limit,
             "vision_encoders": m.vision_encoders,
-            "vision_batched": m.vision_batched,
             "vision_paths": list(m.vision_paths),
             "vision_image_max_tokens": m.vision_image_max_tokens,
             "vision_max_image_bytes": m.vision_max_image_bytes,

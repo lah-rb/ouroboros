@@ -499,7 +499,6 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     model = _model_cfg(1000)
     model.path = gguf_path
     model.mmproj_path = mmproj
-    model.vision_batched = True
     model.vision_encoders = 2
     be = _backend(model)
     be.config.knowledge = SimpleNamespace(images=False)
@@ -711,7 +710,6 @@ def test_a_measured_first_vision_request_replaces_its_price_on_the_card(
         weights=5 * 10**8,
         n_ctx=4096,
         per_tok=1024,
-        vision_batched=True,
         vision_encoders=4,
     )
     mmproj = tmp_path / "mmproj.gguf"
@@ -782,7 +780,6 @@ def test_host_side_bytes_still_meet_the_host_rule(tmp_path, monkeypatch, case):
             weights=10**9,
             per_tok=1024,
             vision_projector_gpu=False,
-            vision_batched=True,  # the vision path, which loads the copy
         )
     weights = model.pop("weights")
     per_tok = model.pop("per_tok")

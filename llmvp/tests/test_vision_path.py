@@ -219,7 +219,6 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
         make_config(
             model_extra={
                 "mmproj_path": "/nonexistent/mmproj.gguf",
-                "vision_batched": True,
                 "vision_image_roots": ["/tmp"],
             }
         )

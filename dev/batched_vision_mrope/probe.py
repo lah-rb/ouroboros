@@ -117,13 +117,11 @@ def build_config(a):
     )
     sets = list(a.set or [])
     keys = {s.partition("=")[0] for s in sets}
-    for key in (
-        "generation.temperature_floor",
-        "generation.session_temp_floor",
-        "model.vision_batched",
-    ):
+    # (model.vision_batched=true was forced here too until 2026-12-21, when the
+    # projector became the one switch and the key went)
+    for key in ("generation.temperature_floor", "generation.session_temp_floor"):
         if key not in keys:
-            sets.append(f"{key}={'true' if key.endswith('batched') else '0'}")
+            sets.append(f"{key}=0")
     for item in sets:
         key, _, value = item.partition("=")
         node = raw

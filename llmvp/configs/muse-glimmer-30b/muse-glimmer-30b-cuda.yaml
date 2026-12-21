@@ -144,7 +144,9 @@ model:
   # with the second 24 GiB card, +0.85 GiB of vision KV). A figure's cells
   # now live in the text pool above (n_ctx 327,680: 40,960 cells a seat).
   # ── BATCHED VISION LEG (2026-08-26, dev/BATCHED_VISION doc) ────────
-  # Vision decodes as ordinary streams in the shared batched context. Until
+  # Vision decodes as ordinary streams in the shared batched context
+  # (vision_batched: true turned it on here from 2026-08-26; since
+  # 2026-12-21 the projector does, for every model, and the key went). Until
   # 2026-12-21 the private vision context was the automatic fallback (an
   # install failure, or every seat still busy after backend_timeout); since
   # then such a request fails as itself (every seat busy: BUSY, the client's
@@ -152,7 +154,6 @@ model:
   # P5 ramp: raise max_streams 1 -> 2 -> 3 watching figs/h, install p95
   # and the batched path's failures in health (vision_fallbacks until
   # 2026-12-21).
-  vision_batched: true
   # 2 -> 3 (P5 ramp step 1, 2026-08-26 21:40; 2-stream soak closed at
   # 415 figs/h, zero faults over 6 h).
   # 3 -> 4 (P5 ramp step 2, 2026-08-27 08:05; 3-stream leg held 510-600

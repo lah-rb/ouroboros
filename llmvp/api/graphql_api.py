@@ -342,9 +342,9 @@ class Capacity:
 def _vision_phase_fields() -> dict:
     """The Capacity type's vision fields: the PRIMARY's (the capacity is its
     engine's), from its own record (backend ``vision_phases``); empty while no
-    backend is up, when its vision is not batched or the record is unreadable
-    (health must never fail on telemetry). A hot secondary's batched requests
-    are in its own record, not here."""
+    backend is up, for a model without a projector, or when the record is
+    unreadable (health must never fail on telemetry). A hot secondary's batched
+    requests are in its own record, not here."""
     try:
         from inference.backends.factory import get_backend
 
@@ -352,7 +352,7 @@ def _vision_phase_fields() -> dict:
         if backend is None:
             return {}
         mcfg = backend.config.model
-        if not mcfg.vision_batched:
+        if not mcfg.mmproj_path:  # no projector: no vision
             return {}
         snap = backend.vision_phases.snapshot()
         live, secs = snap["live"], snap["seconds"]

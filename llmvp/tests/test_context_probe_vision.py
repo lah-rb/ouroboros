@@ -211,7 +211,7 @@ GB = 10**9
 
 def _projector_config(tmp_path) -> "object":
     """A model of 10 GB with a 1 GB projector, 1 MB of KV a token (measured),
-    a 65,536-token window and batched vision with one encoder copy and a
+    a 65,536-token window and (so) batched vision with one encoder copy and a
     measured first-request figure of 2 GB: at n_ctx n the load is 10 GB +
     n/1000 GB of KV, and its vision path 2 GB more whatever n is."""
     weights = tmp_path / "m.gguf"
@@ -234,7 +234,6 @@ def _projector_config(tmp_path) -> "object":
             "seed": -1,
             "verbose": False,
             "swa_full": True,
-            "vision_batched": True,
             "vision_first_request_bytes": {"batched": {0: 2 * GB}},
         },
         "prompt": {},
@@ -281,16 +280,14 @@ def test_the_ladder_counts_the_vision_path_and_measures_with_it(
     assert refused and min(refused) > 49152, "the gate counts the vision path"
 
 
-def test_a_projector_without_a_vision_path_is_probed_as_text(
-    probe, monkeypatch, tmp_path
-):
-    """vision_batched false: the projector serves head images alone, no
-    vision request is served, so none is sent and nothing is counted."""
+def test_a_model_without_a_projector_is_probed_as_text(probe, monkeypatch, tmp_path):
+    """No projector: no vision request is served (the projector is the one
+    switch since 2026-12-21), so none is sent and nothing is counted."""
     import core.config
 
     path = _projector_config(tmp_path)
     raw = yaml.safe_load(path.read_text())
-    raw["model"]["vision_batched"] = False
+    raw["model"]["mmproj_path"] = None
     raw["model"]["vision_first_request_bytes"] = None
     path.write_text(yaml.safe_dump(raw))
     monkeypatch.setattr(

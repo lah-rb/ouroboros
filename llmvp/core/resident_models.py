@@ -289,8 +289,8 @@ class VisionCopies:
     is not one of the pool's: its image budget is knowledge.image_max_tokens.
     ``lazy``: projector copies the first vision request makes: the model's
     one encoder pool (``vision_encoders`` copies; backend ``vision_encoders``),
-    which batched vision leases from, and only a model that serves vision
-    requests builds (ModelConfig.vision_paths).
+    which batched vision leases from. Every model with a projector serves
+    vision requests (since 2026-12-21), so every one builds it.
 
     An image's cells live in the text pool (n_ctx), so the vision path adds no
     KV of its own. (Until 2026-12-21 the private path's single-sequence
@@ -312,7 +312,7 @@ def vision_copies(config: Any) -> VisionCopies:
         return VisionCopies(at_load=0, lazy=0)
     return VisionCopies(
         at_load=1 if config.knowledge.images else 0,
-        lazy=mcfg.vision_encoders if mcfg.vision_paths else 0,
+        lazy=mcfg.vision_encoders,
     )
 
 

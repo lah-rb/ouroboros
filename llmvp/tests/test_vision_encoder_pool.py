@@ -40,7 +40,7 @@ def mtmd(monkeypatch):
     return _Mtmd
 
 
-def _backend(*, encoders=1, batched=True):
+def _backend(*, encoders=1):
     config = SimpleNamespace(
         cache_strategy="batched",
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
@@ -50,7 +50,6 @@ def _backend(*, encoders=1, batched=True):
             name="paddle",
             mmproj_path="/proj.gguf",
             vision_encoders=encoders,
-            vision_batched=batched,
         ),
     )
     b = LlamaCppBackend(schema_config(config))

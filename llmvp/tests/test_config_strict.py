@@ -295,12 +295,24 @@ def test_each_key_that_went_with_the_private_vision_path_is_refused(section, key
     assert f"the batched vision equivalent is {equivalent}" in expected
 
 
+@pytest.mark.parametrize("value", [True, False])
+def test_vision_batched_is_refused_naming_the_projector(value):
+    """vision_batched went with the private path (2026-12-21): its one useful
+    value was true, and the projector says it. Either value is refused by
+    name, pointing at mmproj_path; nothing is migrated."""
+    with pytest.raises(ValidationError) as err:
+        Config(**_raw(model={"vision_batched": value}))
+    assert (
+        "model.vision_batched went with the private vision path on 2026-12-21; "
+        "the batched vision equivalent is model.mmproj_path"
+    ) in str(err.value)
+
+
 def test_a_batched_first_request_figure_is_no_removed_key():
     """The figure's surviving member loads; only the private one is refused."""
     raw = _raw(
         model={
             "mmproj_path": "/p.gguf",
-            "vision_batched": True,
             "vision_first_request_bytes": {"batched": {0: 1}},
         }
     )

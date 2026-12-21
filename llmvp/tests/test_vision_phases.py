@@ -113,7 +113,7 @@ def test_the_capacity_type_carries_the_primarys_phases(monkeypatch):
     r.begin("install")
     primary = SimpleNamespace(
         config=SimpleNamespace(
-            model=SimpleNamespace(vision_batched=True, vision_batched_max_streams=4)
+            model=SimpleNamespace(mmproj_path="/p.gguf", vision_batched_max_streams=4)
         ),
         vision_phases=tr,
     )
@@ -123,7 +123,7 @@ def test_the_capacity_type_carries_the_primarys_phases(monkeypatch):
     assert fields["vision_installing"] == 1 and fields["vision_decoding"] == 0
     cap = ga.Capacity(**fields)
     assert cap.vision_install_s >= 0.0
-    primary.config.model.vision_batched = False
+    primary.config.model.mmproj_path = None  # no projector: no vision
     assert ga._vision_phase_fields() == {}
     monkeypatch.setattr(factory, "get_backend", lambda: None)  # none up yet
     assert ga._vision_phase_fields() == {}

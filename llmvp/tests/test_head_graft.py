@@ -249,9 +249,14 @@ def test_a_reasoning_head_that_cannot_be_built_turns_head_swap_off(monkeypatch, 
 
 
 def test_batched_vision_gets_an_empty_head_that_takes_no_band_seq(monkeypatch):
-    b = _pinning(monkeypatch, vision_batched=True, mmproj_path="/p.gguf")
+    """Every model with a projector serves images on the batched path (the
+    projector is the one switch since 2026-12-21: vision_batched went), so it
+    gets the vision head; a model without one does not."""
+    b = _pinning(monkeypatch, mmproj_path="/p.gguf")
     heads, _ = b._pin_batched_heads()
     assert (heads["vision"].seq, heads["vision"].tokens) == (-1, [])
+    heads, _ = _pinning(monkeypatch)._pin_batched_heads()
+    assert "vision" not in heads
 
 
 def test_heads_past_the_planned_window_reserve_are_refused(monkeypatch):

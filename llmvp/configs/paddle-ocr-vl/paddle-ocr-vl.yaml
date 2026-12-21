@@ -124,9 +124,8 @@ model:
   # seats (resources.max_concurrent_requests) and vision_batched_max_streams.
   n_ctx: 4096
   model_max_context: 131072  # trained range: GGUF header paddleocr.context_length 131072 (read 2026-12-20)
-  # The only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2): crops install on a seat of
-  # the text pool above.
-  vision_batched: true
+  # Batched vision, the only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2), for every
+  # model with a projector (mmproj_path above): crops install on a seat of the text pool above.
   # UNTIL 2026-12-21 a pool of private vision contexts, vision_pool_size 2 x vision_n_ctx 32768, and
   # MEASURED to be the right width: swept on the real tool over real PDFs, iso-memory (2 x 32768 11.26
   # pages/min, 4 x 16384 10.37, 8 x 8192 10.82). WIDTH BOUGHT NOTHING: an OCR request is ~80% FIXED

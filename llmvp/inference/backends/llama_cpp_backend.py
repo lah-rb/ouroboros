@@ -1239,8 +1239,10 @@ class LlamaCppBackend:
         seq_map = self._batched_seq_map()
 
         heads: Dict[str, PersonaHead] = {}
-        if self.config.model.vision_batched:
-            # BATCHED VISION: a synthetic persona with an EMPTY head.
+        if self.config.model.mmproj_path:
+            # BATCHED VISION (every model with a projector, since 2026-12-21;
+            # model.vision_batched until then): a synthetic persona with an
+            # EMPTY head.
             # prepare_seat skips the memory_seq_cp entirely when a head
             # holds zero tokens, so no band seq is consumed (seq=-1 is
             # never dereferenced) and the seq map is untouched — a vision

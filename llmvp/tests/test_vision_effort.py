@@ -183,7 +183,7 @@ async def test_the_batched_path_gets_the_resolution_and_the_response_reports_it(
     from core import inference as ci
     from inference.vision_batched import VisionEffort
 
-    be = _backend(_muse_cfg(vision_batched=True))
+    be = _backend(_muse_cfg())
     seen = []
 
     async def _gb(model=None):

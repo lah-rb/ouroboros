@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.config import GenerationConfig
+
 
 def test_the_shared_intake_serves_one_user_message_and_refuses_history(monkeypatch):
     from core import inference as ci
@@ -62,7 +64,6 @@ async def test_a_request_with_no_image_is_refused_before_the_model(monkeypatch):
             model=SimpleNamespace(
                 mmproj_path="/p.gguf",
                 name="m",
-                vision_batched=True,
                 vision_image_roots=[],
                 vision_max_image_bytes=1024,
             )
@@ -98,36 +99,56 @@ _IMAGE = {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="
 
 
 @pytest.mark.asyncio
-async def test_a_model_without_batched_vision_serves_no_vision_request(monkeypatch):
-    """Since 2026-12-21 the batched path is the only vision path: a projector
-    without vision_batched (head images only) refuses a vision request, by
-    name, before any intake or engine work. Until then the private path
-    served it."""
+@pytest.mark.parametrize("projector", ["/p.gguf", None], ids=["projector", "none"])
+async def test_the_projector_is_the_one_switch(monkeypatch, projector):
+    """Since 2026-12-21 a model with a projector serves images on the batched
+    path and one without serves none, refused by name before any intake or
+    engine work. (model.vision_batched also had to say so until that day; with
+    the private path gone its one useful value was true, and it went.)"""
     from core import inference as ci
 
-    async def _batched(*a, **k):  # pragma: no cover — must not be reached
-        raise AssertionError("the batched path served a model with it off")
+    served = []
+
+    async def _batched(backend, mcfg, *a, **k):
+        served.append(mcfg.name)
+        return ci.VisionOutcome(text="read", handler="batched-engine")
 
     class _Backend:
         config = SimpleNamespace(
             model=SimpleNamespace(
-                mmproj_path="/p.gguf",
+                mmproj_path=projector,
                 name="gemma-text",
-                vision_batched=False,
+                family="gemma",
                 vision_image_roots=[],
                 vision_max_image_bytes=1024,
-            )
+            ),
+            generation=GenerationConfig.model_construct(
+                max_tokens_default=64, temperature_default=0.0
+            ),
         )
+        vision_paths_served: set = set()
+
+    backend = _Backend()
 
     async def _gb(model=None):
-        return _Backend()
+        return backend
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
     monkeypatch.setattr(ci, "_run_vision_batched", _batched)
-    with pytest.raises(RuntimeError, match="'gemma-text' serves no vision request"):
-        await ci.run_vision_completion(
-            [{"role": "user", "content": [{"type": "text", "text": "x"}, _IMAGE]}]
-        )
+    monkeypatch.setattr(
+        "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
+    )
+    request = [{"role": "user", "content": [{"type": "text", "text": "x"}, _IMAGE]}]
+    if projector is None:
+        with pytest.raises(
+            RuntimeError, match="vision is not configured for 'gemma-text'"
+        ):
+            await ci.run_vision_completion(request)
+        assert served == []
+        return
+    out = await ci.run_vision_completion(request)
+    assert out.handler == "batched-engine" and served == ["gemma-text"]
+    assert backend.vision_paths_served == {"batched"}
 
 
 @pytest.mark.asyncio

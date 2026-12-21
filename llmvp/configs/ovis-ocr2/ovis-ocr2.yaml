@@ -62,9 +62,9 @@ model:
   # seats (resources.max_concurrent_requests) and vision_batched_max_streams.
   n_ctx: 4096
   model_max_context: 262144  # trained range: GGUF header qwen35.context_length 262144 (read 2026-12-20)
-  # The only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2): a page installs on a
-  # seat of the text pool above, on this secondary's own engine.
-  vision_batched: true
+  # Batched vision, the only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2), for every
+  # model with a projector (mmproj_path above): a page installs on a seat of the text pool above, on
+  # this secondary's own engine.
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
   # WHAT THE FIRST VISION REQUEST TOOK ON THE PRIVATE PATH (gone 2026-12-21), for the record: measured

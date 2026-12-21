@@ -320,7 +320,6 @@ async def test_a_batched_failure_is_the_requests_error(monkeypatch):
     assert not hasattr(ci, "_run_vision_private"), "the private path went"
 
     class _Cfg:
-        vision_batched = True
         mmproj_path = "/nonexistent/mmproj.gguf"
         family = "muse-glimmer"
         name = "test"

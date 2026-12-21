@@ -130,7 +130,6 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
         model_extra={
             "name": "sec",
             "mmproj_path": "/x/mmproj.gguf",
-            "vision_batched": True,
             "model_max_context": 16384,
         },
         generation_extra={"temperature_default": 0.0},

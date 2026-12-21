@@ -56,12 +56,14 @@ def _strict_default_effort(v: Any) -> Optional[int]:
 
 
 #: The paths a vision request is served on: the serving model's batched
-#: engine (model.vision_batched; a hot secondary's own engine too, since
-#: 2026-12-21). ModelConfig.vision_paths names a model's. The private path (a
-#: single-sequence vision context per request, the batched path's fallback and
-#: the only path of a model without vision_batched) went on 2026-12-21
-#: (operator: an image is priced once and its tokens live in the model's KV);
-#: since then a batched request that fails is the request's error.
+#: engine (a hot secondary's own engine too, since 2026-12-21), for every model
+#: with a projector (model.mmproj_path). ModelConfig.vision_paths names a
+#: model's. The private path (a single-sequence vision context per request,
+#: the batched path's fallback and the only path of a model without
+#: vision_batched) went on 2026-12-21 (operator: an image is priced once and its
+#: tokens live in the model's KV); since then a batched request that fails is
+#: the request's error, and the projector alone says whether a model serves
+#: images (vision_batched, whose one useful value was true, went the same day).
 VISION_PATHS = ("batched",)
 
 
@@ -565,26 +567,28 @@ class ModelConfig(_StrictSection):
     # 1.40GB beside 19.65GB). What it DOES cost is its projector copies
     # (vision_encoders) and their encoders' compute buffers; an image's cells
     # live in the text pool (n_ctx), on a seat. (Until 2026-12-21 a private
-    # single-seq context of vision_n_ctx per request too.) A request is served
-    # only with vision_batched; without it the projector serves head images
-    # (knowledge.images) alone.
+    # single-seq context of vision_n_ctx per request too.) THE ONE SOURCE OF
+    # TRUTH for vision since 2026-12-21: a model with a projector serves image
+    # requests on the batched path, one without serves none (model.vision_batched,
+    # which also had to say so, went that day). A config with head images
+    # (knowledge.images) serves image requests too: no config uses head images
+    # today, so that needs no special case.
     mmproj_path: Optional[Path] = None
     # The projector's image token budget (mtmd image_max_tokens); None = the
     # projector's own. Cap it at n_ubatch on a tight machine for a non-causal vision
     # model (see n_ubatch); a smaller budget means a lower-resolution image.
     vision_image_max_tokens: Optional[int] = None
     # ── BATCHED VISION (2026-08-26 build; dev/BATCHED_VISION doc) ──────
-    # Route vision requests through the batched multi-seq text engine:
-    # image embeddings are encoded once (process-wide mtmd context) and
-    # decoded onto an ordinary working seat's seq, so N vision streams
-    # cost KV only — no per-stream 1.2 GiB compute buffer. Served on the
-    # SERVING model's engine: the primary, named or not, or a hot secondary
-    # (until 2026-12-21 any request that named a model, the primary's own
-    # name included, went to the private path). The only vision path since
-    # the private one went (2026-12-21): a model with a projector and this
-    # false serves no vision request, and a batched request that fails is
-    # the request's error.
-    vision_batched: bool = False
+    # Vision requests go through the batched multi-seq text engine: image
+    # embeddings are encoded by the model's projector copies and decoded onto
+    # an ordinary working seat's seq, so N vision streams cost KV only — no
+    # per-stream 1.2 GiB compute buffer. Served on the SERVING model's engine:
+    # the primary, named or not, or a hot secondary (until 2026-12-21 any
+    # request that named a model, the primary's own name included, went to the
+    # private path). The only vision path since the private one went
+    # (2026-12-21), for every model with a projector; a batched request that
+    # fails is the request's error. (Until then model.vision_batched turned it
+    # on; a config that still states it is refused by name.)
     # Cap on this model's concurrent batched-vision streams (the backend's
     # vision_streams semaphore, one per loaded model since 2026-12-21; it was
     # process-wide, sized by the first config that used it). Seats are the
@@ -701,11 +705,9 @@ class ModelConfig(_StrictSection):
     @property
     def vision_paths(self) -> tuple:
         """The vision paths this model can serve (VISION_PATHS' names): batched
-        vision with a projector and vision_batched, else none (since
-        2026-12-21: the private path went)."""
-        if not self.mmproj_path or not self.vision_batched:
-            return ()
-        return VISION_PATHS
+        vision with a projector (mmproj_path), else none (since 2026-12-21: the
+        private path went, and vision_batched with it)."""
+        return VISION_PATHS if self.mmproj_path else ()
 
     @model_validator(mode="after")
     def _first_request_figures_name_served_paths(self):
@@ -714,15 +716,9 @@ class ModelConfig(_StrictSection):
         stated = sorted(set(self.vision_first_request_bytes or {}))
         unserved = [path for path in stated if path not in self.vision_paths]
         if unserved:
-            why = (
-                "it has no projector (mmproj_path)"
-                if not self.mmproj_path
-                else "batched vision is off (vision_batched: false), and it is "
-                "the only vision path"
-            )
             raise ValueError(
                 f"vision_first_request_bytes states {', '.join(unserved)}, a "
-                f"path this model cannot serve: {why}"
+                f"path this model cannot serve: it has no projector (mmproj_path)"
             )
         return self
 
@@ -1334,7 +1330,9 @@ REMOVED_FORK_KEYS: Dict[tuple, Optional[str]] = {
 # Once it converts an image into tokens the tokens should be stored in the
 # models KV cache"): its single-sequence contexts went with their window and
 # their count, and so did the private member of the first-request figure. A
-# section with a dot names a map inside a section.
+# section with a dot names a map inside a section. vision_batched went the same
+# day: with the private path gone its one useful value was true, which the
+# projector (mmproj_path) already says.
 REMOVED_VISION_KEYS: Dict[tuple, Optional[str]] = {
     ("model", "vision_n_ctx"): (
         "model.n_ctx (an image's cells live in the text pool: n_ctx >= streams "
@@ -1346,6 +1344,12 @@ REMOVED_VISION_KEYS: Dict[tuple, Optional[str]] = {
     ),
     ("model.vision_first_request_bytes", "private"): (
         "model.vision_first_request_bytes.batched"
+    ),
+    # Left with one useful value once the private path went: true. The
+    # projector says it (operator, 2026-12-21).
+    ("model", "vision_batched"): (
+        "model.mmproj_path (a model with a projector serves images on the "
+        "batched path; one without serves none)"
     ),
 }
 #: The pool cache strategies: name -> its batched equivalent.

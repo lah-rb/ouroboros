@@ -2664,11 +2664,11 @@ async def _run_vision_batched(
     *,
     fsm: bool = True,
 ):
-    """The engine-resident vision path (model.vision_batched), the only one:
-    returns the request's VisionOutcome, or raises. Since 2026-12-21 nothing
-    falls back: the private path, which every failure here used to fall back
-    to, went with the operator's ruling that an image is priced once and its
-    tokens live in the model's KV. So a failure is the request's error, as
+    """The engine-resident vision path, the only one (every model with a
+    projector, model.mmproj_path): returns the request's VisionOutcome, or
+    raises. Since 2026-12-21 nothing falls back: the private path, which every
+    failure here used to fall back to, went with the operator's ruling that an
+    image is priced once and its tokens live in the model's KV. So a failure is the request's error, as
     itself and loudly (counted in ``failed``, logged): an encoder pool that
     cannot load, an install that fails (VisionInstallError), every seat still
     busy after the backend's wait (SeatBusy, the client's retry), a request
@@ -2679,8 +2679,8 @@ async def _run_vision_batched(
 
     ``backend`` is the SERVING model's, the primary or a hot secondary
     (2026-12-21): every LlamaCppBackend runs its own engine, seats and
-    encoder pool, and pins the empty "vision" head when its config sets
-    vision_batched, so the path reads nothing but ``backend`` and ``mcfg``,
+    encoder pool, and pins the empty "vision" head when its config has a
+    projector, so the path reads nothing but ``backend`` and ``mcfg``,
     except the FSM split, which reads the active config's family: ``fsm`` is
     False for a secondary (_vision_answer). The
     stream gate and the phase record are the serving model's own
@@ -2976,15 +2976,11 @@ async def run_vision_completion(
     backend = await _get_backend(model)
     serving = backend.config
     mcfg = serving.model
+    # The projector is the one source of truth (since 2026-12-21: with the
+    # private path gone, model.vision_batched's one useful value was true).
     if not mcfg.mmproj_path:
         raise RuntimeError(
             f"vision is not configured for {mcfg.name!r}: set model.mmproj_path"
-        )
-    if not mcfg.vision_batched:
-        raise RuntimeError(
-            f"{mcfg.name!r} serves no vision request: vision_batched is false, "
-            f"and since 2026-12-21 the batched path is the only vision path "
-            f"(reference.yaml, A VISION MODEL, V2)"
         )
 
     roots = list(mcfg.vision_image_roots)
@@ -3059,7 +3055,7 @@ async def run_vision_completion(
     # primary's: _get_backend resolves the active model's own name to it.
     is_primary = (not model) or backend is await _get_backend(None)
 
-    # ── BATCHED VISION (model.vision_batched) ───────────────────────────
+    # ── BATCHED VISION (every model with a projector) ───────────────────
     # The engine-resident path: encode once, decode as an ordinary stream
     # in the SERVING model's batched context, whoever it is: the primary,
     # named or not, or a hot secondary on its own engine (2026-12-21). Until
