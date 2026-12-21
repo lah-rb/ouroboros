@@ -1,0 +1,54 @@
+# ── Qwen 3.8 27B on the CUDA rig, AGENT WORK, with its DFlash2 drafter (2026-12-20) ──
+# WHY THIS FILE. The operator, 2026-12-20: "start a run with qwen 3.8 27B with an uncapped polish top_phase
+# using the drafter on this rig." qwen3.8-27b-cuda-translate is this machine's translation test (thinking off,
+# one seat, the projector); this file is the CUDA-machine view of the base for the agent: the base's thinking,
+# its drafter, no projector. Per-machine facts live here; the model notes, probe results and tier record stay
+# in the base (qwen3.8-27b.yaml).
+#
+# WEIGHTS. The rig's unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-IQ4_XS.gguf (14.25 GB, fetched 2026-09-18 for the
+# translate test). The drafter is z-lab/Qwen3.8-27B-DFlash2-GGUF Qwen3.8-27B-DFlash2-Q8_0.gguf (2,056,414,816
+# bytes, sha256 c18e800daedc59ca68fd13b6a856d795746af6d399a9279ac6a277d1d422f87e), copied from the Mac on
+# 2026-12-20, where qwen3.8-27b-batched drafts with it on the Q8_0 target; a DFlash drafter reads the
+# target's hidden states, so the target's quantisation does not change what it is.
+#
+# PLACEMENT. A LAYER split over both 3090s and 262,144 cells (the translate test's cell count: one seat at
+# 262,144 passed there with a real 243k-token prompt, 2026-09-29). Not the translate test's tensor split: with
+# it this drafter aborts at its first draft on the machine's bundle (fork-b11372, 2026-12-20:
+# ggml-backend-meta.cpp:547, GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0), from the drafter's
+# graph; records ~/tmp/qwen38_cuda_20261220/draft_scheme/). muse's DFlash drafter, an older arch without the
+# selector, runs under tensor split here; Inkling's DFlash2 drafter runs on a layer split. Without a drafter,
+# tensor split decoded 66.2 tok/s with one stream writing and 111.9 with two (the same run).
+extends: qwen3.8-27b
+
+app:
+  # A request waits for a busy seat this long before it is refused as busy: this model's turns run for
+  # minutes, and the agent's second stream should wait for the seat rather than be refused and retried.
+  backend_timeout: 900
+
+model:
+  # The variant's own stem (configs/README.md, Per-machine settings).
+  name: "qwen3.8-27b-cuda"
+  path: /home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf
+  # No projector: the agent's missions send no images, and a lazy projector is still priced at boot.
+  mmproj_path: null
+  n_ctx: 262144
+  split_mode: layer
+  tensor_split: [1, 1]
+  speculative_type: dflash
+  speculative_draft_model: /home/lah-rb/models/z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q8_0.gguf
+  speculative_n_max: 4
+  # Measured 2026-12-20 with `llmvp.py --draft-scheme --streams 1,2 --blocks 0,1,2,3,4` on this bundle
+  # (~/tmp/qwen38_cuda_20261220/draft_scheme/), end to end: one stream 67.0 tok/s with this scheme against 47.4
+  # plain on this split (tensor split, plain: 65.6); two streams 89.7 against 71.6 (tensor split, plain: 96.1).
+  # Blocks 3 and 4 were within 1 % of each other at one stream writing. Past two streams nothing is measured.
+  speculative_scheme: [4, 4]
+
+knowledge:
+  # Its own head cache: a head built for another config is reused only while its mtime is newer.
+  tokens_bin: "./data/qwen3.8-27b-cuda.tokens.bin"
+
+resources:
+  cpu_threads: 15
+  # Two seats in the one pool: a stream that asks for the whole window waits at admission while the other
+  # holds it (reference.yaml, generation.max_tokens_default).
+  max_concurrent_requests: 2
