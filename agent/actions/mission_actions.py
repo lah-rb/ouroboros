@@ -36,30 +36,36 @@ from agent.actions.reporting_actions import (
 logger = logging.getLogger(__name__)
 
 
-def _regress_startup_goal(mission) -> bool:
-    """Re-open the 'Program starts cleanly' startup goal after a file edit.
+def apply_startup_verdict(mission, started: bool) -> bool:
+    """Set the synthetic startup goal ("Program starts cleanly and exits without errors") from a run of the program as
+    it now stands: complete when it ``started`` (a clean exit and no error in its output, the deterministic
+    evaluator's verdict), open again when it did not.
 
-    The startup goal is uniquely marked ``interaction_mode == "deterministic"``
-    (see action_derive_project_goals) and is verified by actually running the
-    program (run_startup_check). When a file is edited we regress it alongside
-    the file's structural goal, so the startup check re-runs — catching an edit
-    that broke a previously-passing startup, and verifying a fix that should make
-    it pass. Only mutates ``status``. Returns True if a complete startup goal was
-    regressed.
-    """
+    file_ops runs the architecture's smoke command after every write once the environment is verified
+    (pipeline_actions, the smoke-boot check) and gives this verdict, so the goal stays complete through every edit
+    that keeps the program starting and reopens the moment one does not. The operator, 2026-12-21: "starts cleanly
+    and exits without errors should be a framework autocheck that the run command does not throw tracebacks". Until
+    then the goal was reopened BEFORE every fix edit and completed again by the functional sweep, so it read open
+    for long stretches while directive goals went first.
+
+    The goal is the functional goal marked ``interaction_mode == "deterministic"`` (action_derive_project_goals).
+    Only mutates ``status``. Returns True when it changed."""
+    want = "complete" if started else "incomplete"
+    changed = False
     for g in mission.goals:
         if (
             getattr(g, "type", "") == "functional"
             and getattr(g, "interaction_mode", None) == "deterministic"
-            and getattr(g, "status", "") == "complete"
+            and getattr(g, "status", "") != want
         ):
-            g.status = "incomplete"
+            g.status = want
+            changed = True
             logger.info(
-                "Regressed startup goal (re-verify after edit): %s",
+                "Startup goal %s by the smoke run after the edit: %s",
+                "completed" if started else "REOPENED",
                 getattr(g, "description", "")[:60],
             )
-            return True
-    return False
+    return changed
 
 
 def _reopen_structural_goal(
@@ -4312,10 +4318,6 @@ async def _sweep_after_diagnose(
         # full regression provenance (flag + note), not a bare status flip.
         _reopen_structural_goal(mission, fix_target, goal.id, "functional_sweep")
 
-        # Editing a file can break (or fix) the program's startup —
-        # re-open the startup goal so the startup check re-runs.
-        _regress_startup_goal(mission)
-
         fix_directive = (
             f"Fix the issue in {fix_target} that prevents: {goal.statement()}\n"
             f"Diagnosis: {diag_summary}"
@@ -4687,7 +4689,7 @@ def _startup_goal_complete(mission: Any) -> bool:
     """True when the mission has the synthetic startup goal and it is
     complete. The startup goal is the functional goal marked
     ``interaction_mode == "deterministic"`` (action_derive_project_goals, the
-    mark _regress_startup_goal reads); a program not known to start cleanly
+    mark apply_startup_verdict reads); a program not known to start cleanly
     is not surveyed."""
     startup = [
         g
@@ -4803,7 +4805,17 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
     # starved behind 100+ reports of the grind it would have ended — the
     # cure queued behind the disease. Stable sort: directive goals keep
     # their relative order, everything else keeps its original order.
-    incomplete.sort(key=lambda g: 0 if getattr(g, "origin", "") == "directive" else 1)
+    #
+    # The startup goal goes before them (2026-12-21): it is open only when the
+    # program does not start (apply_startup_verdict), and every play test of
+    # every other goal needs a program that starts.
+    incomplete.sort(
+        key=lambda g: (
+            0
+            if getattr(g, "interaction_mode", None) == "deterministic"
+            else 1 if getattr(g, "origin", "") == "directive" else 2
+        )
+    )
 
     if not incomplete:
         return StepOutput(
@@ -7039,9 +7051,6 @@ async def action_apply_fix_target(step_input: StepInput) -> StepOutput:
         dispatch_config.get("goal_id", ""),
         "fix_target_resolution",
     )
-
-    # Re-open the startup goal too, so the startup check re-verifies after the edit.
-    _regress_startup_goal(mission)
 
     if effects:
         await effects.save_mission(mission)

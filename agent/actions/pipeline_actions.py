@@ -780,6 +780,7 @@ async def action_run_validation_checks_from_env(
         if smoke_cmd:
             from agent.actions.mission_actions import (
                 SMOKE_RESULT_STATE_KEY,
+                apply_startup_verdict,
                 program_fingerprint,
             )
 
@@ -800,17 +801,25 @@ async def action_run_validation_checks_from_env(
             # The startup goal's own verdict (action_evaluate_deterministic_
             # result) also fails a clean exit whose output shows an error, so
             # the record carries both halves.
+            errors = liveness_scan(
+                f"{getattr(smoke, 'stdout', '')}\n{getattr(smoke, 'stderr', '')}"
+            )
             await effects.write_state(
                 SMOKE_RESULT_STATE_KEY,
                 {
                     "command": smoke_cmd,
                     "exit_ok": passed,
-                    "errors": liveness_scan(
-                        f"{getattr(smoke, 'stdout', '')}\n{getattr(smoke, 'stderr', '')}"
-                    ),
+                    "errors": errors,
                     "fingerprint": fingerprint,
                 },
             )
+            # This run IS the startup goal's check: the goal stays complete
+            # through an edit that keeps the program starting and reopens when
+            # one does not (apply_startup_verdict).
+            if apply_startup_verdict(
+                mission, passed and not errors
+            ) and not await effects.save_mission(mission):
+                logger.warning("Validation: the startup goal's verdict was not saved")
             row = check_result(
                 f"smoke_boot: {smoke_cmd}",
                 "",
