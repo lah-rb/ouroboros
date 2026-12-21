@@ -117,12 +117,17 @@ model:
   family: "paddleocr"
   path: /home/lah-rb/models/PaddleOCR-VL-1.6.Q8_0.gguf
   mmproj_path: /home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf
-  # The text pool, which since 2026-12-21 is where every crop's cells live (an image of up to 1,225
-  # tokens at the projector's cap, plus the prompt and the answer). NOT YET SIZED FOR IT: 4096 was the
-  # minimal pool of a model that was never a text target; the rig measurement sizes it (reference.yaml,
-  # A VISION MODEL, V2: n_ctx >= streams x (largest image's cells + prompt + answer)) together with the
-  # seats (resources.max_concurrent_requests) and vision_batched_max_streams.
-  n_ctx: 4096
+  # The text pool, which since 2026-12-21 is where every crop's cells live. 4096 until then, the
+  # minimal pool of a model that was never a text target. V1 (the projector's header): paddleocr
+  # projector, patch 14 merged 2 x 2, pixel cap 1,003,520, so the largest image is 980 x 980 px = 1,225
+  # image tokens (mtmd shrinks every larger page to it); M-RoPE positions; causal (no one-micro-batch
+  # rule).
+  # SIZED ON THE RIG 2026-12-21 (reference.yaml, A VISION MODEL, V2: n_ctx >= streams x (largest
+  # image's cells + prompt + answer)), as paddle-ocr-vl-3060 was the same day: the pinned default
+  # persona head (2,047 cells, 2,048 kept) + 6 streams (the seats below) x 5,376 (the largest image's
+  # 1,225 cells + a ~55-token prompt + the OCR client's 4,096-token answer budget,
+  # tools/pdf_extract/extract_batch.py) = 34,304 cells, 603 MiB of KV at 18 KiB a cell.
+  n_ctx: 34304
   model_max_context: 131072  # trained range: GGUF header paddleocr.context_length 131072 (read 2026-12-20)
   # Batched vision, the only vision path since 2026-12-21 (reference.yaml, A VISION MODEL, V2), for every
   # model with a projector (mmproj_path above): crops install on a seat of the text pool above.
@@ -133,11 +138,43 @@ model:
   # n_ctx); only ~14% is encode+decode+transport, and the fixed part did not parallelize across contexts
   # (dev/OCR_LANE_2026-08-29.md). Raising DEFAULT_LANE_MAX_INFLIGHT["paddle"] with it only deepened the
   # queue. Whether batched streams pay where private contexts did not is for the rig measurement.
+  # SIX STREAMS ON SIX SEATS (resources.max_concurrent_requests, below; 2026-12-21). Batched streams do
+  # pay. Measured on the rig with dev/vision_seats/bench.py: the 287 PP-DocLayoutV3 crops of 24 corpus
+  # pages (production's prompts and 4,096-token budget, greedy, effort 0), paddle as the primary with two
+  # projector copies, as many clients as seats, two runs each, alternating:
+  #   4 seats (pool 23,552)   28.44, 28.42 s = 50.6 pages/min, 895 generated tok/s; 3,450 MiB peak own
+  #   6 seats (this pool)     25.22, 25.32 s = 57.0 pages/min, 1,008 tok/s; 3,642 MiB peak own
+  # Six beat four by 11 % for 190 MiB (the 3060 measured 7 %, and eight 3 % more on crops and nothing on
+  # whole pages: dev/vision_seats/RESULTS_3060_20261221.md). One OCR run fans out four crops
+  # (extract_batch --vl-parallel 4); a second OCR lane fills seats five and six. Records:
+  # dev/vision_cost/results_rig_20261221/seats_paddle_rig_20261221.json.
+  # V3 ON THE RIG (2026-12-21, greedy, effort 0; records dev/batched_vision_mrope/results_20261221/rig/):
+  # on its production request, a real crop ("OCR:", 512 answer tokens) beside a decoding text stream and
+  # beside a second crop decoding, PASSED in 3 of 3 runs with one copy and 3 of 3 with two
+  # (paddle-ocr-vl_crop_*.json). On a whole table page (the microc 2019 p4 page, 160 answer tokens) the
+  # reference repeats alone and equals itself beside a decoding text stream, but beside a second page
+  # decoding it parts at a near tie (char 210, "S Kα₁,₂, (b)" against "S Kα₁,₂ (b)", or char 240) in some
+  # runs and not others, with one copy or two: two copies passed 2 of 4, one copy 1 of 2, and in two more
+  # the page neighbour looped and was cut (paddle-ocr-vl.json, paddle-ocr-vl_repeats/). A neighbour's OCR
+  # parts at the same characters beside an image install and beside the probe's image-free controls
+  # (paddle-ocr-vl_neighbour_session.json): co-batching moves greedy numerics at a near tie on this page;
+  # the 3060 saw batched and private part at the same char 210 (dev/vision_seats/RESULTS_3060_20261221.md).
+  # The session rolls back to the image's end and repeats.
+  vision_batched_max_streams: 6
   #
-  # Two projector copies, one per private context until 2026-12-21, so no crop waited for an encoder (each
-  # ~0.9 GB on CUDA0). One copy would save 0.9 GB and its compute buffer at the price of queued encodes:
-  # not measured. Kept at 2 until the rig measurement sizes it against the batched streams.
-  vision_encoders: 2
+  # ONE PROJECTOR COPY on the batched path (2026-12-21; two until then, one per private context, so no
+  # crop waited for an encoder, each ~0.9 GB on CUDA0). Two do not fit beside muse-glimmer-30b-cuda as
+  # the governor prices them together (core/resident_models.cards_check): loading paddle wants its need
+  # (weights, pool, copies and first-request figure) plus 1 GiB of headroom free on CUDA0, 4.2 GB with two
+  # copies and 3.2 with one, and muse holds 19,864 MiB of that card with its text decoding (its V4 record,
+  # 2026-12-21; the desktop ~450 more). And they buy nothing at six seats. Measured on the rig with the
+  # bench above, the same 287 crops at six seats:
+  #   two copies   25.22, 25.32, 25.32 s; 3,640 MiB peak own
+  #   one copy     25.32 s, and 30.34 s in a run where one crop ran to its 4,096-token cap (co-batching
+  #                moves greedy numerics; the 3060 saw the same in 3 of 15 runs); 2,558 MiB peak own
+  # An encode holds a copy for a small part of a crop's request (the 3060: two copies equal four at four
+  # and six seats, dev/vision_seats/RESULTS_3060_20261221.md).
+  vision_encoders: 1
   # WHAT VISION TOOK ON THIS BOX, ON THE PRIVATE PATH (gone 2026-12-21), for the record: 2026-12-12
   # (fork-b11372 bundle, ~/tmp/editing_pass/gpu/k), CUDA0's free memory went 22,606 -> 19,002 MiB across
   # the first private vision request and settled at 18,848 MiB once both vision contexts had served one
@@ -146,8 +183,17 @@ model:
   # 4,096 px page, read at the cap, 980 x 980 px = 1,225 image tokens): +3,600 MiB on CUDA0 at the first
   # request, 3,736 once both copies had served (dev/vision_cost/results_rig_20261220/
   # vision_cost_rig_20261220.json, runs[0]); stated as vision_first_request_bytes.private until that path
-  # went. NO BATCHED FIGURE YET: the governor prices the first request (two projector copies plus the
-  # encoder allowance each) until the rig measurement records vision_first_request_bytes.batched (V4).
+  # went. Until the batched figure below, the governor priced the first request by formula (two projector
+  # copies plus the 1.5 GiB encoder allowance each: 4,754 MiB).
+  # THE BATCHED FIGURE (V4), measured on the rig 2026-12-21 with this file's pool, seats and one copy
+  # (through paddle-ocr-vl-e1-measure, a measurement copy of this file whose stated figure was unset), paddle
+  # as the primary, no text decoding (paddle has no text work), a 4,096 px page, which the projector read
+  # at its cap (980 x 980 px = 1,225 image tokens): the server's own use rose 1,080 MiB on CUDA0 at the
+  # first request (the projector copy, 841 MiB of weights and 107 of reserved encoder buffer, and 132
+  # unlogged, the encoder's growth at the image: 154 MiB alone) and 1,088 after the second, nothing on
+  # CUDA1. Record: dev/vision_cost/results_rig_20261221/paddle-ocr-vl-e1-measure.json. With two copies the
+  # same run rose 2,030 / 2,156 (paddle-ocr-vl.json there; the 3060 measured 2,030 / 2,158).
+  vision_first_request_bytes: {batched: {0: 1140850688}}
   # The projector does not follow main_gpu: left alone, mtmd puts it on the
   # first GPU, CUDA0, where muse already sits (that OOM killed the server
   # twice). vision_projector_device names its ggml device instead (a name
@@ -228,7 +274,9 @@ knowledge:
 
 resources:
   cpu_threads: 15
-  max_concurrent_requests: 1
+  # Seats for the image streams (model.vision_batched_max_streams); 1 until 2026-12-21, the text pool's,
+  # which never serves text here.
+  max_concurrent_requests: 6
 
 logging:
   enabled: false

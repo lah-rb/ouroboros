@@ -1,0 +1,124 @@
+{
+  "config": "paddle-ocr-vl-e2-measure",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_seats_3060/workloads/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "OCR:",
+  "host": "Theseus-Wilhelm",
+  "boot_s": 2.7,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 6,
+    "vision_streams": 6,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 0.92
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+      "prompt_tokens": 54,
+      "generated_tokens": 160,
+      "seconds": 0.67
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 0.66,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 0,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": false,
+        "neighbour": {
+          "error": "DegenerateGenerationError: cycle period 2 x 12 (aborted after 40 generated tokens)"
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 0.75,
+        "neighbour_tokens_at_start": 26,
+        "neighbour_tokens_at_end": 234,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": true,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.054 \u00c5 0.505 nm\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\nS K\u03b2\u2081 Yes Yes Not observable\nS K\u03b2\u2032 Yes Yes Not observable\nS K\u03b1\u2081,\u2082 [Ne] 3s\u00b23p\u2076 [Ne] 3s\u00b23p\u2074 [Ne] 3s\u00b33p\u00b2 [Ne] 3s\u00b3 [Ne] Yes Yes Yes Yes Yes\nS K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\nS K\u03b1\u2081,\u2082 [S +V] 3s\u00b23p\u2074 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S +V] 3s\u00b3 [S",
+          "prompt_tokens": 54,
+          "generated_tokens": 1024,
+          "seconds": 2.36
+        }
+      }
+    },
+    "verdict": {
+      "pass": false,
+      "failures": [
+        "beside_image: differs from the reference at char 210 (byte 215)"
+      ],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": false,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": false,
+          "overlapped": true,
+          "overlapped_through": true,
+          "batched": true,
+          "difference": {
+            "char": 210,
+            "byte": 215,
+            "reference_chars": 321,
+            "answer_chars": 322,
+            "reference_from": "a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S",
+            "answer_from": "a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S "
+          }
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 441.6,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "batched_stats_end": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 441.6,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

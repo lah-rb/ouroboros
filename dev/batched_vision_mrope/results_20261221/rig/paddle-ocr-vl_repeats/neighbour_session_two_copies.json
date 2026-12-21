@@ -1,0 +1,229 @@
+{
+  "config": "paddle-ocr-vl",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_seats_3060/workloads/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "OCR:",
+  "host": "Theseus-Wilhelm",
+  "boot_s": 2.8,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": false,
+    "full_arm_identical": false,
+    "text_control_identical": false,
+    "text_install_control_identical": false,
+    "install_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 71,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 2,
+          "a_tokens": []
+        },
+        {
+          "seq": 3,
+          "a_tokens": [
+            68
+          ]
+        }
+      ],
+      "other": {
+        "seq": 3,
+        "n_tokens": 46,
+        "cell_debt": 1189,
+        "media_gaps": [
+          [
+            5,
+            46,
+            1189
+          ]
+        ],
+        "kv_end": 5,
+        "seconds": 0.45
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 26,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 4,
+          "a_tokens": []
+        },
+        {
+          "seq": 5,
+          "a_tokens": [
+            73
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082      S K\u03b2\ufffd",
+        "prompt_tokens": 54,
+        "generated_tokens": 160,
+        "seconds": 0.73
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 27,
+      "a_tokens_at_install_end": 77,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "error": "DegenerateGenerationError: run-length 48 of token 23 (aborted after 48 generated tokens)"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 27,
+      "a_tokens_at_install_end": 32,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 3,
+          "a_tokens": []
+        },
+        {
+          "seq": 2,
+          "a_tokens": [
+            30
+          ]
+        }
+      ],
+      "other": {
+        "seq": 2,
+        "n_tokens": 1235,
+        "seconds": 0.04
+      }
+    },
+    "texts": {
+      "alone": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.054 \u00c5 0.505 nm\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\nS K\u03b2\ufffd",
+      "alone_again": "(identical)",
+      "beside_install": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-634\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082        S K\u03b2\u2081        S K\u03b2\u2032\n110.688\u00b0",
+      "beside_full": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-634\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082        S K\u03b2\u2081        S K\u03b2\u2032\n110.688\u00b0",
+      "beside_text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\ncattle samples analyzed present majority the sulphate species in its formulation, and six samples the elemental sulphur species. Studies have shown that sulphate species is recommended as a source of S in mineral supplements, considering that this species presents good bioavailability to cattle when compared to S\u03b1. In this way, WD-XRF can contribute to a direct, fast and simple verification of the predominant sulphur species in the commercialized formulations of these supplements, conferring greater reliability and safety in the commercialization of these livestock inputs.\n\n3.2. Calibration strategies to",
+      "beside_text_install": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082 (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-634\n\nObserved spectral lines\n\nS K\u03b1\u2081,\u2082      S K\u03b2\u2081      S K\u03b2\u2032\n110.688\u00b0"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 46,
+        "end": 213,
+        "kv_end": 212,
+        "checkpoint": 46,
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm ",
+        "error": null
+      },
+      {
+        "rollback_to": 46,
+        "ok": true,
+        "n_tokens": 46,
+        "kv_end": 5,
+        "media_gaps": [
+          [
+            5,
+            46,
+            1189
+          ]
+        ],
+        "cell_debt": 1189
+      },
+      {
+        "turn": "1 again",
+        "start": 46,
+        "end": 213,
+        "kv_end": 212,
+        "checkpoint": 46,
+        "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nS. K\u03b1\u2081,\u2082 S K\u03b2\u2081 S K\u03b2\u2032\n110.688\u00b0 100.762\u00b0 101.390\u00b0\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm ",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 213,
+        "end": 394,
+        "kv_end": 393,
+        "checkpoint": 214,
+        "text": "Sulphide/S\u00b2\u207b: -II\nElemental Sulphur\u2089\nThiosulphate/S\u2082O\u2083\u00b2\u207b: +II\nSulphite/SO\u2084\u00b2\u207b: +IV\nSulphate/SO\u2082\u00b2\u207b: +VI\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\n110.688\u00b0 100.762\u00b0 101.390\u00b0 Yes Yes Not observable\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.",
+        "error": null
+      },
+      {
+        "rollback_to": 214,
+        "ok": true,
+        "n_tokens": 214,
+        "kv_end": 213,
+        "media_gaps": [
+          [
+            5,
+            46,
+            1189
+          ]
+        ],
+        "cell_debt": 1189
+      },
+      {
+        "turn": "2 again",
+        "start": 214,
+        "end": 394,
+        "kv_end": 393,
+        "checkpoint": 214,
+        "text": "Sulphide/S\u00b2\u207b: -II\nElemental Sulphur\u2089\nThiosulphate/S\u2082O\u2083\u00b2\u207b: +II\nSulphite/SO\u2084\u00b2\u207b: +IV\nSulphate/SO\u2082\u00b2\u207b: +VI\n\nObserved spectral lines\nS K\u03b1\u2081,\u2082 Yes Yes Not observable\n110.688\u00b0 100.762\u00b0 101.390\u00b0 Yes Yes Not observable\n5.373 \u00c5 0.537 nm 5.031 \u00c5 0.503 nm 5.",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 46,
+      "cell_debt": 1189,
+      "media_gaps": [
+        [
+          5,
+          46,
+          1189
+        ]
+      ],
+      "kv_end": 5,
+      "spare_seq": null
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 7,
+    "failed": 0,
+    "install_ms_last": 425.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

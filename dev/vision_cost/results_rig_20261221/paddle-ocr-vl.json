@@ -1,0 +1,1278 @@
+{
+ "schema": "vision_cost/1",
+ "config": "paddle-ocr-vl",
+ "config_arg": "paddle-ocr-vl",
+ "host": "Theseus-Wilhelm",
+ "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+ "memory_kind": "discrete (CUDA)",
+ "started": "2026-12-21T16:03:44",
+ "repo_head": "391a5b68980507f15d1bee0546bf7bf9ce1e69a7",
+ "units": "MiB unless a key says bytes",
+ "notes": [],
+ "governor": {
+  "config": {
+   "name": "paddle-ocr-vl",
+   "path": "/home/lah-rb/models/PaddleOCR-VL-1.6.Q8_0.gguf",
+   "mmproj_path": "/home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+   "n_ctx": 34304,
+   "model_max_context": 131072,
+   "stream_context_limit": 34304,
+   "vision_encoders": 2,
+   "vision_paths": [
+    "batched"
+   ],
+   "vision_image_max_tokens": null,
+   "vision_max_image_bytes": 33554432,
+   "vision_projector_gpu": true,
+   "vision_projector_device": "CUDA0",
+   "vision_first_request_bytes": null,
+   "split_mode": "none",
+   "tensor_split": null,
+   "main_gpu": 0,
+   "split_devices": [
+    0
+   ],
+   "n_batch": 2048,
+   "n_ubatch": 512,
+   "flash_attn_type": "auto",
+   "swa_full": true,
+   "kv_bytes_per_token_measured": null,
+   "cache_strategy": "batched",
+   "seats": 6,
+   "speculative_type": null,
+   "host": "0.0.0.0",
+   "port": 8008,
+   "knowledge_images": false
+  },
+  "gpu_devices": [
+   {
+    "index": 0,
+    "name": "CUDA0",
+    "description": "NVIDIA GeForce RTX 3090",
+    "free_bytes": 24546574336,
+    "total_bytes": 25294995456
+   },
+   {
+    "index": 1,
+    "name": "CUDA1",
+    "description": "NVIDIA GeForce RTX 3090",
+    "free_bytes": 25005195264,
+    "total_bytes": 25298141184
+   }
+  ],
+  "kv_bytes_per_token_priced": 18432,
+  "projector_device": 0,
+  "vision_copies": {
+   "at_load": 0,
+   "lazy": 2
+  },
+  "unmeasured_encoder_bytes": 1610612736,
+  "vision_cost_bytes": {
+   "projector_at_load": 0,
+   "projector_lazy": 1763541120,
+   "total": 1763541120
+  },
+  "governor_first_request_bytes": {
+   "batched": {
+    "0": 4984766592
+   }
+  },
+  "governor_first_request_all_paths_bytes": {
+   "0": 4984766592
+  },
+  "need_by_device_bytes": {
+   "0": 6115374272
+  },
+  "formula_first_request_bytes": {
+   "batched": {
+    "0": 4984766592
+   }
+  },
+  "stderr_tail": "WARNING:core.config:No active_config.txt \u2014 falling back to the shipped default 'gpt-oss-120b-a5-swarm-524k'. Write llmvp/active_config.txt to choose another model.\nggml_cuda_init: found 2 CUDA devices (Total VRAM: 48249 MiB):\n  Device 0: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24123 MiB\n  Device 1: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24126 MiB",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  }
+ },
+ "config_facts": {
+  "name": "paddle-ocr-vl",
+  "path": "/home/lah-rb/models/PaddleOCR-VL-1.6.Q8_0.gguf",
+  "mmproj_path": "/home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+  "n_ctx": 34304,
+  "model_max_context": 131072,
+  "stream_context_limit": 34304,
+  "vision_encoders": 2,
+  "vision_paths": [
+   "batched"
+  ],
+  "vision_image_max_tokens": null,
+  "vision_max_image_bytes": 33554432,
+  "vision_projector_gpu": true,
+  "vision_projector_device": "CUDA0",
+  "vision_first_request_bytes": null,
+  "split_mode": "none",
+  "tensor_split": null,
+  "main_gpu": 0,
+  "split_devices": [
+   0
+  ],
+  "n_batch": 2048,
+  "n_ubatch": 512,
+  "flash_attn_type": "auto",
+  "swa_full": true,
+  "kv_bytes_per_token_measured": null,
+  "cache_strategy": "batched",
+  "seats": 6,
+  "speculative_type": null,
+  "host": "0.0.0.0",
+  "port": 8008,
+  "knowledge_images": false
+ },
+ "adapter": {
+  "mmproj_path": "/home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+  "file_mib": 840.92
+ },
+ "image": {
+  "width": 4096,
+  "height": 4096,
+  "png_bytes": 337150,
+  "vision_max_image_bytes": 33554432
+ },
+ "memory": {
+  "pre_boot": {
+   "t": 1797894225.26,
+   "cards": {
+    "0": {
+     "used_mib": 451,
+     "total_mib": 24576
+    },
+    "1": {
+     "used_mib": 18,
+     "total_mib": 24576
+    }
+   },
+   "process_mib": {},
+   "others": [
+    {
+     "pid": 7731,
+     "card": 0,
+     "mib": 16
+    },
+    {
+     "pid": 7511,
+     "card": 0,
+     "mib": 49
+    },
+    {
+     "pid": 3486634,
+     "card": 0,
+     "mib": 80
+    }
+   ]
+  },
+  "idle": {
+   "t": 1797894232.21,
+   "cards": {
+    "0": {
+     "used_mib": 1923,
+     "total_mib": 24576
+    },
+    "1": {
+     "used_mib": 280,
+     "total_mib": 24576
+    }
+   },
+   "process_mib": {
+    "0": 1468,
+    "1": 256
+   },
+   "others": [
+    {
+     "pid": 7731,
+     "card": 0,
+     "mib": 16
+    },
+    {
+     "pid": 7511,
+     "card": 0,
+     "mib": 49
+    },
+    {
+     "pid": 3486634,
+     "card": 0,
+     "mib": 78
+    }
+   ]
+  },
+  "end": {
+   "t": 1797894264.53,
+   "cards": {
+    "0": {
+     "used_mib": 4079,
+     "total_mib": 24576
+    },
+    "1": {
+     "used_mib": 280,
+     "total_mib": 24576
+    }
+   },
+   "process_mib": {
+    "0": 3624,
+    "1": 256
+   },
+   "others": [
+    {
+     "pid": 7731,
+     "card": 0,
+     "mib": 16
+    },
+    {
+     "pid": 7511,
+     "card": 0,
+     "mib": 49
+    },
+    {
+     "pid": 3486634,
+     "card": 0,
+     "mib": 78
+    }
+   ]
+  },
+  "after_stop": {
+   "t": 1797894268.08,
+   "cards": {
+    "0": {
+     "used_mib": 449,
+     "total_mib": 24576
+    },
+    "1": {
+     "used_mib": 18,
+     "total_mib": 24576
+    }
+   },
+   "process_mib": {},
+   "others": [
+    {
+     "pid": 7731,
+     "card": 0,
+     "mib": 16
+    },
+    {
+     "pid": 7511,
+     "card": 0,
+     "mib": 49
+    },
+    {
+     "pid": 3486634,
+     "card": 0,
+     "mib": 78
+    }
+   ]
+  }
+ },
+ "boot": {
+  "stdout_tail": "\u2139\ufe0f Removing stale PID file (no live server owns it)\n\u2705 Server started in background (PID: 1157632)\n   Logs: logs/llmvp_server.log\n\u2705 Server ready (6 seats)\n",
+  "stderr_tail": "",
+  "returncode": 0,
+  "pid": 1157632,
+  "seconds": 3.9,
+  "health": {
+   "status": "ok",
+   "poolSize": 6,
+   "availableInstances": 6,
+   "inFlight": 0,
+   "engineActiveStreams": 0,
+   "checkedOut": 0,
+   "memProcessRssMb": 704.6,
+   "memSystemWiredMb": null,
+   "decodeFailures": 0
+  },
+  "seats": 6,
+  "log": {
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "9",
+      "n_ctx": "34304",
+      "n_ctx_seq": "34304",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "0",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 603.0
+     },
+     "kv_lines": [
+      {
+       "mib": 603.0,
+       "cells": 34304,
+       "layers": 18,
+       "seqs": "9/1"
+      }
+     ],
+     "rs": {},
+     "compute": {
+      "0": 204.0,
+      "host": 37.59
+     },
+     "output": {
+      "host": 3.55
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CUDA_Host",
+      "CUDA0",
+      "CUDA0",
+      "CUDA_Host"
+     ]
+    }
+   ],
+   "model_buffers": [
+    {
+     "buffer": "CPU_Mapped",
+     "mib": 107.31,
+     "devices": [
+      "host"
+     ]
+    },
+    {
+     "buffer": "CUDA0",
+     "mib": 365.64,
+     "devices": [
+      "0"
+     ]
+    }
+   ],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": "fork-b11372 (/home/lah-rb/build/ouro_trees/fork-b11372 @ cb7934c52ca8, built 2026-12-13T00:23:36)",
+   "preflight": [
+    "n_ctx=34304 \u2192 CUDA0 2.7 of 22.6 GiB priced, 5.7 + 1.0 GiB headroom of 22.9 GiB free; host RAM 0.0GB (nothing priced there; budget 115.2GB, physical 132.5GB) \u2014 OK"
+   ],
+   "errors": []
+  },
+  "components": {
+   "0": {
+    "kv:ctx0(n_ctx=34304,seqs=9)": 603.0,
+    "compute:ctx0(n_ctx=34304,seqs=9)": 204.0,
+    "model:CUDA0": 365.64
+   },
+   "host": {
+    "compute:ctx0(n_ctx=34304,seqs=9)": 37.59,
+    "output:ctx0(n_ctx=34304,seqs=9)": 3.55,
+    "model:CPU_Mapped": 107.31
+   }
+  },
+  "stop": "stopped (SIGTERM)"
+ },
+ "paths": {
+  "batched": {
+   "text_streams": 0,
+   "settle": {
+    "steady": true,
+    "streams_live": 0,
+    "waited_s": 20.6
+   },
+   "before": {
+    "t": 1797894252.87,
+    "cards": {
+     "0": {
+      "used_mib": 1925,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 280,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 1468,
+     "1": 256
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 80
+     }
+    ]
+   },
+   "requests": [
+    {
+     "i": 1,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\nHEMATITE 5.26 MAGNETITE 5",
+      "generatedTokens": 64,
+      "promptTokens": 48,
+      "imageCount": 1,
+      "visionModel": "paddle-ocr-vl",
+      "handler": "batched-engine",
+      "decodeMs": 813.9,
+      "seconds": 1.2,
+      "t0": 1797894252.87,
+      "t1": 1797894254.04
+     },
+     "handler_ok": true,
+     "streams_live_before": 0,
+     "streams_live_after": 0,
+     "during": {
+      "samples": 3,
+      "peak_own_mib": {
+       "0": 3498,
+       "1": 256
+      },
+      "active_streams_min": 0,
+      "active_streams_max": 0
+     },
+     "after": {
+      "t": 1797894257.09,
+      "cards": {
+       "0": {
+        "used_mib": 3955,
+        "total_mib": 24576
+       },
+       "1": {
+        "used_mib": 280,
+        "total_mib": 24576
+       }
+      },
+      "process_mib": {
+       "0": 3498,
+       "1": 256
+      },
+      "others": [
+       {
+        "pid": 7731,
+        "card": 0,
+        "mib": 16
+       },
+       {
+        "pid": 7511,
+        "card": 0,
+        "mib": 49
+       },
+       {
+        "pid": 3486634,
+        "card": 0,
+        "mib": 79
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 2030,
+      "1": 0,
+      "card_used:0": 2030,
+      "card_used:1": 0
+     },
+     "delta_vs_path_before": {
+      "0": 2030,
+      "1": 0,
+      "card_used:0": 2030,
+      "card_used:1": 0
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [
+       {
+        "backend": "CUDA0",
+        "device": "0",
+        "compute": {
+         "0": 106.8,
+         "host": 7.08
+        },
+        "hparams": {
+         "projector": "paddleocr",
+         "image_size": "1001",
+         "patch_size": "14",
+         "n_merge": "2",
+         "image_min_pixels": "112896",
+         "image_max_pixels": "1003520"
+        },
+        "model_mib": 840.9,
+        "warmup_image": "784x784"
+       },
+       {
+        "backend": "CUDA0",
+        "device": "0",
+        "compute": {
+         "0": 106.8,
+         "host": 7.08
+        },
+        "hparams": {
+         "projector": "paddleocr",
+         "image_size": "1001",
+         "patch_size": "14",
+         "n_merge": "2",
+         "image_min_pixels": "112896",
+         "image_max_pixels": "1003520"
+        },
+        "model_mib": 840.9,
+        "warmup_image": "784x784"
+       }
+      ],
+      "vision": {
+       "mtmd_ready": [
+        [
+         "CUDA0"
+        ],
+        [
+         "CUDA0"
+        ]
+       ],
+       "encoder_pool": [
+        [
+         "2"
+        ]
+       ],
+       "phases": [
+        "sem 0.0s seat 0.0s encoder 0.0s install 0.6s decode 0.2s | gen 64, max_gen 64, image tokens 1225"
+       ]
+      },
+      "image_tokens": [
+       1225
+      ],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "980x980"
+      ],
+      "image_batches": [
+       1225
+      ]
+     },
+     "components": {
+      "0": {
+       "projector_weights:clip0": 840.9,
+       "encoder_compute_reserved:clip0": 106.8,
+       "projector_weights:clip1": 840.9,
+       "encoder_compute_reserved:clip1": 106.8
+      },
+      "host": {
+       "encoder_compute_reserved:clip0": 7.08,
+       "encoder_compute_reserved:clip1": 7.08
+      }
+     },
+     "components_sum": {
+      "0": 1895.4,
+      "host": 14.16
+     }
+    },
+    {
+     "i": 2,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\nHEMATITE 5.26 MAGNETITE 5",
+      "generatedTokens": 64,
+      "promptTokens": 48,
+      "imageCount": 1,
+      "visionModel": "paddle-ocr-vl",
+      "handler": "batched-engine",
+      "decodeMs": 635.1,
+      "seconds": 0.6,
+      "t0": 1797894257.1,
+      "t1": 1797894257.74
+     },
+     "handler_ok": true,
+     "streams_live_before": 0,
+     "streams_live_after": 0,
+     "during": {
+      "samples": 1,
+      "peak_own_mib": {
+       "0": 3616,
+       "1": 256
+      },
+      "active_streams_min": 0,
+      "active_streams_max": 0
+     },
+     "after": {
+      "t": 1797894260.79,
+      "cards": {
+       "0": {
+        "used_mib": 4071,
+        "total_mib": 24576
+       },
+       "1": {
+        "used_mib": 280,
+        "total_mib": 24576
+       }
+      },
+      "process_mib": {
+       "0": 3616,
+       "1": 256
+      },
+      "others": [
+       {
+        "pid": 7731,
+        "card": 0,
+        "mib": 16
+       },
+       {
+        "pid": 7511,
+        "card": 0,
+        "mib": 49
+       },
+       {
+        "pid": 3486634,
+        "card": 0,
+        "mib": 78
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 118,
+      "1": 0,
+      "card_used:0": 116,
+      "card_used:1": 0
+     },
+     "delta_vs_path_before": {
+      "0": 2148,
+      "1": 0,
+      "card_used:0": 2146,
+      "card_used:1": 0
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {
+       "phases": [
+        "sem 0.0s seat 0.0s encoder 0.0s install 0.5s decode 0.1s | gen 64, max_gen 64, image tokens 1225"
+       ]
+      },
+      "image_tokens": [
+       1225
+      ],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "980x980"
+      ],
+      "image_batches": [
+       1225
+      ]
+     },
+     "components": {},
+     "components_sum": {}
+    },
+    {
+     "i": 3,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\nHEMATITE 5.26 MAGNETITE 5",
+      "generatedTokens": 64,
+      "promptTokens": 48,
+      "imageCount": 1,
+      "visionModel": "paddle-ocr-vl",
+      "handler": "batched-engine",
+      "decodeMs": 625.2,
+      "seconds": 0.6,
+      "t0": 1797894260.8,
+      "t1": 1797894261.42
+     },
+     "handler_ok": true,
+     "streams_live_before": 0,
+     "streams_live_after": 0,
+     "during": {
+      "samples": 2,
+      "peak_own_mib": {
+       "0": 3624,
+       "1": 256
+      },
+      "active_streams_min": 0,
+      "active_streams_max": 0
+     },
+     "after": {
+      "t": 1797894264.47,
+      "cards": {
+       "0": {
+        "used_mib": 4079,
+        "total_mib": 24576
+       },
+       "1": {
+        "used_mib": 280,
+        "total_mib": 24576
+       }
+      },
+      "process_mib": {
+       "0": 3624,
+       "1": 256
+      },
+      "others": [
+       {
+        "pid": 7731,
+        "card": 0,
+        "mib": 16
+       },
+       {
+        "pid": 7511,
+        "card": 0,
+        "mib": 49
+       },
+       {
+        "pid": 3486634,
+        "card": 0,
+        "mib": 78
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 8,
+      "1": 0,
+      "card_used:0": 8,
+      "card_used:1": 0
+     },
+     "delta_vs_path_before": {
+      "0": 2156,
+      "1": 0,
+      "card_used:0": 2154,
+      "card_used:1": 0
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {
+       "phases": [
+        "sem 0.0s seat 0.0s encoder 0.0s install 0.5s decode 0.1s | gen 64, max_gen 64, image tokens 1225"
+       ]
+      },
+      "image_tokens": [
+       1225
+      ],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "980x980"
+      ],
+      "image_batches": [
+       1225
+      ]
+     },
+     "components": {},
+     "components_sum": {}
+    }
+   ],
+   "first": {
+    "measured_delta_mib": {
+     "0": 2030,
+     "1": 0
+    },
+    "logged_mib": {
+     "0": 1895.4,
+     "host": 14.16
+    },
+    "unexplained_mib": {
+     "0": 134.6,
+     "1": 0.0
+    },
+    "components": {
+     "0": {
+      "projector_weights:clip0": 840.9,
+      "encoder_compute_reserved:clip0": 106.8,
+      "projector_weights:clip1": 840.9,
+      "encoder_compute_reserved:clip1": 106.8
+     },
+     "host": {
+      "encoder_compute_reserved:clip0": 7.08,
+      "encoder_compute_reserved:clip1": 7.08
+     }
+    }
+   },
+   "all_copies": {
+    "delta": {
+     "0": 2156,
+     "1": 0,
+     "card_used:0": 2154,
+     "card_used:1": 0
+    },
+    "components_sum": {
+     "0": 1895.4,
+     "host": 14.16
+    }
+   }
+  }
+ },
+ "text_load": {
+  "completions": 0,
+  "tokens": 0,
+  "refused": 0,
+  "errors": [],
+  "threads_left": 0
+ },
+ "samples": [
+  {
+   "t": 1797894232.27,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894234.33,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894236.38,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894238.44,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894240.49,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894242.54,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894244.6,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894246.66,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894248.74,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894250.81,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894252.87,
+   "own": {
+    "0": 1468,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894254.93,
+   "own": {
+    "0": 3498,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894256.98,
+   "own": {
+    "0": 3498,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894259.03,
+   "own": {
+    "0": 3616,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  },
+  {
+   "t": 1797894261.09,
+   "own": {
+    "0": 3624,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 1,
+   "available": 5
+  },
+  {
+   "t": 1797894263.14,
+   "own": {
+    "0": 3624,
+    "1": 256
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 6
+  }
+ ],
+ "outcome": "measured",
+ "encoder_alone": {
+  "image_side": 4096,
+  "stages": {
+   "start": {
+    "t": 1797894268.38,
+    "cards": {
+     "0": {
+      "used_mib": 449,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 18,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {},
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 78
+     }
+    ]
+   },
+   "model_vocab_only": {
+    "t": 1797894268.71,
+    "cards": {
+     "0": {
+      "used_mib": 711,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 280,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 256,
+     "1": 256
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 78
+     }
+    ]
+   },
+   "projector_loaded": {
+    "t": 1797894269.92,
+    "cards": {
+     "0": {
+      "used_mib": 1661,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 280,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 1206,
+     "1": 256
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 78
+     }
+    ]
+   },
+   "after_encode_1": {
+    "t": 1797894271.67,
+    "cards": {
+     "0": {
+      "used_mib": 1815,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 280,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 1360,
+     "1": 256
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 78
+     }
+    ]
+   },
+   "after_encode_2": {
+    "t": 1797894273.21,
+    "cards": {
+     "0": {
+      "used_mib": 1826,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 280,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 1368,
+     "1": 256
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 81
+     }
+    ]
+   },
+   "projector_closed": {
+    "t": 1797894274.26,
+    "cards": {
+     "0": {
+      "used_mib": 755,
+      "total_mib": 24576
+     },
+     "1": {
+      "used_mib": 280,
+      "total_mib": 24576
+     }
+    },
+    "process_mib": {
+     "0": 298,
+     "1": 256
+    },
+    "others": [
+     {
+      "pid": 7731,
+      "card": 0,
+      "mib": 16
+     },
+     {
+      "pid": 7511,
+      "card": 0,
+      "mib": 49
+     },
+     {
+      "pid": 3486634,
+      "card": 0,
+      "mib": 79
+     }
+    ]
+   }
+  },
+  "image_tokens": [
+   1225,
+   1225
+  ],
+  "embedding_floats": 0,
+  "log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  },
+  "log_excerpt": [
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup complete"
+  ],
+  "stderr_tail": "WARNING:core.config:No active_config.txt \u2014 falling back to the shipped default 'gpt-oss-120b-a5-swarm-524k'. Write llmvp/active_config.txt to choose another model.\nggml_cuda_init: found 2 CUDA devices (Total VRAM: 48249 MiB):\n  Device 0: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24123 MiB\n  Device 1: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24126 MiB\nclip_model_loader: model name:   PaddleOCR VL 1.6\nclip_model_loader: description:  \nclip_model_loader: GGUF version: 3\nclip_model_loader: alignment:    32\nclip_model_loader: n_tensors:    443\nclip_model_loader: n_kv:         31\n\nclip_model_loader: has vision encoder\nclip_ctx: CLIP using CUDA0 backend\nload_hparams: projector:          paddleocr\nload_hparams: n_embd:             1152\nload_hparams: n_head:             16\nload_hparams: n_ff:               4304\nload_hparams: n_layer:            27\nload_hparams: ffn_op:             gelu\nload_hparams: projection_dim:     1024\n\n--- vision hparams ---\nload_hparams: image_size:         1001\nload_hparams: patch_size:         14\nload_hparams: has_llava_proj:     0\nload_hparams: minicpmv_version:   0\nload_hparams: n_merge:            2\nload_hparams: n_wa_pattern: 0\nload_hparams: image_min_pixels:   112896\nload_hparams: image_max_pixels:   1003520\n\nload_hparams: model size:         840.90 MiB\nload_hparams: metadata size:      0.16 MiB\nload_tensors: loaded 443 tensors from /home/lah-rb/models/PaddleOCR-VL-1.6-GGUF-mmproj.gguf\nget_dummy_batch: warmup with image size = 784 x 784\nget_dummy_batch: warmup with image size = 784 x 784\nreserve_compute_meta:      CUDA0 compute buffer size =   106.80 MiB\nreserve_compute_meta:        CPU compute buffer size =     7.08 MiB\nreserve_compute_meta: graph splits = 1, nodes = 927\nwarmup: flash attention is enabled\nmtmd_group_mergeable_bitmaps: no merging for part index 0\nadd_text: <|IMAGE_START|>\nadd_media: preproc_out has 1 entries, grid_x = 0, grid_y = 0, has_overview = 0\nimage_tokens->nx = 35\nimage_tokens->ny = 35\nbatch_f32 size = 1\nadd_text: <|IMAGE_END|>\nadd_text: \nDescribe this image.\nclip_encode: copying image 1/1 to input buffer (nx=980, ny=980)\nclip_encode: output embedding shape [1024, 1225, 1]\nmtmd_group_mergeable_bitmaps: no merging for part index 0\nadd_text: <|IMAGE_START|>\nadd_media: preproc_out has 1 entries, grid_x = 0, grid_y = 0, has_overview = 0\nimage_tokens->nx = 35\nimage_tokens->ny = 35\nbatch_f32 size = 1\nadd_text: <|IMAGE_END|>\nadd_text: \nDescribe this image.\nclip_encode: copying image 1/1 to input buffer (nx=980, ny=980)\nclip_encode: output embedding shape [1024, 1225, 1]",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [
+    {
+     "backend": "CUDA0",
+     "device": "0",
+     "compute": {
+      "0": 106.8,
+      "host": 7.08
+     },
+     "hparams": {
+      "projector": "paddleocr",
+      "image_size": "1001",
+      "patch_size": "14",
+      "n_merge": "2",
+      "image_min_pixels": "112896",
+      "image_max_pixels": "1003520"
+     },
+     "model_mib": 840.9,
+     "warmup_image": "784x784"
+    }
+   ],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": [],
+   "image_inputs": [
+    "980x980",
+    "980x980"
+   ]
+  },
+  "deltas": {
+   "start->model_vocab_only": {
+    "0": 256,
+    "1": 256,
+    "card_used:0": 262,
+    "card_used:1": 262
+   },
+   "model_vocab_only->projector_loaded": {
+    "0": 950,
+    "1": 0,
+    "card_used:0": 950,
+    "card_used:1": 0
+   },
+   "projector_loaded->after_encode_1": {
+    "0": 154,
+    "1": 0,
+    "card_used:0": 154,
+    "card_used:1": 0
+   },
+   "after_encode_1->after_encode_2": {
+    "0": 8,
+    "1": 0,
+    "card_used:0": 11,
+    "card_used:1": 0
+   },
+   "after_encode_2->projector_closed": {
+    "0": -1070,
+    "1": 0,
+    "card_used:0": -1071,
+    "card_used:1": 0
+   }
+  }
+ },
+ "finished": "2026-12-21T16:04:34"
+}

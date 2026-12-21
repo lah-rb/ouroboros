@@ -1,0 +1,115 @@
+{
+  "config": "paddle-ocr-vl",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_seats_3060/workloads/img/c2172dfdfa28030c96f3.png",
+  "question": "OCR:",
+  "host": "Theseus-Wilhelm",
+  "boot_s": 2.7,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "engine_idle_for_reference": true,
+    "seats": 6,
+    "vision_streams": 6,
+    "reference": {
+      "handler": "batched-engine",
+      "text": "Practically, the PC-LDA discriminant functions may be used to predict class membership of unknown objects based on probability [32]. The density of observations at a particular distance from a class centroid is a direct estimator of the probability that an object at this distance belongs to the class. Thus, a case with unknown classification is submitted to the discriminant functions to determine its distance from each class centroid and it is allocated to the class with which it has the greatest probability of membership; details of the algorithm used by NCSS to estimate the classification probabilities are described in [32]. To simulate the practical use of our models on future data, the data were divided into a training set of specimens, in which the group/subgroup specifications were known, and a test set of specimens, which were treated as unknowns. Of the 140 spectra acquired from the clay-bearing reference materials, 112 (80%) were used as a training set and 28 (20%) as a test set for the validation step. To guarantee the representativeness of both the test set and the training set, the DUPLEX algorithm was used to split the data [33]. When applying DUPLEX, the two objects (spectra) which are farthest apart in terms of their Euclidean distance (i.e. most dissimilar) are assigned to the training set. The next pair of points that are farthest apart in the remaining data set are assigned to the test data set. This process is repeated until both the training and the testing data sets are filled. Such a procedure leads to the formation of two balanced sets, consisting of objects uniformly distributed within the descriptors space. To ensure that each clay reference material was adequately represented in both the training and test data sets, the DUPLEX algorithm was separately applied to each set of averaged spectral samples from a given specimen. Since computational complexity impedes the use of the DUPLEX algorithm for large, high-dimensional data sets, the algorithm was applied to a matrix built by concatenating the significant PCs extracted separately from the LIBS and Raman data arrays. Given that the majority of the variance within the data set is contained within these low-order PCs, this approach ensures that the same training/test split may be used for the investigation of the single-spectroscopy data sets, as well as the fused matrix; this approach was successfully applied by [34]. The DUPLEX algorithm was applied in MATLAB (The Math",
+      "prompt_tokens": 49,
+      "generated_tokens": 512,
+      "seconds": 1.17
+    },
+    "reference_again": {
+      "handler": "batched-engine",
+      "text": "Practically, the PC-LDA discriminant functions may be used to predict class membership of unknown objects based on probability [32]. The density of observations at a particular distance from a class centroid is a direct estimator of the probability that an object at this distance belongs to the class. Thus, a case with unknown classification is submitted to the discriminant functions to determine its distance from each class centroid and it is allocated to the class with which it has the greatest probability of membership; details of the algorithm used by NCSS to estimate the classification probabilities are described in [32]. To simulate the practical use of our models on future data, the data were divided into a training set of specimens, in which the group/subgroup specifications were known, and a test set of specimens, which were treated as unknowns. Of the 140 spectra acquired from the clay-bearing reference materials, 112 (80%) were used as a training set and 28 (20%) as a test set for the validation step. To guarantee the representativeness of both the test set and the training set, the DUPLEX algorithm was used to split the data [33]. When applying DUPLEX, the two objects (spectra) which are farthest apart in terms of their Euclidean distance (i.e. most dissimilar) are assigned to the training set. The next pair of points that are farthest apart in the remaining data set are assigned to the test data set. This process is repeated until both the training and the testing data sets are filled. Such a procedure leads to the formation of two balanced sets, consisting of objects uniformly distributed within the descriptors space. To ensure that each clay reference material was adequately represented in both the training and test data sets, the DUPLEX algorithm was separately applied to each set of averaged spectral samples from a given specimen. Since computational complexity impedes the use of the DUPLEX algorithm for large, high-dimensional data sets, the algorithm was applied to a matrix built by concatenating the significant PCs extracted separately from the LIBS and Raman data arrays. Given that the majority of the variance within the data set is contained within these low-order PCs, this approach ensures that the same training/test split may be used for the investigation of the single-spectroscopy data sets, as well as the fused matrix; this approach was successfully applied by [34]. The DUPLEX algorithm was applied in MATLAB (The Math",
+      "prompt_tokens": 49,
+      "generated_tokens": 512,
+      "seconds": 0.93
+    },
+    "arms": {
+      "beside_text": {
+        "handler": "batched-engine",
+        "text": "Practically, the PC-LDA discriminant functions may be used to predict class membership of unknown objects based on probability [32]. The density of observations at a particular distance from a class centroid is a direct estimator of the probability that an object at this distance belongs to the class. Thus, a case with unknown classification is submitted to the discriminant functions to determine its distance from each class centroid and it is allocated to the class with which it has the greatest probability of membership; details of the algorithm used by NCSS to estimate the classification probabilities are described in [32]. To simulate the practical use of our models on future data, the data were divided into a training set of specimens, in which the group/subgroup specifications were known, and a test set of specimens, which were treated as unknowns. Of the 140 spectra acquired from the clay-bearing reference materials, 112 (80%) were used as a training set and 28 (20%) as a test set for the validation step. To guarantee the representativeness of both the test set and the training set, the DUPLEX algorithm was used to split the data [33]. When applying DUPLEX, the two objects (spectra) which are farthest apart in terms of their Euclidean distance (i.e. most dissimilar) are assigned to the training set. The next pair of points that are farthest apart in the remaining data set are assigned to the test data set. This process is repeated until both the training and the testing data sets are filled. Such a procedure leads to the formation of two balanced sets, consisting of objects uniformly distributed within the descriptors space. To ensure that each clay reference material was adequately represented in both the training and test data sets, the DUPLEX algorithm was separately applied to each set of averaged spectral samples from a given specimen. Since computational complexity impedes the use of the DUPLEX algorithm for large, high-dimensional data sets, the algorithm was applied to a matrix built by concatenating the significant PCs extracted separately from the LIBS and Raman data arrays. Given that the majority of the variance within the data set is contained within these low-order PCs, this approach ensures that the same training/test split may be used for the investigation of the single-spectroscopy data sets, as well as the fused matrix; this approach was successfully applied by [34]. The DUPLEX algorithm was applied in MATLAB (The Math",
+        "prompt_tokens": 49,
+        "generated_tokens": 512,
+        "seconds": 0.92,
+        "neighbour_tokens_at_start": 24,
+        "neighbour_tokens_at_end": 0,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": false,
+        "neighbour": {
+          "error": "DegenerateGenerationError: cycle period 2 x 12 (aborted after 40 generated tokens)"
+        }
+      },
+      "beside_image": {
+        "handler": "batched-engine",
+        "text": "Practically, the PC-LDA discriminant functions may be used to predict class membership of unknown objects based on probability [32]. The density of observations at a particular distance from a class centroid is a direct estimator of the probability that an object at this distance belongs to the class. Thus, a case with unknown classification is submitted to the discriminant functions to determine its distance from each class centroid and it is allocated to the class with which it has the greatest probability of membership; details of the algorithm used by NCSS to estimate the classification probabilities are described in [32]. To simulate the practical use of our models on future data, the data were divided into a training set of specimens, in which the group/subgroup specifications were known, and a test set of specimens, which were treated as unknowns. Of the 140 spectra acquired from the clay-bearing reference materials, 112 (80%) were used as a training set and 28 (20%) as a test set for the validation step. To guarantee the representativeness of both the test set and the training set, the DUPLEX algorithm was used to split the data [33]. When applying DUPLEX, the two objects (spectra) which are farthest apart in terms of their Euclidean distance (i.e. most dissimilar) are assigned to the training set. The next pair of points that are farthest apart in the remaining data set are assigned to the test data set. This process is repeated until both the training and the testing data sets are filled. Such a procedure leads to the formation of two balanced sets, consisting of objects uniformly distributed within the descriptors space. To ensure that each clay reference material was adequately represented in both the training and test data sets, the DUPLEX algorithm was separately applied to each set of averaged spectral samples from a given specimen. Since computational complexity impedes the use of the DUPLEX algorithm for large, high-dimensional data sets, the algorithm was applied to a matrix built by concatenating the significant PCs extracted separately from the LIBS and Raman data arrays. Given that the majority of the variance within the data set is contained within these low-order PCs, this approach ensures that the same training/test split may be used for the investigation of the single-spectroscopy data sets, as well as the fused matrix; this approach was successfully applied by [34]. The DUPLEX algorithm was applied in MATLAB (The Math",
+        "prompt_tokens": 49,
+        "generated_tokens": 512,
+        "seconds": 1.12,
+        "neighbour_tokens_at_start": 25,
+        "neighbour_tokens_at_end": 0,
+        "neighbour_live_at_start": true,
+        "neighbour_live_at_end": false,
+        "neighbour": {
+          "handler": "batched-engine",
+          "text": "A large number of materials have been used to identify Raman features of various chemical constituents. These consisted of softwoods and hardwoods, milled-wood lignins, enzyme milled wood lignins, glucomannan, xylan, pectins, bleached kraft wood-pulp, WhatmanCC31 cellulose, Whatman #1 cellulose paper, sugarcane pith, and grasses. Chlorophyll and carotenoids were extracted by boiling aqueous 80% ethanol followed by boiling in \\(CHCl_{3}\\) (Iiyama and Wallis, 1990). Avicel was purchased from FMC corporation (Newark, DE). Most other reagents and chemicals were from Sigma-Aldrich (St. Louis, MO). Tunicate, Valonia Macrophysa, and bacterial cellulose were gifts from Prof. Akira Isogai (University of Tokyo, Japan), Dr. Noritsugu Terashima (Nagoya, Japan), and Prof. Jeffrey Catchmark (Penn State, University Park, PA), respectively. Cellulose nanocrystals (CNCs) were produced at Forest Products Laboratory using \\(H_{2}SO_{4}\\) hydrolysis procedure (Reiner and Rudie, 2013). Cellulose II and cellulose III are crystalline forms of cellulose that differ from each other and from cellulose I which is present in nature) were generated in our laboratory by mercerization (Hirota et al., 2010) and liquid ammonia treatments, respectively. The liquid ammonia treatment was as follows. Two hundred and eighty milligram avicel was placed in a glass centrifuge tube and was slowly lowered into a dewar of liquid nitrogen. A teflon tube was attached to a lecture bottle of ammonia gas and a slow bleed of gas was introduced into the top of the tube until a block of white, frozen ammonia formed. The gas flow was stopped and most of the liquid nitrogen removed from the dewar. The sample was left to slowly warm over 4 h. As the sample warmed the ammonia block melted to a liquid which eventually began to bubble as it boiled off. Post treatment, the avicel appeared dry and very similar to its original state by the next morning. Normal wood and compression wood sections, 30 \u03bcm thick, were from black spruce and were produced using a sliding microtome. The sections were extracted first with acetone/\\(H_{2}O\\) (9:1) and then with toluene/ethanol (2:1). The extracted sections were used for FT-Raman microprobe analysis.",
+          "prompt_tokens": 46,
+          "generated_tokens": 549,
+          "seconds": 1.31
+        }
+      }
+    },
+    "verdict": {
+      "pass": true,
+      "failures": [],
+      "arms": {
+        "beside_text": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": false,
+          "batched": true,
+          "difference": null
+        },
+        "beside_image": {
+          "identical": true,
+          "overlapped": true,
+          "overlapped_through": false,
+          "batched": true,
+          "difference": null
+        }
+      },
+      "skipped": {},
+      "reference_repeats": true
+    }
+  },
+  "batched_stats": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 200.4,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "batched_stats_end": {
+    "served": 5,
+    "failed": 0,
+    "install_ms_last": 200.4,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}
