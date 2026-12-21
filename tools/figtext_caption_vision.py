@@ -76,7 +76,9 @@ def ask(img_path: str) -> str:
     request = {
         "prompt": PROMPT,
         "images": [{"path": os.path.abspath(img_path)}],
-        "maxTokens": 700,
+        # No maxTokens: the serving config's default, the window (operator
+        # 2026-12-21). 700 ended a thinking model's read inside its thought,
+        # and the cut thought came back as the caption.
         "temperature": 0.1,
     }
     res = llmvp_wire.vision_completion(

@@ -233,7 +233,6 @@ def ask_structured(
     *,
     url: str = VISION_URL,
     timeout: float = 180.0,
-    max_tokens: int = 700,
 ) -> dict | None:
     """Ask the vision model to read a plot's axes, and nothing else.
 
@@ -252,7 +251,9 @@ def ask_structured(
     request = {
         "prompt": STRUCTURED_PROMPT,
         "images": [{"url": f"data:image/{mime};base64,{b64}"}],
-        "maxTokens": max_tokens,
+        # No maxTokens: the serving config's default, the window (operator
+        # 2026-12-21). A 700 cap ended a thinking model's read inside its
+        # thought, and this reply is parsed as JSON.
         "temperature": 0.1,
     }
     try:

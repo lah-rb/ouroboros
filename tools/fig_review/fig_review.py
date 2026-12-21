@@ -75,7 +75,12 @@ from agent.knobs import knob  # noqa: E402
 from agent.roles import ROLE_DEFAULTS  # noqa: E402
 
 _MAX_CAPTION_CHARS = 1400
-_MAX_FIGTEXT_TOKENS = 800
+# The reply limit sent to a SPAWNED mlx_vlm.server only (its own default is
+# lower). The fleet (LLMVP over GraphQL) is sent none: the serving config's
+# default, the window (operator 2026-12-21: an 800 cap ended a thinking
+# model's read inside its thought, and the cut thought came back as the
+# figure text).
+_MLX_MAX_TOKENS = 800
 # A figure is read at 0.2. A read the server's loop guard aborts is asked once
 # more, warmer -- the OCR loop guard's rule (extract_batch._loop_guard):
 # min(1.0, max(T, 0.6) + 0.2), so 0.8 here. A sampling accident clears on the
@@ -209,7 +214,7 @@ _LLMVP_URL = llmvp_wire.llmvp_base()
 #: leave default_effort the global default"). 0 = no thinking: muse's content
 #: channel forced -- the shape figtext had when it sent nothing. An absent
 #: effort is now the serving config's default_effort (muse rests at 10, which
-#: thinks inside the 800-token cap).
+#: thinks).
 _FIG_EFFORT = 0
 
 
@@ -217,7 +222,6 @@ def _graphql_vision(
     url: str,
     prompt: str,
     data_uri: str,
-    max_tokens: int,
     temperature: float,
     model: str = "",
     timeout: float = 1200.0,
@@ -237,7 +241,6 @@ def _graphql_vision(
     request: dict = {
         "prompt": prompt,
         "images": [{"url": data_uri}],
-        "maxTokens": int(max_tokens),
         "temperature": float(temperature),
     }
     if model:
@@ -334,13 +337,12 @@ def _chat_figure(
             endpoint[: -len("/graphql")],
             prompt,
             f"data:image/png;base64,{b64}",
-            _MAX_FIGTEXT_TOKENS,
             temperature,
             model=model if send_model else "",
         )
         return text, served or model
     payload = {
-        "max_tokens": _MAX_FIGTEXT_TOKENS,
+        "max_tokens": _MLX_MAX_TOKENS,
         "temperature": temperature,
         "messages": [
             {

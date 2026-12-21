@@ -1,4 +1,4 @@
-"""The vision callers DECLARE their effort (D1, operator 2026-12-04).
+"""The vision callers DECLARE their effort (D1, operator 2026-12-04), and send no reply limit (2026-12-21).
 
 "Ideally we have the callers set the effort they expect and leave
 default_effort the global default." LLMVP now resolves an absent vision effort
@@ -66,11 +66,12 @@ def test_figtext_sends_effort_zero(monkeypatch):
     sent = _server(monkeypatch, fr)
     for _ in range(2):
         text, served = fr._graphql_vision(
-            "http://mac:8008", "describe", "data:image/png;base64,AA", 800, 0.2
+            "http://mac:8008", "describe", "data:image/png;base64,AA", 0.2
         )
         assert (text, served) == ("read ok", "m")
     assert [r.get("effort") for r in sent] == [0, 0]
     assert all("reasoning" not in r for r in sent)
+    assert all("maxTokens" not in r for r in sent), "the window, not a cap (2026-12-21)"
 
 
 def test_the_ovis_reread_sends_effort_zero(monkeypatch):
@@ -98,6 +99,7 @@ def test_the_caption_pass_sends_effort_zero(monkeypatch, tmp_path):
         assert cv.ask(str(tmp_path / "crop.png")) == "Figure 2. Raman spectra."
     assert [r.get("effort") for r in sent] == [0, 0]
     assert all("reasoning" not in r for r in sent)
+    assert all("maxTokens" not in r for r in sent), "the window, not a cap (2026-12-21)"
 
 
 def test_the_axis_read_sends_effort_zero(monkeypatch, tmp_path):
@@ -111,6 +113,7 @@ def test_the_axis_read_sends_effort_zero(monkeypatch, tmp_path):
         assert out is not None and out["is_plot"] is True
     assert [r.get("effort") for r in sent] == [0, 0]
     assert all("reasoning" not in r for r in sent)
+    assert all("maxTokens" not in r for r in sent), "the window, not a cap (2026-12-21)"
 
 
 def test_the_ovis_reread_cuts_the_echoed_page_from_an_error(monkeypatch):

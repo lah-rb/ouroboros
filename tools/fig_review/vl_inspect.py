@@ -123,7 +123,6 @@ def ask(
             endpoint[: -len("/graphql")],
             question,
             f"data:{mime};base64,{b64}",
-            max_tokens,
             0.2,
             model=model,
         )
@@ -156,7 +155,13 @@ def main() -> int:
         default=0,
         help="0 = spawn a private mlx_vlm.server; N = reuse one (mlx only)",
     )
-    ap.add_argument("--max-tokens", type=int, default=_DEFAULT_MAX_TOKENS)
+    ap.add_argument(
+        "--max-tokens",
+        type=int,
+        default=_DEFAULT_MAX_TOKENS,
+        help="reply limit for a spawned mlx_vlm.server only; the fleet (a /graphql "
+        "endpoint) is sent none: its window (operator 2026-12-21)",
+    )
     args = ap.parse_args()
 
     if not os.path.isfile(args.image):
