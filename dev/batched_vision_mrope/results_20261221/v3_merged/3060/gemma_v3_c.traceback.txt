@@ -1,0 +1,22 @@
+  File "/home/lah-rb/ouroboros-wt-v3remote/llmvp/../dev/batched_vision_mrope/probe.py", line 207, in vision
+    out = await run_vision_completion(
+        messages(image, question), max_tokens=max_tokens, temperature=0.0, effort=0
+    )
+  File "/home/lah-rb/ouroboros-wt-v3remote/llmvp/core/inference.py", line 3067, in run_vision_completion
+    outcome = await _run_vision_batched(
+    ...<8 lines>...
+    )
+  File "/home/lah-rb/ouroboros-wt-v3remote/llmvp/core/inference.py", line 2848, in _run_vision_batched
+    answer = await backend.generate_async(
+    ...<5 lines>...
+    )
+  File "/home/lah-rb/ouroboros-wt-v3remote/llmvp/inference/backends/llama_cpp_backend.py", line 4460, in generate_async
+    async for chunk in agen:
+        parts.append(chunk)
+  File "/home/lah-rb/ouroboros-wt-v3remote/llmvp/inference/backends/llama_cpp_backend.py", line 4727, in _batched_stream
+    async for chunk in bridge:
+        peek.append(live, chunk)
+        yield chunk
+  File "/home/lah-rb/ouroboros-wt-v3remote/llmvp/inference/batched_engine.py", line 450, in __aiter__
+    raise item
+inference.repetition.DegenerateGenerationError: cycle period 2 x 12 (aborted after 652 generated tokens)

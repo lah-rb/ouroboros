@@ -1,0 +1,118 @@
+{
+  "config": "qwen3.8-27b",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": true,
+  "image": "/Users/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "host": "Mac.localdomain",
+  "boot_s": 16.3,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 111,
+        "end": 292,
+        "kv_end": 291,
+        "checkpoint": 111,
+        "text": "The user wants a transcription of three specific elements from the provided academic paper image: the title, the authors, and the abstract. I need to look carefully at the image and extract these exactly as they appear, preserving formatting like italics where appropriate (e.g., the journal name in the citation isn't part of the request, but the title and abstract text should be verbatim).\n\nLet me carefully read each section.\n\nTitle: \"The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\"\n\nAuthors: Alessia Coccato, Maria Cristina Caggiani, Roberta Occhipinti, Paolo Mazzoleni, Alessandro D'Alessio, Alfonsina Russo and Germana Barone. There are superscript",
+        "error": null
+      },
+      {
+        "rollback_to": 111,
+        "ok": true,
+        "n_tokens": 111,
+        "kv_end": 53,
+        "media_gaps": [
+          [
+            53,
+            111,
+            2320
+          ]
+        ],
+        "cell_debt": 2320
+      },
+      {
+        "turn": "1 again",
+        "start": 111,
+        "end": 292,
+        "kv_end": 291,
+        "checkpoint": 111,
+        "text": "The user wants a transcription of three specific elements from the provided academic paper image: the title, the authors, and the abstract. I need to look carefully at the image and extract these exactly as they appear, preserving formatting like italics where appropriate (e.g., the journal name in the citation isn't part of the request, but the title and abstract text should be verbatim).\n\nLet me carefully read each section.\n\nTitle: \"The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\"\n\nAuthors: Alessia Coccato, Maria Cristina Caggiani, Roberta Occhipinti, Paolo Mazzoleni, Alessandro D'Alessio, Alfonsina Russo and Germana Barone. There are superscript",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 292,
+        "end": 478,
+        "kv_end": 477,
+        "checkpoint": 293,
+        "text": "The user is asking about the number of rows of data in a table. I need to look carefully at the provided document image.\n\nLooking at the document, it's the first page of a paper titled \"The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\".\n\nI need to scan the entire page for any table. The text mentions \"Table 1 summarizes the pigments found in each context.\" in the Introduction section. However, I need to check whether Table 1 is actually displayed on this page.\n\nScanning the page: There's the header with the journal logo \"minerals\" and MDPI logo. Then \"Article\", the title, authors, affiliations, abstract, keywords, citation info,",
+        "error": null
+      },
+      {
+        "rollback_to": 293,
+        "ok": true,
+        "n_tokens": 293,
+        "kv_end": 292,
+        "media_gaps": [
+          [
+            53,
+            111,
+            2320
+          ]
+        ],
+        "cell_debt": 2320
+      },
+      {
+        "turn": "2 again",
+        "start": 293,
+        "end": 293,
+        "kv_end": 477,
+        "checkpoint": 293,
+        "text": "The user is asking about the number of rows of data in a table. I need to look carefully at the provided document image.\n\nLooking at the document, it's the first page of a paper titled \"The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\".\n\nI need to scan the entire page for any table. The text mentions \"Table 1 summarizes the pigments found in each context.\" in the Introduction section. However, I need to check whether Table 1 is actually displayed on this page.\n\nScanning the page: There's the header with the journal logo \"minerals\" and MDPI logo. Then \"Article\", the title, authors, affiliations, abstract, keywords, citation info,",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 111,
+      "cell_debt": 2320,
+      "media_gaps": [
+        [
+          53,
+          111,
+          2320
+        ]
+      ],
+      "kv_end": 53,
+      "spare_seq": 3
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {},
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

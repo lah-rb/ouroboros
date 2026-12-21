@@ -1,0 +1,27 @@
+2026-12-21 16:19:27,228 INFO 🔬 context-ceiling probe: qwen3.8-27b
+[12-21 16:19:27] === context ceiling probe · 1 models · resolution 2048 ===
+[12-21 16:19:27]     config KV budget bypassed; ceiling 123.7GB (0.9 x physical), enforced on EVERY rung
+[12-21 16:19:27]     ERROR-CODE guard ON — it is the instrument under test
+[12-21 16:19:27]     base: /Users/lah-rb/ouroboros-runs/ctx_probe_20261221-161927
+[12-21 16:19:27]     wired recorder pid 87314
+[12-21 16:19:27] 
+═══ qwen3.8-27b — trained 262144, config 262144 ═══
+[12-21 16:19:27]     config backup: /Users/lah-rb/ouroboros-runs/ctx_probe_20261221-161927/qwen3.8-27b.yaml.orig
+[12-21 16:19:27]     KV 64 KiB/token (measured) · arithmetic says 262144 fits under 123.7GB with the vision path's 1.4GB
+[12-21 16:19:27]   ── rung n_ctx=262144
+[12-21 16:20:24]      vision: ok  64 tokens
+[12-21 16:20:58]      PASS  ok=3 fail=0 kv=16384MiB peak_wired=54.9GB guard_saw=False acted=False
+[12-21 16:20:59]     measured overhead 7.3GB over the formula — carried into every later rung's gate
+[12-21 16:20:59]     config restored from /Users/lah-rb/ouroboros-runs/ctx_probe_20261221-161927/qwen3.8-27b.yaml.orig
+[12-21 16:20:59] 
+server DOWN; active_config restored to qwen3.8-27b
+[12-21 16:20:59] 
+=== SUMMARY ===
+[12-21 16:20:59]   qwen3.8-27b                  trained  262144  config  262144  CEILING  262144   ceiling is the trained range — nothing here limits it  KV 64 KiB/tok measured
+[12-21 16:20:59] 
+=== GUARD OBSERVATIONS (NOT a retirement verdict) ===
+[12-21 16:20:59]   failing rungs caught by an llama.cpp error code: 0
+[12-21 16:20:59]   NOTE: every rung here was chosen to sit under the physical ceiling, so this says nothing about the band above it.
+[12-21 16:20:59]   The arithmetic preflight is NOT retirable — see ctx_probe_20260729-095541 (reboot, zero error codes).
+[12-21 16:20:59] 
+results: /Users/lah-rb/ouroboros-runs/ctx_probe_20261221-161927/RESULTS.json

@@ -1,0 +1,16 @@
+{
+  "config": "gemma-4-12b-3060-vl",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/tmp/vision_v3_remote/img/doi_10.3390_min11010004__p1.png",
+  "question": "Transcribe the title, the authors and the abstract of this paper.",
+  "host": "ai-debian",
+  "boot_s": 44.7,
+  "profile": "CacheProfile(restricted=True, recurrent=False, swa_window=1024, rs_ring=0, seq_streams=False)",
+  "watch": []
+}
