@@ -1,0 +1,243 @@
+{
+  "config": "qwen3.5-9b-3060-vl-measure",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/vc3060/workloads/img/doi_10.3390_min11010004__p1.png",
+  "question": "What is the title of this paper? Answer with the title only.",
+  "host": "ai-debian",
+  "boot_s": 32.7,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+    "prompt_tokens": 86,
+    "generated_tokens": 26,
+    "seconds": 16.93
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 4575.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "The title of the paper is prominently displayed at the top of the first page. It reads: \"The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\".",
+    "prompt_tokens": 86,
+    "generated_tokens": 46,
+    "seconds": 5.73
+  },
+  "batched_equals_private": false,
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": false,
+    "full_arm_identical": false,
+    "text_control_identical": false,
+    "text_install_control_identical": false,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 43,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": [
+            40
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 62,
+        "cell_debt": 2320,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 4.98
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 105,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": [
+            37
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "The title of the paper is prominently displayed at the top of the first page, below the journal name \"minerals\". It is written in a large, bold font. The title is \"The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)\".",
+        "prompt_tokens": 86,
+        "generated_tokens": 64,
+        "seconds": 6.67
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 124,
+      "a_live_through_install": true,
+      "image_decoded_beside": [],
+      "other": {
+        "text": "```json\n{\"choice\": \"list\", \"minerals\": [{\"name\": \"Hematite\", \"property\": \"High density (5.26 g/cm\u00b3) and metallic luster\"}, {\"name\": \"Magnetite\", \"property\": \"Strong natural magnetism (ferrimagnetism)\"}, {\"name\": \"Pyrite\", \"property\": \"Brassy-yellow color and high specific gravity (5.0 g/cm\u00b3)\"}]}\n```"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 30,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": [
+            27
+          ]
+        },
+        {
+          "seq": 1,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "seq": 1,
+        "n_tokens": 2382,
+        "seconds": 1.56
+      }
+    },
+    "texts": {
+      "alone": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer $n$. It operates by iteratively marking the multiples of each prime number starting from 2. The process begins with a list of consecutive integers from 2 through $n$. Initially, all numbers are considered potential primes.\n\nThe algorithm starts with the first number, 2, which is the smallest prime. It marks all multiples of 2 (4, 6, 8, 10, etc.) as composite (non-prime). The next unmarked number in the list is 3, which is therefore prime. The algorithm then marks all multiples of 3 (9, 15, 21, etc.) as composite. This continues for each subsequent unmarked number. For any number $p$, if $p^2 > n$, the algorithm can stop, as all remaining unmarked numbers are guaranteed to be prime.\n\nThe first",
+      "alone_again": "(identical)",
+      "beside_install": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer $n$. It operates by iteratively marking the multiples of each prime number starting from 2. The process begins with a list of consecutive integers from 2 through $n$. Initially, all numbers are considered potential primes.\n\nThe algorithm starts with the first number, 2, which is the smallest prime. It marks all multiples of 2 (4, 6, 8, 10, etc.) as composite (non-prime). The next unmarked number in the list is 3, which is therefore prime. The algorithm then marks all multiples of 3 (9, 15, 21, etc.) as composite. This continues for each subsequent unmarked number. For any number $p$, if $p^2 > n$, the algorithm can stop, as all remaining unmarked numbers are prime.\n\nThe first twenty prime numbers",
+      "beside_full": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer $n$. It operates by iteratively marking the multiples of each prime number starting from 2. The process begins with a list of consecutive integers from 2 through $n$. Initially, all numbers are considered potential primes.\n\nThe algorithm starts with the first number, 2, which is the smallest prime. It marks all multiples of 2 (4, 6, 8, 10, etc.) as composite (non-prime). The next unmarked number in the list is 3, which is therefore prime. The algorithm then marks all multiples of 3 (9, 15, 21, etc.) as composite. This continues for each subsequent unmarked number. For any number $p$, if $p^2 > n$, the algorithm can stop, as all remaining unmarked numbers are prime.\n\nThe first twenty prime numbers",
+      "beside_text": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer $n$. It operates by iteratively marking the multiples of each prime number starting from 2. The process begins with a list of consecutive integers from 2 through $n$. Initially, all numbers are considered potential primes.\n\nThe algorithm starts with the first number, 2, which is the smallest prime. It marks all multiples of 2 (4, 6, 8, 10, etc.) as composite (non-prime). The next unmarked number in the list is 3, which is therefore prime. The algorithm then marks all multiples of 3 (9, 15, 21, etc.) that haven't already been marked. This continues for each subsequent unmarked number.\n\nTo illustrate, here are the first twenty prime numbers generated by this method:\n2, 3, 5, 7, 1",
+      "beside_text_install": "The Sieve of Eratosthenes is an ancient algorithm for finding all prime numbers up to a specified integer $n$. It operates by iteratively marking the multiples of each prime number starting from 2. The process begins with a list of consecutive integers from 2 through $n$. Initially, all numbers are considered potential primes.\n\nThe algorithm starts with the first number, 2, which is the smallest prime. It marks all multiples of 2 (4, 6, 8, 10, etc.) as composite (non-prime). The next unmarked number is 3, which is also prime. The algorithm then marks all multiples of 3 (9, 15, 21, etc.) as composite, skipping those already marked by 2. This continues for each subsequent unmarked number. Crucially, once a number $p$ is identified as prime, the algorithm only needs to mark its multiples starting from $p^2$,"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 62,
+        "end": 112,
+        "kv_end": 111,
+        "checkpoint": 62,
+        "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+        "error": null
+      },
+      {
+        "rollback_to": 62,
+        "ok": true,
+        "n_tokens": 62,
+        "kv_end": 4,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "cell_debt": 2320
+      },
+      {
+        "turn": "1 again",
+        "start": 62,
+        "end": 112,
+        "kv_end": 111,
+        "checkpoint": 62,
+        "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 112,
+        "end": 168,
+        "kv_end": 167,
+        "checkpoint": 113,
+        "text": "Alessia Coccato, Maria Cristina Caggiani, Roberta Occhipinti, Paolo Mazzoleni, Alessandro D\u2019Alessio, Alfonsina Russo and Germana Barone",
+        "error": null
+      },
+      {
+        "rollback_to": 113,
+        "ok": true,
+        "n_tokens": 113,
+        "kv_end": 112,
+        "media_gaps": [
+          [
+            4,
+            62,
+            2320
+          ]
+        ],
+        "cell_debt": 2320
+      },
+      {
+        "turn": "2 again",
+        "start": 113,
+        "end": 168,
+        "kv_end": 167,
+        "checkpoint": 113,
+        "text": "Alessia Coccato, Maria Cristina Caggiani, Roberta Occhipinti, Paolo Mazzoleni, Alessandro D\u2019Alessio, Alfonsina Russo and Germana Barone",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 62,
+      "cell_debt": 2320,
+      "media_gaps": [
+        [
+          4,
+          62,
+          2320
+        ]
+      ],
+      "kv_end": 4,
+      "spare_seq": 4
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 2,
+    "fallbacks": 0,
+    "install_ms_last": 4686.2,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

@@ -1,0 +1,1771 @@
+{
+ "schema": "vision_cost/1",
+ "config": "ovis-ocr2-3060-measure",
+ "config_arg": "ovis-ocr2-3060-measure",
+ "host": "ai-debian",
+ "platform": "Linux-6.12.117+deb13-amd64-x86_64-with-glibc2.41",
+ "memory_kind": "discrete (CUDA)",
+ "started": "2026-12-21T22:15:55",
+ "repo_head": "d5b9d774ea30ffbb79f915bb49a3bca2d5d9e1f7",
+ "units": "MiB unless a key says bytes",
+ "notes": [],
+ "governor": {
+  "config": {
+   "name": "ovis-ocr2-3060-measure",
+   "path": "/home/lah-rb/models/OvisOCR2-GGUF/ATH-MaaS_OvisOCR2-Q8_0.gguf",
+   "mmproj_path": "/home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf",
+   "n_ctx": 22784,
+   "model_max_context": 262144,
+   "stream_context_limit": 22784,
+   "vision_n_ctx": 24576,
+   "vision_pool_size": 1,
+   "vision_encoders": 1,
+   "vision_batched": true,
+   "vision_paths": [
+    "batched",
+    "private"
+   ],
+   "vision_image_max_tokens": null,
+   "vision_max_image_bytes": 33554432,
+   "vision_projector_gpu": true,
+   "vision_projector_device": "CUDA0",
+   "vision_first_request_bytes": {
+    "batched": {
+     "0": 1073741824
+    },
+    "private": {
+     "0": 1073741824
+    }
+   },
+   "split_mode": "none",
+   "tensor_split": null,
+   "main_gpu": 0,
+   "split_devices": [
+    0
+   ],
+   "n_batch": 2048,
+   "n_ubatch": 512,
+   "flash_attn_type": "auto",
+   "swa_full": false,
+   "kv_bytes_per_token_measured": null,
+   "cache_strategy": "hybrid_batched",
+   "seats": 1,
+   "speculative_type": null,
+   "host": "0.0.0.0",
+   "port": 8008,
+   "knowledge_images": false
+  },
+  "gpu_devices": [
+   {
+    "index": 0,
+    "name": "CUDA0",
+    "description": "NVIDIA GeForce RTX 3060",
+    "free_bytes": 12204769280,
+    "total_bytes": 12622168064
+   }
+  ],
+  "kv_bytes_per_token_priced": 49152,
+  "projector_device": 0,
+  "vision_copies": {
+   "at_load": 0,
+   "lazy": 1,
+   "contexts": 1
+  },
+  "unmeasured_encoder_bytes": 1610612736,
+  "vision_cost_bytes": {
+   "projector_at_load": 0,
+   "projector_lazy": 204987040,
+   "contexts_lazy": 1207959552,
+   "total": 1412946592
+  },
+  "governor_first_request_bytes": {
+   "batched": {
+    "0": 1073741824
+   },
+   "private": {
+    "0": 1073741824
+   }
+  },
+  "governor_first_request_all_paths_bytes": {
+   "0": 2147483648
+  },
+  "need_by_device_bytes": {
+   "0": 4080939136
+  },
+  "formula_first_request_bytes": {
+   "batched": {
+    "0": 1815599776
+   },
+   "private": {
+    "0": 1207959552
+   }
+  },
+  "held_change": {
+   "vision_n_ctx": 24576,
+   "window_source": "--held-window",
+   "vision_cost_bytes": {
+    "projector_at_load": 0,
+    "projector_lazy": 204987040,
+    "contexts_lazy": 1207959552,
+    "total": 1412946592
+   },
+   "formula_first_request_bytes": {
+    "batched": {
+     "0": 1815599776
+    },
+    "private": {
+     "0": 1207959552
+    }
+   }
+  },
+  "stderr_tail": "WARNING:core.config:No active_config.txt \u2014 falling back to the shipped default 'gpt-oss-120b-a5-swarm-524k'. Write llmvp/active_config.txt to choose another model.\nggml_cuda_init: found 1 CUDA devices (Total VRAM: 12037 MiB):\n  Device 0: NVIDIA GeForce RTX 3060, compute capability 8.6, VMM: yes, VRAM: 12037 MiB",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  }
+ },
+ "config_facts": {
+  "name": "ovis-ocr2-3060-measure",
+  "path": "/home/lah-rb/models/OvisOCR2-GGUF/ATH-MaaS_OvisOCR2-Q8_0.gguf",
+  "mmproj_path": "/home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf",
+  "n_ctx": 22784,
+  "model_max_context": 262144,
+  "stream_context_limit": 22784,
+  "vision_n_ctx": 24576,
+  "vision_pool_size": 1,
+  "vision_encoders": 1,
+  "vision_batched": true,
+  "vision_paths": [
+   "batched",
+   "private"
+  ],
+  "vision_image_max_tokens": null,
+  "vision_max_image_bytes": 33554432,
+  "vision_projector_gpu": true,
+  "vision_projector_device": "CUDA0",
+  "vision_first_request_bytes": {
+   "batched": {
+    "0": 1073741824
+   },
+   "private": {
+    "0": 1073741824
+   }
+  },
+  "split_mode": "none",
+  "tensor_split": null,
+  "main_gpu": 0,
+  "split_devices": [
+   0
+  ],
+  "n_batch": 2048,
+  "n_ubatch": 512,
+  "flash_attn_type": "auto",
+  "swa_full": false,
+  "kv_bytes_per_token_measured": null,
+  "cache_strategy": "hybrid_batched",
+  "seats": 1,
+  "speculative_type": null,
+  "host": "0.0.0.0",
+  "port": 8008,
+  "knowledge_images": false
+ },
+ "adapter": {
+  "mmproj_path": "/home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf",
+  "file_mib": 195.49
+ },
+ "image": {
+  "width": 4096,
+  "height": 4096,
+  "png_bytes": 337150,
+  "vision_max_image_bytes": 33554432
+ },
+ "memory": {
+  "pre_boot": {
+   "t": 1797891357.52,
+   "cards": {
+    "0": {
+     "used_mib": 294,
+     "total_mib": 12288
+    }
+   },
+   "process_mib": {},
+   "others": [
+    {
+     "pid": 779,
+     "card": 0,
+     "mib": 288
+    }
+   ]
+  },
+  "idle": {
+   "t": 1797891374.26,
+   "cards": {
+    "0": {
+     "used_mib": 2011,
+     "total_mib": 12288
+    }
+   },
+   "process_mib": {
+    "0": 1714
+   },
+   "others": [
+    {
+     "pid": 779,
+     "card": 0,
+     "mib": 288
+    }
+   ]
+  },
+  "end": {
+   "t": 1797891437.52,
+   "cards": {
+    "0": {
+     "used_mib": 3505,
+     "total_mib": 12288
+    }
+   },
+   "process_mib": {
+    "0": 3208
+   },
+   "others": [
+    {
+     "pid": 779,
+     "card": 0,
+     "mib": 288
+    }
+   ]
+  },
+  "after_stop": {
+   "t": 1797891441.04,
+   "cards": {
+    "0": {
+     "used_mib": 294,
+     "total_mib": 12288
+    }
+   },
+   "process_mib": {},
+   "others": [
+    {
+     "pid": 779,
+     "card": 0,
+     "mib": 288
+    }
+   ]
+  }
+ },
+ "boot": {
+  "stdout_tail": "\u2705 Server started in background (PID: 128659)\n   Logs: logs/llmvp_server.log\n\u2705 Server ready (1 seats)\n",
+  "stderr_tail": "",
+  "returncode": 0,
+  "pid": 128659,
+  "seconds": 13.7,
+  "health": {
+   "status": "ok",
+   "poolSize": 1,
+   "availableInstances": 1,
+   "inFlight": 0,
+   "engineActiveStreams": 0,
+   "checkedOut": 0,
+   "memProcessRssMb": 994.1,
+   "memSystemWiredMb": null,
+   "decodeFailures": 0
+  },
+  "seats": 1,
+  "log": {
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "3",
+      "n_ctx": "22784",
+      "n_ctx_seq": "22784",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "0",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 267.0
+     },
+     "kv_lines": [
+      {
+       "mib": 267.0,
+       "cells": 22784,
+       "layers": 6,
+       "seqs": "3/1"
+      }
+     ],
+     "rs": {
+      "0": 57.8
+     },
+     "compute": {
+      "0": 489.0,
+      "host": 26.32
+     },
+     "output": {
+      "host": 2.84
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CUDA_Host",
+      "CUDA0",
+      "CUDA0",
+      "CUDA0",
+      "CUDA_Host"
+     ],
+     "rs_total_mib": 57.8
+    }
+   ],
+   "model_buffers": [
+    {
+     "buffer": "CPU_Mapped",
+     "mib": 257.66,
+     "devices": [
+      "host"
+     ]
+    },
+    {
+     "buffer": "CUDA0",
+     "mib": 765.44,
+     "devices": [
+      "0"
+     ]
+    }
+   ],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": "fork-b11372 (/home/lah-rb/build/ouro_trees/fork-b11372-deb13 @ cb7934c52ca8, built 2026-12-15T05:04:30)",
+   "preflight": [
+    "n_ctx=22784 \u2192 CUDA0 3.1 of 10.8 GiB priced, 3.8 + 1.0 GiB headroom of 11.4 GiB free; host RAM 0.0GB (nothing priced there; budget 9.0GB, physical 10.4GB) \u2014 OK"
+   ],
+   "errors": []
+  },
+  "components": {
+   "0": {
+    "kv:ctx0(n_ctx=22784,seqs=3)": 267.0,
+    "recurrent_state:ctx0(n_ctx=22784,seqs=3)": 57.8,
+    "compute:ctx0(n_ctx=22784,seqs=3)": 489.0,
+    "model:CUDA0": 765.44
+   },
+   "host": {
+    "compute:ctx0(n_ctx=22784,seqs=3)": 26.32,
+    "output:ctx0(n_ctx=22784,seqs=3)": 2.84,
+    "model:CPU_Mapped": 257.66
+   }
+  },
+  "stop": "stopped (SIGTERM)"
+ },
+ "paths": {
+  "batched": {
+   "text_streams": 0,
+   "settle": {
+    "steady": true,
+    "streams_live": 0,
+    "waited_s": 20.3
+   },
+   "before": {
+    "t": 1797891394.58,
+    "cards": {
+     "0": {
+      "used_mib": 2011,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 1714
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "requests": [
+    {
+     "i": 1,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\n\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\n\nHEMATITE 5.26 MAGNETITE 5.",
+      "generatedTokens": 64,
+      "promptTokens": 87,
+      "imageCount": 1,
+      "visionModel": "ovis-ocr2-3060-measure",
+      "handler": "batched-engine",
+      "decodeMs": 2441.0,
+      "seconds": 2.6,
+      "t0": 1797891394.58,
+      "t1": 1797891397.18
+     },
+     "handler_ok": true,
+     "streams_live_before": 0,
+     "streams_live_after": 0,
+     "during": {
+      "samples": 3,
+      "peak_own_mib": {
+       "0": 2364
+      },
+      "active_streams_min": 0,
+      "active_streams_max": 0
+     },
+     "after": {
+      "t": 1797891400.2,
+      "cards": {
+       "0": {
+        "used_mib": 2661,
+        "total_mib": 12288
+       }
+      },
+      "process_mib": {
+       "0": 2364
+      },
+      "others": [
+       {
+        "pid": 779,
+        "card": 0,
+        "mib": 288
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 650,
+      "card_used:0": 650
+     },
+     "delta_vs_path_before": {
+      "0": 650,
+      "card_used:0": 650
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [
+       {
+        "backend": "CUDA0",
+        "device": "0",
+        "compute": {
+         "0": 161.31,
+         "host": 24.93
+        },
+        "hparams": {
+         "projector": "qwen3vl_merger",
+         "image_size": "768",
+         "patch_size": "16",
+         "n_merge": "2",
+         "image_min_pixels": "8192",
+         "image_max_pixels": "4194304"
+        },
+        "model_mib": 195.48,
+        "warmup_image": "1472x1472"
+       }
+      ],
+      "vision": {
+       "mtmd_ready": [
+        [
+         "CUDA0"
+        ]
+       ],
+       "encoder_pool": [
+        [
+         "1"
+        ]
+       ],
+       "phases": [
+        "sem 0.0s seat 0.0s encoder 0.0s install 1.7s decode 0.8s | gen 64, max_gen 64, image tokens 4096"
+       ]
+      },
+      "image_tokens": [
+       4096
+      ],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "2048x2048"
+      ],
+      "image_batches": [
+       2048,
+       2048
+      ]
+     },
+     "components": {
+      "0": {
+       "projector_weights:clip0": 195.48,
+       "encoder_compute_reserved:clip0": 161.31
+      },
+      "host": {
+       "encoder_compute_reserved:clip0": 24.93
+      }
+     },
+     "components_sum": {
+      "0": 356.79,
+      "host": 24.93
+     }
+    },
+    {
+     "i": 2,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\n\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\n\nHEMATITE 5.26 MAGNETITE 5.",
+      "generatedTokens": 64,
+      "promptTokens": 87,
+      "imageCount": 1,
+      "visionModel": "ovis-ocr2-3060-measure",
+      "handler": "batched-engine",
+      "decodeMs": 1932.4,
+      "seconds": 1.9,
+      "t0": 1797891400.21,
+      "t1": 1797891402.15
+     },
+     "handler_ok": true,
+     "streams_live_before": 0,
+     "streams_live_after": 0,
+     "during": {
+      "samples": 3,
+      "peak_own_mib": {
+       "0": 2370
+      },
+      "active_streams_min": 0,
+      "active_streams_max": 0
+     },
+     "after": {
+      "t": 1797891405.17,
+      "cards": {
+       "0": {
+        "used_mib": 2667,
+        "total_mib": 12288
+       }
+      },
+      "process_mib": {
+       "0": 2370
+      },
+      "others": [
+       {
+        "pid": 779,
+        "card": 0,
+        "mib": 288
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 6,
+      "card_used:0": 6
+     },
+     "delta_vs_path_before": {
+      "0": 656,
+      "card_used:0": 656
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {
+       "phases": [
+        "sem 0.0s seat 0.0s encoder 0.0s install 1.6s decode 0.4s | gen 64, max_gen 64, image tokens 4096"
+       ]
+      },
+      "image_tokens": [
+       4096
+      ],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "2048x2048"
+      ],
+      "image_batches": [
+       2048,
+       2048
+      ]
+     },
+     "components": {},
+     "components_sum": {}
+    }
+   ],
+   "first": {
+    "measured_delta_mib": {
+     "0": 650
+    },
+    "logged_mib": {
+     "0": 356.79,
+     "host": 24.93
+    },
+    "unexplained_mib": {
+     "0": 293.2
+    },
+    "components": {
+     "0": {
+      "projector_weights:clip0": 195.48,
+      "encoder_compute_reserved:clip0": 161.31
+     },
+     "host": {
+      "encoder_compute_reserved:clip0": 24.93
+     }
+    }
+   },
+   "all_copies": {
+    "delta": {
+     "0": 656,
+     "card_used:0": 656
+    },
+    "components_sum": {
+     "0": 356.79,
+     "host": 24.93
+    }
+   }
+  },
+  "private": {
+   "text_streams": 1,
+   "settle": {
+    "steady": true,
+    "streams_live": 1,
+    "waited_s": 20.3
+   },
+   "before": {
+    "t": 1797891425.48,
+    "cards": {
+     "0": {
+      "used_mib": 2667,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 2370
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "requests": [
+    {
+     "i": 1,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\n\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\n\nHEMATITE 5.26 MAGNETITE 5.",
+      "generatedTokens": 64,
+      "promptTokens": 87,
+      "imageCount": 1,
+      "visionModel": "ovis-ocr2-3060-measure",
+      "handler": "private-renderer",
+      "decodeMs": 2263.0,
+      "seconds": 2.3,
+      "t0": 1797891425.48,
+      "t1": 1797891427.76
+     },
+     "handler_ok": true,
+     "streams_live_before": 1,
+     "streams_live_after": 1,
+     "during": {
+      "samples": 2,
+      "peak_own_mib": {
+       "0": 3204
+      },
+      "active_streams_min": 1,
+      "active_streams_max": 1
+     },
+     "after": {
+      "t": 1797891430.78,
+      "cards": {
+       "0": {
+        "used_mib": 3501,
+        "total_mib": 12288
+       }
+      },
+      "process_mib": {
+       "0": 3204
+      },
+      "others": [
+       {
+        "pid": 779,
+        "card": 0,
+        "mib": 288
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 834,
+      "card_used:0": 834
+     },
+     "delta_vs_path_before": {
+      "0": 834,
+      "card_used:0": 834
+     },
+     "log": {
+      "contexts": [
+       {
+        "params": {
+         "n_seq_max": "1",
+         "n_ctx": "24576",
+         "n_ctx_seq": "24576",
+         "n_batch": "2048",
+         "n_ubatch": "512",
+         "flash_attn": "auto",
+         "kv_unified": "true",
+         "n_rs_seq": "0",
+         "n_outputs_max": "2048"
+        },
+        "kv": {
+         "0": 288.0
+        },
+        "kv_lines": [
+         {
+          "mib": 288.0,
+          "cells": 24576,
+          "layers": 6,
+          "seqs": "1/1"
+         }
+        ],
+        "rs": {
+         "0": 19.27
+        },
+        "compute": {
+         "0": 510.0,
+         "host": 28.02
+        },
+        "output": {
+         "host": 0.95
+        },
+        "ar_staging_mib": 0.0,
+        "buffer_names": [
+         "CUDA_Host",
+         "CUDA0",
+         "CUDA0",
+         "CUDA0",
+         "CUDA_Host"
+        ],
+        "rs_total_mib": 19.27
+       }
+      ],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {
+       "vision_instance": [
+        [
+         "24576"
+        ]
+       ],
+       "vision_pool": [
+        [
+         "1",
+         "24576"
+        ]
+       ]
+      },
+      "image_tokens": [],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "2048x2048"
+      ],
+      "image_batches": [
+       2048,
+       2048
+      ]
+     },
+     "components": {
+      "0": {
+       "kv:ctx0(n_ctx=24576,seqs=1)": 288.0,
+       "recurrent_state:ctx0(n_ctx=24576,seqs=1)": 19.27,
+       "compute:ctx0(n_ctx=24576,seqs=1)": 510.0
+      },
+      "host": {
+       "compute:ctx0(n_ctx=24576,seqs=1)": 28.02,
+       "output:ctx0(n_ctx=24576,seqs=1)": 0.95
+      }
+     },
+     "components_sum": {
+      "0": 817.27,
+      "host": 28.97
+     }
+    },
+    {
+     "i": 2,
+     "response": {
+      "text": "QUARTZ 2.65 CALCITE 2.71 DOLOMITE 2.85\n\nOLIVINE 3.32 GARNET 3.95 ZIRCON 4.65\n\nHEMATITE 5.26 MAGNETITE 5.",
+      "generatedTokens": 64,
+      "promptTokens": 87,
+      "imageCount": 1,
+      "visionModel": "ovis-ocr2-3060-measure",
+      "handler": "private-renderer",
+      "decodeMs": 2188.7,
+      "seconds": 2.2,
+      "t0": 1797891430.83,
+      "t1": 1797891433.03
+     },
+     "handler_ok": true,
+     "streams_live_before": 1,
+     "streams_live_after": 1,
+     "during": {
+      "samples": 3,
+      "peak_own_mib": {
+       "0": 3208
+      },
+      "active_streams_min": 1,
+      "active_streams_max": 1
+     },
+     "after": {
+      "t": 1797891436.05,
+      "cards": {
+       "0": {
+        "used_mib": 3505,
+        "total_mib": 12288
+       }
+      },
+      "process_mib": {
+       "0": 3208
+      },
+      "others": [
+       {
+        "pid": 779,
+        "card": 0,
+        "mib": 288
+       }
+      ]
+     },
+     "delta_vs_previous": {
+      "0": 4,
+      "card_used:0": 4
+     },
+     "delta_vs_path_before": {
+      "0": 838,
+      "card_used:0": 838
+     },
+     "log": {
+      "contexts": [],
+      "model_buffers": [],
+      "clips": [],
+      "vision": {},
+      "image_tokens": [],
+      "bundle": null,
+      "preflight": [],
+      "errors": [],
+      "image_inputs": [
+       "2048x2048"
+      ],
+      "image_batches": [
+       2048,
+       2048
+      ]
+     },
+     "components": {},
+     "components_sum": {}
+    }
+   ],
+   "first": {
+    "measured_delta_mib": {
+     "0": 834
+    },
+    "logged_mib": {
+     "0": 817.27,
+     "host": 28.97
+    },
+    "unexplained_mib": {
+     "0": 16.7
+    },
+    "components": {
+     "0": {
+      "kv:ctx0(n_ctx=24576,seqs=1)": 288.0,
+      "recurrent_state:ctx0(n_ctx=24576,seqs=1)": 19.27,
+      "compute:ctx0(n_ctx=24576,seqs=1)": 510.0
+     },
+     "host": {
+      "compute:ctx0(n_ctx=24576,seqs=1)": 28.02,
+      "output:ctx0(n_ctx=24576,seqs=1)": 0.95
+     }
+    }
+   },
+   "all_copies": {
+    "delta": {
+     "0": 838,
+     "card_used:0": 838
+    },
+    "components_sum": {
+     "0": 817.27,
+     "host": 28.97
+    }
+   }
+  }
+ },
+ "text_load": {
+  "completions": 3,
+  "tokens": 4608,
+  "refused": 0,
+  "errors": [],
+  "threads_left": 0
+ },
+ "samples": [
+  {
+   "t": 1797891374.29,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891376.32,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891378.35,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891380.38,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891382.41,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891384.44,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891386.46,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891388.49,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891390.52,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891392.55,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891394.58,
+   "own": {
+    "0": 1714
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891396.61,
+   "own": {
+    "0": 2358
+   },
+   "active_streams": 0,
+   "in_flight": 2,
+   "available": 0
+  },
+  {
+   "t": 1797891398.63,
+   "own": {
+    "0": 2364
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891400.66,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 0,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891402.68,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891404.71,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 0,
+   "in_flight": 0,
+   "available": 1
+  },
+  {
+   "t": 1797891406.74,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891408.76,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891410.79,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891412.81,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891414.84,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891416.87,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891418.9,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891420.93,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891422.95,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891424.98,
+   "own": {
+    "0": 2370
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891427.02,
+   "own": {
+    "0": 3204
+   },
+   "active_streams": 1,
+   "in_flight": 2,
+   "available": 0
+  },
+  {
+   "t": 1797891429.05,
+   "own": {
+    "0": 3204
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891431.09,
+   "own": {
+    "0": 3204
+   },
+   "active_streams": 1,
+   "in_flight": 2,
+   "available": 0
+  },
+  {
+   "t": 1797891433.12,
+   "own": {
+    "0": 3208
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891435.15,
+   "own": {
+    "0": 3208
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  },
+  {
+   "t": 1797891437.17,
+   "own": {
+    "0": 3208
+   },
+   "active_streams": 1,
+   "in_flight": 1,
+   "available": 0
+  }
+ ],
+ "outcome": "measured",
+ "encoder_alone": {
+  "image_side": 4096,
+  "stages": {
+   "start": {
+    "t": 1797891441.39,
+    "cards": {
+     "0": {
+      "used_mib": 294,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {},
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "model_vocab_only": {
+    "t": 1797891442.01,
+    "cards": {
+     "0": {
+      "used_mib": 399,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 102
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "projector_loaded": {
+    "t": 1797891443.17,
+    "cards": {
+     "0": {
+      "used_mib": 757,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 460
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "after_encode_1": {
+    "t": 1797891445.62,
+    "cards": {
+     "0": {
+      "used_mib": 1057,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 760
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "after_encode_2": {
+    "t": 1797891447.75,
+    "cards": {
+     "0": {
+      "used_mib": 1061,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 764
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   },
+   "projector_closed": {
+    "t": 1797891448.78,
+    "cards": {
+     "0": {
+      "used_mib": 417,
+      "total_mib": 12288
+     }
+    },
+    "process_mib": {
+     "0": 120
+    },
+    "others": [
+     {
+      "pid": 779,
+      "card": 0,
+      "mib": 288
+     }
+    ]
+   }
+  },
+  "image_tokens": [
+   4096,
+   4096
+  ],
+  "embedding_floats": 0,
+  "log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": []
+  },
+  "log_excerpt": [
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup complete"
+  ],
+  "stderr_tail": "WARNING:core.config:No active_config.txt \u2014 falling back to the shipped default 'gpt-oss-120b-a5-swarm-524k'. Write llmvp/active_config.txt to choose another model.\nggml_cuda_init: found 1 CUDA devices (Total VRAM: 12037 MiB):\n  Device 0: NVIDIA GeForce RTX 3060, compute capability 8.6, VMM: yes, VRAM: 12037 MiB\nclip_model_loader: model name:   OvisOCR2\nclip_model_loader: description:  \nclip_model_loader: GGUF version: 3\nclip_model_loader: alignment:    32\nclip_model_loader: n_tensors:    154\nclip_model_loader: n_kv:         27\n\nclip_model_loader: has vision encoder\nclip_ctx: CLIP using CUDA0 backend\nload_hparams: Qwen-VL models require at minimum 1024 image tokens to function correctly on grounding tasks\nload_hparams: if you encounter problems with accuracy, try adding --image-min-tokens 1024\nload_hparams: more info: https://github.com/ggml-org/llama.cpp/issues/16842\n\nload_hparams: projector:          qwen3vl_merger\nload_hparams: n_embd:             768\nload_hparams: n_head:             12\nload_hparams: n_ff:               3072\nload_hparams: n_layer:            12\nload_hparams: ffn_op:             gelu\nload_hparams: projection_dim:     1024\n\n--- vision hparams ---\nload_hparams: image_size:         768\nload_hparams: patch_size:         16\nload_hparams: has_llava_proj:     0\nload_hparams: minicpmv_version:   0\nload_hparams: n_merge:            2\nload_hparams: n_wa_pattern: 0\nload_hparams: image_min_pixels:   8192\nload_hparams: image_max_pixels:   4194304\n\nload_hparams: model size:         195.48 MiB\nload_hparams: metadata size:      0.05 MiB\nload_tensors: loaded 154 tensors from /home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf\nget_dummy_batch: warmup with image size = 1472 x 1472\nget_dummy_batch: warmup with image size = 1472 x 1472\nreserve_compute_meta:      CUDA0 compute buffer size =   161.31 MiB\nreserve_compute_meta:        CPU compute buffer size =    24.93 MiB\nreserve_compute_meta: graph splits = 1, nodes = 388\nwarmup: flash attention is enabled\nmtmd_group_mergeable_bitmaps: no merging for part index 0\nadd_text: <|vision_start|>\nadd_media: preproc_out has 1 entries, grid_x = 0, grid_y = 0, has_overview = 0\nimage_tokens->nx = 64\nimage_tokens->ny = 64\nbatch_f32 size = 1\nadd_text: <|vision_end|>\nadd_text: \nDescribe this image.\nclip_encode: copying image 1/1 to input buffer (nx=2048, ny=2048)\nclip_encode: output embedding shape [1024, 4096, 1]\nmtmd_group_mergeable_bitmaps: no merging for part index 0\nadd_text: <|vision_start|>\nadd_media: preproc_out has 1 entries, grid_x = 0, grid_y = 0, has_overview = 0\nimage_tokens->nx = 64\nimage_tokens->ny = 64\nbatch_f32 size = 1\nadd_text: <|vision_end|>\nadd_text: \nDescribe this image.\nclip_encode: copying image 1/1 to input buffer (nx=2048, ny=2048)\nclip_encode: output embedding shape [1024, 4096, 1]",
+  "stderr_log": {
+   "contexts": [],
+   "model_buffers": [],
+   "clips": [
+    {
+     "backend": "CUDA0",
+     "device": "0",
+     "compute": {
+      "0": 161.31,
+      "host": 24.93
+     },
+     "hparams": {
+      "projector": "qwen3vl_merger",
+      "image_size": "768",
+      "patch_size": "16",
+      "n_merge": "2",
+      "image_min_pixels": "8192",
+      "image_max_pixels": "4194304"
+     },
+     "model_mib": 195.48,
+     "warmup_image": "1472x1472"
+    }
+   ],
+   "vision": {},
+   "image_tokens": [],
+   "bundle": null,
+   "preflight": [],
+   "errors": [],
+   "image_inputs": [
+    "2048x2048",
+    "2048x2048"
+   ]
+  },
+  "deltas": {
+   "start->model_vocab_only": {
+    "0": 102,
+    "card_used:0": 105
+   },
+   "model_vocab_only->projector_loaded": {
+    "0": 358,
+    "card_used:0": 358
+   },
+   "projector_loaded->after_encode_1": {
+    "0": 300,
+    "card_used:0": 300
+   },
+   "after_encode_1->after_encode_2": {
+    "0": 4,
+    "card_used:0": 4
+   },
+   "after_encode_2->projector_closed": {
+    "0": -644,
+    "card_used:0": -644
+   }
+  }
+ },
+ "context_sizing": {
+  "real_private_context": {
+   "params": {
+    "n_seq_max": "1",
+    "n_ctx": "24576",
+    "n_ctx_seq": "24576",
+    "n_batch": "2048",
+    "n_ubatch": "512",
+    "flash_attn": "auto",
+    "kv_unified": "true",
+    "n_rs_seq": "0",
+    "n_outputs_max": "2048"
+   },
+   "kv": {
+    "0": 288.0
+   },
+   "kv_lines": [
+    {
+     "mib": 288.0,
+     "cells": 24576,
+     "layers": 6,
+     "seqs": "1/1"
+    }
+   ],
+   "rs": {
+    "0": 19.27
+   },
+   "compute": {
+    "0": 510.0,
+    "host": 28.02
+   },
+   "output": {
+    "host": 0.95
+   },
+   "ar_staging_mib": 0.0,
+   "buffer_names": [
+    "CUDA_Host",
+    "CUDA0",
+    "CUDA0",
+    "CUDA0",
+    "CUDA_Host"
+   ],
+   "rs_total_mib": 19.27
+  },
+  "n_rs_seq": 0,
+  "24576": {
+   "n_ctx": 24576,
+   "n_rs_seq": 0,
+   "context_options": {
+    "n_ctx": 24576,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_seq_max": 1,
+    "n_rs_seq": 0,
+    "n_outputs_max": 0,
+    "n_outputs_max_per_seq": 1,
+    "n_threads": 4,
+    "n_threads_batch": 8,
+    "rope_scaling_type": "unspecified",
+    "flash_attn": "auto",
+    "rope_freq_base": 0.0,
+    "rope_freq_scale": 0.0,
+    "yarn_ext_factor": -1.0,
+    "yarn_attn_factor": 1.0,
+    "yarn_beta_fast": 32.0,
+    "yarn_beta_slow": 1.0,
+    "yarn_orig_ctx": 0,
+    "embeddings": false,
+    "offload_kqv": true,
+    "no_perf": false,
+    "swa_full": false,
+    "kv_unified": true
+   },
+   "error": null,
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "1",
+      "n_ctx": "24576",
+      "n_ctx_seq": "24576",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "0",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 0.0
+     },
+     "kv_lines": [
+      {
+       "mib": 288.0,
+       "cells": 24576,
+       "layers": 6,
+       "seqs": "1/1"
+      }
+     ],
+     "rs": {
+      "0": 19.27
+     },
+     "compute": {
+      "0": 510.0,
+      "host": 28.02
+     },
+     "output": {
+      "host": 0.95
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CUDA_Host",
+      "CUDA0",
+      "CUDA0",
+      "CUDA0",
+      "CUDA_Host"
+     ],
+     "rs_total_mib": 19.27
+    }
+   ],
+   "log_excerpt": [
+    "print_info: no_alloc              = 1",
+    "llama_context: constructing llama_context",
+    "llama_context: n_seq_max             = 1",
+    "llama_context: n_ctx                 = 24576",
+    "llama_context: n_ctx_seq             = 24576",
+    "llama_context: n_batch               = 2048",
+    "llama_context: n_ubatch              = 512",
+    "llama_context: causal_attn           = 1",
+    "llama_context: flash_attn            = auto",
+    "llama_context: kv_unified            = true",
+    "llama_context: freq_base             = 10000000.0",
+    "llama_context: freq_scale            = 1",
+    "llama_context: n_rs_seq              = 0",
+    "llama_context: n_outputs_max         = 2048",
+    "llama_context: n_outputs_max_per_seq = 1",
+    "llama_context: n_ctx_seq (24576) < n_ctx_train (262144) -- the full capacity of the model will not be utilized",
+    "llama_context:  CUDA_Host  output buffer size =     0.95 MiB",
+    "llama_kv_cache: layer   0: filtered",
+    "llama_kv_cache: layer   1: filtered",
+    "llama_kv_cache: layer   2: filtered",
+    "llama_kv_cache: layer   3: dev = CUDA0",
+    "llama_kv_cache: layer   4: filtered",
+    "llama_kv_cache: layer   5: filtered",
+    "llama_kv_cache: layer   6: filtered",
+    "llama_kv_cache: layer   7: dev = CUDA0",
+    "llama_kv_cache: layer   8: filtered",
+    "llama_kv_cache: layer   9: filtered",
+    "llama_kv_cache: layer  10: filtered",
+    "llama_kv_cache: layer  11: dev = CUDA0",
+    "llama_kv_cache: layer  12: filtered",
+    "llama_kv_cache: layer  13: filtered",
+    "llama_kv_cache: layer  14: filtered",
+    "llama_kv_cache: layer  15: dev = CUDA0",
+    "llama_kv_cache: layer  16: filtered",
+    "llama_kv_cache: layer  17: filtered",
+    "llama_kv_cache: layer  18: filtered",
+    "llama_kv_cache: layer  19: dev = CUDA0",
+    "llama_kv_cache: layer  20: filtered",
+    "llama_kv_cache: layer  21: filtered",
+    "llama_kv_cache: layer  22: filtered",
+    "llama_kv_cache: layer  23: dev = CUDA0",
+    "llama_kv_cache:      CUDA0 KV buffer size =     0.00 MiB",
+    "llama_kv_cache: size =  288.00 MiB ( 24576 cells,   6 layers,  1/1 seqs), K (f16):  144.00 MiB, V (f16):  144.00 MiB",
+    "llama_kv_cache: attn_rot_k = 0, n_embd_head_k_all = 256",
+    "llama_kv_cache: attn_rot_v = 0, n_embd_head_k_all = 256",
+    "llama_memory_recurrent, layer   0: dev = CUDA0",
+    "llama_memory_recurrent, layer   1: dev = CUDA0",
+    "llama_memory_recurrent, layer   2: dev = CUDA0",
+    "llama_memory_recurrent: layer   3: skipped",
+    "llama_memory_recurrent, layer   4: dev = CUDA0",
+    "llama_memory_recurrent, layer   5: dev = CUDA0",
+    "llama_memory_recurrent, layer   6: dev = CUDA0",
+    "llama_memory_recurrent: layer   7: skipped",
+    "llama_memory_recurrent, layer   8: dev = CUDA0",
+    "llama_memory_recurrent, layer   9: dev = CUDA0",
+    "llama_memory_recurrent, layer  10: dev = CUDA0",
+    "llama_memory_recurrent: layer  11: skipped",
+    "llama_memory_recurrent, layer  12: dev = CUDA0",
+    "llama_memory_recurrent, layer  13: dev = CUDA0",
+    "llama_memory_recurrent, layer  14: dev = CUDA0",
+    "llama_memory_recurrent: layer  15: skipped",
+    "llama_memory_recurrent, layer  16: dev = CUDA0",
+    "llama_memory_recurrent, layer  17: dev = CUDA0",
+    "llama_memory_recurrent, layer  18: dev = CUDA0",
+    "llama_memory_recurrent: layer  19: skipped",
+    "llama_memory_recurrent, layer  20: dev = CUDA0",
+    "llama_memory_recurrent, layer  21: dev = CUDA0",
+    "llama_memory_recurrent, layer  22: dev = CUDA0",
+    "llama_memory_recurrent: layer  23: skipped",
+    "llama_memory_recurrent:      CUDA0 RS buffer size =    19.27 MiB",
+    "llama_memory_recurrent: size =   19.27 MiB (     1 cells,  24 layers,  1 seqs  0 rs_seq), R (f32):    1.27 MiB, S (f32):   18.00 MiB, P (f32):    0.00 MiB",
+    "llama_context: enumerating backends",
+    "llama_context: backend_ptrs.size() = 2",
+    "sched_reserve: reserving ...",
+    "sched_reserve: max_nodes = 20480",
+    "sched_reserve: reserving full memory module",
+    "sched_reserve: worst-case: n_tokens = 512, n_seqs = 1, n_outputs = 1",
+    "sched_reserve:      CUDA0 compute buffer size =   510.00 MiB",
+    "sched_reserve:  CUDA_Host compute buffer size =    28.02 MiB",
+    "sched_reserve: graph: nodes = 1411, splits = 2, input objects = 4, input tensors = 7"
+   ],
+   "stderr_tail": "WARNING:core.config:No active_config.txt \u2014 falling back to the shipped default 'gpt-oss-120b-a5-swarm-524k'. Write llmvp/active_config.txt to choose another model.\nggml_cuda_init: found 1 CUDA devices (Total VRAM: 12037 MiB):\n  Device 0: NVIDIA GeForce RTX 3060, compute capability 8.6, VMM: yes, VRAM: 12037 MiB",
+   "stderr_log": {
+    "contexts": [],
+    "model_buffers": [],
+    "clips": [],
+    "vision": {},
+    "image_tokens": [],
+    "bundle": null,
+    "preflight": [],
+    "errors": []
+   }
+  },
+  "49152": {
+   "n_ctx": 49152,
+   "n_rs_seq": 0,
+   "context_options": {
+    "n_ctx": 49152,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_seq_max": 1,
+    "n_rs_seq": 0,
+    "n_outputs_max": 0,
+    "n_outputs_max_per_seq": 1,
+    "n_threads": 4,
+    "n_threads_batch": 8,
+    "rope_scaling_type": "unspecified",
+    "flash_attn": "auto",
+    "rope_freq_base": 0.0,
+    "rope_freq_scale": 0.0,
+    "yarn_ext_factor": -1.0,
+    "yarn_attn_factor": 1.0,
+    "yarn_beta_fast": 32.0,
+    "yarn_beta_slow": 1.0,
+    "yarn_orig_ctx": 0,
+    "embeddings": false,
+    "offload_kqv": true,
+    "no_perf": false,
+    "swa_full": false,
+    "kv_unified": true
+   },
+   "error": null,
+   "contexts": [
+    {
+     "params": {
+      "n_seq_max": "1",
+      "n_ctx": "49152",
+      "n_ctx_seq": "49152",
+      "n_batch": "2048",
+      "n_ubatch": "512",
+      "flash_attn": "auto",
+      "kv_unified": "true",
+      "n_rs_seq": "0",
+      "n_outputs_max": "2048"
+     },
+     "kv": {
+      "0": 0.0
+     },
+     "kv_lines": [
+      {
+       "mib": 576.0,
+       "cells": 49152,
+       "layers": 6,
+       "seqs": "1/1"
+      }
+     ],
+     "rs": {
+      "0": 19.27
+     },
+     "compute": {
+      "0": 489.0,
+      "host": 52.02
+     },
+     "output": {
+      "host": 0.95
+     },
+     "ar_staging_mib": 0.0,
+     "buffer_names": [
+      "CUDA_Host",
+      "CUDA0",
+      "CUDA0",
+      "CUDA0",
+      "CUDA_Host"
+     ],
+     "rs_total_mib": 19.27
+    }
+   ],
+   "log_excerpt": [
+    "print_info: no_alloc              = 1",
+    "llama_context: constructing llama_context",
+    "llama_context: n_seq_max             = 1",
+    "llama_context: n_ctx                 = 49152",
+    "llama_context: n_ctx_seq             = 49152",
+    "llama_context: n_batch               = 2048",
+    "llama_context: n_ubatch              = 512",
+    "llama_context: causal_attn           = 1",
+    "llama_context: flash_attn            = auto",
+    "llama_context: kv_unified            = true",
+    "llama_context: freq_base             = 10000000.0",
+    "llama_context: freq_scale            = 1",
+    "llama_context: n_rs_seq              = 0",
+    "llama_context: n_outputs_max         = 2048",
+    "llama_context: n_outputs_max_per_seq = 1",
+    "llama_context: n_ctx_seq (49152) < n_ctx_train (262144) -- the full capacity of the model will not be utilized",
+    "llama_context:  CUDA_Host  output buffer size =     0.95 MiB",
+    "llama_kv_cache: layer   0: filtered",
+    "llama_kv_cache: layer   1: filtered",
+    "llama_kv_cache: layer   2: filtered",
+    "llama_kv_cache: layer   3: dev = CUDA0",
+    "llama_kv_cache: layer   4: filtered",
+    "llama_kv_cache: layer   5: filtered",
+    "llama_kv_cache: layer   6: filtered",
+    "llama_kv_cache: layer   7: dev = CUDA0",
+    "llama_kv_cache: layer   8: filtered",
+    "llama_kv_cache: layer   9: filtered",
+    "llama_kv_cache: layer  10: filtered",
+    "llama_kv_cache: layer  11: dev = CUDA0",
+    "llama_kv_cache: layer  12: filtered",
+    "llama_kv_cache: layer  13: filtered",
+    "llama_kv_cache: layer  14: filtered",
+    "llama_kv_cache: layer  15: dev = CUDA0",
+    "llama_kv_cache: layer  16: filtered",
+    "llama_kv_cache: layer  17: filtered",
+    "llama_kv_cache: layer  18: filtered",
+    "llama_kv_cache: layer  19: dev = CUDA0",
+    "llama_kv_cache: layer  20: filtered",
+    "llama_kv_cache: layer  21: filtered",
+    "llama_kv_cache: layer  22: filtered",
+    "llama_kv_cache: layer  23: dev = CUDA0",
+    "llama_kv_cache:      CUDA0 KV buffer size =     0.00 MiB",
+    "llama_kv_cache: size =  576.00 MiB ( 49152 cells,   6 layers,  1/1 seqs), K (f16):  288.00 MiB, V (f16):  288.00 MiB",
+    "llama_kv_cache: attn_rot_k = 0, n_embd_head_k_all = 256",
+    "llama_kv_cache: attn_rot_v = 0, n_embd_head_k_all = 256",
+    "llama_memory_recurrent, layer   0: dev = CUDA0",
+    "llama_memory_recurrent, layer   1: dev = CUDA0",
+    "llama_memory_recurrent, layer   2: dev = CUDA0",
+    "llama_memory_recurrent: layer   3: skipped",
+    "llama_memory_recurrent, layer   4: dev = CUDA0",
+    "llama_memory_recurrent, layer   5: dev = CUDA0",
+    "llama_memory_recurrent, layer   6: dev = CUDA0",
+    "llama_memory_recurrent: layer   7: skipped",
+    "llama_memory_recurrent, layer   8: dev = CUDA0",
+    "llama_memory_recurrent, layer   9: dev = CUDA0",
+    "llama_memory_recurrent, layer  10: dev = CUDA0",
+    "llama_memory_recurrent: layer  11: skipped",
+    "llama_memory_recurrent, layer  12: dev = CUDA0",
+    "llama_memory_recurrent, layer  13: dev = CUDA0",
+    "llama_memory_recurrent, layer  14: dev = CUDA0",
+    "llama_memory_recurrent: layer  15: skipped",
+    "llama_memory_recurrent, layer  16: dev = CUDA0",
+    "llama_memory_recurrent, layer  17: dev = CUDA0",
+    "llama_memory_recurrent, layer  18: dev = CUDA0",
+    "llama_memory_recurrent: layer  19: skipped",
+    "llama_memory_recurrent, layer  20: dev = CUDA0",
+    "llama_memory_recurrent, layer  21: dev = CUDA0",
+    "llama_memory_recurrent, layer  22: dev = CUDA0",
+    "llama_memory_recurrent: layer  23: skipped",
+    "llama_memory_recurrent:      CUDA0 RS buffer size =    19.27 MiB",
+    "llama_memory_recurrent: size =   19.27 MiB (     1 cells,  24 layers,  1 seqs  0 rs_seq), R (f32):    1.27 MiB, S (f32):   18.00 MiB, P (f32):    0.00 MiB",
+    "llama_context: enumerating backends",
+    "llama_context: backend_ptrs.size() = 2",
+    "sched_reserve: reserving ...",
+    "sched_reserve: max_nodes = 20480",
+    "sched_reserve: reserving full memory module",
+    "sched_reserve: worst-case: n_tokens = 512, n_seqs = 1, n_outputs = 1",
+    "sched_reserve:      CUDA0 compute buffer size =   489.00 MiB",
+    "sched_reserve:  CUDA_Host compute buffer size =    52.02 MiB",
+    "sched_reserve: graph: nodes = 1411, splits = 2, input objects = 4, input tensors = 7"
+   ],
+   "stderr_tail": "WARNING:core.config:No active_config.txt \u2014 falling back to the shipped default 'gpt-oss-120b-a5-swarm-524k'. Write llmvp/active_config.txt to choose another model.\nggml_cuda_init: found 1 CUDA devices (Total VRAM: 12037 MiB):\n  Device 0: NVIDIA GeForce RTX 3060, compute capability 8.6, VMM: yes, VRAM: 12037 MiB",
+   "stderr_log": {
+    "contexts": [],
+    "model_buffers": [],
+    "clips": [],
+    "vision": {},
+    "image_tokens": [],
+    "bundle": null,
+    "preflight": [],
+    "errors": []
+   }
+  }
+ },
+ "finished": "2026-12-21T22:17:30"
+}

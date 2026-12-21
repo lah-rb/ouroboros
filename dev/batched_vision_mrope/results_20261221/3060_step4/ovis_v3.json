@@ -1,0 +1,261 @@
+{
+  "config": "ovis-ocr2-3060-measure",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "model.n_ctx=43264",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/vc3060/workloads/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "Extract all readable content from the image in natural human reading order and output the result as a single Markdown document.",
+  "host": "ai-debian",
+  "boot_s": 21.7,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_{1}$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$11",
+    "prompt_tokens": 91,
+    "generated_tokens": 160,
+    "seconds": 8.76
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 757.9,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_1$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$11",
+    "prompt_tokens": 91,
+    "generated_tokens": 160,
+    "seconds": 1.52
+  },
+  "batched_equals_private": false,
+  "neighbour": {
+    "kind": "vision",
+    "alone_repeatable": true,
+    "install_arm_identical": true,
+    "full_arm_identical": false,
+    "text_control_identical": false,
+    "text_install_control_identical": true,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 48,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            45
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 59,
+        "cell_debt": 2200,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2200
+          ]
+        ],
+        "kv_end": 4,
+        "seconds": 0.72
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 0,
+      "a_live_through_install": false,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        },
+        {
+          "seq": 1,
+          "a_tokens": [
+            45
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_{1}$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$11",
+        "prompt_tokens": 91,
+        "generated_tokens": 160,
+        "seconds": 1.77
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 25,
+      "a_tokens_at_install_end": 188,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": []
+        }
+      ],
+      "other": {
+        "text": "1. Iron\n\n2. Iron\n\n3. Iron\n\n4. Iron\n\n5. Iron\n\n6. Iron\n\n7. Iron\n\n8. Iron\n\n9. Iron\n\n10. Iron\n\n11. Iron\n\n12. Iron\n\n13. Iron\n\n14. Iron\n\n15. Iron\n\n16. Iron\n\n17. Iron\n\n18. Iron\n\n19. Iron\n\n20. Iron\n\n21. Iron\n\n22. Iron\n\n23. Iron\n\n24. Iron\n\n25. Iron\n\n26. Iron\n\n27. Iron\n\n28. Iron\n\n29. Iron\n\n30. Iron\n\n31. Iron\n\n32. Iron\n\n33. Iron\n\n34. Iron"
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 30,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": []
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            27
+          ]
+        },
+        {
+          "seq": 0,
+          "a_tokens": [
+            28
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 2259,
+        "seconds": 0.29
+      }
+    },
+    "texts": {
+      "alone": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_{1}$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$110.688^\\circ$</td><td>$100.762^\\circ$</td><td>$101.390^\\circ$</td",
+      "alone_again": "(identical)",
+      "beside_install": "(identical)",
+      "beside_full": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_1$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$110.688^\\circ$</td><td>$100.762^\\circ$</td><td>$101.390^\\circ$</td",
+      "beside_text": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_1$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$110.688^\\circ$</td><td>$100.762^\\circ$</td><td>$101.390^\\circ$</td",
+      "beside_text_install": "(identical)"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 59,
+        "end": 250,
+        "kv_end": 249,
+        "checkpoint": 59,
+        "text": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_{1}$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$11",
+        "error": null
+      },
+      {
+        "rollback_to": 59,
+        "ok": true,
+        "n_tokens": 59,
+        "kv_end": 4,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2200
+          ]
+        ],
+        "cell_debt": 2200
+      },
+      {
+        "turn": "1 again",
+        "start": 59,
+        "end": 250,
+        "kv_end": 249,
+        "checkpoint": 59,
+        "text": "D.V. Babos, et al.\n\nMicrochemical Journal 147 (2019) 628\u2013634\n\nTable 1 Different inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\n<table><tr><td rowspan=\"4\">Specie</td><td rowspan=\"4\">Oxidation state of Sulphur</td><td rowspan=\"4\">Electronic distribution</td><td colspan=\"3\">Observed spectral lines</td></tr><tr><td>$\\text{S K}\\alpha_{1,2}$</td><td>$\\text{S K}\\beta_{1}$</td><td>$\\text{S K}\\beta'$</td></tr><tr><td>$11",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 250,
+        "end": 438,
+        "kv_end": 437,
+        "checkpoint": 251,
+        "text": "<img src=\"images/bbox_163_277_495_575.jpg\" />\n\n<img src=\"images/bbox_497_277_835_575.jpg\" />\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b11,2, (b) S K\u03b21 and S K\u03b2' lines.\n\n<img src=\"images/bbox_66_633_481_879.jpg\" />\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2/S K\u03b21 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant",
+        "error": null
+      },
+      {
+        "rollback_to": 251,
+        "ok": true,
+        "n_tokens": 251,
+        "kv_end": 250,
+        "media_gaps": [
+          [
+            4,
+            59,
+            2200
+          ]
+        ],
+        "cell_debt": 2200
+      },
+      {
+        "turn": "2 again",
+        "start": 251,
+        "end": 438,
+        "kv_end": 437,
+        "checkpoint": 251,
+        "text": "<img src=\"images/bbox_163_277_495_575.jpg\" />\n\n<img src=\"images/bbox_497_277_835_575.jpg\" />\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b11,2, (b) S K\u03b21 and S K\u03b2' lines.\n\n<img src=\"images/bbox_66_633_481_879.jpg\" />\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2/S K\u03b21 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 59,
+      "cell_debt": 2200,
+      "media_gaps": [
+        [
+          4,
+          59,
+          2200
+        ]
+      ],
+      "kv_end": 4,
+      "spare_seq": 3
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 8,
+    "fallbacks": 0,
+    "install_ms_last": 636.8,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

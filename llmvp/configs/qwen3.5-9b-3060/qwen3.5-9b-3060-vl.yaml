@@ -15,10 +15,38 @@
 #
 # Thinking stays OFF (the base); vision requests ask for no reasoning level,
 # so the verdict comes back raw on the content channel.
+#
+# BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
+# MODEL", V1-V4): the page is read on the text pool's seat, the private
+# context is its fallback until step 5 removes it. Until the routing fix lands,
+# a request that names this model (tools/triage_pass.py does) still takes the
+# private path (core/inference.py, run_vision_completion). The measurements
+# behind every number below: dev/vision_seats/RESULTS_3060_20261221.md.
 extends: qwen3.5-9b-3060
 model:
   name: qwen3.5-9b-3060-vl
+  # V1 (the projector's header, 2026-12-21): qwen3vl-family projector, patch
+  # 16 merged 2 x 2, so the largest image (2,048 x 2,048 px, the pixel cap) is
+  # 4,096 image tokens; a 160 dpi page one is ~2,200. M-RoPE positions; causal.
+  vision_batched: true
+  # The pool holds the pinned default persona head (1,927 cells) + one triage
+  # stream of 5,376 (the largest image's 4,096 cells + the ~980-token prompt
+  # with the charter + the 300-token verdict budget, OUROBOROS_TRIAGE_VL_MAX_TOKENS)
+  # = 7,303 cells, with room for a second (2026-12-21).
   n_ctx: 16384
+  # ONE SEAT, MEASURED (2026-12-21, on this box beside the layout server; page
+  # one of 24 corpus papers at 160 dpi, the triage prompt over the corpus
+  # charter, 300 answer tokens; as many clients as seats):
+  #   private path today (1 context)   150.6 s = 9.6 pages/min; 9,178 MiB peak
+  #   batched, 1 seat                  152.4 s = 9.4 pages/min; 8,084 MiB peak
+  #   batched, 2 seats                 142.0 s = 10.1 pages/min; 8,464 MiB peak
+  #   batched, 3 seats                 138.4 s = 10.4 pages/min; 8,640 MiB peak
+  # A read is prefill (the image and a ~1k-token prompt for a ~60-token
+  # verdict), and two prefills share the card: a second seat pays +7 %, and
+  # only to a client that sends two pages at once. The triage pass judges one
+  # paper at a time (agent/actions/preocr_triage.py, run_triage_pass). One
+  # seat (the base's max_concurrent_requests).
+  vision_batched_max_streams: 1
   mmproj_path: /home/lah-rb/models/unsloth/Qwen3.5-9B-GGUF/mmproj-F16.gguf
   vision_n_ctx: 8192
   vision_pool_size: 1
@@ -30,4 +58,17 @@ model:
   # server's own use rose 2,378 MiB, and the second request added nothing.
   # Until 2026-12-21 the governor priced it by formula at 2,668 MiB. Record:
   # dev/vision_cost/results_3060_20261220/qwen3.5-9b-3060-vl.json.
-  vision_first_request_bytes: {private: {0: 2493513728}}
+  # BOTH PATHS since 2026-12-21 (V4), measured on this box with this file's
+  # pool and seat (through qwen3.5-9b-3060-vl-measure, a copy whose stated
+  # figures were stand-ins to pass the preflight; the deltas are the server's
+  # own), the layout server resident, the same 4,096 px page at the
+  # projector's cap (4,096 image tokens): the batched path first, which builds
+  # the projector copy (876 MiB of weights, 248 of the encoder's reserved
+  # buffer, ~430 more as it grows at this image), rose 1,552 MiB at its first
+  # request, the second nothing; then the private path, which builds its
+  # 8,192-cell context (256 MiB of KV, 50 of recurrent state, 501 of compute)
+  # with the one seat decoding text, rose 836 MiB, the second nothing. The old
+  # private figure counted the projector copy, which the batched path now
+  # builds first. Record:
+  # dev/vision_cost/results_3060_20261221/qwen3.5-9b-3060-vl-measure.json.
+  vision_first_request_bytes: {batched: {0: 1627389952}, private: {0: 876609536}}

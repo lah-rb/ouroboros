@@ -1,0 +1,213 @@
+{
+  "config": "gemma-4-12b-3060-vl-measure",
+  "sets": [
+    "resources.max_concurrent_requests=2",
+    "model.vision_batched_max_streams=2",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/vc3060/workloads/img/doi_10.3390_min11010004__p1.png",
+  "question": "What is the title of this paper? Answer with the title only.",
+  "host": "ai-debian",
+  "boot_s": 31.1,
+  "profile": "CacheProfile(restricted=True, recurrent=False, swa_window=1024, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+    "prompt_tokens": 523,
+    "generated_tokens": 24,
+    "seconds": 8.2
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 344.9,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+    "prompt_tokens": 523,
+    "generated_tokens": 24,
+    "seconds": 1.14
+  },
+  "batched_equals_private": true,
+  "neighbour": {
+    "kind": "text",
+    "alone_repeatable": true,
+    "install_arm_identical": false,
+    "full_arm_identical": false,
+    "text_control_identical": false,
+    "text_install_control_identical": false,
+    "install_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 34,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 0,
+          "a_tokens": [
+            31
+          ]
+        }
+      ],
+      "other": {
+        "seq": 0,
+        "n_tokens": 499,
+        "cell_debt": 0,
+        "media_gaps": [],
+        "kv_end": 498,
+        "seconds": 0.67
+      }
+    },
+    "full_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 59,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": [
+            31
+          ]
+        }
+      ],
+      "other": {
+        "handler": "batched-engine",
+        "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+        "prompt_tokens": 523,
+        "generated_tokens": 24,
+        "seconds": 1.45
+      }
+    },
+    "text_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 103,
+      "a_live_through_install": true,
+      "image_decoded_beside": [],
+      "other": {
+        "text": "1. Hematite: It is the primary ore of iron and is known for its reddish-brown to metallic grey color.\n2. Magnetite: It is a naturally magnetic mineral with a high iron content.\n3. Pyrite: Also known as \"fool's gold,\" it is a sulfide mineral that has a metallic luster and brassy-yellow color."
+      }
+    },
+    "text_install_control_arm": {
+      "a_tokens_at_install_start": 24,
+      "a_tokens_at_install_end": 29,
+      "a_live_through_install": true,
+      "image_decoded_beside": [
+        {
+          "seq": 1,
+          "a_tokens": [
+            27
+          ]
+        }
+      ],
+      "other": {
+        "seq": 1,
+        "n_tokens": 499,
+        "seconds": 0.5
+      }
+    },
+    "texts": {
+      "alone": "The Sieve of Eratosthenes is an ancient and efficient algorithm for finding all prime numbers up to a specified limit. It operates on the principle of elimination rather than primality testing. Instead of checking if each individual number is prime, the sieve systematically \"marks off\" the multiples of each prime it discovers, leaving only the primes behind.\n\nThe process begins with a list of integers from 2 to the target limit. Starting with the first prime, 2, the algorithm marks every second number (4, 6, 8, etc.) as composite. The next unmarked number in the sequence is 3; the algorithm then marks every third number as composite. This continues iteratively: for every unmarked number $p$, all multiples of $p$ starting from $p^2$ are crossed out. By the time the algorithm reaches the square root of the limit, all remaining unmarked numbers are guaranteed to be prime.\n\nThe sieve terminates because the number of integers to check is finite",
+      "alone_again": "(identical)",
+      "beside_install": "The Sieve of Eratosthenes is an ancient and efficient algorithm for finding all prime numbers up to a specified limit. It operates on the principle of elimination rather than primality testing. Instead of checking if each individual number is prime, the sieve systematically \"marks off\" the multiples of every prime it discovers.\n\nThe process begins with a list of integers from 2 up to the limit. Starting with the first prime, 2, the algorithm marks all of its multiples (4, 6, 8, 10, etc.) as composite. The next unmarked number in the sequence is 3; the algorithm then marks all of its multiples (6, 9, 12, 15, etc.). This continues iteratively: every time an unmarked number is encountered, it is identified as a prime, and all of its multiples are struck out.\n\nThe algorithm is highly efficient because it avoids redundant work. For instance, by the time the sieve reaches 5",
+      "beside_full": "The Sieve of Eratosthenes is an ancient and efficient algorithm for finding all prime numbers up to a specified limit. It operates on the principle of elimination rather than primality testing. Instead of checking if each individual number is prime, the sieve systematically \"marks off\" the multiples of each prime, starting from the smallest prime, 2.\n\nThe process begins by listing all integers from 2 up to the limit. You start with the first number, 2, which is prime. You then cross out every second number after it (4, 6, 8, etc.), as these are multiples of 2 and therefore composite. The next unmarked number is 3, which is prime. You then cross out every third number (6, 9, 12, etc.). You continue this process for the next unmarked number, 5, then 7, and so on. By the time you reach the square root of your limit, all remaining unmarked numbers are",
+      "beside_text": "The Sieve of Eratosthenes is an ancient and efficient algorithm for finding all prime numbers up to a specified limit. It operates on the principle of elimination rather than primality testing. Instead of checking if each individual number is prime, the sieve systematically \"marks off\" the multiples of each prime, starting from the smallest prime, 2.\n\nThe process begins by listing all integers from 2 up to the limit. You start with the first number, 2, which is prime. You then cross out every second number after it (4, 6, 8, etc.), as these are multiples of 2 and therefore composite. The next unmarked number is 3, which is prime. You cross out every third number after it (6, 9, 12, etc.). You continue this process for the next unmarked number, 5, then 7, and so on. By the time you reach a number $n$, all its multiples have already been",
+      "beside_text_install": "The Sieve of Eratosthenes is an ancient and efficient algorithm for finding all prime numbers up to a specified limit. It operates on the principle of elimination rather than primality testing. Instead of checking if each individual number is prime, the sieve systematically \"marks off\" the multiples of every prime it discovers.\n\nThe process begins by creating a list of integers from 2 up to the target limit. Starting with the first prime, 2, the algorithm marks all of its multiples (4, 6, 8, 10,...) as composite. The next unmarked number in the sequence is 3; the algorithm then marks all of its multiples (6, 9, 12, 15,...). This continues iteratively: every time an unmarked number is encountered, it is identified as a prime, and all of its multiples are struck out.\n\nThe first twenty prime numbers identified by this process are:\n2, 3, 5,"
+    }
+  },
+  "session": {
+    "turns": [
+      {
+        "turn": "1",
+        "start": 499,
+        "end": 547,
+        "kv_end": 546,
+        "checkpoint": 499,
+        "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+        "error": null
+      },
+      {
+        "rollback_to": 499,
+        "ok": true,
+        "n_tokens": 499,
+        "kv_end": 498,
+        "media_gaps": [],
+        "cell_debt": 0
+      },
+      {
+        "turn": "1 again",
+        "start": 499,
+        "end": 547,
+        "kv_end": 546,
+        "checkpoint": 499,
+        "text": "The Irreplaceable Contribution of Cross Sections Investigation: Painted Plasters from the Sphinx Room (Domus Aurea, Rome)",
+        "error": null
+      },
+      {
+        "turn": "2",
+        "start": 547,
+        "end": 627,
+        "kv_end": 626,
+        "checkpoint": 548,
+        "text": "The authors of the paper are:\n*   Alessia Coccato\n*   Maria Cristina Caggiani\n*   Roberta Occhipinti\n*   Paolo Mazzoleni\n*   Alessandro D'Alessio\n*   Alfonsina Russo\n*   Germana Barone",
+        "error": null
+      },
+      {
+        "rollback_to": 548,
+        "ok": true,
+        "n_tokens": 548,
+        "kv_end": 547,
+        "media_gaps": [],
+        "cell_debt": 0
+      },
+      {
+        "turn": "2 again",
+        "start": 548,
+        "end": 627,
+        "kv_end": 626,
+        "checkpoint": 548,
+        "text": "The authors of the paper are:\n*   Alessia Coccato\n*   Maria Cristina Caggiani\n*   Roberta Occhipinti\n*   Paolo Mazzoleni\n*   Alessandro D'Alessio\n*   Alfonsina Russo\n*   Germana Barone",
+        "error": null
+      }
+    ],
+    "after_install": {
+      "n_tokens": 499,
+      "cell_debt": 0,
+      "media_gaps": [],
+      "kv_end": 498,
+      "spare_seq": 4
+    },
+    "checks": {
+      "turn1_answered": true,
+      "rollback_at_image_end_ok": true,
+      "turn1_repeat_identical": true,
+      "turn2_answered": true,
+      "rollback_after_image_turn_ok": true,
+      "turn2_repeat_identical": true
+    }
+  },
+  "batched_stats_end": {
+    "served": 2,
+    "fallbacks": 0,
+    "install_ms_last": 331.1,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 4,
+    "checkpoint_restores": 2,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 2,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}
