@@ -3,14 +3,59 @@
 # loadModel("ovis-ocr2-3060"). The base's device keys already describe a single
 # card (CUDA0, no split); this variant restates the name the fleet catalog and
 # the OCR-loop stage address.
+#
+# BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
+# MODEL", V1-V4): a page is read on a seat of the text pool, the private
+# context is its fallback until step 5 removes it. Until the routing fix lands,
+# a request that names this model (the OCR-loop stage always does, and a hot
+# secondary is always named) still takes the private path (core/inference.py,
+# run_vision_completion). The measurements behind every number below:
+# dev/vision_seats/RESULTS_3060_20261221.md.
 extends: ovis-ocr2
 model:
   name: ovis-ocr2-3060
+  # V1 (the projector's header, 2026-12-21): qwen3vl-family projector, patch
+  # 16 merged 2 x 2, so the largest image (2,048 x 2,048 px, the pixel cap) is
+  # 4,096 image tokens; a 160 dpi page is ~2,200. M-RoPE positions; causal.
+  vision_batched: true
+  # THE POOL (2026-12-21; the base's 4,096 holds no page): the pinned default
+  # persona head (1,927 cells, 2,048 kept) + one stream of 20,736 (the largest
+  # image's 4,096 cells + a ~140-token prompt + 16,384 answer tokens, the
+  # output default; the OCR-loop stage names 16,000) = 22,784 cells. 12 KiB a
+  # cell on the six attention layers: 267 MiB.
+  n_ctx: 22784
+  # ONE SEAT, MEASURED (2026-12-21, on this box beside the layout server, as
+  # the primary; the 24 pages of a random corpus draw at 160 dpi, the official
+  # prompt, 16,000 answer tokens, greedy; as many clients as seats):
+  #   private path today (1 context)   134.9 s = 10.7 pages/min; 2,808 MiB peak
+  #   batched, 1 seat                  138.7, 138.7 s = 10.4 pages/min; 2,190 MiB peak
+  #   batched, 2 seats (1 / 2 copies)  96.2 / 96.7 s = 15.0 pages/min; 2,478 / 2,948 MiB
+  #   batched, 3 / 4 seats (as many copies)  87.4 / 80.3 s = 16.5 / 17.9 pages/min; 3,694 / 4,424 MiB
+  # A second seat pays +44 % for +288 MiB, but only to a client that sends two
+  # pages at once, and the OCR-loop stage reads one page at a time, one
+  # document at a time (agent/actions/ocr_loop_actions.py, repair_one and
+  # read_page): it never would. Beside gemma-4-12b-3060 (9.8 GB at boot) and
+  # the layout server about 2.2 GB of the card is left for this model. One
+  # seat (the base's max_concurrent_requests); raise both with a concurrent
+  # reader.
+  vision_batched_max_streams: 1
   # The 3060's own first vision request (the base's figure is the rig's),
   # measured there 2026-12-20: the private path, its one seat decoding text; a
   # 4,096 px page, which the projector read at its cap, 2,048 x 2,048 px =
   # 4,096 image tokens. The server's own use rose 1,486 MiB at the first
-  # request and 1,490 after the second. Until 2026-12-21 the governor priced it
-  # by formula at 2,884 MiB. Record:
-  # dev/vision_cost/results_3060_20261220/ovis-ocr2-3060.json.
-  vision_first_request_bytes: {private: {0: 1562378240}}
+  # request and 1,490 after the second. From 2026-12-21 until batched vision
+  # this was the figure; the governor had priced it by formula at 2,884 MiB.
+  # Record: dev/vision_cost/results_3060_20261220/ovis-ocr2-3060.json.
+  # BOTH PATHS since 2026-12-21 (V4), measured on this box with this file's
+  # pool and seat (through ovis-ocr2-3060-measure, a copy whose stated figures
+  # were stand-ins to pass the preflight; the deltas are the server's own), as
+  # the primary, the layout server resident, the same 4,096 px page at the
+  # projector's cap (4,096 image tokens): the batched path first, which builds
+  # the projector copy (195 MiB of weights, 161 of the encoder's reserved
+  # buffer, ~300 more as it grows at this image), rose 650 MiB at its first
+  # request and 656 after the second; then the private path, which builds its
+  # 24,576-cell context (288 MiB of KV, 19 of recurrent state, 510 of compute)
+  # with the one seat decoding text, rose 834 and 838. The old private figure
+  # counted the projector copy, which the batched path now builds first.
+  # Record: dev/vision_cost/results_3060_20261221/ovis-ocr2-3060-measure.json.
+  vision_first_request_bytes: {batched: {0: 687865856}, private: {0: 878706688}}

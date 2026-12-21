@@ -1,0 +1,56 @@
+{
+  "config": "qwen3.5-9b-3060-vl-measure",
+  "sets": [
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/ouroboros-wt-vc3060/llmvp/onboarding/assets/ptal_probe.png",
+  "question": "List the mineral column headers in this table.",
+  "host": "ai-debian",
+  "boot_s": 25.8,
+  "profile": "CacheProfile(restricted=True, recurrent=True, swa_window=0, rs_ring=0, seq_streams=False)",
+  "batched": {
+    "handler": "batched-engine",
+    "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 90,
+    "seconds": 17.64
+  },
+  "batched_stats": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 4232.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "private": {
+    "handler": "private-renderer",
+    "text": "Based on the provided table, the mineral column headers (from left to right, after \"Sampling site\") are:\n\n1.  Quartz\n2.  Hematite\n3.  Goethite\n4.  Jarosite\n5.  Pyrite\n6.  Biotite\n7.  Anatase\n8.  Rutile\n9.  Calcite\n10. Carbon\n11. Barite",
+    "prompt_tokens": 78,
+    "generated_tokens": 90,
+    "seconds": 6.22
+  },
+  "batched_equals_private": true,
+  "batched_stats_end": {
+    "served": 1,
+    "fallbacks": 0,
+    "install_ms_last": 4232.5,
+    "active": 0,
+    "encoder_wait_ms_last": 0.0
+  },
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

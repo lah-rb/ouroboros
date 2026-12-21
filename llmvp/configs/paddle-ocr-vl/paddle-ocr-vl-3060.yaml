@@ -13,6 +13,13 @@
 # vision KV per 32,768-token context; about 7-8 GB with the layout server,
 # of 12 GB.
 #
+# BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
+# MODEL", V1-V4): images are served on six seats of the text pool, the private
+# path's four contexts are its fallback until step 5 removes them. Until the
+# routing fix lands, a request that names this model (the OCR client always
+# does) still skips the batched path (core/inference.py, run_vision_completion).
+# The measurements behind every number below: dev/vision_seats/RESULTS_3060_20261221.md.
+#
 # Launch on the box: systemd user unit llmvp.service, with the cuBLAS
 # LD_LIBRARY_PATH convention (its llama.cpp is this repo's CUDA build, copied in
 # 2026-09-30; the box's own build was CPU-only). The mission names this variant:
@@ -22,11 +29,48 @@
 extends: paddle-ocr-vl
 model:
   name: paddle-ocr-vl-3060
+  # V1 (the projector's header, 2026-12-21): paddleocr projector, patch 14
+  # merged 2 x 2, pixel cap 1,003,520, so the largest image is 980 x 980 px =
+  # 1,225 image tokens (mtmd shrinks every larger page to it); M-RoPE
+  # positions; causal (no one-micro-batch rule).
+  vision_batched: true
+  # THE POOL (2026-12-21; the base's 4,096 holds no image stream): the pinned
+  # default persona head (2,047 cells) + 6 streams x 5,376 (the largest image's
+  # 1,225 cells + a ~55-token prompt + the OCR client's 4,096-token answer
+  # budget, tools/pdf_extract/extract_batch.py) = 34,304 cells, 603 MiB of KV
+  # at 18 KiB a cell. The server holds 1,292 MiB at boot.
+  n_ctx: 34304
+  # SIX SEATS, MEASURED (2026-12-21, on this box beside the layout server; the
+  # 287 PP-DocLayoutV3 crops of 24 corpus pages and 16 of those pages read whole
+  # in page mode, production's prompts and budgets, greedy; as many clients as
+  # seats; crops wall per run, whole-page wall in brackets):
+  #   private path today (4 contexts, 4 copies)  67.2, 67.4 s = 21.4 pages/min (48.2 s); 8,254 MiB peak
+  #   batched, 1 seat                            98.2 s = 14.7 pages/min (66.0 s)
+  #   batched, 2 / 3 seats                       79.7* / 65.4 s (43.4 / 39.9 s)
+  #   batched, 4 seats                           60.2-60.9 s, 5 runs* = 23.8 pages/min (37.5-43.8 s)
+  #   batched, 6 seats                           56.1-56.3 s, 3 runs* = 25.6 pages/min (36.2-42.3 s); 3,472 MiB peak
+  #   batched, 8 seats                           54.4, 54.4 s = 26.5 pages/min (41.7, 43.6 s)
+  #   (* In 3 of the 15 batched runs one crop ran to its 4,096-token cap
+  #   (co-batching moves greedy numerics), adding 7-19 s: the 2-seat run, and
+  #   one more run each at 4 and 6 seats (67.4, 63.7 s), left out of the
+  #   ranges. Whole pages vary with the tokens a run generates, 14.5-20.0k.)
+  # Six pays over four (-7 % crop wall, every run) and over the private path
+  # (-16 % crops, -24 % whole pages, 4,782 MiB less at peak); eight adds -3 % on
+  # crops and nothing on pages: it stops paying. One OCR run fans out four
+  # crops (extract_batch --vl-parallel 4); a second OCR lane on the box fills
+  # seats five and six.
+  vision_batched_max_streams: 6
   vision_pool_size: 4
-  # One projector copy per vision context (~0.9 GB each on the 12 GB card):
-  # no crop waits for an encoder. Fewer would save memory at the price of
-  # queued encodes: not measured.
-  vision_encoders: 4
+  # TWO COPIES (4 until 2026-12-21; "fewer would save memory at the price of
+  # queued encodes: not measured"). Measured on the batched path with the
+  # seats above: at four seats two copies read the crops in 60.9 s and four in
+  # 60.2-60.8 (three 60.6), at six seats two in 56.3 s and four in 56.1-56.3:
+  # an encode holds a copy for a small part of a crop's request (median 0.5-0.6
+  # s here), and a copy is ~1 GB (its 841 MiB of weights and the encoder's
+  # buffers). Two copies peak at 3,472
+  # MiB, four at 5,536. The private path's four contexts share them while it
+  # lasts, so a private request may wait for one.
+  vision_encoders: 2
   # WHAT VISION TAKES ON THE 3060 (measured there 2026-12-15, f6166f35, the
   # rig-built fork-b11372 bundle, paddle as the primary with the layout
   # server resident): the card's free memory went 10,982 -> 3,920 MiB across
@@ -36,10 +80,27 @@ model:
   # the 3x test page sent inline; the base's figure (3,760 MiB then, 3,736
   # since 2026-12-21) is the rig's pool of two. The model itself takes 762
   # MiB at boot.
-  # The figure since 2026-12-21 is the 3060's measurement of 2026-12-20 (the
-  # private path, its one seat decoding text; a 4,096 px page, which the
-  # projector read at its cap, 980 x 980 px = 1,225 image tokens): the
-  # server's own use rose 7,056 MiB at the first request and 7,436 once all
-  # four copies had served (7,500 until then). Record:
+  # From 2026-12-21 until batched vision, the figure was the 3060's
+  # measurement of 2026-12-20 (the private path, its one seat decoding text; a
+  # 4,096 px page, which the projector read at its cap, 980 x 980 px = 1,225
+  # image tokens): the server's own use rose 7,056 MiB at the first request
+  # and 7,436 once all four copies had served (7,500 until then). Record:
   # dev/vision_cost/results_3060_20261220/paddle-ocr-vl-3060.json.
-  vision_first_request_bytes: {private: {0: 7797211136}}
+  # BOTH PATHS since 2026-12-21 (V4), measured on this box with this file's
+  # pool, seats and copies (through paddle-ocr-vl-3060-measure, a copy whose
+  # stated figures were stand-ins to pass the preflight; the deltas are the
+  # server's own), the layout server resident, no text decoding (paddle has
+  # no text work), the same 4,096 px page at the projector's cap: the batched
+  # path first, which builds both projector copies, rose 2,030 MiB at its
+  # first request and 2,158 once both copies had served; then the private
+  # path, which builds its four contexts (576 MiB of KV and 204 of compute
+  # each), rose 3,130 MiB and 3,164 once all four had served. The old private
+  # figure counted the copies, which the batched path now builds first; held
+  # beside the batched one it would price the pair at 9.6 GB. Record:
+  # dev/vision_cost/results_3060_20261221/paddle-ocr-vl-3060-measure.json.
+  vision_first_request_bytes: {batched: {0: 2262827008}, private: {0: 3317694464}}
+
+resources:
+  # Seats for the six image streams (vision_batched_max_streams); the base's
+  # one was the text pool's, which never serves text here.
+  max_concurrent_requests: 6

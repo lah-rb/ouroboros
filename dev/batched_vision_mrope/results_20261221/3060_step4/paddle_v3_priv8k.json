@@ -1,0 +1,36 @@
+{
+  "config": "paddle-ocr-vl-3060-vsb6e2",
+  "sets": [
+    "model.vision_n_ctx=8192",
+    "generation.temperature_floor=0",
+    "generation.session_temp_floor=0",
+    "model.vision_batched=true"
+  ],
+  "force_spares": false,
+  "image": "/home/lah-rb/vc3060/workloads/img/doi_10.1016_j.microc.2019.03.077__p4.png",
+  "question": "OCR:",
+  "host": "ai-debian",
+  "boot_s": 3.4,
+  "profile": "CacheProfile(restricted=False, recurrent=False, swa_window=0, rs_ring=0, seq_streams=False)",
+  "private": {
+    "handler": "private-renderer",
+    "text": "D.V. Babos, et al.\n\nTable 1\nDifferent inorganic sulphur species and some monitoring characteristics by WD-XRF.\n\nFig. 1. X-ray fluorescence spectra for different inorganic sulphur species, monitoring (a) S K\u03b1\u2081,\u2082, (b) S K\u03b2\u2081 and S K\u03b2\u2032 lines.\n\nFig. 2. Polynomial model obtained with the intensity ratio of the S K\u03b2\u2032/S K\u03b2\u2081 lines (using different inorganic sulphur species), for prediction of the oxidation state of the predominant species present in the samples of mineral supplements for cattle.\n\nMicrochemical Journal 147 (2019) 628-63",
+    "prompt_tokens": 54,
+    "generated_tokens": 160,
+    "seconds": 2.76
+  },
+  "batched_stats_end": {},
+  "engine": {
+    "seq_conflicts": 0,
+    "hybrid_scrubs": 0,
+    "hybrid_refusals": 0,
+    "kv_pressure_events": 0,
+    "decode_failures": 0,
+    "checkpoint_captures": 0,
+    "checkpoint_restores": 0,
+    "checkpoint_restore_failures": 0,
+    "checkpoint_drops": 0,
+    "draft_cut_refusals": 0
+  },
+  "watch": []
+}

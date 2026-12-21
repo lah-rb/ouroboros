@@ -42,15 +42,51 @@
 # ended inside the thought with an empty answer -- a measurement of the
 # window, not of gemma. Measured at 8,192: 9,363 MiB on the box; the global
 # layers' 16 KB/token adds ~0.4 GB at 32,768.
+#
+# BATCHED VISION since 2026-12-21 (vision step 4; reference.yaml, "A VISION
+# MODEL", V1-V4): the page is read on the text pool's seat, the first
+# windowed, non-causal model on that path; the private context above is its
+# fallback until step 5 removes it. Until the routing fix lands, a request that
+# names this model (tools/triage_pass.py does) still takes the private path
+# (core/inference.py, run_vision_completion). The gate passed: batched served
+# with no fallback and equalled the private path byte for byte on a real page
+# one, a seat holding the image rolled back and repeated byte for byte, and a
+# neighbour's greedy text moved only as it does beside a text read of the same
+# cells. The measurements behind every number below:
+# dev/vision_seats/RESULTS_3060_20261221.md.
 extends: gemma-4-12b-3060
 model:
   name: gemma-4-12b-3060-vl
   mmproj_path: /home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf
-  # The TEXT context is idle while this config reads pages: 16,384 (not the
-  # repack config's 49,152) keeps the 32k vision window inside the box's KV
-  # preflight (49,152 + vision was refused: 9.3 GB > 9.0 GB, 2026-10-06).
-  # Repacks stay on gemma-4-12b-3060.
-  n_ctx: 16384
+  # V1 (the projector's header, 2026-12-21): gemma4uv, 48 px a token, no
+  # merge; at the 512-token cap below the largest image is 1,056 x 1,056 px =
+  # 484 image tokens. Non-causal; positions are ordinary (no M-RoPE).
+  vision_batched: true
+  # Until 2026-12-21: "The TEXT context is idle while this config reads pages:
+  # 16,384 (not the repack config's 49,152) keeps the 32k vision window inside
+  # the box's KV preflight (49,152 + vision was refused: 9.3 GB > 9.0 GB,
+  # 2026-10-06). Repacks stay on gemma-4-12b-3060." On the batched path the
+  # text context is where pages are read, so it holds the stream the 32,768
+  # vision window was sized for: the pinned default persona head (1,955 cells)
+  # + one table-triage read of ~18.1k (the largest image's 484 cells + the
+  # ~1.2k-token page and table prompt + 16,384 answer tokens,
+  # agent/actions/table_triage_actions.py MAX_TOKENS) = ~20.0k, rounded up to
+  # 20,480. The page-one triage (300 answer tokens) needs ~3.7k with the head.
+  # 16 KiB a cell on the 8 global layers: +64 MiB over 16,384. Repacks stay on
+  # gemma-4-12b-3060.
+  n_ctx: 20480
+  # ONE SEAT, MEASURED (2026-12-21, on this box beside the layout server; page
+  # one of 24 corpus papers at 160 dpi, the triage prompt over the corpus
+  # charter, 300 answer tokens, greedy; as many clients as seats):
+  #   private path today (1 context)   57.0 s = 25.3 pages/min; 10,910 MiB peak
+  #   batched, 1 seat                  61.3 s = 23.5 pages/min; 9,378 MiB peak
+  #   batched, 2 seats                 49.8 s = 28.9 pages/min; 10,020 MiB peak
+  # A second seat pays +23 % to a client that sends two pages at once, for 642
+  # MiB (each seat brings a window cache and a spare: 6,656 window cells
+  # against 4,608), and the triage pass judges one paper at a time
+  # (agent/actions/preocr_triage.py, run_triage_pass). One seat (the base's
+  # max_concurrent_requests).
+  vision_batched_max_streams: 1
   # Non-causal image attention: a whole image must fit one micro-batch (n_ubatch 512 here). The 3060 is
   # tight, so the image is capped rather than n_ubatch raised (operator, 2026-12-01).
   vision_image_max_tokens: 512
@@ -60,7 +96,12 @@ model:
   # 1,376 MiB; vision context 32,768 x 16 KiB + 480 MiB window (n_seq_max 1) =
   # 992 MiB; 2,368 MiB / 49,152 tokens = 50,517 B/token, rounded UP. Boot VRAM
   # 8,842 MiB vs 8,202 on the old replay profile (dev/llama_bindings/RESULTS.md, M3d).
-  kv_bytes_per_token_measured: 51200
+  # 51,200 until 2026-12-21. RE-MEASURED then on the 3060 (the turn checkpoint's
+  # spare is a fourth sequence since 2026-12-15, gemma-4-12b-3060.yaml): text
+  # 20,480 x 16 KiB + 1,440 MiB window (4,608 cells) = 1,760 MiB, the boot's
+  # own log; vision context 992 MiB as above; 2,752 MiB / 53,248 tokens =
+  # 54,193 B/token, rounded UP. The server holds 9,052 MiB at boot.
+  kv_bytes_per_token_measured: 55296
   vision_n_ctx: 32768
   vision_pool_size: 1
   vision_projector_gpu: true
@@ -77,4 +118,15 @@ model:
   # 10.5 GB needed against 11.4 free less 1.0 of headroom. Record:
   # dev/vision_cost/results_3060_20261220/gemma-4-12b-3060-vl-measure.json
   # (the refused boot: gemma-4-12b-3060-vl.json beside it).
-  vision_first_request_bytes: {private: {0: 2025848832}}
+  # BOTH PATHS since 2026-12-21 (V4), measured on this box with this file's
+  # pool and seat (through gemma-4-12b-3060-vl-measure again, stand-in figures,
+  # the server's own deltas), the layout server resident, the same 4,096 px
+  # page at the 512-token cap (484 image tokens): the batched path first, which
+  # builds the projector's two encoder contexts (167 MiB each, 72 of reserved
+  # buffers), rose 388 MiB at its first request and nothing at the second;
+  # then the private path, which builds its 32,768-cell context (992 MiB of KV,
+  # 527 of compute) with the one seat decoding text, rose 1,540 MiB and 1,554
+  # after the second. The old private figure counted the projector, which the
+  # batched path now builds first. Record:
+  # dev/vision_cost/results_3060_20261221/gemma-4-12b-3060-vl-measure.json.
+  vision_first_request_bytes: {batched: {0: 406847488}, private: {0: 1629487104}}
