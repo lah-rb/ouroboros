@@ -15,9 +15,15 @@ import argparse
 import sys
 from pathlib import Path
 
-# Add project root to Python path so imports work from any directory
+# Run as a script (`python preprocessing/cli.py`), the project root is not on
+# sys.path: put it there. ONLY then: imported (the preprocessing package imports
+# this module), this inserted a second copy of llmvp/ at sys.path[0] for the
+# life of the process, and a caller that had put llmvp/ there for its imports
+# and took it off again left the copy behind, so the repository's `tools`
+# package resolved to llmvp/tools (the agent suite, 2026-12-21).
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 # Local imports (sys.path modified above to allow repo-relative imports)
 from core.config import get_config, init_config  # noqa: E402
