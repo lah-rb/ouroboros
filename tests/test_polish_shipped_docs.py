@@ -450,3 +450,81 @@ def test_a_failed_triage_reaches_the_harvest_and_files_nothing(control):
     assert out.result["triage_failed"] is True
     assert not m.goals
     assert "not valid JSON" in m.notes[0].content
+
+
+# ── E3: an empty answer in the consumer's session is asked again ──────
+
+
+class _Session:
+    """Session effects: scripted turns, and the rewinds asked for."""
+
+    def __init__(self, *texts: str) -> None:
+        self.texts = list(texts)
+        self.calls: list[tuple] = []
+
+    async def session_inference(self, session_id, prompt, config_overrides=None):
+        from agent.effects.protocol import InferenceResult
+
+        turn = 60 + len(self.calls)
+        self.calls.append(("turn", session_id, prompt))
+        text = self.texts.pop(0)
+        return InferenceResult(
+            text=text,
+            tokens_generated=603,
+            generated_tokens=603,
+            reasoning_tokens=603 if not text else 200,
+            finished=True,
+            session_turn_id=turn,
+            end_reason="completed",
+        )
+
+    async def rewind_inference_session_turn(self, session_id, turn_id):
+        self.calls.append(("rewind", session_id, turn_id))
+        return {"ok": True, "reason": "rolled_back"}
+
+    async def run_inference(self, prompt, config_overrides=None, **_):
+        raise AssertionError("a consumer-session step ran stateless")
+
+    async def emit_trace(self, ev):
+        pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "step, context, publishes",
+    [
+        ("summarize_experience", {}, "experience_summary"),
+        (
+            "ask_question",
+            {"question_current": "Was it clear what you had on you?"},
+            "inference_response",
+        ),
+    ],
+)
+async def test_an_answer_that_never_came_is_taken_back_and_asked_again(
+    step, context, publishes
+):
+    """Loop 2 of qwen3.8's open polish arm (2026-12-21): the reflection
+    generated 603 tokens, all reasoning, and ended on the model's own stop
+    token inside its unclosed think. The step took the empty answer as the
+    reflection, handed it to conclude and triage, and left the failed turn
+    in the consumer's session."""
+    from agent.runtime import _build_step_input, _execute_inference_action
+    from tests.conftest import load_compiled_flow
+
+    flow = load_compiled_flow("polish_gate")
+    fx = _Session("", "I felt it was over too soon.")
+    acc = {"inference_session_id": "sess-8cb5", **context}
+    out = await _execute_inference_action(
+        flow.steps[step],
+        _build_step_input(flow.steps[step], step, flow, acc, {}),
+        flow,
+        {},
+        fx,
+        _step_name=step,
+    )
+    assert [c[0] for c in fx.calls] == ["turn", "rewind", "turn"]
+    assert fx.calls[1] == ("rewind", "sess-8cb5", 60)
+    assert out.context_updates[publishes] == "I felt it was over too soon."
+    if context:
+        assert context["question_current"] in fx.calls[0][2]

@@ -205,25 +205,35 @@ polish_gate: #FlowDefinition & {
 				// reasoning behind it, is already in this KV.
 				optional: ["inference_session_id"]
 			}
-			prompt_template: {
-				template:     "polish_gate/ask_question"
-				output:       "free_text"
-				context_keys: ["question_current"]
-				input_keys: []
-			}
-			// MEDIUM (2026-08-16): a substantive account of an experience, not a menu
-			// pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): recall in
-			// the consumer's own voice, once per question; the pipeline's judgement
-			// happens later (conclude, triage_findings). Deep thinking pulls a user's
-			// account toward a reviewer's (policy §(g)).
-			config: effort:      10
-			config: temperature: "t*1.0"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "record_answer"},
+			// A prose TURN, so an empty answer is never recorded as the
+			// person's: it is taken back (rewind_on_retry) and asked again.
+			// Loop 2 of qwen3.8's open polish arm (2026-12-21): this turn's
+			// fifth answer generated 585 tokens and ended inside its unclosed
+			// think, the answer came back "", and the report recorded "(no
+			// answer given)" while the failed turn stayed in the session.
+			turn: #Turn & {
+				response_shape: "prose"
+				sections: [
+					{type: "instruction", template: "polish_gate/ask_question"},
+					{type: "envelope"},
 				]
+				response: {}
+				transitions: {
+					default: "record_answer"
+					// Every attempt empty: recorded as no answer, and the
+					// questionnaire goes on.
+					no_answer: "record_answer"
+				}
+				// MEDIUM (2026-08-16): a substantive account of an experience, not a menu
+				// pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
+				// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): recall in
+				// the consumer's own voice, once per question; the pipeline's judgement
+				// happens later (conclude, triage_findings). Deep thinking pulls a user's
+				// account toward a reviewer's (policy §(g)).
+				config: effort:      10
+				config: temperature: "t*1.0"
+				retries:         3
+				rewind_on_retry: true
 			}
 			publishes: ["inference_response"]
 		}
@@ -247,24 +257,34 @@ polish_gate: #FlowDefinition & {
 
 		// Also inside the consumer's session: this is a look back over what
 		// they did and thought, not a re-read of the transcript.
+		//
+		// A prose TURN, so an empty reflection is taken back and asked again,
+		// never handed to conclude and triage as the person's (loop 2 of
+		// qwen3.8's open polish arm, 2026-12-21: 603 tokens, all of them
+		// reasoning, the turn ended on the model's own stop token inside its
+		// unclosed think, and experience_summary was saved empty).
 		summarize_experience: #StepDefinition & {
 			action:      "inference"
 			description: "The consumer reflects on the whole experience"
 			context: optional: ["inference_session_id"]
-			prompt_template: {
-				template:     "polish_gate/summarize_experience"
-				output:       "free_text"
-				context_keys: []
-				input_keys: []
-			}
-			// MEDIUM: reflection — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			config: effort:      50
-			config: temperature: "t*0.5"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "end_session"},
+			turn: #Turn & {
+				response_shape: "prose"
+				sections: [
+					{type: "instruction", template: "polish_gate/summarize_experience"},
+					{type: "envelope"},
 				]
+				response: {}
+				transitions: {
+					default: "end_session"
+					// Every attempt empty: conclude reads the answers alone
+					// (experience_summary is optional there).
+					no_answer: "end_session"
+				}
+				// MEDIUM: reflection — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
+				config: effort:      50
+				config: temperature: "t*0.5"
+				retries:         3
+				rewind_on_retry: true
 			}
 			publishes: ["experience_summary"]
 		}

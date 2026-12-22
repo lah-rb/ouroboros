@@ -13145,27 +13145,32 @@
           ]
         },
         "params": {},
-        "prompt_template": {
-          "template": "polish_gate/ask_question",
-          "context_keys": [
-            "question_current"
-          ],
-          "input_keys": [],
-          "output": "free_text"
-        },
-        "config": {
-          "temperature": "t*1.0",
-          "effort": 10
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
+        "turn": {
+          "response_shape": "prose",
+          "sections": [
             {
-              "condition": "true",
-              "transition": "record_answer"
+              "type": "instruction",
+              "template": "polish_gate/ask_question",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
             }
-          ]
+          ],
+          "transitions": {
+            "default": "record_answer",
+            "no_answer": "record_answer"
+          },
+          "config": {
+            "temperature": "t*1.0",
+            "effort": 10
+          },
+          "retries": 3,
+          "rewind_on_retry": true,
+          "response": {}
         },
+        "config": {},
         "publishes": [
           "inference_response"
         ],
@@ -13215,25 +13220,32 @@
           ]
         },
         "params": {},
-        "prompt_template": {
-          "template": "polish_gate/summarize_experience",
-          "context_keys": [],
-          "input_keys": [],
-          "output": "free_text"
-        },
-        "config": {
-          "temperature": "t*0.5",
-          "effort": 50
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
+        "turn": {
+          "response_shape": "prose",
+          "sections": [
             {
-              "condition": "true",
-              "transition": "end_session"
+              "type": "instruction",
+              "template": "polish_gate/summarize_experience",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
             }
-          ]
+          ],
+          "transitions": {
+            "default": "end_session",
+            "no_answer": "end_session"
+          },
+          "config": {
+            "temperature": "t*0.5",
+            "effort": 50
+          },
+          "retries": 3,
+          "rewind_on_retry": true,
+          "response": {}
         },
+        "config": {},
         "publishes": [
           "experience_summary"
         ],
