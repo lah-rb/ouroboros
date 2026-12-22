@@ -273,3 +273,45 @@ def test_a_member_the_probe_may_not_signal_still_counts(monkeypatch):
 
     monkeypatch.setattr(cp.os, "killpg", killpg)
     assert cp._group_alive(SimpleNamespace(pid=SERVER, poll=lambda: None))
+
+
+# ── the recorder samples the rung server by its pid ───────────────────
+
+
+def test_the_rung_servers_pid_is_on_file_while_it_is_up(
+    probe, table, tmp_path, monkeypatch
+):
+    """The recorder (core/wired_mem_recorder.py --pid-file) samples the process in this file: the rung server
+    while it is up, nothing after its stop."""
+    seen: list = []
+    real = cp.stop_started
+
+    def stop(server, log):
+        if server is not None:
+            seen.append((probe.base / cp.RUNG_PID_FILE).read_text())
+        real(server, log)
+
+    monkeypatch.setattr(cp, "stop_started", stop)
+    probe.rung("text-model", _config(tmp_path), 4096, vision=False)
+    assert seen == [str(SERVER)]
+    assert not (probe.base / cp.RUNG_PID_FILE).exists()
+
+
+def test_the_run_starts_the_recorder_on_the_rung_pid_file(probe, table, monkeypatch):
+    started: list = []
+
+    def popen(args, **kw):
+        started.append(list(args))
+        return SimpleNamespace(pid=6000, poll=lambda: None, terminate=lambda: None)
+
+    monkeypatch.setattr(cp.subprocess, "Popen", popen)
+    monkeypatch.setattr(
+        cp, "WIRED_RECORDER", cp.Path(__file__)
+    )  # exists: the run starts it
+    probe.args.configs = []
+    probe.prev_pointer = "text-model"
+    probe.ceiling_gb, probe.rec = 100.0, None
+    probe.run()
+    (args,) = started
+    assert args[args.index("--pid-file") + 1] == str(probe.base / cp.RUNG_PID_FILE)
+    assert "--watch" not in args

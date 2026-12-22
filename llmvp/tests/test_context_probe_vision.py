@@ -103,6 +103,8 @@ def test_the_vision_request_names_the_model_and_carries_the_image():
 class _Server:
     """The rung's server process: up for the whole rung."""
 
+    pid = 4242
+
     def poll(self):
         return None
 

@@ -128,6 +128,10 @@ from typing import Any, Optional
 LLMVP = Path(__file__).resolve().parents[1]
 # the flight recorder run() launches beside the probe (dev/wired_mem_recorder.py until 2026-12-10)
 WIRED_RECORDER = LLMVP / "core" / "wired_mem_recorder.py"
+#: In the run's directory: the pid of the rung server up now, for the recorder's watched_rss
+#: (--pid-file: it samples that process and no other); written when a rung starts its server, removed when
+#: the probe stops it.
+RUNG_PID_FILE = "rung_server.pid"
 #: The pointer a fresh checkout ships: what a probe restores when it found none.
 SHIPPED_POINTER = LLMVP / "active_config.txt.example"
 
@@ -638,9 +642,10 @@ class Probe:
 
     def stop_server(self) -> None:
         """Stop the rung server this probe started, if any (stop_started), and
-        forget it."""
+        forget it (the recorder's pid file too)."""
         stop_started(self.server, self.log)
         self.server = None
+        (self.base / RUNG_PID_FILE).unlink(missing_ok=True)
 
     def log(self, msg: str) -> None:
         line = f"[{time.strftime('%m-%d %H:%M:%S')}] {msg}"
@@ -755,6 +760,7 @@ class Probe:
                 env=env,
                 start_new_session=True,
             )
+        (self.base / RUNG_PID_FILE).write_text(str(server.pid))
 
         # Up = health reports "ok" (what the --backend launcher waits on); a
         # startup that fails ends the server process (startup is awaited
@@ -1171,7 +1177,12 @@ class Probe:
         rec = WIRED_RECORDER
         if rec.exists():
             self.rec = subprocess.Popen(
-                [sys.executable, str(rec), "--label", "ctxprobe", "--hz", "10"],
+                [
+                    sys.executable,
+                    str(rec),
+                    *("--label", "ctxprobe", "--hz", "10"),
+                    *("--pid-file", str(self.base / RUNG_PID_FILE)),
+                ],
                 cwd=self.base,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
