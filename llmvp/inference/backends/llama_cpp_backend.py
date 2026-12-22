@@ -903,10 +903,15 @@ class LlamaCppBackend:
             raise RuntimeError(
                 "vision is not configured: set model.mmproj_path for " f"{mcfg.name!r}"
             )
+        if self._shut_down.is_set():
+            # A request that reached the backend as it went: never a fresh pool
+            # on a model being freed.
+            raise self.no_engine_error("vision encoders")
         if self._vision_encoder_pool is None:
             self._vision_encoder_pool = MtmdEncoderPool(
                 mmproj_path=str(mcfg.mmproj_path),
                 size=mcfg.vision_encoders,
+                refuse=lambda: self.no_engine_error("vision encoders"),
                 projector_device=mcfg.vision_projector_device,
                 use_gpu=bool(mcfg.vision_projector_gpu),
                 image_max_tokens=mcfg.vision_image_max_tokens,
@@ -3407,10 +3412,15 @@ class LlamaCppBackend:
         # Free the projectors FIRST — each binds the shared model. EVERY one,
         # not just the first: a copy left behind is wired GPU memory with no
         # handle left, which is the leak class the factory's teardown latch
-        # exists for.
-        for enc in (self._vision_encoder_pool, self._head_encoder):
-            if enc is not None:
-                enc.close()
+        # exists for. The pool's copies are freed only when no request holds
+        # one (MtmdEncoderPool.aclose: an encode running on a copy finishes, or
+        # fails on the engine shut down above; 2026-12-22): one still held after
+        # its wait raises here, and the teardown fails rather than free memory
+        # an encode is using.
+        if self._vision_encoder_pool is not None:
+            await self._vision_encoder_pool.aclose()
+        if self._head_encoder is not None:
+            self._head_encoder.close()
         self._vision_encoder_pool = None
         self._head_encoder = None
 

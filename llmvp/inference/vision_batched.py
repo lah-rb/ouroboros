@@ -34,9 +34,14 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any, List, Optional
+from typing import Any, Callable, List, Optional
 
 log = logging.getLogger(__name__)
+
+#: How long closing a model's encoder pool waits for the copies requests hold
+#: (an encode or install finishing, or failing on the shut-down engine) before it
+#: refuses to free them (MtmdEncoderPool.aclose).
+ENCODER_CLOSE_WAIT_S = 120.0
 
 
 class VisionInstallError(RuntimeError):
@@ -374,18 +379,32 @@ class MtmdEncoderPool:
 
     asyncio-native on purpose: leases are awaited in request coroutines
     (never the decode thread), so a queue.Queue would block the loop.
+
+    CLOSING WAITS FOR EVERY LEASED COPY (aclose, 2026-12-22). Until then a
+    model's unload freed the copies at once, under an encode running on one in
+    an executor thread (freed memory), and the lease's own return then met a
+    queue that was gone. Once closing, a lease (or a request waiting for one)
+    is refused with ``refuse()``: the backend's own answer to a request that
+    reaches it shut down (LlamaCppBackend.no_engine_error).
     """
 
     def __init__(
         self,
         mmproj_path: str,
         size: int,  # model.vision_encoders (>= 1)
+        refuse: Callable[[], BaseException],
         n_threads: int = 4,
         projector_device: Optional[str] = None,
         use_gpu: bool = True,
         image_max_tokens: Optional[int] = None,
     ) -> None:
         self.size = size
+        self._refuse = refuse
+        self._closing = False
+        self._leased = 0
+        self._all_back: Any = (
+            None  # asyncio.Event, built in ensure(): set when none is leased
+        )
         self._encoders: List[MtmdEncoder] = [
             MtmdEncoder(
                 mmproj_path=mmproj_path,
@@ -419,12 +438,35 @@ class MtmdEncoderPool:
             q: Any = asyncio.Queue()
             for enc in self._encoders:
                 q.put_nowait(enc)
+            self._all_back = asyncio.Event()
+            self._all_back.set()
             self._q = q
             log.info("👁  vision encoder pool ready: %d projector copies", self.size)
 
-    def close(self) -> None:
-        """Free every member's projector context; ensure() would make them
-        again."""
+    async def aclose(self, timeout: float = ENCODER_CLOSE_WAIT_S) -> None:
+        """Free every member's projector context once no request holds one.
+
+        From the first line no lease is granted (refuse()). An ensure() still
+        loading the members finishes first; then every leased copy is waited
+        back: its request's encode or install finishes, or fails on the
+        engine that shut down first, and the lease returns it. A copy still
+        leased after ``timeout`` is NOT freed: this raises, and the model's
+        teardown fails (a resident secondary's name is burned, its memory
+        possibly orphaned), never frees memory an encode is using."""
+        import asyncio
+
+        self._closing = True
+        if self._ensure_lock is not None:
+            async with self._ensure_lock:
+                pass
+        if self._all_back is not None:
+            try:
+                await asyncio.wait_for(self._all_back.wait(), timeout)
+            except asyncio.TimeoutError:
+                raise RuntimeError(
+                    f"{self._leased} projector cop(ies) still leased after "
+                    f"{timeout:g} s (an encode or install still running): not freed"
+                ) from None
         for enc in self._encoders:
             enc.close()
         self._q = None
@@ -432,18 +474,31 @@ class MtmdEncoderPool:
     def lease(self):
         """Async context manager yielding one member for the request's
         tokenize+encode+install window. Released on every exit path — a
-        leaked lease silently shrinks the pool until vision deadlocks."""
+        leaked lease silently shrinks the pool until vision deadlocks. Once
+        the pool is closing, refused with refuse(), whether asked then or
+        woken then from a wait for a copy."""
         import contextlib
 
+        if self._closing:
+            raise self._refuse()
         assert self._q is not None, "ensure() first"
+        q = self._q
 
         @contextlib.asynccontextmanager
         async def _cm():
-            enc = await self._q.get()
+            enc = await q.get()
+            if self._closing:
+                q.put_nowait(enc)
+                raise self._refuse()
+            self._leased += 1
+            self._all_back.clear()
             try:
                 yield enc
             finally:
-                self._q.put_nowait(enc)
+                q.put_nowait(enc)
+                self._leased -= 1
+                if not self._leased:
+                    self._all_back.set()
 
         return _cm()
 

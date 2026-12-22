@@ -18,6 +18,11 @@ from conftest import schema_config
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 
 
+def _no_refusal() -> BaseException:
+    """The pool's refusal for a test that never closes it."""
+    return AssertionError("a lease was refused: the pool closed")
+
+
 class _Mtmd:
     """ouro_llama's Mtmd, recording each load (one projector copy)."""
 
@@ -161,7 +166,7 @@ def _loaded_pool(size: int):
     already loaded."""
     from inference.vision_batched import MtmdEncoderPool
 
-    pool = MtmdEncoderPool("mmproj.gguf", size=size)
+    pool = MtmdEncoderPool("mmproj.gguf", size=size, refuse=_no_refusal)
     for enc in pool._encoders:
         enc._ctx, enc._marker = "MTMD", "<__media__>"
     return pool
@@ -221,7 +226,7 @@ def test_shutdown_closes_every_projector_before_the_model():
         return enc
 
     b, _ = _backend()
-    pool = MtmdEncoderPool("/proj.gguf", size=2)
+    pool = MtmdEncoderPool("/proj.gguf", size=2, refuse=_no_refusal)
     for i, enc in enumerate(pool._encoders):
         enc._ctx = SimpleNamespace(close=lambda i=i: closed.append(f"pool {i}"))
     b._vision_encoder_pool = pool
@@ -232,3 +237,164 @@ def test_shutdown_closes_every_projector_before_the_model():
 
     assert closed == ["pool 0", "pool 1", "head", "primary"]
     assert b._vision_encoder_pool is None and b._head_encoder is None
+
+
+# ── an unload with a page mid-encode (2026-12-22) ─────────────────────────
+#
+# shutdown() closed the pool's copies at once: a page whose encode was running
+# on a copy in an executor thread touched freed memory, and its lease then gave
+# the copy back to a queue that was gone (AttributeError).
+
+
+def _closing_backend(monkeypatch, events: list):
+    """A hot secondary that unloadModel takes down, and (made by the backend's
+    own vision_encoders, at the first await) its one projector copy, loaded,
+    with no engine work left but what the test runs."""
+    import inference.vision_batched as vb
+    from core import resident_models
+
+    resident_models._reset_for_tests()
+    resident_models._registry.unloaded.add("paddle")
+    monkeypatch.setattr(vb.MtmdEncoder, "ensure", lambda self, m: None)
+    b, _ = _backend()
+    b._resident_name = "paddle"
+    b._engine = SimpleNamespace(shutdown=lambda: events.append("engine stopped"))
+    b._primary_instance = SimpleNamespace(
+        _model=object(), close=lambda: events.append("model freed")
+    )
+
+    async def pool():
+        made = await b.vision_encoders()
+        made._encoders[0]._ctx = SimpleNamespace(
+            close=lambda: events.append("copy freed")
+        )
+        return made
+
+    return b, pool
+
+
+def test_an_unload_waits_for_the_encode_running_on_a_copy(monkeypatch):
+    from core import resident_models
+
+    events: list = []
+    encoding, release = threading.Event(), threading.Event()
+
+    def encode():  # an encode on the leased copy, in an executor thread
+        encoding.set()
+        release.wait(5)
+        events.append("encode ended")
+
+    async def scenario():
+        b, made = _closing_backend(monkeypatch, events)
+        pool = await made()
+        loop = asyncio.get_running_loop()
+
+        async def page():
+            async with pool.lease():
+                await loop.run_in_executor(None, encode)
+
+        async def next_page():  # waiting for the one copy when the unload comes
+            await loop.run_in_executor(None, encoding.wait, 5)
+            async with pool.lease():
+                events.append("second page encoded")
+
+        first = asyncio.create_task(page())
+        second = asyncio.create_task(next_page())
+        await loop.run_in_executor(None, encoding.wait, 5)
+        await asyncio.sleep(0.02)
+        unload = asyncio.create_task(b.shutdown())
+        await asyncio.sleep(0.1)
+        held = list(events)
+        release.set()
+        await asyncio.wait_for(unload, 5)
+        # bounded: until 2026-12-22 the first page's lease could not give its
+        # copy back, and the second page waited for it forever
+        pages = asyncio.gather(first, second, return_exceptions=True)
+        return held, await asyncio.wait_for(pages, 5)
+
+    try:
+        held, (first, second) = asyncio.run(scenario())
+    finally:
+        resident_models._reset_for_tests()
+    assert held == ["engine stopped"], "nothing freed while the encode runs"
+    assert events == ["engine stopped", "encode ended", "copy freed", "model freed"]
+    assert first is None  # its lease gave the copy back
+    assert second.extensions == {"code": "MODEL_UNLOADED", "model": "paddle"}
+
+
+def test_a_copy_still_leased_after_the_wait_is_not_freed(monkeypatch):
+    events: list = []
+
+    async def scenario():
+        _, made = _closing_backend(monkeypatch, events)
+        pool = await made()
+        async with pool.lease():
+            with pytest.raises(RuntimeError, match="still leased .* not freed"):
+                await pool.aclose(timeout=0.05)
+            assert "copy freed" not in events
+        await pool.aclose(timeout=1.0)  # given back: now freed
+
+    asyncio.run(scenario())
+    assert events == ["copy freed"]
+
+
+def test_a_request_reaching_the_pool_after_the_unload_is_answered(monkeypatch):
+    from core import resident_models
+
+    events: list = []
+
+    async def scenario():
+        b, made = _closing_backend(monkeypatch, events)
+        pool = await made()
+        await b.shutdown()
+        return b, pool
+
+    try:
+        b, pool = asyncio.run(scenario())
+        for ask in (pool.lease, lambda: asyncio.run(b.vision_encoders())):
+            with pytest.raises(RuntimeError) as refused:
+                ask()
+            assert refused.value.extensions["code"] == "MODEL_UNLOADED"
+    finally:
+        resident_models._reset_for_tests()
+
+
+def test_an_unload_waits_for_the_copies_still_loading(monkeypatch):
+    """The first vision request loads the copies (ensure, in an executor); an
+    unload then frees them only once the load has finished."""
+    import inference.vision_batched as vb
+
+    events: list = []
+    loading, release = threading.Event(), threading.Event()
+
+    def slow_load(self, model):
+        loading.set()
+        release.wait(5)
+        events.append("copy loaded")
+
+    async def scenario():
+        b, _ = _closing_backend(monkeypatch, events)
+        monkeypatch.setattr(vb.MtmdEncoder, "ensure", slow_load)
+        loop = asyncio.get_running_loop()
+        first = asyncio.create_task(b.vision_encoders())
+        await loop.run_in_executor(None, loading.wait, 5)
+        pool = b._vision_encoder_pool
+        pool._encoders[0]._ctx = SimpleNamespace(
+            close=lambda: events.append("copy freed")
+        )
+        unload = asyncio.create_task(b.shutdown())
+        await asyncio.sleep(0.1)
+        held = list(events)
+        release.set()
+        await asyncio.wait_for(unload, 5)
+        await asyncio.wait_for(first, 5)
+        return held
+
+    from core import resident_models
+
+    try:
+        held = asyncio.run(scenario())
+    finally:
+        resident_models._reset_for_tests()
+    assert held == ["engine stopped"]
+    assert events == ["engine stopped", "copy loaded", "copy freed", "model freed"]

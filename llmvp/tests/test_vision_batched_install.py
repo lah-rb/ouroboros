@@ -35,6 +35,11 @@ from conftest import (
 )
 
 
+def _no_refusal() -> BaseException:
+    """The pool's refusal for a test that never closes it."""
+    return AssertionError("a lease was refused: the pool closed")
+
+
 def _mk_engine(decode_script=None):
     ctx = FakeCtx(decode_script=decode_script or [0] * 64)
     eng = _engine_with(ctx, samplers={}, n_batch=8, seats=2)
@@ -433,7 +438,7 @@ async def test_encoder_pool_leases_are_parallel_and_disjoint(monkeypatch):
     from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
 
     monkeypatch.setattr(MtmdEncoder, "ensure", lambda self, m: None)
-    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=2)
+    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=2, refuse=_no_refusal)
     await pool.ensure(object())
     async with pool.lease() as a:
         async with pool.lease() as b:
@@ -449,7 +454,7 @@ async def test_encoder_pool_size_one_serializes(monkeypatch):
     from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
 
     monkeypatch.setattr(MtmdEncoder, "ensure", lambda self, m: None)
-    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=1)
+    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=1, refuse=_no_refusal)
     await pool.ensure(object())
     order: list[str] = []
 
@@ -476,7 +481,7 @@ async def test_encoder_pool_releases_on_exception(monkeypatch):
     from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
 
     monkeypatch.setattr(MtmdEncoder, "ensure", lambda self, m: None)
-    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=1)
+    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=1, refuse=_no_refusal)
     await pool.ensure(object())
     with pytest.raises(RuntimeError):
         async with pool.lease():
@@ -495,7 +500,7 @@ async def test_encoder_pool_ensure_is_idempotent(monkeypatch):
         calls["n"] += 1
 
     monkeypatch.setattr(MtmdEncoder, "ensure", _ensure)
-    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=3)
+    pool = MtmdEncoderPool(mmproj_path="/fake.gguf", size=3, refuse=_no_refusal)
     await pool.ensure(object())
     await pool.ensure(object())
     assert calls["n"] == 3, "each member once, second ensure a no-op"
