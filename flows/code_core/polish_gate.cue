@@ -65,10 +65,26 @@ polish_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.file_count > 0", transition: "write_brief"},
+					{condition: "result.file_count > 0", transition: "read_docs"},
 					{condition: "true", transition: "gate_empty"},
 				]
 			}
+		}
+
+		// The shipped documentation, each file's whole text. Not the scan's
+		// manifest: it holds a file's signature, and a markdown file's
+		// signature is its heading outline. format_project_docs renders this
+		// for every step that shows the docs.
+		read_docs: #StepDefinition & {
+			action:      "read_shipped_docs"
+			description: "Read the documentation that shipped with the product"
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "true", transition: "write_brief"},
+				]
+			}
+			publishes: ["shipped_docs"]
 		}
 
 		// The brief author has the project in front of it and NOT the mission
@@ -77,7 +93,7 @@ polish_gate: #FlowDefinition & {
 		write_brief: #StepDefinition & {
 			action:      "inference"
 			description: "Write the consumer's orientation and their questionnaire"
-			context: required: ["project_manifest"]
+			context: required: ["project_manifest", "shipped_docs"]
 			prompt_template: {
 				template:     "polish_gate/write_brief"
 				output:       "parsed"
@@ -93,7 +109,7 @@ polish_gate: #FlowDefinition & {
 				{
 					formatter:  "format_project_docs"
 					output_key: "project_docs"
-					params: source: {$ref: "context.project_manifest"}
+					params: source: {$ref: "context.shipped_docs"}
 				},
 			]
 			// MEDIUM: authoring a brief and a domain-specific question set —

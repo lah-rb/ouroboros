@@ -1,0 +1,143 @@
+"""The documentation a product shipped, as the polish gate reads and shows it.
+
+THE INCIDENT. qwen3.8's open polish arm (tier_20261220-225153, five polish
+loops on a text adventure, 2026-12-21/22). format_project_docs read the scan
+manifest, whose value for a file is its SIGNATURE, and a markdown file's
+signature is its heading outline: the brief author was told "The
+documentation that shipped with it — this, and only this, is what the user
+will be allowed to read" over `# Ashen Hollow / ## Run / ## Commands /
+## Files`, and not one of the 190 consumer turns carried the README at all.
+Every discoverability complaint was judged against no manual, so the only
+remedies were on-screen instructions, repeated every combat turn.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from agent.effects.mock import MockEffects
+from agent.models import FlowMeta, StepInput
+
+# The arm's README, as it shipped (the workspace's README.md, unchanged since
+# 2026-12-20 23:29).
+README = """# Ashen Hollow
+
+Ashen Hollow is a text adventure game for the command line.
+
+## Run
+
+```bash
+python main.py
+```
+
+## Commands
+
+The game reads free-text commands from the prompt. Supported command groups:
+
+- Movement — `go north`, `go south`, `go east`, `go west`
+- Inventory — `take`, `drop`, `use`, `examine`, `equip`
+- Conversation — `talk`
+- Combat — `attack`, `flee`
+- Utilities — `look`, `status`, `help`, `save`, `load`, `restart`, `quit`
+
+## Files
+
+- Reads `world.json` for world data (rooms, items, monsters, NPCs).
+- Writes and reads `save.json` to save and load game state.
+"""
+
+# A line of the README's body: no heading outline carries it.
+README_BODY_LINE = "- Combat — `attack`, `flee`"
+
+
+def _workspace(**extra: str) -> MockEffects:
+    return MockEffects(
+        files={
+            "README.md": README,
+            "main.py": "def main():\n    pass\n",
+            "notes.md": "# Design notes\nnot for the user\n",
+            ".venv/lib/pkg/README.md": "# a dependency's readme\n",
+            **extra,
+        }
+    )
+
+
+async def _act(action, effects: Any, context: dict | None = None):
+    return await action(
+        StepInput(
+            context=dict(context or {}),
+            params={"root": "."},
+            effects=effects,
+            meta=FlowMeta(flow_name="polish_gate", step_id="x"),
+        )
+    )
+
+
+async def _gathered(effects: MockEffects) -> dict:
+    """What the gate's first two steps publish: the scan's manifest and the
+    shipped documentation."""
+    from agent.actions.polish_actions import action_read_shipped_docs
+    from agent.actions.refinement_actions import action_scan_project
+
+    scan = await _act(action_scan_project, effects)
+    docs = await _act(action_read_shipped_docs, effects)
+    return {**scan.context_updates, **docs.context_updates}
+
+
+def _render(step_name: str, accumulator: dict, inputs: dict | None = None) -> str:
+    """A polish_gate step's prompt rendered from the compiled step: its
+    context filter, its pre_compute chain, then the template."""
+    from agent.loader import PromptRenderer, run_pre_compute
+    from agent.runtime import _build_step_input
+    from tests.conftest import REPO_ROOT, load_compiled_flow
+
+    flow = load_compiled_flow("polish_gate")
+    step = flow.steps[step_name]
+    si = _build_step_input(step, step_name, flow, accumulator, inputs or {})
+    namespaces = {"input": dict(inputs or {}), "context": dict(si.context), "meta": {}}
+    namespaces["context"].update(run_pre_compute(step.pre_compute, namespaces))
+    return PromptRenderer(str(REPO_ROOT / "prompts")).render(
+        step.prompt_template.template, namespaces
+    )
+
+
+# ── A: the docs' text, not their signature ────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_shipped_docs_are_read_whole_and_only_the_users_docs():
+    from agent.actions.polish_actions import action_read_shipped_docs
+
+    fx = _workspace(**{"HELP.txt": "Type help.\n", "docs/guide.md": "# Guide\n"})
+    out = await _act(action_read_shipped_docs, fx)
+    docs = out.context_updates["shipped_docs"]
+    # a README first, top level before nested; a .txt doc counts (the scan
+    # never reads one); design notes and a dependency's README do not
+    assert list(docs) == ["README.md", "HELP.txt", "docs/guide.md"]
+    assert docs["README.md"] == README
+
+
+@pytest.mark.asyncio
+async def test_a_doc_past_the_read_limit_is_named_with_its_size_not_read():
+    from agent.actions.polish_actions import action_read_shipped_docs
+    from agent.actions.refinement_actions import _MAX_FILE_SIZE
+
+    big = "x" * (_MAX_FILE_SIZE + 1)
+    out = await _act(action_read_shipped_docs, _workspace(**{"MANUAL.txt": big}))
+    note = out.context_updates["shipped_docs"]["MANUAL.txt"]
+    assert f"{_MAX_FILE_SIZE + 1:,}" in note and "x" * 100 not in note
+
+
+@pytest.mark.asyncio
+async def test_the_brief_writer_reads_the_readme_text_not_its_headings():
+    """The incident: the brief writer's docs section held the README's
+    heading outline (the manifest signature), never a command."""
+    accumulator = await _gathered(_workspace())
+    assert README_BODY_LINE not in str(accumulator["project_manifest"]["README.md"])
+    prompt = _render(
+        "write_brief", accumulator, {"architecture_run_command": "python main.py"}
+    )
+    assert README_BODY_LINE in prompt
+    assert "not for the user" not in prompt

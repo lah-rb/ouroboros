@@ -12929,7 +12929,7 @@
           "rules": [
             {
               "condition": "result.file_count > 0",
-              "transition": "write_brief"
+              "transition": "read_docs"
             },
             {
               "condition": "true",
@@ -12942,12 +12942,36 @@
         ],
         "terminal": false
       },
+      "read_docs": {
+        "action": "read_shipped_docs",
+        "description": "Read the documentation that shipped with the product",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "write_brief"
+            }
+          ]
+        },
+        "publishes": [
+          "shipped_docs"
+        ],
+        "terminal": false
+      },
       "write_brief": {
         "action": "inference",
         "description": "Write the consumer's orientation and their questionnaire",
         "context": {
           "required": [
-            "project_manifest"
+            "project_manifest",
+            "shipped_docs"
           ],
           "optional": []
         },
@@ -12978,7 +13002,7 @@
             "output_key": "project_docs",
             "params": {
               "source": {
-                "$ref": "context.project_manifest"
+                "$ref": "context.shipped_docs"
               }
             }
           }

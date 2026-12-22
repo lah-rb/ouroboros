@@ -509,31 +509,22 @@ def format_project_listing(params: dict, namespaces: dict) -> str:
     return "\n".join(lines)
 
 
-# Documentation extensions and stems a product actually ships to its users.
-# Deliberately narrow: the polish phase shows the consumer ONLY what shipped
-# with the product, and a broad match here would hand them design notes or a
-# task list, which is the one thing that turns a user back into a developer.
-_DOC_SUFFIXES = (".md", ".rst", ".txt")
-_DOC_STEMS = ("readme", "usage", "manual", "guide", "help", "instructions", "changelog")
-
-
 def format_project_docs(params: dict, namespaces: dict) -> str:
     """The product's own user-facing documentation, verbatim.
 
-    Reads from the scan manifest, whose values already carry the file content
-    snippet. A product with no documentation renders the absence explicitly
-    rather than an empty string — "this shipped with nothing to read" is a
-    finding about the product, and a silent blank would read as a gathering
-    failure instead.
+    ``source`` is shipped_docs, {path: the file's whole text}, as
+    polish_actions.action_read_shipped_docs reads it (which files count as
+    shipped documentation is decided there). Not the scan manifest: its
+    values are signatures, and a markdown file's signature is its heading
+    outline, which is all this rendered for five polish loops (2026-12-21).
+    A product with no documentation renders the absence explicitly rather
+    than an empty string — "this shipped with nothing to read" is a finding
+    about the product, and a silent blank would read as a gathering failure
+    instead.
     """
-    manifest = params.get("source") or {}
+    shipped = params.get("source") or {}
     docs: list[tuple[str, str]] = []
-    for filepath, content in manifest.items():
-        low = str(filepath).lower()
-        name = low.rsplit("/", 1)[-1]
-        stem = name.rsplit(".", 1)[0]
-        if not (low.endswith(_DOC_SUFFIXES) and stem in _DOC_STEMS):
-            continue
+    for filepath, content in shipped.items():
         body = str(content or "").strip()
         if body:
             docs.append((str(filepath), body))

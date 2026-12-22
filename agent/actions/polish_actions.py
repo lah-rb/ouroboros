@@ -58,6 +58,85 @@ async def action_mark_quality_verified(step_input: StepInput) -> StepOutput:
     )
 
 
+# ── the documentation that shipped ────────────────────────────────────
+
+# Documentation extensions and stems a product actually ships to its users.
+# Deliberately narrow: the polish phase shows the consumer ONLY what shipped
+# with the product, and a broad match here would hand them design notes or a
+# task list, which is the one thing that turns a user back into a developer.
+_DOC_SUFFIXES = (".md", ".rst", ".txt")
+_DOC_STEMS = ("readme", "usage", "manual", "guide", "help", "instructions", "changelog")
+
+
+def _is_shipped_doc(path: str) -> bool:
+    name = str(path).lower().replace("\\", "/").rsplit("/", 1)[-1]
+    return name.endswith(_DOC_SUFFIXES) and name.rsplit(".", 1)[0] in _DOC_STEMS
+
+
+async def action_read_shipped_docs(step_input: StepInput) -> StepOutput:
+    """The product's user-facing documentation, each file's whole text.
+
+    NOT the scan's manifest: its value for a file is the file's SIGNATURE,
+    and a markdown file's signature is its heading outline. The brief author
+    was given that outline under "the documentation that shipped with it"
+    for five polish loops of the qwen3.8 arm (2026-12-21: `# Ashen Hollow /
+    ## Run / ## Commands / ## Files`, never a command), and the consumer was
+    given nothing. This reads the files themselves, through the effects.
+
+    Listed from the workspace, not from the manifest: the scan reads `*.md`
+    but not `*.rst` or `*.txt`, so a README.txt was never in it. Directories
+    the scan excludes (virtual environments, caches, build output) are
+    excluded here too, and a file past the scan's read limit is named with
+    its size rather than read, as the scan treats it.
+
+    Publishes shipped_docs: {path: text}, top-level files first, a README
+    first among them. format_project_docs renders it for every step that
+    shows the docs (the brief author, the consumer's charter, triage), so
+    all of them see the same text.
+    """
+    from agent.actions.refinement_actions import _MAX_FILE_SIZE, _excluded
+
+    effects = step_input.effects
+    if effects is None:
+        return StepOutput(
+            result={"count": 0},
+            observations="No effects — the shipped documentation was not read",
+            context_updates={"shipped_docs": {}},
+        )
+    listing = await effects.list_directory(".", recursive=True)
+    entries = [
+        e
+        for e in listing.entries
+        if e.is_file and not _excluded(e.path) and _is_shipped_doc(e.path)
+    ]
+
+    def _order(e) -> tuple:
+        path = e.path.replace("\\", "/")
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+        return (path.count("/"), stem != "readme", path)
+
+    docs: dict[str, str] = {}
+    for e in sorted(entries, key=_order):
+        size = int(getattr(e, "size", 0) or 0)
+        if size > _MAX_FILE_SIZE:
+            docs[e.path] = (
+                f"(not read here: {size:,} bytes, past the {_MAX_FILE_SIZE:,}-byte "
+                "read limit)"
+            )
+            continue
+        content = await effects.read_file(e.path)
+        docs[e.path] = content.content if content.exists else "(file not readable)"
+    return StepOutput(
+        result={"count": len(docs)},
+        observations=(
+            f"Shipped documentation: {', '.join(docs)}"
+            if docs
+            else "The product shipped no user-facing documentation"
+        ),
+        context_updates={"shipped_docs": docs},
+    )
+
+
 # ── brief authoring ───────────────────────────────────────────────────
 
 
