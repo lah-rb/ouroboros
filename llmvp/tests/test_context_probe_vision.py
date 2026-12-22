@@ -137,7 +137,8 @@ def probe(monkeypatch, tmp_path):
     is signalled."""
     monkeypatch.setattr(cp, "LLMVP", tmp_path)
     monkeypatch.setattr(recorder, "RUNS", tmp_path / "runs")
-    monkeypatch.setattr(cp, "stop_server", lambda log: None)
+    monkeypatch.setattr(cp, "stop_started", lambda server, log: None)
+    monkeypatch.setattr(cp, "port_in_use", lambda cfg: None)
     monkeypatch.setattr(cp.subprocess, "Popen", lambda *a, **k: _Server())
     monkeypatch.setattr(cp.time, "sleep", lambda s: None)
     p = object.__new__(cp.Probe)
@@ -145,6 +146,7 @@ def probe(monkeypatch, tmp_path):
     p.base = tmp_path / "run"
     p.base.mkdir()
     p.results = []
+    p.server = None
     p.log = lambda msg: None
     return p
 

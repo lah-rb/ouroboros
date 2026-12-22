@@ -20,6 +20,8 @@ whose cmdline identifies it as ours.
 from __future__ import annotations
 
 
+from types import SimpleNamespace
+
 import pytest
 
 import api.main as main
@@ -363,3 +365,72 @@ def test_a_server_that_exits_at_startup_is_reported_and_leaves_no_pid_file(
     monkeypatch.setattr(main, "_wait_until_ready", wait_after_the_child_cleaned_up)
     with pytest.raises(RuntimeError, match="code 3"):
         main.start_background_server()
+
+
+# ── --restart waits on its own server, never on a name ─────────────────────
+
+
+def _no_restart_log(monkeypatch):
+    """The relaunch's log (/tmp/llmvp_restart.log) is not opened for real."""
+    real = open
+
+    def opener(path, *a, **k):
+        if path == "/tmp/llmvp_restart.log":
+            return SimpleNamespace()
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(main, "open", opener, raising=False)
+
+
+def test_restart_waits_on_the_pid_file_server_and_not_on_a_name(monkeypatch, pid_file):
+    """`llmvp.py --restart` waited until no `api/main.py` was left by name
+    (pgrep) before relaunching, so another LLMVP on the machine (the Mac's
+    website server) held it for the whole 90 s. It waits on the server PID_FILE
+    named, which --stop stops, and runs no process lookup by name."""
+    pid_file.write_text("4321")
+    ran: list = []
+    asked: list = []
+    gone_after = 2  # the stopped server is still exiting for two looks
+
+    def run(args, **kw):
+        ran.append(list(args))
+        if args[0] == "pgrep":  # what the old wait asked: another LLMVP is up
+            return SimpleNamespace(stdout=b"777\n", returncode=0)
+        pid_file.unlink()  # --stop: our server signalled, its file removed
+        return SimpleNamespace(stdout=b"", returncode=0)
+
+    def owner(pid):
+        asked.append(pid)
+        return (
+            _FakeProc(["python", "api/main.py"]) if len(asked) <= gone_after else None
+        )
+
+    relaunched: list = []
+    monkeypatch.setattr(main.subprocess, "run", run)
+    monkeypatch.setattr(main, "_owning_server_process", owner)
+    monkeypatch.setattr(main.time, "sleep", lambda s: None)
+    monkeypatch.setattr(
+        main.subprocess, "Popen", lambda cmd, **kw: relaunched.append(cmd)
+    )
+    _no_restart_log(monkeypatch)
+
+    assert main.restart_background_server(purge=False) == 0
+    assert [a for a in ran if a[0] == "pgrep"] == []
+    assert ran == [[main.sys.executable, ran[0][1], "--stop"]]
+    assert asked == [4321, 4321, 4321]
+    assert len(relaunched) == 1 and relaunched[0][-1] == "--backend"
+
+
+def test_restart_with_no_background_server_waits_on_nothing(monkeypatch, pid_file):
+    ran: list = []
+    monkeypatch.setattr(
+        main.subprocess, "run", lambda args, **kw: ran.append(list(args))
+    )
+    monkeypatch.setattr(
+        main, "_owning_server_process", lambda pid: pytest.fail("no pid to ask")
+    )
+    monkeypatch.setattr(main.time, "sleep", lambda s: None)
+    monkeypatch.setattr(main.subprocess, "Popen", lambda cmd, **kw: None)
+    _no_restart_log(monkeypatch)
+    assert main.restart_background_server(purge=False) == 0
+    assert [a[-1] for a in ran] == ["--stop"]
