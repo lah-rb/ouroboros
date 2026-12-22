@@ -362,12 +362,15 @@ class _Backend:
         self.events.append(
             ("neighbour decodes", other[0].phase.name if other else None)
         )
+        # an image neighbour answers otherwise than a text one would: a control
+        # that is not forced to its tokens decodes other ones
+        shift = 1 if -101 in instance.input_ids else 0
         s = await _stream(
             self._engine,
             instance,
             len(prompt_tokens),
             max_tokens,
-            lambda k, beside, image: _logits(k),
+            lambda k, beside, image: _logits(k + shift),
         )
         instance._last_completion_tokens = list(s.completion_tokens)
         return "n" * len(s.completion_tokens)
@@ -820,6 +823,45 @@ def test_the_control_is_the_image_neighbours_shape_without_its_image(
     assert staged == [("staged", "image", 0)] * 5 + [("staged", "control", 0)]
 
 
+def test_a_control_that_decoded_other_tokens_than_the_image_neighbour_fails(
+    monkeypatch, probe
+):
+    """A control whose neighbour decoded other tokens is not the image arm's
+    shape: its rows beside A were not the image neighbour's."""
+    _backend, held, _ = _neighbour(monkeypatch, probe, "tie")
+    st = held["families"]["staged"]
+    st["control_forced"]["neighbour"]["token_ids"] = [1, 2, 3]
+    failures, _record = probe.judge_neighbour_arm(
+        "beside_image", st, eps=0.5, served=False
+    )
+    assert failures == [
+        "beside_image: the control's neighbour did not decode the image neighbour's "
+        "tokens"
+    ]
+
+
+def test_a_control_whose_neighbour_held_other_cells_is_another_layout(probe):
+    """As many neighbour cells, or the subject's cells land elsewhere: the
+    subject's own operations alike do not make the layouts alike."""
+    ops = [_OPS[1], _OPS[2]]
+    lay = probe.layout_of(
+        _OPS[:1] + ops + _OPS[3:],
+        neighbour_seq=0,
+        request_seq=1,
+        prompt_end=8,
+        seats_at_start={},
+    )
+    fewer = probe.layout_of(
+        [_decode([[0, 0, 4]])] + ops + _OPS[3:],
+        neighbour_seq=0,
+        request_seq=1,
+        prompt_end=8,
+        seats_at_start={},
+    )
+    d = probe.compare_subject_layouts(lay, fewer)
+    assert d["what"] == "neighbour cells" and (d["reference"], d["other"]) == (6, 5)
+
+
 def test_the_install_arm_is_held_to_a_text_read_of_as_many_cells(monkeypatch, probe):
     _backend, held, _ = _neighbour(monkeypatch, probe, "layout")
     install = held["families"]["install"]
@@ -961,13 +1003,18 @@ def test_leak_copies_only_cells_below_the_subjects_end(probe):
     assert faults.fired == [{"fault": "leak", "subject": 1, "from": 0, "below": 7}]
 
 
-def test_perturb_removes_the_middle_third(probe):
+def test_perturb_removes_the_last_third_but_the_end(probe):
+    """The last third of the subject's positions, short of its last: cells an
+    M-RoPE image's empty positions cannot hide (the middle third, on paddle,
+    fell after its image and removed nothing), and the end the engine checks
+    its next row against stays."""
     engine = _Engine()
     ctx = engine._llama._ctx
     ctx.kv[1] = list(range(31))
     faults = probe.Faults("perturb")
     faults._fire(engine, 1, None)
-    assert ctx.kv[1] == list(range(10)) + list(range(20, 31))
+    assert ctx.kv[1] == list(range(20)) + [30]
+    assert faults.fired == [{"fault": "perturb", "subject": 1, "removed": [20, 30]}]
 
 
 # ── order_seats ───────────────────────────────────────────────────────

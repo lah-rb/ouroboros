@@ -1257,8 +1257,12 @@ async def run_beside(engine, request, neighbour: Neighbour, start, poll_s=0.001)
 #:   leak            the neighbour's cells copied into the subject's sequence
 #:                   (those below the subject's end): what a seat issued twice,
 #:                   or a copy onto the wrong seat, does to it
-#:   perturb         the middle third of the subject's cells removed: its KV
-#:                   damaged after its prompt
+#:   perturb         the last third of the subject's positions removed, all but
+#:                   its last (its KV damaged after its prompt). Not the middle
+#:                   third, as first written: on an M-RoPE model an image's
+#:                   cells all sit at its first position, the positions after
+#:                   it hold no cell, and on paddle-ocr-vl-3060 the middle third
+#:                   fell there and removed nothing (the 3060, 2026-12-21)
 #:   perturb-always  the same removal on EVERY stream, the references' and
 #:                   the neighbours' included, once its prompt is in: a fault
 #:                   in every request's own path rather than interference
@@ -1347,7 +1351,7 @@ class Faults:
             ctx.memory_seq_cp(neighbour, subject, 0, end)
             where = {"from": neighbour, "below": end}
         else:
-            lo, hi = end // 3, 2 * end // 3
+            lo, hi = end - end // 3, end
             ctx.memory_seq_rm(subject, lo, hi)
             where = {"removed": [lo, hi]}
         self.fired.append({"fault": self.name, "subject": subject, **where})
