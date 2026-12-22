@@ -133,9 +133,13 @@ def breach(forced: dict, part: Optional[dict], *, eps: float) -> Optional[str]:
 # subject, layout and forcing, beside a neighbour of the same shape with no image. What image work beside it may
 # not do is move the subject further than text work of the same shape does.
 
-#: The tolerance: at each of QUANTILES and at the maximum, the subject's forced |dlogit| (forced_agreement's
-#: top-k figures) may exceed its control's by CONTROL_REL_TOL of the control's, plus CONTROL_ABS_TOL logits.
+#: The tolerance: at each of QUANTILES the subject's forced |dlogit| (forced_agreement's top-k figures) may
+#: exceed its control's by CONTROL_REL_TOL of the control's, plus CONTROL_ABS_TOL logits; at the maximum, one
+#: position's, by CONTROL_MAX_REL_TOL. Measured on the 3060, 2026-12-21: unfaulted, the image arm against its
+#: control at most 1.16x at a quantile and 1.35x at the maximum (the install arm, paddle-ocr-vl-3060); with a
+#: fault injected at least 1.62x at p50 (gemma-4-12b-3060-vl's leak, the mildest), most 4-24x.
 CONTROL_REL_TOL = 0.25
+CONTROL_MAX_REL_TOL = 0.5
 CONTROL_ABS_TOL = 0.05
 QUANTILES = ("p50", "p90", "p99")
 #: against_control()'s answers beyond breach()'s.
@@ -156,12 +160,16 @@ def against_control(
     *,
     eps: float,
     rel_tol: float = CONTROL_REL_TOL,
+    max_rel_tol: float = CONTROL_MAX_REL_TOL,
     abs_tol: float = CONTROL_ABS_TOL,
 ) -> dict:
     """``subject`` and ``control`` (forced_agreement records, each forced to the same reference and read at its top
-    ids): the subject passes when, at each of QUANTILES and at the maximum, its forced |dlogit| is at most the
-    control's times (1 + ``rel_tol``) plus ``abs_tol``, and every position where its top token left the
-    reference's is a near tie (margin under ``eps``) or no clearer than the clearest at which the control's did.
+    ids): the subject passes when, at each of QUANTILES, its forced |dlogit| is at most the control's times
+    (1 + ``rel_tol``) plus ``abs_tol``, at the maximum times (1 + ``max_rel_tol``) plus ``abs_tol``, and every
+    position where its top token left the reference's is a near tie (margin under ``eps``) or no clearer than
+    (1 + ``max_rel_tol``) times the clearest at which the control's did: one position's, like the maximum (on the
+    3060 gemma's install arm flipped a 0.82 token where its control, landing at the same token of A's answer,
+    flipped a 0.67 one, and in a run whose control landed earlier, that same 0.82 one).
     Returns {"breach": None, NOT_FORCED, SHORT (either run), WIDER or FLIP_BEYOND; "spread": per statistic the
     subject's, the control's and the bound; "flip_bound"; "flips_beyond"; the tolerances}.
     """
@@ -170,7 +178,9 @@ def against_control(
         k: {
             "subject": round(s[k], 4),
             "control": round(c[k], 4),
-            "bound": round(c[k] * (1 + rel_tol) + abs_tol, 4),
+            "bound": round(
+                c[k] * (1 + (max_rel_tol if k == "max" else rel_tol)) + abs_tol, 4
+            ),
         }
         for k in (*QUANTILES, "max")
     }
@@ -178,14 +188,15 @@ def against_control(
         (f["margin"] for f in control["flips"] + control["near_tie_flips"]),
         default=None,
     )
-    flip_bound = eps if clearest is None else max(eps, clearest)
+    allowed = None if clearest is None else clearest * (1 + max_rel_tol)
+    flip_bound = eps if allowed is None else max(eps, allowed)
     beyond = [
         f
         for f in subject["flips"] + subject["near_tie_flips"]
-        if f["margin"] >= eps and (clearest is None or f["margin"] > clearest)
+        if f["margin"] >= eps and (allowed is None or f["margin"] > allowed)
     ]
     out = {"spread": spread, "flip_bound": round(flip_bound, 4), "flips_beyond": beyond,
-           "eps": eps, "rel_tol": rel_tol, "abs_tol": abs_tol}  # fmt: skip
+           "eps": eps, "rel_tol": rel_tol, "max_rel_tol": max_rel_tol, "abs_tol": abs_tol}  # fmt: skip
     for run in (subject, control):
         if run["not_forced"] is not None:
             return {**out, "breach": NOT_FORCED}

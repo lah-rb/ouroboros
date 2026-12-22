@@ -791,24 +791,66 @@
 #     the near-tie rule, is what isolates interference or an install fault. The
 #     record's batched.verdict names any run that failed and where (the token,
 #     the margin, or the first cache operation);
-#   • the neighbour scenario gets the same treatment: a text stream (or, with
-#     --neighbour vision, an image request) beside an image request staged on
-#     the next seat and held is the stream's reference; beside the image request
-#     decoding, it equals that reference or parts from it only at a near tie
-#     (neighbour.verdict). Its 08-26 arms -- an image installed on another seat
-#     in the middle of its decode, a whole image request, a text completion, a
-#     text read of the image's cells -- are compared with the stream alone on an
-#     idle server and REPORTED, never failed;
+#   • the neighbour scenario is held to IMAGE-FREE CONTROLS, not to a fixed eps
+#     (operator, 2026-12-21): its stream A (a text stream; with --neighbour
+#     vision, an image request) has a held reference beside an image request
+#     staged on the next seat; then A is forced to that reference's tokens
+#     beside the image request decoding, and beside a CONTROL of the same shape
+#     decoding: as many text cells staged as the image neighbour's prompt and
+#     image took, its tail, and the tokens the image neighbour decoded, forced
+#     (A's own cells laid out as beside the image: compare_subject_layouts).
+#     Its INSTALL ARM is gated again the same way: A forced to its own tokens
+#     while an image installs on another seat, against a text read of as many
+#     cells landing at the same token of A's answer. THE RULE
+#     (onboarding/margin_rule.against_control): of A's per-position top-20
+#     |dlogit| against the reference, the image arm's p50, p90 and p99 at most
+#     the control's x 1.25 + 0.05 logits, and its maximum (one position's) at
+#     most the control's x 1.5 + 0.05 (CONTROL_REL_TOL, CONTROL_MAX_REL_TOL,
+#     CONTROL_ABS_TOL); a position where A's top token left the reference's is
+#     a near tie (margin under NEAR_TIE_EPS) or, also one position's, no clearer
+#     than 1.5 x the clearest at which the control's did (NEAR_TIE_EPS when the
+#     control flipped none). Why: on the 3060 the fixed eps failed
+#     gemma-4-12b-3060-vl's arm on co-batching alone (p50 0.78, p99 3.80, a
+#     token won by 0.76 flipped), and beside the text control A moved the same,
+#     bit for bit, on both models. The tolerance, measured there in eight
+#     unfaulted runs: the image arm at most 1.16x its control at a quantile,
+#     1.35x at the maximum, and a 0.82 flip where the control's clearest was
+#     0.67 (the install arm, layout noise: a control landing elsewhere flipped
+#     that same 0.82 token); with a fault, at least 1.5x at p50, most 4-24x.
+#     The 08-26 arms against A alone on an idle server (a whole image request,
+#     a text completion) are REPORTED, never failed;
+#   • what these gates catch was checked by injecting faults on the 3060
+#     (--fault, measurement only: the engine wrapped at run time), on
+#     paddle-ocr-vl-3060 and gemma-4-12b-3060-vl: INTERFERENCE -- another
+#     seat's cells copied into the subject's sequence (leak), or the subject's
+#     last third of positions removed (perturb), when work beside it begins --
+#     fails both arms of the neighbour scenario on both models (1.5-24x the
+#     control), and V3 where it moves the subject's tokens; V3 judges tokens,
+#     so a leak that left gemma's 160 tokens unchanged beside a text neighbour
+#     passed it. An image written at the wrong positions is refused by the
+#     engine before any answer (VisionInstallError, or llama.cpp's position
+#     check), and V3 fails on the failed request; a seat left holding stale
+#     cells is scrubbed by the install's preflight (a WARNING the record keeps)
+#     and answers right, and V3 passes. A fault on EVERY request's own
+#     path (perturb-always) passes every gate on both models, since each
+#     reference carries it too: only an answer checked against the page would
+#     show it. On gemma the margin rule failed V3's text arm under that fault
+#     on a 0.72 flip, co-batching noise on the damaged state and no catch: V3
+#     on gemma rests on its answers' margins clearing gemma's co-batching
+#     noise;
 #   • a session holding the image rolls back to the image's end and repeats byte
 #     for byte (the session scenario).
 # (Operator, 2026-12-21: the idle answer replaced the private path's as the
 # reference once that path went, the held reference replaced the idle answer the
 # same evening, and the near-tie rule replaced byte-for-byte equality with it
-# after the 3060's run; the records below hold the earlier comparisons for the
-# models gated before.) A family that keeps earlier reasoning plans no spares, so
-# its checkpoints need --force-spares (measurement only). Records:
-# dev/batched_vision_mrope/results_20261221/; paddle-ocr-vl-3060 and
-# gemma-4-12b-3060-vl had not run under the near-tie rule on 2026-12-21.
+# after the 3060's run, and the image-free controls the fixed eps in the
+# neighbour scenario that night; the records below hold the earlier comparisons
+# for the models gated before.) A family that keeps earlier reasoning plans no
+# spares, so its checkpoints need --force-spares (measurement only). Records:
+# dev/batched_vision_mrope/results_20261221/. On the 3060 that night
+# paddle-ocr-vl-3060 and gemma-4-12b-3060-vl passed V3 twice each and the
+# neighbour scenario four times each (its records judged again by the rule as it
+# stands, the flip bound's tolerance having come from them).
 #
 # ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
 #   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>

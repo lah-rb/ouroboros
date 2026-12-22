@@ -39,21 +39,26 @@ boot, with --set overrides applied after) and runs, in order:
               margin). Also: the batched stats (served, failed) and every log
               line that names a failure, a seq conflict or a scrub
   neighbour   stream A (a text completion, or with --neighbour vision a batched
-              vision request on --image) as the subject of V3's treatment
-              (operator, 2026-12-21): an image request on --other-image staged
-              on the lower seat and held, A alone beside it twice (A's
-              reference), then the image request decoding beside A's answer;
-              judged as a V3 arm (judge_arm: the layout, the overlap, the
-              near-tie rule). Then the 08-26 probe's P0-P1 arms, against A ALONE
-              on an idle engine, REPORTED and not failed since that day: A
-              while ANOTHER seat takes an image install (no generation on it)
-              in the middle of A's decode, A beside a whole batched vision
-              request, A beside a text completion (co-batching with no image
-              anywhere), and A while another seat reads as many TEXT tokens as
-              the image took cells, by the same control ops (the install arm's
-              control). Another seat's cells and rows move a near tie in A's
-              greedy text with nothing wrong, image or not (the records of
-              results_20261221/v3_merged)
+              vision request on --image) held to IMAGE-FREE CONTROLS (operator,
+              2026-12-21: the margin rule's fixed eps failed gemma on
+              co-batching a text neighbour causes too): an image request on
+              --other-image staged on the lower seat and held, A alone beside
+              it twice (A's reference), then A forced to the reference's tokens
+              beside the image request decoding and beside a control of the
+              same shape decoding (ControlSpec: as many text cells, the same
+              tail, the image neighbour's tokens forced); and the install arm,
+              gated again: A forced to its own tokens while an image installs
+              on another seat, against a text read of as many cells landing at
+              the same token of A's answer. Each pair is judged by
+              onboarding/margin_rule.against_control (judge_neighbour). Then
+              the 08-26 probe's P0-P1 arms, against A ALONE on an idle engine,
+              REPORTED and never failed: A while another seat takes an image
+              install (no generation on it) in the middle of A's decode, A
+              beside a whole batched vision request, A beside a text completion
+              (co-batching with no image anywhere), and A while another seat
+              reads as many TEXT tokens as the image took cells (the install
+              arm's control). --fault injects errors to check that the gates
+              catch them (FAULTS; measurement only)
   session     one seat held across turns with the image in it, engine level (the
               vision API has no sessions): the image and the first question
               installed as a vision request installs them, turn 1 with a turn
@@ -1922,7 +1927,11 @@ def judge_neighbour(held: dict, alone: str, *, eps: float, served: bool) -> dict
     each against its image-free control (onboarding/margin_rule.
     against_control); and A alone on an idle engine against A's held reference,
     the scenario's layout floor, reported."""
-    from onboarding.margin_rule import CONTROL_ABS_TOL, CONTROL_REL_TOL
+    from onboarding.margin_rule import (
+        CONTROL_ABS_TOL,
+        CONTROL_MAX_REL_TOL,
+        CONTROL_REL_TOL,
+    )
 
     if "skipped" in held:
         failures = []
@@ -1930,7 +1939,12 @@ def judge_neighbour(held: dict, alone: str, *, eps: float, served: bool) -> dict
             failures.append(f"beside_image: not run ({held['skipped']})")
         return {"pass": not failures, "failures": failures, "skipped": held["skipped"]}
     failures: list = []
-    out: dict = {"eps": eps, "rel_tol": CONTROL_REL_TOL, "abs_tol": CONTROL_ABS_TOL}
+    out: dict = {
+        "eps": eps,
+        "rel_tol": CONTROL_REL_TOL,
+        "max_rel_tol": CONTROL_MAX_REL_TOL,
+        "abs_tol": CONTROL_ABS_TOL,
+    }
     families = held["families"]
     for family, name, judge in (
         ("staged", "beside_image", judge_neighbour_arm),

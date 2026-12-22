@@ -153,14 +153,23 @@ def test_a_subject_like_its_control_passes():
 
 
 def test_the_tolerance_is_a_quarter_of_the_control_and_a_twentieth_of_a_logit():
-    """At each statistic: control x (1 + CONTROL_REL_TOL) + CONTROL_ABS_TOL."""
-    assert (mr.CONTROL_REL_TOL, mr.CONTROL_ABS_TOL) == (0.25, 0.05)
-    at = _figures(p50=0.675, p90=1.3, p99=2.55, top=3.175)
+    """At each quantile: control x (1 + CONTROL_REL_TOL) + CONTROL_ABS_TOL; at the maximum, one position's,
+    control x (1 + CONTROL_MAX_REL_TOL) + CONTROL_ABS_TOL (the 3060: unfaulted up to 1.35x there).
+    """
+    assert (mr.CONTROL_REL_TOL, mr.CONTROL_MAX_REL_TOL, mr.CONTROL_ABS_TOL) == (
+        0.25,
+        0.5,
+        0.05,
+    )
+    at = _figures(p50=0.675, p90=1.3, p99=2.55, top=3.8)
     assert mr.against_control(at, _figures(), eps=EPS)["breach"] is None
     over = _figures(p90=1.31)
     got = mr.against_control(over, _figures(), eps=EPS)
     assert got["breach"] == mr.WIDER
     assert got["spread"]["p90"] == {"subject": 1.31, "control": 1.0, "bound": 1.3}
+    got = mr.against_control(_figures(top=3.81), _figures(), eps=EPS)
+    assert got["breach"] == mr.WIDER
+    assert got["spread"]["max"] == {"subject": 3.81, "control": 2.5, "bound": 3.8}
 
 
 @pytest.mark.parametrize("stat", ["p50", "p90", "p99", "top"])
@@ -169,16 +178,17 @@ def test_every_statistic_is_held_to_its_control(stat):
     assert mr.against_control(wide, _figures(), eps=EPS)["breach"] == mr.WIDER
 
 
-def test_a_clear_flip_is_allowed_up_to_the_controls_clearest():
-    """gemma on the 3060: a text neighbour alone flipped a token its reference won by 0.76; the image arm may
-    flip as clear a token, and no clearer."""
-    control = _figures(flips=(0.76,), near=(0.2,))
-    assert (
-        mr.against_control(_figures(flips=(0.76,)), control, eps=EPS)["breach"] is None
-    )
-    got = mr.against_control(_figures(flips=(0.77,)), control, eps=EPS)
-    assert got["breach"] == mr.FLIP_BEYOND and got["flip_bound"] == 0.76
-    assert [f["margin"] for f in got["flips_beyond"]] == [0.77]
+def test_a_clear_flip_is_allowed_up_to_half_again_the_controls_clearest():
+    """gemma on the 3060: a text neighbour alone flipped a token its reference won by 0.76, and in the install arm
+    the image flipped a 0.82 token where its control flipped a 0.67 one (in another run, that same 0.82 one): a
+    flip, like the maximum, is one position's, held to the control's clearest x (1 + CONTROL_MAX_REL_TOL).
+    """
+    control = _figures(flips=(0.8,), near=(0.2,))
+    ok = mr.against_control(_figures(flips=(1.2,)), control, eps=EPS)
+    assert ok["breach"] is None
+    got = mr.against_control(_figures(flips=(1.21,)), control, eps=EPS)
+    assert got["breach"] == mr.FLIP_BEYOND and got["flip_bound"] == 1.2
+    assert [f["margin"] for f in got["flips_beyond"]] == [1.21]
 
 
 def test_near_ties_flip_freely_and_a_clear_flip_needs_one_in_the_control():
@@ -186,8 +196,10 @@ def test_near_ties_flip_freely_and_a_clear_flip_needs_one_in_the_control():
         mr.against_control(_figures(near=(0.4, 0.3)), _figures(), eps=EPS)["breach"]
         is None
     )
-    got = mr.against_control(_figures(flips=(0.5,)), _figures(near=(0.45,)), eps=EPS)
+    got = mr.against_control(_figures(flips=(0.5,)), _figures(), eps=EPS)
     assert got["breach"] == mr.FLIP_BEYOND and got["flip_bound"] == EPS
+    got = mr.against_control(_figures(flips=(0.68,)), _figures(near=(0.45,)), eps=EPS)
+    assert got["breach"] == mr.FLIP_BEYOND and got["flip_bound"] == 0.675
 
 
 def test_an_unforced_or_short_run_on_either_side_proves_nothing():
