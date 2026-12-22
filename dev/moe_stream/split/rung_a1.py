@@ -591,7 +591,8 @@ def run_arm(arm: dict, ctx: dict) -> dict:
     wall = time.time() - t0
     rig1 = rig_ifs()
     mac1 = mac_counters() if uses_link else None
-    reader = json.loads(out.read_text()) if out.exists() and p.returncode == 0 else None
+    # a failed arm still writes its JSON (with its error) unless it failed before the window
+    reader = json.loads(out.read_text()) if out.exists() else None
     rec = {
         "arm": arm,
         "cmd": cmd,
@@ -606,10 +607,31 @@ def run_arm(arm: dict, ctx: dict) -> dict:
     }
     out.write_text(json.dumps(rec, indent=1))
     if p.returncode != 0 or reader is None:
-        raise SystemExit(
-            f"{arm['name']} failed ({p.returncode}): {p.stderr.strip()[-1500:]}"
-        )
+        why = (reader or {}).get("error") or p.stderr.strip()[-1500:]
+        raise ArmFailed(f"{arm['name']} failed ({p.returncode}): {why}", out)
     return rec
+
+
+class ArmFailed(Exception):
+    def __init__(self, msg: str, record: Path) -> None:
+        super().__init__(msg)
+        self.record = record
+
+
+def run_arm_retrying(arm: dict, ctx: dict) -> dict:
+    """One retry after a fresh quiet check: on 12-22 a Thunderbolt link event on the Mac reset
+    the sender's flows mid-arm. The failed attempt's record is kept beside the arm's."""
+    try:
+        return run_arm(arm, ctx)
+    except ArmFailed as e:
+        kept = e.record.with_name(e.record.stem + ".failed1.json")
+        if e.record.exists():
+            e.record.rename(kept)
+        log(f"  {e}; the record is kept as {kept.name}; retrying once")
+    try:
+        return run_arm(arm, ctx)
+    except ArmFailed as e:
+        raise SystemExit(str(e)) from None
 
 
 # ------------------------------------------------------------------ summaries
@@ -932,13 +954,13 @@ def cmd_run(args: argparse.Namespace) -> None:
         # 14.7 right after): one stripe read first, kept in the records, out of the tables
         prime = {"name": "prime_stripe", "source": "stripe", "chunk": 128, "loads": 12}
         log("priming the stripe (5 s, not reported)")
-        run_arm({**prime, "seconds": 5.0}, ctx)
+        run_arm_retrying({**prime, "seconds": 5.0}, ctx)
         for arm in arms:
             arm = resolve(arm, done)
             log(
                 f"arm {arm['name']}: {json.dumps({k: v for k, v in arm.items() if k != 'name'})}"
             )
-            rec = run_arm(arm, ctx)
+            rec = run_arm_retrying(arm, ctx)
             s = summarize(rec, topo, link)
             done[arm["name"]] = s
             summaries.append(s)
@@ -966,7 +988,11 @@ def cmd_report(args: argparse.Namespace) -> None:
         key=os.path.getmtime,
     ):
         rec = json.loads(Path(path).read_text())
-        if rec.get("reader") and not rec["arm"]["name"].startswith("prime"):
+        if (
+            rec.get("reader")
+            and rec.get("rc") == 0
+            and not rec["arm"]["name"].startswith("prime")
+        ):
             summaries.append(summarize(rec, meta["topology"], meta["link"]))
     write_summary(run_dir, summaries, meta["link"])
     print(report(summaries, meta["link"]))

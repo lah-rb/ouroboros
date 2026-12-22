@@ -104,6 +104,7 @@ static struct {
     const char * bind_dev;
     int          conns;
     int          depth;
+    double       reply_timeout;  // seconds: a link that dies without a FIN fails the arm, not hangs it
     double       warmup;
     double       seconds;
     const char * label;
@@ -111,7 +112,7 @@ static struct {
     uint64_t     seed;
 } O = {
     .record_bytes = 17724ull * 1024, .chunk = 128u * 1024, .readers = 32, .loads = 12, .share = 0.0,
-    .conns = 4, .depth = 8, .warmup = 2.0, .seconds = 20.0, .seed = 12345,
+    .conns = 4, .depth = 8, .reply_timeout = 15.0, .warmup = 2.0, .seconds = 20.0, .seed = 12345,
 };
 
 // ------------------------------------------------------------------ errors
@@ -494,6 +495,11 @@ static void addr_str(int fd, bool peer, char * out, size_t n) {
 static int net_hello(conn_t * c, int fd) {
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    // a reply deadline: on 12-22 the Mac reset its flows locally during a Thunderbolt link event
+    // (RST in on its side, nothing on the wire), and the reader waited on six dead connections
+    struct timeval tv = { (time_t) O.reply_timeout, (suseconds_t) ((O.reply_timeout - (double) (time_t) O.reply_timeout) * 1e6) };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     c->fd = fd;
     addr_str(fd, false, c->local, sizeof(c->local));
     addr_str(fd, true, c->peer, sizeof(c->peer));
@@ -651,9 +657,13 @@ static void * conn_main(void * arg) {
         }
         struct a1_rsp rs;
         task_t *      t = &infl[ih];
+        errno           = 0;  // a framing failure must not report a stale errno
         if (recv_all(c->fd, &rs, sizeof(rs)) != 0 || rs.magic != A1_RSP || rs.tag != itag[ih] ||
             rs.length != t->len || recv_all(c->fd, t->dst, t->len) != 0) {
-            fail_once("reply from %s: %s", c->peer, errno ? strerror(errno) : "framing");
+            fail_once("reply from %s: %s", c->peer,
+                      errno == EAGAIN || errno == EWOULDBLOCK ? "no reply within the deadline (the link died?)"
+                      : errno                                 ? strerror(errno)
+                                                              : "framing");
             ok = false;
             break;
         }
@@ -990,7 +1000,7 @@ static void usage(void) {
             "usage: a1_read (--pack-dir D | --files a:b [--record-kib K] [--interleave-kib U]) [--chunk-kib 128]\n"
             "               [--readers 32]\n"
             "               [--loads 12] [--share F] [--net-loads M] [--host H --port P --conns C --depth D\n"
-            "               --bind-dev IF] [--warmup 2] [--seconds 20] [--seed S] --label L --out F.json\n");
+            "               --bind-dev IF --reply-timeout 15] [--warmup 2] [--seconds 20] [--seed S] --label L --out F.json\n");
     exit(2);
 }
 
@@ -1031,6 +1041,8 @@ int main(int argc, char ** argv) {
             O.conns = atoi(v);
         } else if (!strcmp(a, "--depth")) {
             O.depth = atoi(v);
+        } else if (!strcmp(a, "--reply-timeout")) {
+            O.reply_timeout = atof(v);
         } else if (!strcmp(a, "--warmup")) {
             O.warmup = atof(v);
         } else if (!strcmp(a, "--seconds")) {
@@ -1050,7 +1062,7 @@ int main(int argc, char ** argv) {
     const bool uses_file = O.loads > 0 && O.share < 1.0;
     if (!O.label || !O.out || (!O.pack_dir == !O.files) || O.chunk < ALIGN || O.chunk % ALIGN || O.share < 0 ||
         O.share > 1 || O.loads < 0 || O.net_loads < 0 || O.loads + O.net_loads == 0 || O.depth < 1 ||
-        O.depth > MAX_DEPTH || O.conns < 1 || O.conns > MAX_CONNS || O.seconds <= 0 || O.seconds + O.warmup > 60 ||
+        O.depth > MAX_DEPTH || O.reply_timeout < 1 || O.conns < 1 || O.conns > MAX_CONNS || O.seconds <= 0 || O.seconds + O.warmup > 60 ||
         (uses_net && !O.listen_at == !(O.host && O.port > 0))) {
         usage();  // an arm lasts at most 60 s
     }
