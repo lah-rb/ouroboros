@@ -2,17 +2,21 @@
 
 The private path was V3's reference answer until it went (2026-12-21). Its
 replacement the same day was the same image answered ALONE on an idle server,
-which every arm had to match byte for byte. That evening two configs parted
-from it at a near tie in every arm, and the cause was where the request's
-cells landed, not the neighbour's decoding: alone, with idle cells held on
-another seat, the request gave the arms' answers byte for byte
-(dev/batched_vision_mrope/results_20261221/v3_merged/RESULTS.md). The operator
-then approved the reference these tests pin: for each arm, the request alone
-with the neighbour's cells HELD at the arm's own layout. The arm, with the
-neighbour decoding beside the answer, must match THAT byte for byte; the cache
-trace must show both laid the request's prompt out alike; and the idle answer
-against the held one (the layout floor) is reported, never failed. Fakes only:
-no model, no GPU.
+which every arm had to match byte for byte. Two configs parted from it at a
+near tie in every arm, and the cause was where the request's cells landed:
+alone, with idle cells held on another seat, the request gave the arms'
+answers byte for byte (dev/batched_vision_mrope/results_20261221/v3_merged/
+RESULTS.md). The operator then approved the reference these tests pin: for each
+arm, the request alone with the neighbour's cells HELD at the arm's own layout,
+the cache trace showing both laid the request's prompt out alike, and the idle
+answer against the held one (the layout floor) reported, never failed. On the
+3060 that evening, with the layout matched, beside_image still parted at the
+same near ties (co-batched rows), and the operator approved the stream gate's
+near-tie rule for the arms (onboarding/margin_rule): the arm's answer equals
+its held reference's, or parts from it only where the reference's top two are
+a near tie, every clear-margin position agreeing. The neighbour scenario's
+stream A gets the same treatment. Fakes and stand-in logits only: no model, no
+GPU.
 """
 
 from __future__ import annotations
@@ -22,10 +26,12 @@ import concurrent.futures
 import contextlib
 import enum
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 _PROBE = (
@@ -75,6 +81,49 @@ def test_a_prefix_differs_where_the_shorter_one_ends(probe, ref, ans, at):
 
 
 # ── the fakes: a cache, an engine with seats, a backend with a pool ───
+#
+# Every stream samples through the engine's sampler factory (greedy) from
+# STAND-IN LOGITS a model function gives per answer position, from the cells
+# other seats hold when the request lands (the layout) and whether another
+# stream is decoding beside it (co-batching): so the probe's real tap
+# (session_history_gate.Tap) reads them as it reads an engine's.
+
+#: The stand-in vocabulary (compact_row keeps the top 20), the request's answer
+#: length (the near-tie rule wants 16 positions), the position whose top two are
+#: a near tie (0.1 logits) and one whose top token wins clearly (2.0).
+VOCAB, ANSWER, TIE, CLEAR = 32, 20, 12, 8
+ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEF"
+
+
+def _logits(k, *, swap=False, push=0.0):
+    """Position ``k``'s stand-in logits: the top token 2 + k % 5 over the
+    runner-up 20 + k % 3 by 2.0, by 0.1 at TIE; ``swap`` exchanges the two,
+    ``push`` lifts the runner-up."""
+    x = np.linspace(-5.0, 0.0, VOCAB).astype(np.float32)
+    top, runner = 2 + k % 5, 20 + k % 3
+    x[top], x[runner] = 10.0, 10.0 - (0.1 if k == TIE else 2.0)
+    if swap:
+        x[top], x[runner] = x[runner], x[top]
+    x[runner] += push
+    return x
+
+
+#: Models of what moves the request's answer, (position, cells others hold,
+#: another stream decoding beside it) -> logits.
+MODELS = {
+    # the 2026-12-21 finding: where the request's cells land moves a near tie
+    "layout": lambda k, held, beside: _logits(k, swap=k == TIE and held > 0),
+    # the 3060 that evening: co-batched rows move the same near tie
+    "tie": lambda k, held, beside: _logits(k, swap=k == TIE and beside),
+    # interference: a decoding neighbour moves a token that won clearly
+    "clear": lambda k, held, beside: _logits(
+        k, push=3.0 if k == CLEAR and beside else 0.0
+    ),
+}
+
+
+def _text(tokens) -> str:
+    return "".join(ALPHABET[t] for t in tokens)
 
 
 class _Batch:
@@ -92,10 +141,12 @@ class _Batch:
 
 
 class _Ctx:
-    """A cache that knows the positions each sequence holds."""
+    """A cache that knows the positions each sequence holds, and the logits of
+    the row last sampled."""
 
     def __init__(self):
         self.kv: dict = {}
+        self.current = None
 
     def decode(self, batch):
         pos, n_seq, seqs = batch.rows()
@@ -103,6 +154,9 @@ class _Ctx:
             for j in range(n_seq[i]):
                 self.kv.setdefault(seqs[i][j], []).append(p)
         return 0
+
+    def logits_ith(self, idx):
+        return self.current
 
     def memory_seq_rm(self, seq, p0, p1):
         hi = p1 if p1 >= 0 else 1 << 30
@@ -134,6 +188,16 @@ class _Phase(enum.Enum):
     DONE = "done"
 
 
+class _Greedy:
+    """The engine's own sampler at temperature 0."""
+
+    def sample(self, ctx, idx=-1):
+        return int(np.argmax(ctx.logits_ith(idx)))
+
+    def accept(self, tok, accept_grammar):
+        pass
+
+
 #: The pinned heads: the text persona's on sequence 100, the vision one empty.
 _HEADS = {"default": [1, 2, 3], "vision": []}
 _HEAD_SEQ = 100
@@ -144,6 +208,7 @@ class _Engine:
         self._llama = SimpleNamespace(_ctx=_Ctx())
         self._llama._ctx.kv[_HEAD_SEQ] = list(range(len(_HEADS["default"])))
         self._streams: dict = {}
+        self._sampler_factory = lambda req: _Greedy()
         self._seats = [
             SimpleNamespace(seq=i, n_tokens=0, static_len=0, input_ids=[], persona="")
             for i in range(n_seats)
@@ -166,14 +231,14 @@ class _Engine:
         seat.n_tokens = seat.static_len = len(_HEADS[persona])
         seat.persona = persona
 
-    def decode_rows(self, seat, n):
+    def decode_rows(self, seat, n, ids=None):
         rows = [(seat.n_tokens + i, [seat.seq]) for i in range(n)]
         self._llama._ctx.decode(_Batch(rows))
         seat.n_tokens += n
+        seat.input_ids.extend([7] * n if ids is None else ids)
 
     def eval_tokens_on_slot(self, seat, tokens):
-        self.decode_rows(seat, len(tokens))
-        seat.input_ids.extend(tokens)
+        self.decode_rows(seat, len(tokens), list(tokens))
 
     def eval_image_on_slot(self, slot, n_cells, decode):
         slot.n_tokens = decode(slot.n_tokens)
@@ -182,6 +247,7 @@ class _Engine:
         """What mtmd's atomic image decode does: cells written past the
         context's decode."""
         self._llama._ctx.kv.setdefault(seat.seq, []).extend(range(pos, pos + n))
+        seat.input_ids.extend([-101] * n)
         return pos + n
 
     def held_by_others(self, seat) -> int:
@@ -192,28 +258,30 @@ class _Engine:
         )
 
 
-async def _stream(engine, seat, prompt_len, n):
+async def _stream(engine, seat, prompt_len, n, logits):
     """A stream on ``seat``: its prompt prefilled in one decode, then ``n``
-    tokens one decode each. Returns the stream (``beside``: another stream was
-    decoding during its answer)."""
-    s = SimpleNamespace(
-        slot=seat, phase=_Phase.PREFILL, completion_tokens=[], beside=False
-    )
+    tokens, each sampled through the engine's sampler factory from
+    ``logits(position, another stream decoding beside it)`` and decoded.
+    Returns the stream."""
+    sampler = engine._sampler_factory(SimpleNamespace(slot=seat))
+    s = SimpleNamespace(slot=seat, phase=_Phase.PREFILL, completion_tokens=[])
     key = object()
     engine._streams[key] = s
     try:
         await asyncio.sleep(0.002)
         engine.decode_rows(seat, prompt_len)
         s.phase = _Phase.DECODING
-        for _ in range(n):
-            await asyncio.sleep(0.002)
-            if any(
+        for k in range(n):
+            beside = any(
                 o is not s and o.phase is _Phase.DECODING
                 for o in engine._streams.values()
-            ):
-                s.beside = True
+            )
+            engine._llama._ctx.current = logits(k, beside)
+            tok = sampler.sample(engine._llama._ctx, 0)
+            sampler.accept(tok, False)
+            s.completion_tokens.append(tok)
+            await asyncio.sleep(0.002)
             engine.decode_rows(seat, 1)
-            s.completion_tokens.append(1)
         return s
     finally:
         s.phase = _Phase.DONE
@@ -259,40 +327,32 @@ class _Backend:
     async def generate_async(
         self, instance, prompt_tokens, max_tokens, temperature, options
     ):
-        """The neighbour's stream: when it starts, what the request's stream
+        """The neighbour's stream: when it starts, what the subject's stream
         (the other live one) was doing."""
         other = [s for s in self._engine._streams.values() if s.slot is not instance]
         self.events.append(
             ("neighbour decodes", other[0].phase.name if other else None)
         )
-        s = await _stream(self._engine, instance, len(prompt_tokens), max_tokens)
+        s = await _stream(
+            self._engine,
+            instance,
+            len(prompt_tokens),
+            max_tokens,
+            lambda k, beside: _logits(k),
+        )
         return "n" * len(s.completion_tokens)
 
 
-def _layout_answer(held_by_others: int, beside: bool) -> str:
-    """The 2026-12-21 finding as a model: the answer moves with the cells other
-    seats hold when the request lands, and not with a neighbour's decoding."""
-    return (
-        "Quartz | Albite" if held_by_others == 0 else f"Quartz, Albite {held_by_others}"
-    )
-
-
-def _interfering_answer(held_by_others: int, beside: bool) -> str:
-    """An install fault: the answer moves when a neighbour decodes beside it."""
-    return _layout_answer(held_by_others, False) + (" ?" if beside else "")
-
-
-def _rig(
-    monkeypatch, probe, *, answer=_layout_answer, seats=3, report=None, **backend_kw
-):
+def _rig(monkeypatch, probe, *, model="layout", seats=3, answer=ANSWER, **backend_kw):
     """A backend over the fake engine. probe.vision is a batched request on
     the next seat (its text two tokens, an image of four cells, two tokens
-    after it, a ten-token answer that ``answer`` picks); probe.stage_neighbour
-    stages a text neighbour (three tokens over the text head, one held back)
-    or an image neighbour (six cells, one token held back) on the next seat.
-    ``report``: the prompt positions the request reports, if not its own."""
+    after it, an ``answer``-token reply from MODELS[``model``]);
+    probe.stage_neighbour stages a text neighbour (three tokens over the text
+    head, one held back) or an image neighbour (six cells, one token held back)
+    on the next seat."""
     engine = _Engine(seats)
     backend = _Backend(engine, **backend_kw)
+    logits = MODELS[model]
 
     async def vision(backend_, image, question, max_tokens):
         seat = await backend.acquire_instance(persona="vision")
@@ -308,14 +368,11 @@ def _rig(
                     )
                 )
             )
-            prompt_end = seat.n_tokens + 2
             backend.events.append(("request", held))
-            s = await _stream(engine, seat, 2, 10)
-            return {
-                "handler": "batched-engine",
-                "text": answer(held, s.beside),
-                "prompt_tokens": prompt_end if report is None else report,
-            }
+            s = await _stream(
+                engine, seat, 2, answer, lambda k, beside: logits(k, held, beside)
+            )
+            return {"handler": "batched-engine", "text": _text(s.completion_tokens)}
         finally:
             await backend.release_instance(seat)
 
@@ -349,8 +406,14 @@ def _rig(
         beside_question="long",
         max_tokens=64,
         beside_tokens=40,
+        neighbour="text",
     )
     return backend, a
+
+
+def _alone(model="layout"):
+    """The request's answer alone with nothing held (no layout, no neighbour)."""
+    return _text(int(np.argmax(MODELS[model](k, 0, False))) for k in range(ANSWER))
 
 
 # ── the gate's runs over the fakes ────────────────────────────────────
@@ -361,27 +424,32 @@ def test_the_held_reference_is_the_arms_and_the_idle_answer_is_the_floor(
 ):
     """THE FINDING: the request's answer moves with the cells another seat holds
     (as paddle's and gemma's did), and not with the neighbour decoding. The arm
-    matches its held reference, so the gate passes, and the idle answer's
-    difference is reported as the layout floor, not failed."""
-    backend, a = _rig(monkeypatch, probe)
+    matches its held reference token for token, so the gate passes with no
+    scoring run, and the idle answer's difference is reported as the layout
+    floor, not failed."""
+    backend, a = _rig(monkeypatch, probe, model="layout")
     rec = asyncio.run(probe.gate(backend, a))
     v = rec["verdict"]
     assert v["pass"], v["failures"]
-    for name, cells in (("beside_text", 6), ("beside_image", 6)):
+    assert rec["reference"]["text"] == _alone()
+    for name in ("beside_text", "beside_image"):
         runs = rec["arms"][name]
-        assert runs["arm"]["text"] == runs["held"]["text"] == f"Quartz, Albite {cells}"
+        assert set(runs) == {"held", "held_again", "arm"}
+        assert runs["arm"]["tokens"] == runs["held"]["tokens"]
+        assert runs["arm"]["text"] != _alone()
         assert v["layout_floor"][name]["identical"] is False
-        assert v["layout_floor"][name]["difference"]["char"] == len("Quartz")
+        assert v["layout_floor"][name]["difference"]["char"] == TIE
+        assert v["arms"][name]["identical"] and v["arms"][name]["margin"] is None
         assert v["arms"][name]["layout_reproduced"]
         assert v["arms"][name]["beside"]
     assert rec["layout_floor"] == v["layout_floor"]
-    assert rec["reference"]["text"] == "Quartz | Albite"
+    assert v["eps"] == 0.5
 
 
 def test_the_runs_go_idle_twice_then_held_twice_then_the_arm(monkeypatch, probe):
     """The neighbour is staged in every run of an arm; its stream starts only in
     the arm, and only once the request's prompt is in (its stream decoding)."""
-    backend, a = _rig(monkeypatch, probe)
+    backend, a = _rig(monkeypatch, probe, model="layout")
     asyncio.run(probe.gate(backend, a))
     staged = [("staged", "text", 0), ("request", 6)]
     image = [("staged", "image", 0), ("request", 6)]
@@ -399,26 +467,63 @@ def test_the_runs_go_idle_twice_then_held_twice_then_the_arm(monkeypatch, probe)
     ]
 
 
-def test_an_arm_whose_answer_moves_with_a_decoding_neighbour_fails(monkeypatch, probe):
-    """Interference still fails: the held reference matches the layout, so
-    the only thing the arm adds is the neighbour decoding."""
-    backend, a = _rig(monkeypatch, probe, answer=_interfering_answer)
+def test_an_arm_that_parts_at_a_near_tie_passes_and_its_margin_is_recorded(
+    monkeypatch, probe
+):
+    """THE 3060 THAT EVENING: the layout matched, a decoding neighbour still
+    moves a near tie (co-batched rows). The arm parts there, the scoring runs
+    read the margins, and the near-tie rule passes it, with the token and the
+    reference's margin where it parted."""
+    backend, a = _rig(monkeypatch, probe, model="tie")
+    rec = asyncio.run(probe.gate(backend, a))
+    v = rec["verdict"]
+    assert v["pass"], v["failures"]
+    for name in ("beside_text", "beside_image"):
+        runs = rec["arms"][name]
+        assert set(runs) == {"held", "held_again", "arm", "held_scored", "arm_forced"}
+        assert runs["held_scored"]["tokens"] == runs["arm_forced"]["tokens"]
+        assert runs["arm_forced"]["tokens"] == runs["held"]["tokens"]
+        assert len(runs["held_scored"]["margins"]) == ANSWER
+        assert runs["held_scored"]["margins"][TIE][1] == pytest.approx(0.1, abs=1e-4)
+        arm = v["arms"][name]
+        assert not arm["identical"] and arm["difference"]["char"] == TIE
+        part = arm["margin"]["free_parted"]
+        assert (part["position"], round(part["margin"], 4)) == (TIE, 0.1)
+        assert arm["margin"]["forced"]["near_tie_flips"] == [
+            {"turn": 1, "position": TIE, "margin": 0.1}
+        ]
+        assert (
+            arm["margin"]["forced"]["flips"] == [] and arm["margin"]["breach"] is None
+        )
+        assert arm["layout_reproduced"] and arm["beside"]
+    json.dumps(rec)  # the record holds no arrays
+
+
+def test_an_arm_that_parts_at_a_clear_margin_fails(monkeypatch, probe):
+    """Interference still fails: a decoding neighbour moves a token whose
+    reference won by 2.0 logits."""
+    backend, a = _rig(monkeypatch, probe, model="clear")
     v = asyncio.run(probe.gate(backend, a))["verdict"]
     assert not v["pass"]
-    assert v["failures"] == [
-        "beside_text: differs from its held reference at char 16 (byte 16)",
-        "beside_image: differs from its held reference at char 16 (byte 16)",
-    ]
+    line = (
+        "forced to its held reference's tokens beside a decoding neighbour, the "
+        "arm's top token is not the reference's at 1 position(s) where the "
+        f"reference's top two are at least 0.5 logits apart (first: token {CLEAR}, "
+        "margin 2.0)"
+    )
+    assert v["failures"] == [f"beside_text: {line}", f"beside_image: {line}"]
     assert v["arms"]["beside_text"]["layout_reproduced"]
+    assert v["arms"]["beside_text"]["margin"]["breach"] == "clear flip"
 
 
 def test_the_seats_are_the_two_lowest_whatever_order_the_pool_is_in(monkeypatch, probe):
     """The pool requeues a seat at its back, so after each run its order moves;
     every run puts it back in sequence order, and the arm's runs all take the
     same two seats."""
-    backend, a = _rig(monkeypatch, probe, queue_order=[2, 0, 1])
+    backend, a = _rig(monkeypatch, probe, model="tie", queue_order=[2, 0, 1])
     rec = asyncio.run(probe.gate(backend, a))
     for runs in rec["arms"].values():
+        assert len(runs) == 5
         for run in runs.values():
             assert (run["layout"]["neighbour_seq"], run["layout"]["request_seq"]) == (
                 0,
@@ -430,7 +535,8 @@ def test_the_layout_names_the_cells_and_kv_ends_at_the_prompts_end(monkeypatch, 
     """The record's proof: the operations up to the request's first answer row,
     the same in the held reference and the arm, and what they leave: the text
     neighbour's head (3) and staged tokens (3) on seat 0, the request's two
-    tokens, image (4 cells) and two tokens on seat 1."""
+    tokens, image (4 cells) and two tokens on seat 1. The prompt's end is what
+    the seat held at its first sample."""
     backend, a = _rig(monkeypatch, probe)
     rec = asyncio.run(probe.gate(backend, a))
     held = rec["arms"]["beside_text"]["held"]["layout"]
@@ -449,6 +555,40 @@ def test_the_layout_names_the_cells_and_kv_ends_at_the_prompts_end(monkeypatch, 
     ]
 
 
+def test_the_runs_sample_as_the_engine_does_and_the_tap_is_put_back(monkeypatch, probe):
+    """The free runs' tap is passive (the engine's own sampler takes every
+    token), only the scoring runs force; after the gate the engine samples
+    through its own factory again and nothing is left armed."""
+    backend, a = _rig(monkeypatch, probe, model="tie")
+    factory = backend._engine._sampler_factory
+    taken: list = []
+    real = probe.tapped
+
+    @contextlib.contextmanager
+    def watched(engine):
+        with real(engine) as tap:
+            arm = tap.arm
+
+            def recorded(seat, forced=None, passive=False, **kw):
+                taken.append((forced is None, passive))
+                return arm(seat, forced, passive=passive, **kw)
+
+            tap.arm = recorded
+            yield tap
+            assert tap.armed is None
+
+    monkeypatch.setattr(probe, "tapped", watched)
+    asyncio.run(probe.gate(backend, a))
+    assert (
+        taken
+        == [(True, True)] * 3
+        + [(False, False)] * 2
+        + [(True, True)] * 3
+        + [(False, False)] * 2
+    )
+    assert backend._engine._sampler_factory is factory
+
+
 @pytest.mark.parametrize(
     "seats, streams, skipped, passes",
     [(1, 2, {"beside_text", "beside_image"}, False), (2, 1, {"beside_image"}, True)],
@@ -464,11 +604,11 @@ def test_the_gate_skips_what_the_seats_cannot_overlap(
     assert not any(e[:2] == ("staged", "image") for e in backend.events)
 
 
-def test_a_request_that_reports_no_prompt_stops_the_run(monkeypatch, probe):
+def test_a_request_that_never_samples_stops_the_run(monkeypatch, probe):
     """With no prompt end every row of the request would count as its answer's,
     and the layouts would compare nothing of its prompt."""
-    backend, a = _rig(monkeypatch, probe, report=0)
-    with pytest.raises(RuntimeError, match="reported 0 prompt positions"):
+    backend, a = _rig(monkeypatch, probe, answer=0)
+    with pytest.raises(RuntimeError, match="never sampled on seat 1"):
         asyncio.run(probe.gate(backend, a))
 
 
@@ -495,13 +635,92 @@ def test_a_seat_left_out_of_the_pool_stops_the_run(monkeypatch, probe):
         asyncio.run(probe.gate(backend, a))
 
 
+# ── the neighbour scenario: stream A against its held reference ───────
+
+
+def _subject(backend, model):
+    """Stream A as a text completion on the next seat: three prompt tokens over
+    the text head, then ANSWER tokens from MODELS[``model``]."""
+    engine = backend._engine
+    logits = MODELS[model]
+
+    async def subject():
+        seat = await backend.acquire_instance()
+        try:
+            held = engine.held_by_others(seat)
+            s = await _stream(
+                engine, seat, 3, ANSWER, lambda k, beside: logits(k, held, beside)
+            )
+            return {"text": _text(s.completion_tokens)}
+        finally:
+            await backend.release_instance(seat)
+
+    return subject
+
+
+@pytest.mark.parametrize(
+    "model, passes", [("layout", True), ("tie", True), ("clear", False)]
+)
+def test_the_neighbour_scenario_judges_A_beside_an_image_by_the_same_rule(
+    monkeypatch, probe, model, passes
+):
+    """A (here a text stream) is the subject, an image request staged on the
+    lower seat its neighbour: A alone beside the held image is A's reference,
+    and A beside the image request decoding parts from it only at a near tie
+    or fails. A alone on an idle engine is reported (the layout floor)."""
+    backend, a = _rig(monkeypatch, probe, model=model)
+    held = asyncio.run(probe.neighbour_held(backend, a, _subject(backend, model)))
+    runs = held["runs"]
+    assert all(r["layout"]["neighbour_seq"] == 0 for r in runs.values())
+    assert [e for e in backend.events if e[0] == "staged"] == [
+        ("staged", "image", 0)
+    ] * len(runs)
+    v = probe.judge_neighbour(held, _alone(model), eps=0.5, served=False)
+    assert v["pass"] is passes, v["failures"]
+    assert v["arm"]["batched"] is None  # a text A has no handler to check
+    assert v["layout_floor"]["identical"] is (model != "layout")
+    if model == "clear":
+        assert v["failures"][0].startswith("beside_image: forced to its held reference")
+
+
+def test_the_neighbour_scenarios_idle_comparison_never_fails(probe):
+    """A alone on an idle engine against A's held reference is reported only,
+    however far apart they are."""
+    held = {"runs": _held_runs()}
+    v = probe.judge_neighbour(held, "something else entirely", eps=0.5, served=True)
+    assert v["pass"], v["failures"]
+    assert v["layout_floor"]["identical"] is False
+
+
+@pytest.mark.parametrize(
+    "seats, streams, kind, required",
+    [(1, 2, "text", True), (2, 1, "vision", False), (2, 1, "text", None)],
+    ids=["one-seat", "vision-A-one-image-stream", "text-A-one-image-stream"],
+)
+def test_the_neighbour_scenario_runs_where_the_seats_allow(
+    monkeypatch, probe, seats, streams, kind, required
+):
+    """One seat cannot hold a neighbour (required: a failure); a vision A on a
+    model that serves one image at a time never decodes beside another image
+    (skipped, as V3's image arm); a text A beside one image runs."""
+    backend, a = _rig(monkeypatch, probe, seats=seats, streams=streams)
+    a.neighbour = kind
+    held = asyncio.run(probe.neighbour_held(backend, a, _subject(backend, "layout")))
+    if required is None:
+        assert "runs" in held
+        return
+    assert held["required"] is required and "runs" not in held
+    v = probe.judge_neighbour(held, "", eps=0.5, served=kind == "vision")
+    assert v["pass"] is not required and v["skipped"] == held["skipped"]
+
+
 # ── order_seats ───────────────────────────────────────────────────────
 
 
 def test_order_seats_puts_the_pool_in_sequence_order(probe):
     async def run():
         backend = _Backend(_Engine(), queue_order=[2, 0, 1])
-        got = probe.order_seats(backend)
+        got = [s.seq for s in probe.order_seats(backend)]
         return got, [backend._pool_queue.get_nowait().seq for _ in range(3)]
 
     assert asyncio.run(run()) == ([0, 1, 2], [0, 1, 2])
@@ -673,7 +892,7 @@ def test_a_run_that_wrote_no_answer_row_proves_no_layout(probe):
     assert d["what"] == "answer_seen"
 
 
-# ── judge_gate ────────────────────────────────────────────────────────
+# ── judge_gate and judge_arm ──────────────────────────────────────────
 
 TEXT = "Quartz | Albite | Biotite"
 FLOOR = "Quartz, Albite, Biotite"  # the answer at the held layout
@@ -689,13 +908,18 @@ LAYOUT = {
 
 
 def _run(text=FLOOR, *, handler="batched-engine", layout=None, **overlap):
-    run = {"handler": handler, "text": text, "layout": dict(layout or LAYOUT)}
+    run = {
+        "handler": handler,
+        "text": text,
+        "tokens": [ord(c) for c in text],
+        "layout": dict(layout or LAYOUT),
+    }
     if overlap:
         run["overlap"] = overlap
     return run
 
 
-def _arm(*, held=None, held_again=None, arm=None):
+def _held_runs(*, held=None, held_again=None, arm=None):
     return {
         "held": held or _run(),
         "held_again": held_again or _run(),
@@ -704,19 +928,24 @@ def _arm(*, held=None, held_again=None, arm=None):
 
 
 def _both(**runs):
-    return {"beside_text": _arm(), "beside_image": _arm(**runs)}
+    return {"beside_text": _held_runs(), "beside_image": _held_runs(**runs)}
+
+
+def _judge(probe, reference, again, arms, skipped):
+    return probe.judge_gate(reference, again, arms, skipped, eps=0.5)
 
 
 def test_an_arm_that_matches_its_held_reference_passes(probe):
     """The arm equals its held reference while the idle answer differs: a
     pass, the difference reported as the layout floor."""
-    v = probe.judge_gate(REF, dict(REF), _both(), {})
+    v = _judge(probe, REF, dict(REF), _both(), {})
     assert v["pass"] and v["failures"] == []
     assert v["reference_repeats"]
     for name in ("beside_text", "beside_image"):
         assert v["arms"][name] == {
             "identical": True,
             "difference": None,
+            "margin": None,
             "batched": True,
             "held_repeats": True,
             "layout_reproduced": True,
@@ -729,108 +958,212 @@ def test_an_arm_that_matches_its_held_reference_passes(probe):
 
 
 def test_a_layout_floor_of_none_is_reported_identical(probe):
-    arms = {"beside_text": _arm(held=_run(TEXT), held_again=_run(TEXT))}
-    arms["beside_text"]["arm"]["text"] = TEXT
-    v = probe.judge_gate(REF, dict(REF), arms, {"beside_image": "one image"})
+    arms = {"beside_text": _held_runs(held=_run(TEXT), held_again=_run(TEXT))}
+    arms["beside_text"]["arm"] = _run(TEXT, neighbour_decoding_beside=True)
+    v = _judge(probe, REF, dict(REF), arms, {"beside_image": "one image"})
     assert v["pass"]
     assert v["layout_floor"] == {"beside_text": {"identical": True, "difference": None}}
 
 
-def test_an_arm_that_differs_from_its_held_reference_fails(probe):
-    """The idle answer is no longer the target: an arm that equals it but not
-    its held reference fails, naming the arm and where."""
-    v = probe.judge_gate(
-        REF,
-        dict(REF),
-        _both(arm=_run(TEXT, neighbour_decoding_beside=True)),
-        {},
+def test_an_arm_that_parts_and_was_not_scored_fails(probe):
+    """The idle answer is not the target; an arm that parts from its held
+    reference is judged by margin, and without the scoring runs it cannot be."""
+    v = _judge(
+        probe, REF, dict(REF), _both(arm=_run(TEXT, neighbour_decoding_beside=True)), {}
     )
     assert not v["pass"]
     assert v["failures"] == [
-        "beside_image: differs from its held reference at char 6 (byte 6)"
+        "beside_image: the arm parts from its held reference and was not scored"
     ]
     assert v["arms"]["beside_image"]["difference"]["char"] == 6
     assert v["arms"]["beside_text"]["identical"]
 
 
+def _scored(tokens, *, at=None):
+    """A scoring run forced to ``tokens``: compact rows of stand-in logits whose
+    top token is each forced one by 2.0, read at ``at`` (rows) when given."""
+    from onboarding.session_history_gate import compact_row
+
+    rows = []
+    for k, t in enumerate(tokens):
+        x = np.linspace(-5.0, 0.0, 128).astype(np.float32)
+        x[t], x[(t + 1) % 128] = 10.0, 8.0
+        rows.append(compact_row(x, None if at is None else at[k]["top_ids"]))
+    return rows
+
+
+def test_a_scoring_run_that_did_not_take_its_tokens_fails(probe):
+    runs = _held_runs(arm=_run(TEXT, neighbour_decoding_beside=True))
+    held = runs["held"]["tokens"]
+    runs["held_scored"] = dict(_run(), tokens=held[:-1] + [1], rows=_scored(held))
+    runs["arm_forced"] = dict(
+        _run(neighbour_decoding_beside=True), rows=_scored(held, at=_scored(held))
+    )
+    failures, arm = probe.judge_arm("beside_image", runs, eps=0.5)
+    assert failures == [
+        "beside_image: the held reference's scoring run did not take its tokens"
+    ]
+
+
+def test_an_arm_judged_on_too_few_positions_fails(probe):
+    """Fewer answer positions than the near-tie rule rests on (16): no verdict
+    by margin."""
+    short = "Quartz"
+    runs = _held_runs(
+        held=_run(short),
+        held_again=_run(short),
+        arm=_run("Quartx", neighbour_decoding_beside=True),
+    )
+    held = runs["held"]["tokens"]
+    runs["held_scored"] = dict(_run(short), rows=_scored(held))
+    runs["arm_forced"] = dict(
+        _run(short, neighbour_decoding_beside=True),
+        rows=_scored(held, at=_scored(held)),
+    )
+    failures, arm = probe.judge_arm("beside_image", runs, eps=0.5)
+    assert failures == [
+        "beside_image: fewer than 16 answer positions to judge by margin (6)"
+    ]
+    assert arm["margin"]["breach"] == "short"
+
+
+def test_a_forced_arm_with_no_neighbour_beside_it_fails(probe):
+    runs = _held_runs(arm=_run(TEXT, neighbour_decoding_beside=True))
+    held = runs["held"]["tokens"]
+    runs["held_scored"] = dict(_run(), rows=_scored(held))
+    runs["arm_forced"] = dict(_run(), rows=_scored(held, at=_scored(held)))
+    failures, arm = probe.judge_arm("beside_image", runs, eps=0.5)
+    assert (
+        "beside_image: in arm_forced the neighbour never decoded beside the answer"
+        in failures
+    )
+    assert not arm["beside"]
+
+
+def _scored_runs(arm_text):
+    """An arm whose answer is ``arm_text`` against the held FLOOR, with both
+    scoring runs: every reference margin 2.0, the forced arm agreeing."""
+    runs = _held_runs(arm=_run(arm_text, neighbour_decoding_beside=True))
+    held = runs["held"]["tokens"]
+    runs["held_scored"] = dict(_run(), rows=_scored(held))
+    runs["arm_forced"] = dict(
+        _run(neighbour_decoding_beside=True), rows=_scored(held, at=_scored(held))
+    )
+    return runs
+
+
+def test_a_free_arm_that_parts_where_the_reference_wins_clearly_fails(probe):
+    """The forced arm agrees everywhere, but the free arm parted at char 6,
+    where the reference's top two are 2.0 logits apart: not a near tie."""
+    failures, arm = probe.judge_arm("beside_image", _scored_runs(TEXT), eps=0.5)
+    assert failures == [
+        "beside_image: the arm parts from its held reference at token 6 (char 6), "
+        "where the reference's top two are 2.000 logits apart: not a near tie "
+        "(eps 0.5)"
+    ]
+    assert arm["margin"]["breach"] == "free not near"
+
+
+def test_a_scoring_run_laid_out_otherwise_fails(probe):
+    """The scoring runs are held to the held reference's layout too: margins
+    read at another layout are another reference's."""
+    runs = _scored_runs(TEXT)
+    runs["held_scored"]["layout"] = dict(LAYOUT, neighbour_seq=2)
+    failures, arm = probe.judge_arm("beside_image", runs, eps=0.5)
+    assert (
+        "beside_image: held_scored laid the subject's prompt out otherwise than the "
+        "held reference (neighbour_seq 0 against 2)"
+    ) in failures
+    assert arm["layout_difference"]["run"] == "held_scored"
+
+
 def test_a_held_reference_that_does_not_repeat_fails(probe):
-    v = probe.judge_gate(REF, dict(REF), _both(held_again=_run("Quartz,")), {})
+    v = _judge(probe, REF, dict(REF), _both(held_again=_run("Quartz,")), {})
     assert not v["pass"] and not v["arms"]["beside_image"]["held_repeats"]
     assert v["failures"] == [
         "beside_image: the held reference does not repeat, first apart at char 7"
     ]
 
 
+def test_a_held_reference_that_does_not_repeat_its_tokens_fails(probe):
+    again = dict(_run(), tokens=[1] + _run()["tokens"][1:])
+    v = _judge(probe, REF, dict(REF), _both(held_again=again), {})
+    assert v["failures"] == [
+        "beside_image: the held reference does not repeat its tokens"
+    ]
+
+
 def test_an_arm_laid_out_otherwise_fails_though_its_answer_matches(probe):
     """Equal answers prove nothing about the arm when its prompt went into
     other cells than the held reference's: the layout must be reproduced."""
-    moved = dict(LAYOUT, prompt_ops=_OPS[:1] + [_decode([[0, 6, 6]])] + _OPS[1:3])
-    arm = _run(layout=moved, neighbour_decoding_beside=True)
-    v = probe.judge_gate(REF, dict(REF), _both(arm=arm), {})
+    arm = _run(layout=dict(LAYOUT, request_seq=2), neighbour_decoding_beside=True)
+    v = _judge(probe, REF, dict(REF), _both(arm=arm), {})
     assert not v["pass"]
     assert v["failures"] == [
-        "beside_image: the arm laid the request's prompt out otherwise than its "
-        "held reference (cache operation 1 of the prompt differs)"
+        "beside_image: arm laid the subject's prompt out otherwise than the held "
+        "reference (request_seq 1 against 2)"
     ]
     assert not v["arms"]["beside_image"]["layout_reproduced"]
-    assert v["arms"]["beside_image"]["layout_difference"]["op"] == 1
+    assert v["arms"]["beside_image"]["layout_difference"]["run"] == "arm"
 
 
 def test_a_held_reference_whose_second_run_moved_fails(probe):
     again = _run(layout=dict(LAYOUT, request_seq=2))
-    v = probe.judge_gate(REF, dict(REF), _both(held_again=again), {})
+    v = _judge(probe, REF, dict(REF), _both(held_again=again), {})
     assert not v["pass"]
     assert v["failures"] == [
-        "beside_image: the held reference's second run laid the prompt out "
-        "otherwise (request_seq 1 against 2)"
+        "beside_image: held_again laid the subject's prompt out otherwise than the "
+        "held reference (request_seq 1 against 2)"
     ]
 
 
 def test_an_arm_whose_neighbour_never_decoded_beside_it_fails(probe):
     """An answer equal to the held reference with nothing decoding beside it
     is the held reference again."""
-    v = probe.judge_gate(REF, dict(REF), _both(arm=_run()), {})
+    v = _judge(probe, REF, dict(REF), _both(arm=_run()), {})
     assert not v["pass"]
     assert v["failures"] == [
-        "beside_image: its neighbour never decoded beside the answer"
+        "beside_image: in arm the neighbour never decoded beside the answer"
     ]
     # decoded beside it, ended first: a pass, not through
     arm = _run(neighbour_decoding_beside=True, neighbour_live_at_end=False)
-    v = probe.judge_gate(REF, dict(REF), _both(arm=arm), {})
+    v = _judge(probe, REF, dict(REF), _both(arm=arm), {})
     assert v["pass"] and not v["arms"]["beside_image"]["beside_through"]
 
 
 def test_beside_image_may_be_skipped_and_says_why(probe):
     why = "vision_batched_max_streams 1: one image at a time"
-    v = probe.judge_gate(REF, dict(REF), {"beside_text": _arm()}, {"beside_image": why})
+    v = _judge(
+        probe, REF, dict(REF), {"beside_text": _held_runs()}, {"beside_image": why}
+    )
     assert v["pass"] and v["skipped"] == {"beside_image": why}
     assert "beside_image" not in v["arms"]
 
 
 def test_beside_text_is_required(probe):
     why = "1 seat: a neighbour needs another"
-    v = probe.judge_gate(REF, dict(REF), {}, {"beside_text": why, "beside_image": why})
+    v = _judge(probe, REF, dict(REF), {}, {"beside_text": why, "beside_image": why})
     assert not v["pass"]
     assert v["failures"] == [f"beside_text: not run ({why})"]
 
 
 def test_an_idle_reference_that_does_not_repeat_fails(probe):
     again = {"handler": "batched-engine", "text": "Quartz | Albite"}
-    v = probe.judge_gate(REF, again, _both(), {})
+    v = _judge(probe, REF, again, _both(), {})
     assert not v["pass"] and not v["reference_repeats"]
     assert v["failures"] == ["reference: does not repeat alone, first apart at char 15"]
 
 
 def test_empty_answers_fail_though_everything_matches_them(probe):
     empty = {"handler": "batched-engine", "text": ""}
-    v = probe.judge_gate(empty, dict(empty), _both(), {})
+    v = _judge(probe, empty, dict(empty), _both(), {})
     assert v["failures"] == ["reference: an empty answer, which anything would match"]
-    blank = _arm(
+    blank = _held_runs(
         held=_run(""),
         held_again=_run(""),
         arm=_run("", neighbour_decoding_beside=True),
     )
-    v = probe.judge_gate(REF, dict(REF), {"beside_text": blank}, {"beside_image": "-"})
+    v = _judge(probe, REF, dict(REF), {"beside_text": blank}, {"beside_image": "-"})
     assert v["failures"] == [
         "beside_text: the held reference is empty, which anything would match"
     ]
@@ -840,16 +1173,14 @@ def test_empty_answers_fail_though_everything_matches_them(probe):
 def test_an_answer_not_served_batched_fails(probe, run):
     if run == "reference":
         other = {"handler": "private-renderer", "text": TEXT}
-        v = probe.judge_gate(other, dict(REF), _both(), {})
+        v = _judge(probe, other, dict(REF), _both(), {})
         assert v["failures"] == [
             "reference: served by 'private-renderer', not 'batched-engine'"
         ]
     else:
-        arm = _arm()
+        arm = _held_runs()
         arm[run]["handler"] = "private-renderer"
-        v = probe.judge_gate(
-            REF, dict(REF), {"beside_text": arm}, {"beside_image": "-"}
-        )
+        v = _judge(probe, REF, dict(REF), {"beside_text": arm}, {"beside_image": "-"})
         assert v["failures"] == [
             f"beside_text {run}: served by 'private-renderer', not 'batched-engine'"
         ]

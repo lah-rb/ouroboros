@@ -756,36 +756,59 @@
 #     and the same again when asked twice;
 #   • the ARM is the same staging, the request's prompt installed while the
 #     neighbour still holds, then the neighbour decoding beside the request's
-#     answer: its answer EQUALS ITS HELD REFERENCE BYTE FOR BYTE, and counts only
-#     if the neighbour was seen decoding beside the answer;
-#   • the layout is proven, not assumed: every run of an arm finds the seats
-#     alike, puts the neighbour and the request on the same two seats, and runs
-#     the same cache operations one for one up to the request's first answer
-#     row (the record's layout.prompt_ops, with each sequence's KV end and cells
-#     written by then), so the held reference's cells sit where the arm's do;
+#     answer, and it counts only if the neighbour was seen decoding beside the
+#     answer. Its answer EQUALS ITS HELD REFERENCE token for token, or parts from
+#     it only at a NEAR TIE, by the stream gate's rule and threshold
+#     (onboarding/margin_rule, NEAR_TIE_EPS 0.5 logits; `llmvp.py --stream-gate
+#     --drafted` judges drafted against undrafted output by it): two scoring runs
+#     read the logits, the held reference forced to its own tokens and the arm
+#     forced to them beside its decoding neighbour; wherever the reference's top
+#     two are at least NEAR_TIE_EPS apart the arm's top token is the reference's;
+#     where the arm's own answer first parts, the reference's top two are closer
+#     than that; and at least 16 answer positions are judged. The record keeps
+#     each such parting's token, character and margin (batched.verdict.arms.
+#     <arm>.margin). Why: on the 3060, 2026-12-21, with the layout matched,
+#     beside_image still parted at the day's near ties on paddle-ocr-vl-3060 and
+#     gemma-4-12b-3060-vl: two rows a step against one, and CUDA's kernels are
+#     not batch-size invariant (a text stream beside an image-free text control
+#     parted from its solo run at the same characters);
+#   • the layout is proven, not assumed: every run of an arm, the scoring runs
+#     too, finds the seats alike, puts the neighbour and the request on the same
+#     two seats, and runs the same cache operations one for one up to the
+#     request's first answer row (the record's layout.prompt_ops, with each
+#     sequence's KV end and cells written by then), so the held reference's
+#     cells sit where the arm's do;
 #   • the LAYOUT FLOOR -- the idle answer against each held reference, and where
 #     they part -- is REPORTED (batched.layout_floor) and never fails the gate.
 #     Why: on 2026-12-21 paddle-ocr-vl-3060 and gemma-4-12b-3060-vl gave other
 #     answers at a near tie beside any neighbour, and the request ALONE gave the
 #     same answers once another seat held idle text cells (150 on gemma; 8 to
-#     1,500 on paddle), with nothing decoding; moving it to another seat with the same free cells changed
-#     nothing; no neighbour's content appeared; and on gemma plain text with no
-#     image moved the same way (dev/batched_vision_mrope/results_20261221/
-#     v3_merged/RESULTS.md). Where the cells land moves a near tie; the arm
-#     against its held reference is what isolates interference or an install
-#     fault. The record's batched.verdict names any run that differed and where
-#     (char and byte, or the first cache operation);
-#   • a neighbour text stream stays byte-identical while an image installs on
-#     another seat (the neighbour scenario);
+#     1,500 on paddle), with nothing decoding; moving it to another seat with
+#     the same free cells changed nothing; no neighbour's content appeared; and
+#     on gemma plain text with no image moved the same way
+#     (dev/batched_vision_mrope/results_20261221/v3_merged/RESULTS.md). Where
+#     the cells land moves a near tie; the arm against its held reference, by
+#     the near-tie rule, is what isolates interference or an install fault. The
+#     record's batched.verdict names any run that failed and where (the token,
+#     the margin, or the first cache operation);
+#   • the neighbour scenario gets the same treatment: a text stream (or, with
+#     --neighbour vision, an image request) beside an image request staged on
+#     the next seat and held is the stream's reference; beside the image request
+#     decoding, it equals that reference or parts from it only at a near tie
+#     (neighbour.verdict). Its 08-26 arms -- an image installed on another seat
+#     in the middle of its decode, a whole image request, a text completion, a
+#     text read of the image's cells -- are compared with the stream alone on an
+#     idle server and REPORTED, never failed;
 #   • a session holding the image rolls back to the image's end and repeats byte
 #     for byte (the session scenario).
 # (Operator, 2026-12-21: the idle answer replaced the private path's as the
-# reference once that path went, and the held reference replaced the idle answer
-# the same evening; the records below hold the earlier comparisons for the models
-# gated before.) A family that keeps earlier reasoning plans no spares, so its
-# checkpoints need --force-spares (measurement only). Records:
+# reference once that path went, the held reference replaced the idle answer the
+# same evening, and the near-tie rule replaced byte-for-byte equality with it
+# after the 3060's run; the records below hold the earlier comparisons for the
+# models gated before.) A family that keeps earlier reasoning plans no spares, so
+# its checkpoints need --force-spares (measurement only). Records:
 # dev/batched_vision_mrope/results_20261221/; paddle-ocr-vl-3060 and
-# gemma-4-12b-3060-vl had not run under the held reference on 2026-12-21.
+# gemma-4-12b-3060-vl had not run under the near-tie rule on 2026-12-21.
 #
 # ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
 #   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>
