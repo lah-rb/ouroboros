@@ -297,3 +297,27 @@ def test_a_text_drain_on_a_secondary_is_refused():
     fleet["lanes"]["repack"] = {"local": 1}
     with pytest.raises(F.FleetError, match="served by the secondary 'paddle-ocr-vl'"):
         F.desired_lanes(fleet, local_endpoint=LOCAL)
+
+
+def test_a_derived_fleet_owns_its_data():
+    """derive_fleet handed out CATALOG's own model entries and drain lists (a
+    shallow copy), so an edit to one derived fleet changed every fleet derived
+    after it, in this process: on 2026-12-21 a test here that set muse's drains
+    to ["curate"] took figtext away from test_fleet_pool.py's fleet. Every
+    container of a derived fleet is its own."""
+    import copy
+
+    before = copy.deepcopy(F.CATALOG)
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
+    for host in fleet["hosts"].values():
+        for spec in (host.get("models") or {}).values():
+            spec["drains"].append("bogus")
+            spec.setdefault("pools", {})["bogus"] = 1
+            spec["secondary"] = True
+        (host.get("models") or {})["bogus-model"] = {}
+    assert F.CATALOG == before
+    again = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
+    assert (
+        "bogus"
+        not in again["hosts"]["local"]["models"]["muse-glimmer-30b-cuda"]["drains"]
+    )

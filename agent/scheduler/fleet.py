@@ -49,6 +49,7 @@ compiled flows) and agent.roles only.
 
 from __future__ import annotations
 
+import copy
 import logging
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
@@ -487,10 +488,15 @@ def derive_fleet(
                     raise FleetError(f"{drain} on {host}: disabled lanes {sorted(set(names) - set(kept))} "
                                      "are not a tail of the family")  # fmt: skip
                 per_host[host] = len(kept)
-    # hosts: local + the remote hosts the active routes name
+    # hosts: local + the remote hosts the active routes name. Each host gets a
+    # DEEP copy of its catalog: the fleet is the caller's to edit (a mission's
+    # block, `mission fleet` patches, tests), and a shallow copy handed out
+    # CATALOG's own model entries and drain lists, so an edit to one derived
+    # fleet changed every fleet derived after it (2026-12-21: a test that set
+    # muse's drains to ["curate"] took figtext away from the next file's fleet).
     hosts: dict[str, dict] = {
         LOCAL: {"admission": "full", "model": local_model,
-                "models": dict(CATALOG[LOCAL])},  # fmt: skip
+                "models": copy.deepcopy(CATALOG[LOCAL])},  # fmt: skip
         NETWORK: {"kind": NETWORK},
     }
     for host in ("mac", "box"):
@@ -507,7 +513,7 @@ def derive_fleet(
             )
         ref = domains[(active[0][1] if active else routed[0])]
         model = str(ref.get("model") or "")
-        catalog = {m: dict(v) for m, v in CATALOG[host].items()}
+        catalog = copy.deepcopy(CATALOG[host])
         if model and model not in catalog:
             catalog[model] = {"drains": sorted({d for d, _ in active})}
         spec = catalog.get(model, {})
