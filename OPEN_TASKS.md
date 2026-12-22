@@ -88,7 +88,7 @@ canonical trap task (thompson-nfa-regex-engine or bplus-tree greenfield) to
 check it. Confirmed never rerun: no `*nfa*`/`*bplus*` run dirs anywhere, no
 goal spec in `dev/`.
 
-**The measurement vehicle exists but has never run.** `dev/poolside_v3_followon.sh`
+**The measurement vehicle exists but has never run.** `dev/archive/poolside_v3_followon.sh`
 records `F821` and `repeat_warn` in its OUTCOME file (lines 136-141), but its
 only log is 336 bytes and ends at "waiting for the quant A/B driver" — there is
 no arm-3 work dir and no OUTCOME sidecar carrying those counters.

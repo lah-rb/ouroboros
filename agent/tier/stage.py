@@ -49,7 +49,7 @@ LABELS = ["alpha", "beta", "gamma", "delta", "epsilon"]
 # verbatim objective, either of which can identify the run.
 STRIP_DIRS = {".agent", ".venv", "__pycache__", ".ruff_cache", ".pytest_cache", ".git"}
 # OUTCOME is a harness summary (goal counts, runtime, syntax tallies) written
-# beside the artifact by dev/overnight_tier_run.sh. It survived the 2026-07-27
+# beside the artifact by dev/archive/overnight_tier_run.sh. It survived the 2026-07-27
 # tier staging and would have handed judges the goal ledger the .agent strip
 # exists to remove. Any new harness that writes a sidecar needs a line here.
 STRIP_GLOBS = [

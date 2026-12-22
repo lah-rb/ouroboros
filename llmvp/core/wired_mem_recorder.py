@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Record wired memory to disk durably enough to survive a hard crash.
 
-    llmvp/.venv/bin/python llmvp/core/wired_mem_recorder.py --label hy3-24576 [--hz 20]
+    llmvp/.venv/bin/python llmvp/core/wired_mem_recorder.py --label hy3-24576 [--hz 20] \
+        [--pid PID | --pid-file PATH]
 
 (dev/wired_mem_recorder.py until 2026-12-10; core/context_probe.py launches it.)
 
@@ -24,6 +25,13 @@ reboot this is designed to observe.
 Reading it afterwards: the last row is the high-water mark the machine died at.
 `--peak-every N` also writes a PEAK row every N seconds so a long quiet run
 leaves a compact record rather than only its tail.
+
+The watched_rss column is ONE process's, the one it is told: --pid, or the pid in
+--pid-file, read again at every sample (core/context_probe.py writes its rung
+server's there and removes it when it stops that server). Without either it is 0.
+Until 2026-12-21 the recorder took the first process whose command line held
+`api/main.py` (--watch), which on the Mac can be the website's LLMVP and not the
+probe's rung server; no process is looked up by name on these machines.
 """
 
 from __future__ import annotations
@@ -49,7 +57,39 @@ def gb(n: float) -> float:
     return round(n / 1e9, 3)
 
 
-def main() -> int:
+class Watched:
+    """The one process whose RSS the recorder samples: ``pid``, or the pid in
+    ``pid_file`` read again at every sample (a missing or unreadable file: none
+    now). Never found by its command line (module doc)."""
+
+    def __init__(self, pid: int | None = None, pid_file: Path | None = None):
+        self.pid, self.pid_file = pid, pid_file
+        self._proc = None
+
+    def target(self) -> int | None:
+        if self.pid_file is None:
+            return self.pid
+        try:
+            return int(self.pid_file.read_text().strip())
+        except (OSError, ValueError):
+            return None
+
+    def rss(self) -> int:
+        """The process's RSS in bytes; 0 when there is none to sample."""
+        pid = self.target()
+        if pid is None:
+            self._proc = None
+            return 0
+        try:
+            if self._proc is None or self._proc.pid != pid:
+                self._proc = psutil.Process(pid)
+            return int(self._proc.memory_info().rss)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            self._proc = None
+            return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", default="run", help="tag for the output filename")
     ap.add_argument(
@@ -64,12 +104,19 @@ def main() -> int:
         default=30.0,
         help="seconds between PEAK summary rows",
     )
-    ap.add_argument(
-        "--watch",
-        default="api/main.py",
-        help="substring of the process cmdline to track RSS for",
+    which = ap.add_mutually_exclusive_group()
+    which.add_argument("--pid", type=int, help="the process to record the RSS of")
+    which.add_argument(
+        "--pid-file",
+        type=Path,
+        help="a file holding the pid of the process to record the RSS of, read "
+        "again at every sample (the context probe's rung server)",
     )
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
 
     RUNS.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -120,21 +167,7 @@ def main() -> int:
     peak_row = ""
     last_peak_write = t0
 
-    # Resolve the watched process once, re-resolve if it dies (a rung restarts
-    # the server between loads, so the pid changes and a stale handle would
-    # silently record zeros for the rest of the run).
-    proc = None
-
-    def _find():
-        for p in psutil.process_iter(["pid", "cmdline"]):
-            try:
-                if p.info["cmdline"] and any(
-                    args.watch in c for c in p.info["cmdline"]
-                ):
-                    return p
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                continue
-        return None
+    watched = Watched(args.pid, args.pid_file)
 
     try:
         while not stop:
@@ -143,14 +176,7 @@ def main() -> int:
                 sw = psutil.swap_memory().used
             except Exception:  # noqa: BLE001
                 sw = 0
-            if proc is None or not proc.is_running():
-                proc = _find()
-            rss = 0
-            if proc is not None:
-                try:
-                    rss = proc.memory_info().rss
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    proc = None
+            rss = watched.rss()
             now = time.time()
             wired = gb(m.wired)
             pct = round(100.0 * m.wired / (limit_mb * 1e6), 1) if limit_mb else 0.0

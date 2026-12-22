@@ -58,7 +58,7 @@ frozen-design ablation arms.
 
 **`sysctl iogpu.wired_limit_mb` = 113.** Several configs and docs assumed 116;
 nobody had checked. Everything below is measured steady wired via
-`dev/memguard_boot_probe.sh`, with nothing else running:
+`dev/archive/memguard_boot_probe.sh`, with nothing else running:
 
 | n_ctx | predicted | measured | under 113 | verdict |
 |---|---|---|---|---|

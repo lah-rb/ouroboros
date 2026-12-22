@@ -746,23 +746,148 @@
 # (two seats at least: --set resources.max_concurrent_requests=2 on a one-seat
 # config; --set model.vision_batched_max_streams=2 for the image arm.)
 # Pass (temperature 0 throughout: the probe pins the floors off):
-#   • THE REFERENCE is the image answered ALONE on an idle server, served by the
-#     batched path, not empty, and the same again when asked twice;
-#   • the same request answered while a text stream decodes on another seat, and
-#     (when two vision streams are allowed) while a second image request decodes
-#     on another seat, EQUALS THE REFERENCE BYTE FOR BYTE; each arm counts only if
-#     its neighbour was decoding when the request started. The record's
-#     batched.verdict names any arm that differed and where (char and byte);
-#   • a neighbour text stream stays byte-identical while an image installs on
-#     another seat (the neighbour scenario);
+#   • the image answered ALONE on an idle server is served by the batched path,
+#     is not empty, and is the same again when asked twice (the idle answer);
+#   • for each arm -- a text stream on another seat, and (when two vision
+#     streams are allowed) a second image request on another seat -- THE ARM'S
+#     REFERENCE is the image answered alone with that neighbour STAGED on the
+#     next seat and HELD idle (its prompt's cells, and its image's, installed by
+#     the paths' own operations; nothing decoding), served batched, not empty,
+#     and the same again when asked twice;
+#   • the ARM is the same staging, the request's prompt installed while the
+#     neighbour still holds, then the neighbour decoding beside the request's
+#     answer, and it counts only if the neighbour was seen decoding beside the
+#     answer. Its free answer against the held reference is REPORTED
+#     (batched.verdict.arms.<arm>.free); what is judged is the arm FORCED to the
+#     held reference's tokens against its IMAGE-FREE CONTROL at the same layout
+#     (operator, 2026-12-21: "Go ahead and move to image-free controls"): the
+#     held reference forced to its own tokens (its logits at every position)
+#     and the arm forced to them beside its decoding neighbour; then the same
+#     pair with NO IMAGE ANYWHERE -- the request with its image's cells read as
+#     text (its own text before and after the image kept, as many cells for the
+#     image), forced to the same tokens, alone beside the control's neighbour
+#     held and then beside it decoding; that neighbour is the arm's own text
+#     neighbour (beside_text) or a text neighbour of the image neighbour's shape
+#     (beside_image: as many cells, its tail), and it starts by the same rule.
+#     The forced arm's neighbour and the control's are both forced to the tokens
+#     the HELD run's neighbour decoded, alone, once the request had answered:
+#     a fault in the arm moves the arm's own neighbour (on the 3060, perturb
+#     freed the request's cells and the neighbour's next rows landed in them:
+#     gemma's image neighbour decoded 329 tokens against 346, paddle's text
+#     neighbour looped and gave none). Where the held run's neighbour gives no
+#     tokens (paddle-ocr-vl-3060's text neighbour loops ALONE in every run,
+#     out_final3, and decoded 400 tokens beside the request), a run with no
+#     fault takes the free arm's own neighbour's tokens, a clean run's arm
+#     being unfaulted (the verdict's neighbour_source names the run and why);
+#     with a fault active no run is a clean source and the arm is
+#     INCONCLUSIVE, neither passed nor failed: "pass" is None if nothing else
+#     failed, and the scenario's verdict and the run's (the record's top-level
+#     verdict) name the inconclusive arms. Each pair is measured against its own
+#     reference alone, by THE RULE below: the image may move the request's
+#     logits no further than co-batching moves its control's. V3's arms are
+#     judged at p50, p90 and p99 and on clear flips; the MAXIMUM, one
+#     position's, is REPORTED and never fails them: their control's subject is
+#     a text request of the image request's shape, not the request itself, and
+#     one position of one is not comparable with one of the other. Why: on the
+#     3060, 2026-12-21 (f1aab9b1, records out_final2), gemma-4-12b-3060-vl's
+#     unfaulted beside_image reached 6.37 at the maximum against 6.06 allowed,
+#     its quantiles at most 1.25x its control's (p50 1.25x on both arms: at the
+#     edge of the tolerance), while leak and perturb were caught at p50 on both
+#     models, about 3x the control on gemma and 7-8x on paddle.
+#     Until then the arm was held to a fixed near-tie margin (NEAR_TIE_EPS 0.5
+#     logits, the stream gate's `--drafted` rule), which co-batching with no
+#     image anywhere broke on gemma-4-12b-3060-vl (a token won by 0.76 flipped
+#     beside a text neighbour), CUDA's kernels not being batch-size invariant;
+#   • the layout is proven, not assumed: every image run of an arm, the forced
+#     ones too, finds the seats alike, puts the neighbour and the request on the
+#     same two seats, and runs the same cache operations one for one up to the
+#     request's first answer row (the record's layout.prompt_ops, with each
+#     sequence's KV end and cells written by then), so the held reference's
+#     cells sit where the arm's do; the control alone writes as many cells to
+#     each seat in the same order (its operations and positions are text's:
+#     an M-RoPE image's cells take fewer positions), and the control beside its
+#     neighbour runs the control alone's operations one for one;
+#   • the LAYOUT FLOOR -- the idle answer against each held reference, and where
+#     they part -- is REPORTED (batched.layout_floor) and never fails the gate.
+#     Why: on 2026-12-21 paddle-ocr-vl-3060 and gemma-4-12b-3060-vl gave other
+#     answers at a near tie beside any neighbour, and the request ALONE gave the
+#     same answers once another seat held idle text cells (150 on gemma; 8 to
+#     1,500 on paddle), with nothing decoding; moving it to another seat with
+#     the same free cells changed nothing; no neighbour's content appeared; and
+#     on gemma plain text with no image moved the same way
+#     (dev/batched_vision_mrope/results_20261221/v3_merged/RESULTS.md). Where
+#     the cells land moves a near tie; the arm against its held reference and
+#     its control at the same layout is what isolates interference or an
+#     install fault. The record's batched.verdict names any run that failed and
+#     where (the statistic, the token, or the first cache operation);
+#   • the neighbour scenario is held to image-free controls the same way: its
+#     stream A (a text stream; with --neighbour vision, an image request) has a
+#     held reference beside an image request staged on the next seat; then A is
+#     forced to that reference's tokens beside the image request decoding, and
+#     beside a CONTROL of the same shape decoding: as many text cells staged as
+#     the image neighbour's prompt and image took, and its tail, both
+#     neighbours forced to the tokens the held run's image neighbour decoded
+#     (A's own cells laid out as beside the image: compare_subject_layouts).
+#     Its INSTALL ARM too: A forced to its own tokens while an image installs on
+#     another seat, against a text read of as many cells landing at the same
+#     token of A's answer. ALL THREE CHECKS --
+#     V3's arms, the neighbour scenario's staged arm and its install arm --
+#     judge against their controls by THE RULE
+#     (onboarding/margin_rule.against_control; V3's arms without its maximum,
+#     above, the neighbour scenario's with it, their control's subject being
+#     the request itself): of the subject's per-position
+#     top-20 |dlogit| against its reference, the image run's p50, p90 and p99
+#     at most the control's x 1.25 + 0.05 logits, and its maximum (one
+#     position's) at most the control's x 1.5 + 0.05 (CONTROL_REL_TOL,
+#     CONTROL_MAX_REL_TOL, CONTROL_ABS_TOL); a position where its top token left
+#     the reference's is a near tie (margin under NEAR_TIE_EPS) or, also one
+#     position's, no clearer than 1.5 x the clearest at which the control's did
+#     (NEAR_TIE_EPS when the control flipped none); at least 16 positions. Why:
+#     on the 3060 the fixed eps failed gemma-4-12b-3060-vl's neighbour arm on
+#     co-batching alone (p50 0.78, p99 3.80, a token won by 0.76 flipped), and
+#     beside the text control A moved the same, bit for bit, on both models.
+#     The tolerance, measured there in eight unfaulted runs of the neighbour
+#     scenario: the image arm at most 1.16x its control at a quantile, 1.35x at
+#     the maximum, and a 0.82 flip where the control's clearest was 0.67 (the
+#     install arm, layout noise: a control landing elsewhere flipped that same
+#     0.82 token); with a fault, at least 1.5x at p50, most 4-24x. The 08-26
+#     arms against A alone on an
+#     idle server (a whole image request, a text completion) are REPORTED, never
+#     failed;
+#   • what these gates catch was checked by injecting faults on the 3060
+#     (--fault, measurement only: the engine wrapped at run time), on
+#     paddle-ocr-vl-3060 and gemma-4-12b-3060-vl: INTERFERENCE -- another
+#     seat's cells copied into the subject's sequence (leak), or the subject's
+#     last third of positions removed (perturb), when work beside it begins --
+#     fails both arms of the neighbour scenario on both models (1.5-24x the
+#     control). V3, held then to the near-tie rule on its tokens, failed where
+#     the fault moved them, and passed a leak that left gemma's 160 tokens
+#     unchanged beside a text neighbour; its arms are measured by logits against
+#     their controls since, and leak and perturb never fire in a control: on
+#     the 3060 (out_final2) both faults failed V3's arms on both models at p50
+#     (2.9-8.5x the control), where the arm's own neighbour decoded at all (the
+#     reason for the held source above). An
+#     image written at the wrong positions is refused by the engine before any
+#     answer (VisionInstallError, or llama.cpp's position check), and V3 fails
+#     on the failed request; a seat left holding stale cells is scrubbed by the
+#     install's preflight (a WARNING the record keeps) and answers right. A
+#     fault on EVERY request's own path (perturb-always) passes every gate on
+#     both models, since each reference carries it too: only an answer checked
+#     against the page would show it;
 #   • a session holding the image rolls back to the image's end and repeats byte
 #     for byte (the session scenario).
-# (Operator, 2026-12-21, approving the reference once the private path went: until
-# then the answer was compared with the private path's byte for byte, and the
-# records below hold that comparison for the models gated before.) A family that
-# keeps earlier reasoning plans no spares, so its checkpoints need --force-spares
-# (measurement only). Records: dev/batched_vision_mrope/results_20261221/. A
-# windowed, non-causal model (gemma) has not been gated on this path yet.
+# (Operator, 2026-12-21: the idle answer replaced the private path's as the
+# reference once that path went, the held reference replaced the idle answer the
+# same evening, and the near-tie rule replaced byte-for-byte equality with it
+# after the 3060's run, and the image-free controls the fixed eps, in the
+# neighbour scenario that night and in V3's arms after it; the records below
+# hold the earlier comparisons for the models gated before.) A family that keeps
+# earlier reasoning plans no spares, so its checkpoints need --force-spares
+# (measurement only). Records: dev/batched_vision_mrope/results_20261221/. On
+# the 3060 that night paddle-ocr-vl-3060 and gemma-4-12b-3060-vl passed V3 twice
+# each under the near-tie rule and the neighbour scenario four times each (its
+# records judged again by the rule as it stands, the flip bound's tolerance
+# having come from them).
 #
 # ── V4. MEASURE THE FIRST REQUEST AND RECORD IT ──────────────────────
 #   cd llmvp && .venv/bin/python ../dev/vision_cost/measure_vision_cost.py <cfg>

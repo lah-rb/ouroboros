@@ -56,7 +56,7 @@ def test_a_run_puts_back_the_pointer_it_found(monkeypatch, tmp_path):
     test, and the run's finally-block puts back what was there before."""
     probe = _probe_with_pointer(monkeypatch, tmp_path, "qwen3-next-80b-a3")
     monkeypatch.setattr(cp, "WIRED_RECORDER", tmp_path / "no-recorder.py")
-    monkeypatch.setattr(cp, "stop_server", lambda log: None)  # it signals processes
+    monkeypatch.setattr(cp, "stop_started", lambda server, log: None)  # it signals
     pointer = tmp_path / "active_config.txt"
 
     def rung(cfg):

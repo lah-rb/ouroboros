@@ -3,38 +3,44 @@
 # server PROCESS dies, relaunch it (+ re-warm the flow cache); tb is resilient to
 # a server disconnect (the in-flight task fails, tb moves on), so keeping the
 # server up is enough to finish all 80 tasks. CONSERVATIVE: restarts only on
-# actual process death (pgrep), never on a busy/slow health response, so it can't
+# actual process death, never on a busy/slow health response, so it can't
 # disrupt a live generation. Exits cleanly when the sweep (tb) finishes, or after
 # too many restarts (a real, persistent failure worth a human look).
-#   usage: dev/server_keeper.sh <config-name>
+#
+# By pid, never by name (2026-12-21; it found both with pgrep until then): the
+# server it keeps is the one start_model.sh or this keeper started
+# (dev/llmvp_dev_server.sh), and the sweep is the pid it is given. A server it
+# did not start on port 8008 stops it with a message instead of a kill.
+#   usage: dev/server_keeper.sh <config-name> <sweep-pid>
 set -u
-CONFIG="${1:?usage: server_keeper.sh <config>}"
+CONFIG="${1:?usage: server_keeper.sh <config> <sweep-pid>}"
+SWEEP_PID="${2:?usage: server_keeper.sh <config> <sweep-pid>}"
 ROOT=/Users/lah-rb/Repos/ouroboros
 LLMVP=$ROOT/llmvp
 cd "$ROOT"
 log(){ echo "[$(date '+%m-%d %H:%M:%S')] $*"; }
+. "$ROOT/dev/llmvp_dev_server.sh"
 
 health1(){ curl -s -m 5 -X POST http://localhost:8008/graphql -H 'Content-Type: application/json' \
   -d '{"query":"{ health { availableInstances } }"}' 2>/dev/null \
   | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['health']['availableInstances'])" 2>/dev/null; }
 
 restarts=0
-saw_sweep=0
-log "keeper started for $CONFIG"
+log "keeper started for $CONFIG, sweep pid $SWEEP_PID"
 while true; do
-  # Exit once the sweep has run and then disappeared (finished).
-  if pgrep -f "tb run -d terminal-bench" >/dev/null; then
-    saw_sweep=1
-  elif [ "$saw_sweep" = "1" ]; then
+  # Exit once the sweep is gone (finished).
+  if ! kill -0 "$SWEEP_PID" 2>/dev/null; then
     log "sweep finished — keeper exiting"; exit 0
   fi
 
-  if ! pgrep -f "api/main.py" >/dev/null; then
+  if ! dev_server_pid >/dev/null; then
+    if port_8008_answers; then
+      log "port 8008 answers, but not from the server this keeper keeps — needs a human"; exit 1
+    fi
     restarts=$((restarts + 1))
     log "SERVER DOWN — relaunch #$restarts"
-    lsof -ti:8008 2>/dev/null | xargs -r kill -9 2>/dev/null; sleep 1
     printf '%s' "$CONFIG" > "$LLMVP/active_config.txt"
-    ( cd "$LLMVP" && nohup .venv/bin/python api/main.py >> logs/llmvp_server.log 2>&1 < /dev/null & )
+    dev_server_start
     ready=0
     for i in $(seq 1 120); do
       [ "$(health1)" = "1" ] && { log "  ready (~$((i*3))s); warming flow cache"; \

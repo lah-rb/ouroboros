@@ -20,29 +20,43 @@
 set -u
 ROOT=/Users/lah-rb/Repos/ouroboros
 LLMVP=$ROOT/llmvp
+RUNS=$HOME/ouroboros-runs
+# The probe this launcher started last, by its pid (the probe's own process: the
+# launched shell writes its pid and execs the probe). Until 2026-12-21 this script
+# found probes and servers with `pgrep -f`, by name; the machines' rule is that no
+# process is looked up by name. The probe itself refuses a rung whose port already
+# answers and stops only the servers it starts, so a server on the machine is not
+# this launcher's to check.
+PIDFILE=$RUNS/ctx_probe.pid
 
 [ $# -ge 1 ] || { echo "usage: bash dev/probe_ctx.sh <configs> [--probe-* flags]"; exit 2; }
 CONFIGS=$1; shift
+mkdir -p "$RUNS"
 
-if pgrep -f "[p]robe-context" >/dev/null; then
-  echo "a context probe is already running:"; pgrep -fl "[p]robe-context" | cut -c1-100
+running() {  # the pid in PIDFILE is still a context probe (read by pid)
+  [ -s "$PIDFILE" ] || return 1
+  case "$(ps -o command= -p "$(cat "$PIDFILE")" 2>/dev/null)" in
+    *--probe-context*) return 0 ;;
+  esac
+  return 1
+}
+
+if running; then
+  echo "a context probe is already running: pid $(cat "$PIDFILE")"
+  ps -o command= -p "$(cat "$PIDFILE")" | cut -c1-100
   exit 1
 fi
-if pgrep -f "[a]pi/main.py" >/dev/null; then
-  echo "an LLMVP server is up — the probe boots and stops its own; stop it first:"
-  pgrep -fl "[a]pi/main.py" | cut -c1-100
-  exit 1
-fi
+rm -f "$PIDFILE"
 
 STAMP=$(date +%Y%m%d-%H%M%S)
-LOG=$HOME/ouroboros-runs/ctx_sweep_console_$STAMP.log
+LOG=$RUNS/ctx_sweep_console_$STAMP.log
 python3 "$ROOT/dev/daemonize.py" "$LOG" \
-  bash -c "cd '$LLMVP' && exec .venv/bin/python api/main.py --probe-context '$CONFIGS' $*"
+  bash -c "echo \$\$ > '$PIDFILE'; cd '$LLMVP' && exec .venv/bin/python api/main.py --probe-context '$CONFIGS' $*"
 
 # VERIFY, do not assume. A detached launch that dies immediately still returns 0.
 for _ in $(seq 1 15); do
-  if pgrep -f "[p]robe-context" >/dev/null; then
-    echo "probe running: $(pgrep -fl '[p]robe-context' | head -1 | cut -c1-90)"
+  if running; then
+    echo "probe running: pid $(cat "$PIDFILE")"
     echo "console: $LOG"
     exit 0
   fi

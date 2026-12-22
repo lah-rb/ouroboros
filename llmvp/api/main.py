@@ -290,11 +290,15 @@ def restart_background_server(purge: bool = True) -> int:
     NOPASSWD sudoers for /usr/sbin/purge."""
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     me = os.path.join(here, "llmvp.py")
+    # The server --stop stops is PID_FILE's: read it before the stop removes the
+    # file, and wait on that process alone. Until 2026-12-21 this waited until
+    # no `api/main.py` was left by name (pgrep), so any other LLMVP on the
+    # machine (the Mac's website server) held the relaunch for the whole 90 s;
+    # no process is looked up by name on these machines.
+    pid = _read_pid_file()
     subprocess.run([sys.executable, me, "--stop"], cwd=here)
-    for _ in range(45):  # wait until the api/main.py process is gone
-        if not subprocess.run(
-            ["pgrep", "-f", "api/main.py"], capture_output=True
-        ).stdout.strip():
+    for _ in range(45):  # wait until that server process is gone
+        if pid is None or _owning_server_process(pid) is None:
             break
         time.sleep(2)
     time.sleep(3)  # let the 61GB teardown settle so the relaunch is clean

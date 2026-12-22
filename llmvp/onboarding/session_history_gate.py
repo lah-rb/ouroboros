@@ -162,6 +162,16 @@ HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
     sys.path.insert(0, str(HERE.parent))
 from onboarding._gate import LLMVP, PYTHON, REPO, run_worker, worker_env  # noqa: E402
+from onboarding.margin_rule import (  # noqa: E402
+    CLEAR_FLIP,
+    FREE_NOT_NEAR,
+    MIN_POSITIONS,
+    NEAR_TIE_EPS,
+    SHORT,
+    breach,
+    forced_agreement,
+    free_parting,
+)
 
 FLAG = "--session-history-gate"
 ARMS = ("verdict", "stream", "state", "cost", "unreasoned")
@@ -785,8 +795,8 @@ def expected_pieces(
 ENVELOPE_SLACK = 1.5
 #: Positions compared: the design's 64.
 STATE_TOKENS = 64
-#: The fewest positions a comparison may rest on (a gate on nothing passes vacuously).
-MIN_POSITIONS = 16
+# MIN_POSITIONS, the fewest positions a comparison may rest on (a gate on nothing passes vacuously), is
+# onboarding/margin_rule's: the drafted arm's rule moved there on 2026-12-21.
 #: The tokens a position is judged on: the reference's TOP_K most likely. The maximum |dlogit| over the whole
 #: vocabulary is set by the tail (tokens at logits far below the top, where a half-precision kernel's absolute error
 #: is largest): on the cards it read 1.5 to 8.8 between two cold prefills that differ only in chunking, with a mean KL
@@ -3123,54 +3133,13 @@ def judge_drafted(
                 d = float(np.max(np.abs(rx["top_vals"] - ry["top_vals"])))
                 floor["topk_max_abs"] = max(floor["topk_max_abs"], d)
     floor["bit_identical"] &= floor["tokens_equal"]
-    got = {"positions": 0, "compared": 0, "agree": 0, "identical_rows": 0, "topk_max_abs": 0.0,
-           "flips": [], "near_tie_flips": []}  # fmt: skip
-    worst: list = (
-        []
-    )  # per position: (top-K max |dlogit|, turn, position, its rank, the two rows)
-    for t, (x, d) in enumerate(zip(undrafted, drafted)):
-        if d["tokens"] != x["tokens"]:
-            return {"status": FAILED, "floor": floor, "forced": got,
-                    "why": f"turn {t + 1}: the drafted session did not take the undrafted tokens it was forced to"}  # fmt: skip
-        for k, (rx, rd) in enumerate(zip(x["rows"], d["rows"])):
-            got["positions"] += 1
-            got["identical_rows"] += int(np.array_equal(rd["at_ref"], rx["top_vals"]))
-            diff = np.abs(rd["at_ref"] - rx["top_vals"])
-            worst.append((float(diff.max()), t + 1, k, int(diff.argmax()), rx, rd))
-            same = rd["argmax"] == rx["argmax"]
-            where = {"turn": t + 1, "position": k, "margin": round(rx["margin"], 4)}
-            if rx["margin"] >= eps:
-                got["compared"] += 1
-                got["agree"] += int(same)
-                if not same:
-                    got["flips"].append(where)
-            elif not same:
-                got["near_tie_flips"].append(where)
-    if worst:
-        per = np.array([w[0] for w in worst])
-        got["topk_max_abs"] = float(per.max())
-        got["topk_abs_quantiles"] = {
-            q: round(float(np.quantile(per, v)), 4)
-            for q, v in (("p50", 0.5), ("p90", 0.9), ("p99", 0.99))
-        }
-        d, t, k, rank, rx, rd = max(worst, key=lambda w: w[0])
-        got["worst"] = {
-            "turn": t,
-            "position": k,
-            "rank": rank,
-            "undrafted_top1": round(float(rx["top_vals"][0]), 3),
-            "undrafted_there": round(float(rx["top_vals"][rank]), 3),
-            "drafted_there": round(float(rd["at_ref"][rank]), 3),
-            "margin": round(rx["margin"], 4),
-        }
-    part = None
-    for t, (x, f) in enumerate(zip(undrafted, free)):
-        if f["tokens"] != x["tokens"]:
-            k = next((i for i, (p, q) in enumerate(zip(x["tokens"], f["tokens"])) if p != q),
-                     min(len(x["tokens"]), len(f["tokens"])))  # fmt: skip
-            margin = x["rows"][k]["margin"] if k < len(x["rows"]) else None
-            part = {"turn": t + 1, "position": k, "margin": margin}
-            break
+    # The rule itself (forced agreement at every clear margin, the free run parting only at a near tie, enough
+    # positions) is onboarding/margin_rule's, shared with the batched-vision gate since 2026-12-21.
+    got = forced_agreement(undrafted, drafted, eps=eps)
+    if got["not_forced"] is not None:
+        return {"status": FAILED, "floor": floor, "forced": got,
+                "why": f"turn {got['not_forced']}: the drafted session did not take the undrafted tokens it was forced to"}  # fmt: skip
+    part = free_parting(undrafted, free)
     out = {"floor": floor, "forced": got, "free_parted": part, "eps": eps}
     figures = (
         f"{got['agree']}/{got['compared']} clear-margin positions take the undrafted token, "
@@ -3188,16 +3157,17 @@ def judge_drafted(
     if not floor["tokens_equal"]:
         return {**out, "status": FAILED, "why": "two undrafted sessions wrote different tokens: this box does not "
                 "reproduce a session, so a drafted one cannot be held to it"}  # fmt: skip
-    if got["positions"] < MIN_POSITIONS:
+    broken = breach(got, part, eps=eps)
+    if broken == SHORT:
         return {
             **out,
             "status": FAILED,
             "why": f"fewer than {MIN_POSITIONS} positions to compare ({got['positions']})",
         }
-    if got["flips"]:
+    if broken == CLEAR_FLIP:
         return {**out, "status": FAILED, "why": f"the drafted argmax left the undrafted token at {len(got['flips'])} "
                 f"position(s) with a margin of at least {eps} (first: {got['flips'][0]}); {figures}; {floor_line}"}  # fmt: skip
-    if part is not None and (part["margin"] is None or part["margin"] >= eps):
+    if broken == FREE_NOT_NEAR:
         return {**out, "status": FAILED, "why": f"the free drafted session parted from the undrafted one at {part} "
                 f"(not a near tie); {figures}; {floor_line}"}  # fmt: skip
     free_line = (
@@ -3512,8 +3482,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--eps",
         type=float,
-        default=0.5,
-        help="state (b): the top-two margin below which an argmax flip is a near tie (default 0.5)",
+        default=NEAR_TIE_EPS,
+        help="state (b): the top-two margin below which an argmax flip is a near tie "
+        f"(default {NEAR_TIE_EPS})",
     )
     ap.add_argument(
         "--bundle", help="the ouro_llama bundle (default: the config's / the machine's)"

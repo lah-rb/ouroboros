@@ -10,7 +10,7 @@
     ouroboros.py tier skip          # abandon the current arm, continue to the next
     ouroboros.py tier force-stop    # abandon the current arm AND end the chain
 
-Replaces dev/tier_batch.sh, which proved the shape on 2026-07-29 and cost two
+Replaces dev/archive/tier_batch.sh, which proved the shape on 2026-07-29 and cost two
 arms teaching it. Every rule below is one of those lessons.
 
 ── THE WALL IS AN INSPECTION POINT, NOT A KILL ──────────────────────

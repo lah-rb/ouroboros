@@ -12,8 +12,14 @@ Per stage: build a filler prompt targeting a fraction of the pool
 (chars-per-token self-calibrates off the first response's promptTokens),
 send one rawCompletion (256 gen tokens), sample `vm_stat` wired every 2s
 in a thread, record peak/settled wired + server-reported token registers +
-any errors. SAFETY: wired above --kill-gb (default 105) kills the server
-and aborts the run.
+any errors. SAFETY: wired above --kill-gb (default 105) abandons the probe's own
+request in flight -- its connection shut down, and the server retires a
+non-streaming completion whose client disconnects (7eff4d7) -- and aborts the
+run, so the fill stops growing. It signals no process: this probe starts none,
+and until 2026-12-21 its ceiling ran `pkill -KILL -f api/main.py`, which reaches
+any LLMVP on the machine (the Mac's website server among them); no process is
+looked up by name on these machines. A server already above the ceiling at rest
+is the operator's to stop.
 
 Usage: python dev/context_pressure_probe.py [--kill-gb 105] [--gen 256]
 (targets are derived from the server's own kvPoolTokens/modelMaxContext)
@@ -22,22 +28,52 @@ Usage: python dev/context_pressure_probe.py [--kill-gb 105] [--gen 256]
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import socket
 import subprocess
 import threading
 import time
-import urllib.request
 
-URL = "http://localhost:8008/graphql"
+#: The live server the probe measures.
+HOST, PORT = "localhost", 8008
+
+
+class Request:
+    """The probe's GraphQL requests, one at a time; the one in flight is the
+    probe's own work, the only thing its wired-memory ceiling may stop
+    (abandon)."""
+
+    def __init__(self) -> None:
+        self._conn: http.client.HTTPConnection | None = None
+        self.abandoned = False
+
+    def post(self, query: str, variables: dict | None = None, timeout: float = 1800):
+        body = json.dumps({"query": query, "variables": variables or {}})
+        conn = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
+        self._conn = conn
+        try:
+            conn.request("POST", "/graphql", body, {"content-type": "application/json"})
+            return json.loads(conn.getresponse().read())
+        finally:
+            self._conn = None
+            conn.close()
+
+    def abandon(self) -> None:
+        """Shut down the connection of the request in flight, from any thread:
+        its read fails at once, and the server retires the completion."""
+        self.abandoned = True
+        conn = self._conn
+        sock = conn.sock if conn is not None else None
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
 
 
 def gql(query: str, variables: dict | None = None, timeout: float = 1800):
-    body = json.dumps({"query": query, "variables": variables or {}}).encode()
-    req = urllib.request.Request(
-        URL, data=body, headers={"content-type": "application/json"}
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+    return Request().post(query, variables, timeout)
 
 
 def wired_gb() -> float:
@@ -50,9 +86,13 @@ def wired_gb() -> float:
 
 
 class WiredSampler(threading.Thread):
-    def __init__(self, kill_gb: float):
+    """Samples wired memory while ``request`` is in flight; above ``kill_gb``
+    it abandons that request (module doc: SAFETY) and stops."""
+
+    def __init__(self, kill_gb: float, request: Request):
         super().__init__(daemon=True)
         self.kill_gb = kill_gb
+        self.request = request
         self.peak = 0.0
         self.tripped = False
         self._halt = threading.Event()
@@ -63,10 +103,10 @@ class WiredSampler(threading.Thread):
             self.peak = max(self.peak, w)
             if w > self.kill_gb:
                 self.tripped = True
-                subprocess.run(["pkill", "-KILL", "-f", "api/main.py"])
+                self.request.abandon()
                 print(
                     f"!! KILL CEILING: wired={w:.1f}GB > {self.kill_gb}GB "
-                    f"— server killed",
+                    "— the probe's own request abandoned (no process signalled)",
                     flush=True,
                 )
                 return
@@ -115,13 +155,14 @@ def main() -> None:
         n_chars = int(target * chars_per_tok)
         n_lines = max(n_chars // len(line % 0), 1)
         prompt = "".join(line % i for i in range(n_lines))
-        sampler = WiredSampler(args.kill_gb)
+        request = Request()
+        sampler = WiredSampler(args.kill_gb, request)
         sampler.start()
         t0 = time.time()
         err = ""
         ptok = gen = 0
         try:
-            r = gql(
+            r = request.post(
                 "query($r: CompletionRequest!){ completion(request:$r){ "
                 "promptTokens generatedTokens } }",
                 {"r": {"prompt": prompt, "maxTokens": args.gen, "temperature": 0.3}},
@@ -145,7 +186,7 @@ def main() -> None:
             flush=True,
         )
         if sampler.tripped:
-            print("ABORT: kill ceiling tripped")
+            print("ABORT: kill ceiling tripped; the server is left as it is")
             return
 
     # Marginal cost from first→last stage (both include static+weights).

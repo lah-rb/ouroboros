@@ -128,6 +128,10 @@ from typing import Any, Optional
 LLMVP = Path(__file__).resolve().parents[1]
 # the flight recorder run() launches beside the probe (dev/wired_mem_recorder.py until 2026-12-10)
 WIRED_RECORDER = LLMVP / "core" / "wired_mem_recorder.py"
+#: In the run's directory: the pid of the rung server up now, for the recorder's watched_rss
+#: (--pid-file: it samples that process and no other); written when a rung starts its server, removed when
+#: the probe stops it.
+RUNG_PID_FILE = "rung_server.pid"
 #: The pointer a fresh checkout ships: what a probe restores when it found none.
 SHIPPED_POINTER = LLMVP / "active_config.txt.example"
 
@@ -371,45 +375,77 @@ def guard_facts(flags: dict, server_log: str) -> tuple[bool, bool]:
     return bool(_DECODE_CODE.search(server_log)), "UNSERVABLE" in server_log
 
 
-def server_pids() -> list[int]:
-    """PIDs of rung SERVERS — never the probe's own.
-
-    The probe is itself `api/main.py --probe-context`, so a bare
-    `pgrep -f api/main.py` always matches the caller. That had two effects,
-    one fatal and one silent: stop_server SIGTERMed the probe mid-rung (exit
-    144, twice, on the first CUDA run of this tooling), and the
-    died-during-load break in the boot wait could never fire because the
-    list was never empty. Self-exclusion fixes both.
-    """
-    out = subprocess.run(
-        ["pgrep", "-f", "api/main.py"], capture_output=True, text=True
-    ).stdout.split()
-    me = os.getpid()
-    return [int(p) for p in out if p.isdigit() and int(p) != me]
+def _group_alive(server: subprocess.Popen) -> bool:
+    """Whether any process is left in ``server``'s process group. The leader is
+    reaped first: a child that exited stays in its group as a zombie until its
+    parent (this probe) waits on it."""
+    server.poll()
+    try:
+        os.killpg(server.pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # a member exists that this user cannot signal
+        return True
+    return True
 
 
-def stop_server(log) -> None:
-    """SIGTERM, then escalate. A server that has just been declared unservable
-    is already on its way out; one wedged behind an abandoned generation is not,
-    and waiting 900s for it cost an arm on 2026-07-29."""
-    if not server_pids():
+def _signal_group(server: subprocess.Popen, sig: int) -> None:
+    try:
+        os.killpg(server.pid, sig)
+    except ProcessLookupError:
+        pass  # the whole group is gone already
+
+
+def stop_started(server: Optional[subprocess.Popen], log) -> None:
+    """Stop a rung server THIS PROBE STARTED, and nothing else: SIGTERM to its
+    process group, escalating to SIGKILL after 180 s, the leader reaped. rung()
+    starts the server in a session of its own (start_new_session), so its group
+    id is its pid and the group holds the server and anything it spawned that
+    did not leave it (a child holding the GPU among them). A group still alive
+    10 s after SIGKILL is an error: the next rung would load beside it.
+
+    Until 2026-12-21 the probe found its servers with `pgrep -f api/main.py`
+    and signalled every match but itself, so on a machine running another
+    LLMVP (the Mac's website server) it stopped a process it never started;
+    the machines' rule is that no process is looked up by name. (Before the
+    self-exclusion, that lookup matched the probe itself and SIGTERMed it
+    mid-rung, exit 144, twice on the first CUDA run of this tooling.)
+
+    SIGTERM, then escalate: a server that has just been declared unservable is
+    already on its way out; one wedged behind an abandoned generation is not,
+    and waiting 900 s for it cost an arm on 2026-07-29."""
+    if server is None or not _group_alive(server):
         return
-    for p in server_pids():
-        try:
-            os.kill(p, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+    _signal_group(server, signal.SIGTERM)
     for _ in range(180):
-        if not server_pids():
+        if not _group_alive(server):
             return
         time.sleep(1)
-    log("    server ignored SIGTERM 180s — SIGKILL")
-    for p in server_pids():
-        try:
-            os.kill(p, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    time.sleep(3)
+    log(f"    server pid {server.pid} ignored SIGTERM 180s — SIGKILL to its group")
+    _signal_group(server, signal.SIGKILL)
+    for _ in range(10):
+        if not _group_alive(server):
+            return
+        time.sleep(1)
+    raise RuntimeError(
+        f"the rung server's process group {server.pid} survived SIGKILL for 10 s"
+    )
+
+
+def port_in_use(config_name: str) -> Optional[int]:
+    """The port ``config_name`` serves on when something on localhost already
+    accepts connections there, else None. The probe stops only the servers it
+    started, so a server it did not start on a rung's port must stop the run:
+    the rung's own server could not bind there, and every health check and
+    generation would be answered by the stranger."""
+    import socket
+
+    port = _port(config_name)
+    try:
+        with socket.create_connection(("localhost", port), timeout=2):
+            return port
+    except OSError:
+        return None
 
 
 def kv_bytes_per_token(model_path: str, measured: Optional[int]) -> int:
@@ -578,6 +614,9 @@ class Probe:
         self.base.mkdir(parents=True, exist_ok=True)
         self.results: list[ModelResult] = []
         self.rec: Optional[subprocess.Popen] = None
+        # The rung server this probe started and has not stopped: the only
+        # server it ever signals (stop_started).
+        self.server: Optional[subprocess.Popen] = None
         # The pointer as we FOUND it. Every rung overwrites active_config.txt
         # to boot the model under test, so the finally-block has to put
         # something back — and putting back a hardcoded constant silently
@@ -600,6 +639,13 @@ class Probe:
         self.physical_gb = _physical_memory_gb()
         # Probe fraction, not the production one — see _PROBE_PHYSICAL_SAFETY.
         self.ceiling_gb = self.physical_gb * _PROBE_PHYSICAL_SAFETY
+
+    def stop_server(self) -> None:
+        """Stop the rung server this probe started, if any (stop_started), and
+        forget it (the recorder's pid file too)."""
+        stop_started(self.server, self.log)
+        self.server = None
+        (self.base / RUNG_PID_FILE).unlink(missing_ok=True)
 
     def log(self, msg: str) -> None:
         line = f"[{time.strftime('%m-%d %H:%M:%S')}] {msg}"
@@ -679,7 +725,14 @@ class Probe:
         generations decode beside the encoder pool it builds)."""
         t0 = time.time()
         self.log(f"  ── rung n_ctx={n}")
-        stop_server(self.log)
+        self.stop_server()  # one the last rung left, if it raised before its stop
+        taken = port_in_use(cfg)
+        if taken is not None:
+            raise RuntimeError(
+                f"port {taken} ({cfg}'s) already answers before the rung's server "
+                "starts: a server this probe did not start holds it, and the probe "
+                "stops only its own. Stop that server, or probe on another machine."
+            )
         self.mark_wired()  # this rung's peak, not the run's
         set_n_ctx(cfg_path, n)
         (LLMVP / "active_config.txt").write_text(cfg)
@@ -697,7 +750,9 @@ class Probe:
             "OURO_PHYSICAL_SAFETY": str(_PROBE_PHYSICAL_SAFETY),
         }
         with open(slog, "w") as fh:
-            server = subprocess.Popen(
+            # A session of its own: its process group is the server and what it
+            # spawns, which stop_started signals and nothing else.
+            server = self.server = subprocess.Popen(
                 [sys.executable, "api/main.py"],
                 cwd=LLMVP,
                 stdout=fh,
@@ -705,6 +760,7 @@ class Probe:
                 env=env,
                 start_new_session=True,
             )
+        (self.base / RUNG_PID_FILE).write_text(str(server.pid))
 
         # Up = health reports "ok" (what the --backend launcher waits on); a
         # startup that fails ends the server process (startup is awaited
@@ -746,7 +802,7 @@ class Probe:
             self.log(
                 f"     FAIL/{why}  guard_saw={saw_code} acted={acted}  {r.detail[:80]}"
             )
-            stop_server(self.log)
+            self.stop_server()
             return r
 
         # HEALTHY IS NOT THE SAME AS SOUND — and the difference is what
@@ -781,7 +837,7 @@ class Probe:
                 f"     FAIL/decode_code  latched at warm-up; skipped "
                 f"generations  guard_saw={saw_code} acted={acted}"
             )
-            stop_server(self.log)
+            self.stop_server()
             return r
 
         vision_ok: Optional[bool] = None
@@ -849,7 +905,7 @@ class Probe:
             f"     {verdict.upper()}  ok={ok} fail={bad} kv={kv:.0f}MiB "
             f"peak_wired={r.peak_wired_gb:.1f}GB guard_saw={saw_code} acted={acted}"
         )
-        stop_server(self.log)
+        self.stop_server()
         return r
 
     def write_back(self, res: ModelResult) -> None:
@@ -1121,7 +1177,12 @@ class Probe:
         rec = WIRED_RECORDER
         if rec.exists():
             self.rec = subprocess.Popen(
-                [sys.executable, str(rec), "--label", "ctxprobe", "--hz", "10"],
+                [
+                    sys.executable,
+                    str(rec),
+                    *("--label", "ctxprobe", "--hz", "10"),
+                    *("--pid-file", str(self.base / RUNG_PID_FILE)),
+                ],
                 cwd=self.base,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -1138,7 +1199,7 @@ class Probe:
         finally:
             if self.rec:
                 self.rec.terminate()
-            stop_server(self.log)
+            self.stop_server()
             (LLMVP / "active_config.txt").write_text(self.prev_pointer)
             self.log(f"\nserver DOWN; active_config restored to {self.prev_pointer}")
 

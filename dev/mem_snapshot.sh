@@ -8,6 +8,12 @@
 # relays, the LLMVP server, or the compressor/swap. Captures per-process DIRTY
 # footprint (vmmap --summary) since top's "used" is inflated by file cache on
 # unified memory (see memory: top-used-inflated-on-unified-memory).
+#
+# No process is looked up by name (2026-12-21; this snapshot counted, hunted and
+# picked processes with pgrep and `ps | grep` until then): orphans are found by
+# parentage (adopted by launchd, pid 1), zombies by state, the footprint suspects
+# are the largest by RSS, and the processes given as arguments are added to them.
+#   usage: bash dev/mem_snapshot.sh [pid ...]
 set -u
 TS=$(date +%Y%m%dT%H%M%S)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,17 +42,13 @@ top -l 1 -o mem -n 35 -stats pid,command,mem,rprvt,vprvt,vsize,threads 2>/dev/nu
 sec "TOP 40 BY RSS with FULL command (spot orphans/leaks)"
 ps -Ao rss,pid,ppid,%mem,etime,command -m 2>/dev/null | head -41
 
-sec "PROCESS COUNTS by class (orphan accumulation)"
-for pat in "com.docker" "docker" "vpnkit" "qemu" "rosetta" "Virtualization" "llmvp" "run_pilot" "python" "node" "npx" "exa-mcp" "mcp" "setsid" "/bin/sh -c"; do
-  n=$(pgrep -fil "$pat" 2>/dev/null | wc -l | tr -d ' ')
-  echo "  ${pat}: ${n}"
-done
+sec "ORPHANS (adopted by launchd, pid 1), this user's, by RSS"
+ps -U "$(id -u)" -o pid=,ppid=,rss=,etime=,command= 2>/dev/null \
+  | awk '$2 == 1' | sort -k3 -rn | head -40 | cut -c1-160
+echo "  orphans in all: $(ps -U "$(id -u)" -o ppid= 2>/dev/null | awk '$1 == 1' | wc -l | tr -d ' ')"
 
-sec "ORPHAN RELAY HUNT (docker-exec / MCP / npx / setsid / PTY)"
-ps aux 2>/dev/null | grep -iE "docker exec|exa-mcp|npx|mcp-server|terminal|setsid|pty|frotz" | grep -v grep || echo "(none)"
-
-sec "ZOMBIE / DEFUNCT"
-ps aux 2>/dev/null | grep -iE "<defunct>|[[:space:]]Z[[:space:]]" | grep -v grep || echo "(none)"
+sec "ZOMBIE / DEFUNCT (state Z)"
+ps -Ao pid=,ppid=,stat=,command= 2>/dev/null | awk '$3 ~ /^Z/' | grep . || echo "(none)"
 
 sec "DOCKER: system df -v (images/containers/volumes/build cache)"
 docker system df -v 2>/dev/null | head -70 || echo "(docker unavailable)"
@@ -67,17 +69,15 @@ for f in "$HOME/Library/Group Containers/group.com.docker/settings-store.json" "
 done
 
 sec "PER-PROCESS DIRTY FOOTPRINT (vmmap --summary) — the accurate memory a process actually holds"
-# Top RSS processes among the suspects: docker VM/backend + llmvp python + any agent python.
-SUSPECT_PIDS=$(ps -Ao rss,pid,command -m 2>/dev/null | grep -iE "com.docker|docker|vpnkit|Virtualization|llmvp|run_pilot|python|node" | grep -v grep | head -8 | awk '{print $2}')
+# The 8 largest by RSS, and the pids given.
+SUSPECT_PIDS="$(ps -Ao rss=,pid= -m 2>/dev/null | head -8 | awk '{print $2}') $*"
 for p in $SUSPECT_PIDS; do
   cmd=$(ps -o command= -p "$p" 2>/dev/null | cut -c1-90)
   echo "──────── pid $p — $cmd ────────"
   vmmap --summary "$p" 2>/dev/null | grep -iE "Physical footprint|dirty|swapped|region|TOTAL" | head -12 || echo "  (vmmap unavailable for $p)"
 done
 
-sec "LLMVP server health (RSS + instances)"
-LLMVP_PID=$(pgrep -fi "llmvp" | head -1)
-[ -n "${LLMVP_PID:-}" ] && ps -o pid,rss,%mem,etime,command -p "$LLMVP_PID" 2>/dev/null
+sec "LLMVP server health (instances; its process is among the pids given, if given)"
 curl -s -m4 -X POST http://localhost:8008/graphql -H 'Content-Type: application/json' \
   -d '{"query":"{ health { availableInstances } }"}' 2>/dev/null | head -c 200; echo
 
