@@ -52,7 +52,8 @@ polish_gate: #FlowDefinition & {
 		polish_findings:    {type: "string", from: "context.polish_findings",    optional: true}
 		// The triage verdict: the same findings, rephrased as target state and
 		// each carrying its route and, a functional one, its pass description.
-		// harvest prefers this over polish_findings.
+		// The harvest files only these; polish_findings reach the operator,
+		// verbatim, when no usable verdict came back (triage_failure below).
 		triaged_findings:   {type: "string", from: "context.triaged_findings",   optional: true}
 		// Why no triage verdict could be used, after the named repairs and a
 		// re-ask (route_polish_findings); "" when one was. The harvest reads

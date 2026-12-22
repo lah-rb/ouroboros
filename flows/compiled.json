@@ -11741,7 +11741,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -11777,7 +11778,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},
@@ -21370,7 +21372,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -21406,7 +21409,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},
@@ -22839,7 +22843,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -22875,7 +22880,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},
@@ -24308,7 +24314,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -24344,7 +24351,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},

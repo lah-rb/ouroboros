@@ -400,3 +400,53 @@ def test_the_gate_asks_triage_again_with_what_was_wrong():
     asked = _render("triage_findings", {**_triage_accumulator({}), "triage_note": note})
     assert note in asked
     assert note not in _render("triage_findings", _triage_accumulator({}))
+
+
+# ── E2: no functional goal without a pass description ─────────────────
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "mission_control",
+        "mission_control_contracted",
+        "mission_control_integrated",
+        "mission_control_swarm",
+    ],
+)
+def test_a_failed_triage_reaches_the_harvest_and_files_nothing(control):
+    """Through the gate's returns and the control flow's dispatch and
+    harvest steps as compiled: the harvest sees triage_failure and files
+    none of conclude's complaints, where the untriaged fallback filed them
+    all without pass descriptions."""
+    import asyncio
+
+    from agent.actions.polish_actions import action_harvest_polish_findings
+    from agent.runtime import _build_step_input
+    from tests.conftest import compiled_flow, load_compiled_flow
+
+    first = _route_with("no json", polish_findings=_REPORTED)
+    second = _route_with(
+        "no json",
+        polish_findings=_REPORTED,
+        triage_attempts=first.context_updates["triage_attempts"],
+    )
+    gate_context = {"polish_findings": _REPORTED, **second.context_updates}
+    returned = {
+        name: gate_context.get(spec["from"].removeprefix("context."))
+        for name, spec in compiled_flow("polish_gate")["returns"].items()
+    }
+    flow = load_compiled_flow(control)
+    published = {k: returned[k] for k in flow.steps["dispatch_polish_gate"].publishes}
+    m = _mission()
+    step = flow.steps["harvest_polish_findings"]
+    out = asyncio.run(
+        action_harvest_polish_findings(
+            _build_step_input(
+                step, "harvest_polish_findings", flow, {"mission": m, **published}, {}
+            )
+        )
+    )
+    assert out.result["triage_failed"] is True
+    assert not m.goals
+    assert "not valid JSON" in m.notes[0].content

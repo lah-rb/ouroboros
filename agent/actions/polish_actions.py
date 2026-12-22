@@ -28,7 +28,7 @@ from agent.goal_factory import (
     pass_criteria_of,
     quality_goal,
 )
-from agent.persistence.models import goal_statement
+from agent.persistence.models import NoteRecord, OperatorWarningTag, goal_statement
 
 logger = logging.getLogger(__name__)
 
@@ -356,6 +356,17 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     entirely satisfied pass re-enter forever. (This is deliberately NOT the
     vacuous-verification rule, which fails a gate that had zero CHECKABLE
     items; here the checkable item was the session, and it happened.)
+
+    ONLY TRIAGED FINDINGS ARE FILED. When the gate returns no usable triage
+    verdict (triage_failure: a reply neither a named repair nor a re-ask
+    could make usable; or none at all for the findings conclude reported),
+    nothing is filed from this entry, and the operator is told loudly
+    (_triage_failed). The fallback this replaces filed conclude's raw
+    complaints: in complaint phrasing, unrouted, and every functional one
+    without a pass description, against the rule that every functional goal
+    gets one where it is made. On loop 3 of qwen3.8's open polish arm
+    (2026-12-21) its implementer wrote weak checks of its own and loops 4
+    and 5 found the same problem again.
     """
     from agent.actions.mission_actions import _quality_finding_signature
 
@@ -363,32 +374,14 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     if not mission:
         return StepOutput(result={"done": True}, observations="No mission")
 
-    # Prefer the TRIAGED findings: same findings, rephrased as target state
-    # and each carrying a route. Falls back to the blind conclude output when
-    # triage did not run (an older mission, or a flow set without the step) —
-    # those are all "fix", which is exactly the pre-triage behaviour.
     triaged = step_input.context.get("triaged_findings")
+    failure = str(step_input.context.get("triage_failure") or "").strip()
     blind = _findings(step_input.context.get("polish_findings"))
-    if triaged:
-        findings = _findings(triaged)
-    else:
-        findings = blind
-        if blind:
-            # The fallback is CORRECT — never drop a consumer's findings
-            # because a routing step failed — but it must not be quiet. On the
-            # first live entry a formatter bug fed triage an empty list, it
-            # truthfully reported "the user reported nothing", and this
-            # fallback filed the untriaged complaints exactly as before. The
-            # gate looked healthy from every angle: the step ran, it logged,
-            # the goals landed. WARNING, because "triage ran and found
-            # nothing" and "triage produced nothing usable" are the same shape
-            # from outside, and only one of them is fine.
-            logger.warning(
-                "polish harvest: triage produced no routed findings but "
-                "conclude reported %d — filing them UNTRIAGED (complaint "
-                "phrasing, no design routing). Check the triage step.",
-                len(blind),
-            )
+    if blind and not failure and not triaged:
+        failure = "the gate returned no triage verdict"
+    if failure:
+        return _triage_failed(mission, failure, blind)
+    findings = _findings(triaged)
     designed = list(getattr(mission, "polish_designed", None) or [])
     directives: list[str] = []
     existing = {
@@ -413,7 +406,7 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         )
         # The pass description triage wrote from the consumer's session
         # (route_polish_findings has already warned about any functional
-        # finding without one). The untriaged fallback carries none.
+        # finding without one).
         criteria = (pass_criteria_of(finding) or "") if cls == "functional" else ""
         route = str(finding.get("route", "") or "").lower()
         # "docs": a documentation remedy (GoalRecord.docs_remedy). Filed like
@@ -522,6 +515,56 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
                 else "the consumer asked for no changes"
             )
         ),
+        context_updates={"mission": mission},
+    )
+
+
+#: The operator-warning tag of _triage_failed's note.
+_POLISH_TRIAGE_TAG: OperatorWarningTag = "polish_triage"
+
+
+def _triage_failed(mission: Any, failure: str, blind: list[dict]) -> StepOutput:
+    """Book a polish entry whose findings could not be triaged, filing none,
+    and tell the operator: an ERROR in the run log and a mission note tagged
+    ``polish_triage`` (`mission status` lists it under "Warnings") that
+    carries conclude's findings verbatim, so nothing the person said is lost.
+
+    Not the alternative of writing each finding's pass description through
+    a second step: the pass description of a polish finding is triage's,
+    the one step that sees the session, the design and the docs together,
+    and a second writer would file complaint-phrased, unrouted goals, the
+    defect triage exists to prevent. A triage that failed its repair and
+    its re-ask is a model fault to see, not to file around. The entry is
+    booked (polish_max_entries bounds the loop either way); quality_verified
+    is left as it is, so a later entry runs a fresh consumer session when
+    the budget allows."""
+    listed = "\n".join(
+        f"- ({f.get('class') or 'functional'}) "
+        f"{str(f.get('description') or f.get('finding') or '').strip()}"
+        for f in blind
+    )
+    message = (
+        f"Polish entry: triage failed ({failure}); none of the "
+        f"{len(blind)} finding(s) the consumer reported was filed."
+    )
+    logger.error("polish harvest: %s", message)
+    mission.notes.append(
+        NoteRecord(
+            content=f"{message}\nWhat the consumer reported:\n{listed or '(nothing)'}",
+            tags=[_POLISH_TRIAGE_TAG, "polish_gate", "triage_findings"],
+            source_flow="polish_gate",
+        )
+    )
+    mission.polish_entries = int(getattr(mission, "polish_entries", 0) or 0) + 1
+    return StepOutput(
+        result={
+            "created": 0,
+            "reopened": 0,
+            "designed": 0,
+            "entry": mission.polish_entries,
+            "triage_failed": True,
+        },
+        observations=message,
         context_updates={"mission": mission},
     )
 

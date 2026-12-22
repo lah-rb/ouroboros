@@ -132,13 +132,22 @@ def test_harvest_lands_functional_goals_and_forces_a_re_gate():
 
     m = _mission(top_phase="polish")
     m.quality_verified = True
-    findings = (
-        '[{"description": "the help text never mentions save", "class": "functional"},'
-        ' {"description": "the prose is flat in the second room", "class": "quality"}]'
-    )
+    triaged = [
+        {
+            "description": "the help text mentions saving",
+            "class": "functional",
+            "route": "fix",
+            "pass_criteria": "The user types `help`; its answer names `save`.",
+        },
+        {
+            "description": "the second room's prose is as vivid as the first's",
+            "class": "quality",
+            "route": "fix",
+        },
+    ]
     asyncio.run(
         action_harvest_polish_findings(
-            StepInput(context={"mission": m, "polish_findings": findings}, params={})
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     landed = [g for g in m.goals if g.origin == "polish_gate"]
@@ -154,17 +163,17 @@ def test_a_repeated_finding_reopens_rather_than_duplicating():
     from agent.models import StepInput
 
     m = _mission(top_phase="polish", polish_max_entries=2)
-    finding = '[{"description": "the help text never mentions save"}]'
+    triaged = [{"description": "the help text mentions saving", "route": "fix"}]
     asyncio.run(
         action_harvest_polish_findings(
-            StepInput(context={"mission": m, "polish_findings": finding}, params={})
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     for g in m.goals:
         g.status = "complete"
     asyncio.run(
         action_harvest_polish_findings(
-            StepInput(context={"mission": m, "polish_findings": finding}, params={})
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     polish_goals = [g for g in m.goals if g.origin == "polish_gate"]
@@ -353,27 +362,35 @@ def test_a_design_finding_is_not_re_routed_on_a_later_entry():
     assert m.polish_entries == 2
 
 
-def test_untriaged_findings_still_land_as_before():
-    """A mission that predates triage, or a flow set without the step, must
-    behave exactly as it did — every finding a fix goal."""
+def test_findings_without_a_triage_verdict_file_nothing_and_warn_the_operator():
+    """The untriaged fallback filed conclude's raw complaints, every
+    functional one without a pass description (loop 3 of qwen3.8's open
+    polish arm, 2026-12-21). Without a verdict nothing is filed; the findings
+    go to the operator, verbatim, under "Warnings"."""
     import asyncio
 
     from agent.actions.polish_actions import action_harvest_polish_findings
     from agent.models import StepInput
+    from agent.persistence.models import OPERATOR_WARNING_TAGS
 
     m = _mission(top_phase="polish")
+    m.quality_verified = True
     findings = (
         '[{"description": "the help text never mentions save", "class": "functional"}]'
     )
-    asyncio.run(
+    out = asyncio.run(
         action_harvest_polish_findings(
             StepInput(context={"mission": m, "polish_findings": findings}, params={})
         )
     )
-    assert [g.description for g in m.goals if g.origin == "polish_gate"] == [
-        "the help text never mentions save"
-    ]
+    assert out.result["triage_failed"] is True
+    assert not [g for g in m.goals if g.origin == "polish_gate"]
     assert not m.pending_directive
+    (note,) = m.notes
+    assert set(note.tags) & set(OPERATOR_WARNING_TAGS)
+    assert "the help text never mentions save" in note.content
+    assert m.polish_entries == 1, "the entry is booked"
+    assert m.quality_verified is True, "nothing landed, nothing to re-gate"
 
 
 def test_the_formatter_accepts_the_raw_string_conclude_emits():
@@ -392,9 +409,9 @@ def test_the_formatter_accepts_the_raw_string_conclude_emits():
     assert "reported nothing" not in out
 
 
-def test_an_empty_triage_falls_back_loudly(caplog):
-    """The fallback must stay — never drop a consumer's findings — but it must
-    be visible, or a broken triage is indistinguishable from a clean run."""
+def test_a_failed_triage_files_nothing_and_says_why(caplog):
+    """The gate's triage_failure (a reply no named repair or re-ask made
+    usable) is never taken for "nothing found", and never filed around."""
     import asyncio
     import logging
 
@@ -405,7 +422,7 @@ def test_an_empty_triage_falls_back_loudly(caplog):
     findings = (
         '[{"description": "the help text never mentions save", "class": "functional"}]'
     )
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.ERROR):
         asyncio.run(
             action_harvest_polish_findings(
                 StepInput(
@@ -413,13 +430,15 @@ def test_an_empty_triage_falls_back_loudly(caplog):
                         "mission": m,
                         "polish_findings": findings,
                         "triaged_findings": [],
+                        "triage_failure": "it is not valid JSON (the fault)",
                     },
                     params={},
                 )
             )
         )
-    assert [g for g in m.goals if g.origin == "polish_gate"], "findings must survive"
-    assert any("UNTRIAGED" in r.message for r in caplog.records)
+    assert not m.goals
+    assert "it is not valid JSON (the fault)" in m.notes[0].content
+    assert any("triage failed" in r.message for r in caplog.records)
 
 
 # ── pass descriptions, written from the consumer's session ────────────

@@ -789,10 +789,11 @@ class FailedAttempt(BaseModel):
 
 
 #: Note tags that warn the operator: a fault of the run that only the operator
-#: can fix (``token_limit``: a step's reply was cut at its token limit). Every
-#: other note is a working note for the agent. `mission status` lists the
-#: newest notes carrying one of these under "Warnings".
-OperatorWarningTag = Literal["token_limit"]
+#: can fix (``token_limit``: a step's reply was cut at its token limit;
+#: ``polish_triage``: a polish entry's findings could not be triaged and none
+#: was filed). Every other note is a working note for the agent. `mission
+#: status` lists the newest notes carrying one of these under "Warnings".
+OperatorWarningTag = Literal["token_limit", "polish_triage"]
 OPERATOR_WARNING_TAGS: tuple[str, ...] = get_args(OperatorWarningTag)
 
 

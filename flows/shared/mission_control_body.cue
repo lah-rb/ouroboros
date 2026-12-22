@@ -703,7 +703,7 @@ _mission_control: {
 					{condition: "true", transition: "harvest_polish_findings"},
 				]
 			}
-			publishes: ["polish_findings", "consumer_report", "experience_summary", "triaged_findings"]
+			publishes: ["polish_findings", "consumer_report", "experience_summary", "triaged_findings", "triage_failure"]
 		}
 
 		// Books the entry whether or not anything was found: a consumer who
@@ -715,7 +715,7 @@ _mission_control: {
 			description: "Create/re-open goals from the consumer's experience"
 			context: {
 				required: ["mission"]
-				optional: ["polish_findings", "consumer_report", "experience_summary", "triaged_findings"]
+				optional: ["polish_findings", "consumer_report", "experience_summary", "triaged_findings", "triage_failure"]
 			}
 			resolver: {
 				type: "rule"
