@@ -118,6 +118,7 @@ BESIDE_QUESTION = "Transcribe every cell of this table, row by row."
 TEXT_PERSONA = "default"
 WATCH = (
     "not served",
+    "stale KV",
     "fallback",
     "🧯",
     "scrubbed",
@@ -560,6 +561,61 @@ def compare_layouts(reference: dict, other: dict) -> dict | None:
     return None
 
 
+def compare_subject_layouts(reference: dict, other: dict) -> dict | None:
+    """compare_layouts for a run whose neighbour's staged cells differ in kind
+    from the reference's (an image-free control: text where the reference has
+    an image): None when both found the same seats, used the same two, saw the
+    subject's first answer row at the same position, wrote as many cells on the
+    neighbour's seat by then, and ran the same cache operations on the
+    subject's sequence one for one. The neighbour is staged before the subject
+    takes its seat, so with as many neighbour cells the subject's land where
+    they did."""
+    for key in ("seats_at_start", "neighbour_seq", "request_seq", "prompt_end"):
+        if reference[key] != other[key]:
+            return {
+                "what": key,
+                "reference": reference[key],
+                "other": other[key],
+                "line": f"{key} {reference[key]} against {other[key]}",
+            }
+    for name, layout in (("reference", reference), ("other", other)):
+        if not layout.get("answer_seen"):
+            return {
+                "what": "answer_seen",
+                "line": f"the {name} run wrote no answer row, so its prompt's "
+                "end is unknown",
+            }
+    seq = str(reference["neighbour_seq"])
+    cells = [
+        layout["cells_written_by_prompt_end"].get(seq, 0)
+        for layout in (reference, other)
+    ]
+    if cells[0] != cells[1]:
+        return {
+            "what": "neighbour cells",
+            "reference": cells[0],
+            "other": cells[1],
+            "line": f"the neighbour wrote {cells[0]} cells against {cells[1]}",
+        }
+
+    def own(layout) -> list:
+        subject = layout["request_seq"]
+        return [
+            op
+            for op in layout["prompt_ops"]
+            if (
+                op["op"] == "decode"
+                and any(subject in _owners(r[0]) for r in op["rows"])
+            )
+            or subject in (op.get("seq"), op.get("dst"))
+        ]
+
+    apart = compare_layouts(
+        dict(reference, prompt_ops=own(reference)), dict(other, prompt_ops=own(other))
+    )
+    return None if apart is None else dict(apart, line="subject's " + apart["line"])
+
+
 #: The arms of the gate, in the order they run. beside_text is required;
 #: beside_image runs only when the model can serve two vision streams at once.
 GATE_ARMS = ("beside_text", "beside_image")
@@ -746,6 +802,9 @@ def judge_gate(
     fails. Returns {"pass", "failures": one line each, "arms": per arm its
     verdict, "skipped", "reference_repeats", "layout_floor": per arm, "eps"}."""
     failures: list = []
+    for which, run in (("reference", reference), ("reference again", again)):
+        if "error" in run:
+            failures.append(f"{which}: the request failed: {run['error']}")
     ref_text = reference.get("text") or ""
     _served(failures, "reference", reference)
     if not ref_text:
@@ -763,6 +822,9 @@ def judge_gate(
             if name == "beside_text":
                 failures.append(f"beside_text: not run ({why})")
             continue
+        if "error" in arms[name]:
+            failures.append(f"{name}: a run failed: {arms[name]['error']}")
+            continue
         lines, verdicts[name] = judge_arm(name, arms[name], eps=eps)
         failures += lines
         apart = first_difference(ref_text, arms[name]["held"].get("text") or "")
@@ -776,6 +838,132 @@ def judge_gate(
         "layout_floor": floor,
         "eps": eps,
     }
+
+
+def judge_against_control(
+    name: str, reference: dict, scored: dict, image: dict, control: dict, *, eps: float
+) -> tuple:
+    """The control-matched judgement (onboarding/margin_rule.against_control):
+    ``image`` and ``control``, each forced to ``reference``'s tokens and read at
+    ``scored``'s top ids (the reference forced to its own tokens), against each
+    other. Returns (failure lines, the record: both runs' forced figures and the
+    comparison)."""
+    from onboarding.margin_rule import (
+        FLIP_BEYOND,
+        MIN_POSITIONS,
+        NOT_FORCED,
+        SHORT,
+        WIDER,
+        against_control,
+        forced_agreement,
+    )
+
+    ref = [{"tokens": reference["tokens"], "rows": scored["rows"]}]
+    figures = {
+        run: forced_agreement(
+            ref, [{"tokens": r["tokens"], "rows": r["rows"]}], eps=eps
+        )
+        for run, r in (("image", image), ("control", control))
+    }
+    cmp = against_control(figures["image"], figures["control"], eps=eps)
+    failures: list = []
+    if scored["tokens"] != reference["tokens"]:
+        failures.append(f"{name}: the reference's scoring run did not take its tokens")
+    if cmp["breach"] == NOT_FORCED:
+        failures.append(f"{name}: a forced run did not take the reference's tokens")
+    elif cmp["breach"] == SHORT:
+        failures.append(f"{name}: fewer than {MIN_POSITIONS} positions to compare")
+    elif cmp["breach"] == WIDER:
+        over = ", ".join(
+            f"{k} {v['subject']} > {v['bound']} (control {v['control']})"
+            for k, v in cmp["spread"].items()
+            if v["subject"] > v["bound"]
+        )
+        failures.append(
+            f"{name}: the image moved the subject's logits further than its "
+            f"image-free control: {over}"
+        )
+    elif cmp["breach"] == FLIP_BEYOND:
+        first = cmp["flips_beyond"][0]
+        failures.append(
+            f"{name}: the subject's top token left the reference's at "
+            f"{len(cmp['flips_beyond'])} position(s) clearer than any the control "
+            f"left ({cmp['flip_bound']}): first token {first['position']}, margin "
+            f"{first['margin']}"
+        )
+    return failures, {**figures, "comparison": cmp}
+
+
+def judge_neighbour_arm(name: str, runs: dict, *, eps: float, served: bool) -> tuple:
+    """The neighbour scenario's staged arm (control_runs): A's held reference
+    must not be empty and must repeat; every run must have laid A's prompt out
+    as the held reference did (the control: compare_subject_layouts); the image
+    neighbour and the control must have decoded beside A, the control on the
+    image neighbour's tokens; then judge_against_control. Returns (failure
+    lines, the record)."""
+    failures: list = []
+    held, held_again = runs["held"], runs["held_again"]
+    if served:
+        for run, r in runs.items():
+            _served(failures, f"{name} {run}", r)
+    held_text = held.get("text") or ""
+    if not held_text:
+        failures.append(f"{name}: the held reference is empty")
+    if (
+        held_text != (held_again.get("text") or "")
+        or held["tokens"] != held_again["tokens"]
+    ):
+        failures.append(f"{name}: the held reference does not repeat")
+    for run, r in runs.items():
+        if run == "held":
+            continue
+        compare = (
+            compare_subject_layouts if run == "control_forced" else compare_layouts
+        )
+        apart = compare(held["layout"], r["layout"])
+        if apart is not None:
+            failures.append(
+                f"{name}: {run} laid A's prompt out otherwise than the held "
+                f"reference ({apart['line']})"
+            )
+    for run in ("arm", "arm_forced", "control_forced"):
+        if not (runs[run].get("overlap") or {}).get("neighbour_decoding_beside"):
+            failures.append(f"{name}: in {run} the neighbour never decoded beside A")
+    image_ids = (runs["arm_forced"].get("neighbour") or {}).get("token_ids")
+    control_ids = (runs["control_forced"].get("neighbour") or {}).get("token_ids")
+    if image_ids != control_ids:
+        failures.append(
+            f"{name}: the control's neighbour did not decode the image neighbour's "
+            "tokens"
+        )
+    lines, record = judge_against_control(
+        name,
+        held,
+        runs["held_scored"],
+        runs["arm_forced"],
+        runs["control_forced"],
+        eps=eps,
+    )
+    return failures + lines, record
+
+
+def judge_install_arm(name: str, runs: dict, *, eps: float) -> tuple:
+    """The install arm (install_runs): each forced run had A decoding when the
+    work beside it began, and A beside the image install against A beside the
+    text read (judge_against_control), both forced to A alone's tokens."""
+    failures: list = []
+    for run in ("install_forced", "install_control_forced"):
+        if not runs[run]["overlap"].get("neighbour_live_at_start"):
+            failures.append(f"{name}: in {run} A was not decoding when the work began")
+    lines, record = judge_against_control(
+        name,
+        runs["idle"],
+        runs["idle_scored"],
+        runs["install_forced"],
+        runs["install_control_forced"],
+        eps=eps,
+    )
+    return failures + lines, record
 
 
 async def text_completion(prompt: str, max_tokens: int):
@@ -887,10 +1075,9 @@ class Neighbour:
             )
         except Exception as exc:  # noqa: BLE001 -- an OCR model looping on text
             return {"error": f"{type(exc).__name__}: {exc}"}
-        return {
-            "text_head": text[:200],
-            "tokens": len(getattr(self.seat, "_last_completion_tokens", None) or []),
-        }
+        ids = list(getattr(self.seat, "_last_completion_tokens", None) or [])
+        # the tokens it took: an image-free control is forced to them (ControlSpec)
+        return {"text_head": text[:200], "tokens": len(ids), "token_ids": ids}
 
     async def release(self, backend) -> None:
         engine = backend._engine
@@ -903,13 +1090,32 @@ class Neighbour:
             await backend.release_instance(self.seat)
 
 
-async def stage_neighbour(backend, a, kind: str, other: bytes) -> Neighbour:
+@dataclass
+class ControlSpec:
+    """An image-free neighbour of an image neighbour's shape: ``cells`` text
+    cells staged on its seat (as many as the image neighbour's prompt and image
+    took), then ``tail`` prefilled (the image neighbour's tokens after its
+    image) and ``tokens`` decoded, forced (the image neighbour's own answer), so
+    its rows beside the subject are the image neighbour's, step for step; only
+    what its staged cells hold differs."""
+
+    cells: int
+    tail: list
+    tokens: list
+
+
+async def stage_neighbour(
+    backend, a, kind: str, other: bytes, control: ControlSpec | None = None
+) -> Neighbour:
     """The arm's neighbour on the next seat, staged and held (the caller holds
     generation_guard). ``kind`` "text": the text path's prompt for
     NEIGHBOUR_TEXT at effort 0 (core.inference._prepare_text) on the text
     persona's head, read onto the seat but for its last token; "image": ``other``
     and a.beside_question installed as a batched vision request installs them
-    (install_image), its tokens after the image held back."""
+    (install_image), its tokens after the image held back; "control": an
+    image-free neighbour shaped by ``control`` on the vision persona's (empty)
+    head, its text read by the same control ops (its stream is forced by the
+    caller's tap: staged_run)."""
     from core.inference import _gen_options, _prepare_text, _vision_options
     from inference.vision_text import stop_strings
 
@@ -924,6 +1130,21 @@ async def stage_neighbour(backend, a, kind: str, other: bytes) -> Neighbour:
     backend._vision_installing.add(id(seat))
     neighbour = Neighbour(kind, seat, persona, [], None, a.beside_tokens)
     try:
+        if kind == "control":
+            await asyncio.wrap_future(
+                engine.control(lambda: engine.prepare_seat(seat, persona))
+            )
+            base = backend.tokenize(NEIGHBOUR_CONTROL + " ")
+            text = (base * (control.cells // max(1, len(base)) + 1))[: control.cells]
+            await asyncio.wrap_future(
+                engine.control(lambda: engine.eval_tokens_on_slot(seat, text))
+            )
+            neighbour.tail = list(control.tail)
+            neighbour.options = _vision_options(
+                stop_strings(backend.config.model.family), nested_guard=True
+            )
+            neighbour.max_tokens = len(control.tokens)
+            return neighbour
         if plan is None:
             neighbour.tail = await install_image(
                 backend, seat, other, a.beside_question
@@ -1026,6 +1247,156 @@ async def run_beside(engine, request, neighbour: Neighbour, start, poll_s=0.001)
     return got, theirs_result, ov
 
 
+# ── faults, injected to check that the gates catch real errors ─────────
+#
+# The operator, 2026-12-21: "Have it built and checked against the 3060 and
+# report if it can catch real errors." MEASUREMENT ONLY: --fault wraps the
+# engine at run time in this probe and touches no production code.
+
+#: The faults --fault injects.
+#:   leak            the neighbour's cells copied into the subject's sequence
+#:                   (those below the subject's end): what a seat issued twice,
+#:                   or a copy onto the wrong seat, does to it
+#:   perturb         the middle third of the subject's cells removed: its KV
+#:                   damaged after its prompt
+#:   perturb-always  the same removal on EVERY stream, the references' and
+#:                   the neighbours' included, once its prompt is in: a fault
+#:                   in every request's own path rather than interference
+#:   positions       every image installed three positions past where its
+#:                   seat ends
+#:   stale           every seat prepared for an image left holding eight cells
+#:                   its record does not know: a seat no one cleared (the
+#:                   2026-08-26 incident: "a seq holding 2,784 stale KV
+#:                   positions while slot.n_tokens said 0")
+#: leak and perturb are INTERFERENCE: they fire once, when work beside the
+#: subject begins while it decodes, in the runs the caller arms (keyed): V3's
+#: arms (any neighbour decoding beside the image request), the neighbour
+#: scenario's image arm and its install arm, never an image-free control.
+FAULTS = ("leak", "perturb", "perturb-always", "positions", "stale")
+KEYED = ("leak", "perturb")
+#: The cells a stale seat holds.
+STALE_CELLS = 8
+#: How far past its seat's end the positions fault puts an image.
+POSITION_SHIFT = 3
+
+
+class Faults:
+    """--fault's injector (FAULTS). ``fired``: where each firing landed."""
+
+    def __init__(self, name: str | None) -> None:
+        if name is not None and name not in FAULTS:
+            raise ValueError(f"no fault {name!r}: the faults are {FAULTS}")
+        self.name = name
+        self.fired: list = []
+
+    @contextlib.contextmanager
+    def everywhere(self, engine):
+        """For the whole run: positions and stale, on every image install and
+        every seat prepared for an image; perturb-always, on every stream once,
+        after the first decode that finds it decoding (its prompt is in)."""
+        if self.name == "perturb-always":
+            ctx = engine._llama._ctx
+            decode = ctx.decode
+            done: list = []  # the streams themselves: an id() is reused once freed
+
+            def perturbed(batch, _decode=decode):
+                ret = _decode(batch)
+                for st in list(engine._streams.values()):
+                    if st.phase.name == "DECODING" and not any(st is d for d in done):
+                        done.append(st)
+                        self._fire(engine, int(st.slot.seq), None)
+                return ret
+
+            with shadowed(ctx, "decode", perturbed):
+                yield
+        elif self.name == "positions":
+            image = engine.eval_image_on_slot
+
+            def shifted(slot, n_cells, decode, _image=image):
+                self.fired.append({"fault": "positions", "seq": int(slot.seq)})
+                return _image(slot, n_cells, lambda pos: decode(pos + POSITION_SHIFT))
+
+            with shadowed(engine, "eval_image_on_slot", shifted):
+                yield
+        elif self.name == "stale":
+            prepare = engine.prepare_seat
+
+            def dirty(slot, persona, head=None, _prepare=prepare):
+                (
+                    _prepare(slot, persona)
+                    if head is None
+                    else _prepare(slot, persona, head)
+                )
+                if persona == "vision":
+                    # cells the seat's record does not know, as an uncleared seat
+                    # holds them (engine._eval_tokens leaves the record alone)
+                    engine._eval_tokens(
+                        int(slot.seq), int(slot.n_tokens), [0] * STALE_CELLS, "fault"
+                    )
+                    self.fired.append({"fault": "stale", "seq": int(slot.seq)})
+
+            with shadowed(engine, "prepare_seat", dirty):
+                yield
+        else:
+            yield
+
+    def _fire(self, engine, subject: int, neighbour: int | None) -> None:
+        ctx = engine._llama._ctx
+        end = int(ctx.memory_seq_pos_max(subject))
+        if self.name == "leak":
+            ctx.memory_seq_cp(neighbour, subject, 0, end)
+            where = {"from": neighbour, "below": end}
+        else:
+            lo, hi = end // 3, 2 * end // 3
+            ctx.memory_seq_rm(subject, lo, hi)
+            where = {"removed": [lo, hi]}
+        self.fired.append({"fault": self.name, "subject": subject, **where})
+
+    @contextlib.contextmanager
+    def around(self, engine, subject, neighbour=None, *, armed: bool):
+        """One run: ``subject`` (its seat) and ``neighbour`` (the seat beside it,
+        or None). An armed keyed fault fires once, after the first decode that
+        holds a row of the neighbour while the subject decodes, or after an
+        image installs on another seat while it does."""
+        if self.name not in KEYED or not armed:
+            yield
+            return
+        ctx = engine._llama._ctx
+        state = {"done": False}
+
+        def decoding() -> bool:
+            return any(
+                s.slot is subject and s.phase.name == "DECODING"
+                for s in list(engine._streams.values())
+            )
+
+        decode = ctx.decode
+
+        def watched(batch, _decode=decode):
+            rows = batch_runs(batch)
+            ret = _decode(batch)
+            if not state["done"] and neighbour is not None and decoding():
+                if int(neighbour.seq) in {s for r in rows for s in _owners(r[0])}:
+                    state["done"] = True
+                    self._fire(engine, int(subject.seq), int(neighbour.seq))
+            return ret
+
+        image = engine.eval_image_on_slot
+
+        def installed(slot, n_cells, decode_image, _image=image):
+            out = _image(slot, n_cells, decode_image)
+            if not state["done"] and slot is not subject and decoding():
+                state["done"] = True
+                self._fire(engine, int(subject.seq), int(slot.seq))
+            return out
+
+        with (
+            shadowed(ctx, "decode", watched),
+            shadowed(engine, "eval_image_on_slot", installed),
+        ):
+            yield
+
+
 async def staged_run(
     backend,
     a,
@@ -1036,6 +1407,10 @@ async def staged_run(
     tap,
     forced: list | None = None,
     ref_ids: list | None = None,
+    ntap=None,
+    control: ControlSpec | None = None,
+    faults: Faults | None = None,
+    armed: bool = False,
 ) -> dict:
     """One run of an arm: the seats put in order, the neighbour of ``kind``
     staged on the first and held, the subject (``request()``) on the second,
@@ -1047,11 +1422,13 @@ async def staged_run(
     recording the tokens the engine's own sampler takes, or, with ``forced``, a
     scoring run: the subject forced to those tokens, every position's logits
     kept (session_history_gate.compact_row), read at ``ref_ids`` (per position,
-    another run's top ids) when given. Returns the subject's answer (vision()'s
-    dict, or the text path's) with its ``tokens``, its ``layout`` (layout_of;
-    its prompt is everything the seat held at its first sample), the ``rows`` of
-    a scoring run, and in the arm the ``overlap`` and the ``neighbour``'s
-    result."""
+    another run's top ids) when given. A "control" neighbour (``control``) is
+    forced through ``ntap``, a second tap on its seat, to the image neighbour's
+    tokens. ``faults`` (Faults.around) fires there when ``armed``. Returns the
+    subject's answer (vision()'s dict, or the text path's) with its ``tokens``,
+    its ``layout`` (layout_of; its prompt is everything the seat held at its
+    first sample), the ``rows`` of a scoring run, the neighbour's ``tail``, and
+    in the arm the ``overlap`` and the ``neighbour``'s result."""
     engine = backend._engine
     other = Path(a.other_image or a.image).read_bytes()
     order = order_seats(backend)
@@ -1063,23 +1440,28 @@ async def staged_run(
         compact=forced is not None,
         ref_ids=ref_ids,
     )
+    if control is not None:
+        ntap.arm(order[0], control.tokens, compact=True)
+    faults = faults or Faults(None)
     out: dict = {}
     with seats_taken(backend) as taken, CacheTrace(engine) as trace:
-        async with backend.generation_guard():
-            neighbour = await stage_neighbour(backend, a, kind, other)
-            try:
-                if decoding:
-                    got, theirs, ov = await run_beside(
-                        engine,
-                        request,
-                        neighbour,
-                        lambda: neighbour.decode(backend),
-                    )
-                    out.update(overlap=ov, neighbour=theirs)
-                else:
-                    got = await request()
-            finally:
-                await neighbour.release(backend)
+        with faults.around(engine, order[1], order[0], armed=armed):
+            async with backend.generation_guard():
+                neighbour = await stage_neighbour(backend, a, kind, other, control)
+                out["neighbour_tail"] = list(neighbour.tail)
+                try:
+                    if decoding:
+                        got, theirs, ov = await run_beside(
+                            engine,
+                            request,
+                            neighbour,
+                            lambda: neighbour.decode(backend),
+                        )
+                        out.update(overlap=ov, neighbour=theirs)
+                    else:
+                        got = await request()
+                finally:
+                    await neighbour.release(backend)
     seqs = [int(s.seq) for s in order[:2]]
     if taken != seqs:
         raise RuntimeError(
@@ -1107,22 +1489,25 @@ async def staged_run(
     return out
 
 
-async def arm_runs(backend, a, kind: str, request, tap) -> dict:
-    """An arm's runs (staged_run) by name: ARM_RUNS, then, when the arm's
+async def arm_runs(backend, a, kind: str, request, tap, faults=None) -> dict:
+    """A V3 arm's runs (staged_run) by name: ARM_RUNS, then, when the arm's
     tokens part from its held reference's, SCORE_RUNS: the held reference
     forced to its own tokens (the reference's logits at every position), then
-    the arm forced to the same tokens, read at the reference's top ids."""
+    the arm forced to the same tokens, read at the reference's top ids. A keyed
+    fault is armed where the neighbour decodes beside the image request."""
     runs: dict = {}
     for run, decoding in ARM_RUNS:
         runs[run] = await staged_run(
-            backend, a, kind, request, decoding=decoding, tap=tap
-        )
+            backend, a, kind, request, decoding=decoding, tap=tap, faults=faults,
+            armed=decoding,
+        )  # fmt: skip
     held = runs["held"]["tokens"]
     if runs["arm"]["tokens"] != held:
         (scored, _alone), (forced_arm, _decoding) = SCORE_RUNS
         runs[scored] = await staged_run(
-            backend, a, kind, request, decoding=False, tap=tap, forced=held
-        )
+            backend, a, kind, request, decoding=False, tap=tap, forced=held,
+            faults=faults,
+        )  # fmt: skip
         runs[forced_arm] = await staged_run(
             backend,
             a,
@@ -1132,7 +1517,117 @@ async def arm_runs(backend, a, kind: str, request, tap) -> dict:
             tap=tap,
             forced=held,
             ref_ids=[r["top_ids"] for r in runs[scored]["rows"]],
+            faults=faults,
+            armed=True,
         )
+    return runs
+
+
+#: The neighbour scenario's runs beyond ARM_RUNS, in order: the held reference
+#: forced to its own tokens, then A forced to them beside the image request
+#: decoding, then beside its image-free control decoding (control_runs).
+CONTROL_RUNS = ("held_scored", "arm_forced", "control_forced")
+
+
+async def control_runs(backend, a, request, tap, ntap, faults=None) -> dict:
+    """The neighbour scenario's staged runs: ARM_RUNS with an image neighbour,
+    then CONTROL_RUNS. The control is shaped by the image arm it is matched to
+    (ControlSpec: the image neighbour's staged cells, its tail, the tokens it
+    decoded in arm_forced), so the two forced runs differ only in what the
+    neighbour's staged cells hold. A keyed fault is armed where the image
+    neighbour decodes, never in the control."""
+    runs: dict = {}
+    for run, decoding in ARM_RUNS:
+        runs[run] = await staged_run(
+            backend, a, "image", request, decoding=decoding, tap=tap,
+            faults=faults, armed=decoding,
+        )  # fmt: skip
+    held = runs["held"]["tokens"]
+    runs["held_scored"] = await staged_run(
+        backend, a, "image", request, decoding=False, tap=tap, forced=held,
+        faults=faults,
+    )  # fmt: skip
+    tops = [r["top_ids"] for r in runs["held_scored"]["rows"]]
+    runs["arm_forced"] = await staged_run(
+        backend, a, "image", request, decoding=True, tap=tap, forced=held,
+        ref_ids=tops, faults=faults, armed=True,
+    )  # fmt: skip
+    image = runs["arm_forced"]
+    theirs = image.get("neighbour") or {}
+    if "token_ids" not in theirs:
+        raise RuntimeError(
+            f"the image neighbour gave no tokens to match a control to: {theirs}"
+        )
+    lay = image["layout"]
+    spec = ControlSpec(
+        cells=int(lay["cells_written_by_prompt_end"].get(str(lay["neighbour_seq"]), 0)),
+        tail=image["neighbour_tail"],
+        tokens=theirs["token_ids"],
+    )
+    runs["control_forced"] = await staged_run(
+        backend, a, "control", request, decoding=True, tap=tap, forced=held,
+        ref_ids=tops, ntap=ntap, control=spec, faults=faults,
+    )  # fmt: skip
+    runs["control_forced"]["control"] = {
+        "cells": spec.cells,
+        "tail": len(spec.tail),
+        "tokens": len(spec.tokens),
+    }
+    return runs
+
+
+#: The install arm's runs, in order (install_runs).
+INSTALL_RUNS = ("idle", "idle_scored", "install_forced", "install_control_forced")
+
+
+async def install_runs(backend, a, subject, tap, faults=None) -> dict:
+    """The neighbour scenario's install arm, gated again since 2026-12-21: A
+    alone (its tokens: the reference) and alone forced to them (its logits);
+    then A forced to them while an image installs on another seat once A has
+    decoded --neighbour-at tokens (install_only), and the same while another
+    seat reads as many TEXT cells as the image took (install_text_only), the
+    image-free control. A takes the lowest seat each time. A keyed fault is
+    armed where the image installs."""
+    engine = backend._engine
+    other = Path(a.other_image or a.image).read_bytes()
+    faults = faults or Faults(None)
+    runs: dict = {}
+
+    async def alone(name, forced=None, ref_ids=None):
+        order = order_seats(backend)
+        rec = tap.arm(
+            order[0], forced, passive=forced is None, compact=forced is not None,
+            ref_ids=ref_ids,
+        )  # fmt: skip
+        with faults.around(engine, order[0], armed=False):
+            got = await subject()
+        runs[name] = {**got, "tokens": list(rec.tokens)}
+        if forced is not None:
+            runs[name]["rows"] = rec.logits
+
+    await alone("idle")
+    idle = runs["idle"]["tokens"]
+    await alone("idle_scored", forced=idle)
+    tops = [r["top_ids"] for r in runs["idle_scored"]["rows"]]
+    cells = 0
+    for name, work in (("install_forced", "image"), ("install_control_forced", "text")):
+        order = order_seats(backend)
+        rec = tap.arm(order[0], idle, compact=True, ref_ids=tops)
+        if work == "image":
+            beside = lambda: install_only(backend, other, a.question)  # noqa: E731
+        else:
+            beside = lambda: install_text_only(backend, cells, [])  # noqa: E731
+        with faults.around(engine, order[0], armed=work == "image"):
+            got, info, ov = await overlap(engine, subject, beside, a.neighbour_at)
+        if work == "image":
+            cells = int(info["n_tokens"]) + int(info["cell_debt"])
+        runs[name] = {
+            **got,
+            "tokens": list(rec.tokens),
+            "rows": rec.logits,
+            "overlap": ov,
+            "other": info,
+        }
     return runs
 
 
@@ -1148,10 +1643,17 @@ def for_record(runs: dict) -> dict:
     return runs
 
 
-async def gate(backend, a) -> dict:
+def _failed(exc: BaseException) -> dict:
+    """A run that raised, as its record keeps it: the gate fails on it."""
+    return {"error": f"{type(exc).__name__}: {exc}"[:600]}
+
+
+async def gate(backend, a, faults=None) -> dict:
     """The `batched` scenario, the V3 gate (judge_gate): the request alone on
     an idle engine, twice; then each arm the model can run (arm_runs), judged by
-    the near-tie rule at the stream gate's threshold (NEAR_TIE_EPS)."""
+    the near-tie rule at the stream gate's threshold (NEAR_TIE_EPS). A run that
+    raises is recorded and fails the gate (an injected fault's refusal among
+    them)."""
     from onboarding.margin_rule import NEAR_TIE_EPS
 
     engine = backend._engine
@@ -1160,10 +1662,16 @@ async def gate(backend, a) -> dict:
     async def request():
         return await vision(backend, image, a.question, a.max_tokens)
 
+    async def alone():
+        try:
+            return await request()
+        except Exception as exc:  # noqa: BLE001 -- recorded; the gate fails on it
+            return _failed(exc)
+
     await backend.vision_encoders()  # the projector loaded before any run
     idle = not engine._streams
-    reference = await request()
-    again = await request()
+    reference = await alone()
+    again = await alone()
     arms: dict = {}
     skipped: dict = {}
     seats = int(backend._pool_size)
@@ -1180,10 +1688,18 @@ async def gate(backend, a) -> dict:
             f"vision_batched_max_streams {streams}: one image at a time "
             "(--set model.vision_batched_max_streams=2)"
         )
+    if "error" in reference or "error" in again:
+        skipped = {name: "the request alone failed" for name in GATE_ARMS}
     with tapped(engine) as tap:
         for name in GATE_ARMS:
-            if name not in skipped:
-                arms[name] = await arm_runs(backend, a, kinds[name], request, tap)
+            if name in skipped:
+                continue
+            try:
+                arms[name] = await arm_runs(
+                    backend, a, kinds[name], request, tap, faults
+                )
+            except Exception as exc:  # noqa: BLE001 -- recorded; the gate fails on it
+                arms[name] = _failed(exc)
     verdict = judge_gate(reference, again, arms, skipped, eps=NEAR_TIE_EPS)
     return {
         "engine_idle_for_reference": idle,
@@ -1191,7 +1707,10 @@ async def gate(backend, a) -> dict:
         "vision_streams": streams,
         "reference": reference,
         "reference_again": again,
-        "arms": {name: for_record(runs) for name, runs in arms.items()},
+        "arms": {
+            name: runs if "error" in runs else for_record(runs)
+            for name, runs in arms.items()
+        },
         "layout_floor": verdict["layout_floor"],
         "verdict": verdict,
     }
@@ -1319,16 +1838,19 @@ async def install_text_only(backend, n_cells: int, marks: list) -> dict:
     return got
 
 
-async def neighbour_held(backend, a, subject) -> dict:
-    """The neighbour scenario's judged arm (operator, 2026-12-21: V3's
-    treatment): stream A (``subject()``) is the arm's subject and an image
-    request on --other-image (--beside-question, --beside-tokens) its neighbour,
-    staged on the lower seat and held; A alone beside it is A's reference, and
-    the arm has the image request decoding beside A's answer (arm_runs).
-    Returns {"runs"}, or {"skipped": why, "required"}: one seat cannot hold a
-    neighbour (required), and a vision A on a model that serves one image at a
-    time never decodes beside another image (not required, as V3's image
-    arm)."""
+async def neighbour_held(backend, a, subject, faults=None) -> dict:
+    """The neighbour scenario's judged arms (operator, 2026-12-21: V3's held
+    reference, then a matched image-free control): stream A (``subject()``) is
+    the subject. "staged" (control_runs): an image request on --other-image
+    (--beside-question, --beside-tokens) staged on the lower seat and held, A
+    alone beside it (A's reference), then A forced to that reference beside the
+    image request decoding and beside its image-free control decoding.
+    "install" (install_runs): an image installed on another seat while A
+    decodes, against a text read of as many cells. Returns {"families": each
+    family's runs, or the error a run raised}, or {"skipped": why, "required"}:
+    one seat cannot hold a neighbour (required), and a vision A on a model that
+    serves one image at a time never decodes beside another image (not
+    required, as V3's image arm)."""
     seats = int(backend._pool_size)
     streams = int(backend.config.model.vision_batched_max_streams)
     if seats < 2:
@@ -1343,37 +1865,65 @@ async def neighbour_held(backend, a, subject) -> dict:
             "(--set model.vision_batched_max_streams=2)",
             "required": False,
         }
-    with tapped(backend._engine) as tap:
-        return {"runs": await arm_runs(backend, a, "image", subject, tap)}
+    engine = backend._engine
+    families: dict = {}
+    # Two taps: the subject's (A) and, for the control, its neighbour's.
+    with tapped(engine) as tap, tapped(engine) as ntap:
+        for family in ("staged", "install"):
+            try:
+                if family == "staged":
+                    runs = await control_runs(backend, a, subject, tap, ntap, faults)
+                else:
+                    runs = await install_runs(backend, a, subject, tap, faults)
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 -- recorded; the verdict fails on it
+                runs = _failed(exc)
+            families[family] = runs
+    return {"families": families}
 
 
 def judge_neighbour(held: dict, alone: str, *, eps: float, served: bool) -> dict:
-    """The neighbour scenario's verdict over neighbour_held's record: its arm by
-    judge_arm (the same rule as V3's arms), and A alone on an idle engine
-    against A's held reference, the scenario's layout floor, reported."""
+    """The neighbour scenario's verdict over neighbour_held's record: the
+    staged arm (judge_neighbour_arm) and the install arm (judge_install_arm),
+    each against its image-free control (onboarding/margin_rule.
+    against_control); and A alone on an idle engine against A's held reference,
+    the scenario's layout floor, reported."""
+    from onboarding.margin_rule import CONTROL_ABS_TOL, CONTROL_REL_TOL
+
     if "skipped" in held:
         failures = []
         if held["required"]:
             failures.append(f"beside_image: not run ({held['skipped']})")
         return {"pass": not failures, "failures": failures, "skipped": held["skipped"]}
-    failures, arm = judge_arm("beside_image", held["runs"], eps=eps, served=served)
-    apart = first_difference(alone, held["runs"]["held"].get("text") or "")
-    return {
-        "pass": not failures,
-        "failures": failures,
-        "arm": arm,
-        "layout_floor": {"identical": apart is None, "difference": apart},
-        "eps": eps,
-    }
+    failures: list = []
+    out: dict = {"eps": eps, "rel_tol": CONTROL_REL_TOL, "abs_tol": CONTROL_ABS_TOL}
+    families = held["families"]
+    for family, name, judge in (
+        ("staged", "beside_image", judge_neighbour_arm),
+        ("install", "install", judge_install_arm),
+    ):
+        runs = families[family]
+        if "error" in runs:
+            failures.append(f"{name}: a run failed: {runs['error']}")
+            continue
+        kw = {"served": served} if judge is judge_neighbour_arm else {}
+        lines, out[name] = judge(name, runs, eps=eps, **kw)
+        failures += lines
+    staged = families["staged"]
+    if "error" not in staged:
+        apart = first_difference(alone, staged["held"].get("text") or "")
+        out["layout_floor"] = {"identical": apart is None, "difference": apart}
+    return {"pass": not failures, "failures": failures, **out}
 
 
-async def neighbour(backend, a) -> dict:
-    """The neighbour scenario: stream A against its held reference with an image
-    request decoding beside it (neighbour_held, judge_neighbour: the verdict),
-    then the 08-26 arms against A ALONE on an idle engine, each reported and
-    none failed since 2026-12-21 (another seat's cells and rows move a near tie
-    in A's greedy text with nothing wrong, image or not: RESULTS.md of
-    results_20261221/v3_merged)."""
+async def neighbour(backend, a, faults=None) -> dict:
+    """The neighbour scenario: stream A beside an image request decoding and
+    beside an image installing, each against its image-free control
+    (neighbour_held, judge_neighbour: the verdict), then the 08-26 arms against
+    A ALONE on an idle engine, each reported and none failed since 2026-12-21
+    (another seat's cells and rows move A's greedy text with nothing wrong,
+    image or not: RESULTS.md of results_20261221/v3_merged)."""
     from core.inference import run_completion
     from onboarding.margin_rule import NEAR_TIE_EPS
 
@@ -1420,7 +1970,7 @@ async def neighbour(backend, a) -> dict:
         }
 
     await backend.vision_encoders()  # the projector loaded before any arm
-    held = await neighbour_held(backend, a, subject)
+    held = await neighbour_held(backend, a, subject, faults)
     alone = [await stream_a(), await stream_a()]
     with shadowed(engine, "eval_image_on_slot", marked):
         with_install, install_info = await beside(
@@ -1441,8 +1991,9 @@ async def neighbour(backend, a) -> dict:
     verdict = judge_neighbour(
         held, alone[0], eps=NEAR_TIE_EPS, served=a.neighbour == "vision"
     )
-    if "runs" in held:
-        for_record(held["runs"])
+    for runs in (held.get("families") or {}).values():
+        if "error" not in runs:
+            for_record(runs)
     return {
         "kind": a.neighbour,
         "verdict": verdict,
@@ -1643,6 +2194,12 @@ def main() -> None:
         help=f"scenarios to run, of {', '.join(SCENARIOS)}",
     )
     ap.add_argument("--force-spares", action="store_true")
+    ap.add_argument(
+        "--fault",
+        choices=FAULTS,
+        help="MEASUREMENT ONLY: inject a fault (FAULTS) to check that the gates "
+        "catch it",
+    )
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     unknown = sorted(set(a.only.split(",")) - set(SCENARIOS))
@@ -1678,13 +2235,16 @@ def main() -> None:
         backend = await _get_backend()
         record["boot_s"] = round(time.monotonic() - t0, 1)
         record["profile"] = str(getattr(backend._engine, "profile", None))
-        if "batched" in only:
-            record["batched"] = await gate(backend, a)
-            record["batched_stats"] = dict(backend._vision_batched_stats or {})
-        if "neighbour" in only:
-            record["neighbour"] = await neighbour(backend, a)
-        if "session" in only:
-            record["session"] = await session(backend, a)
+        faults = Faults(a.fault)
+        with faults.everywhere(backend._engine):
+            if "batched" in only:
+                record["batched"] = await gate(backend, a, faults)
+                record["batched_stats"] = dict(backend._vision_batched_stats or {})
+            if "neighbour" in only:
+                record["neighbour"] = await neighbour(backend, a, faults)
+            if "session" in only:
+                record["session"] = await session(backend, a)
+        record["fault"] = {"name": a.fault, "fired": faults.fired}
         record["batched_stats_end"] = dict(backend._vision_batched_stats or {})
         record["engine"] = engine_counters(backend)
         record["watch"] = watch.lines

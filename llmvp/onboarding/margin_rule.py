@@ -122,3 +122,77 @@ def breach(forced: dict, part: Optional[dict], *, eps: float) -> Optional[str]:
     if part is not None and (part["margin"] is None or part["margin"] >= eps):
         return FREE_NOT_NEAR
     return None
+
+
+# ── against an image-free control (2026-12-21) ───────────────────────
+#
+# A fixed eps assumes co-batching moves a logit by less than NEAR_TIE_EPS. On the 3060 that evening gemma-4-12b's
+# forced logits beside a decoding neighbour moved by p50 0.78, p90 1.43, p99 3.80 logits, and a token whose
+# reference won by 0.76 flipped, with a text-only neighbour as with an image one. So where a matched control can be
+# run, the subject is held to it instead (the operator: "Have it built and checked against the 3060"): the same
+# subject, layout and forcing, beside a neighbour of the same shape with no image. What image work beside it may
+# not do is move the subject further than text work of the same shape does.
+
+#: The tolerance: at each of QUANTILES and at the maximum, the subject's forced |dlogit| (forced_agreement's
+#: top-k figures) may exceed its control's by CONTROL_REL_TOL of the control's, plus CONTROL_ABS_TOL logits.
+CONTROL_REL_TOL = 0.25
+CONTROL_ABS_TOL = 0.05
+QUANTILES = ("p50", "p90", "p99")
+#: against_control()'s answers beyond breach()'s.
+WIDER, FLIP_BEYOND = "wider than its control", "flip beyond its control"
+
+
+def _spread(forced: dict) -> dict:
+    q = forced.get("topk_abs_quantiles") or {}
+    return {
+        **{k: float(q.get(k, 0.0)) for k in QUANTILES},
+        "max": float(forced["topk_max_abs"]),
+    }
+
+
+def against_control(
+    subject: dict,
+    control: dict,
+    *,
+    eps: float,
+    rel_tol: float = CONTROL_REL_TOL,
+    abs_tol: float = CONTROL_ABS_TOL,
+) -> dict:
+    """``subject`` and ``control`` (forced_agreement records, each forced to the same reference and read at its top
+    ids): the subject passes when, at each of QUANTILES and at the maximum, its forced |dlogit| is at most the
+    control's times (1 + ``rel_tol``) plus ``abs_tol``, and every position where its top token left the
+    reference's is a near tie (margin under ``eps``) or no clearer than the clearest at which the control's did.
+    Returns {"breach": None, NOT_FORCED, SHORT (either run), WIDER or FLIP_BEYOND; "spread": per statistic the
+    subject's, the control's and the bound; "flip_bound"; "flips_beyond"; the tolerances}.
+    """
+    s, c = _spread(subject), _spread(control)
+    spread = {
+        k: {
+            "subject": round(s[k], 4),
+            "control": round(c[k], 4),
+            "bound": round(c[k] * (1 + rel_tol) + abs_tol, 4),
+        }
+        for k in (*QUANTILES, "max")
+    }
+    clearest = max(
+        (f["margin"] for f in control["flips"] + control["near_tie_flips"]),
+        default=None,
+    )
+    flip_bound = eps if clearest is None else max(eps, clearest)
+    beyond = [
+        f
+        for f in subject["flips"] + subject["near_tie_flips"]
+        if f["margin"] >= eps and (clearest is None or f["margin"] > clearest)
+    ]
+    out = {"spread": spread, "flip_bound": round(flip_bound, 4), "flips_beyond": beyond,
+           "eps": eps, "rel_tol": rel_tol, "abs_tol": abs_tol}  # fmt: skip
+    for run in (subject, control):
+        if run["not_forced"] is not None:
+            return {**out, "breach": NOT_FORCED}
+        if run["positions"] < MIN_POSITIONS:
+            return {**out, "breach": SHORT}
+    if any(v["subject"] > v["bound"] for v in spread.values()):
+        return {**out, "breach": WIDER}
+    if beyond:
+        return {**out, "breach": FLIP_BEYOND}
+    return {**out, "breach": None}

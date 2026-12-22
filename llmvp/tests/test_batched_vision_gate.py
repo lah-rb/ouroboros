@@ -109,17 +109,26 @@ def _logits(k, *, swap=False, push=0.0):
 
 
 #: Models of what moves the request's answer, (position, cells others hold,
-#: another stream decoding beside it) -> logits.
+#: another stream decoding beside it, that stream's seat holding an image) ->
+#: logits.
 MODELS = {
     # the 2026-12-21 finding: where the request's cells land moves a near tie
-    "layout": lambda k, held, beside: _logits(k, swap=k == TIE and held > 0),
+    "layout": lambda k, held, beside, image: _logits(k, swap=k == TIE and held > 0),
     # the 3060 that evening: co-batched rows move the same near tie
-    "tie": lambda k, held, beside: _logits(k, swap=k == TIE and beside),
-    # interference: a decoding neighbour moves a token that won clearly
-    "clear": lambda k, held, beside: _logits(
+    "tie": lambda k, held, beside, image: _logits(k, swap=k == TIE and beside),
+    # a decoding neighbour moves a token that won clearly: interference to V3's
+    # margin rule, and gemma's co-batching to the neighbour scenario's control
+    "clear": lambda k, held, beside, image: _logits(
         k, push=3.0 if k == CLEAR and beside else 0.0
     ),
+    # an IMAGE neighbour moves a clear token that a text neighbour does not
+    "image-clear": lambda k, held, beside, image: _logits(
+        k, push=3.0 if k == CLEAR and image else 0.0
+    ),
 }
+#: What a corrupted KV (a gap or a doubled position on the subject's sequence)
+#: does to every position: the runner-up wins by 3 logits.
+CORRUPTION_PUSH = 5.0
 
 
 def _text(tokens) -> str:
@@ -164,7 +173,10 @@ class _Ctx:
         return True
 
     def memory_seq_cp(self, src, dst, p0, p1):
-        self.kv.setdefault(dst, []).extend(self.kv.get(src, []))
+        hi = p1 if p1 >= 0 else 1 << 30
+        self.kv.setdefault(dst, []).extend(
+            p for p in self.kv.get(src, []) if max(p0, 0) <= p < hi
+        )
 
     def memory_seq_add(self, seq, p0, p1, delta):
         pass
@@ -257,12 +269,24 @@ class _Engine:
             if s is not seat
         )
 
+    def corrupted(self, seat) -> bool:
+        """The seat's cells are not each of its positions once: a gap or a
+        doubled position."""
+        pos = self._llama._ctx.kv.get(seat.seq, [])
+        return sorted(pos) != list(range(len(pos)))
+
+    def _eval_tokens(self, seq, pos, tokens, what):
+        """Cells written past the seat's record (the engine's own helper)."""
+        self._llama._ctx.kv.setdefault(seq, []).extend(range(pos, pos + len(tokens)))
+        return pos + len(tokens)
+
 
 async def _stream(engine, seat, prompt_len, n, logits):
     """A stream on ``seat``: its prompt prefilled in one decode, then ``n``
     tokens, each sampled through the engine's sampler factory from
-    ``logits(position, another stream decoding beside it)`` and decoded.
-    Returns the stream."""
+    ``logits(position, another stream decoding beside it, that stream's seat
+    holding an image)`` and decoded; a corrupted seat (engine.corrupted) has
+    every runner-up pushed past its top token. Returns the stream."""
     sampler = engine._sampler_factory(SimpleNamespace(slot=seat))
     s = SimpleNamespace(slot=seat, phase=_Phase.PREFILL, completion_tokens=[])
     key = object()
@@ -272,11 +296,16 @@ async def _stream(engine, seat, prompt_len, n, logits):
         engine.decode_rows(seat, prompt_len)
         s.phase = _Phase.DECODING
         for k in range(n):
-            beside = any(
-                o is not s and o.phase is _Phase.DECODING
+            others = [
+                o
                 for o in engine._streams.values()
-            )
-            engine._llama._ctx.current = logits(k, beside)
+                if o is not s and o.phase is _Phase.DECODING
+            ]
+            image = any(-101 in o.slot.input_ids for o in others)
+            x = logits(k, bool(others), image)
+            if engine.corrupted(seat):
+                x = _logits(k, push=CORRUPTION_PUSH)
+            engine._llama._ctx.current = x
             tok = sampler.sample(engine._llama._ctx, 0)
             sampler.accept(tok, False)
             s.completion_tokens.append(tok)
@@ -338,8 +367,9 @@ class _Backend:
             instance,
             len(prompt_tokens),
             max_tokens,
-            lambda k, beside: _logits(k),
+            lambda k, beside, image: _logits(k),
         )
+        instance._last_completion_tokens = list(s.completion_tokens)
         return "n" * len(s.completion_tokens)
 
 
@@ -370,16 +400,30 @@ def _rig(monkeypatch, probe, *, model="layout", seats=3, answer=ANSWER, **backen
             )
             backend.events.append(("request", held))
             s = await _stream(
-                engine, seat, 2, answer, lambda k, beside: logits(k, held, beside)
+                engine,
+                seat,
+                2,
+                answer,
+                lambda k, beside, image: logits(k, held, beside, image),
             )
             return {"handler": "batched-engine", "text": _text(s.completion_tokens)}
         finally:
             await backend.release_instance(seat)
 
-    async def stage(backend_, a, kind, other):
+    async def stage(backend_, a, kind, other, control=None):
         persona = probe.TEXT_PERSONA if kind == "text" else "vision"
         seat = await backend.acquire_instance(persona=persona)
         backend._vision_installing.add(id(seat))
+        if kind == "control":
+            await asyncio.wrap_future(
+                engine.control(
+                    lambda: engine.eval_tokens_on_slot(seat, [9] * control.cells)
+                )
+            )
+            backend.events.append(("staged", kind, seat.seq))
+            return probe.Neighbour(
+                kind, seat, persona, list(control.tail), None, len(control.tokens)
+            )
         if kind == "text":
             await asyncio.wrap_future(
                 engine.control(lambda: engine.eval_tokens_on_slot(seat, [10, 11, 12]))
@@ -413,7 +457,9 @@ def _rig(monkeypatch, probe, *, model="layout", seats=3, answer=ANSWER, **backen
 
 def _alone(model="layout"):
     """The request's answer alone with nothing held (no layout, no neighbour)."""
-    return _text(int(np.argmax(MODELS[model](k, 0, False))) for k in range(ANSWER))
+    return _text(
+        int(np.argmax(MODELS[model](k, 0, False, False))) for k in range(ANSWER)
+    )
 
 
 # ── the gate's runs over the fakes ────────────────────────────────────
@@ -606,10 +652,12 @@ def test_the_gate_skips_what_the_seats_cannot_overlap(
 
 def test_a_request_that_never_samples_stops_the_run(monkeypatch, probe):
     """With no prompt end every row of the request would count as its answer's,
-    and the layouts would compare nothing of its prompt."""
+    and the layouts would compare nothing of its prompt: the run fails, and
+    the gate with it."""
     backend, a = _rig(monkeypatch, probe, answer=0)
-    with pytest.raises(RuntimeError, match="never sampled on seat 1"):
-        asyncio.run(probe.gate(backend, a))
+    v = asyncio.run(probe.gate(backend, a))["verdict"]
+    assert not v["pass"]
+    assert "never sampled on seat 1" in v["failures"][-2]
 
 
 def test_a_run_on_other_seats_than_the_two_lowest_stops(monkeypatch, probe):
@@ -624,18 +672,19 @@ def test_a_run_on_other_seats_than_the_two_lowest_stops(monkeypatch, probe):
         return await acquire(persona=persona)
 
     backend.acquire_instance = last_seat
-    with pytest.raises(RuntimeError, match=r"took seats \[2, 1\], not the two lowest"):
-        asyncio.run(probe.gate(backend, a))
+    v = asyncio.run(probe.gate(backend, a))["verdict"]
+    assert not v["pass"]
+    assert all("took seats [2, 1], not the two lowest" in f for f in v["failures"])
 
 
 def test_a_seat_left_out_of_the_pool_stops_the_run(monkeypatch, probe):
     backend, a = _rig(monkeypatch, probe)
     backend._pool_queue.get_nowait()  # a seat some earlier run kept
-    with pytest.raises(RuntimeError, match="2 of 3 seats idle"):
-        asyncio.run(probe.gate(backend, a))
+    v = asyncio.run(probe.gate(backend, a))["verdict"]
+    assert not v["pass"] and all("2 of 3 seats idle" in f for f in v["failures"])
 
 
-# ── the neighbour scenario: stream A against its held reference ───────
+# ── the neighbour scenario: stream A against image-free controls ──────
 
 
 def _subject(backend, model):
@@ -649,7 +698,11 @@ def _subject(backend, model):
         try:
             held = engine.held_by_others(seat)
             s = await _stream(
-                engine, seat, 3, ANSWER, lambda k, beside: logits(k, held, beside)
+                engine,
+                seat,
+                3,
+                ANSWER,
+                lambda k, beside, image: logits(k, held, beside, image),
             )
             return {"text": _text(s.completion_tokens)}
         finally:
@@ -658,38 +711,135 @@ def _subject(backend, model):
     return subject
 
 
+def _installs(monkeypatch, probe, backend):
+    """probe.install_only and install_text_only over the fake engine: an image of
+    six cells (mtmd's atomic decode), or as many text cells, on the next seat."""
+    engine = backend._engine
+
+    async def install_only(backend_, image, question):
+        seat = await backend.acquire_instance(persona="vision")
+        try:
+            await asyncio.wrap_future(
+                engine.control(
+                    lambda: engine.eval_image_on_slot(
+                        seat, 6, lambda pos: engine.mtmd_write(seat, pos, 6)
+                    )
+                )
+            )
+            return {"seq": seat.seq, "n_tokens": seat.n_tokens, "cell_debt": 0}
+        finally:
+            await backend.release_instance(seat)
+
+    async def install_text_only(backend_, n_cells, marks):
+        seat = await backend.acquire_instance(persona="vision")
+        try:
+            await asyncio.wrap_future(
+                engine.control(lambda: engine.eval_tokens_on_slot(seat, [9] * n_cells))
+            )
+            return {"seq": seat.seq, "n_tokens": seat.n_tokens}
+        finally:
+            await backend.release_instance(seat)
+
+    monkeypatch.setattr(probe, "install_only", install_only)
+    monkeypatch.setattr(probe, "install_text_only", install_text_only)
+
+
+def _neighbour(monkeypatch, probe, model, *, fault=None, **rig):
+    """neighbour_held over the fake engine, A a text stream from MODELS[model]."""
+    backend, a = _rig(monkeypatch, probe, model=model, **rig)
+    a.neighbour_at = 3
+    _installs(monkeypatch, probe, backend)
+    faults = probe.Faults(fault)
+
+    async def run():
+        with faults.everywhere(backend._engine):
+            return await probe.neighbour_held(
+                backend, a, _subject(backend, model), faults
+            )
+
+    return backend, asyncio.run(run()), faults
+
+
 @pytest.mark.parametrize(
-    "model, passes", [("layout", True), ("tie", True), ("clear", False)]
+    "model, passes",
+    [("layout", True), ("tie", True), ("clear", True), ("image-clear", False)],
 )
-def test_the_neighbour_scenario_judges_A_beside_an_image_by_the_same_rule(
+def test_the_neighbour_scenario_holds_A_to_its_image_free_control(
     monkeypatch, probe, model, passes
 ):
-    """A (here a text stream) is the subject, an image request staged on the
-    lower seat its neighbour: A alone beside the held image is A's reference,
-    and A beside the image request decoding parts from it only at a near tie
-    or fails. A alone on an idle engine is reported (the layout floor)."""
-    backend, a = _rig(monkeypatch, probe, model=model)
-    held = asyncio.run(probe.neighbour_held(backend, a, _subject(backend, model)))
-    runs = held["runs"]
-    assert all(r["layout"]["neighbour_seq"] == 0 for r in runs.values())
-    assert [e for e in backend.events if e[0] == "staged"] == [
-        ("staged", "image", 0)
-    ] * len(runs)
+    """A (here a text stream) beside an image request decoding, against A
+    beside a text request of the same shape decoding. Co-batching that moves A
+    alike beside either passes, a clear flip included (gemma on the 3060: the
+    fixed eps failed it); what an image neighbour does that a text one does not
+    fails. A alone on an idle engine is reported (the layout floor)."""
+    _backend, held, _faults = _neighbour(monkeypatch, probe, model)
+    staged, install = held["families"]["staged"], held["families"]["install"]
+    assert set(staged) == {"held", "held_again", "arm", *probe.CONTROL_RUNS}
+    assert set(install) == set(probe.INSTALL_RUNS)
     v = probe.judge_neighbour(held, _alone(model), eps=0.5, served=False)
     assert v["pass"] is passes, v["failures"]
-    assert v["arm"]["batched"] is None  # a text A has no handler to check
     assert v["layout_floor"]["identical"] is (model != "layout")
     if model == "clear":
-        assert v["failures"][0].startswith("beside_image: forced to its held reference")
+        flip = [{"turn": 1, "position": CLEAR, "margin": 2.0}]
+        assert v["beside_image"]["image"]["flips"] == flip
+        assert v["beside_image"]["control"]["flips"] == flip
+    if model == "image-clear":
+        (line,) = v["failures"]
+        assert line.startswith(
+            "beside_image: the image moved the subject's logits further than its "
+            "image-free control: p99 "
+        )
+        assert line.endswith("max 3.0 > 0.05 (control 0.0)")
+        assert v["install"]["comparison"]["breach"] is None
 
 
-def test_the_neighbour_scenarios_idle_comparison_never_fails(probe):
-    """A alone on an idle engine against A's held reference is reported only,
-    however far apart they are."""
-    held = {"runs": _held_runs()}
-    v = probe.judge_neighbour(held, "something else entirely", eps=0.5, served=True)
-    assert v["pass"], v["failures"]
-    assert v["layout_floor"]["identical"] is False
+def test_the_control_is_the_image_neighbours_shape_without_its_image(
+    monkeypatch, probe
+):
+    """The control's neighbour holds as many cells as the image neighbour's
+    prompt and image took, prefills its tail and decodes, forced, the tokens
+    the image neighbour decoded: A's prompt lands where it did beside the image
+    (the subject's view of the layout is the held reference's), and only what
+    the neighbour's staged cells hold differs."""
+    backend, held, _ = _neighbour(monkeypatch, probe, "tie")
+    st = held["families"]["staged"]
+    image, control = st["arm_forced"], st["control_forced"]
+    assert control["control"] == {
+        "cells": 6,
+        "tail": 1,
+        "tokens": len(image["neighbour"]["token_ids"]),
+    }
+    assert control["neighbour"]["token_ids"] == image["neighbour"]["token_ids"]
+    assert (
+        probe.compare_subject_layouts(st["held"]["layout"], control["layout"]) is None
+    )
+    assert (
+        probe.compare_layouts(st["held"]["layout"], control["layout"])["what"] == "op"
+    )
+    staged = [e for e in backend.events if e[0] == "staged"]
+    assert staged == [("staged", "image", 0)] * 5 + [("staged", "control", 0)]
+
+
+def test_the_install_arm_is_held_to_a_text_read_of_as_many_cells(monkeypatch, probe):
+    _backend, held, _ = _neighbour(monkeypatch, probe, "layout")
+    install = held["families"]["install"]
+    assert install["install_forced"]["other"]["n_tokens"] == 6
+    assert install["install_control_forced"]["other"]["n_tokens"] == 6
+    for run in ("install_forced", "install_control_forced"):
+        assert install[run]["overlap"]["neighbour_live_at_start"]
+        assert install[run]["tokens"] == install["idle"]["tokens"]
+    v = probe.judge_neighbour(held, _alone("layout"), eps=0.5, served=False)
+    assert v["install"]["comparison"]["breach"] is None
+
+
+def test_an_install_that_lands_after_A_ended_proves_nothing(monkeypatch, probe):
+    _backend, held, _ = _neighbour(monkeypatch, probe, "layout")
+    install = held["families"]["install"]
+    install["install_forced"]["overlap"]["neighbour_live_at_start"] = False
+    failures, _record = probe.judge_install_arm("install", install, eps=0.5)
+    assert failures == [
+        "install: in install_forced A was not decoding when the work began"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -704,14 +854,120 @@ def test_the_neighbour_scenario_runs_where_the_seats_allow(
     model that serves one image at a time never decodes beside another image
     (skipped, as V3's image arm); a text A beside one image runs."""
     backend, a = _rig(monkeypatch, probe, seats=seats, streams=streams)
-    a.neighbour = kind
+    _installs(monkeypatch, probe, backend)
+    a.neighbour, a.neighbour_at = kind, 3
     held = asyncio.run(probe.neighbour_held(backend, a, _subject(backend, "layout")))
     if required is None:
-        assert "runs" in held
+        assert "families" in held
         return
-    assert held["required"] is required and "runs" not in held
+    assert held["required"] is required and "families" not in held
     v = probe.judge_neighbour(held, "", eps=0.5, served=kind == "vision")
     assert v["pass"] is not required and v["skipped"] == held["skipped"]
+
+
+# ── faults: the gates against real errors ─────────────────────────────
+
+
+@pytest.mark.parametrize("fault", ["leak", "perturb"])
+def test_interference_fails_the_neighbour_scenario_and_never_fires_in_a_control(
+    monkeypatch, probe, fault
+):
+    """The image neighbour's cells copied into A's sequence, or A's middle
+    third removed, when the image's work beside A begins: both judged arms
+    fail; the faults fired in the image runs only (the free arm, the forced
+    arm, the install), never in a control."""
+    _backend, held, faults = _neighbour(monkeypatch, probe, "tie", fault=fault)
+    v = probe.judge_neighbour(held, _alone("tie"), eps=0.5, served=False)
+    assert not v["pass"]
+    starts = [f.split(":")[0] + ":" + f.split(":")[1][:16] for f in v["failures"]]
+    assert starts == ["beside_image: the image moved", "install: the image moved"]
+    assert [f["fault"] for f in faults.fired] == [fault] * 3
+
+
+@pytest.mark.parametrize("fault", ["leak", "perturb"])
+def test_interference_fails_v3(monkeypatch, probe, fault):
+    backend, a = _rig(monkeypatch, probe, model="tie")
+    faults = probe.Faults(fault)
+    v = asyncio.run(probe.gate(backend, a, faults))["verdict"]
+    assert not v["pass"]
+    assert [f.split(":")[0] for f in v["failures"]] == ["beside_text", "beside_image"]
+    assert all("forced to its held reference" in f for f in v["failures"])
+
+
+def test_a_fault_on_every_requests_path_is_invisible_to_the_gates(monkeypatch, probe):
+    """perturb-always damages every stream alike, the references included: V3
+    and the neighbour scenario compare runs that are wrong alike, and pass. A
+    gate built on references from the same engine cannot see such a fault; its
+    record still names the fault that fired."""
+    backend, a = _rig(monkeypatch, probe, model="tie")
+    faults = probe.Faults("perturb-always")
+
+    async def run():
+        with faults.everywhere(backend._engine):
+            return await probe.gate(backend, a, faults)
+
+    v = asyncio.run(run())["verdict"]
+    assert v["pass"], v["failures"]
+    assert faults.fired and {f["fault"] for f in faults.fired} == {"perturb-always"}
+    _b, held, faults = _neighbour(monkeypatch, probe, "tie", fault="perturb-always")
+    assert probe.judge_neighbour(held, "", eps=0.5, served=False)["pass"]
+
+
+def test_an_unknown_fault_is_refused(probe):
+    with pytest.raises(ValueError, match="no fault 'typo'"):
+        probe.Faults("typo")
+
+
+def test_an_unarmed_keyed_fault_touches_nothing(probe):
+    engine = _Engine()
+    ctx = engine._llama._ctx
+    with probe.Faults("leak").around(
+        engine, engine._seats[1], engine._seats[0], armed=False
+    ):
+        assert "decode" not in vars(ctx) and "eval_image_on_slot" not in vars(engine)
+
+
+def test_the_positions_fault_puts_an_image_past_its_seats_end(probe):
+    engine = _Engine()
+    seat = engine._seats[1]
+    faults = probe.Faults("positions")
+    with faults.everywhere(engine):
+        engine.eval_image_on_slot(seat, 4, lambda pos: engine.mtmd_write(seat, pos, 4))
+    assert engine._llama._ctx.kv[1] == [3, 4, 5, 6]
+    assert faults.fired == [{"fault": "positions", "seq": 1}]
+
+
+def test_the_stale_fault_leaves_cells_the_seats_record_does_not_know(probe):
+    engine = _Engine()
+    seat = engine._seats[1]
+    faults = probe.Faults("stale")
+    with faults.everywhere(engine):
+        engine.prepare_seat(seat, "vision")
+        engine.prepare_seat(engine._seats[2], "default")
+    assert engine._llama._ctx.kv[1] == list(range(probe.STALE_CELLS))
+    assert seat.n_tokens == 0 and seat.input_ids == []
+    assert faults.fired == [{"fault": "stale", "seq": 1}]
+
+
+def test_leak_copies_only_cells_below_the_subjects_end(probe):
+    """A position past the subject's end would be refused by the engine at its
+    next decode: the leak stays below it, where it corrupts silently."""
+    engine = _Engine()
+    ctx = engine._llama._ctx
+    ctx.kv[0], ctx.kv[1] = list(range(20)), list(range(8))
+    faults = probe.Faults("leak")
+    faults._fire(engine, 1, 0)
+    assert sorted(ctx.kv[1]) == sorted(list(range(8)) + list(range(7)))
+    assert faults.fired == [{"fault": "leak", "subject": 1, "from": 0, "below": 7}]
+
+
+def test_perturb_removes_the_middle_third(probe):
+    engine = _Engine()
+    ctx = engine._llama._ctx
+    ctx.kv[1] = list(range(31))
+    faults = probe.Faults("perturb")
+    faults._fire(engine, 1, None)
+    assert ctx.kv[1] == list(range(10)) + list(range(20, 31))
 
 
 # ── order_seats ───────────────────────────────────────────────────────

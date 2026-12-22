@@ -1,6 +1,7 @@
 """The near-tie rule (onboarding/margin_rule.py), one source for the stream gate's --drafted arm and the
 batched-vision gate (2026-12-21): a run forced to the reference's tokens must take the reference's top token at
-every clear margin, a free run may part from it only at a near tie, and the rule rests on enough positions."""
+every clear margin, a free run may part from it only at a near tie, and the rule rests on enough positions.
+"""
 
 from __future__ import annotations
 
@@ -124,3 +125,81 @@ def test_the_drafted_arm_judges_by_this_rule():
     res = shg.judge_drafted(ref, _run(_spec()), _forced(ref, moved), ref, eps=EPS)
     assert res["status"] == shg.FAILED
     assert res["forced"] == mr.forced_agreement(ref, _forced(ref, moved), eps=EPS)
+
+
+# ── against an image-free control ─────────────────────────────────────
+
+
+def _figures(
+    p50=0.5, p90=1.0, p99=2.0, top=2.5, flips=(), near=(), positions=200, forced=None
+):
+    """forced_agreement's figures, stated: its |dlogit| quantiles and maximum, its flips by margin."""
+    return {
+        "positions": positions,
+        "topk_abs_quantiles": {"p50": p50, "p90": p90, "p99": p99},
+        "topk_max_abs": top,
+        "flips": [{"turn": 1, "position": i, "margin": m} for i, m in enumerate(flips)],
+        "near_tie_flips": [
+            {"turn": 1, "position": 100 + i, "margin": m} for i, m in enumerate(near)
+        ],
+        "not_forced": forced,
+    }
+
+
+def test_a_subject_like_its_control_passes():
+    got = mr.against_control(_figures(), _figures(), eps=EPS)
+    assert got["breach"] is None and got["flips_beyond"] == []
+    assert got["spread"]["p50"] == {"subject": 0.5, "control": 0.5, "bound": 0.675}
+
+
+def test_the_tolerance_is_a_quarter_of_the_control_and_a_twentieth_of_a_logit():
+    """At each statistic: control x (1 + CONTROL_REL_TOL) + CONTROL_ABS_TOL."""
+    assert (mr.CONTROL_REL_TOL, mr.CONTROL_ABS_TOL) == (0.25, 0.05)
+    at = _figures(p50=0.675, p90=1.3, p99=2.55, top=3.175)
+    assert mr.against_control(at, _figures(), eps=EPS)["breach"] is None
+    over = _figures(p90=1.31)
+    got = mr.against_control(over, _figures(), eps=EPS)
+    assert got["breach"] == mr.WIDER
+    assert got["spread"]["p90"] == {"subject": 1.31, "control": 1.0, "bound": 1.3}
+
+
+@pytest.mark.parametrize("stat", ["p50", "p90", "p99", "top"])
+def test_every_statistic_is_held_to_its_control(stat):
+    wide = _figures(**{stat: 10.0})
+    assert mr.against_control(wide, _figures(), eps=EPS)["breach"] == mr.WIDER
+
+
+def test_a_clear_flip_is_allowed_up_to_the_controls_clearest():
+    """gemma on the 3060: a text neighbour alone flipped a token its reference won by 0.76; the image arm may
+    flip as clear a token, and no clearer."""
+    control = _figures(flips=(0.76,), near=(0.2,))
+    assert (
+        mr.against_control(_figures(flips=(0.76,)), control, eps=EPS)["breach"] is None
+    )
+    got = mr.against_control(_figures(flips=(0.77,)), control, eps=EPS)
+    assert got["breach"] == mr.FLIP_BEYOND and got["flip_bound"] == 0.76
+    assert [f["margin"] for f in got["flips_beyond"]] == [0.77]
+
+
+def test_near_ties_flip_freely_and_a_clear_flip_needs_one_in_the_control():
+    assert (
+        mr.against_control(_figures(near=(0.4, 0.3)), _figures(), eps=EPS)["breach"]
+        is None
+    )
+    got = mr.against_control(_figures(flips=(0.5,)), _figures(near=(0.45,)), eps=EPS)
+    assert got["breach"] == mr.FLIP_BEYOND and got["flip_bound"] == EPS
+
+
+def test_an_unforced_or_short_run_on_either_side_proves_nothing():
+    assert (
+        mr.against_control(_figures(forced=1), _figures(), eps=EPS)["breach"]
+        == mr.NOT_FORCED
+    )
+    assert (
+        mr.against_control(_figures(), _figures(forced=1), eps=EPS)["breach"]
+        == mr.NOT_FORCED
+    )
+    assert (
+        mr.against_control(_figures(), _figures(positions=4), eps=EPS)["breach"]
+        == mr.SHORT
+    )
