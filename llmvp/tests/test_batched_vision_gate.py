@@ -1079,6 +1079,28 @@ def test_the_trace_records_every_cache_operation_with_the_ends_after_it(probe):
     ]
 
 
+def test_an_operation_set_off_inside_a_decode_is_traced_after_it(probe):
+    """A wrapper below the trace that removes cells inside a decode (--fault
+    perturb-always does): the removal follows the decode that set it off. Entered
+    as operations returned, it came first, and on the 3060 the held reference
+    and the arm counted it on different sides of the prompt's end."""
+    engine = _Engine()
+    ctx = engine._llama._ctx
+    seat = engine._seats[1]
+    decode = ctx.decode
+
+    def removing(batch, _decode=decode):
+        ret = _decode(batch)
+        ctx.memory_seq_rm(1, 0, 1)
+        return ret
+
+    ctx.decode = removing
+    with probe.CacheTrace(engine) as trace:
+        engine.eval_tokens_on_slot(seat, [7, 8])
+    assert [op["op"] for op in trace.ops] == ["decode", "rm"]
+    assert trace.ops[0]["ends"] == {"1": 1}
+
+
 def test_the_trace_puts_back_what_it_covered(probe):
     """The context's methods are the class's again after the trace, and a hook
     on the instance before it (the drafter's decode) is put back."""

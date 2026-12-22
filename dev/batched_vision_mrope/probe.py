@@ -414,9 +414,17 @@ class CacheTrace:
     def _ends(self, seqs) -> dict:
         return {str(s): int(self.ctx.memory_seq_pos_max(s)) for s in seqs}
 
-    def _record(self, entry: dict, seqs) -> None:
-        entry["ends"] = self._ends(sorted(set(seqs)))
+    def _begin(self, entry: dict) -> dict:
+        """An operation, entered in the trace when it STARTS: whatever it sets
+        off (a wrapper's own cache operation inside a decode, under --fault)
+        comes after it, in causal order. Until 2026-12-21 an operation was
+        entered when it returned, and a removal set off inside a decode came
+        before that decode."""
         self.ops.append(entry)
+        return entry
+
+    def _end(self, entry: dict, seqs) -> None:
+        entry["ends"] = self._ends(sorted(set(seqs)))
 
     def __enter__(self) -> "CacheTrace":
         ctx, engine = self.ctx, self.engine
@@ -424,20 +432,21 @@ class CacheTrace:
 
         def traced_decode(batch, _decode=decode):
             runs = batch_runs(batch)  # before the call: the batch is reused
+            entry = self._begin({"op": "decode", "rows": runs})
             ret = _decode(batch)
-            self._record(
-                {"op": "decode", "rows": runs, "ret": int(ret)},
-                [s for r in runs for s in _owners(r[0])],
-            )
+            entry["ret"] = int(ret)
+            self._end(entry, [s for r in runs for s in _owners(r[0])])
             return ret
 
         self._stack.enter_context(shadowed(ctx, "decode", traced_decode))
         for method, (op, names) in CACHE_OPS.items():
 
             def traced(*args, _orig=getattr(ctx, method), _op=op, _names=names):
+                entry = self._begin(
+                    {"op": _op, **{k: int(v) for k, v in zip(_names, args)}}
+                )
                 result = _orig(*args)
-                entry = {"op": _op, **{k: int(v) for k, v in zip(_names, args)}}
-                self._record(
+                self._end(
                     entry,
                     [entry[k] for k in ("seq", "dst") if entry.get(k, -1) >= 0],
                 )
@@ -447,20 +456,19 @@ class CacheTrace:
         image = engine.eval_image_on_slot
 
         def traced_image(slot, n_cells, decode, _image=image):
-            before = int(slot.n_tokens)
+            entry = self._begin(
+                {
+                    "op": "image",
+                    "seq": int(slot.seq),
+                    "cells": int(n_cells),
+                    "from": int(slot.n_tokens),
+                }
+            )
             try:
                 return _image(slot, n_cells, decode)
             finally:
-                self._record(
-                    {
-                        "op": "image",
-                        "seq": int(slot.seq),
-                        "cells": int(n_cells),
-                        "from": before,
-                        "to": int(slot.n_tokens),
-                    },
-                    [int(slot.seq)],
-                )
+                entry["to"] = int(slot.n_tokens)
+                self._end(entry, [int(slot.seq)])
 
         self._stack.enter_context(shadowed(engine, "eval_image_on_slot", traced_image))
         return self
