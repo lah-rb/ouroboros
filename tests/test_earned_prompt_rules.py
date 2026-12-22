@@ -1442,6 +1442,18 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="polish questionnaire: ask about the product as a whole",
+        source=Prompt("polish_gate/write_brief"),
+        anchors=("hung together as", "overly repetitive or distracting"),
+        evidence=(
+            "the operator, 2026-12-22, from qwen3.8's open polish arm "
+            "(tier_20261220-225153): the questionnaires asked only about the "
+            "domain's parts, while the game came to repeat its command list "
+            "on every combat turn and its location, exits and actions after "
+            "every action."
+        ),
+    ),
+    EarnedRule(
         rule="polish triage: a functional finding's pass description is grounded in the session",
         source=Prompt("polish_gate/triage"),
         anchors=("ALSO CARRIES A PASS DESCRIPTION", "Ground it in that session"),
