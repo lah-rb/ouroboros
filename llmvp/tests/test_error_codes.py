@@ -103,6 +103,57 @@ async def test_the_code_reaches_the_wire(
     assert error.formatted["extensions"]["code"] == code
 
 
+# ── what the log says about a refusal (2026-12-22) ─────────────────────
+#
+# strawberry logged every GraphQL error at ERROR with a traceback: a page cut
+# short by an unload left LLMVP's line and strawberry's traceback.
+
+
+async def _refused_completion(monkeypatch, exc):
+    import api.graphql_api as gql
+
+    async def run_completion(**kwargs):
+        raise exc
+
+    async def local(request):
+        return None
+
+    monkeypatch.setattr(gql, "run_completion", run_completion)
+    monkeypatch.setattr(gql, "_serve_remote_if_routed", local)
+    return await gql.schema.execute('{ completion(request: {prompt: "p"}) { text } }')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exc, code, base", CLASSES, ids=lambda v: type(v).__name__)
+async def test_a_coded_refusal_is_one_line_without_a_traceback(
+    installed_config, monkeypatch, caplog, exc, code, base
+):
+    import logging
+
+    with caplog.at_level(logging.DEBUG):
+        result = await _refused_completion(monkeypatch, exc)
+    assert result.errors[0].extensions["code"] == code
+    (line,) = [r for r in caplog.records if r.levelno >= logging.INFO]
+    assert line.name == "llm-mvp" and line.levelno == logging.INFO
+    assert line.exc_info is None and line.getMessage().startswith(f"refused {code}: ")
+
+
+@pytest.mark.asyncio
+async def test_an_uncoded_error_keeps_its_traceback(
+    installed_config, monkeypatch, caplog
+):
+    import logging
+
+    with caplog.at_level(logging.DEBUG):
+        result = await _refused_completion(
+            monkeypatch, ZeroDivisionError("nobody coded me")
+        )
+    assert result.errors and "code" not in (result.errors[0].extensions or {})
+    (line,) = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert line.name == "strawberry.execution"
+    assert line.exc_info and line.exc_info[0] is ZeroDivisionError
+
+
 # ── the raise sites ───────────────────────────────────────────────────
 
 

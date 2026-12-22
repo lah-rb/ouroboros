@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 # Local imports
 from core.config import ActiveConfigView, get_config
-from core.errors import RetryShortly
+from core.errors import CodedError, RetryShortly
 from core.inference import (
     is_truncated,
     requested_temperature,
@@ -2196,8 +2196,34 @@ extensions = [
 if not graphql_security.introspection_enabled:
     extensions.append(DisableIntrospection())
 
+
+class Schema(strawberry.Schema):
+    """The full schema, logging a coded refusal as the outcome it is.
+
+    strawberry logs every error of a request at ERROR with a traceback
+    (strawberry.execution). A coded error (core/errors.py: BUSY,
+    MODEL_UNLOADED, OVERSIZE, ...) is an expected answer: the client branches
+    on its code, and where LLMVP itself failed the request it has logged its
+    own line already. So a coded error is one INFO line naming the code, no
+    traceback (2026-12-22: a page cut short by an unload left two ERRORs, one
+    of them strawberry's traceback). Anything else (an exception nobody coded,
+    a document GraphQL refused) keeps strawberry's own record, traceback and
+    all. (The public face has its own: api/public_face.py PublicSchema.)"""
+
+    def process_errors(self, errors, execution_context=None) -> None:
+        for error in errors:
+            if isinstance(error.original_error, CodedError):
+                log.info(
+                    "refused %s: %s",
+                    error.original_error.code,
+                    str(error.message)[:300],
+                )
+            else:
+                super().process_errors([error], execution_context)
+
+
 # The full schema. It is what this module is, whatever is served.
-schema = strawberry.Schema(
+schema = Schema(
     query=Query,
     mutation=Mutation,
     subscription=Subscription,
