@@ -729,17 +729,20 @@ _AUTHORED = (
 
 @pytest.mark.asyncio
 async def test_the_brief_and_the_questions_go_to_different_places():
-    """Written in one call, split here: the orientation is all the consumer
-    sees, and the questions must not reach the session they would influence."""
+    """Written in one call, split here: the orientation (with the shipped
+    docs) is all the consumer is given, and the questions must not reach the
+    session they would influence."""
     from agent.actions.polish_actions import action_split_consumer_brief
 
-    out = await action_split_consumer_brief(_step({"inference_response": _AUTHORED}))
+    out = await action_split_consumer_brief(
+        _step({"inference_response": _AUTHORED, "shipped_docs": {}})
+    )
     assert out.result == {"ok": True, "has_questions": True}
-    brief = out.context_updates["consumer_brief"]
+    charter = out.context_updates["consumer_charter"]
     questions = out.context_updates["questionnaire"]
-    assert brief == "You bought a lighthouse game. Type `help`."
-    assert "confused" in questions and "confused" not in brief
-    assert "notes the authoring step" not in brief + questions
+    assert charter.startswith("You bought a lighthouse game. Type `help`.\n")
+    assert "confused" in questions and "confused" not in charter
+    assert "notes the authoring step" not in charter + questions
 
 
 @pytest.mark.asyncio
@@ -749,7 +752,7 @@ async def test_a_brief_without_an_orientation_spends_the_entry():
     raw = "---QUESTIONNAIRE---\n1. Anything?\n---END QUESTIONNAIRE---\n"
     out = await action_split_consumer_brief(_step({"inference_response": raw}))
     assert out.result == {"ok": False}
-    assert out.context_updates == {"consumer_brief": "", "questionnaire": ""}
+    assert out.context_updates == {"consumer_charter": "", "questionnaire": ""}
 
 
 @pytest.mark.asyncio

@@ -148,14 +148,22 @@ def _between(text: str, start: str, end: str) -> str:
 
 
 async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
-    """Split the authoring step's output into orientation and questionnaire.
+    """Split the authoring step's output into the consumer's charter and the
+    questionnaire.
 
     They are written in one call so the questions come from the same reading of
     the product as the orientation, but they go to DIFFERENT places: the
-    orientation is all the consumer ever sees, and the questionnaire must not
-    reach them until they have finished. Splitting here is what keeps the
-    questions out of the session that is supposed to be uninfluenced by them.
+    consumer is given the orientation and the product's shipped documentation
+    (consumer_charter) and nothing else, and the questionnaire must not reach
+    them until they have finished. Splitting here is what keeps the questions
+    out of the session that is supposed to be uninfluenced by them.
+
+    The documentation is rendered by format_project_docs over shipped_docs,
+    the formatter and the text the brief author read, verbatim.
     """
+    from agent.formatters import format_project_docs
+    from agent.loader import load_prompt_text
+
     raw = str(step_input.context.get("inference_response") or "")
     brief = _between(raw, "---ORIENTATION---", "---END ORIENTATION---")
     questions = _between(raw, "---QUESTIONNAIRE---", "---END QUESTIONNAIRE---")
@@ -167,15 +175,20 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"ok": False},
             observations="No orientation in the brief — skipping the consumer run",
-            context_updates={"consumer_brief": "", "questionnaire": ""},
+            context_updates={"consumer_charter": "", "questionnaire": ""},
         )
+    docs = format_project_docs({"source": step_input.context.get("shipped_docs")}, {})
+    charter = load_prompt_text("polish_gate/consumer_charter").format(
+        orientation=brief, docs=docs
+    )
     return StepOutput(
         result={"ok": True, "has_questions": bool(questions)},
         observations=(
-            f"Consumer brief ready ({len(brief)} chars)"
+            f"Consumer charter ready ({len(brief)} chars of orientation, "
+            f"{len(docs)} of shipped documentation)"
             + ("" if questions else " — no questionnaire, reflection only")
         ),
-        context_updates={"consumer_brief": brief, "questionnaire": questions},
+        context_updates={"consumer_charter": charter, "questionnaire": questions},
     )
 
 

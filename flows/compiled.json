@@ -13027,10 +13027,11 @@
       },
       "split_brief": {
         "action": "split_consumer_brief",
-        "description": "Separate the orientation from the questionnaire",
+        "description": "Separate the consumer's charter (orientation and shipped docs) from the questionnaire",
         "context": {
           "required": [
-            "inference_response"
+            "inference_response",
+            "shipped_docs"
           ],
           "optional": []
         },
@@ -13050,7 +13051,7 @@
           ]
         },
         "publishes": [
-          "consumer_brief",
+          "consumer_charter",
           "questionnaire"
         ],
         "terminal": false
@@ -13060,7 +13061,7 @@
         "description": "The consumer uses the product",
         "context": {
           "required": [
-            "consumer_brief"
+            "consumer_charter"
           ],
           "optional": []
         },
@@ -13083,7 +13084,7 @@
         "flow": "consumer_session",
         "input_map": {
           "execution_persona": {
-            "$ref": "context.consumer_brief"
+            "$ref": "context.consumer_charter"
           },
           "working_directory": {
             "$ref": "input.working_directory"

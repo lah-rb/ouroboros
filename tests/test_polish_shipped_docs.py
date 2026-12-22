@@ -141,3 +141,57 @@ async def test_the_brief_writer_reads_the_readme_text_not_its_headings():
     )
     assert README_BODY_LINE in prompt
     assert "not for the user" not in prompt
+
+
+# ── B: the consumer is given the docs, beside the orientation ─────────
+
+AUTHORED = (
+    "---ORIENTATION---\nYou were given a text adventure. It starts at its "
+    "title screen.\n---END ORIENTATION---\n"
+    "---QUESTIONNAIRE---\n1. What confused you first?\n---END QUESTIONNAIRE---\n"
+)
+
+
+@pytest.mark.asyncio
+async def test_the_consumer_is_given_the_readme_verbatim_in_its_charter():
+    """From the split through the gate's input map to the seed the consumer's
+    session opens with. Operator, 2026-12-22: a model cannot credibly play a
+    user who would rather figure a product out than read its manual."""
+    from agent.actions.interactive_actions import action_start_interactive_session
+    from agent.actions.polish_actions import action_split_consumer_brief
+    from agent.formatters import format_project_docs
+    from agent.loader import resolve_mapping
+    from agent.runtime import _build_step_input
+    from tests.conftest import load_compiled_flow
+
+    fx = _workspace()
+    acc = await _gathered(fx)
+    acc["inference_response"] = AUTHORED
+    gate = load_compiled_flow("polish_gate")
+    split = await action_split_consumer_brief(
+        _build_step_input(gate.steps["split_brief"], "split_brief", gate, acc, {})
+    )
+    acc.update(split.context_updates)
+
+    run = gate.steps["consumer_run"]
+    session_inputs = resolve_mapping(
+        run.input_map,
+        {"input": {"working_directory": "."}, "context": acc, "meta": {}},
+    )
+    session = load_compiled_flow(run.flow)
+    start = session.steps[session.entry]
+    params = resolve_mapping(
+        start.params, {"input": session_inputs, "context": {}, "meta": {}}
+    )
+    fx._state["mcp_tool_responses"] = {"create_session": {"session_id": "pty"}}
+    out = await action_start_interactive_session(
+        StepInput(params=params, context={}, effects=fx)
+    )
+    seed = "\n".join(out.context_updates["session_injections"])
+
+    assert "You were given a text adventure." in seed
+    assert README_BODY_LINE in seed
+    # the brief writer's text, from the same formatter
+    shown = format_project_docs({"source": acc["shipped_docs"]}, {})
+    assert shown in seed and shown in _render("write_brief", acc)
+    assert "What confused you first?" not in seed

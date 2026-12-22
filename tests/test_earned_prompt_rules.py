@@ -1429,6 +1429,19 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="consumer persona: read the note and the shipped documentation first",
+        source=Prompt("personas/consumer"),
+        anchors=("the documentation that shipped", "in your charter"),
+        evidence=(
+            "qwen3.8's open polish arm, tier_20261220-225153 (2026-12-21/22): "
+            "none of 190 consumer turns carried the README, every "
+            "discoverability complaint was judged against no manual, and the "
+            "game came to print its combat commands on every combat turn; the "
+            "operator, 2026-12-22: 'The desire for the challenge is hard to "
+            "see emulated in averages.'"
+        ),
+    ),
+    EarnedRule(
         rule="polish triage: a functional finding's pass description is grounded in the session",
         source=Prompt("polish_gate/triage"),
         anchors=("ALSO CARRIES A PASS DESCRIPTION", "Ground it in that session"),

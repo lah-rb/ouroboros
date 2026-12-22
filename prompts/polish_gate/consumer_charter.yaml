@@ -1,0 +1,25 @@
+# Prompt text: polish_gate/consumer_charter
+#
+# What the consumer is given: the brief author's orientation, then the
+# documentation that shipped with the product, verbatim (operator,
+# 2026-12-22: an LLM cannot credibly emulate a user who wants to figure
+# things out without reading — "The desire for the challenge is hard to see
+# emulated in averages"). Before, the consumer was given the orientation
+# alone, and every discoverability complaint of the qwen3.8 arm's five polish
+# loops was judged against no manual.
+#
+# Rendered by polish_actions.action_split_consumer_brief with str.format:
+#   {orientation} the orientation write_brief wrote
+#   {docs}        format_project_docs over shipped_docs: the text the brief
+#                 author read, rendered by the same formatter
+# start_interactive_session puts it in the session's charter block.
+id: polish_gate/consumer_charter
+content: |-
+  {orientation}
+
+  ---WHAT SHIPPED WITH IT---
+  The documentation that came with the product, exactly as it shipped. It is
+  yours to read, the same as anyone who downloaded it.
+
+  {docs}
+  ---END WHAT SHIPPED WITH IT---

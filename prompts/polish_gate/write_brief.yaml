@@ -81,7 +81,8 @@ sections:
 - id: docs
   content: |
     The documentation that shipped with it — this, and only this, is what the
-    user will be allowed to read:
+    user will be allowed to read. They are given it verbatim, below your
+    orientation:
     {context.project_docs}
 - id: entry
   content: |

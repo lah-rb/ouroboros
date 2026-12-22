@@ -11,8 +11,14 @@
 //   1. The brief author sees the project but NOT the mission objective. The
 //      original prompt is what turns a consumer back into a developer
 //      checking whether the spec was met.
-//   2. The consumer sees the brief and the product's own shipped docs, and
-//      nothing else. No source, no shell, no objective.
+//   2. The consumer is given the brief and the product's own shipped docs,
+//      verbatim, in its charter (split_brief: format_project_docs over
+//      shipped_docs, the text the brief author read), and nothing else. No
+//      source, no shell, no objective. The docs are given because a model
+//      cannot credibly play a user who would rather figure a product out
+//      than read its manual (operator, 2026-12-22: "The desire for the
+//      challenge is hard to see emulated in averages"); without them every
+//      discoverability complaint was judged against no manual.
 //   3. The consumer is never told what to look for. A user told what to
 //      notice is not a user.
 //
@@ -127,8 +133,8 @@ polish_gate: #FlowDefinition & {
 
 		split_brief: #StepDefinition & {
 			action:      "split_consumer_brief"
-			description: "Separate the orientation from the questionnaire"
-			context: required: ["inference_response"]
+			description: "Separate the consumer's charter (orientation and shipped docs) from the questionnaire"
+			context: required: ["inference_response", "shipped_docs"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -139,16 +145,16 @@ polish_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_empty"},
 				]
 			}
-			publishes: ["consumer_brief", "questionnaire"]
+			publishes: ["consumer_charter", "questionnaire"]
 		}
 
 		consumer_run: #StepDefinition & {
 			action:      "flow"
 			flow:        "consumer_session"
 			description: "The consumer uses the product"
-			context: required: ["consumer_brief"]
+			context: required: ["consumer_charter"]
 			input_map: {
-				execution_persona: {$ref: "context.consumer_brief"}
+				execution_persona: {$ref: "context.consumer_charter"}
 				working_directory: {$ref: "input.working_directory"}
 				// The product's own entry point. NOT effective_smoke_command,
 				// which is the piped self-terminating form — a consumer needs
