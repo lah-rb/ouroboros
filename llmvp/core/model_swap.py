@@ -52,7 +52,21 @@ class ModelSwapInProgress(RetryShortly):
     """A request arrived while the model is being swapped — code RETRIABLE."""
 
 
+class LoadInProgress(RetryShortly):
+    """A swap asked for while a loadModel runs (resident_models
+    .refuse_as_primary): the load was priced against the primary the swap
+    would tear down, and a swap to the model being loaded would load a second
+    copy of it. Refused before any drain, RETRIABLE: swap after the load
+    (2026-12-22). The mirror of a loadModel during a swap
+    (resident_models._loading)."""
+
+    def __init__(self, names: list) -> None:
+        loads = ", ".join(f"loadModel({n!r})" for n in names)
+        super().__init__(f"{loads} is running: swap after it")
+
+
 _state: Optional[str] = None  # None | "draining" | "loading" | "rolling-back"
+_target: Optional[str] = None  # the name being swapped in, while _state is set
 _lock = asyncio.Lock()
 
 # Force-clear stragglers this long before the settle deadline gives up.
@@ -62,6 +76,11 @@ _FORCE_CLEAR_SETTLE_S = 30.0
 def swap_in_progress() -> Optional[str]:
     """Current swap phase, or None when no swap is running."""
     return _state
+
+
+def swap_running() -> Optional[tuple]:
+    """(phase, the name being swapped in) while a swap runs, else None."""
+    return (_state, _target) if _state is not None else None
 
 
 def _reset_model_globals() -> None:
@@ -140,7 +159,7 @@ async def swap_model(
         and per-phase timings. See the module docstring for the
         raise-vs-report contract.
     """
-    global _state
+    global _state, _target
     if _lock.locked():
         raise ModelSwapInProgress(f"a model swap is already running ({_state})")
 
@@ -191,7 +210,7 @@ async def swap_model(
             "evicted_streams": 0,
         }
         log.info("🔁 Model swap: %s -> %s (drain %.0fs)", previous, name, drain_s)
-        _state = "draining"
+        _state, _target = "draining", name
         try:
             backend = get_backend()
             if backend is not None:
@@ -267,5 +286,5 @@ async def swap_model(
             )
             return result
         finally:
-            _state = None
+            _state = _target = None
             result["total_ms"] = (time.perf_counter() - t_start) * 1000

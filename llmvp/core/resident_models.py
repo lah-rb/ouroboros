@@ -56,6 +56,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import contextlib
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -854,6 +855,9 @@ class _Registry:
     # loads back: the unload sticks. A restart forgets them (a fresh process
     # holds no secondary, and its cold models are MODEL_NOT_LOADED again).
     unloaded: set = field(default_factory=set)
+    # Names whose load is running (inside the registry lock, from its swap
+    # check to its end): a swap is refused meanwhile (refuse_as_primary).
+    loading: set = field(default_factory=set)
     lock: Optional[asyncio.Lock] = None
 
     def get_lock(self) -> asyncio.Lock:
@@ -898,11 +902,42 @@ class HeldAsSecondary(ValueError):
 def refuse_as_primary(name: str) -> None:
     """swapModel's check, before any drain or teardown: raise NameBurned for a
     name that failed to unload here, HeldAsSecondary for one hot as a
-    secondary; return for any other."""
+    secondary, LoadInProgress while any loadModel runs; return otherwise."""
     if name in _registry.burned:
         raise NameBurned(name)
     if name in _registry.entries:
         raise HeldAsSecondary(name)
+    if _registry.loading:
+        from core.model_swap import LoadInProgress
+
+        raise LoadInProgress(sorted(_registry.loading))
+
+
+@contextlib.asynccontextmanager
+async def _loading(name: str):
+    """A load's span, entered with the registry lock held: refused while a
+    swap runs, any swap (2026-12-22). During a swap the primary is being torn
+    down and re-made, and between the two factory.get_backend() is None: the
+    governor (cards_check) would price this load against the secondaries
+    alone and admit it into memory the incoming primary is about to claim; a
+    load of the name being swapped in would be a second copy of it. Retry
+    after the swap (RETRIABLE). Checked and marked with no await between, as
+    the swap's own check of a running load is, so neither can slip past the
+    other."""
+    from core import model_swap
+
+    running = model_swap.swap_running()
+    if running is not None:
+        phase, target = running
+        raise model_swap.ModelSwapInProgress(
+            f"loadModel({name!r}) refused: a swap to {target!r} is running "
+            f"({phase}); load after it"
+        )
+    _registry.loading.add(name)
+    try:
+        yield
+    finally:
+        _registry.loading.discard(name)
 
 
 def was_unloaded(name: str) -> bool:
@@ -1277,7 +1312,7 @@ async def load(name: str) -> Any:
     if name in _registry.burned:
         raise NameBurned(name)
 
-    async with _registry.get_lock():
+    async with _registry.get_lock(), _loading(name):
         # A loadModel naming it ends a deliberate unload, whatever comes of
         # the load itself.
         _registry.unloaded.discard(name)
@@ -1408,4 +1443,5 @@ def _reset_for_tests() -> None:
     _registry.entries.clear()
     _registry.burned.clear()
     _registry.unloaded.clear()
+    _registry.loading.clear()
     _registry.lock = None

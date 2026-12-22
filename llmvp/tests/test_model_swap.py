@@ -303,6 +303,137 @@ def test_load_refuses_a_burned_name_with_the_same_error(held):
         asyncio.run(held.rm.load("beta"))
 
 
+# ── loadModel and swapModel, one at a time (2026-12-22) ──────────────
+#
+# A loadModel during a swap was admitted: between the swap's teardown and the new
+# primary's publication factory.get_backend() is None, so the governor priced the
+# load against the secondaries alone, and a load of the name being swapped in
+# stacked a second copy of it.
+
+
+def _load_stubs(monkeypatch, held):
+    """resident_models.load over stubs: every config admitted, every backend
+    recorded and initialized at once."""
+    import core.config
+    from inference.backends import factory
+
+    made = []
+
+    class _Backend:
+        async def initialize(self):
+            pass
+
+    def create_backend(cfg, *, resident_name):
+        made.append(resident_name)
+        return _Backend()
+
+    monkeypatch.setattr(core.config, "load_named_config", lambda n, **kw: SimpleNamespace(model=SimpleNamespace(name=n)))  # fmt: skip
+    monkeypatch.setattr(held.rm, "admission_check", lambda cfg: (True, "", {"requestedBytes": 1, "perDevice": {}}))  # fmt: skip
+    monkeypatch.setattr(held.rm, "footprint_by_device", lambda cfg: {0: 1})
+    monkeypatch.setattr(factory, "create_backend", create_backend)
+    return made
+
+
+@pytest.mark.parametrize("name", ["beta", "gamma"], ids=["the-swap-target", "another"])
+def test_a_load_during_a_swap_is_refused(
+    catalog, swap_harness, held, monkeypatch, name
+):
+    import core.lifecycle as lifecycle
+
+    made = _load_stubs(monkeypatch, held)
+    release = asyncio.Event()
+
+    async def slow_init():
+        await release.wait()
+
+    monkeypatch.setattr(lifecycle, "initialize_server_async", slow_init)
+
+    async def scenario():
+        swap = asyncio.create_task(model_swap.swap_model("beta", drain_s=0))
+        await asyncio.sleep(0.05)  # in the swap's load phase, no primary published
+        with pytest.raises(ModelSwapInProgress) as refused:
+            await held.rm.load(name)
+        release.set()
+        return refused.value, await swap
+
+    refused, swapped = asyncio.run(scenario())
+    assert swapped["ok"]
+    assert str(refused).startswith(
+        f"loadModel({name!r}) refused: a swap to 'beta' is running (loading)"
+    )
+    assert refused.extensions["code"] == "RETRIABLE"
+    assert made == [] and held.rm.list_resident() == []
+    assert model_swap.swap_running() is None
+    asyncio.run(held.rm.load("gamma"))  # after the swap: loaded
+    assert made == ["gamma"]
+
+
+def test_a_swap_during_a_load_is_refused_before_any_drain(
+    catalog, swap_harness, held, monkeypatch
+):
+    from inference.backends import factory
+
+    made = _load_stubs(monkeypatch, held)
+    release = asyncio.Event()
+
+    class _Slow:
+        async def initialize(self):
+            await release.wait()
+
+    monkeypatch.setattr(factory, "create_backend", lambda cfg, *, resident_name: made.append(resident_name) or _Slow())  # fmt: skip
+
+    async def scenario():
+        load = asyncio.create_task(held.rm.load("beta"))
+        await asyncio.sleep(0.05)  # beta is initializing as a secondary
+        with pytest.raises(model_swap.LoadInProgress) as refused:
+            await model_swap.swap_model("beta", drain_s=0)
+        release.set()
+        await load
+        return refused.value
+
+    refused = asyncio.run(scenario())
+    assert str(refused) == "loadModel('beta') is running: swap after it"
+    assert refused.extensions["code"] == "RETRIABLE"
+    assert held.drained == [] and swap_harness == []
+    assert model_registry.active_name() == "alpha"
+    assert (
+        held.rm.list_resident()[0]["name"] == "beta" and not held.rm._registry.loading
+    )
+
+
+def test_a_load_waiting_behind_the_registry_lock_is_checked_when_it_gets_it(
+    catalog, swap_harness, held, monkeypatch
+):
+    """A load that waits for the registry lock (an unload holds it) is not yet
+    loading: a swap may start, and the load, given the lock during the swap,
+    is refused then."""
+    import core.lifecycle as lifecycle
+
+    made = _load_stubs(monkeypatch, held)
+    release = asyncio.Event()
+
+    async def slow_init():
+        await release.wait()
+
+    monkeypatch.setattr(lifecycle, "initialize_server_async", slow_init)
+
+    async def scenario():
+        lock = held.rm._registry.get_lock()
+        await lock.acquire()  # an unload in progress
+        load = asyncio.create_task(held.rm.load("gamma"))
+        await asyncio.sleep(0.02)
+        swap = asyncio.create_task(model_swap.swap_model("beta", drain_s=0))
+        await asyncio.sleep(0.05)
+        lock.release()
+        refused = await asyncio.gather(load, return_exceptions=True)
+        release.set()
+        return refused[0], await swap
+
+    refused, swapped = asyncio.run(scenario())
+    assert swapped["ok"], "the swap was not held up by a load still waiting"
+    assert isinstance(refused, ModelSwapInProgress) and made == []
+
+
 # ── Drain ────────────────────────────────────────────────────────────
 
 
