@@ -278,8 +278,10 @@ async def triage_page_vl(
                 temperature=0.0,
                 effort=VL_TRIAGE_EFFORT,
             )
-            not_loaded = getattr(res, "failure", None) is FailureKind.MODEL_NOT_LOADED
-            if attempt == 1 and not_loaded:
+            failure = getattr(res, "failure", None)
+            if failure is FailureKind.MODEL_UNLOADED:
+                break  # deliberately unloaded: it stays so, the page is unknown
+            if attempt == 1 and failure is FailureKind.MODEL_NOT_LOADED:
                 continue  # a resident secondary is cold after a bounce
             break
     except Exception as e:  # noqa: BLE001

@@ -150,3 +150,91 @@ def test_get_backend_unnamed_is_untouched(monkeypatch):
     primary = object()
     monkeypatch.setattr(inference, "get_backend", lambda: primary)
     assert asyncio.run(inference._get_backend()) is primary
+
+
+# ── a deliberate unload sticks (2026-12-21) ──────────────────────────
+#
+# A request naming a model unloadModel took down is MODEL_UNLOADED, not the
+# MODEL_NOT_LOADED the OCR recognizer reads as "cold after a restart" and loads
+# back (which undid the unload). A loadModel naming it ends that; a restart
+# (a fresh registry) forgets it.
+
+
+class _Backend:
+    def __init__(self):
+        self.shut = 0
+
+    async def shutdown(self):
+        self.shut += 1
+
+
+def _unloaded(monkeypatch, name="secondary"):
+    import asyncio
+
+    _registry(monkeypatch)
+    monkeypatch.setattr(remote_router, "get_adapter", lambda n: None)
+    _make_hot(name, _Backend())
+    asyncio.run(resident_models.unload(name))
+
+
+@pytest.mark.parametrize(
+    "resolve", ["resolve_route", "resolve_local_backend"], ids=["route", "backend"]
+)
+def test_a_deliberately_unloaded_model_is_refused_model_unloaded(monkeypatch, resolve):
+    from core.errors import MODEL_UNLOADED, ModelUnloaded
+
+    _unloaded(monkeypatch)
+    with pytest.raises(ModelUnloaded) as refused:
+        getattr(remote_router, resolve)("secondary")
+    assert refused.value.extensions == {"code": MODEL_UNLOADED, "model": "secondary"}
+
+
+@pytest.mark.parametrize(
+    "resolve", ["resolve_route", "resolve_local_backend"], ids=["route", "backend"]
+)
+def test_a_model_never_loaded_or_cold_after_a_restart_is_still_model_not_loaded(
+    monkeypatch, resolve
+):
+    from core.errors import MODEL_NOT_LOADED
+
+    _unloaded(monkeypatch)
+    resident_models._reset_for_tests()  # the restart: a fresh registry
+    _registry(monkeypatch)
+    with pytest.raises(remote_router.InactiveLocalModel) as refused:
+        getattr(remote_router, resolve)("secondary")
+    assert refused.value.extensions["code"] == MODEL_NOT_LOADED
+
+
+def test_a_load_ends_the_unload_and_a_stop_is_not_an_unload(monkeypatch):
+    """loadModel naming it clears the mark, whatever comes of the load; the
+    server stopping (shutdown_all) takes secondaries down without marking
+    them: they are merely cold after the restart."""
+    import asyncio
+
+    _unloaded(monkeypatch)
+    assert resident_models.was_unloaded("secondary")
+
+    import core.config
+
+    monkeypatch.setattr(core.config, "load_named_config", lambda n, **kw: object())
+    monkeypatch.setattr(resident_models, "admission_check", lambda c: (False, "no", {}))
+    with pytest.raises(MemoryError):
+        asyncio.run(resident_models.load("secondary"))
+    assert not resident_models.was_unloaded("secondary")
+
+    _make_hot("other", _Backend())
+    asyncio.run(resident_models.shutdown_all())
+    assert not resident_models.was_unloaded("other")
+    assert resident_models.list_resident() == []
+
+
+def test_the_engines_answer_follows_why_it_went(monkeypatch):
+    """gone_error: the work in flight on a secondary's engine (and a request
+    reaching its backend afterwards) is MODEL_UNLOADED after unloadModel,
+    MODEL_NOT_LOADED when the server stops."""
+    from core.errors import ModelStopped, ModelUnloaded
+    from inference.batched_engine import shutdown_error
+
+    _unloaded(monkeypatch)
+    assert isinstance(shutdown_error("secondary"), ModelUnloaded)
+    assert isinstance(shutdown_error("never-unloaded"), ModelStopped)

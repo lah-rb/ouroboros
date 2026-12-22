@@ -189,6 +189,10 @@ async def test_the_vl_triage_judge_retries_once_on_a_model_not_loaded(
     fx = _Answers([cold, res("FIT: yes")])
     await pt.triage_page_vl(fx, "k1", "pdfs/k1.pdf", model="m", charter="")
     assert fx.calls == 2
+    gone = res(error="x", failure=FailureKind.MODEL_UNLOADED)
+    fx3 = _Answers([gone, res("FIT: yes")])
+    out = await pt.triage_page_vl(fx3, "k1", "pdfs/k1.pdf", model="m", charter="")
+    assert fx3.calls == 1 and out["verdict"] == "unknown"  # deliberately unloaded
     worded = res(error="the model is not hot today")
     fx2 = _Answers([worded, res("FIT: yes")])
     out = await pt.triage_page_vl(fx2, "k1", "pdfs/k1.pdf", model="m", charter="")

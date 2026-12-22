@@ -847,6 +847,13 @@ class _Registry:
     # entry is the only handle that can reach them — so the name is BURNED
     # for this process rather than allowed to stack a second copy on top.
     burned: set = field(default_factory=set)
+    # Names a deliberate unload (unloadModel) took down in this process and no
+    # loadModel has named since (2026-12-21). Their work in flight, and every
+    # request naming them afterwards, is refused MODEL_UNLOADED, never
+    # MODEL_NOT_LOADED, which a client reads as "cold after a restart" and
+    # loads back: the unload sticks. A restart forgets them (a fresh process
+    # holds no secondary, and its cold models are MODEL_NOT_LOADED again).
+    unloaded: set = field(default_factory=set)
     lock: Optional[asyncio.Lock] = None
 
     def get_lock(self) -> asyncio.Lock:
@@ -896,6 +903,24 @@ def refuse_as_primary(name: str) -> None:
         raise NameBurned(name)
     if name in _registry.entries:
         raise HeldAsSecondary(name)
+
+
+def was_unloaded(name: str) -> bool:
+    """Whether a deliberate unload took ``name`` down in this process and no
+    loadModel has named it since (_Registry.unloaded)."""
+    return name in _registry.unloaded
+
+
+def gone_error(name: str) -> Exception:
+    """What a request on the secondary ``name`` gets once its engine is gone:
+    ModelUnloaded (MODEL_UNLOADED) after a deliberate unload, else
+    ModelStopped (MODEL_NOT_LOADED: the server stopping, or a load that
+    failed). The one source for the engine's answer to its own work
+    (batched_engine.shutdown_error) and the backend's to a request that
+    reaches it later (LlamaCppBackend.no_engine_error)."""
+    from core.errors import ModelStopped, ModelUnloaded
+
+    return ModelUnloaded(name) if name in _registry.unloaded else ModelStopped(name)
 
 
 def get_resident(name: str) -> Optional[Any]:
@@ -1228,6 +1253,9 @@ async def load(name: str) -> Any:
         raise NameBurned(name)
 
     async with _registry.get_lock():
+        # A loadModel naming it ends a deliberate unload, whatever comes of
+        # the load itself.
+        _registry.unloaded.discard(name)
         existing = _registry.entries.get(name)
         if existing is not None:
             return existing.backend
@@ -1306,11 +1334,23 @@ async def load(name: str) -> Any:
 
 
 async def unload(name: str) -> None:
-    """Tear one secondary down and free its wired memory."""
+    """Tear one secondary down and free its wired memory: a DELIBERATE unload
+    (the unloadModel mutation). The name is marked unloaded before its engine
+    shuts down, so the work in flight on it fails MODEL_UNLOADED, as does
+    every request naming it until a loadModel does (_Registry.unloaded)."""
+    await _take_down(name, deliberate=True)
+
+
+async def _take_down(name: str, *, deliberate: bool) -> None:
+    """Tear the secondary ``name`` down. ``deliberate``: an unloadModel (the
+    name stays unloaded); not: the server stopping (shutdown_all), whose
+    secondaries are merely cold after the restart."""
     async with _registry.get_lock():
         entry = _registry.entries.pop(name, None)
         if entry is None:
             raise KeyError(f"{name!r} is not resident")
+        if deliberate:
+            _registry.unloaded.add(name)
         try:
             await entry.backend.shutdown()
         except Exception as exc:  # noqa: BLE001 — the latch is the whole point
@@ -1331,7 +1371,9 @@ async def shutdown_all() -> None:
     a process to report it."""
     for name in list(_registry.entries):
         try:
-            await unload(name)
+            # not deliberate: its work in flight is MODEL_NOT_LOADED (cold
+            # after the restart), never MODEL_UNLOADED
+            await _take_down(name, deliberate=False)
         except Exception as exc:  # noqa: BLE001 — keep freeing the rest
             log.error("resident shutdown_all: %s failed (%s)", name, exc)
 
@@ -1340,4 +1382,5 @@ def _reset_for_tests() -> None:
     """Drop all state without touching backends. Tests only."""
     _registry.entries.clear()
     _registry.burned.clear()
+    _registry.unloaded.clear()
     _registry.lock = None

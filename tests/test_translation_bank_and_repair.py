@@ -193,6 +193,11 @@ SERVER_FAULTS = [
         "GraphQL errors: model 'muse' is a local config but is not hot",
         FailureKind.MODEL_NOT_LOADED,
     ),
+    (
+        "GraphQL errors: model 'muse' was unloaded (unloadModel) and stays "
+        "unloaded until a loadModel names it",
+        FailureKind.MODEL_UNLOADED,
+    ),
 ]
 
 

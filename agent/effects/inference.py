@@ -1102,11 +1102,12 @@ class InferenceEffect:
         mid-request or a timeout (the server may still be working, and
         retrying stacks load — that is how the 07-26 orphan prefill was made),
         watchdog aborts (already a considered decision), and GraphQL schema
-        errors (a bug, not weather)."""
+        errors (a bug, not weather). Each kind's answer is FailureKind.retried
+        (agent/effects/protocol.py _READINGS, every kind stated): a model not
+        loaded, or deliberately unloaded, is refused the same way again."""
         return (
-            result.failure in (FailureKind.BUSY, FailureKind.RETRIABLE)
-            or result.connect_failed
-        )
+            result.failure is not None and result.failure.retried
+        ) or result.connect_failed
 
     def _is_self_deadlock(self, result: InferenceResult) -> bool:
         """True when the seat we are waiting for is one we are holding.

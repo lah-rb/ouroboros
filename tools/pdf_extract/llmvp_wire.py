@@ -43,9 +43,16 @@ def llmvp_base() -> str:
 
 #: LLMVP's codes for a refusal that names the server's state, not the request: no free
 #: seat, a fault a retry may cure (an engine stall or rebuild, a model swap), a model it
-#: does not serve now, a session it does not hold. The agent's FailureKind.server_side
-#: (agent/effects/protocol.py) is the same set.
-SERVER_SIDE_CODES = frozenset({"BUSY", "RETRIABLE", "MODEL_NOT_LOADED", "SESSION_GONE"})
+#: does not serve now, a model a deliberate unloadModel took down (MODEL_UNLOADED,
+#: 2026-12-21: never loaded back by a tool), a session it does not hold. The agent's
+#: FailureKind.server_side (agent/effects/protocol.py) is the same set.
+SERVER_SIDE_CODES = frozenset(
+    {"BUSY", "RETRIABLE", "MODEL_NOT_LOADED", "MODEL_UNLOADED", "SESSION_GONE"}
+)
+#: LLMVP's other codes: a refusal of the request itself. Every code LLMVP sends is in
+#: exactly one of the two sets (tests/test_llmvp_code_readers.py), so a new code is
+#: placed here or above, never read by default.
+REQUEST_SIDE_CODES = frozenset({"OVERSIZE", "DEGENERATE", "IMAGE_REFUSED"})
 
 
 class LLMVPError(RuntimeError):

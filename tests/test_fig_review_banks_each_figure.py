@@ -238,6 +238,9 @@ def test_error_kind_names_the_wire_and_the_server_as_the_toolchain():
     assert _M.error_kind(_LLMVPError("not hot", {"code": "MODEL_NOT_LOADED"})) == (
         "toolchain"
     )
+    assert _M.error_kind(_LLMVPError("unloaded", {"code": "MODEL_UNLOADED"})) == (
+        "toolchain"
+    )
     assert _M.error_kind(_LLMVPError("too big", {"code": "OVERSIZE"})) == "other"
     assert _M.error_kind(RuntimeError("vision: not served")) == "other"
 

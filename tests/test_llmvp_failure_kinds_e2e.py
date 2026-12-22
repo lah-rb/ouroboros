@@ -47,6 +47,7 @@ def llmvp():
         import api.graphql_api as gql
         from core.errors import (
             ModelNotServed,
+            ModelStopped,
             ModelUnloaded,
             PromptTooLarge,
             RetryShortly,
@@ -68,6 +69,7 @@ def llmvp():
         RetryShortly=RetryShortly,
         ModelNotServed=ModelNotServed,
         ModelUnloaded=ModelUnloaded,
+        ModelStopped=ModelStopped,
         SessionGone=SessionGone,
         ModelSwapInProgress=ModelSwapInProgress,
         InactiveLocalModel=InactiveLocalModel,
@@ -126,7 +128,8 @@ def _refusals(m):
             FailureKind.MODEL_NOT_LOADED,
         ),
         (m.ModelNotServed("unknown model 'x'"), FailureKind.MODEL_NOT_LOADED),
-        (m.ModelUnloaded("ovis-ocr2"), FailureKind.MODEL_NOT_LOADED),
+        (m.ModelUnloaded("ovis-ocr2"), FailureKind.MODEL_UNLOADED),
+        (m.ModelStopped("ovis-ocr2"), FailureKind.MODEL_NOT_LOADED),
         (m.SessionGone("Session s not found"), FailureKind.SESSION_GONE),
         (m.ImageIntakeError("image is empty"), FailureKind.IMAGE_REFUSED),
         (RuntimeError("an uncoded fault"), FailureKind.OTHER),
@@ -200,18 +203,25 @@ async def test_the_retry_ladder_rides_out_a_retriable_refusal(llmvp, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_a_page_whose_model_was_unloaded_is_not_retried(
-    llmvp, monkeypatch, tmp_path
+@pytest.mark.parametrize(
+    "gone, kind",
+    [("ModelUnloaded", FailureKind.MODEL_UNLOADED),
+     ("ModelStopped", FailureKind.MODEL_NOT_LOADED)],
+    ids=["unloaded", "stopped"],
+)  # fmt: skip
+async def test_a_page_whose_model_went_is_not_retried(
+    llmvp, monkeypatch, tmp_path, gone, kind
 ):
     """The rig, 2026-12-21: a page in flight on a secondary when it was
     unloaded failed RETRIABLE, and the ladder retried a request that could
-    only fail. It is MODEL_NOT_LOADED now: the effects layer hands it to the
-    caller at once, as a server-side failure (not the paper's)."""
+    only fail. It is MODEL_UNLOADED now (MODEL_NOT_LOADED when the server
+    stops): the effects layer hands it to the caller at once, as a
+    server-side failure (not the paper's)."""
     calls = []
 
     async def run_vision_completion(**kwargs):
         calls.append(kwargs.get("model"))
-        raise llmvp.ModelUnloaded("ovis-ocr2")
+        raise getattr(llmvp, gone)("ovis-ocr2")
 
     monkeypatch.setattr("core.inference.run_vision_completion", run_vision_completion)
     image = tmp_path / "page.png"
@@ -220,7 +230,7 @@ async def test_a_page_whose_model_was_unloaded_is_not_retried(
     fx._transient_retries = 3
     fx._TRANSIENT_BACKOFF_S = (0.0,)
     result = await fx.run_vision("OCR:", str(image), model="ovis-ocr2")
-    assert result.failure is FailureKind.MODEL_NOT_LOADED
+    assert result.failure is kind
     assert result.failure.server_side
     assert calls == ["ovis-ocr2"], "a request on an unloaded model was retried"
 

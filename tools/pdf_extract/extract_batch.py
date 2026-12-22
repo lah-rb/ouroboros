@@ -735,11 +735,15 @@ class _GraphQLVisionRecognizer:
                 strict=self.strict,
             )
         except llmvp_wire.LLMVPError as exc:
+            # A DELIBERATE UNLOAD STICKS (2026-12-21). unloadModel took the
+            # model down and no loadModel has named it since: the crop fails,
+            # server-side (llmvp_wire.wire_fault), and nothing is loaded.
+            if exc.code == "MODEL_UNLOADED":
+                raise
             # A RESIDENT SECONDARY IS COLD AFTER EVERY SERVER BOUNCE. The
-            # preflight normally warms it, but a bounce mid-batch (or a
-            # sibling process unloading it) shows up here as MODEL_NOT_LOADED.
-            # Load it ONCE per recognizer and retry that request once —
-            # preocr_triage's idiom; anything else propagates.
+            # preflight normally warms it, but a bounce mid-batch shows up here
+            # as MODEL_NOT_LOADED. Load it ONCE per recognizer and retry that
+            # request once — preocr_triage's idiom; anything else propagates.
             if exc.code != "MODEL_NOT_LOADED":
                 raise
             with self._lock:

@@ -172,7 +172,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from core.errors import ModelUnloaded, PromptTooLarge, RetryShortly
+from core import resident_models
+from core.errors import PromptTooLarge, RetryShortly
 from inference import chaos
 from inference.capacity import PRIMARY
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
@@ -423,12 +424,13 @@ def shutdown_error(model_name: str) -> BaseException:
     and what it refuses afterwards: by whose engine it is
     (EngineOptions.model_name). The primary's shuts down for a swap or a
     stop, and the same request may be served after either: RETRIABLE. A hot
-    secondary's shuts down because the model was unloaded (unloadModel, or
-    the server stopping), and a retry could only fail: ModelUnloaded, code
-    MODEL_NOT_LOADED (2026-12-21; it was RETRIABLE)."""
+    secondary's shuts down because it was unloaded (unloadModel: ModelUnloaded,
+    MODEL_UNLOADED) or the server is stopping (ModelStopped, MODEL_NOT_LOADED);
+    the registry knows which (resident_models.gone_error). Until 2026-12-21 a
+    secondary's was RETRIABLE, and a retry could only fail."""
     if model_name == PRIMARY:
         return RetriableEngineError("engine shut down")
-    return ModelUnloaded(model_name)
+    return resident_models.gone_error(model_name)
 
 
 class OutputBridge:
@@ -1438,8 +1440,8 @@ class BatchedEngine:
                     self._clean_steps_since_pressure = 0
                     self._consecutive_pressure = 0
                 if self._shutdown:
-                    # A secondary's work fails MODEL_NOT_LOADED: its model
-                    # is gone (shutdown_error).
+                    # A secondary's work fails MODEL_UNLOADED or
+                    # MODEL_NOT_LOADED: its model is gone (shutdown_error).
                     self._answer_everyone_at_shutdown(
                         shutdown_error(self.options.model_name)
                     )

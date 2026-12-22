@@ -22,10 +22,15 @@ The codes and what travels with them:
   RETRIABLE         the server could not serve the request now (an engine stall,
                     eviction or rebuild, a model swap, a server not yet up); the
                     same request may succeed on a retry
-  MODEL_NOT_LOADED  the request names a model this server does not serve now,
-                    or one unloaded while the request was in flight
-                    (ModelUnloaded; ``model`` names it): a retry cannot reach
-                    it until something loads it again
+  MODEL_NOT_LOADED  the request names a model this server does not serve now
+                    (not loaded since the server started, or a secondary that
+                    stopped with the server while the request was in flight:
+                    ModelStopped); a client may load it (loadModel) and retry
+  MODEL_UNLOADED    the request names a model a deliberate unloadModel took down
+                    in this process (in flight then, or since), and no loadModel
+                    has named it since (ModelUnloaded; ``model`` names it): it
+                    stays unloaded, and a client must not load it back on its
+                    own (2026-12-21)
   SESSION_GONE      the request names a session this server does not hold
   IMAGE_REFUSED     the server refused an image of the request
 """
@@ -39,6 +44,7 @@ OVERSIZE = "OVERSIZE"
 DEGENERATE = "DEGENERATE"
 RETRIABLE = "RETRIABLE"
 MODEL_NOT_LOADED = "MODEL_NOT_LOADED"
+MODEL_UNLOADED = "MODEL_UNLOADED"
 SESSION_GONE = "SESSION_GONE"
 IMAGE_REFUSED = "IMAGE_REFUSED"
 
@@ -48,6 +54,7 @@ CODES = (
     DEGENERATE,
     RETRIABLE,
     MODEL_NOT_LOADED,
+    MODEL_UNLOADED,
     SESSION_GONE,
     IMAGE_REFUSED,
 )
@@ -114,19 +121,36 @@ class ModelNotServed(CodedError, KeyError):
 
 
 class ModelUnloaded(CodedError, RuntimeError):
-    """The model this request runs on was unloaded while it was in flight (a
-    hot secondary's unloadModel, or the server stopping): its engine answers
-    the work it still holds with this. Until 2026-12-21 it was RETRIABLE
-    ("engine shut down"), and the retry could only fail: the model was gone,
-    and the next request naming it got MODEL_NOT_LOADED (rig, 2026-12-21: a
-    page in flight on ovis when it was unloaded)."""
+    """A deliberate unloadModel took this request's model down in this
+    process, while the request was in flight or before it came, and no
+    loadModel has named it since (core/resident_models.py, _Registry.unloaded).
+    Code MODEL_UNLOADED, not MODEL_NOT_LOADED: the OCR recognizer reads that
+    one as "cold after a restart" and loads the model back, which undid the
+    unload (operator, 2026-12-21). (Until 2026-12-21 the work in flight was
+    RETRIABLE "engine shut down", and a retry could only fail.)"""
+
+    code = MODEL_UNLOADED
+
+    def __init__(self, model: str) -> None:
+        super().__init__(
+            f"model {model!r} was unloaded (unloadModel) and stays unloaded until "
+            "a loadModel names it",
+            model=model,
+        )
+
+
+class ModelStopped(CodedError, RuntimeError):
+    """A hot secondary's engine stopped under this request for a reason other
+    than unloadModel: the server stopping (resident_models.shutdown_all). The
+    model is cold after the restart, so a client may load it back:
+    MODEL_NOT_LOADED."""
 
     code = MODEL_NOT_LOADED
 
     def __init__(self, model: str) -> None:
         super().__init__(
-            f"model {model!r} was unloaded while this request was in flight; "
-            "it is not served now (loadModel serves it again)",
+            f"model {model!r} stopped serving while this request was in flight "
+            "(the server is stopping); it is not served now",
             model=model,
         )
 

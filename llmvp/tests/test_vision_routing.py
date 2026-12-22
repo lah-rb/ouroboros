@@ -216,8 +216,9 @@ async def test_a_full_gate_holds_its_own_models_requests_only(monkeypatch):
 #
 # The rig: unloading a secondary with a page in flight failed it RETRIABLE
 # ("engine shut down") and a retry could only fail, the model being gone. The
-# engine now answers its own work MODEL_NOT_LOADED (tests/test_batched_engine.py,
-# WHOSE); these are the requests that reach the backend after its engine went.
+# engine now answers its own work MODEL_UNLOADED after an unloadModel and
+# MODEL_NOT_LOADED when the server stops (tests/test_batched_engine.py, WHOSE);
+# these are the requests that reach the backend after its engine went.
 
 
 def _backend(**kw):
@@ -229,20 +230,27 @@ def _backend(**kw):
 
 
 @pytest.mark.parametrize(
-    "kw, code",
+    "kw, unloaded, code",
     [
-        ({"resident_name": "ovis-ocr2"}, "MODEL_NOT_LOADED"),
-        ({"primary": True}, "RETRIABLE"),
+        ({"resident_name": "ovis-ocr2"}, True, "MODEL_UNLOADED"),
+        ({"resident_name": "ovis-ocr2"}, False, "MODEL_NOT_LOADED"),
+        ({"primary": True}, False, "RETRIABLE"),
     ],
-    ids=["secondary", "primary"],
+    ids=["secondary-unloaded", "secondary-stopped", "primary"],
 )
-def test_a_request_reaching_a_shut_down_backend_is_refused_by_whose_it_is(kw, code):
+def test_a_request_reaching_a_shut_down_backend_is_refused_by_whose_it_is(
+    kw, unloaded, code
+):
     """A vision request waiting at the model's stream gate when it is unloaded
     reaches acquire_instance after the shutdown: until 2026-12-21 RETRIABLE
     ("Backend not initialized"). One that was routed to the secondary just
     before the unload reaches the vision path with no engine."""
     import core.inference as ci
+    from core import resident_models
 
+    resident_models._reset_for_tests()
+    if unloaded:
+        resident_models._registry.unloaded.add("ovis-ocr2")
     b = _backend(**kw)
     asyncio.run(b.shutdown())
     with pytest.raises(RuntimeError) as seat:
@@ -251,8 +259,9 @@ def test_a_request_reaching_a_shut_down_backend_is_refused_by_whose_it_is(kw, co
     with pytest.raises(RuntimeError) as path:
         asyncio.run(ci._run_vision_batched(b, b.config.model, [], None, [], 64, 0.0))
     assert path.value.extensions["code"] == code
-    if code == "MODEL_NOT_LOADED":
+    if kw.get("resident_name"):
         assert seat.value.extensions["model"] == "ovis-ocr2"
+    resident_models._reset_for_tests()
 
 
 def test_a_backend_not_up_yet_is_still_a_retry():

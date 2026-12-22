@@ -2703,7 +2703,7 @@ async def _run_vision_batched(
     engine = backend._engine
     if engine is None:
         # Not up yet, or gone: a secondary unloaded since this request was
-        # routed to it is MODEL_NOT_LOADED (backend.no_engine_error).
+        # routed to it is MODEL_UNLOADED (backend.no_engine_error).
         raise backend.no_engine_error(f"{mcfg.name}: its batched engine is not up yet")
     stats = backend._vision_batched_stats
     if stats is None:

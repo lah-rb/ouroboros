@@ -19,7 +19,7 @@ import logging
 from typing import Any, Dict, Optional, Tuple
 
 from core import model_registry
-from core.errors import MODEL_NOT_LOADED, CodedError, ModelNotServed
+from core.errors import MODEL_NOT_LOADED, CodedError, ModelNotServed, ModelUnloaded
 from inference.providers import (
     ClaudeCliProvider,
     OpenAICompatProvider,
@@ -117,6 +117,10 @@ def resolve_route(model: Optional[str]) -> Optional[Tuple[Any, Any]]:
 
     if resident_models.is_resident(model):
         return None
+    # A deliberate unload sticks: MODEL_UNLOADED, never the "load it"
+    # MODEL_NOT_LOADED below (resident_models._Registry.unloaded).
+    if resident_models.was_unloaded(model):
+        raise ModelUnloaded(model)
 
     known = {e.name for e in model_registry.list_models()}
     if model in known:
@@ -158,6 +162,8 @@ def resolve_local_backend(model: Optional[str]) -> Optional[Any]:
             f"{model!r} is a REMOTE registry entry — it cannot serve a local "
             f"path (no sessions, no vision); use the text completion route"
         )
+    if resident_models.was_unloaded(model):
+        raise ModelUnloaded(model)
     known = {e.name for e in model_registry.list_models()}
     if model in known:
         raise InactiveLocalModel(

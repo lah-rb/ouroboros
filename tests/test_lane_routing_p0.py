@@ -138,6 +138,10 @@ def test_a_wrong_model_refusal_is_a_toolchain_fault(monkeypatch):
         {"code": "MODEL_NOT_LOADED"},
     )
     assert llmvp_wire.wire_fault(refusal)
+    # a model a deliberate unloadModel took down: the host's state, not the paper
+    assert llmvp_wire.wire_fault(
+        llmvp_wire.LLMVPError("unloaded", {"code": "MODEL_UNLOADED"})
+    )
     assert not llmvp_wire.wire_fault(
         llmvp_wire.LLMVPError("too big", {"code": "OVERSIZE"})
     )

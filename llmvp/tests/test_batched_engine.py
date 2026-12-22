@@ -243,20 +243,41 @@ class TestShutdownAnswersEveryCaller:
             fut.result(2)
 
 
-#: Whose engine shuts down, and the code its work is answered with: the
-#: primary's (a swap, a stop: the same request may be served after either) and
-#: a hot secondary's (unloaded: a retry could only fail; 2026-12-21).
-WHOSE = [("", "RETRIABLE"), ("ovis-ocr2", "MODEL_NOT_LOADED")]
+#: Whose engine shuts down and why, and the code its work is answered with:
+#: the primary's (a swap, a stop: the same request may be served after either),
+#: a hot secondary's that unloadModel took down (it stays unloaded) and one that
+#: stops with the server (cold after the restart); 2026-12-21.
+WHOSE = [
+    ("", False, "RETRIABLE"),
+    ("ovis-ocr2", True, "MODEL_UNLOADED"),
+    ("ovis-ocr2", False, "MODEL_NOT_LOADED"),
+]
+WHOSE_IDS = ["primary", "secondary-unloaded", "secondary-stopped"]
 
 
-@pytest.mark.parametrize("name, code", WHOSE, ids=["primary", "secondary"])
-def test_a_live_stream_is_answered_by_whose_engine_shut_down(name, code):
+@pytest.fixture
+def unload_marks():
+    """The resident registry's deliberate-unload marks, cleared around a test."""
+    from core import resident_models
+
+    resident_models._reset_for_tests()
+    yield resident_models._registry.unloaded
+    resident_models._reset_for_tests()
+
+
+@pytest.mark.parametrize("name, unloaded, code", WHOSE, ids=WHOSE_IDS)
+def test_a_live_stream_is_answered_by_whose_engine_shut_down(
+    name, unloaded, code, unload_marks
+):
     """The rig, 2026-12-21: a page decoding on ovis when ovis was unloaded
     failed RETRIABLE ("engine shut down"), and its retry could only fail."""
     import dataclasses
     import threading
 
-    from core.errors import ModelUnloaded
+    from core.errors import ModelStopped, ModelUnloaded
+
+    if unloaded:
+        unload_marks.add(name)
 
     sampling, release = threading.Event(), threading.Event()
 
@@ -281,20 +302,23 @@ def test_a_live_stream_is_answered_by_whose_engine_shut_down(name, code):
 
     assert req.out.done and req.out.error.extensions["code"] == code
     if name:
-        assert isinstance(req.out.error, ModelUnloaded)
+        assert isinstance(req.out.error, ModelUnloaded if unloaded else ModelStopped)
         assert req.out.error.extensions["model"] == name
-        assert "unloaded while this request was in flight" in str(req.out.error)
     else:
         assert isinstance(req.out.error, RetriableEngineError)
 
 
-@pytest.mark.parametrize("name, code", WHOSE, ids=["primary", "secondary"])
-def test_work_without_a_stream_and_later_work_are_answered_alike(name, code):
+@pytest.mark.parametrize("name, unloaded, code", WHOSE, ids=WHOSE_IDS)
+def test_work_without_a_stream_and_later_work_are_answered_alike(
+    name, unloaded, code, unload_marks
+):
     """A request in the inbox, one parked for room and a control operation
     not yet run get the same answer as a live stream, and so does work that
     arrives after the shutdown (submit, control)."""
     import dataclasses
 
+    if unloaded:
+        unload_marks.add(name)
     eng = _mk_engine()
     eng.options = dataclasses.replace(eng.options, model_name=name)
     eng.start()

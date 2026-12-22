@@ -136,7 +136,10 @@ class FailureKind(str, Enum):
     an HTTP 5xx, a timeout) and from the watchdog's no-progress abort; the
     other kinds from the ``extensions.code`` LLMVP sends with a GraphQL error
     (llmvp/core/errors.py, whose codes are these members' NAMES); OTHER for an
-    error with no code (a 4xx, a GraphQL error LLMVP did not code)."""
+    error with no code (a 4xx, a GraphQL error LLMVP did not code).
+
+    How the agent reads each kind is stated per member in _READINGS, with no
+    default: a member without its row stops the import."""
 
     TRANSPORT = "transport"
     BUSY = "busy"
@@ -144,6 +147,12 @@ class FailureKind(str, Enum):
     DEGENERATE = "degenerate"
     RETRIABLE = "retriable"
     MODEL_NOT_LOADED = "model_not_loaded"
+    # A deliberate unloadModel took the model down and no loadModel has named
+    # it since (2026-12-21). Its own kind, not MODEL_NOT_LOADED: that one reads
+    # "cold after a restart, load it and go on" (preocr_triage retries it, the
+    # OCR recognizer loads the model back), and reading the two alike is what
+    # undid a deliberate unload.
+    MODEL_UNLOADED = "model_unloaded"
     SESSION_GONE = "session_gone"
     IMAGE_REFUSED = "image_refused"
     OTHER = "other"
@@ -152,35 +161,55 @@ class FailureKind(str, Enum):
     def from_code(cls, code: Any) -> "FailureKind":
         """The kind of an LLMVP error code; OTHER for a code it does not send."""
         kind = cls.__members__.get(str(code or ""))
-        return kind if kind in _LLMVP_CODED else cls.OTHER
+        return kind if kind is not None and _READINGS[kind].coded else cls.OTHER
 
     @property
     def server_side(self) -> bool:
         """The wire or the server failed, not the request: the same request
         may succeed later, and a lane never counts it against its paper."""
-        return self in _SERVER_SIDE
+        return _READINGS[self].server_side
+
+    @property
+    def retried(self) -> bool:
+        """The effects layer sends the same request again
+        (InferenceEffect._is_transient): only what a retry may cure."""
+        return _READINGS[self].retried
 
 
-_LLMVP_CODED = frozenset(
-    {
-        FailureKind.BUSY,
-        FailureKind.OVERSIZE,
-        FailureKind.DEGENERATE,
-        FailureKind.RETRIABLE,
-        FailureKind.MODEL_NOT_LOADED,
-        FailureKind.SESSION_GONE,
-        FailureKind.IMAGE_REFUSED,
-    }
-)
-_SERVER_SIDE = frozenset(
-    {
-        FailureKind.TRANSPORT,
-        FailureKind.BUSY,
-        FailureKind.RETRIABLE,
-        FailureKind.MODEL_NOT_LOADED,
-        FailureKind.SESSION_GONE,
-    }
-)
+@dataclass(frozen=True)
+class _Reading:
+    """How the agent reads one FailureKind. ``coded``: LLMVP sends it as
+    ``extensions.code`` (the member's NAME); ``server_side``: the wire or the
+    server failed, not the request; ``retried``: the effects layer retries the
+    same request."""
+
+    coded: bool
+    server_side: bool
+    retried: bool
+
+
+#: Every kind, stated (FailureKind's docstring). TRANSPORT is not retried as a
+#: kind: only a connection that could not be made is (InferenceResult
+#: .connect_failed), never one lost mid-request.
+_READINGS: dict = {
+    FailureKind.TRANSPORT: _Reading(coded=False, server_side=True, retried=False),
+    FailureKind.BUSY: _Reading(coded=True, server_side=True, retried=True),
+    FailureKind.OVERSIZE: _Reading(coded=True, server_side=False, retried=False),
+    FailureKind.DEGENERATE: _Reading(coded=True, server_side=False, retried=False),
+    FailureKind.RETRIABLE: _Reading(coded=True, server_side=True, retried=True),
+    # not retried: a retry is refused the same way until something loads it
+    FailureKind.MODEL_NOT_LOADED: _Reading(coded=True, server_side=True, retried=False),
+    # not retried, and nothing here loads it back: the unload was deliberate
+    FailureKind.MODEL_UNLOADED: _Reading(coded=True, server_side=True, retried=False),
+    FailureKind.SESSION_GONE: _Reading(coded=True, server_side=True, retried=False),
+    FailureKind.IMAGE_REFUSED: _Reading(coded=True, server_side=False, retried=False),
+    FailureKind.OTHER: _Reading(coded=False, server_side=False, retried=False),
+}
+if set(_READINGS) != set(FailureKind):
+    raise RuntimeError(
+        "FailureKind members without a reading in agent/effects/protocol.py "
+        f"_READINGS: {sorted(k.name for k in set(FailureKind) - set(_READINGS))}"
+    )
 
 
 @dataclass(frozen=True)

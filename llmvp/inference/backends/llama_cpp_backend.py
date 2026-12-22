@@ -1637,9 +1637,9 @@ class LlamaCppBackend:
     def no_engine_error(self, not_up: str) -> BaseException:
         """What a request that reaches this backend with no engine to run on
         is refused with. After shutdown(), what the engine answered its own
-        work with (batched_engine.shutdown_error): a hot secondary was
-        unloaded, MODEL_NOT_LOADED; the primary is being swapped or stopped,
-        RETRIABLE. Before initialize() has finished, ``not_up``, RETRIABLE: a
+        work with (batched_engine.shutdown_error): a hot secondary unloaded,
+        MODEL_UNLOADED, or stopped with the server, MODEL_NOT_LOADED; the
+        primary being swapped or stopped, RETRIABLE. Before initialize() has finished, ``not_up``, RETRIABLE: a
         retry may be served."""
         if self._shut_down:
             return shutdown_error(self.served_name())
@@ -3367,8 +3367,8 @@ class LlamaCppBackend:
         The projectors are freed first, then the primary instance (which
         owns the model weights) is closed last to avoid use-after-free. The
         engine answers the work it still holds with shutdown_error (a
-        secondary's: MODEL_NOT_LOADED), and from here on so does a request
-        that reaches this backend (no_engine_error).
+        secondary's: MODEL_UNLOADED or MODEL_NOT_LOADED), and from here on so
+        does a request that reaches this backend (no_engine_error).
         """
         self._shut_down = True
         if self._refresh_loop_task is not None:

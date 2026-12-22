@@ -225,6 +225,39 @@ def test_a_cold_secondary_is_loaded_once_and_the_request_retried(server):
     assert kinds == ["vision", "load", "vision"]
 
 
+def test_a_deliberately_unloaded_secondary_is_not_loaded_back(server):
+    """MODEL_UNLOADED (2026-12-21): unloadModel took the model down on purpose.
+    The crop fails, as the host's fault (server-side), and nothing loads it
+    back; a later crop is refused the same way, again with no load."""
+
+    def respond(body):
+        if "loadModel" in body["query"]:
+            raise AssertionError("the recognizer loaded a deliberately unloaded model")
+        return {
+            "data": None,
+            "errors": [
+                {
+                    "message": "model 'paddle-ocr-vl-mac' was unloaded (unloadModel) "
+                    "and stays unloaded until a loadModel names it",
+                    "extensions": {"code": "MODEL_UNLOADED", "model": _MODEL},
+                }
+            ],
+        }
+
+    server["respond"] = respond
+    rec = _MOD._GraphQLVisionRecognizer(_URL, _MODEL, 1)
+    for _ in range(2):
+        with pytest.raises(_MOD.llmvp_wire.LLMVPError) as refused:
+            list(rec.predict([{"image": _crop(0, 0, 0), "query": "OCR:"}]))
+        assert refused.value.code == "MODEL_UNLOADED"
+        assert _MOD.llmvp_wire.wire_fault(refused.value)
+        assert _MOD.error_kind(refused.value) == "toolchain"
+    kinds = [
+        "load" if "loadModel" in b["query"] else "vision" for _, b in server["seen"]
+    ]
+    assert kinds == ["vision", "vision"]
+
+
 def test_other_errors_propagate_to_the_per_page_fallback(server):
     server["respond"] = lambda body: {"data": None, "errors": [{"message": "boom"}]}
     rec = _MOD._GraphQLVisionRecognizer(_URL, _MODEL, 1)
