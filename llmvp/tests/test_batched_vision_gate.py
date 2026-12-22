@@ -329,10 +329,27 @@ async def _stream(engine, seat, prompt_len, n, logits):
 
 
 class _Backend:
-    def __init__(self, engine, *, streams=2, queue_order=None, model=None):
+    def __init__(
+        self,
+        engine,
+        *,
+        streams=2,
+        queue_order=None,
+        model=None,
+        alone_loops=(),
+        beside_drifts=False,
+    ):
         self._engine = engine
         #: the request's model (MODELS): V3's control subject answers by it
         self.model = model
+        #: the neighbours ("text", "image") that loop decoding with no other
+        #: stream live: paddle's text neighbour on the 3060 (out_final3)
+        self.alone_loops = alone_loops
+        #: a free neighbour's near ties move from run to run beside another
+        #: stream (CUDA's kernels are not batch-size invariant): each such
+        #: decode answers otherwise; only a forced one repeats its tokens
+        self.beside_drifts = beside_drifts
+        self._drift = 0
         self._pool_size = len(engine._seats)
         self._pool_queue = asyncio.Queue()
         by_seq = {s.seq: s for s in engine._seats}
@@ -393,14 +410,20 @@ class _Backend:
             # control that is not forced to its tokens decodes other ones
             shift = 1 if -101 in instance.input_ids else 0
             engine = self._engine
+            alone = not other and ("image" if shift else "text") in self.alone_loops
+            if self.beside_drifts and other:
+                self._drift += 1
+            drift = self._drift
 
             def logits(k, beside, image):
+                if alone:
+                    return _logits(0)
                 if any(engine.corrupted(o) for o in engine._seats if o is not instance):
                     # a seat beside it damaged (cells freed or copied): its
                     # rows land elsewhere and, left free, it loops, as
                     # paddle's text neighbour did under perturb on the 3060
                     return _logits(0)
-                return _logits(k + shift)
+                return _logits(k + shift + drift)
 
         s = await _stream(
             self._engine, instance, len(prompt_tokens), max_tokens, logits
@@ -1108,6 +1131,80 @@ def test_the_forced_neighbours_decode_the_held_runs_tokens_whatever_the_fault(
         assert staged[run]["neighbour"]["token_ids"] == source
 
 
+def test_a_clean_arm_whose_neighbour_loops_alone_takes_the_arms_tokens(
+    monkeypatch, probe
+):
+    """THE 3060, out_final3: paddle's text neighbour looped alone in the held
+    run, in every run, and V3's beside_text failed though it had passed beside
+    the request (out_final2). Clean, the arm's own neighbour is the source;
+    beside_image keeps the held run's."""
+    backend, a = _rig(
+        monkeypatch, probe, model="tie", alone_loops=("text",), beside_drifts=True
+    )
+    rec = asyncio.run(probe.gate(backend, a))
+    v = rec["verdict"]
+    assert v["pass"] is True and v["inconclusive"] == {}, v["failures"]
+    text, image = (v["arms"][n]["neighbour_source"] for n in probe.GATE_ARMS)
+    assert text["from"] == "arm" and "is unfaulted" in text["why"]
+    assert image == {"from": "held", "why": None}
+    runs = rec["arms"]["beside_text"]
+    assert "DegenerateGenerationError" in runs["held"]["neighbour"]["error"]
+    source = runs["arm"]["neighbour"]["token_ids"]
+    assert runs["arm_forced"]["neighbour"]["token_ids"] == source
+    assert runs["control_forced"]["neighbour"]["token_ids"] == source
+
+
+@pytest.mark.parametrize("fault", ["leak", "perturb"])
+def test_a_faulted_arm_with_no_clean_source_is_inconclusive(monkeypatch, probe, fault):
+    """The held run's neighbour looped alone and a fault fired in the arm: no
+    clean source. beside_text is INCONCLUSIVE (its runs so far kept, its
+    layout floor reported), beside_image still catches the fault, and the
+    verdict says both."""
+    backend, a = _rig(monkeypatch, probe, model="tie", alone_loops=("text",))
+    rec = asyncio.run(probe.gate(backend, a, probe.Faults(fault)))
+    v = rec["verdict"]
+    assert v["pass"] is False
+    assert [f.split(":")[0] for f in v["failures"]] == ["beside_image"]
+    assert list(v["inconclusive"]) == ["beside_text"]
+    assert f"with the fault {fault!r} active" in v["inconclusive"]["beside_text"]
+    assert "beside_text" not in v["arms"] and "beside_text" in v["layout_floor"]
+    arm = rec["arms"]["beside_text"]
+    assert set(arm["runs"]) == {"held", "held_again", "arm"}
+    assert not any("prompt_ids" in r for r in arm["runs"].values())  # for_record
+    json.dumps(rec)
+
+
+def test_an_inconclusive_arm_alone_neither_passes_nor_fails(monkeypatch, probe):
+    """One image at a time (beside_image skipped) and beside_text inconclusive:
+    nothing failed and nothing passed, "pass" is None."""
+    backend, a = _rig(monkeypatch, probe, model="tie", streams=1, alone_loops=("text",))
+    v = asyncio.run(probe.gate(backend, a, probe.Faults("leak")))["verdict"]
+    assert v["pass"] is None and v["failures"] == []
+    assert list(v["inconclusive"]) == ["beside_text"]
+
+
+@pytest.mark.parametrize("fault, passes", [(None, True), ("perturb", False)])
+def test_the_neighbour_scenario_takes_the_same_source(
+    monkeypatch, probe, fault, passes
+):
+    """An image neighbour that loops alone: clean, the staged arm takes the
+    arm's neighbour's tokens and passes; with a fault it is inconclusive, and
+    the install arm still catches the fault."""
+    _b, held, _f = _neighbour(
+        monkeypatch, probe, "tie", fault=fault, alone_loops=("image",)
+    )
+    v = probe.judge_neighbour(held, _alone("tie"), eps=0.5, served=False)
+    assert v["pass"] is passes, v["failures"]
+    if fault is None:
+        assert v["inconclusive"] == {}
+        assert v["beside_image"]["neighbour_source"]["from"] == "arm"
+    else:
+        assert list(v["inconclusive"]) == ["beside_image"]
+        assert [f.split(":")[0] for f in v["failures"]] == ["install"]
+        # A's held reference (kept with the inconclusive arm's runs) is A alone
+        assert v["layout_floor"] == {"identical": True, "difference": None}
+
+
 def test_a_fault_on_every_requests_path_is_invisible_to_the_gates(monkeypatch, probe):
     """perturb-always damages every stream alike, the references included: V3
     and the neighbour scenario compare runs that are wrong alike, and pass. A
@@ -1470,6 +1567,7 @@ def _held_runs(*, held=None, held_again=None, arm=None, image_push=None):
     runs["control_held_scored"]["rows"] = _scored(tokens)
     runs["control_forced"] = _forced(tokens, alone, neighbour_decoding_beside=True)
     runs["control_forced"]["control"] = {"subject": {"cells": 6}}
+    runs["arm_forced"]["neighbour_source"] = {"from": "held", "why": None}
     return runs
 
 
@@ -1812,6 +1910,45 @@ def test_a_failed_arm_fails_the_gate_with_its_error(probe):
     assert v["failures"] == ["beside_text: a run failed: RuntimeError: boom"]
 
 
+def test_an_inconclusive_arm_is_recorded_and_fails_nothing(probe):
+    why = "the held run's neighbour gave no tokens, and with the fault 'leak' ..."
+    arms = {"beside_text": {"inconclusive": why, "runs": _held_runs()}}
+    arms["beside_image"] = _held_runs()
+    v = _judge(probe, REF, dict(REF), arms, {})
+    assert (v["pass"], v["failures"], v["inconclusive"]) == (
+        None,
+        [],
+        {"beside_text": why},
+    )
+    assert list(v["arms"]) == ["beside_image"] and "beside_text" in v["layout_floor"]
+    arms["beside_image"] = _held_runs(held_again=_run("Quartz,"))
+    v = _judge(probe, REF, dict(REF), arms, {})
+    assert v["pass"] is False and v["inconclusive"] == {"beside_text": why}
+
+
+@pytest.mark.parametrize(
+    "batched, neighbour, passes",
+    [
+        ((True, [], {}), (True, [], {}), True),
+        ((None, [], {"beside_text": "w"}), (True, [], {}), None),
+        ((None, [], {"beside_text": "w"}), (False, ["install: x"], {}), False),
+    ],
+    ids=["all-pass", "inconclusive", "a-failure"],
+)
+def test_the_runs_verdict_names_its_failures_and_inconclusive_arms(
+    probe, batched, neighbour, passes
+):
+    record = {
+        name: {"verdict": dict(zip(("pass", "failures", "inconclusive"), v))}
+        for name, v in (("batched", batched), ("neighbour", neighbour))
+    }
+    record["session"] = {"turns": []}  # judged by nothing
+    v = probe.overall_verdict(record)
+    assert v["pass"] is passes and v["scenarios"] == ["batched", "neighbour"]
+    assert v["failures"] == [f"neighbour: {f}" for f in neighbour[1]]
+    assert v["inconclusive"] == {f"batched {k}": w for k, w in batched[2].items()}
+
+
 # ── compare_cell_layouts, subject_spec: the control's shape ───────────
 
 
@@ -2048,12 +2185,43 @@ def test_a_control_subject_whose_stream_failed_is_refused_and_released(
     assert released == [True]
 
 
-def test_a_held_neighbour_with_no_tokens_is_no_source(probe):
-    run = {"neighbour": {"error": "RuntimeError: looped"}, "layout": {}}
-    with pytest.raises(RuntimeError, match="held run's neighbour gave no tokens"):
-        probe.neighbour_source(run)
-    with pytest.raises(RuntimeError, match="held run's neighbour gave no tokens"):
-        probe.neighbour_spec(dict(run, layout=LAYOUT, neighbour_tail=[1]))
+LOOPED = {"error": "DegenerateGenerationError: cycle period 2 x 12"}
+
+
+@pytest.mark.parametrize("fault", [None, "leak"])
+def test_the_held_runs_neighbour_is_the_source_when_it_gave_tokens(probe, fault):
+    runs = {"held": {"neighbour": {"token_ids": [1, 2]}}, "arm": {"neighbour": {}}}
+    got = probe.neighbour_source(runs, probe.Faults(fault))
+    assert got == {"from": "held", "tokens": [1, 2], "why": None}
+
+
+@pytest.mark.parametrize("held", [LOOPED, {"token_ids": []}], ids=["looped", "empty"])
+def test_a_clean_run_falls_back_to_its_arms_neighbour(probe, held):
+    """Paddle's text neighbour looped alone and decoded beside the request:
+    with no fault active the arm is unfaulted, and the record says so."""
+    runs = {"held": {"neighbour": held}, "arm": {"neighbour": {"token_ids": [3, 4]}}}
+    got = probe.neighbour_source(runs, probe.Faults(None))
+    assert (got["from"], got["tokens"]) == ("arm", [3, 4])
+    assert (
+        "no fault is active, so the arm" in got["why"] and "is unfaulted" in got["why"]
+    )
+
+
+def test_a_clean_run_with_no_neighbour_tokens_anywhere_fails_loudly(probe):
+    runs = {"held": {"neighbour": LOOPED}, "arm": {"neighbour": LOOPED}}
+    with pytest.raises(RuntimeError, match="nor did the clean arm's"):
+        probe.neighbour_source(runs, probe.Faults(None))
+
+
+def test_with_a_fault_and_no_held_tokens_the_arm_is_inconclusive(probe):
+    """The arm's own neighbour ran beside the fault: no clean source, so the
+    arm is neither passed nor failed, its runs so far kept."""
+    runs = {"held": {"neighbour": LOOPED}, "arm": {"neighbour": {"token_ids": [3]}}}
+    with pytest.raises(probe.Inconclusive) as got:
+        probe.neighbour_source(runs, probe.Faults("perturb"))
+    assert got.value.runs is runs
+    assert "with the fault 'perturb' active" in got.value.why
+    assert "cycle period 2 x 12" in got.value.why
 
 
 @pytest.mark.parametrize(

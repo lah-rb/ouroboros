@@ -737,13 +737,15 @@ V3_JUDGED = ("p50", "p90", "p99")
 
 def _neighbour_matched(failures: list, name: str, runs: dict) -> None:
     """The forced arm's neighbour and the control's must each have decoded the
-    tokens the held run's neighbour decoded (neighbour_source; their taps force
-    them): else their rows beside the subject were not alike."""
-    source = runs["held"]["neighbour"]["token_ids"]
+    tokens of the run neighbour_source chose (arm_forced's "neighbour_source":
+    the held run's, or a clean run's arm's; their taps force them): else their
+    rows beside the subject were not alike."""
+    whose = runs["arm_forced"]["neighbour_source"]["from"]
+    source = runs[whose]["neighbour"]["token_ids"]
     for run in ("arm_forced", "control_forced"):
         if (runs[run].get("neighbour") or {}).get("token_ids") != source:
             failures.append(
-                f"{name}: in {run} the neighbour did not decode the held run's "
+                f"{name}: in {run} the neighbour did not decode the {whose} run's "
                 "neighbour's tokens"
             )
 
@@ -851,7 +853,16 @@ def judge_arm(name: str, runs: dict, *, eps: float, served: bool = True) -> tupl
             for run in ("arm_forced", "control_forced")
         },
         "control_shape": runs["control_forced"].get("control"),
+        "neighbour_source": runs["arm_forced"]["neighbour_source"],
     }
+
+
+def _tri(failures: list, inconclusive: dict) -> bool | None:
+    """A verdict's "pass": False with a failure, else None (neither passed nor
+    failed) with an inconclusive arm (neighbour_source), else True."""
+    if failures:
+        return False
+    return None if inconclusive else True
 
 
 def judge_gate(
@@ -859,17 +870,20 @@ def judge_gate(
 ) -> dict:
     """The V3 verdict. ``reference`` and ``again``: the request answered alone
     on an idle engine, twice (vision()'s dicts); ``arms``: each arm that ran,
-    its runs (judge_arm); ``skipped``: each arm not run, and why.
+    its runs (judge_arm), or {"inconclusive": why, "runs": so far}
+    (neighbour_source); ``skipped``: each arm not run, and why.
 
     It passes when the idle reference was served batched, is not empty and
     repeats; beside_text ran; and every arm that ran passes judge_arm (the
     image moved the request's logits no further than co-batching moved its
-    image-free control's). The idle answer against each held one, the layout
-    floor, is reported and never fails. Returns {"pass", "failures": one line
-    each, "arms": per arm its verdict, "skipped", "reference_repeats",
-    "layout_floor": per arm, and the rule's "eps", "rel_tol", "max_rel_tol",
-    "abs_tol" (onboarding/margin_rule) and the statistics "judged"
-    (V3_JUDGED)}."""
+    image-free control's). An INCONCLUSIVE arm neither passes nor fails: with
+    no failure, "pass" is None and "inconclusive" names it. The idle answer
+    against each held one, the layout floor, is reported and never fails.
+    Returns {"pass": True, False or None, "failures": one line each,
+    "inconclusive": per arm why, "arms": per judged arm its verdict,
+    "skipped", "reference_repeats", "layout_floor": per arm, and the rule's
+    "eps", "rel_tol", "max_rel_tol", "abs_tol" (onboarding/margin_rule) and
+    the statistics "judged" (V3_JUDGED)}."""
     from onboarding.margin_rule import (
         CONTROL_ABS_TOL,
         CONTROL_MAX_REL_TOL,
@@ -890,6 +904,7 @@ def judge_gate(
             f"reference: does not repeat alone, first apart at char {repeat['char']}"
         )
     verdicts: dict = {}
+    inconclusive: dict = {}
     floor: dict = {}
     for name in GATE_ARMS:
         if name not in arms:
@@ -897,16 +912,22 @@ def judge_gate(
             if name == "beside_text":
                 failures.append(f"beside_text: not run ({why})")
             continue
-        if "error" in arms[name]:
-            failures.append(f"{name}: a run failed: {arms[name]['error']}")
+        runs = arms[name]
+        if "error" in runs:
+            failures.append(f"{name}: a run failed: {runs['error']}")
             continue
-        lines, verdicts[name] = judge_arm(name, arms[name], eps=eps)
-        failures += lines
-        apart = first_difference(ref_text, arms[name]["held"].get("text") or "")
+        if "inconclusive" in runs:
+            inconclusive[name] = runs["inconclusive"]
+            runs = runs["runs"]
+        else:
+            lines, verdicts[name] = judge_arm(name, runs, eps=eps)
+            failures += lines
+        apart = first_difference(ref_text, runs["held"].get("text") or "")
         floor[name] = {"identical": apart is None, "difference": apart}
     return {
-        "pass": not failures,
+        "pass": _tri(failures, inconclusive),
         "failures": failures,
+        "inconclusive": inconclusive,
         "arms": verdicts,
         "skipped": dict(skipped),
         "reference_repeats": repeat is None,
@@ -1038,7 +1059,10 @@ def judge_neighbour_arm(name: str, runs: dict, *, eps: float, served: bool) -> t
         runs["control_forced"],
         eps=eps,
     )
-    return failures + lines, record
+    return failures + lines, {
+        **record,
+        "neighbour_source": runs["arm_forced"]["neighbour_source"],
+    }
 
 
 def judge_install_arm(name: str, runs: dict, *, eps: float) -> tuple:
@@ -1218,35 +1242,72 @@ class ControlSpec:
         }
 
 
-def neighbour_source(held: dict) -> list:
-    """The tokens every forced neighbour of an arm decodes (the forced arm's
-    and its control's): what the HELD run's neighbour decoded, alone, once the
-    subject had answered (staged_run's neighbour_after). Not the forced arm's
-    own neighbour's, as until 2026-12-21: a keyed fault fires in that run, and
-    on the 3060 its neighbour decoded other tokens under it (perturb frees the
-    subject's cells and the neighbour's next rows land in them: gemma's image
-    neighbour 329 tokens against 346 unfaulted) or none (paddle's text
-    neighbour looped, DegenerateGenerationError). The held run is the arm's
-    one run the fault never touches whose neighbour is the arm's, staged alike
-    (compare_layouts)."""
-    theirs = held.get("neighbour") or {}
-    if "token_ids" not in theirs:
-        raise RuntimeError(
-            f"the held run's neighbour gave no tokens to force the others' to: {theirs}"
+class Inconclusive(Exception):
+    """An arm that can be neither passed nor failed (neighbour_source): why,
+    and its runs so far, which the record keeps."""
+
+    def __init__(self, why: str, runs: dict) -> None:
+        super().__init__(why)
+        self.why = why
+        self.runs = runs
+
+
+def neighbour_source(runs: dict, faults: Faults) -> dict:
+    """Where the tokens every forced neighbour of an arm decodes (the forced
+    arm's and its control's) come from, given the arm's ARM_RUNS: {"from": the
+    run, "tokens", "why"}.
+
+    The HELD run's neighbour, which decodes alone once the subject has answered
+    (staged_run's neighbour_after), when it gave any tokens: the arm's one run
+    no fault touches whose neighbour is the arm's, staged alike. Not the forced
+    arm's own neighbour's, as until 2026-12-21: a keyed fault fires in that run,
+    and on the 3060 its neighbour decoded other tokens under it (perturb frees
+    the subject's cells and the neighbour's next rows land in them: gemma's
+    image neighbour 329 tokens against 346 unfaulted) or none (paddle's text
+    neighbour looped, DegenerateGenerationError).
+
+    When the held run's neighbour gave none and no fault is active, the free
+    ARM's neighbour, which decoded beside the subject: a clean run's arm is
+    unfaulted. On the 3060 (out_final3) paddle-ocr-vl-3060's text neighbour
+    looped ALONE in every run ("cycle period 2 x 12, aborted after 40 generated
+    tokens") and decoded 400 tokens beside the request.
+
+    When it gave none and a fault is active, no run of the arm is a clean
+    source: the arm is INCONCLUSIVE (raised, with its runs), neither passed nor
+    failed. A clean run whose arm's neighbour gave none either fails loudly."""
+    held = runs["held"].get("neighbour") or {}
+    if held.get("token_ids"):
+        return {"from": "held", "tokens": list(held["token_ids"]), "why": None}
+    gave = f"the held run's neighbour gave no tokens ({held.get('error', 'none')})"
+    if faults.name is not None:
+        raise Inconclusive(
+            f"{gave}, and with the fault {faults.name!r} active the arm's own "
+            "neighbour is no clean source",
+            runs,
         )
-    return list(theirs["token_ids"])
+    arm = runs["arm"].get("neighbour") or {}
+    if not arm.get("token_ids"):
+        raise RuntimeError(
+            f"{gave}, nor did the clean arm's ({arm.get('error', 'none')}): no "
+            "tokens to force the forced runs' neighbours to"
+        )
+    return {
+        "from": "arm",
+        "tokens": list(arm["token_ids"]),
+        "why": f"{gave}; no fault is active, so the arm, its neighbour decoding "
+        "beside the subject, is unfaulted",
+    }
 
 
-def neighbour_spec(held: dict) -> ControlSpec:
+def neighbour_spec(held: dict, tokens: list) -> ControlSpec:
     """The image-free control of the image neighbour of ``held`` (an arm's
-    held run, its neighbour staged and then decoding after the subject): as
-    many cells as it staged, its tail, and the tokens it decoded
-    (neighbour_source)."""
+    held run, its neighbour staged as in every run of the arm): as many cells
+    as it staged, its tail, and ``tokens`` (neighbour_source's)."""
     lay = held["layout"]
     return ControlSpec(
         cells=int(lay["cells_written_by_prompt_end"].get(str(lay["neighbour_seq"]), 0)),
         tail=list(held["neighbour_tail"]),
-        tokens=neighbour_source(held),
+        tokens=list(tokens),
     )
 
 
@@ -1723,15 +1784,17 @@ async def staged_run(
     return out
 
 
-async def _image_runs(backend, a, kind: str, request, tap, ntap, faults) -> dict:
+async def _image_runs(backend, a, kind: str, request, tap, ntap, faults) -> tuple:
     """The runs both staged judgements start with, by name: ARM_RUNS beside a
     neighbour of ``kind`` (in ``held``, the neighbour decodes alone once the
-    subject has answered: neighbour_source), then the held reference forced to
-    its own tokens (held_scored: its logits at every position) and the arm
-    forced to the same tokens beside the neighbour decoding, read at the
-    reference's top ids (arm_forced), its neighbour forced to the held run's
-    neighbour's tokens. A keyed fault is armed where the neighbour decodes
-    beside the subject."""
+    subject has answered), then the held reference forced to its own tokens
+    (held_scored: its logits at every position) and the arm forced to the same
+    tokens beside the neighbour decoding, read at the reference's top ids
+    (arm_forced), its neighbour forced to neighbour_source's tokens (where they
+    came from in arm_forced's "neighbour_source"). Returns (the runs, the
+    source); raises Inconclusive where there is none. A keyed fault is armed
+    where the neighbour decodes beside the subject."""
+    faults = faults or Faults(None)
     runs: dict = {}
     for run, decoding in ARM_RUNS:
         runs[run] = await staged_run(
@@ -1739,7 +1802,7 @@ async def _image_runs(backend, a, kind: str, request, tap, ntap, faults) -> dict
             armed=decoding, neighbour_after=run == "held",
         )  # fmt: skip
     held = runs["held"]["tokens"]
-    theirs = neighbour_source(runs["held"])
+    source = neighbour_source(runs, faults)
     runs["held_scored"] = await staged_run(
         backend, a, kind, request, decoding=False, tap=tap, forced=held,
         faults=faults,
@@ -1747,9 +1810,13 @@ async def _image_runs(backend, a, kind: str, request, tap, ntap, faults) -> dict
     runs["arm_forced"] = await staged_run(
         backend, a, kind, request, decoding=True, tap=tap, forced=held,
         ref_ids=[r["top_ids"] for r in runs["held_scored"]["rows"]],
-        ntap=ntap, neighbour_tokens=theirs, faults=faults, armed=True,
+        ntap=ntap, neighbour_tokens=source["tokens"], faults=faults, armed=True,
     )  # fmt: skip
-    return runs
+    runs["arm_forced"]["neighbour_source"] = {
+        "from": source["from"],
+        "why": source["why"],
+    }
+    return runs, source
 
 
 #: V3's runs beyond ARM_RUNS, in order (arm_runs): held_scored and arm_forced
@@ -1768,14 +1835,14 @@ async def arm_runs(backend, a, kind: str, request, tap, ntap, faults=None) -> di
     text (control_subject, subject_spec), forced to the held reference's
     tokens; its neighbour is the arm's own text neighbour (beside_text) or the
     image neighbour's image-free control (beside_image: neighbour_spec), forced,
-    as the forced arm's neighbour is, to the tokens the held run's neighbour
-    decoded (neighbour_source), so their rows beside the subject are alike. A
-    keyed fault is armed where the neighbour decodes beside the image request,
-    never in the control."""
-    runs = await _image_runs(backend, a, kind, request, tap, ntap, faults)
+    as the forced arm's neighbour is, to neighbour_source's tokens (the held
+    run's neighbour's), so their rows beside the subject are alike. A keyed
+    fault is armed where the neighbour decodes beside the image request, never
+    in the control. Raises Inconclusive where neighbour_source has no source."""
+    runs, source = await _image_runs(backend, a, kind, request, tap, ntap, faults)
     held = runs["held"]["tokens"]
     if kind == "image":
-        nkind, nspec = "control", neighbour_spec(runs["held"])
+        nkind, nspec = "control", neighbour_spec(runs["held"], source["tokens"])
     else:
         nkind, nspec = kind, None
     spec = subject_spec(runs["held_scored"], held)
@@ -1790,8 +1857,7 @@ async def arm_runs(backend, a, kind: str, request, tap, ntap, faults=None) -> di
     runs["control_forced"] = await staged_run(
         backend, a, nkind, control, decoding=True, tap=tap, forced=held,
         ref_ids=[r["top_ids"] for r in runs["control_held_scored"]["rows"]],
-        ntap=ntap, neighbour_tokens=neighbour_source(runs["held"]), control=nspec,
-        faults=faults,
+        ntap=ntap, neighbour_tokens=source["tokens"], control=nspec, faults=faults,
     )  # fmt: skip
     shapes = {"subject": spec.shape()}
     if nspec is not None:
@@ -1810,13 +1876,14 @@ CONTROL_RUNS = ("held_scored", "arm_forced", "control_forced")
 async def control_runs(backend, a, request, tap, ntap, faults=None) -> dict:
     """The neighbour scenario's staged runs: ARM_RUNS with an image neighbour,
     then CONTROL_RUNS. The control is shaped by the image neighbour of the held
-    run (neighbour_spec: its staged cells, its tail, the tokens it decoded
-    there, which the forced arm's image neighbour decodes too), so the two
-    forced runs differ only in what the neighbour's staged cells hold. A keyed
-    fault is armed where the image neighbour decodes, never in the control."""
-    runs = await _image_runs(backend, a, "image", request, tap, ntap, faults)
+    run (neighbour_spec: its staged cells, its tail) and decodes
+    neighbour_source's tokens, as the forced arm's image neighbour does, so the
+    two forced runs differ only in what the neighbour's staged cells hold. A
+    keyed fault is armed where the image neighbour decodes, never in the
+    control. Raises Inconclusive where neighbour_source has no source."""
+    runs, source = await _image_runs(backend, a, "image", request, tap, ntap, faults)
     held = runs["held"]["tokens"]
-    spec = neighbour_spec(runs["held"])
+    spec = neighbour_spec(runs["held"], source["tokens"])
     runs["control_forced"] = await staged_run(
         backend, a, "control", request, decoding=True, tap=tap, forced=held,
         ref_ids=[r["top_ids"] for r in runs["held_scored"]["rows"]],
@@ -1917,6 +1984,40 @@ def for_record(runs: dict) -> dict:
     return runs
 
 
+def _arm_record(runs: dict) -> dict:
+    """An arm's runs as the record keeps them (for_record): a failed arm's
+    error as it is, an inconclusive arm's runs so far beside why."""
+    if "error" in runs:
+        return runs
+    if "inconclusive" in runs:
+        return {"inconclusive": runs["inconclusive"], "runs": for_record(runs["runs"])}
+    return for_record(runs)
+
+
+def overall_verdict(record: dict) -> dict:
+    """The run's verdict over the scenarios it judged (each one's "verdict"):
+    "pass" False when any failed, else None when an arm was inconclusive
+    (neither passed nor failed: neighbour_source), else True; "failures" and
+    "inconclusive" by scenario."""
+    failures: list = []
+    inconclusive: dict = {}
+    judged: list = []
+    for name in SCENARIOS:
+        verdict = (record.get(name) or {}).get("verdict")
+        if verdict is None:
+            continue
+        judged.append(name)
+        failures += [f"{name}: {line}" for line in verdict["failures"]]
+        for arm, why in verdict["inconclusive"].items():
+            inconclusive[f"{name} {arm}"] = why
+    return {
+        "pass": _tri(failures, inconclusive),
+        "failures": failures,
+        "inconclusive": inconclusive,
+        "scenarios": judged,
+    }
+
+
 def _failed(exc: BaseException) -> dict:
     """A run that raised, as its record keeps it: the gate fails on it."""
     return {"error": f"{type(exc).__name__}: {exc}"[:600]}
@@ -1973,6 +2074,8 @@ async def gate(backend, a, faults=None) -> dict:
                 arms[name] = await arm_runs(
                     backend, a, kinds[name], request, tap, ntap, faults
                 )
+            except Inconclusive as inc:
+                arms[name] = {"inconclusive": inc.why, "runs": inc.runs}
             except Exception as exc:  # noqa: BLE001 -- recorded; the gate fails on it
                 arms[name] = _failed(exc)
     verdict = judge_gate(reference, again, arms, skipped, eps=NEAR_TIE_EPS)
@@ -1982,10 +2085,7 @@ async def gate(backend, a, faults=None) -> dict:
         "vision_streams": streams,
         "reference": reference,
         "reference_again": again,
-        "arms": {
-            name: runs if "error" in runs else for_record(runs)
-            for name, runs in arms.items()
-        },
+        "arms": {name: _arm_record(runs) for name, runs in arms.items()},
         "layout_floor": verdict["layout_floor"],
         "verdict": verdict,
     }
@@ -2150,6 +2250,8 @@ async def neighbour_held(backend, a, subject, faults=None) -> dict:
                     runs = await control_runs(backend, a, subject, tap, ntap, faults)
                 else:
                     runs = await install_runs(backend, a, subject, tap, faults)
+            except Inconclusive as inc:
+                runs = {"inconclusive": inc.why, "runs": inc.runs}
             except (
                 Exception
             ) as exc:  # noqa: BLE001 -- recorded; the verdict fails on it
@@ -2162,8 +2264,10 @@ def judge_neighbour(held: dict, alone: str, *, eps: float, served: bool) -> dict
     """The neighbour scenario's verdict over neighbour_held's record: the
     staged arm (judge_neighbour_arm) and the install arm (judge_install_arm),
     each against its image-free control (onboarding/margin_rule.
-    against_control); and A alone on an idle engine against A's held reference,
-    the scenario's layout floor, reported."""
+    against_control), the staged one INCONCLUSIVE where neighbour_source found
+    no source ("pass" None with no failure, as judge_gate's); and A alone on an
+    idle engine against A's held reference, the scenario's layout floor,
+    reported."""
     from onboarding.margin_rule import (
         CONTROL_ABS_TOL,
         CONTROL_MAX_REL_TOL,
@@ -2174,8 +2278,14 @@ def judge_neighbour(held: dict, alone: str, *, eps: float, served: bool) -> dict
         failures = []
         if held["required"]:
             failures.append(f"beside_image: not run ({held['skipped']})")
-        return {"pass": not failures, "failures": failures, "skipped": held["skipped"]}
+        return {
+            "pass": not failures,
+            "failures": failures,
+            "inconclusive": {},
+            "skipped": held["skipped"],
+        }
     failures: list = []
+    inconclusive: dict = {}
     out: dict = {
         "eps": eps,
         "rel_tol": CONTROL_REL_TOL,
@@ -2191,14 +2301,23 @@ def judge_neighbour(held: dict, alone: str, *, eps: float, served: bool) -> dict
         if "error" in runs:
             failures.append(f"{name}: a run failed: {runs['error']}")
             continue
+        if "inconclusive" in runs:
+            inconclusive[name] = runs["inconclusive"]
+            continue
         kw = {"served": served} if judge is judge_neighbour_arm else {}
         lines, out[name] = judge(name, runs, eps=eps, **kw)
         failures += lines
     staged = families["staged"]
     if "error" not in staged:
-        apart = first_difference(alone, staged["held"].get("text") or "")
+        held_run = (staged.get("runs") or staged)["held"]
+        apart = first_difference(alone, held_run.get("text") or "")
         out["layout_floor"] = {"identical": apart is None, "difference": apart}
-    return {"pass": not failures, "failures": failures, **out}
+    return {
+        "pass": _tri(failures, inconclusive),
+        "failures": failures,
+        "inconclusive": inconclusive,
+        **out,
+    }
 
 
 async def neighbour(backend, a, faults=None) -> dict:
@@ -2275,9 +2394,8 @@ async def neighbour(backend, a, faults=None) -> dict:
     verdict = judge_neighbour(
         held, alone[0], eps=NEAR_TIE_EPS, served=a.neighbour == "vision"
     )
-    for runs in (held.get("families") or {}).values():
-        if "error" not in runs:
-            for_record(runs)
+    for family, runs in (held.get("families") or {}).items():
+        held["families"][family] = _arm_record(runs)
     return {
         "kind": a.neighbour,
         "verdict": verdict,
@@ -2528,6 +2646,7 @@ def main() -> None:
                 record["neighbour"] = await neighbour(backend, a, faults)
             if "session" in only:
                 record["session"] = await session(backend, a)
+        record["verdict"] = overall_verdict(record)
         record["fault"] = {"name": a.fault, "fired": faults.fired}
         record["batched_stats_end"] = dict(backend._vision_batched_stats or {})
         record["engine"] = engine_counters(backend)

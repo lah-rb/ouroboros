@@ -774,7 +774,15 @@
 #     a fault in the arm moves the arm's own neighbour (on the 3060, perturb
 #     freed the request's cells and the neighbour's next rows landed in them:
 #     gemma's image neighbour decoded 329 tokens against 346, paddle's text
-#     neighbour looped and gave none). Each pair is measured against its own
+#     neighbour looped and gave none). Where the held run's neighbour gives no
+#     tokens (paddle-ocr-vl-3060's text neighbour loops ALONE in every run,
+#     out_final3, and decoded 400 tokens beside the request), a run with no
+#     fault takes the free arm's own neighbour's tokens, a clean run's arm
+#     being unfaulted (the verdict's neighbour_source names the run and why);
+#     with a fault active no run is a clean source and the arm is
+#     INCONCLUSIVE, neither passed nor failed: "pass" is None if nothing else
+#     failed, and the scenario's verdict and the run's (the record's top-level
+#     verdict) name the inconclusive arms. Each pair is measured against its own
 #     reference alone, by THE RULE below: the image may move the request's
 #     logits no further than co-batching moves its control's. V3's arms are
 #     judged at p50, p90 and p99 and on clear flips; the MAXIMUM, one
