@@ -286,10 +286,11 @@ def _install_load_stubs(
     )
     made = {}
 
-    def create_backend(cfg):
+    def create_backend(cfg, *, resident_name):
         made[cfg.model.name] = FakeBackend(
             cfg, fail_shutdown=fail_shutdown, fail_init=fail_init
         )
+        made[cfg.model.name].resident_name = resident_name
         return made[cfg.model.name]
 
     monkeypatch.setattr(factory, "create_backend", create_backend)
@@ -315,6 +316,37 @@ def test_load_then_get_then_unload(monkeypatch):
     asyncio.run(rm.unload("secondary"))
     assert not rm.is_resident("secondary")
     assert made["secondary"].shutdown_calls == 1
+
+
+def test_a_secondary_serves_under_the_name_it_was_loaded_by(monkeypatch):
+    """Its engine publishes its capacity under that name (inference/capacity.py,
+    rule 5), the name requests and health's residentCapacity use. Not its
+    config's model.name: a host variant inherits its base's (the rig's
+    muse-glimmer-30b-cuda is model.name muse-glimmer-30b)."""
+    import core.config
+
+    made = _install_load_stubs(monkeypatch)
+    monkeypatch.setattr(
+        core.config, "load_named_config", lambda n, **kw: _cfg("the-base-model")
+    )
+    asyncio.run(rm.load("secondary"))
+    assert made["the-base-model"].resident_name == "secondary"
+    assert rm.resident_backends() == [("secondary", made["the-base-model"])]
+    assert rm.list_resident()[0]["requests"] == 0, "reading it is not a request"
+
+
+def test_a_backend_serves_as_the_primary_or_as_a_named_secondary():
+    from conftest import make_config
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+    from inference.capacity import PRIMARY
+
+    assert LlamaCppBackend(make_config(), primary=True).served_name() == PRIMARY
+    named = LlamaCppBackend(make_config(), resident_name="paddle-ocr-vl")
+    assert named.served_name() == "paddle-ocr-vl"
+    with pytest.raises(RuntimeError, match="neither the primary nor a named"):
+        LlamaCppBackend(make_config()).served_name()
+    with pytest.raises(ValueError, match="not both"):
+        LlamaCppBackend(make_config(), primary=True, resident_name="x")
 
 
 def test_double_load_is_idempotent(monkeypatch):

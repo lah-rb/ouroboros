@@ -61,7 +61,7 @@ class HeadEngine:
     _fork_debt = BatchedEngine._fork_debt
     _refuse = BatchedEngine._refuse
     options = EngineOptions(
-        family="", count_shared_head_once=False, long_cycle_guard=True
+        family="", count_shared_head_once=False, long_cycle_guard=True, model_name=""
     )
 
     def __init__(self, backend, head_len=None) -> None:

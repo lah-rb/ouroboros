@@ -72,7 +72,7 @@ async def main():
     from inference.backends.factory import create_backend
     from core.session_manager import SessionManager
 
-    backend = create_backend(cfg)
+    backend = create_backend(cfg, primary=True)  # it serves the sessions
     await backend.initialize()
     print(
         f"_resident_active={getattr(backend,'_resident_active',None)} "

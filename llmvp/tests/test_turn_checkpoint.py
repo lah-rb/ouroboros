@@ -674,8 +674,8 @@ def test_the_primary_is_built_as_the_primary(monkeypatch):
     built: list = []
 
     class _Backend:
-        def __init__(self, config, *, primary=False):
-            built.append(primary)
+        def __init__(self, config, *, primary, resident_name):
+            built.append((primary, resident_name))
 
         async def initialize(self):
             pass
@@ -683,8 +683,9 @@ def test_the_primary_is_built_as_the_primary(monkeypatch):
     monkeypatch.setattr(factory, "LlamaCppBackend", _Backend)
     monkeypatch.setattr(factory, "_backend_instance", None)
     asyncio.run(factory.initialize_backend_async(object()))
-    factory.create_backend(object())  # a secondary (core/resident_models.load)
-    assert built == [True, False]
+    # a secondary (core/resident_models.load), under its registry name
+    factory.create_backend(object(), resident_name="paddle-ocr-vl")
+    assert built == [(True, ""), (False, "paddle-ocr-vl")]
 
 
 # ── a windowed cache (2026-12-14: gemma-4-12b ran out of window cells) ──

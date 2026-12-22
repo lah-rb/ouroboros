@@ -44,7 +44,7 @@ async def run_session(resident: bool, n_turns: int):
     from inference.backends.factory import create_backend
     from core.session_manager import SessionManager
 
-    backend = create_backend(cfg)
+    backend = create_backend(cfg, primary=True)  # it serves the sessions
     await backend.initialize()
     active = getattr(backend, "_resident_active", None)
     mode = f"resident={resident} _resident_active={active}"

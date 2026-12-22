@@ -290,6 +290,7 @@ def test_an_evicted_stream_leaves_its_text_and_a_short_one_does_not(tmp_path):
             family="",
             count_shared_head_once=False,
             long_cycle_guard=False,
+            model_name="",
             repetition_guard=lambda: None,
         ),
     )

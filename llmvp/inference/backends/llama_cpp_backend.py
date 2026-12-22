@@ -277,12 +277,22 @@ class LlamaCppBackend:
     #: The name the boot and shutdown logs give this backend.
     backend_name = "llama_cpp"
 
-    def __init__(self, config: Any, *, primary: bool = False):
+    def __init__(self, config: Any, *, primary: bool = False, resident_name: str = ""):
         # The process's primary model (factory.initialize_backend_async): the
         # one backend sessions are served on. A secondary
         # (core/resident_models.load) hosts none, so it plans no turn-checkpoint
         # spares (_turn_spares).
         self._is_primary = bool(primary)
+        # A hot secondary's registry name, the one it was loaded under and
+        # requests name it by (served_name). The primary has none: it is
+        # reached by its own name or by none, and that name changes with a
+        # swap while this backend does not.
+        if primary and resident_name:
+            raise ValueError(
+                f"a backend is the primary or the secondary {resident_name!r}, "
+                "not both"
+            )
+        self._resident_name = resident_name
         self._primary_instance: Any = None  # Owns the model weights
         # The idle seats (SeqSlot), handed out by acquire_instance. None until
         # initialize() has warmed the engine, and again after shutdown().
@@ -1597,6 +1607,24 @@ class LlamaCppBackend:
             seq_streams=self._per_seq_window_streams(),
         )
 
+    def served_name(self) -> str:
+        """The name this backend's engine serves under
+        (EngineOptions.model_name): inference.capacity.PRIMARY for the
+        primary, the registry name for a hot secondary. A backend that is
+        neither has no name to publish its capacity under, and publishing it
+        as the primary's is the bug this ended (2026-12-21): refused."""
+        from inference.capacity import PRIMARY
+
+        if self._is_primary:
+            return PRIMARY
+        if not self._resident_name:
+            raise RuntimeError(
+                f"{self.config.model.name}: this backend is neither the primary "
+                "nor a named secondary (resident_name): its engine has no name "
+                "to serve under"
+            )
+        return self._resident_name
+
     def _warm_batched(self) -> None:
         """Warm the batched context: pin every persona's static head on its
         band seq, create the working seats, and start the decode engine.
@@ -1666,6 +1694,7 @@ class LlamaCppBackend:
                 family=self.config.model.family,
                 count_shared_head_once=resources.count_shared_head_once,
                 long_cycle_guard=gen_cfg.long_cycle_guard_enabled,
+                model_name=self.served_name(),
                 repetition_guard=self._repetition_guard,
                 spec_max_streams=self.config.model.speculative_max_streams,
                 draft_scheme=scheme,
@@ -4784,6 +4813,21 @@ class LlamaCppBackend:
             return None
         return "full"
 
+    def seat_counts(self) -> dict:
+        """The seat queue's own numbers: ``pool_size`` (the seats),
+        ``available_instances`` (idle ones) and ``checked_out``. Plain
+        attribute reads, safe on the event loop; health reports them, and the
+        Capacity type takes its seats from them (api/graphql_api.py
+        _seated), for a hot secondary without the rest of
+        get_health_status."""
+        queue = self._pool_queue
+        return {
+            "pool_size": self._pool_size,
+            "available_instances": queue.qsize() if queue is not None else 0,
+            # A session pinned between turns holds its seat: checked out.
+            "checked_out": self._checked_out,
+        }
+
     def get_health_status(self) -> dict:
         """Get backend health status.
 
@@ -4795,7 +4839,7 @@ class LlamaCppBackend:
         """
         ready = self._ready_event.is_set()
         queue = self._pool_queue
-        available = queue.qsize() if queue is not None else 0
+        seats = self.seat_counts()
         serving_since = self._serving_since
 
         if not ready:
@@ -4806,13 +4850,13 @@ class LlamaCppBackend:
         now = time.monotonic()
         info = {
             "status": status,
-            "pool_size": self._pool_size,
-            "available_instances": available,
-            "personas": {"default": available} if queue is not None else {},
+            **seats,
+            "personas": (
+                {"default": seats["available_instances"]} if queue is not None else {}
+            ),
             # Active GENERATIONS (GPU-busy), not checkouts — a session
             # pinned between turns shows in_flight 0 / checked_out 1.
             "in_flight": self._active_generations,
-            "checked_out": self._checked_out,
             "hybrid_model": self._is_hybrid,
             "instances": (
                 [

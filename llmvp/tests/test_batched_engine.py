@@ -1009,7 +1009,7 @@ def test_a_clean_decode_resets_the_pressure_run():
 
 
 def test_start_publishes_the_empty_pool_before_any_request(monkeypatch):
-    """A freshly started engine must leave a snapshot in BUS.latest().
+    """A freshly started engine must leave a snapshot in BUS.latest(its name).
 
     Every other publish is an occupancy change, so an idle engine that has
     served nothing has published nothing -- and a scheduler subscribing to
@@ -1019,21 +1019,44 @@ def test_start_publishes_the_empty_pool_before_any_request(monkeypatch):
     start() BEFORE the decode thread exists, the one race-free moment; no
     loop is bound here, exactly as at boot, and latest() must still be set.
     """
-    from inference.capacity import CapacityBus
+    from inference.capacity import PRIMARY, CapacityBus
 
     bus = CapacityBus()
     monkeypatch.setattr("inference.capacity.BUS", bus)
     eng = _mk_engine()
-    assert bus.latest() is None, "nothing may be published before start()"
+    assert bus.latest(PRIMARY) is None, "nothing may be published before start()"
     eng.start()
     try:
-        snap = bus.latest()
+        snap = bus.latest(PRIMARY)
         assert snap is not None, "start() must publish the initial snapshot"
         assert snap.serving is True
         assert snap.waiting == 0
         assert snap.seats_free == snap.seats_total, "a fresh pool is fully available"
     finally:
         eng.shutdown()
+
+
+def test_an_engine_that_shut_down_takes_its_snapshot_with_it(monkeypatch):
+    """A secondary's engine publishes under its own name, and its snapshot
+    goes at shutdown: after ovis was unloaded mid-request on the rig
+    (2026-12-21), its last frame, one stream live, stood as the server's. A
+    publish after shutdown (a decode thread that outlived the join) cannot
+    put it back."""
+    import dataclasses
+
+    from inference.capacity import PRIMARY, CapacityBus
+
+    bus = CapacityBus()
+    monkeypatch.setattr("inference.capacity.BUS", bus)
+    eng = _mk_engine()
+    eng.options = dataclasses.replace(eng.options, model_name="ovis-ocr2")
+    eng.start()
+    assert bus.latest("ovis-ocr2") is not None
+    assert bus.latest(PRIMARY) is None, "a secondary never publishes as the primary"
+    eng.shutdown()
+    assert bus.latest("ovis-ocr2") is None
+    eng._publish_capacity()
+    assert bus.latest("ovis-ocr2") is None
 
 
 class _PosCtx(FakeCtx):

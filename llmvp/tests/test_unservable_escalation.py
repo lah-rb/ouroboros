@@ -153,13 +153,15 @@ class TestTheBackendStopsTheProcess:
         the snapshot band's occupancy admission over-reports free cells (the
         2026-08-25 over-admission); and a seat sized at the pool's n_ctx
         rather than the per-stream ceiling lets one stream grow past the
-        model's trained range."""
+        model's trained range; without the backend's served name a secondary's
+        engine publishes its capacity as the primary's (2026-12-21)."""
         from conftest import make_config
         from inference.backends.llama_cpp_backend import LlamaCppBackend
         from inference.batched_engine import PersonaHead
 
         b = LlamaCppBackend(
-            make_config(model_extra={"n_ctx": 32768, "model_max_context": 8192})
+            make_config(model_extra={"n_ctx": 32768, "model_max_context": 8192}),
+            resident_name="paddle-ocr-vl",
         )
         b._primary_instance = SimpleNamespace(
             _n_ctx=32768, _ctx=object(), _seed=1, _model=object()
@@ -176,6 +178,7 @@ class TestTheBackendStopsTheProcess:
             assert eng._seats == b._engine_seats and len(eng._seats) == 2
             assert [s._n_ctx for s in eng._seats] == [8192, 8192]
             assert eng._persona_heads == {"default": head}
+            assert eng.options.model_name == "paddle-ocr-vl"
         finally:
             eng.shutdown()
 

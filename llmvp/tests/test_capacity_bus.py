@@ -23,6 +23,7 @@ import pytest
 
 from inference.capacity import (
     MAX_SUBSCRIBERS,
+    PRIMARY,
     CapacityBus,
     CapacitySnapshot,
 )
@@ -39,7 +40,7 @@ async def test_two_subscribers_both_receive():
     b = bus.subscribe(asyncio.get_running_loop())
     assert a is not None and b is not None
 
-    bus.publish(dict(FIELDS))
+    bus.publish(dict(FIELDS), PRIMARY)
     await asyncio.sleep(0)  # let call_soon_threadsafe callbacks run
 
     sa, sb = await a.get(), await b.get()
@@ -55,7 +56,7 @@ async def test_slow_consumer_gets_latest_not_backlog():
     mb = bus.subscribe(asyncio.get_running_loop())
 
     for free in (10_000, 20_000, 30_000):
-        bus.publish({**FIELDS, "free_cells": free})
+        bus.publish({**FIELDS, "free_cells": free}, PRIMARY)
     await asyncio.sleep(0)
 
     snap = await mb.get()
@@ -71,11 +72,11 @@ async def test_unsubscribe_stops_delivery_and_frees_the_slot():
     mb = bus.subscribe(asyncio.get_running_loop())
     bus.unsubscribe(mb)
     assert bus.subscriber_count == 0
-    bus.publish(dict(FIELDS))
+    bus.publish(dict(FIELDS), PRIMARY)
     await asyncio.sleep(0)
     # latest() still tracks state for the poll fallback even with no
     # subscribers — that is what makes Query.health work.
-    assert bus.latest().free_cells == 40_000
+    assert bus.latest(PRIMARY).free_cells == 40_000
 
 
 @pytest.mark.asyncio
@@ -85,7 +86,9 @@ async def test_publish_from_a_real_thread_reaches_the_loop():
     bus.bind_loop(asyncio.get_running_loop())
     mb = bus.subscribe(asyncio.get_running_loop())
 
-    t = threading.Thread(target=lambda: bus.publish({**FIELDS, "free_cells": 777}))
+    t = threading.Thread(
+        target=lambda: bus.publish({**FIELDS, "free_cells": 777}, PRIMARY)
+    )
     t.start()
     t.join()
 
@@ -96,15 +99,15 @@ async def test_publish_from_a_real_thread_reaches_the_loop():
 def test_publish_never_raises_without_a_loop_or_subscribers():
     """Startup and shutdown both hit this path; decode must not care."""
     bus = CapacityBus()
-    bus.publish(dict(FIELDS))  # no loop bound yet
-    assert bus.latest().seats_total == 4
+    bus.publish(dict(FIELDS), PRIMARY)  # no loop bound yet
+    assert bus.latest(PRIMARY).seats_total == 4
 
     loop = asyncio.new_event_loop()
     bus.bind_loop(loop)
     mb = bus.subscribe(loop)
     assert mb is not None
     loop.close()
-    bus.publish(dict(FIELDS))  # loop closed underneath us
+    bus.publish(dict(FIELDS), PRIMARY)  # loop closed underneath us
 
 
 @pytest.mark.asyncio
@@ -117,6 +120,43 @@ async def test_subscriber_cap_refuses_rather_than_leaking():
     assert bus.subscribe(loop) is None
     bus.unsubscribe(boxes[0])
     assert bus.subscribe(loop) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_secondarys_snapshot_is_kept_by_name_and_pushed_to_nobody():
+    """Rule 5 (2026-12-21). Every loaded model's engine published as the
+    primary: a subscriber admitting work against muse's pool was sent
+    paddle's frames as the server's (on the rig, engine_steps alternated
+    between the two engines). A secondary's frame reaches no subscriber and
+    replaces no primary frame; it is read by its name."""
+    bus = CapacityBus()
+    loop = asyncio.get_running_loop()
+    bus.bind_loop(loop)
+    mb = bus.subscribe(loop)
+
+    bus.publish({**FIELDS, "free_cells": 41_000}, PRIMARY)
+    bus.publish({**FIELDS, "free_cells": 7, "seats_free": 0}, "paddle-ocr-vl")
+    await asyncio.sleep(0)
+
+    snap = await asyncio.wait_for(mb.get(), timeout=2.0)
+    assert (snap.model, snap.free_cells) == (PRIMARY, 41_000)
+    assert mb.dropped == 0, "the secondary's frame was never delivered"
+    assert bus.latest(PRIMARY).free_cells == 41_000
+    paddle = bus.latest("paddle-ocr-vl")
+    assert (paddle.model, paddle.free_cells) == ("paddle-ocr-vl", 7)
+
+
+def test_drop_forgets_one_models_snapshot_only():
+    """An engine that shut down takes its snapshot with it: after ovis was
+    unloaded mid-request, health showed its last frame (one stream live) as
+    the server's for an idle muse."""
+    bus = CapacityBus()
+    bus.publish(dict(FIELDS), PRIMARY)
+    bus.publish({**FIELDS, "seats_free": 0}, "ovis-ocr2")
+    bus.drop("ovis-ocr2")
+    assert bus.latest("ovis-ocr2") is None
+    assert bus.latest(PRIMARY).seats_free == 2
+    bus.drop("ovis-ocr2")  # twice is harmless (a failed init, then the unload)
 
 
 def test_snapshot_is_frozen_and_serializable():

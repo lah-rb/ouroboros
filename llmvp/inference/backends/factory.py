@@ -58,7 +58,9 @@ def _reset_teardown_state() -> None:
     _backend_instance = None
 
 
-def create_backend(config: Any, *, primary: bool = False) -> LlamaCppBackend:
+def create_backend(
+    config: Any, *, primary: bool = False, resident_name: str = ""
+) -> LlamaCppBackend:
     """
     Create a llama.cpp backend instance.
 
@@ -67,12 +69,14 @@ def create_backend(config: Any, *, primary: bool = False) -> LlamaCppBackend:
         primary: the process's primary model, the one sessions are served on
             (initialize_backend_async); False for a secondary
             (core/resident_models.load)
+        resident_name: a secondary's registry name, the one requests name it
+            by; its engine serves under it (LlamaCppBackend.served_name)
 
     Returns:
         Configured LlamaCppBackend instance
     """
     log.info("🔧 Creating llama.cpp backend")
-    return LlamaCppBackend(config, primary=primary)
+    return LlamaCppBackend(config, primary=primary, resident_name=resident_name)
 
 
 def get_backend() -> Optional[LlamaCppBackend]:

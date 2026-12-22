@@ -239,9 +239,18 @@ class HealthStatus:
     reasoning_head_kept_no_band: int = 0
     reasoning_head_kept_copy_failed: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
-    # FITS right now. Optional so a client written against a newer schema
-    # degrades to the flat fields above rather than erroring.
+    # FITS right now: the PRIMARY's (2026-12-21: it was whichever loaded
+    # model's engine had published last). Optional so a client written
+    # against a newer schema degrades to the flat fields above rather than
+    # erroring.
     capacity: Optional["Capacity"] = None
+
+    @strawberry.field
+    def resident_capacity(self) -> List["Capacity"]:
+        """Each hot secondary's capacity (loadModel), named by the name it was
+        loaded under, in load order; ``capacity`` is the primary's alone. A
+        resolver, so the health polls that do not name it do not read it."""
+        return _resident_capacity()
 
     @strawberry.field
     def machine(self) -> Machine:
@@ -289,6 +298,10 @@ class Capacity:
     """
 
     seq: int = 0
+    # The model whose engine this describes, by the name requests reach it
+    # by: health's capacity and the subscription's frames are the PRIMARY's,
+    # named as the models query flags it active ("" when no pointer names
+    # one); each residentCapacity entry is a hot secondary, named as loaded.
     model: str = ""
     # False while a context rebuild has the decode thread parked. A parked
     # engine still reports free cells; dispatching into it is the bug this
@@ -339,16 +352,13 @@ class Capacity:
     vision_decode_s: float = 0.0
 
 
-def _vision_phase_fields() -> dict:
-    """The Capacity type's vision fields: the PRIMARY's (the capacity is its
-    engine's), from its own record (backend ``vision_phases``); empty while no
-    backend is up, for a model without a projector, or when the record is
-    unreadable (health must never fail on telemetry). A hot secondary's batched
-    requests are in its own record, not here."""
+def _vision_phase_fields(backend) -> dict:
+    """The Capacity type's vision fields for the model whose capacity it is,
+    from that backend's own record (``vision_phases``): the primary's for
+    health's capacity, each secondary's for its residentCapacity entry. Empty
+    while no backend is up, for a model without a projector, or when the
+    record is unreadable (health must never fail on telemetry)."""
     try:
-        from inference.backends.factory import get_backend
-
-        backend = get_backend()
         if backend is None:
             return {}
         mcfg = backend.config.model
@@ -490,40 +500,93 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
         return TokenCount(error=f"{type(e).__name__}: {e}"[:200], model=model)
 
 
-def _health_capacity(status: dict) -> Optional["Capacity"]:
-    """The poll half of the capacity contract.
+def _primary_name() -> str:
+    """The primary's name as the API gives it: the registry name the models
+    query flags active (model_registry.active_name); "" when no pointer names
+    one, where the models query flags none either."""
+    from core import model_registry
 
-    Prefers the engine's last published snapshot (the same object the
-    subscription pushes, so the two paths cannot disagree), then overlays
-    the backend's AUTHORITATIVE seat availability — `available_instances`
-    is the queue a request must actually win to run, while the engine's
-    view is derived from stream occupancy. Returns None when the backend
-    predates the bus, which leaves the flat health fields as the client's
-    fallback rather than inventing zeros that read as "server full".
+    return model_registry.active_name() or ""
+
+
+def _primary_capacity(snap) -> "Capacity":
+    """The primary's snapshot as the Capacity type, named, with the primary's
+    vision fields: what the subscription pushes and health's capacity reads."""
+    from inference.backends.factory import get_backend
+
+    return _capacity_from_snapshot(snap, get_backend(), _primary_name())
+
+
+def _health_capacity(status: dict) -> Optional["Capacity"]:
+    """The poll half of the capacity contract: the PRIMARY's, and only its.
+
+    Reads the primary engine's last published snapshot (the same object the
+    subscription pushes, so the two paths cannot disagree), then overlays the
+    primary backend's AUTHORITATIVE seats (``status``, its health dict:
+    _seated). Until 2026-12-21 every loaded model's engine published
+    as the primary, and this read whichever had published last, unnamed. A
+    hot secondary's capacity is health's residentCapacity. Returns None while
+    the primary's engine has published nothing (none up yet, or mid-swap),
+    which leaves the flat health fields as the client's fallback rather than
+    inventing zeros that read as "server full".
     """
     try:
-        from inference.capacity import BUS
+        from inference.capacity import BUS, PRIMARY
 
-        snap = BUS.latest()
+        snap = BUS.latest(PRIMARY)
+        if snap is None:
+            return None
+        return _seated(_primary_capacity(snap), status)
     except Exception:  # noqa: BLE001 — health must never fail on telemetry
+        log.warning("health: the primary's capacity is unreadable", exc_info=True)
         return None
-    if snap is None:
-        return None
-    cap = _capacity_from_snapshot(snap)
-    avail = status.get("available_instances")
+
+
+def _seated(cap: "Capacity", seats: dict) -> "Capacity":
+    """Overlay a backend's AUTHORITATIVE seat numbers (its seat_counts():
+    ``available_instances`` is the queue a request must actually win to run,
+    while the engine's view is derived from stream occupancy)."""
+    avail = seats.get("available_instances")
     if isinstance(avail, int):
         cap.seats_free = avail
-    pool = status.get("pool_size")
+    pool = seats.get("pool_size")
     if isinstance(pool, int) and pool:
         cap.seats_total = pool
-    checked = status.get("checked_out")
+    checked = seats.get("checked_out")
     if isinstance(checked, int):
         cap.seats_checked_out = checked
     return cap
 
 
-def _capacity_from_snapshot(snap) -> "Capacity":
-    """Map a CapacitySnapshot onto the GraphQL type.
+def _resident_capacity() -> List["Capacity"]:
+    """Every hot secondary's capacity, named by the registry name it was
+    loaded under, in load order, each from its own engine's snapshot with its
+    own backend's seats and vision fields. A secondary whose engine has
+    published nothing is left out; one whose read fails is left out and
+    logged (health must never fail on telemetry)."""
+    from core import resident_models
+    from inference.capacity import BUS
+
+    out = []
+    for name, backend in resident_models.resident_backends():
+        try:
+            snap = BUS.latest(name)
+            if snap is None:
+                continue
+            out.append(
+                _seated(
+                    _capacity_from_snapshot(snap, backend, name),
+                    backend.seat_counts(),
+                )
+            )
+        except Exception:  # noqa: BLE001 — see docstring
+            log.warning("health: %s's capacity is unreadable", name, exc_info=True)
+    return out
+
+
+def _capacity_from_snapshot(snap, backend, model: str) -> "Capacity":
+    """Map a CapacitySnapshot onto the GraphQL type, named ``model``, with
+    ``backend``'s vision fields (the backend whose engine published it).
 
     Field-by-field rather than **asdict: the dataclass carries
     seats_by_persona (a dict, which has no scalar GraphQL mapping) and
@@ -531,7 +594,7 @@ def _capacity_from_snapshot(snap) -> "Capacity":
     """
     return Capacity(
         seq=snap.seq,
-        model=snap.model,
+        model=model,
         serving=snap.serving,
         seats_total=snap.seats_total,
         seats_free=snap.seats_free,
@@ -553,7 +616,7 @@ def _capacity_from_snapshot(snap) -> "Capacity":
         kv_evictions=snap.kv_evictions,
         decode_failures=snap.decode_failures,
         engine_fatal=snap.engine_fatal,
-        **_vision_phase_fields(),
+        **_vision_phase_fields(backend),
     )
 
 
@@ -1975,10 +2038,16 @@ class Subscription:
         Unregisters in `finally`. session_events does not, and a client
         that reconnects in a loop would otherwise accumulate mailboxes
         until the bus refuses new ones.
+
+        The PRIMARY's frames only (inference/capacity.py, rule 5): its
+        subscribers admit work against the primary's pool, and until
+        2026-12-21 they were sent every loaded model's frames as the
+        server's. A hot secondary's capacity is polled: health's
+        residentCapacity.
         """
         import asyncio as _asyncio
 
-        from inference.capacity import BUS
+        from inference.capacity import BUS, PRIMARY
 
         loop = _asyncio.get_running_loop()
         BUS.bind_loop(loop)
@@ -1988,11 +2057,11 @@ class Subscription:
             # hanging a client that would wait forever for a first frame.
             return
         try:
-            snap = BUS.latest()
+            snap = BUS.latest(PRIMARY)
             if snap is not None:
-                yield _capacity_from_snapshot(snap)
+                yield _primary_capacity(snap)
             while True:
-                yield _capacity_from_snapshot(await mb.get())
+                yield _primary_capacity(await mb.get())
         finally:
             BUS.unsubscribe(mb)
 

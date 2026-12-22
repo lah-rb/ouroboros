@@ -118,13 +118,25 @@ def test_the_capacity_type_carries_the_primarys_phases(monkeypatch):
         vision_phases=tr,
     )
     monkeypatch.setattr(factory, "get_backend", lambda: primary)
-    fields = ga._vision_phase_fields()
+    fields = ga._vision_phase_fields(primary)
     assert fields["vision_streams_cap"] == 4
     assert fields["vision_installing"] == 1 and fields["vision_decoding"] == 0
     cap = ga.Capacity(**fields)
     assert cap.vision_install_s >= 0.0
+    # health's capacity (the primary's) carries them
+    from core import model_registry
+    from inference.capacity import PRIMARY, CapacityBus, CapacitySnapshot
+
+    bus = CapacityBus()
+    bus.publish({}, PRIMARY)
+    monkeypatch.setattr("inference.capacity.BUS", bus)
+    monkeypatch.setattr(model_registry, "active_name", lambda: "muse")
+    assert ga._health_capacity({}).vision_installing == 1
+    # a secondary's Capacity carries ITS record, not the primary's
+    other = SimpleNamespace(config=primary.config, vision_phases=vp.VisionPhases())
+    cap = ga._capacity_from_snapshot(CapacitySnapshot(model="p"), other, "p")
+    assert cap.vision_installing == 0
     primary.config.model.mmproj_path = None  # no projector: no vision
-    assert ga._vision_phase_fields() == {}
-    monkeypatch.setattr(factory, "get_backend", lambda: None)  # none up yet
-    assert ga._vision_phase_fields() == {}
+    assert ga._vision_phase_fields(primary) == {}
+    assert ga._vision_phase_fields(None) == {}  # none up yet
     r.end()

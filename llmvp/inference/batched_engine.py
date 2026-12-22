@@ -1018,12 +1018,20 @@ class CacheProfile:
 class EngineOptions:
     """The rest of how the backend configures the engine (beyond its cache
     profile and its drafter). The first three are config settings and have no
-    default here (the config's schema states it); the rest default to off.
+    default here (the config's schema states it), nor has the fourth, the
+    engine's name; the rest default to off.
 
     ``family``: the format family (its traits decide the session final-channel
     stop).
     ``count_shared_head_once``: resources.count_shared_head_once (_shared_len).
     ``long_cycle_guard``: generation.long_cycle_guard_enabled.
+    ``model_name``: the name requests reach this engine's model by:
+    inference.capacity.PRIMARY for the primary, else the registry name a
+    secondary was loaded under (LlamaCppBackend.served_name). Its capacity
+    snapshot is published under it and dropped at shutdown
+    (inference/capacity.py, rule 5). No default: a default would be the
+    primary's, and every engine publishing as the primary is the bug this
+    field ended (2026-12-21).
     ``repetition_guard``: a fresh degenerate-repetition guard a generation, or
     None for the default RepetitionGuard (the factory may itself return None:
     no guard). ``spec_max_streams``: draft only while at most this many
@@ -1037,6 +1045,7 @@ class EngineOptions:
     family: str
     count_shared_head_once: bool
     long_cycle_guard: bool
+    model_name: str
     repetition_guard: Optional[Callable[[], Any]] = None
     spec_max_streams: Optional[int] = None
     draft_scheme: Optional[Sequence[int]] = None
@@ -1280,6 +1289,14 @@ class BatchedEngine:
             self._wake.notify_all()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
+        # The model's capacity goes with its engine (inference/capacity.py,
+        # rule 5): until 2026-12-21 an unloaded secondary's last snapshot,
+        # one stream live, stood as the server's. _publish_capacity is a
+        # no-op from here, so a decode thread that outlived the join cannot
+        # put it back.
+        from inference.capacity import BUS
+
+        BUS.drop(self.options.model_name)
 
     # -- inboxes (any thread) ---------------------------------------------
 
@@ -4023,11 +4040,16 @@ class BatchedEngine:
         Telemetry must never break decode: this is the same bare-except
         contract as the report_completion call in _retire. A publish that
         raises costs a snapshot, never a generation.
+
+        Published under this engine's model name (options.model_name), and
+        never once shutdown() has begun: shutdown drops the snapshot.
         """
+        if self._shutdown:
+            return
         try:
             from inference.capacity import BUS
 
-            BUS.publish(self.capacity_fields())
+            BUS.publish(self.capacity_fields(), model=self.options.model_name)
         except Exception:  # noqa: BLE001 — see docstring
             pass
 

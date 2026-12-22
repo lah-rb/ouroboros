@@ -122,7 +122,8 @@ SCRIPT = textwrap.dedent("""
     eng = BatchedEngine(
         llama, seq_map, n_batch=llama.n_batch, capture_dir="/tmp/llmvp-test-captures",
         options=EngineOptions(family="qwen", count_shared_head_once=False,
-                              long_cycle_guard=False, repetition_guard=lambda: None),
+                              long_cycle_guard=False, model_name="",
+                              repetition_guard=lambda: None),
         persona_heads=heads, reasoning_heads=levels, seats=seats,
         profile=CacheProfile(restricted=True, recurrent=True, rs_ring=ring),
         sampler_factory=lambda req: Greedy(), is_eog=lambda t: False,

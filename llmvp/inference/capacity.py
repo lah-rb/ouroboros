@@ -31,6 +31,19 @@ FOUR RULES, each paid for by a past incident.
    can see how many it skipped. A slow subscriber can never back-pressure
    the decode thread.
 
+5. ONE SNAPSHOT PER MODEL, AND ONLY THE PRIMARY'S IS PUSHED. Every loaded
+   model runs its own engine, and each publishes under the name requests
+   reach it by: PRIMARY ("") for the primary, its registry name for a hot
+   secondary (EngineOptions.model_name). Until 2026-12-21 every engine
+   published as the primary, so health's capacity and the subscription
+   showed whichever engine had published last: on the rig engine_steps
+   alternated between muse's and paddle's engines, and after ovis was
+   unloaded mid-request health showed its one stream for an idle muse.
+   Subscribers are schedulers admitting work against the primary's pool, so
+   they receive the primary's frames alone; a secondary's snapshot is read
+   by name (health's residentCapacity). An engine drops its snapshot when
+   it shuts down, so an unloaded model's goes with it.
+
 Multi-subscriber by construction: `subscribe()` returns a NEW mailbox per
 call. Do not "simplify" this into a single shared slot — SessionState
 holds exactly one listener (core/session_manager.py:127) and a second
@@ -56,6 +69,10 @@ CAPACITY_ENABLED = True
 # rather than quietly serving a subscriber nobody reads.
 MAX_SUBSCRIBERS = 32
 
+#: The name the primary's engine publishes under (rule 5). A secondary
+#: publishes under its registry name, which is never empty.
+PRIMARY = ""
+
 
 @dataclass(frozen=True)
 class CapacitySnapshot:
@@ -67,7 +84,8 @@ class CapacitySnapshot:
     """
 
     seq: int = 0
-    model: str = ""  # "" = the primary; resident secondaries name themselves
+    # Whose engine: PRIMARY, or a hot secondary's registry name (rule 5).
+    model: str = PRIMARY
     # Is the engine accepting work at all? False while a context rebuild
     # has the decode thread parked — a scheduler must read this as zero
     # capacity rather than as "lots of free cells".
@@ -165,9 +183,11 @@ class CapacityBus:
 
     # -- producer side (DECODE THREAD) -----------------------------------
 
-    def publish(self, snap_fields: dict, model: str = "") -> None:
-        """Freeze a snapshot and hand it to every subscriber.
+    def publish(self, snap_fields: dict, model: str) -> None:
+        """Freeze ``model``'s snapshot; the primary's goes to every subscriber.
 
+        ``model`` is PRIMARY or a hot secondary's registry name (rule 5): a
+        secondary's snapshot is kept for a read by name and pushed to nobody.
         Callers pass plain ints they already hold. This never touches the
         engine, so it cannot deadlock against the decode lock.
         """
@@ -177,7 +197,7 @@ class CapacityBus:
             self._seq += 1
             snap = CapacitySnapshot(seq=self._seq, model=model, **snap_fields)
             self._latest[model] = snap
-            targets = list(self._subs.values())
+            targets = list(self._subs.values()) if model == PRIMARY else []
             loop = self._loop
         if loop is None or not targets:
             return
@@ -216,9 +236,17 @@ class CapacityBus:
         with self._lock:
             self._subs.pop(mb_id, None)
 
-    def latest(self, model: str = "") -> Optional[CapacitySnapshot]:
+    def latest(self, model: str) -> Optional[CapacitySnapshot]:
+        """``model``'s last snapshot (PRIMARY or a secondary's registry
+        name), or None when its engine has published none or has shut down."""
         with self._lock:
             return self._latest.get(model)
+
+    def drop(self, model: str) -> None:
+        """Forget ``model``'s snapshot: its engine has shut down (an unload,
+        a swap, a stop). A snapshot outliving its engine is read as live."""
+        with self._lock:
+            self._latest.pop(model, None)
 
     @property
     def subscriber_count(self) -> int:

@@ -888,6 +888,12 @@ def list_resident() -> list:
     ]
 
 
+def resident_backends() -> list:
+    """(registry name, backend) of every hot secondary, in load order: the
+    health query's residentCapacity. Unlike get_resident it counts no request."""
+    return [(e.name, e.backend) for e in _registry.entries.values()]
+
+
 def resident_bytes() -> int:
     """What this registry currently holds — secondaries only."""
     return sum(e.footprint_bytes for e in _registry.entries.values())
@@ -1230,7 +1236,9 @@ async def load(name: str) -> Any:
             facts["requestedBytes"] / gb,
             where or "no device breakdown",
         )
-        backend = create_backend(cfg)
+        # Under the name it is loaded by: its engine's capacity is published
+        # under it (inference/capacity.py, rule 5).
+        backend = create_backend(cfg, resident_name=name)
         try:
             await backend.initialize()
         except Exception:

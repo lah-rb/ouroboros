@@ -347,10 +347,17 @@ def raw_config(model_extra=None, resources_extra=None, *, stack=True) -> dict:
 
 def engine_options(**over):
     """EngineOptions with the config defaults (core/config.py) for the
-    settings it takes from a config; ``over`` replaces any."""
+    settings it takes from a config, serving as the primary; ``over``
+    replaces any."""
     from inference.batched_engine import EngineOptions
+    from inference.capacity import PRIMARY
 
-    kw = dict(family="", count_shared_head_once=False, long_cycle_guard=True)
+    kw = dict(
+        family="",
+        count_shared_head_once=False,
+        long_cycle_guard=True,
+        model_name=PRIMARY,
+    )
     return EngineOptions(**{**kw, **over})
 
 
