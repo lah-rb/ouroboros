@@ -10,6 +10,10 @@ files or comes from the new-model guide:
   * R2, stream settings survive a variant: a variant that restates model.ouro_env keeps every knob its
     parent resolves (`extends` replaces the map whole; the first lean configs lost all 19 knobs, 056f8f2f).
   * R4, the streamed-model checklist: the facts reference.yaml S3/S5 states for every moe_stream config.
+  * R5, the split-model checklist: what reference.yaml states at model.moe_stream_split for every split config
+    that one config's schema cannot see (the base it extends, the placement file, the members' addresses, the
+    folder a measurement's mode belongs in). No split config ships yet: tests/fixtures/mimo-v2.6-pro-split.yaml
+    is placed in a copy of the catalog.
 
 The live catalog must break neither. Each rule is shown catching a config built or mutated to break it, on a
 copy of the catalog in a temporary folder (the real loader reads it: `check_catalog(root)`). archive/ is
@@ -18,6 +22,8 @@ exempt. `llmvp.py --check-configs` runs the same function.
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 import shutil
 import sys
@@ -30,6 +36,7 @@ import core.config as C
 from core.catalog_rules import (
     PACKED_ITEM,
     RULE_RECORDS,
+    SPLIT_CHECKLIST,
     STREAMED_CHECKLIST,
     WINDOW_RULING,
     Rule,
@@ -471,6 +478,237 @@ def test_r4_catches_two_models_naming_one_pack(tmp_path):
     }
 
 
+# ── R5: the split-model checklist ────────────────────────────────────────────
+
+SPLIT_FIXTURE = (
+    Path(__file__).resolve().parent / "fixtures" / "mimo-v2.6-pro-split.yaml"
+)
+SPLIT = "mimo-v2.6-pro/mimo-v2.6-pro-split.yaml"
+#: the example's placement file, relative to the LLMVP directory (core.config.BASE_DIR): both machines' checkouts
+#: hold it there. The tests point BASE_DIR at a temporary folder.
+PLACEMENT = "data/mimo-v2.6-pro.split-96g.json"
+
+
+def _placement(mode="activations", members=1) -> str:
+    """A placement file as R5 reads it: its mode and one entry a member (dev/moe_stream/split/placement.py writes
+    the rest, which the boot's handshake compares)."""
+    return json.dumps(
+        {
+            "format": "moe-split-placement/1",
+            "mode": mode,
+            "members": [{"member": i} for i in range(members)],
+        }
+    )
+
+
+def _split_catalog(tmp_path, monkeypatch) -> Path:
+    """A copy of MiMo-V2.6-Pro's live family with the example split config beside the base it extends, and its
+    placement file in a temporary LLMVP directory."""
+    root = _copy_live(tmp_path, "mimo-v2.6-pro")
+    shutil.copy(SPLIT_FIXTURE, root / SPLIT)
+    llmvp = tmp_path / "llmvp"
+    monkeypatch.setattr(C, "BASE_DIR", llmvp)
+    (llmvp / PLACEMENT).parent.mkdir(parents=True)
+    (llmvp / PLACEMENT).write_text(_placement())
+    return root
+
+
+def test_the_example_split_config_beside_its_base_is_clean(tmp_path, monkeypatch):
+    """Every rule, not R5 only: the split variant keeps its base's ouro_env (R2) and checklist (R4)."""
+    root = _split_catalog(tmp_path, monkeypatch)
+    assert check_catalog(root) == []
+
+
+def _flatten(root, llmvp, monkeypatch):
+    """The split config written whole (its chain resolved into one file), extending nothing."""
+    raw, _base, _ovr = C._resolve_raw_config(
+        root / SPLIT, logging.getLogger("t"), root=root
+    )
+    _write(root, SPLIT, raw)
+
+
+def _placement_text(text):
+    return lambda root, llmvp, monkeypatch: (llmvp / PLACEMENT).write_text(text)
+
+
+def _no_placement(root, llmvp, monkeypatch):
+    (llmvp / PLACEMENT).unlink()
+
+
+def _members(*members):
+    def change(root, llmvp, monkeypatch):
+        _edit(
+            root / SPLIT, _set("model", "moe_stream_split_members", value=list(members))
+        )
+
+    return change
+
+
+def _weights_outside_experiments(root, llmvp, monkeypatch):
+    """weights is declared and not built (the schema refuses it until its loader is); built, R5 holds it to
+    configs/experiments/."""
+    monkeypatch.setattr(C, "SPLIT_MODES_BUILT", ("activations", "weights"))
+    _edit(root / SPLIT, _set("model", "moe_stream_split", value="weights"))
+    (llmvp / PLACEMENT).write_text(_placement(mode="weights"))
+
+
+R5_MUTANTS = [
+    (
+        "base",
+        _flatten,
+        "it extends nothing: a split config is a variant of the streamed base it splits",
+    ),
+    # the path as stated, then where it resolves: under the LLMVP directory
+    (
+        "placement",
+        _no_placement,
+        f"model.moe_stream_split_placement {PLACEMENT} ({{llmvp}}/{PLACEMENT}) does not exist",
+    ),
+    ("placement", _placement_text("{not json"), "does not parse"),
+    (
+        "placement",
+        _placement_text("[]"),
+        "is no placement file: a JSON object with mode and members",
+    ),
+    (
+        "placement",
+        _placement_text(_placement(mode="weights")),
+        "was made for 'weights'",
+    ),
+    (
+        "placement",
+        _placement_text(_placement(members=2)),
+        "names 2 member(s), model.moe_stream_split_members 1",
+    ),
+    (
+        "member_addresses",
+        _members("1.1.1.1:9900"),
+        "names 1.1.1.1:9900, neither private nor link-local",
+    ),
+    # the shared address space (RFC 6598) is no private network either
+    (
+        "member_addresses",
+        _members("100.64.0.1:9900"),
+        "names 100.64.0.1:9900, neither private nor link-local",
+    ),
+    (
+        "weights_mode",
+        _weights_outside_experiments,
+        f"model.moe_stream_split is 'weights', a measurement, in {SPLIT}",
+    ),
+]
+
+
+def test_every_split_checklist_item_has_a_mutant():
+    assert {key for key, _, _ in R5_MUTANTS} == {i.key for i in SPLIT_CHECKLIST}
+
+
+@pytest.mark.parametrize(
+    "item, change, says",
+    R5_MUTANTS,
+    ids=[f"{k}-{n}" for n, (k, _, _) in enumerate(R5_MUTANTS)],
+)
+def test_r5_catches_a_split_config_that_breaks_one_item(
+    tmp_path, monkeypatch, item, change, says
+):
+    """The example split config, changed to break one checklist item: that item, and only it, is flagged, on the
+    split config alone (its base and the base's leans have no switch)."""
+    root = _split_catalog(tmp_path, monkeypatch)
+    change(root, tmp_path / "llmvp", monkeypatch)
+    findings = check_catalog(root)
+    assert [(f.rule, f.config, f.item) for f in findings] == [(Rule.R5, SPLIT, item)]
+    assert says.replace("{llmvp}", str(tmp_path / "llmvp")) in findings[0].message
+    quote = next(i.quote for i in SPLIT_CHECKLIST if i.key == item)
+    assert findings[0].message.endswith(
+        f'reference.yaml model.moe_stream_split: "{quote}"'
+    )
+
+
+def test_r5_catches_the_switch_put_in_the_base(tmp_path, monkeypatch):
+    """The split's fields moved into the streamed base: then nothing in any chain is the base without the switch
+    (the switch-off gate and the exact reference have no config), and every config of the chain is flagged.
+    """
+    root = _split_catalog(tmp_path, monkeypatch)
+    fields = yaml.safe_load((root / SPLIT).read_text())["model"]
+    split_keys = [k for k in fields if k.startswith("moe_stream_split")]
+    _edit(root / PRO, lambda d: d["model"].update({k: fields[k] for k in split_keys}))
+    _edit(root / SPLIT, lambda d: [d["model"].pop(k) for k in split_keys])
+    findings = check_catalog(root)
+    assert {(f.rule, f.item) for f in findings} == {(Rule.R5, "base")}
+    assert {f.config for f in findings} == PRO_CHAIN | {SPLIT}
+
+
+def test_r5_catches_a_split_over_a_base_that_is_not_streamed(tmp_path):
+    """The base is what the switch-off gate (a stream gate) and the exact reference run on: a variant that turns
+    streaming on together with the switch has no such base."""
+    _write(tmp_path, "fam/fam.yaml", _local("fam"))
+    _write(
+        tmp_path,
+        "fam/fam-split.yaml",
+        {
+            "extends": "fam",
+            "cache_strategy": "windowed_batched",
+            "model": {
+                "name": "fam-split",
+                "swa_full": False,
+                "ouro_bundle": "moe-stream-ds41",
+                "moe_stream": True,
+                "moe_stream_split": "activations",
+                "moe_stream_split_members": ["192.0.2.20:9900"],
+                "moe_stream_split_member_models": ["/models/fam.gguf"],
+                "moe_stream_split_placement": str(tmp_path / "placement.json"),
+            },
+            "resources": {"max_concurrent_requests": 1},
+        },
+    )
+    (tmp_path / "placement.json").write_text(_placement())
+    findings = [f for f in check_catalog(tmp_path) if f.rule is Rule.R5]
+    assert [(f.config, f.item) for f in findings] == [("fam/fam-split.yaml", "base")]
+    assert (
+        "nothing it extends (fam) resolves as a streamed model without"
+        in findings[0].message
+    )
+
+
+@pytest.mark.parametrize(
+    "member", ["169.254.10.2:9900", "[fe80::2]:9900", "[2001:db8::20]:9900"]
+)
+def test_r5_takes_a_link_local_or_private_member(tmp_path, monkeypatch, member):
+    root = _split_catalog(tmp_path, monkeypatch)
+    _members(member)(root, tmp_path / "llmvp", monkeypatch)
+    assert check_catalog(root) == []
+
+
+def test_r5_takes_weights_under_experiments(tmp_path, monkeypatch):
+    root = _split_catalog(tmp_path, monkeypatch)
+    _weights_outside_experiments(root, tmp_path / "llmvp", monkeypatch)
+    moved = root / "experiments" / SPLIT
+    moved.parent.mkdir(parents=True)
+    (root / SPLIT).rename(moved)
+    assert check_catalog(root) == []
+
+
+def test_r5_exempts_an_archived_split_config(tmp_path, monkeypatch):
+    """archive/ is not in service: a split config there with no base and no placement file is not read."""
+    root = _split_catalog(tmp_path, monkeypatch)
+    raw = yaml.safe_load(SPLIT_FIXTURE.read_text())
+    raw["model"]["moe_stream_split_placement"] = "./data/gone.json"
+    _write(root, "archive/mimo-v2.6-pro-split-old.yaml", raw)
+    assert check_catalog(root) == []
+
+
+def test_the_flag_prints_r5_under_its_title(tmp_path, monkeypatch, capsys):
+    root = _split_catalog(tmp_path, monkeypatch)
+    _no_placement(root, tmp_path / "llmvp", monkeypatch)
+    assert main(["--root", str(root)]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"R5: {RULE_RECORDS[Rule.R5][0]}"
+    assert lines[1].startswith(
+        f"  {SPLIT}: R5 (the split-model checklist, placement): "
+    )
+    assert lines[-1] == f"1 finding(s) in 1 of {len(live_configs(root))} live configs"
+
+
 def _quotable(text: str) -> str:
     """reference.yaml's comment text as one line: comment markers, indentation and line breaks removed."""
     lines = [re.sub(r"^\s*#\s?", "", line) for line in text.splitlines()]
@@ -481,7 +719,7 @@ def test_every_rule_quotes_reference_yaml():
     """Each R4 item quotes the checklist line it comes from, and R2 its record: a changed checklist fails
     here until the rule moves with it."""
     text = _quotable(REFERENCE.read_text())
-    for item in STREAMED_CHECKLIST + (PACKED_ITEM,):
+    for item in STREAMED_CHECKLIST + (PACKED_ITEM,) + SPLIT_CHECKLIST:
         assert _quotable(item.quote) in text, (item.key, item.quote)
     assert "the first lean configs silently lost all 19 knobs" in text
     assert "lost all 19 knobs" in RULE_RECORDS[Rule.R2][1]

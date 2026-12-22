@@ -18,6 +18,7 @@ or taken to the operator: no rule here names a model it exempts.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 from collections import defaultdict
@@ -40,6 +41,7 @@ class Rule(Enum):
     R1 = "R1"
     R2 = "R2"
     R4 = "R4"
+    R5 = "R5"
 
 
 #: The operator's ruling R1 enforces (2026-12-20), quoted in reference.yaml at generation.max_tokens_default.
@@ -65,6 +67,10 @@ RULE_RECORDS = {
         "the streamed-model checklist",
         "what every streamed (model.moe_stream) config states, from reference.yaml S3 and S5",
     ),
+    Rule.R5: (
+        "the split-model checklist",
+        "what every split (model.moe_stream_split) config states, from reference.yaml at model.moe_stream_split",
+    ),
 }
 
 
@@ -73,9 +79,9 @@ class Finding:
     """One rule broken by one config.
 
     ``item`` is what the rule checked: R1's key (``model_max_context``, ``max_tokens_default``,
-    ``below_window``), R2's map (``model.ouro_env``), or the key of R4's checklist item.
+    ``below_window``), R2's map (``model.ouro_env``), or the key of R4's or R5's checklist item.
     ``keys`` are the settings at fault: the settings an R1 finding reads, the knobs an R2 variant drops, the
-    settings an R4 item reads.
+    settings an R4 or R5 item reads.
     ``message`` says what is wrong, naming the rule and its record."""
 
     rule: Rule
@@ -485,6 +491,153 @@ def _r4_packs(streamed: list[tuple[str, C.Config]]) -> list[Finding]:
     return out
 
 
+# ── R5: the split-model checklist ────────────────────────────────────────────
+#
+# The items reference.yaml lists at model.moe_stream_split that one config's schema cannot see (its own
+# refusals are Config._validate_the_split's): the base the split extends, the placement file on disk, how far a
+# member's address reaches, and the folder a measurement's mode belongs in. Each quotes its line, as R4's do.
+# The placement file is read for its mode and its members only (dev/moe_stream/split/placement.py writes it);
+# its hash and the model's fingerprint are compared by the boot's handshake, where both machines answer.
+
+#: The placement file's keys R5 reads: the mode it was made for and one entry a member.
+PLACEMENT_KEYS = ("mode", "members")
+
+
+@dataclass(frozen=True)
+class SplitItem:
+    key: str
+    quote: str  # the checklist's own words (reference.yaml, model.moe_stream_split)
+    reads: tuple[str, ...]
+    # one split config's check (its config, its extends chain, its path under the configs root): what is wrong,
+    # or None
+    check: Callable[[C.Config, list[tuple[Path, dict]], str], Optional[str]]
+
+
+def _split_base(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> Optional[str]:
+    # a proper end of the chain, resolved as the loader would resolve it, is the streamed base
+    for k in range(1, len(chain)):
+        model = C._merge_chain(chain[k:]).get("model") or {}
+        if model.get("moe_stream") and model.get("moe_stream_split") is None:
+            return None
+    if len(chain) == 1:
+        return "it extends nothing: a split config is a variant of the streamed base it splits"
+    names = " -> ".join(p.stem for p, _raw in chain[1:])
+    return f"nothing it extends ({names}) resolves as a streamed model without model.moe_stream_split"
+
+
+def _split_placement(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> Optional[str]:
+    split = cfg.model.split
+    stated = str(cfg.model.moe_stream_split_placement)
+    where = (
+        stated if Path(stated) == split.placement else f"{stated} ({split.placement})"
+    )
+    if not split.placement.is_file():
+        return f"model.moe_stream_split_placement {where} does not exist"
+    try:
+        placement = json.loads(split.placement.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return f"model.moe_stream_split_placement {where} does not parse: {exc}"
+    if not (
+        isinstance(placement, dict)
+        and isinstance(placement.get("mode"), str)
+        and isinstance(placement.get("members"), list)
+    ):
+        return (
+            f"model.moe_stream_split_placement {where} is no placement file: a JSON object with "
+            f"{' and '.join(PLACEMENT_KEYS)} (a string, a list) expected"
+        )
+    if placement["mode"] != split.mode:
+        return (
+            f"model.moe_stream_split is {split.mode!r} and the placement file {where} was made for "
+            f"{placement['mode']!r}"
+        )
+    if len(placement["members"]) != len(split.members):
+        return (
+            f"the placement file {where} names {len(placement['members'])} member(s), "
+            f"model.moe_stream_split_members {len(split.members)}"
+        )
+    return None
+
+
+def _split_addresses(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> Optional[str]:
+    # ipaddress's private ranges: the RFC 1918 networks, loopback, unique-local IPv6 and the reserved ranges that
+    # route nowhere (the documentation networks among them)
+    public = [
+        m.endpoint
+        for m in cfg.model.split.members
+        if not (m.address.is_private or m.address.is_link_local)
+    ]
+    if public:
+        return (
+            f"model.moe_stream_split_members names {', '.join(public)}, neither private nor link-local: a member's "
+            "port has no authentication, and answers whatever reaches it"
+        )
+    return None
+
+
+def _split_weights_mode(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> Optional[str]:
+    if cfg.model.moe_stream_split == "weights" and not rel.startswith("experiments/"):
+        return f"model.moe_stream_split is 'weights', a measurement, in {rel}"
+    return None
+
+
+SPLIT_CHECKLIST: tuple[SplitItem, ...] = (
+    SplitItem(
+        "base",
+        "its chain holds a streamed base without the switch, what the switch-off gate and the exact reference "
+        "run on",
+        ("extends", "model.moe_stream", "model.moe_stream_split"),
+        _split_base,
+    ),
+    SplitItem(
+        "placement",
+        "the placement file exists, parses, names as many members as the config and the same mode",
+        (
+            "model.moe_stream_split_placement",
+            "model.moe_stream_split",
+            "model.moe_stream_split_members",
+        ),
+        _split_placement,
+    ),
+    SplitItem(
+        "member_addresses",
+        "every member address is private or link-local, never public",
+        ("model.moe_stream_split_members",),
+        _split_addresses,
+    ),
+    SplitItem(
+        "weights_mode",
+        "weights only under configs/experiments/",
+        ("model.moe_stream_split",),
+        _split_weights_mode,
+    ),
+)
+
+
+def _r5_split(cfg: C.Config, chain: list[tuple[Path, dict]], rel: str) -> list[Finding]:
+    if cfg.model.moe_stream_split is None:
+        return []
+    title, _record = RULE_RECORDS[Rule.R5]
+    out = []
+    for item in SPLIT_CHECKLIST:
+        problem = item.check(cfg, chain, rel)
+        if problem is not None:
+            message = (
+                f"R5 ({title}, {item.key}): {problem}. "
+                f'reference.yaml model.moe_stream_split: "{item.quote}"'
+            )
+            out.append(Finding(Rule.R5, rel, item.key, item.reads, message))
+    return out
+
+
 # ── the catalog ──────────────────────────────────────────────────────────────
 
 
@@ -511,6 +664,7 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
         findings += _r1_window(cfg, raw, chain, rel, base)
         findings += _r2_ouro_env(chain, rel)
         findings += _r4_streamed(cfg, raw, rel)
+        findings += _r5_split(cfg, chain, rel)
         if cfg.model.moe_stream:
             streamed.append((rel, cfg))
     findings += _r4_packs(streamed)
@@ -542,8 +696,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         description=(
             "Check every live config (archive/ exempt) against the catalog rules: R1, the output default "
-            "is the window; R2, stream settings survive a variant; R4, the streamed-model checklist. Exits 1 "
-            "when a rule is broken."
+            "is the window; R2, stream settings survive a variant; R4, the streamed-model checklist; R5, the "
+            "split-model checklist. Exits 1 when a rule is broken."
         )
     )
     ap.add_argument(

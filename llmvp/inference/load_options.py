@@ -70,7 +70,27 @@ def model_options(model: Any, *, vocab_only: bool = False) -> dict:
                 mo[key] = int(_field(model, key))
         if _field(model, "moe_stream_direct"):
             mo["moe_stream_direct"] = True
+    if _field(model, "moe_stream_split"):  # the schema holds a config's to moe_stream
+        mo.update(_split_options(model))
     return mo
+
+
+def _split_options(model: Any) -> dict:
+    """A split's options (core/config.py ModelConfig.split): what this machine's loader needs to reach its members.
+    Each member loads its own weights (moe_stream_split_member_models), so they are not here. Only a bundle with
+    the split (capability moe_split) knows these options: the backend refuses a split config on any other before
+    the load, naming the capability, so they never reach a shim that does not."""
+    if isinstance(model, Mapping):
+        raise ValueError(
+            "model.moe_stream_split is read from a config's model section (ModelConfig.split), not a settings table"
+        )
+    split = model.split
+    return {
+        "moe_stream_split": split.mode,
+        "moe_stream_split_members": ",".join(m.endpoint for m in split.members),
+        "moe_stream_split_placement": str(split.placement),
+        "moe_stream_split_deadline_ms": split.deadline_ms,
+    }
 
 
 def _float(model: Any, name: str, default: float) -> float:

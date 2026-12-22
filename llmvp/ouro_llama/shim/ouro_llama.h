@@ -63,6 +63,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_MTMD_DEVICE    (1ull << 13) // the mtmd "device" option: the projector on a named ggml device
 #define OURO_CAP_SEQ_CP_APPLIED (1ull << 14) // ouro_memory_seq_cp is complete when it returns (llama_memory_update)
 #define OURO_CAP_SEQ_CP_TAIL    (1ull << 15) // ouro_memory_seq_cp_tail_ok is exported: a tail copy between two streams
+#define OURO_CAP_MOE_SPLIT      (1ull << 16) // moe_stream_split_* options: a model split across machines (no shim sets it yet)
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);

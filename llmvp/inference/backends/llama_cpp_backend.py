@@ -763,10 +763,39 @@ class LlamaCppBackend:
             n_rs_seq=self._rs_ring(),
         )
 
+    def _refuse_a_split_this_bundle_cannot_serve(self) -> None:
+        """A split config (model.moe_stream_split) loads only on a bundle that
+        has the split: capability moe_split, the shim's OURO_CAP_MOE_SPLIT.
+        Any other is refused before the model loads, naming the capability, so
+        a split config never runs unsplit. No bundle has it yet (2026-12-22:
+        the tree's split and the shim's options for it come after the config),
+        so every split config is refused here until one does."""
+        m = self.config.model
+        if m.moe_stream_split is None:
+            return
+        from inference.llama_compat import ouro_module
+        from ouro_llama import UnsupportedOption
+
+        bundle = ouro_module().loaded()
+        if bundle.has("moe_split"):
+            return
+        man = getattr(bundle, "manifest", None) or {}
+        raise UnsupportedOption(
+            f"{m.name}: model.moe_stream_split {m.moe_stream_split!r} needs a "
+            "bundle with the split (capability moe_split, the shim's "
+            f"OURO_CAP_MOE_SPLIT), and this process's bundle "
+            f"{getattr(getattr(bundle, 'path', None), 'name', '?')} "
+            f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does "
+            "not have it. A split config never runs unsplit: name a bundle "
+            "built with the split (model.ouro_bundle), or serve the base this "
+            "config extends"
+        )
+
     def _create_primary_instance(self) -> Any:
         """Create the primary Llama instance that owns the model weights."""
         from inference.llama_compat import llama_class
 
+        self._refuse_a_split_this_bundle_cannot_serve()
         Llama = llama_class()
         self._apply_bundle_env()
 

@@ -1,0 +1,19 @@
+# AN EXAMPLE, NOT A SERVED CONFIG (tests/fixtures/, 2026-12-22). No bundle has the split yet (capability
+# moe_split), so no config with the switch ships: tests copy this file into a copy of configs/mimo-v2.6-pro/ and
+# hold it to the schema (core/config.py Config._validate_the_split), the catalog (core/catalog_rules.py R5) and
+# the backend's capability refusal.
+#
+# MiMo-V2.6-Pro split across two machines: the primary (the rig's two cards) serves this config, keeping the
+# trunk, the routing and the slots of the base it extends; the one member holds the placement's experts and
+# evaluates them. Both machines read this same file: the primary's weights are the base's model.path, the
+# member's its entry in moe_stream_split_member_models, and the member knows its entry by its own address.
+# The address here is a documentation address (RFC 5737); a served config names the member's end of the link.
+extends: mimo-v2.6-pro
+model:
+  name: "mimo-v2.6-pro-split"
+  moe_stream_split: activations
+  moe_stream_split_members: ["192.0.2.20:9900"]
+  moe_stream_split_member_models:
+    - /models/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  moe_stream_split_placement: ./data/mimo-v2.6-pro.split-96g.json
+  # moe_stream_split_deadline_ms unstated: 2000

@@ -1255,6 +1255,53 @@ model:
   # moe_stream_lean: null                    # [O] float; routing lean in logits (NOT exact); null = exact
   # ouro_env: {}                             # [O] map; the bundle loader's environment
   #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
+  #
+  # A SPLIT streamed model (2026-12-22, being built; dev/moe_stream/split/): a second machine, a MEMBER,
+  # holds a fixed set of each layer's routed experts and works on them for this one, the PRIMARY, which
+  # keeps the trunk, the routing and the slots. moe_stream_split is THE SWITCH, and setting it makes the
+  # fields after it required (the operator, 2026-12-22: "if a config defines a multiple machines, we need
+  # to make all members be present to run the config. ... An optional config field turns on the logic in
+  # python and flip other fields to required when on."). No fallback: a member absent at boot refuses the
+  # boot, and one lost mid-run fails the request. ONE CONFIG FOR EVERY MACHINE: the primary serves it and
+  # each member is started from it; a member's entry is the one whose address is its own. model.path is
+  # the primary's weights, member_models each member's. A split config is a variant (`extends:` the
+  # streamed base, then the switch and its fields), and its lean extends it with moe_stream_lean, as on
+  # the base. Until a bundle has the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT) a config
+  # with the switch is refused at boot, naming the capability: it never runs unsplit. The steps for
+  # onboarding a split model (M1–M8) are written with its gates, after the streamed-model steps above.
+  # moe_stream_split: null                   # [O] null | activations | weights. null: this machine alone,
+  #                                          #     and no moe_stream_split_* key may be stated.
+  #                                          #     activations: each layer, the layer's input and the
+  #                                          #     chosen experts' ids and weights go to the member, and
+  #                                          #     their weighted sum comes back. weights: the member serves
+  #                                          #     its experts' bytes, a fourth member of the stripe (a
+  #                                          #     measurement; refused until its loader is built). Needs
+  #                                          #     moe_stream: true, ouro_bundle named and
+  #                                          #     resources.max_concurrent_requests: 1.
+  # moe_stream_split_members: ["192.0.2.20:9900"]  # [O] list; required with the switch.
+  #                                          #     "<IP address>:<port>" a member machine; one (more
+  #                                          #     is not built). An ADDRESS, never a host name: the
+  #                                          #     member binds exactly it and the primary connects to
+  #                                          #     exactly it, so it names the link (a name can resolve
+  #                                          #     to the LAN). IPv6 in brackets; no wildcard address;
+  #                                          #     no address twice.
+  # moe_stream_split_member_models: ["/models/<model>/<part 1>.gguf"]  # [O] list; required with the
+  #                                          #     switch. Each member's own copy of the weights: an
+  #                                          #     absolute path on THAT machine, in the members' order.
+  # moe_stream_split_placement: ./data/<model>.split-<budget>.json  # [O] path; required with the
+  #                                          #     switch. The placement tool's file: which experts each
+  #                                          #     member holds, and the hash the boot handshake
+  #                                          #     compares. Relative to llmvp/ and committed, so both
+  #                                          #     machines read the same file.
+  # moe_stream_split_deadline_ms: 2000       # [O] int >= 100; null = 2000. A member's reply later than
+  #                                          #     this, or a broken connection, is a LOST member: a
+  #                                          #     liveness bound, not a speed one (a reply takes the round
+  #                                          #     trip and the member's compute, a few ms).
+  # `llmvp.py --check-configs` (R5 in core/catalog_rules.py) holds a split config to this checklist:
+  #   its chain holds a streamed base without the switch, what the switch-off gate and the exact
+  #   reference run on · the placement file exists, parses, names as many members as the config and the
+  #   same mode · every member address is private or link-local, never public · weights only under
+  #   configs/experiments/
 
   # ── Thinking / reasoning ────────────────────────────────────────────────
   # Reasoning is requested as ONE integer, `effort`, 0–100 (step 3d;

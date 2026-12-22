@@ -49,6 +49,7 @@ CAPS = {
     "mtmd_device": 1 << 13,
     "seq_cp_applied": 1 << 14,
     "seq_cp_tail": 1 << 15,
+    "moe_split": 1 << 16,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (

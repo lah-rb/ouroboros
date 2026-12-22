@@ -7,10 +7,12 @@ It provides a centralized place for managing configuration schemas, discovery,
 and global access patterns.
 """
 
+import ipaddress
 import logging
 import os
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple, Union
 
 from pydantic import (
     BaseModel,
@@ -65,6 +67,133 @@ def _strict_default_effort(v: Any) -> Optional[int]:
 #: the request's error, and the projector alone says whether a model serves
 #: images (vision_batched, whose one useful value was true, went the same day).
 VISION_PATHS = ("batched",)
+
+
+# ── THE SPLIT: one streamed model served by more than one machine (2026-12-22) ──
+# A MEMBER machine holds a fixed set of each layer's routed experts and works on
+# them for the PRIMARY, the machine serving the config, which keeps the trunk,
+# the routing and the slots (dev/moe_stream/split/). model.moe_stream_split is
+# the switch, and ModelConfig.split reads it and its fields, once, for every
+# reader: the loader's options, a member finding its own entry, the catalog
+# (core/catalog_rules.py R5) and the boot.
+
+#: What crosses the link to a member (model.moe_stream_split):
+#:   activations  the member EVALUATES the experts it holds: each layer, the
+#:                layer's input and the chosen experts' ids and weights go
+#:                over, their weighted sum comes back.
+#:   weights      the member SERVES its experts' BYTES, as a fourth member of
+#:                the stripe (the shape measured beside it).
+SplitMode = Literal["activations", "weights"]
+#: The modes a loader is built for. weights waits for the loader's remote
+#: chunk source; until then a config stating it is refused by name.
+SPLIT_MODES_BUILT = ("activations",)
+#: The fields the switch turns on, each refused without it; the first three
+#: are required with it (Config._validate_the_split).
+SPLIT_FIELDS = (
+    "moe_stream_split_members",
+    "moe_stream_split_member_models",
+    "moe_stream_split_placement",
+    "moe_stream_split_deadline_ms",
+)
+SPLIT_REQUIRED = SPLIT_FIELDS[:3]
+#: Member machines a split may name: more than one is not built.
+SPLIT_MEMBERS_BUILT = 1
+#: model.moe_stream_split_deadline_ms unstated, and the least it may state.
+SPLIT_DEADLINE_MS = 2000
+SPLIT_DEADLINE_MS_FLOOR = 100
+
+IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
+
+
+def split_endpoint(text: str) -> Tuple[IPAddress, int]:
+    """A member's ``"<IP address>:<port>"`` as (address, port); ValueError
+    saying what is wrong. An ADDRESS, never a host name: the member binds
+    exactly it and the primary connects to exactly it, so it names the link (a
+    name can resolve to another interface, the LAN where the Thunderbolt link
+    was meant), and the catalog can read whether it is private (R5). An IPv6
+    address is written in brackets. The wildcard address is refused: a member
+    binds the one address it is named by, never every interface."""
+    text = str(text)
+    host, sep, port = text.rpartition(":")
+    if not sep or not host:
+        raise ValueError(f"{text!r} is not <IP address>:<port>")
+    bracketed = host.startswith("[") and host.endswith("]")
+    if bracketed:
+        host = host[1:-1]
+    elif ":" in host:
+        raise ValueError(
+            f"{text!r} is an IPv6 address without brackets: write [<address>]:<port>"
+        )
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        raise ValueError(
+            f"{text!r} names {host!r}, which is not an IP address: a member is "
+            "named by the address it binds and the primary connects to (a host "
+            "name can resolve to another link)"
+        ) from None
+    if bracketed and address.version != 6:
+        raise ValueError(f"{text!r} puts an IPv4 address in brackets")
+    if not (port.isascii() and port.isdigit() and 1 <= int(port) <= 65535):
+        raise ValueError(f"{text!r} has port {port!r}: a port is 1-65535")
+    if address.is_unspecified:
+        raise ValueError(
+            f"{text!r} is the wildcard address: a member binds the one address "
+            "it is named by, never every interface"
+        )
+    return address, int(port)
+
+
+@dataclass(frozen=True)
+class SplitMember:
+    """One member machine, as the config names it."""
+
+    index: int  # its place in moe_stream_split_members, member_models and the placement file's members
+    address: IPAddress
+    port: int
+    model: Path  # its own copy of the weights, a path on that machine
+
+    @property
+    def endpoint(self) -> str:
+        host = f"[{self.address}]" if self.address.version == 6 else str(self.address)
+        return f"{host}:{self.port}"
+
+
+class SplitMembershipError(ValueError):
+    """The machine a member was started on is not exactly one of the split's
+    members."""
+
+
+@dataclass(frozen=True)
+class Split:
+    """A split streamed model as its config states it (ModelConfig.split)."""
+
+    mode: SplitMode
+    members: Tuple[SplitMember, ...]
+    placement: Path  # absolute: a relative path is under the LLMVP directory (BASE_DIR)
+    deadline_ms: int
+
+    def member_here(self, own_addresses: Iterable[str]) -> SplitMember:
+        """The member this machine is, given its own interface addresses.
+        Every machine of a split reads the SAME config: the primary serves it,
+        and each member is started from it. A member binds only the address
+        its entry names, so that address is its identity: its entry is the one
+        whose address is this machine's. The primary is in no entry (its
+        weights are model.path, the members' are member_models)."""
+        own = {ipaddress.ip_address(str(a)) for a in own_addresses}
+        mine = [m for m in self.members if m.address in own]
+        if len(mine) == 1:
+            return mine[0]
+        named = ", ".join(m.endpoint for m in self.members)
+        if not mine:
+            raise SplitMembershipError(
+                f"this machine is no member of the split: none of its addresses "
+                f"is a member's ({named})"
+            )
+        raise SplitMembershipError(
+            "this machine holds the addresses of "
+            f"{', '.join(m.endpoint for m in mine)}: a member is one machine"
+        )
 
 
 class ModelConfig(_StrictSection):
@@ -297,6 +426,31 @@ class ModelConfig(_StrictSection):
     # so a lean config extends the base without restating its ouro_env (extends
     # replaces a nested map, it does not merge it).
     moe_stream_lean: Optional[float] = None
+    # THE SPLIT (2026-12-22, being built; see the block above SplitMode): a
+    # second machine evaluates a fixed set of this streamed model's experts.
+    # moe_stream_split is THE SWITCH: unset, the model runs here alone and no
+    # moe_stream_split_* field may be stated; set, members, member_models and
+    # placement are required (Config._validate_the_split). The operator: "if a
+    # config defines a multiple machines, we need to make all members be
+    # present to run the config. ... An optional config field turns on the
+    # logic in python and flip other fields to required when on." So no
+    # fallback: a member absent at boot refuses the boot. Flat fields, as the
+    # lean's, because `extends` replaces a nested map whole.
+    moe_stream_split: Optional[SplitMode] = None
+    # "<IP address>:<port>" a member machine, in order (split_endpoint).
+    moe_stream_split_members: Optional[List[str]] = None
+    # Each member's own copy of the weights (its GGUF's first part), an
+    # absolute path on THAT machine, in the members' order. model.path is the
+    # primary's: both machines read this one config.
+    moe_stream_split_member_models: Optional[List[Path]] = None
+    # The placement file (the placement tool's): which experts each member
+    # holds, hashed in the boot handshake. Relative to the LLMVP directory, so
+    # both machines' checkouts read the same file.
+    moe_stream_split_placement: Optional[Path] = None
+    # A member's reply later than this, or a broken connection, is a LOST
+    # member (the request fails, the engine parks): a liveness bound, not a
+    # speed one. None = SPLIT_DEADLINE_MS.
+    moe_stream_split_deadline_ms: Optional[int] = None
     # Environment for the bundle's loader, set in this process before the model
     # loads (the streaming patches read LLAMA_MOE_STREAM_* / GGML_* knobs at
     # load). Ouro only: the knobs belong to a bundle, and one bundle per process.
@@ -708,6 +862,34 @@ class ModelConfig(_StrictSection):
         vision with a projector (mmproj_path), else none (since 2026-12-21: the
         private path went, and vision_batched with it)."""
         return VISION_PATHS if self.mmproj_path else ()
+
+    @property
+    def split(self) -> Optional[Split]:
+        """The split this model is served as (moe_stream_split and its fields,
+        Config._validate_the_split checks them at load), or None when the
+        switch is unset. The one reader of the five fields."""
+        if self.moe_stream_split is None:
+            return None
+        members = tuple(
+            SplitMember(i, *split_endpoint(text), Path(model))
+            for i, (text, model) in enumerate(
+                zip(
+                    self.moe_stream_split_members,
+                    self.moe_stream_split_member_models,
+                    strict=True,
+                )
+            )
+        )
+        placement = Path(self.moe_stream_split_placement).expanduser()
+        if not placement.is_absolute():
+            placement = BASE_DIR / placement
+        deadline = self.moe_stream_split_deadline_ms
+        return Split(
+            mode=self.moe_stream_split,
+            members=members,
+            placement=placement,
+            deadline_ms=SPLIT_DEADLINE_MS if deadline is None else deadline,
+        )
 
     @model_validator(mode="after")
     def _first_request_figures_name_served_paths(self):
@@ -1645,6 +1827,106 @@ class Config(_StrictSection):
                 "count a fallback. Turn flow_kv_cache off (the full profile, "
                 "cache_strategy batched, is the one that pins flows).",
                 self.cache_strategy,
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_the_split(self) -> "Config":
+        """``model.moe_stream_split``, the switch of a split streamed model
+        (THE SPLIT, above SplitMode): unset, none of its fields may be stated
+        (each would read as live and do nothing); set, the fields it needs are
+        required and each is checked here, at load, so a split that cannot run
+        is refused before any machine is asked. What spans files (the base it
+        extends, the placement file, whether an address is private) is the
+        catalog's (core/catalog_rules.py R5); what only a boot can know (the
+        bundle's capability, the members' answers) the backend's."""
+        m = self.model
+        stated = [f"model.{f}" for f in SPLIT_FIELDS if getattr(m, f) is not None]
+        if m.moe_stream_split is None:
+            if stated:
+                one = len(stated) == 1
+                raise ValueError(
+                    f"{', '.join(stated)} {'needs' if one else 'need'} "
+                    "model.moe_stream_split, the switch: unset, the model runs on "
+                    "this machine alone and no moe_stream_split_* field is read. "
+                    f"Set the switch, or remove {'it' if one else 'them'}"
+                )
+            return self
+        switch = f"model.moe_stream_split {m.moe_stream_split!r}"
+        if m.moe_stream_split not in SPLIT_MODES_BUILT:
+            raise ValueError(
+                f"{switch} is not built yet (a member serving its experts' bytes "
+                "needs the loader's remote chunk source): "
+                f"{', '.join(SPLIT_MODES_BUILT)} is what a split runs"
+            )
+        if not m.moe_stream:
+            raise ValueError(
+                f"{switch} needs model.moe_stream: true: a split serves a "
+                "streamed model's routed experts from a second machine"
+            )
+        missing = [f"model.{f}" for f in SPLIT_REQUIRED if getattr(m, f) is None]
+        if missing:
+            raise ValueError(
+                f"{switch} needs {', '.join(missing)}: required once the switch "
+                "is set"
+            )
+        if not m.ouro_bundle:
+            raise ValueError(
+                f"{switch} needs model.ouro_bundle: the bundle with the split "
+                "(capability moe_split) named, not left to the machine's default"
+            )
+        streams = self.resources.max_concurrent_requests
+        if streams != 1:
+            unset = " (unset: 128 seats)" if streams is None else ""
+            raise ValueError(
+                f"{switch} needs resources.max_concurrent_requests: 1, not "
+                f"{streams!r}{unset}: a split serves one stream (more through a "
+                "member is not built)"
+            )
+        members = m.moe_stream_split_members
+        if not members:
+            raise ValueError(
+                "model.moe_stream_split_members is empty: name each member machine"
+            )
+        seen: Dict[Any, str] = {}
+        for i, text in enumerate(members):
+            try:
+                address, _port = split_endpoint(text)
+            except ValueError as exc:
+                raise ValueError(
+                    f"model.moe_stream_split_members[{i}]: {exc}"
+                ) from None
+            if address in seen:
+                raise ValueError(
+                    f"model.moe_stream_split_members names {address} twice "
+                    f"({seen[address]!r}, {text!r}): an entry is one member "
+                    "machine, and a member finds its entry by its address"
+                )
+            seen[address] = text
+        if len(members) > SPLIT_MEMBERS_BUILT:
+            raise ValueError(
+                f"model.moe_stream_split_members names {len(members)} members: "
+                f"more than {SPLIT_MEMBERS_BUILT} is not built yet"
+            )
+        models = m.moe_stream_split_member_models
+        if len(models) != len(members):
+            raise ValueError(
+                f"model.moe_stream_split_member_models has {len(models)} "
+                f"entries for {len(members)} member(s): one a member, in the "
+                "members' order"
+            )
+        for i, path in enumerate(models):
+            if not Path(path).is_absolute():
+                raise ValueError(
+                    f"model.moe_stream_split_member_models[{i}] {str(path)!r} is "
+                    "not an absolute path: it is read on that member, not here"
+                )
+        deadline = m.moe_stream_split_deadline_ms
+        if deadline is not None and deadline < SPLIT_DEADLINE_MS_FLOOR:
+            raise ValueError(
+                f"model.moe_stream_split_deadline_ms {deadline} is below "
+                f"{SPLIT_DEADLINE_MS_FLOOR}: past it a member is LOST (no "
+                "fallback), so it bounds liveness, not speed"
             )
         return self
 
