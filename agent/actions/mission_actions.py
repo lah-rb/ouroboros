@@ -5909,7 +5909,15 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     second run reopens a goal.
 
     Skips the just-completed goal in the reopen direction (best-effort; the
-    disarm backstop covers a missed skip). Always advances last_regression_cycle
+    disarm backstop covers a missed skip).
+
+    TWO GOALS THAT REOPEN EACH OTHER (agent/reopen_pairs.py). Every reopen
+    after work on a known goal (last_goal_id) is counted for that pair on the
+    mission; at REOPEN_PAIR_TRIGGER the pair is held as one question, and
+    from then on the sweep does not reopen either goal after work on the
+    other. A reopen whose failure is a common cause (the same signature
+    across _COMMON_CAUSE_MIN_GOALS goals in the wave) is not counted: one
+    shared fault is not a disagreement between two goals. Always advances last_regression_cycle
     to disarm the PhaseRule until the next edit. A persistently-refuted
     (brittle/stateful) check is removed by the interact backstop
     (action_reconcile_acceptance) — a false positive cannot immortalize or
@@ -5921,6 +5929,7 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     from agent.actions.check_result import check_result
     from agent.actions.cold_floor import ColdFloorError, cold_floor
     from agent.persistence.models import NoteRecord
+    from agent.reopen_pairs import REOPEN_PAIR_TRIGGER, held_between, record_reopen
     from agent.trace import get_step_context
 
     effects = step_input.effects
@@ -5984,6 +5993,8 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
 
     reopened: set[str] = set()
     autocompleted: set[str] = set()
+    held_back: set[str] = set()  # not reopened: held with the triggering goal
+    held_now: list = []  # pairs this wave brought to the trigger
     ran = 0
     torn = 0  # reopen-direction reds that passed on their second cold run
     common_cause = False
@@ -6183,6 +6194,15 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
             )
             break  # one escalation per wave; others wait their turn
 
+        # Signatures failing alike across a common cause's number of goals:
+        # whether or not the detector escalated them this wave, they are one
+        # fault, not a pair of goals disagreeing.
+        shared_sigs = {
+            sig
+            for sig, members in sig_map.items()
+            if len({g.id for g, _, _ in members}) >= _COMMON_CAUSE_MIN_GOALS
+        }
+
         # Aggregate PER GOAL: reopen if ANY required check failed; auto-complete
         # only if ALL required checks pass (a per-check loop would auto-complete
         # a multi-check goal on its first passing check while another failed).
@@ -6200,6 +6220,17 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                 failed = next((r for _, r in rows if not r["passed"]), None)
                 if failed is None:
                     continue  # complete + all pass -> no-op
+                if skip_id and held_between(mission, skip_id, gid):
+                    # The two goals are one held question: work on one no
+                    # longer reopens the other.
+                    held_back.add(gid)
+                    logger.info(
+                        "Regression sweep: '%s' failed after work on goal %s, "
+                        "but the two are held as one question — not reopened",
+                        goal.description[:50],
+                        skip_id,
+                    )
+                    continue
                 goal.status = "incomplete"  # reopen idiom (harvester)
                 # flip-flop guard: a goal already auto-completed once is NOT
                 # eligible again — force it down the interact path (disarm-capable).
@@ -6211,7 +6242,8 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                 # green can re-close the goal without an LLM dispatch.
                 goal.regression_check_failed = True
                 reopened.add(gid)
-                bad_cmd = next((c["command"] for c, r in rows if not r["passed"]), "")
+                bad_check = next(c for c, r in rows if not r["passed"])
+                bad_cmd = bad_check["command"]
                 mission.notes.append(
                     NoteRecord(
                         content=(
@@ -6234,6 +6266,10 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                     )
                 )
                 logger.info("Regression sweep: reopened '%s'", goal.description[:50])
+                if skip_id and _failure_signature(failed) not in shared_sigs:
+                    pair = record_reopen(mission, skip_id, gid, bad_check, failed)
+                    if pair is not None:
+                        held_now.append(pair)
             else:  # recomplete
                 if not all(r["passed"] for _, r in rows):
                     continue  # still failing -> stays reopened (no-op)
@@ -6269,6 +6305,40 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                     "Regression sweep: auto-completed '%s'", goal.description[:50]
                 )
 
+    by_id = {g.id: g for g in mission.goals}
+    for pair in held_now:
+        trigger = by_id.get(pair.trigger_goal_id)
+        victim = by_id.get(pair.reopened_goal_id)
+        names = (
+            f"work on '{getattr(trigger, 'description', pair.trigger_goal_id)[:80]}' "
+            f"has reopened '{getattr(victim, 'description', pair.reopened_goal_id)[:80]}'"
+        )
+        logger.warning(
+            "Regression sweep: %s %d times — the two goals are HELD as one "
+            "question (pair %s -> %s)",
+            names,
+            pair.count,
+            pair.trigger_goal_id,
+            pair.reopened_goal_id,
+        )
+        mission.notes.append(
+            NoteRecord(
+                content=(
+                    f"contention: {names} {pair.count} times "
+                    f"(REOPEN_PAIR_TRIGGER={REOPEN_PAIR_TRIGGER}). The two "
+                    f"goals are held as one question."
+                ),
+                category="failure_analysis",
+                tags=[
+                    "regression",
+                    "contention",
+                    pair.trigger_goal_id,
+                    pair.reopened_goal_id,
+                ],
+                source_flow="regression_sweep_next",
+            )
+        )
+
     await effects.save_mission(mission)
     n_goals = len(
         {g.id for g, _ in complete_pairs} | {g.id for g, _ in recomplete_pairs}
@@ -6277,6 +6347,8 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
         f"ran {ran} check(s) over {n_goals} goal(s) -> {len(reopened)} reopened, "
         f"{len(autocompleted)} auto-completed"
         + (f", {torn} red(s) that passed on a second run held back" if torn else "")
+        + (f", {len(held_back)} held with the goal just worked on" if held_back else "")
+        + (f", {len(held_now)} pair(s) now held as one question" if held_now else "")
         if (complete_pairs or recomplete_pairs)
         else "no grounded checks to sweep"
     )
@@ -6284,6 +6356,8 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
         "reopened": len(reopened),
         "autocompleted": len(autocompleted),
         "common_cause": common_cause,
+        "held_back": len(held_back),
+        "pairs_held": len(held_now),
     }
     updates: dict = {"mission": mission}
     if common_cause:

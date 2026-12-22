@@ -380,7 +380,13 @@ async def test_bidirectional_same_batch():
 
     assert reopened_g.status == "complete"
     assert complete_g.status == "incomplete"
-    assert out.result == {"reopened": 1, "autocompleted": 1, "common_cause": False}
+    assert out.result == {
+        "reopened": 1,
+        "autocompleted": 1,
+        "common_cause": False,
+        "held_back": 0,
+        "pairs_held": 0,
+    }
     assert len(fx.calls_to("save_mission")) == 1
 
 

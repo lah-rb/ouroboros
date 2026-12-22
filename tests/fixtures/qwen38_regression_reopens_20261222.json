@@ -1,0 +1,982 @@
+{
+ "_source": "qwen3.8 open polish arm tier_20261220-225153: every regression reopen note (.agent/archive/notes.jsonl + the rescue-time mission.json of 2026-12-22, deduplicated by note id), in time order, grouped into sweep waves by (second, triggering goal). check is the note's check= field (cut at 160 characters by the sweep).",
+ "contention": {
+  "trigger": "aca056626c15",
+  "reopened": "e91d8c7326c1"
+ },
+ "aliases_goal": "27eb7fc8c5fc",
+ "goals": {
+  "79925f8a8bb8": {
+   "description": "Owns the canonical mutable GameState and mutation helpers. State fields: version, status, current_room, previous_room, health, max_health, base_attack, base_armour, inventory, equipped_weapon, equipped_armour, item_locations, defeated_monsters, npc_dialogue, active_combat, boss_phase. Helpers support movement, take/drop/use/equip state effects, damage/heal, combat start/end, monster defeat, boss phase, NPC dialogue advance, win/loss, and JSON serialization.",
+   "type": "structural",
+   "origin": "design"
+  },
+  "9c02154ff4bb": {
+   "description": "Create world.json with content: Create Ashen Hollow, a ruined monastery and crypt beneath a dead forest. Start the player in the Threshold, the broken gatehouse where a corpse holds a Rusted Short Sword. Include eight connected rooms: Threshold, Chapel, Lantern Bridge, Old Well, Cellar, Crypt Gate, Crypt, and Hollow Sanctum. Make the Chapel branch off the Threshold, the Lantern Bridge lead east to the Old Well, the Old Well and Cellar connect toward the Crypt Gate, and the Crypt open into the final Hollow Sanctum. Add five items: a Rusted Short Sword in the Threshold with modest attack, a Leather Cuirass in the Cellar that improves defence, a Bitter Tonic in the Chapel that restores health, a Silver Bell hidden in the Old Well, and a Mossy Long Sword in the Crypt with stronger attack. The Silver Bell is the special item that weakens the final boss. Add three regular monsters with distinct behaviour: a Grave Rat in the Old Well that is quick and uses a fast bite every few turns, a Cellar Wraith in the Cellar that wails to reduce the player's attack power, and a Crypt Golem in the Crypt that is slow, heavily healthed, and periodically deals a heavy smash. Add the final boss, the Hollow King, in the Hollow Sanctum. Give the Hollow King two phases, a lower-health threshold that changes its name and behaviour, and a weakness to the Silver Bell. Add two NPCs: the Bellkeeper, an old hermit in the Chapel, and the Crypt Keeper, a ghostly caretaker in the Crypt Gate. Their branching dialogue should hint at the Silver Bell, tell the player it is hidden in the Old Well, and reveal that the Hollow King can only be truly defeated when the player uses the Silver Bell against him. Make later dialogue stages depend on the player having the Silver Bell or defeating one of the regular monsters.",
+   "type": "structural",
+   "origin": "design"
+  },
+  "abdf3179d52e": {
+   "description": "User can view the supported commands with help",
+   "type": "functional",
+   "origin": "design"
+  },
+  "cf5eddf3bbed": {
+   "description": "User can look at the current room",
+   "type": "functional",
+   "origin": "design"
+  },
+  "acb0375f4b44": {
+   "description": "User can view health, equipment, and location with status",
+   "type": "functional",
+   "origin": "design"
+  },
+  "c91ab2bd7d77": {
+   "description": "User can recover from an unrecognized command",
+   "type": "functional",
+   "origin": "design"
+  },
+  "8c13c1d6dd8a": {
+   "description": "User can move between connected rooms with go directions",
+   "type": "functional",
+   "origin": "design"
+  },
+  "6f4142eba621": {
+   "description": "User can navigate the required eight-room demo world",
+   "type": "functional",
+   "origin": "design"
+  },
+  "99fcd8944646": {
+   "description": "User can discover the required items in the demo world",
+   "type": "functional",
+   "origin": "design"
+  },
+  "378669abacf8": {
+   "description": "User can take an item from the current room",
+   "type": "functional",
+   "origin": "design"
+  },
+  "af6eabb31a61": {
+   "description": "User can drop an item from the player's inventory",
+   "type": "functional",
+   "origin": "design"
+  },
+  "e67e8a743d64": {
+   "description": "User can equip a weapon and see its attack effect",
+   "type": "functional",
+   "origin": "design"
+  },
+  "370597ff6967": {
+   "description": "User can restart the game to a fresh run",
+   "type": "functional",
+   "origin": "design"
+  },
+  "01d7d8b73edb": {
+   "description": "User can attack a monster to start and continue combat",
+   "type": "functional",
+   "origin": "design"
+  },
+  "4d3a80e9c62e": {
+   "description": "Defeated monsters remain defeated",
+   "type": "functional",
+   "origin": "design"
+  },
+  "912960104aed": {
+   "description": "User can flee from combat",
+   "type": "functional",
+   "origin": "design"
+  },
+  "7f145cd76871": {
+   "description": "User can use a healing item during combat",
+   "type": "functional",
+   "origin": "design"
+  },
+  "469767c715ed": {
+   "description": "The Grave Rat has a fast bite behaviour",
+   "type": "functional",
+   "origin": "design"
+  },
+  "a682391ff656": {
+   "description": "The Bellkeeper gives branching dialogue that hints at the Silver Bell",
+   "type": "functional",
+   "origin": "design"
+  },
+  "19f48ba72c03": {
+   "description": "The Silver Bell weakens the Hollow King in combat",
+   "type": "functional",
+   "origin": "design"
+  },
+  "0dd1c0f07a9f": {
+   "description": "Defeating the Hollow King shows the win screen",
+   "type": "functional",
+   "origin": "design"
+  },
+  "27eb7fc8c5fc": {
+   "description": "Common command aliases work like their full commands",
+   "type": "functional",
+   "origin": "design"
+  },
+  "0fd6832a777b": {
+   "description": "User can persist the game state across a restart",
+   "type": "functional",
+   "origin": "design"
+  },
+  "2538acda3eef": {
+   "description": "A player can win by following the NPC hints",
+   "type": "functional",
+   "origin": "design"
+  },
+  "eda9513518dc": {
+   "description": "status lists the equipped Rusted Short Sword under both 'Equipped weapon' and 'Inventory', making pack contents ambiguous",
+   "type": "quality",
+   "origin": "quality_gate"
+  },
+  "3295b684946f": {
+   "description": "fleeing combat does not persist the monster's reduced HP; re-entering the room resets it to full, observed with Crypt Golem",
+   "type": "functional",
+   "origin": "quality_gate"
+  },
+  "74ea4b1c7c64": {
+   "description": "saving and loading does not restore a live monster that was present in the saved room, observed after loading a save made in the Old Well with the Grave Rat alive",
+   "type": "functional",
+   "origin": "quality_gate"
+  },
+  "d64ebb7d9b84": {
+   "description": "When the game begins, the player is told what kinds of actions are possible or how to see them, so the player does not have to guess and trigger an unknown-command message to learn the controls. The title screen or the first room presentation includes a clear orientation cue pointing to help or the main actions.",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "83eb7d5a5959": {
+   "description": "After short confirmation actions that leave the player in the same room, such as taking, dropping, or equipping an item, the program gives a brief reminder of where the player is and what they can do next, rather than returning only the bare prompt.",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "c2fc88b483ed": {
+   "description": "The first Grave Rat encounter should feel like part of moving deeper into the Hollow, not a mechanical pause. The player should understand why the rat blocks the way and should be able to get through the Old Well encounter without a long attrition sequence stalling the story.",
+   "type": "quality",
+   "origin": "polish_gate"
+  },
+  "04c0e0ac3ee8": {
+   "description": "After an NPC speaks, the program gives an obvious in-scene cue that names the accepted dialogue command for asking that NPC again.\n\nPlacement: In engine.py's _talk, after printing the line returned by dialogue.advance_dialogue, append a cue naming the NPC and the accepted command(s), for example `Ask the Bellkeeper again with talk to Bellkeeper (or talk Bellkeeper).` Record the NPC who just spoke in GameEngine so later unknown-input handling can use it.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "d337fe322dad": {
+   "description": "A non-command question typed while an NPC is present or has just spoken is met with an in-fiction explanation and guidance to the accepted dialogue command, not only a generic unknown-command error.\n\nPlacement: In engine.py's handle_command, when parse_command returns an unknown verb, check whether the current room contains an NPC or whether the engine has a record of an NPC who has just spoken. If so, choose the most recently spoken NPC if available, otherwise an NPC in the current room; respond in the scene, say the input is not a recognized command, and point to the accepted dialogue command for that NPC (for example `talk to Bellkeeper` / `talk Bellkeeper`). Otherwise keep the existing unknown-command response. Add a small helper to find addressable NPCs in the current room using the existing World/NPC definitions.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "40372c02a22f": {
+   "description": "When the player dies, the defeat screen warns that restarting is a fresh run and offers both a fresh restart and a continue-from-death option that preserves the run's earned state.\n\nPlacement: In engine.py, modify the death path (_print_defeat and the post-death input handling, plus the combat death check) to capture the state before the run is marked lost. Store a death checkpoint in the engine (not the user's save file) and, on the defeat screen, present at least `continue` and `restart`. For `continue`, reconstruct the checkpoint with a playable health value greater than zero, clear active combat, restore location/items/equipment/defeated monsters/NPC dialogue, and let the player act. For `restart`, use the existing fresh restart to the Threshold.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "8e526763c57e": {
+   "description": "After the Grave Rat is defeated, the Old Well room description still says the rat 'blocks the steps south' even though the monster list is empty and the player can move south freely.",
+   "type": "functional",
+   "origin": "quality_gate"
+  },
+  "c696bf128998": {
+   "description": "The opening scene presents the Threshold as a mysterious place rather than a dashboard; it does not immediately dump a full status panel of health, exits, items, and command suggestions, while still giving a clear in-scene cue that help or the main actions are available.",
+   "type": "quality",
+   "origin": "polish_gate"
+  },
+  "8e53033e5eb0": {
+   "description": "After the Hollow King splits open and its second phase rises, the program presents that phase under one consistent name in the room listing, combat narration, and accepted attack command, so the player can type the exact name the game is asking for.",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "79701c255817": {
+   "description": "A player can direct an NPC conversation by asking a named NPC a follow-up question about a topic and receive a topic-specific reply that acknowledges the question.\n\nPlacement: Extend parser.py to accept `ask <npc> <topic>` and add it to SUPPORTED_COMMANDS; extend engine.py dispatch so an ask command resolves the NPC by name and passes the topic to dialogue.py; extend dialogue.py to look for a topic-matching reply in the NPC's dialogue data for the current stage or as a global topic reply, return an in-character answer that references the topic, and fall back to an in-character deflection for unknown topics; add topic reply entries for the Bellkeeper and Crypt Keeper in world.json, including at least a bell or king topic.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "cb630b4f941a": {
+   "description": "The Chapel contains a discoverable Worn Hymnal that gives a clue about the Silver Bell or the Hollow King, making the Bitter Tonic fetch a small discovery rather than a bare backtrack.\n\nPlacement: Add a Worn Hymnal item to the Chapel in world.json, with type clue and a description that contains a hint about the Silver Bell or the Hollow King; extend the Chapel room description so the hymnal is visible in the scene; rely on the existing take, examine, inventory, and room-listing behaviour in engine.py and game_state.py to make it available.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "0a3f4e4338f0": {
+   "description": "Using the Silver Bell against the Hollow King creates a staggered, weakened final moment that the player can finish, rather than an abrupt instant end or immediate lethal blow.\n\nPlacement: In combat.py use_item_in_combat, when the Silver Bell is used on the Hollow King, apply the bell's bonus damage but leave the Hollow King alive with at least one health if the damage would otherwise kill it, set a boss-staggered flag in the active combat data, and narrate a distinct weakened or final moment; in combat.py enemy_turn, while the boss-staggered flag is set, reduce the Hollow King's next attack and clear the flag after that turn; in engine.py, make the combat reply or status show the Hollow King's remaining health and weakened state clearly enough for the player to target it.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "4e9400cb3adb": {
+   "description": "the visible prompt for asking the Bellkeeper does not tell the player what topics are valid or how to discover them",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "e91d8c7326c1": {
+   "description": "after an unsuccessful question to the Bellkeeper, the game does not say whether the player used the wrong word, asked the wrong question, or has reached a dead end",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "afdf8278f7e6": {
+   "description": "after the Bellkeeper says the player needs a sound, the game does not tell the player where to get it or what to do next",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "524bcc25107d": {
+   "description": "the game does not remind the player of the current story goal or what they have learned",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "b99a38756bfd": {
+   "description": "in the Chapel, the player cannot tell which visible objects are important to the story or what to do with them",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "0faa48042b89": {
+   "description": "the unknown-command fallback for read worn hymnal confusingly suggests talking to the Bellkeeper",
+   "type": "quality",
+   "origin": "quality_gate"
+  },
+  "76f96413a53b": {
+   "description": "When an NPC invites the player to ask about a topic, the game indicates which topic words will work or how to discover them, so the player can choose a topic without guessing.",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "be96eb9cefe5": {
+   "description": "After the Silver Bell is used on the Hollow King, the game explains that the Bell has been spent and tells the player how to finish the boss, so the earlier 'ring true now' line and the next action agree.",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "a981c912060e": {
+   "description": "The game tells the player how progress is kept: saving, loading, restarting, and quitting each have a stated effect, so the player knows whether quitting and restarting will continue from the same point.",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "a01b54bbe2c7": {
+   "description": "The reply for a spent Silver Bell in the final fight is in character and preserves the ending's atmosphere, explaining the Bell's spent state in the same voice as the fight.",
+   "type": "quality",
+   "origin": "polish_gate"
+  },
+  "e3d88287e9ac": {
+   "description": "Combat gives the player a meaningful alternative to repeated attack, such as guarding to reduce the next blow, and the game makes that alternative available in the moment, so later fights do not feel like the same command over and over.",
+   "type": "quality",
+   "origin": "polish_gate"
+  },
+  "758356e84816": {
+   "description": "The return to the Chapel for the Bitter Tonic is presented as a small discovery or story beat rather than a bare backtrack, so the walk back to the crypt feels motivated.",
+   "type": "quality",
+   "origin": "polish_gate"
+  },
+  "605d8702a69a": {
+   "description": "when an NPC invites the player to ask about a topic, the invitation tells the player which topic words will work or how to discover them, so the player can choose a topic without guessing",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "aca056626c15": {
+   "description": "when an NPC does not have a tale for the topic asked, the reply says whether the player used the wrong word, asked the wrong question, or has reached a dead end, and points the player toward a valid topic or next step",
+   "type": "functional",
+   "origin": "polish_gate"
+  },
+  "c9a716bc5bee": {
+   "description": "A successful Bellkeeper conversation grants a visible, usable clue item and names a later action, so the conversation has a checkable consequence.\n\nPlacement: Add a new item, Keeper's Ledger, to world.json with a clue description that names the Silver Bell in the Old Well and the need to use it on the Hollow King when staggered. Add a Bellkeeper dialogue node in world.json that grants that item and says so. Extend dialogue.py so a dialogue node can carry a granted item and the dialogue functions can return it. Extend engine.py _talk to add the granted item to the player's inventory, print an in-fiction confirmation, and keep the same-room cue.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "c5b8b2eade1d": {
+   "description": "The final approach sets up the Silver Bell moment as an earned climax rather than a sudden resolution.\n\nPlacement: Extend engine.py _move_to_room or combat.py start_combat so that entering the Hollow Sanctum with the Silver Bell in inventory presents an in-fiction preparation line before the Hollow King fight. Add a different line for entering without the Silver Bell. The lines should use the existing boss and item display names and should not change health or consume the Silver Bell.",
+   "type": "functional",
+   "origin": "directive"
+  },
+  "48ad60f3fe90": {
+   "description": "Repeated location and action reminders preserve mystery and atmosphere while still preventing confusion, rather than making the world feel procedural.\n\nPlacement: Modify engine.py _same_room_cue and engine.py _describe_room so that brief reminders after short actions and room entries are phrased as in-scene sentences. Keep engine.py _status as the full panel for health, equipment, and inventory.",
+   "type": "functional",
+   "origin": "directive"
+  }
+ },
+ "waves": [
+  {
+   "at": "2026-12-21T08:28:52",
+   "trigger": "469767c715ed",
+   "reopened": [
+    {
+     "goal": "4d3a80e9c62e",
+     "check": "printf '\\ntake Rusted Short Sword\\nequip Rusted Short Sword\\ne\\ne\\nattack Grave Rat\\nattack Grave Rat\\nattack Grave Rat\\nattack Grave Rat\\nquit\\n' | timeout 30 ",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-21T11:26:14",
+   "trigger": "eda9513518dc",
+   "reopened": [
+    {
+     "goal": "4d3a80e9c62e",
+     "check": "python -m pytest -q --no-header tests/test_defeated_monsters_remain_defeated.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "0fd6832a777b",
+     "check": "rm -f save.json .probe_save_out .probe_load_out && printf '\\ntake rusted short sword\\nequip rusted short sword\\nstatus\\nsave\\nquit\\n' | timeout 30 python main.p",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-21T13:57:30",
+   "trigger": "40372c02a22f",
+   "reopened": [
+    {
+     "goal": "abdf3179d52e",
+     "check": "printf '\\nhelp\\nquit\\n' | timeout 30 python main.py | grep -qF 'Commands you can type:'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "acb0375f4b44",
+     "check": "printf '\\nstatus\\nquit\\n' | timeout 30 python main.py | grep -qF 'Location: Threshold'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "c91ab2bd7d77",
+     "check": "printf '\\nflurg\\nlook\\nquit\\n' | timeout 30 python main.py | grep -qF \"I don't understand that. Type 'help' for a list of commands.\"",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "8c13c1d6dd8a",
+     "check": "printf '\\ngo north\\nstatus\\nquit\\n' | timeout 30 python main.py | grep -qF 'Location: Chapel'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "6f4142eba621",
+     "check": "printf '\\ne\\ne\\nquit\\n' | timeout 30 python main.py | grep -qF 'Old Well'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "99fcd8944646",
+     "check": "printf '\\ngo north\\nlook\\nquit\\n' | timeout 30 python main.py | grep -qF 'Items: Bitter Tonic'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "378669abacf8",
+     "check": "printf '\\ntake Rusted Short Sword\\nlook\\nquit\\n' | timeout 30 python main.py | grep -qF 'You take the Rusted Short Sword.'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "af6eabb31a61",
+     "check": "printf '\\ntake Rusted Short Sword\\ndrop Rusted Short Sword\\nquit\\n' | timeout 30 python main.py | grep -qF 'You drop the Rusted Short Sword.'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "e67e8a743d64",
+     "check": "printf '\\ntake Rusted Short Sword\\nequip Rusted Short Sword\\nstatus\\nquit\\n' | timeout 30 python main.py | grep -qF 'Attack: 8'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "370597ff6967",
+     "check": "printf '\\ntake Rusted Short Sword\\nrestart\\nstatus\\nquit\\n' | timeout 30 python main.py | grep -qF 'Inventory: empty'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "01d7d8b73edb",
+     "check": "printf '\\ntake Rusted Short Sword\\nequip Rusted Short Sword\\ne\\ne\\nattack Grave Rat\\nquit\\n' | timeout 30 python main.py | grep -qF 'You strike the Grave Rat fo",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "912960104aed",
+     "check": "printf '\\ne\\ne\\nflee\\nquit\\n' | timeout 30 python main.py | grep -qF 'You flee to the Lantern Bridge.'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "7f145cd76871",
+     "check": "printf '\ntake rusted short sword\ngo north\ntake bitter tonic\ngo south\ngo east\ngo east\nattack grave rat\nstatus\nuse bitter tonic\nstatus\nquit\n' | timeout 30 python ",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "a682391ff656",
+     "check": "printf '\\ngo north\\ntalk to Bellkeeper\\ntalk to Bellkeeper\\nquit\\n' | timeout 30 python main.py | grep -qF 'the Old Well'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "19f48ba72c03",
+     "check": "out=$(printf '%s\\n' start 'use Silver Bell' 'quit' | timeout 30 python main.py) && printf '%s\\n' \"$out\" | grep -qF \"You don't have that.\" && if printf '%s\\n' \"$",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "0dd1c0f07a9f",
+     "check": "python -m pytest -q --no-header tests/test_defeating_the_hollow_king_shows_the_win_screen.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "27eb7fc8c5fc",
+     "check": "out=$(printf '%s\\n' '' 'n' 'quit' | timeout 30 python main.py); printf '%s' \"$out\" | grep -qF 'Exits: south (Threshold)'",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "0fd6832a777b",
+     "check": "rm -f save.json .probe_missing_out && printf 'load\\nquit\\n' | timeout 30 python main.py > .probe_missing_out 2>&1 && ! grep -qF 'Game loaded.' .probe_missing_ou",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "2538acda3eef",
+     "check": "python -m pytest -q --no-header tests/test_a_player_can_win_by_following_the_npc_hints.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "3295b684946f",
+     "check": "python -m pytest -q --no-header tests/test_fleeing_combat_persists_reduced_monster_hp.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "74ea4b1c7c64",
+     "check": "python -m pytest -q --no-header tests/test_saving_and_loading_does_not_restore_a_live_monst.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "04c0e0ac3ee8",
+     "check": "python -m pytest -q --no-header tests/test_after_an_npc_speaks__the_program_gives_an_obviou.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "d337fe322dad",
+     "check": "python -m pytest -q --no-header tests/test_npc_unknown_command_redirect.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-21T16:40:00",
+   "trigger": "c2fc88b483ed",
+   "reopened": [
+    {
+     "goal": "01d7d8b73edb",
+     "check": "printf '\\ntake Rusted Short Sword\\nequip Rusted Short Sword\\ne\\ne\\nattack Grave Rat\\nquit\\n' | timeout 30 python main.py | grep -qF 'The Grave Rat strikes you f",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-21T19:47:00",
+   "trigger": "79925f8a8bb8",
+   "reopened": [
+    {
+     "goal": "01d7d8b73edb",
+     "check": "printf '\\ngo east\\ngo east\\nattack Grave Rat\\nstatus\\nquit\\n' | timeout 30 python main.py | python -c 'import sys; out=sys.stdin.read(); sys.exit(0 if \"You stri",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "7f145cd76871",
+     "check": "printf '\ntake rusted short sword\ngo north\ntake bitter tonic\ngo south\ngo east\ngo east\nattack grave rat\nstatus\nuse bitter tonic\nstatus\nquit\n' | timeout 30 python ",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "469767c715ed",
+     "check": "python -m pytest -q --no-header tests/test_the_grave_rat_has_a_fast_bite_behaviour.py",
+     "rc": 2,
+     "stderr": ""
+    },
+    {
+     "goal": "19f48ba72c03",
+     "check": "out=$(printf '%s\\n' start 'take Rusted Short Sword' 'equip Rusted Short Sword' 'go east' 'go east' 'attack Grave Rat' 'attack Grave Rat' 'attack Grave Rat' 'att",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "0dd1c0f07a9f",
+     "check": "python -m pytest -q --no-header tests/test_defeating_the_hollow_king_shows_the_win_screen.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "27eb7fc8c5fc",
+     "check": "out=$(printf '%s\\n' '' 'get rusted short sword' 'equip rusted short sword' 'e' 'e' 'hit grave rat' 'quit' | timeout 30 python main.py); printf '%s' \"$out\" | gre",
+     "rc": 1,
+     "stderr": "Traceback (most recent call last):\n  File \"/home/lah-rb/ouroboros-runs/tier_work/qwen3.8-27b-cuda/main.py\", line 20, in <module>\n    main()\n    ~~~~^^\n  File \"/"
+    },
+    {
+     "goal": "2538acda3eef",
+     "check": "python -m pytest -q --no-header tests/test_a_player_can_win_by_following_the_npc_hints.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-21T21:15:34",
+   "trigger": "469767c715ed",
+   "reopened": [
+    {
+     "goal": "0a3f4e4338f0",
+     "check": "python -m pytest -q --no-header tests/test_using_the_silver_bell_against_the_hollow_king_cr.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-21T22:41:32",
+   "trigger": "c696bf128998",
+   "reopened": [
+    {
+     "goal": "d64ebb7d9b84",
+     "check": "python -m pytest -q --no-header tests/test_when_the_game_begins__the_player_is_told_what_ki.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T01:32:48",
+   "trigger": "0faa48042b89",
+   "reopened": [
+    {
+     "goal": "04c0e0ac3ee8",
+     "check": "python -m pytest -q --no-header tests/test_after_an_npc_speaks__the_program_gives_an_obviou.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "d337fe322dad",
+     "check": "python -m pytest -q --no-header tests/test_npc_unknown_command_redirect.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T03:26:34",
+   "trigger": "76f96413a53b",
+   "reopened": [
+    {
+     "goal": "4e9400cb3adb",
+     "check": "python -m pytest -q --no-header tests/test_the_visible_prompt_for_asking_the_bellkeeper_does_not_reveal_topics.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "afdf8278f7e6",
+     "check": "printf '\\nrestart\\ngo north\\ntalk to Bellkeeper\\nquit\\n' | timeout 30 python main.py | python -c \"import sys; out=sys.stdin.read(); bell='Bellkeeper: You still ",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T04:51:50",
+   "trigger": "a981c912060e",
+   "reopened": [
+    {
+     "goal": "b99a38756bfd",
+     "check": "{ echo; echo go north; echo quit; } | timeout 30 python main.py | awk '/^Chapel$/{f=1;next} /^> *$/{f=0} f' > accept_probe_chapel.txt; grep -qF 'Pews rot in the",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T05:16:57",
+   "trigger": "b99a38756bfd",
+   "reopened": [
+    {
+     "goal": "a682391ff656",
+     "check": "printf '\\ngo north\\ntalk to Bellkeeper\\ntalk to Bellkeeper\\nquit\\n' | timeout 30 python main.py | grep -qF 'the Old Well'",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "27eb7fc8c5fc",
+     "check": "out=$(printf '%s\\n' '' 'n' 'talk bellkeeper' 'talk bellkeeper' 'quit' | timeout 30 python main.py); printf '%s' \"$out\" | grep -qF 'You still live?' && printf '%",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "d337fe322dad",
+     "check": "python -m pytest -q --no-header tests/test_npc_unknown_command_redirect.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "79701c255817",
+     "check": "python -m pytest -q --no-header tests/test_a_player_can_direct_an_npc_conversation_by_askin.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "cb630b4f941a",
+     "check": "python -m pytest -q --no-header tests/test_the_chapel_contains_a_discoverable_worn_hymnal_t.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "4e9400cb3adb",
+     "check": "python -m pytest -q --no-header tests/test_the_visible_prompt_for_asking_the_bellkeeper_does_not_reveal_topics.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "524bcc25107d",
+     "check": "python -c \"import subprocess,sys; p=subprocess.run([sys.executable,'main.py'],input='\\ngo north\\nexamine worn hymnal\\nlook\\nstatus\\ngo south\\nlook\\nquit\\n',capt",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T05:24:40",
+   "trigger": "d337fe322dad",
+   "reopened": [
+    {
+     "goal": "b99a38756bfd",
+     "check": "python -m pytest -q --no-header tests/test_in_the_chapel__the_player_cannot_tell_which_visi.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T06:51:29",
+   "trigger": "a01b54bbe2c7",
+   "reopened": [
+    {
+     "goal": "27eb7fc8c5fc",
+     "check": "out=$(printf '%s\\n' '' 'n' 'talk bellkeeper' 'talk bellkeeper' 'quit' | timeout 30 python main.py); printf '%s' \"$out\" | grep -qF 'You still live?' && printf '%",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "0a3f4e4338f0",
+     "check": "python -m pytest -q --no-header tests/test_using_the_silver_bell_against_the_hollow_king_cr.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "be96eb9cefe5",
+     "check": "python -m pytest -q --no-header tests/test_after_the_silver_bell_is_used_on_the_hollow_king.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T07:47:56",
+   "trigger": "e3d88287e9ac",
+   "reopened": [
+    {
+     "goal": "27eb7fc8c5fc",
+     "check": "out=$(printf '%s\\n' '' 'n' 'talk bellkeeper' 'talk bellkeeper' 'quit' | timeout 30 python main.py); printf '%s' \"$out\" | grep -qF 'You still live?' && printf '%",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T07:56:05",
+   "trigger": "758356e84816",
+   "reopened": [
+    {
+     "goal": "27eb7fc8c5fc",
+     "check": "out=$(printf '%s\\n' '' 'n' 'talk bellkeeper' 'talk bellkeeper' 'quit' | timeout 30 python main.py); printf '%s' \"$out\" | grep -qF 'You still live?' && printf '%",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T10:03:32",
+   "trigger": "9c02154ff4bb",
+   "reopened": [
+    {
+     "goal": "c9a716bc5bee",
+     "check": "python -m pytest -q --no-header tests/test_bellkeeper_ledger.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T10:20:07",
+   "trigger": "9c02154ff4bb",
+   "reopened": [
+    {
+     "goal": "c9a716bc5bee",
+     "check": "python -m pytest -q --no-header tests/test_bellkeeper_ledger.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T11:06:37",
+   "trigger": "48ad60f3fe90",
+   "reopened": [
+    {
+     "goal": "cf5eddf3bbed",
+     "check": "printf '\\nlook\\nquit\\n' | timeout 30 python main.py | grep -qF 'Items: Rusted Short Sword'",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "99fcd8944646",
+     "check": "printf '\\nlook\\nquit\\n' | timeout 30 python main.py | grep -qF 'Items: Rusted Short Sword'",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "83eb7d5a5959",
+     "check": "python -m pytest -q --no-header tests/test_same_room_confirmation_cue.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "8e526763c57e",
+     "check": "python -m pytest -q --no-header tests/test_after_the_grave_rat_is_defeated__the_old_well_ro.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "8e53033e5eb0",
+     "check": "python -m pytest -q --no-header tests/test_after_the_hollow_king_splits_open_and_its_second.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "c5b8b2eade1d",
+     "check": "python -m pytest -q --no-header tests/test_the_final_approach_sets_up_the_silver_bell_momen.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T12:22:04",
+   "trigger": "8e526763c57e",
+   "reopened": [
+    {
+     "goal": "99fcd8944646",
+     "check": "printf '\\ngo north\\nlook\\nquit\\n' | timeout 30 python main.py | grep -qF 'Items: Bitter Tonic'",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "48ad60f3fe90",
+     "check": "python -m pytest -q --no-header tests/test_repeated_location_and_action_reminders_preserve_.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T13:23:02",
+   "trigger": "605d8702a69a",
+   "reopened": [
+    {
+     "goal": "99fcd8944646",
+     "check": "printf '\\ne\\ne\\nquit\\n' | timeout 30 python main.py | grep -qF 'Items: Silver Bell'",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "4e9400cb3adb",
+     "check": "python -m pytest -q --no-header tests/test_the_visible_prompt_for_asking_the_bellkeeper_does_not_reveal_topics.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -c \"import subprocess,sys; q=chr(39); e=q+'Weather'+q+'? A long silence, then a shake of the head. '+q+'I have no tale of weather to offer.'+q; p=subproc",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T14:04:44",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -c \"import subprocess,sys; q=chr(39); e=q+'Weather'+q+'? A long silence, then a shake of the head. '+q+'I have no tale of weather to offer.'+q; p=subproc",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T14:21:02",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T14:31:39",
+   "trigger": "e91d8c7326c1",
+   "reopened": [
+    {
+     "goal": "79701c255817",
+     "check": "python -m pytest -q --no-header tests/test_a_player_can_direct_an_npc_conversation_by_askin.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T14:58:19",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T15:13:28",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T16:15:35",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T16:35:05",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T16:46:22",
+   "trigger": "e91d8c7326c1",
+   "reopened": [
+    {
+     "goal": "4e9400cb3adb",
+     "check": "python -m pytest -q --no-header tests/test_the_visible_prompt_for_asking_the_bellkeeper_does_not_reveal_topics.py",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "afdf8278f7e6",
+     "check": "printf '\\ngo north\\ntalk to Bellkeeper\\nquit\\n' | timeout 30 python main.py | grep -qF 'Ask the Bellkeeper a topic'",
+     "rc": 1,
+     "stderr": ""
+    },
+    {
+     "goal": "c9a716bc5bee",
+     "check": "python -m pytest -q --no-header tests/test_bellkeeper_ledger.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T17:31:14",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T17:45:55",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T18:10:17",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T18:28:58",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  },
+  {
+   "at": "2026-12-22T18:49:25",
+   "trigger": "aca056626c15",
+   "reopened": [
+    {
+     "goal": "e91d8c7326c1",
+     "check": "python -m pytest -q --no-header tests/test_after_an_unsuccessful_question_to_the_bellkeeper.py",
+     "rc": 1,
+     "stderr": ""
+    }
+   ]
+  }
+ ]
+}

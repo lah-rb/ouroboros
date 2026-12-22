@@ -797,6 +797,35 @@ OperatorWarningTag = Literal["token_limit", "polish_triage"]
 OPERATOR_WARNING_TAGS: tuple[str, ...] = get_args(OperatorWarningTag)
 
 
+class ReopenEvent(BaseModel):
+    """One regression-sweep reopen of a goal after work on another: the check
+    that failed and what it printed (agent/reopen_pairs.py)."""
+
+    timestamp: str = Field(default_factory=_now_iso)
+    check: str = ""
+    check_name: str = ""
+    return_code: int | None = None
+    # The tail of what the failing run printed (stderr, else stdout).
+    output: str = ""
+
+
+class ReopenPair(BaseModel):
+    """How many times work on one goal (the trigger: the goal the dispatch
+    that edited was for) made the regression sweep reopen another. Counted
+    where the sweep reopens, never parsed from notes (notes are archived past
+    100). At agent.reopen_pairs.REOPEN_PAIR_TRIGGER the pair is HELD: the two
+    goals are one question, and the sweep no longer reopens either against
+    the other.
+
+    state: ``counting`` below the trigger; ``held`` at it."""
+
+    trigger_goal_id: str
+    reopened_goal_id: str
+    count: int = 0
+    events: list[ReopenEvent] = Field(default_factory=list)
+    state: Literal["counting", "held"] = "counting"
+
+
 class NoteRecord(BaseModel):
     """A persistent observation recorded by the agent.
 
@@ -1461,6 +1490,10 @@ class MissionState(BaseModel):
     # (recovery observed re-arms detection for a future fault). Plain list,
     # the polish_designed pattern — never a CRDT set.
     common_cause_seen: list[str] = Field(default_factory=list)
+    # How many times work on one goal has made the regression sweep reopen
+    # another, by pair (ReopenPair; agent/reopen_pairs.py). Plain list,
+    # updated in place (the polish_designed pattern), never a CRDT set.
+    reopen_pairs: list[ReopenPair] = Field(default_factory=list)
     # ── League run protocol (epoch v2.0, 2026-08-02) — both additive ──
     # The budget park now lands at the work→entry boundary, BEFORE the entry
     # flow books the finished flow's report; these tail-call inputs are
