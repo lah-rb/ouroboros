@@ -327,10 +327,19 @@ def evaluate_phases(mission: Any, phases: tuple[PhaseRule, ...]) -> tuple[str, s
             continue
 
         if rule.kind == "goal_type_incomplete":
+            from agent.reopen_pairs import held_goal_ids
+
             of_type = [
                 g for g in getattr(mission, "goals", []) if g.type == rule.goal_type
             ]
-            incomplete = [g for g in of_type if g.status == "incomplete"]
+            # A held goal (agent/reopen_pairs.py) is not work to do: its pair
+            # waits for the design pass, which the contention rule above
+            # dispatches, or for the operator. Counted, an unreconciled pair
+            # would hold its phase open with nothing any sweep may dispatch.
+            held = held_goal_ids(mission)
+            incomplete = [
+                g for g in of_type if g.status == "incomplete" and g.id not in held
+            ]
             if incomplete:
                 return rule.phase, rule.observation.format(
                     incomplete=len(incomplete), total=len(of_type)

@@ -3042,6 +3042,15 @@
           "rank": 0
         },
         {
+          "kind": "attr_truthy",
+          "phase": "contention",
+          "goal_type": "",
+          "flag": "contention_pending",
+          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
           "kind": "regression_pending",
           "phase": "regression",
           "goal_type": "",
@@ -3154,6 +3163,15 @@
           "goal_type": "",
           "flag": "pending_directive",
           "observation": "Pending directive \u2014 decomposing into goals (brownfield replan)",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "attr_truthy",
+          "phase": "contention",
+          "goal_type": "",
+          "flag": "contention_pending",
+          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
           "attr": "architecture",
           "rank": 0
         },
@@ -3274,6 +3292,15 @@
           "rank": 0
         },
         {
+          "kind": "attr_truthy",
+          "phase": "contention",
+          "goal_type": "",
+          "flag": "contention_pending",
+          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
           "kind": "regression_pending",
           "phase": "regression",
           "goal_type": "",
@@ -3386,6 +3413,15 @@
           "goal_type": "",
           "flag": "pending_directive",
           "observation": "Pending directive \u2014 decomposing into goals (brownfield replan)",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "attr_truthy",
+          "phase": "contention",
+          "goal_type": "",
+          "flag": "contention_pending",
+          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
           "attr": "architecture",
           "rank": 0
         },
@@ -10790,6 +10826,10 @@
               "transition": "dispatch_replan"
             },
             {
+              "condition": "result.phase == 'contention'",
+              "transition": "dispatch_replan"
+            },
+            {
               "condition": "result.phase == 'regression'",
               "transition": "regression_sweep_next"
             },
@@ -15829,13 +15869,162 @@
           "rules": [
             {
               "condition": "true",
-              "transition": "choose_decompose"
+              "transition": "choose_design"
             }
           ]
         },
         "publishes": [
           "repo_map_formatted",
           "repo_file_index"
+        ],
+        "terminal": false
+      },
+      "choose_design": {
+        "action": "noop",
+        "description": "Decide a held pair of goals before decomposing a directive",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "context.mission.contention_pending == true",
+              "transition": "gather_contention"
+            },
+            {
+              "condition": "context.mission.pending_directive != ''",
+              "transition": "choose_decompose"
+            },
+            {
+              "condition": "true",
+              "transition": "complete"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "gather_contention": {
+        "action": "gather_contention",
+        "description": "Both goals of the held pair and their bounce, as a brief",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.pending == true",
+              "transition": "resolve_contention"
+            },
+            {
+              "condition": "true",
+              "transition": "choose_design"
+            }
+          ]
+        },
+        "publishes": [
+          "contention_brief",
+          "contention_pair",
+          "mission"
+        ],
+        "terminal": false
+      },
+      "resolve_contention": {
+        "action": "inference",
+        "description": "Decide what the product does about two goals that reopen each other",
+        "context": {
+          "required": [
+            "mission",
+            "contention_brief"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "replan/resolve_contention",
+          "context_keys": [
+            "mission_objective",
+            "existing_architecture",
+            "contention_brief"
+          ],
+          "input_keys": [],
+          "output": "parsed"
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_mission_meta",
+            "output_key": "mission_objective",
+            "params": {
+              "mission": {
+                "$ref": "context.mission"
+              },
+              "field": "objective"
+            }
+          },
+          {
+            "formatter": "format_existing_architecture",
+            "output_key": "existing_architecture",
+            "params": {
+              "source": {
+                "$ref": "context.mission.architecture"
+              }
+            }
+          }
+        ],
+        "config": {
+          "temperature": "t*0.2",
+          "effort": 75
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "apply_contention"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_response"
+        ],
+        "terminal": false
+      },
+      "apply_contention": {
+        "action": "apply_contention_resolution",
+        "description": "Carry out the decision: retire the losing checks, or hold for the operator",
+        "context": {
+          "required": [
+            "mission",
+            "contention_pair",
+            "inference_response"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "choose_design"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
         ],
         "terminal": false
       },
@@ -20470,6 +20659,10 @@
               "transition": "dispatch_replan"
             },
             {
+              "condition": "result.phase == 'contention'",
+              "transition": "dispatch_replan"
+            },
+            {
               "condition": "result.phase == 'regression'",
               "transition": "regression_sweep_next"
             },
@@ -21941,6 +22134,10 @@
               "transition": "dispatch_replan"
             },
             {
+              "condition": "result.phase == 'contention'",
+              "transition": "dispatch_replan"
+            },
+            {
               "condition": "result.phase == 'regression'",
               "transition": "regression_sweep_next"
             },
@@ -23409,6 +23606,10 @@
           "rules": [
             {
               "condition": "result.phase == 'replan'",
+              "transition": "dispatch_replan"
+            },
+            {
+              "condition": "result.phase == 'contention'",
               "transition": "dispatch_replan"
             },
             {

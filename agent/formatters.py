@@ -271,6 +271,12 @@ def format_existing_goals(params: dict, namespaces: dict) -> str:
         )
         # First line only — placement hints can make descriptions multi-line.
         desc = str(desc).splitlines()[0] if desc else ""
+        superseded = getattr(g, "superseded_by", None) or (
+            g.get("superseded_by") if isinstance(g, dict) else ""
+        )
+        if superseded:
+            # closed by the design pass against another goal (reopen_pairs.py)
+            status = f"{status}, superseded by {superseded}"
         lines.append(f"  - [{gtype}, {status}] {desc}")
     return "\n".join(lines)
 
@@ -473,6 +479,8 @@ def format_polish_verified_behaviors(params: dict, namespaces: dict) -> str:
     for g in goals:
         status, gtype = get_field(g, "status"), get_field(g, "type")
         desc = get_field(g, "description")
+        if get_field(g, "superseded_by"):
+            continue  # the design pass decided against it (reopen_pairs.py)
         if status == "complete" and gtype in ("functional", "quality"):
             text = str(desc or "").strip()
             if text:

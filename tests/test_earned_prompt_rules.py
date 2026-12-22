@@ -1470,6 +1470,21 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="design pass: a check that pins a complaint loses; read the authored tests",
+        source=Prompt("replan/resolve_contention"),
+        anchors=(
+            "pins what a user complained about",
+            "a test can assert the defect its goal was filed about",
+        ),
+        evidence=(
+            "qwen3.8's open polish arm, tier_20261220-225153 (2026-12-22): goal "
+            "71's authored test asserted the defect a person had complained "
+            "about ('An unsuccessful ask must not classify the miss or steer "
+            "the player'), and its bounce with goal 92 ran for hours before a "
+            "hand rescue retired 71's checks."
+        ),
+    ),
+    EarnedRule(
         rule="polish triage: a functional finding's pass description is grounded in the session",
         source=Prompt("polish_gate/triage"),
         anchors=("ALSO CARRIES A PASS DESCRIPTION", "Ground it in that session"),

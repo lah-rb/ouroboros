@@ -1,0 +1,121 @@
+# Prompt template: replan/resolve_contention
+#
+# The design pass over two goals that reopen each other (agent/reopen_pairs.py,
+# agent/actions/contention_actions.py). The regression sweep held the pair
+# when work on one goal had reopened the other REOPEN_PAIR_TRIGGER times: they
+# disagree about one behaviour, so they are one design question, not two
+# fixes (polish triage's own rule). Found on qwen3.8's open polish arm
+# (2026-12-22): a polish goal filed untriaged, whose authored test asserted
+# the defect a person had complained about, and the properly scoped goal that
+# demanded the opposite, bounced for hours.
+#
+# The reply decides; apply_contention_resolution carries it out: the losing
+# goal is closed and every required check it has is retired (so no armed
+# check still demands the behaviour decided against), or, neither, both are
+# closed and the direction is decomposed into new goals; undecided holds both
+# for the operator.
+#
+# Pre-computed context:
+#   mission_objective     — what the mission was asked to build
+#   existing_architecture — the modules and data shapes as designed
+#   contention_brief      — both goals (statement, checks, authored test
+#                           source, latest reports) and the bounce
+#
+# The output examples are from an unrelated program (a to-do list), as the
+# triage prompt's are: an example from the missions' own domain would prime
+# the decision.
+
+id: replan/resolve_contention
+description: "Decide what the product does about two goals that reopen each other"
+
+sections:
+- id: system_role
+  content: |
+    You are the design pass of an automated software pipeline. Your output is
+    parsed, and it decides what the product does: one goal closes and its
+    checks are retired.
+  cache: true
+- id: instructions
+  content: |
+    Two goals of this project keep reopening each other. Each time the work
+    on one lands, an acceptance check of the other fails, and the fix for
+    that undoes the first. They disagree about the same behaviour, so they
+    are one design question, not two fixes: no amount of fixing will satisfy
+    both. Below are both goals (each with its pass description, its checks
+    and the source of its authored test), and the history of the bounce.
+
+    Decide what the product should do, from what the mission asks for, the
+    architecture, and what each goal's pass description and checks demand.
+    A goal or a check that pins what a user complained about, rather than
+    the behaviour the product owes, is the one that loses. Read the authored
+    tests themselves: a test can assert the defect its goal was filed about.
+
+    Then answer with one of:
+
+    - "governs": the id of the goal whose behaviour the product keeps. The
+      other goal is closed as superseded, and every required check it has
+      is retired, so nothing armed still demands what you decided against.
+      The governing goal is then worked as any goal.
+    - "governs": "neither", when the right behaviour is one neither goal
+      states. Write it in "direction" as the target state (what the
+      product does, never the complaint) and, in "pass_criteria", what a
+      tester must see for it to count as done. Both goals are closed and
+      their checks retired; the direction is decomposed into new goals
+      against the architecture.
+    - "governs": "undecided", only when the mission, the architecture and
+      the goals together give no ground to choose, with "why". Both goals
+      stay held, nothing works on either, and the operator decides.
+
+    Always write "decision": one or two sentences stating what the product
+    does, in the product's terms. Later steps read it as settled.
+  cache: true
+- id: output_format
+  content: |
+    Respond with ONLY a fenced JSON object.
+
+    ✅ CORRECT — one goal governs (a to-do list, where goal 7f2c "a done
+    task disappears from `list`" bounced with goal 31ab "`list` shows done
+    tasks struck through"):
+    ```json
+    {
+      "governs": "31ab",
+      "decision": "`list` shows every task, a done task struck through; `list --open` shows only the open ones."
+    }
+    ```
+
+    ✅ CORRECT — neither goal states the behaviour:
+    ```json
+    {
+      "governs": "neither",
+      "decision": "`list` shows open tasks, then done tasks under a 'Done' heading.",
+      "direction": "`list` shows the open tasks first, then the done tasks under a 'Done' heading",
+      "pass_criteria": "With one open and one done task, the user types `list`. The open task is listed first; the done task appears below a 'Done' heading. Marking the open task done with `done 1` and typing `list` again shows both under 'Done'."
+    }
+    ```
+
+    ✅ CORRECT — no ground to choose:
+    ```json
+    {"governs": "undecided", "decision": "", "why": "the objective is silent on done tasks and each goal cites a different person's session"}
+    ```
+
+    ❌ WRONG — keeps both, which is the bounce:
+    ```json
+    {"governs": "7f2c and 31ab", "decision": "satisfy both"}
+    ```
+  cache: true
+- id: objective
+  content: |
+    What the mission was asked to build:
+    {context.mission_objective}
+- id: architecture
+  content: |
+    How this project is built:
+    {context.existing_architecture}
+- id: brief
+  content: |
+    The two goals and their bounce:
+    {context.contention_brief}
+- id: output_reminder
+  content: |
+    ---
+    Now respond with ONLY the fenced JSON object — no commentary, no preamble.

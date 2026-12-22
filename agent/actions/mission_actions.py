@@ -4794,8 +4794,17 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
             observations="No mission — skip functional sweep",
         )
 
+    from agent.reopen_pairs import held_goal_ids
+
     functional = [g for g in mission.goals if g.type == "functional"]
-    incomplete = [g for g in functional if g.status == "incomplete"]
+    # A goal held in a pair with another that keeps reopening it (or that it
+    # keeps reopening; agent/reopen_pairs.py) is one design question with
+    # it: neither is dispatched for another fix until the design pass has
+    # decided, or, undecided, until the operator has.
+    held = held_goal_ids(mission)
+    incomplete = [
+        g for g in functional if g.status == "incomplete" and g.id not in held
+    ]
     # Directive-origin goals first (2026-08-07, the starved-scaffolding
     # case). A directive goal carries externally injected intent — an
     # operator `mission message --as-goal` or reopen/replan scope — and the
@@ -6797,8 +6806,17 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
     if not mission:
         return StepOutput(result={"sweep_complete": True}, observations="No mission")
 
+    from agent.reopen_pairs import held_goal_ids
+
+    # A goal held in a pair with another (agent/reopen_pairs.py) waits for
+    # the design pass, and is not worked meanwhile.
+    held = held_goal_ids(mission)
     goal = next(
-        (g for g in mission.goals if g.type == "quality" and g.status == "incomplete"),
+        (
+            g
+            for g in mission.goals
+            if g.type == "quality" and g.status == "incomplete" and g.id not in held
+        ),
         None,
     )
     if goal is None:

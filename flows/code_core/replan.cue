@@ -1,4 +1,11 @@
-// replan.cue — Brownfield directive decomposition
+// replan.cue — Brownfield directive decomposition, and the design pass
+//
+// Also the design pass for two goals that reopen each other: when the
+// regression sweep held a pair (mission.contention_pending,
+// agent/reopen_pairs.py), the pair is decided first (gather_contention ->
+// resolve_contention -> apply_contention), and a decision for a behaviour
+// neither goal stated becomes a pending directive decomposed below in the
+// same visit.
 //
 // Reached from mission_control when mission.pending_directive is set (a new
 // direction added via `reopen --directive`). Decomposes that directive into
@@ -65,9 +72,90 @@ replan: #FlowDefinition & {
 			}
 			resolver: {
 				type: "rule"
-				rules: [{condition: "true", transition: "choose_decompose"}]
+				rules: [{condition: "true", transition: "choose_design"}]
 			}
 			publishes: ["repo_map_formatted", "repo_file_index"]
+		}
+
+		// A held pair of goals first: its decision can add a directive.
+		choose_design: #StepDefinition & {
+			action:      "noop"
+			description: "Decide a held pair of goals before decomposing a directive"
+			context: required: ["mission"]
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "context.mission.contention_pending == true", transition: "gather_contention"},
+					{condition: "context.mission.pending_directive != ''", transition: "choose_decompose"},
+					{condition: "true", transition: "complete"},
+				]
+			}
+		}
+
+		// ── Two goals that reopen each other: one design question ──
+		// Polish triage's own rule: two findings that disagree about the same
+		// behaviour are one design question, not two fixes. The sweep held
+		// the pair; here the model reads both goals (their pass descriptions,
+		// checks and authored tests) and the bounce, and decides what the
+		// product does. apply_contention carries the decision out: the
+		// losing goal's checks retired by the quarantine/disarm convention
+		// with a note naming the goal that governs, or, undecided, the pair
+		// unreconciled and the operator warned. Every reply moves the pair
+		// out of "held", so this cannot loop.
+		gather_contention: #StepDefinition & {
+			action:      "gather_contention"
+			description: "Both goals of the held pair and their bounce, as a brief"
+			context: required: ["mission"]
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.pending == true", transition: "resolve_contention"},
+					{condition: "true", transition: "choose_design"},
+				]
+			}
+			publishes: ["contention_brief", "contention_pair", "mission"]
+		}
+
+		resolve_contention: #StepDefinition & {
+			action:      "inference"
+			description: "Decide what the product does about two goals that reopen each other"
+			context: required: ["mission", "contention_brief"]
+			pre_compute: [
+				{formatter: "format_mission_meta", output_key: "mission_objective"
+					params: {mission: {$ref: "context.mission"}, field: "objective"}},
+				{formatter: "format_existing_architecture", output_key: "existing_architecture"
+					params: {source: {$ref: "context.mission.architecture"}}},
+			]
+			prompt_template: {
+				template: "replan/resolve_contention"
+				output:   "parsed"
+				context_keys: ["mission_objective", "existing_architecture", "contention_brief"]
+				input_keys: []
+			}
+			// HIGH: a verdict that closes a goal and retires its checks; a
+			// wrong one throws away verified work or keeps a defect armed —
+			// dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f), consequence of error.
+			config: effort:      75
+			config: temperature: "t*0.2"
+			resolver: {
+				type: "rule"
+				// Every reply, an empty one included, goes to apply, which
+				// moves the pair out of "held" (an unusable reply is
+				// unreconciled, loudly).
+				rules: [{condition: "true", transition: "apply_contention"}]
+			}
+			publishes: ["inference_response"]
+		}
+
+		apply_contention: #StepDefinition & {
+			action:      "apply_contention_resolution"
+			description: "Carry out the decision: retire the losing checks, or hold for the operator"
+			context: required: ["mission", "contention_pair", "inference_response"]
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "choose_design"}]
+			}
+			publishes: ["mission"]
 		}
 
 		// Repair-profile missions get the FIX-scoped decompose (fewest goals, no

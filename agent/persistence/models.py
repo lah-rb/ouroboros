@@ -577,6 +577,12 @@ class GoalRecord(BaseModel):
     # came to print its combat commands on every combat turn while its README
     # and `help` already listed them.
     docs_remedy: bool = False
+    # Set when the design pass decided a contention between this goal and
+    # another against it (agent/reopen_pairs.py): the id of the goal that
+    # governs, or "directive" when the decision was a behaviour neither goal
+    # stated. The goal is closed, its checks are retired, and it no longer
+    # counts as a behaviour the product commits to.
+    superseded_by: str = ""
     # Per-goal grounded acceptance checks (ops port — TaskState.completion_criteria
     # analog): [{command, name, required}] shell checks derived ONCE per goal,
     # grounded in the explored session (interact's derive_acceptance step), then
@@ -791,9 +797,11 @@ class FailedAttempt(BaseModel):
 #: Note tags that warn the operator: a fault of the run that only the operator
 #: can fix (``token_limit``: a step's reply was cut at its token limit;
 #: ``polish_triage``: a polish entry's findings could not be triaged and none
-#: was filed). Every other note is a working note for the agent. `mission
-#: status` lists the newest notes carrying one of these under "Warnings".
-OperatorWarningTag = Literal["token_limit", "polish_triage"]
+#: was filed; ``contested_goals``: two goals reopen each other and the design
+#: pass could not decide between them, so both are held). Every other note is
+#: a working note for the agent. `mission status` lists the newest notes
+#: carrying one of these under "Warnings".
+OperatorWarningTag = Literal["token_limit", "polish_triage", "contested_goals"]
 OPERATOR_WARNING_TAGS: tuple[str, ...] = get_args(OperatorWarningTag)
 
 
@@ -814,16 +822,28 @@ class ReopenPair(BaseModel):
     that edited was for) made the regression sweep reopen another. Counted
     where the sweep reopens, never parsed from notes (notes are archived past
     100). At agent.reopen_pairs.REOPEN_PAIR_TRIGGER the pair is HELD: the two
-    goals are one question, and the sweep no longer reopens either against
-    the other.
+    goals are one design question, which the design pass (the replan flow)
+    answers before either is worked again; the sweep no longer reopens
+    either against the other, no sweep dispatches either, and the phase
+    ladder does not count them.
 
-    state: ``counting`` below the trigger; ``held`` at it."""
+    state: ``counting`` below the trigger; ``held`` waiting for the design
+    pass; ``resolved`` the design pass decided (``governing`` names the goal
+    whose behaviour the product keeps, or ``directive`` when it decided a
+    behaviour neither goal stated) and the losing checks are retired;
+    ``unreconciled`` the design pass could not decide: both goals stay held,
+    for the operator (a ``contested_goals`` warning), and are not asked
+    about again."""
 
     trigger_goal_id: str
     reopened_goal_id: str
     count: int = 0
     events: list[ReopenEvent] = Field(default_factory=list)
-    state: Literal["counting", "held"] = "counting"
+    state: Literal["counting", "held", "resolved", "unreconciled"] = "counting"
+    governing: str = ""
+    # The design pass's account: what the product should do (resolved), or
+    # why it could not decide (unreconciled).
+    decision: str = ""
 
 
 class NoteRecord(BaseModel):
@@ -1696,6 +1716,12 @@ class MissionState(BaseModel):
             w.status = "dispatched"
             return w.status
         return ""
+
+    @property
+    def contention_pending(self) -> bool:
+        """A held pair of goals waits for the design pass (the phase
+        ladder's ``contention`` rule reads this; agent/reopen_pairs.py)."""
+        return any(p.state == "held" for p in self.reopen_pairs)
 
 
 # ── Events ────────────────────────────────────────────────────────────

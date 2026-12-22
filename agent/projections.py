@@ -433,6 +433,8 @@ def project_quality_overview(mission: MissionState, params: dict) -> dict:
         g.description
         for g in mission.goals
         if g.type == "functional" and g.status == "complete"
+        # closed by the design pass against another goal: not a commitment
+        and not g.superseded_by
     ]
 
     if not arch:

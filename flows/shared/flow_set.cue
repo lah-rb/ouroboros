@@ -114,6 +114,18 @@ _code_pipeline_phases: [
 		flag:        "pending_directive"
 		observation: "Pending directive — decomposing into goals (brownfield replan)"
 	},
+	// Two goals that reopen each other (agent/reopen_pairs.py): the
+	// regression sweep held the pair at REOPEN_PAIR_TRIGGER reopens, and the
+	// two are one design question the design pass (replan) answers before
+	// either is worked again. Unranked, like replan: a held question blocks
+	// nothing else, and every reply moves the pair out of "held", so it
+	// fires once per pair.
+	{
+		kind:        "attr_truthy"
+		phase:       "contention"
+		flag:        "contention_pending"
+		observation: "Two goals keep reopening each other — one design question before either is worked again"
+	},
 	// Cross-goal regression suite (bidirectional): after an edit lands, run
 	// every completed goal's acceptance checks (auto-reopen on a break) AND
 	// re-run sweep-reopened goals' checks (auto-complete on a fix). Right

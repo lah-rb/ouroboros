@@ -126,6 +126,8 @@ _mission_control: {
 				type: "rule"
 				rules: [
 					{condition: "result.phase == 'replan'", transition: "dispatch_replan"},
+					// The design pass answers a held pair of goals too.
+					{condition: "result.phase == 'contention'", transition: "dispatch_replan"},
 						// Cross-goal regression suite: an edit landed with >=1 grounded
 						// completed goal — run every completed goal's acceptance checks.
 						{condition: "result.phase == 'regression'", transition: "regression_sweep_next"},

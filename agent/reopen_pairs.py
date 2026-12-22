@@ -103,3 +103,96 @@ def record_reopen(
         pair.state = "held"
         return pair
     return None
+
+
+# ── the held pair: one design question ────────────────────────────────
+
+# The states in which a pair's two goals are held: not dispatched by any
+# sweep, not counted by the phase ladder, not reopened against each other.
+_HELD_STATES = ("held", "unreconciled")
+
+
+def held_goal_ids(mission: Any) -> set[str]:
+    """Goals in a pair that is waiting for the design pass, or that the
+    design pass could not decide: no sweep dispatches them for a fix and the
+    phase ladder does not count them as work to do."""
+    held: set[str] = set()
+    for p in getattr(mission, "reopen_pairs", None) or []:
+        if p.state in _HELD_STATES:
+            held.update((p.trigger_goal_id, p.reopened_goal_id))
+    return held
+
+
+def pending_pair(mission: Any) -> Any | None:
+    """The first pair waiting for the design pass."""
+    return next(
+        (p for p in getattr(mission, "reopen_pairs", None) or [] if p.state == "held"),
+        None,
+    )
+
+
+def _check_line(check: dict) -> str:
+    kind = "authored test" if check.get("source") == "authored" else "derived check"
+    armed = "required" if check.get("required", True) else "advisory (retired)"
+    name = str(check.get("name") or "").strip()
+    return f"  - [{armed}, {kind}] {name + ': ' if name else ''}{check.get('command')}"
+
+
+def _goal_block(goal: Any, role: str, exhibit: str) -> str:
+    checks = goal.acceptance_checks or []
+    reports = [
+        f"  - {r.flow} ({r.status}): {(r.headline or r.summary or '')[:160]}"
+        for r in (goal.reports or [])[-3:]
+    ]
+    parts = [
+        f"GOAL {goal.id} — {role}",
+        f"Type {goal.type}, origin {goal.origin}, status {goal.status}; "
+        f"{len(goal.failed_attempts or [])} failed fix attempt(s) on record.",
+        goal.statement(),
+        "Its acceptance checks:",
+        "\n".join(_check_line(c) for c in checks) if checks else "  (none)",
+    ]
+    if exhibit:
+        parts += ["Its authored test:", exhibit]
+    if reports:
+        parts += ["Its latest reports:", "\n".join(reports)]
+    return "\n".join(parts)
+
+
+def contention_brief(mission: Any, pair: Any, exhibits: dict[str, str]) -> str:
+    """The question the design pass is asked: both goals, each with its
+    statement (headline and pass description), its checks and its authored
+    test, then the bounce: every reopen of the one by work on the other, with
+    the check that failed and what it printed. ``exhibits`` holds each
+    goal's authored-test exhibit by goal id (authored_test_exhibit: the
+    source whole, read before anything moves it)."""
+    goals = {g.id: g for g in mission.goals}
+    trigger = goals[pair.trigger_goal_id]
+    victim = goals[pair.reopened_goal_id]
+    history = [
+        f"  - {e.timestamp[:19].replace('T', ' ')}: "
+        f"{e.check_name or 'a check'} failed (exit {e.return_code}): `{e.check}`"
+        + (f"\n    it printed: {' '.join(e.output.split())[:300]}" if e.output else "")
+        for e in pair.events
+    ]
+    reverse = find_pair(mission, pair.reopened_goal_id, pair.trigger_goal_id)
+    if reverse is not None and reverse.count:
+        history.append(
+            f"  (and work on {victim.id} reopened {trigger.id} {reverse.count} "
+            f"time(s))"
+        )
+    return "\n\n".join(
+        [
+            _goal_block(
+                trigger,
+                "the goal whose work kept reopening the other",
+                exhibits.get(trigger.id, ""),
+            ),
+            _goal_block(
+                victim, "the goal that kept being reopened", exhibits.get(victim.id, "")
+            ),
+            f"THE BOUNCE: work on goal {trigger.id} has reopened goal {victim.id} "
+            f"{pair.count} times, each time on an acceptance check of "
+            f"{victim.id} that had passed before:\n" + "\n".join(history),
+        ]
+    )
