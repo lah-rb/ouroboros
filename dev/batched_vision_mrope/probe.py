@@ -26,11 +26,15 @@ boot, with --set overrides applied after) and runs, in order:
               image's cells read as text (its text before and after the image
               kept), forced to the same tokens, beside the same text neighbour
               (beside_text) or a text neighbour of the image neighbour's shape
-              (beside_image), that neighbour forced to the tokens the arm's
-              decoded. The image may move the request's logits no further than
-              co-batching moves the control's (onboarding/margin_rule
-              .against_control, its tolerances; the neighbour scenario's
-              rule). Until then the arm was held to a fixed near-tie margin
+              (beside_image); the forced arm's neighbour and the control's are
+              both forced to the tokens the held run's neighbour decoded, alone,
+              once the request had answered (neighbour_source: a fault in the
+              arm moves its neighbour's tokens). The image may move the
+              request's logits no further than co-batching moves the
+              control's at p50, p90 and p99, nor flip a token clearer than the
+              control's flips allow (onboarding/margin_rule.against_control,
+              the neighbour scenario's tolerances); the maximum, one position's,
+              is reported (V3_JUDGED). Until then the arm was held to a fixed near-tie margin
               (NEAR_TIE_EPS), which co-batching with no image anywhere broke on
               gemma on the 3060: CUDA's kernels are not batch-size invariant.
               The free arm's answer against the held one is reported. The idle
@@ -50,7 +54,8 @@ boot, with --set overrides applied after) and runs, in order:
               it twice (A's reference), then A forced to the reference's tokens
               beside the image request decoding and beside a control of the
               same shape decoding (ControlSpec: as many text cells, the same
-              tail, the image neighbour's tokens forced); and the install arm,
+              tail; both neighbours forced to the tokens the held run's image
+              neighbour decoded, neighbour_source); and the install arm,
               gated again: A forced to its own tokens while an image installs
               on another seat, against a text read of as many cells landing at
               the same token of A's answer. Each pair is judged by
@@ -717,17 +722,30 @@ def _served(failures: list, name: str, run: dict) -> bool:
     return False
 
 
-def _neighbour_matched(failures: list, name: str, image: dict, control: dict) -> None:
-    """A control's neighbour must have decoded the tokens the image arm's
-    neighbour decoded (its tap forces them): else its rows beside the subject
-    were not the arm's."""
-    image_ids = (image.get("neighbour") or {}).get("token_ids")
-    control_ids = (control.get("neighbour") or {}).get("token_ids")
-    if image_ids != control_ids:
-        failures.append(
-            f"{name}: the control's neighbour did not decode the image neighbour's "
-            "tokens"
-        )
+#: What V3's arms are judged on against their controls (margin_rule
+#: .against_control's statistics): the quantiles of the subject's forced
+#: |dlogit| and its clear flips; the maximum, one position's, is reported. V3's
+#: control differs from its arm in the subject too (text for its image), so one
+#: position of the image request is not comparable with one of the text
+#: request: on the 3060, 2026-12-21 (out_final2), gemma-4-12b-3060-vl's
+#: unfaulted beside_image reached 6.37 at the maximum against 6.06 allowed, its
+#: quantiles within, while leak and perturb were caught at p50 on both models
+#: by 3-8x. The neighbour scenario's arms, whose control's subject is the
+#: request itself, judge the maximum too.
+V3_JUDGED = ("p50", "p90", "p99")
+
+
+def _neighbour_matched(failures: list, name: str, runs: dict) -> None:
+    """The forced arm's neighbour and the control's must each have decoded the
+    tokens the held run's neighbour decoded (neighbour_source; their taps force
+    them): else their rows beside the subject were not alike."""
+    source = runs["held"]["neighbour"]["token_ids"]
+    for run in ("arm_forced", "control_forced"):
+        if (runs[run].get("neighbour") or {}).get("token_ids") != source:
+            failures.append(
+                f"{name}: in {run} the neighbour did not decode the held run's "
+                "neighbour's tokens"
+            )
 
 
 def judge_arm(name: str, runs: dict, *, eps: float, served: bool = True) -> tuple:
@@ -742,15 +760,16 @@ def judge_arm(name: str, runs: dict, *, eps: float, served: bool = True) -> tupl
     the same order (compare_cell_layouts: text where the image was), and the
     control beside its decoding neighbour as the control alone did
     (compare_layouts); the neighbour must have decoded beside the subject in
-    the free arm, the forced arm and the forced control, the control's
-    neighbour on the image arm's neighbour's tokens. Then the forced arm
-    against its image-free control (judge_against_control: each forced to the
-    held reference's tokens, each read against its own reference alone): the
-    image may not move the subject's logits further than co-batching moves a
-    request with no image (operator, 2026-12-21: "Go ahead and move to
-    image-free controls"; until then a fixed NEAR_TIE_EPS, which gemma's
-    co-batching alone broke on the 3060). The free arm's answer against the
-    held reference is reported ("free"), not judged."""
+    the free arm, the forced arm and the forced control, both forced ones on
+    the held run's neighbour's tokens. Then the forced arm against its
+    image-free control (judge_against_control: each forced to the held
+    reference's tokens, each read against its own reference alone): the image
+    may not move the subject's logits further than co-batching moves a request
+    with no image (operator, 2026-12-21: "Go ahead and move to image-free
+    controls"; until then a fixed NEAR_TIE_EPS, which gemma's co-batching
+    alone broke on the 3060), judged at V3_JUDGED, the maximum reported. The
+    free arm's answer against the held reference is reported ("free"), not
+    judged."""
     failures: list = []
     held, held_again, arm = runs["held"], runs["held_again"], runs["arm"]
     image_runs = (*(run for run, _ in ARM_RUNS), "held_scored", "arm_forced")
@@ -797,7 +816,7 @@ def judge_arm(name: str, runs: dict, *, eps: float, served: bool = True) -> tupl
             failures.append(
                 f"{name}: in {run} the neighbour never decoded beside the answer"
             )
-    _neighbour_matched(failures, name, runs["arm_forced"], runs["control_forced"])
+    _neighbour_matched(failures, name, runs)
     lines, record = judge_against_control(
         name,
         held,
@@ -805,6 +824,7 @@ def judge_arm(name: str, runs: dict, *, eps: float, served: bool = True) -> tupl
         runs["arm_forced"],
         runs["control_forced"],
         control_scored=runs["control_held_scored"],
+        judged=V3_JUDGED,
         eps=eps,
     )
     failures += lines
@@ -848,7 +868,8 @@ def judge_gate(
     floor, is reported and never fails. Returns {"pass", "failures": one line
     each, "arms": per arm its verdict, "skipped", "reference_repeats",
     "layout_floor": per arm, and the rule's "eps", "rel_tol", "max_rel_tol",
-    "abs_tol" (onboarding/margin_rule)}."""
+    "abs_tol" (onboarding/margin_rule) and the statistics "judged"
+    (V3_JUDGED)}."""
     from onboarding.margin_rule import (
         CONTROL_ABS_TOL,
         CONTROL_MAX_REL_TOL,
@@ -894,6 +915,7 @@ def judge_gate(
         "rel_tol": CONTROL_REL_TOL,
         "max_rel_tol": CONTROL_MAX_REL_TOL,
         "abs_tol": CONTROL_ABS_TOL,
+        "judged": list(V3_JUDGED),
     }
 
 
@@ -906,6 +928,7 @@ def judge_against_control(
     *,
     eps: float,
     control_scored: dict | None = None,
+    judged: tuple | None = None,
 ) -> tuple:
     """The control-matched judgement (onboarding/margin_rule.against_control):
     ``image`` and ``control``, each forced to ``reference``'s tokens and read at
@@ -913,13 +936,15 @@ def judge_against_control(
     other. ``control_scored``: the control's own reference, when its subject is
     not the image run's (V3's: the request with text for its image), forced to
     the same tokens; the control is read at its top ids and measured against
-    it. Returns (failure lines, the record: both runs' forced figures and the
-    comparison)."""
+    it. ``judged``: the statistics judged (V3_JUDGED), every one
+    (margin_rule.SPREAD) when None. Returns (failure lines, the record: both
+    runs' forced figures and the comparison)."""
     from onboarding.margin_rule import (
         FLIP_BEYOND,
         MIN_POSITIONS,
         NOT_FORCED,
         SHORT,
+        SPREAD,
         WIDER,
         against_control,
         forced_agreement,
@@ -934,7 +959,9 @@ def judge_against_control(
         )
         for run, r, against in (("image", image, scored), ("control", control, own))
     }
-    cmp = against_control(figures["image"], figures["control"], eps=eps)
+    cmp = against_control(
+        figures["image"], figures["control"], eps=eps, judged=judged or SPREAD
+    )
     failures: list = []
     if scored["tokens"] != reference["tokens"]:
         failures.append(f"{name}: the reference's scoring run did not take its tokens")
@@ -950,7 +977,7 @@ def judge_against_control(
         over = ", ".join(
             f"{k} {v['subject']} > {v['bound']} (control {v['control']})"
             for k, v in cmp["spread"].items()
-            if v["subject"] > v["bound"]
+            if k in cmp["judged"] and v["subject"] > v["bound"]
         )
         failures.append(
             f"{name}: the image moved the subject's logits further than its "
@@ -971,9 +998,9 @@ def judge_neighbour_arm(name: str, runs: dict, *, eps: float, served: bool) -> t
     """The neighbour scenario's staged arm (control_runs): A's held reference
     must not be empty and must repeat; every run must have laid A's prompt out
     as the held reference did (the control: compare_subject_layouts); the image
-    neighbour and the control must have decoded beside A, the control on the
-    image neighbour's tokens; then judge_against_control. Returns (failure
-    lines, the record)."""
+    neighbour and the control must have decoded beside A, both on the held
+    run's image neighbour's tokens; then judge_against_control, every statistic
+    judged (A is the subject of both). Returns (failure lines, the record)."""
     failures: list = []
     held, held_again = runs["held"], runs["held_again"]
     if served:
@@ -1002,7 +1029,7 @@ def judge_neighbour_arm(name: str, runs: dict, *, eps: float, served: bool) -> t
     for run in ("arm", "arm_forced", "control_forced"):
         if not (runs[run].get("overlap") or {}).get("neighbour_decoding_beside"):
             failures.append(f"{name}: in {run} the neighbour never decoded beside A")
-    _neighbour_matched(failures, name, runs["arm_forced"], runs["control_forced"])
+    _neighbour_matched(failures, name, runs)
     lines, record = judge_against_control(
         name,
         held,
@@ -1168,8 +1195,9 @@ class ControlSpec:
     read as they are, the rest filler text (NEIGHBOUR_CONTROL).
 
     Two uses. The control of an image NEIGHBOUR (neighbour_spec: the neighbour
-    scenario's, V3's beside_image) is filler alone and decodes the image
-    neighbour's tokens: only its rows beside the subject matter. The control
+    scenario's, V3's beside_image) is filler alone and decodes the tokens the
+    image neighbour decoded in the held run: only its rows beside the subject
+    matter. The control
     of V3's SUBJECT (subject_spec) keeps the request's own text before its
     image (``prefix``: the seat's head, then that text), so the one change from
     the image request is the image's cells, and decodes the held reference's
@@ -1190,20 +1218,35 @@ class ControlSpec:
         }
 
 
-def neighbour_spec(image_run: dict) -> ControlSpec:
-    """The image-free control of the image neighbour of ``image_run`` (a staged
-    run of an image neighbour decoding beside the subject): as many cells as it
-    staged, its tail, and the tokens it decoded there."""
-    theirs = image_run.get("neighbour") or {}
+def neighbour_source(held: dict) -> list:
+    """The tokens every forced neighbour of an arm decodes (the forced arm's
+    and its control's): what the HELD run's neighbour decoded, alone, once the
+    subject had answered (staged_run's neighbour_after). Not the forced arm's
+    own neighbour's, as until 2026-12-21: a keyed fault fires in that run, and
+    on the 3060 its neighbour decoded other tokens under it (perturb frees the
+    subject's cells and the neighbour's next rows land in them: gemma's image
+    neighbour 329 tokens against 346 unfaulted) or none (paddle's text
+    neighbour looped, DegenerateGenerationError). The held run is the arm's
+    one run the fault never touches whose neighbour is the arm's, staged alike
+    (compare_layouts)."""
+    theirs = held.get("neighbour") or {}
     if "token_ids" not in theirs:
         raise RuntimeError(
-            f"the image neighbour gave no tokens to match a control to: {theirs}"
+            f"the held run's neighbour gave no tokens to force the others' to: {theirs}"
         )
-    lay = image_run["layout"]
+    return list(theirs["token_ids"])
+
+
+def neighbour_spec(held: dict) -> ControlSpec:
+    """The image-free control of the image neighbour of ``held`` (an arm's
+    held run, its neighbour staged and then decoding after the subject): as
+    many cells as it staged, its tail, and the tokens it decoded
+    (neighbour_source)."""
+    lay = held["layout"]
     return ControlSpec(
         cells=int(lay["cells_written_by_prompt_end"].get(str(lay["neighbour_seq"]), 0)),
-        tail=list(image_run["neighbour_tail"]),
-        tokens=list(theirs["token_ids"]),
+        tail=list(held["neighbour_tail"]),
+        tokens=neighbour_source(held),
     )
 
 
@@ -1582,6 +1625,7 @@ async def staged_run(
     ref_ids: list | None = None,
     ntap=None,
     neighbour_tokens: list | None = None,
+    neighbour_after: bool = False,
     control: ControlSpec | None = None,
     faults: Faults | None = None,
     armed: bool = False,
@@ -1598,19 +1642,24 @@ async def staged_run(
     kept (session_history_gate.compact_row), read at ``ref_ids`` (per position,
     another run's top ids) when given. A "control" neighbour is shaped by
     ``control`` (ControlSpec). With ``neighbour_tokens`` (a run whose neighbour
-    decodes) the neighbour's stream is forced through ``ntap``, a second tap on
-    its seat, to those tokens: a control's neighbour decodes what the image
-    arm's did. ``faults`` (Faults.around) fires there
-    when ``armed``. Returns the subject's answer (vision()'s dict, the text
-    path's, or control_subject's) with its ``tokens``, its ``prompt_ids`` (what
-    its seat held at its first sample; for_record drops them), its ``layout``
-    (layout_of; its prompt is everything the seat held at its first sample),
-    the ``rows`` of a scoring run, the neighbour's ``tail``, and in the arm the
-    ``overlap`` and the ``neighbour``'s result."""
+    decodes beside the subject) the neighbour's stream is forced through
+    ``ntap``, a second tap on its seat, to those tokens (neighbour_source).
+    With ``neighbour_after`` (a run whose subject answers alone) the neighbour
+    decodes once the subject has answered, alone, its tokens the clean source
+    the forced neighbours decode (neighbour_source). ``faults``
+    (Faults.around) fires there when ``armed``. Returns the subject's answer
+    (vision()'s dict, the text path's, or control_subject's) with its
+    ``tokens``, its ``prompt_ids`` (what its seat held at its first sample;
+    for_record drops them), its ``layout`` (layout_of; its prompt is
+    everything the seat held at its first sample), the ``rows`` of a scoring
+    run, the neighbour's ``tail``, the ``neighbour``'s result where it decoded,
+    and in the arm the ``overlap``."""
     if neighbour_tokens is not None and not decoding:
         # a tap armed on a seat whose stream never starts would force the next
         # run's neighbour there
         raise ValueError("neighbour_tokens forces a neighbour that decodes")
+    if neighbour_after and decoding:
+        raise ValueError("neighbour_after is for a run whose subject answers alone")
     engine = backend._engine
     other = Path(a.other_image or a.image).read_bytes()
     order = order_seats(backend)
@@ -1642,6 +1691,8 @@ async def staged_run(
                         out.update(overlap=ov, neighbour=theirs)
                     else:
                         got = await request()
+                        if neighbour_after:
+                            out["neighbour"] = await neighbour.decode(backend)
                 finally:
                     await neighbour.release(backend)
     seqs = [int(s.seq) for s in order[:2]]
@@ -1672,19 +1723,23 @@ async def staged_run(
     return out
 
 
-async def _image_runs(backend, a, kind: str, request, tap, faults) -> dict:
+async def _image_runs(backend, a, kind: str, request, tap, ntap, faults) -> dict:
     """The runs both staged judgements start with, by name: ARM_RUNS beside a
-    neighbour of ``kind``, then the held reference forced to its own tokens
-    (held_scored: its logits at every position) and the arm forced to the same
-    tokens beside the neighbour decoding, read at the reference's top ids
-    (arm_forced). A keyed fault is armed where the neighbour decodes."""
+    neighbour of ``kind`` (in ``held``, the neighbour decodes alone once the
+    subject has answered: neighbour_source), then the held reference forced to
+    its own tokens (held_scored: its logits at every position) and the arm
+    forced to the same tokens beside the neighbour decoding, read at the
+    reference's top ids (arm_forced), its neighbour forced to the held run's
+    neighbour's tokens. A keyed fault is armed where the neighbour decodes
+    beside the subject."""
     runs: dict = {}
     for run, decoding in ARM_RUNS:
         runs[run] = await staged_run(
             backend, a, kind, request, decoding=decoding, tap=tap, faults=faults,
-            armed=decoding,
+            armed=decoding, neighbour_after=run == "held",
         )  # fmt: skip
     held = runs["held"]["tokens"]
+    theirs = neighbour_source(runs["held"])
     runs["held_scored"] = await staged_run(
         backend, a, kind, request, decoding=False, tap=tap, forced=held,
         faults=faults,
@@ -1692,7 +1747,7 @@ async def _image_runs(backend, a, kind: str, request, tap, faults) -> dict:
     runs["arm_forced"] = await staged_run(
         backend, a, kind, request, decoding=True, tap=tap, forced=held,
         ref_ids=[r["top_ids"] for r in runs["held_scored"]["rows"]],
-        faults=faults, armed=True,
+        ntap=ntap, neighbour_tokens=theirs, faults=faults, armed=True,
     )  # fmt: skip
     return runs
 
@@ -1712,24 +1767,17 @@ async def arm_runs(backend, a, kind: str, request, tap, ntap, faults=None) -> di
     image anywhere: the subject is the request with its image's cells read as
     text (control_subject, subject_spec), forced to the held reference's
     tokens; its neighbour is the arm's own text neighbour (beside_text) or the
-    image neighbour's image-free control (beside_image: neighbour_spec), forced
-    to the tokens the arm's neighbour decoded in arm_forced, so its rows beside
-    the subject are the arm's. A keyed fault is armed where the neighbour
-    decodes beside the image request, never in the control."""
-    runs = await _image_runs(backend, a, kind, request, tap, faults)
+    image neighbour's image-free control (beside_image: neighbour_spec), forced,
+    as the forced arm's neighbour is, to the tokens the held run's neighbour
+    decoded (neighbour_source), so their rows beside the subject are alike. A
+    keyed fault is armed where the neighbour decodes beside the image request,
+    never in the control."""
+    runs = await _image_runs(backend, a, kind, request, tap, ntap, faults)
     held = runs["held"]["tokens"]
-    image = runs["arm_forced"]
     if kind == "image":
-        nkind, nspec = "control", neighbour_spec(image)
-        ntokens = nspec.tokens
+        nkind, nspec = "control", neighbour_spec(runs["held"])
     else:
         nkind, nspec = kind, None
-        ntokens = (image.get("neighbour") or {}).get("token_ids")
-        if ntokens is None:
-            raise RuntimeError(
-                f"the text neighbour gave no tokens to force a control's to: "
-                f"{image.get('neighbour')}"
-            )
     spec = subject_spec(runs["held_scored"], held)
 
     async def control():
@@ -1742,7 +1790,8 @@ async def arm_runs(backend, a, kind: str, request, tap, ntap, faults=None) -> di
     runs["control_forced"] = await staged_run(
         backend, a, nkind, control, decoding=True, tap=tap, forced=held,
         ref_ids=[r["top_ids"] for r in runs["control_held_scored"]["rows"]],
-        ntap=ntap, neighbour_tokens=ntokens, control=nspec, faults=faults,
+        ntap=ntap, neighbour_tokens=neighbour_source(runs["held"]), control=nspec,
+        faults=faults,
     )  # fmt: skip
     shapes = {"subject": spec.shape()}
     if nspec is not None:
@@ -1760,14 +1809,14 @@ CONTROL_RUNS = ("held_scored", "arm_forced", "control_forced")
 
 async def control_runs(backend, a, request, tap, ntap, faults=None) -> dict:
     """The neighbour scenario's staged runs: ARM_RUNS with an image neighbour,
-    then CONTROL_RUNS. The control is shaped by the image arm it is matched to
-    (neighbour_spec: the image neighbour's staged cells, its tail, the tokens
-    it decoded in arm_forced), so the two forced runs differ only in what the
-    neighbour's staged cells hold. A keyed fault is armed where the image
-    neighbour decodes, never in the control."""
-    runs = await _image_runs(backend, a, "image", request, tap, faults)
+    then CONTROL_RUNS. The control is shaped by the image neighbour of the held
+    run (neighbour_spec: its staged cells, its tail, the tokens it decoded
+    there, which the forced arm's image neighbour decodes too), so the two
+    forced runs differ only in what the neighbour's staged cells hold. A keyed
+    fault is armed where the image neighbour decodes, never in the control."""
+    runs = await _image_runs(backend, a, "image", request, tap, ntap, faults)
     held = runs["held"]["tokens"]
-    spec = neighbour_spec(runs["arm_forced"])
+    spec = neighbour_spec(runs["held"])
     runs["control_forced"] = await staged_run(
         backend, a, "control", request, decoding=True, tap=tap, forced=held,
         ref_ids=[r["top_ids"] for r in runs["held_scored"]["rows"]],

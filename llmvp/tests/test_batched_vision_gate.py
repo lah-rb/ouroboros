@@ -138,6 +138,8 @@ MODELS = {
 #: What a corrupted KV (a gap or a doubled position on the subject's sequence)
 #: does to every position: the runner-up wins by 3 logits.
 CORRUPTION_PUSH = 5.0
+#: The run of one token at which a stream is aborted as degenerate.
+LOOP = 8
 
 
 def _text(tokens) -> str:
@@ -390,15 +392,24 @@ class _Backend:
             # an image neighbour answers otherwise than a text one would: a
             # control that is not forced to its tokens decodes other ones
             shift = 1 if -101 in instance.input_ids else 0
+            engine = self._engine
 
             def logits(k, beside, image):
+                if any(engine.corrupted(o) for o in engine._seats if o is not instance):
+                    # a seat beside it damaged (cells freed or copied): its
+                    # rows land elsewhere and, left free, it loops, as
+                    # paddle's text neighbour did under perturb on the 3060
+                    return _logits(0)
                 return _logits(k + shift)
 
         s = await _stream(
             self._engine, instance, len(prompt_tokens), max_tokens, logits
         )
-        instance._last_completion_tokens = list(s.completion_tokens)
-        return "n" * len(s.completion_tokens)
+        tokens = list(s.completion_tokens)
+        if any(tokens[i : i + LOOP] == [tokens[i]] * LOOP for i in range(len(tokens))):
+            raise RuntimeError(f"DegenerateGenerationError: run-length {LOOP}")
+        instance._last_completion_tokens = tokens
+        return "n" * len(tokens)
 
 
 def _rig(monkeypatch, probe, *, model="layout", seats=3, answer=ANSWER, **backend_kw):
@@ -540,11 +551,12 @@ def test_the_held_reference_is_the_arms_and_the_idle_answer_is_the_floor(
 def test_the_runs_go_idle_twice_then_held_twice_then_the_arm_then_the_control(
     monkeypatch, probe
 ):
-    """The neighbour is staged in every run of an arm; its stream starts only
-    where it decodes beside the subject, and only once the subject's prompt is
-    in (its stream decoding). The control's runs stage its neighbour (the same
-    text neighbour, or an image-free one for an image) and then the control
-    subject on the next seat."""
+    """The neighbour is staged in every run of an arm; its stream starts where
+    it decodes beside the subject, once the subject's prompt is in (its stream
+    decoding), and in the held run once the subject has answered (the source
+    of the forced neighbours' tokens). The control's runs stage its neighbour
+    (the same text neighbour, or an image-free one for an image) and then the
+    control subject on the next seat."""
     backend, a = _rig(monkeypatch, probe, model="layout")
     asyncio.run(probe.gate(backend, a))
     beside = ("neighbour decodes", "DECODING")
@@ -553,7 +565,8 @@ def test_the_runs_go_idle_twice_then_held_twice_then_the_arm_then_the_control(
         staged = [("staged", kind, 0), ("request", 6)]
         alone = [("staged", control, 0), ("staged", "control", 1)]
         return [
-            *staged,  # held
+            *staged,
+            ("neighbour decodes", None),  # held: the neighbour alone, after it
             *staged,  # held_again
             *staged,
             beside,  # the free arm
@@ -667,8 +680,10 @@ def test_what_moves_the_request_further_than_its_control_fails(
     assert not v["pass"]
     assert [f.split(":")[0] for f in v["failures"]] == failing
     for line in v["failures"]:
-        assert "the image moved the subject's logits further than its " in line
-        assert line.endswith("max 3.0 > 0.05 (control 0.0)")
+        assert line.endswith(
+            ": the image moved the subject's logits further than its image-free "
+            "control: p99 2.43 > 0.05 (control 0.0)"
+        )  # the maximum (3.0) reported, not judged: V3_JUDGED
     for name in failing:
         assert v["arms"][name]["comparison"]["breach"] == "wider than its control"
 
@@ -704,8 +719,9 @@ def test_the_layout_names_the_cells_and_kv_ends_at_the_prompts_end(monkeypatch, 
     assert held["kv_ends_at_prompt_end"] == {"0": 5, "1": 7}
     assert held["cells_written_by_prompt_end"] == {"0": 3, "1": 8}
     assert held["answer_seen"] and arm["answer_seen"]
-    # the arm's neighbour decoded after the span; the held one never did
-    assert arm["ops_after_prompt"] > held["ops_after_prompt"]
+    # past the span: the arm's neighbour decoded beside the answer, the held
+    # one's once the answer had ended
+    assert arm["ops_after_prompt"] > 0 and held["ops_after_prompt"] > 0
     image = [op for op in held["prompt_ops"] if op["op"] == "image"]
     assert image == [
         {"op": "image", "seq": 1, "cells": 4, "from": 2, "to": 6, "ends": {"1": 5}}
@@ -737,9 +753,9 @@ def test_the_runs_sample_as_the_engine_does_and_the_tap_is_put_back(monkeypatch,
 
     monkeypatch.setattr(probe, "tapped", watched)
     asyncio.run(probe.gate(backend, a))
-    # per arm: three free runs, then four forced subjects; the control's
-    # neighbour forced once, in control_forced (the second tap)
-    per_arm = [(True, True)] * 3 + [(False, False)] * 5
+    # per arm: three free runs, then four forced subjects; the neighbour forced
+    # in arm_forced and in control_forced (the second tap)
+    per_arm = [(True, True)] * 3 + [(False, False)] * 6
     assert taken == per_arm * 2
     assert backend._engine._sampler_factory is factory
 
@@ -944,8 +960,8 @@ def test_a_control_that_decoded_other_tokens_than_the_image_neighbour_fails(
         "beside_image", st, eps=0.5, served=False
     )
     assert failures == [
-        "beside_image: the control's neighbour did not decode the image neighbour's "
-        "tokens"
+        "beside_image: in control_forced the neighbour did not decode the held "
+        "run's neighbour's tokens"
     ]
 
 
@@ -1062,6 +1078,34 @@ def test_interference_fails_v3_and_never_fires_in_a_control(monkeypatch, probe, 
         for f in v["failures"]
     )
     assert [f["fault"] for f in faults.fired] == [fault] * 4
+
+
+@pytest.mark.parametrize("fault", ["leak", "perturb"])
+def test_the_forced_neighbours_decode_the_held_runs_tokens_whatever_the_fault(
+    monkeypatch, probe, fault
+):
+    """On the 3060 a fault in the arm moved its neighbour's tokens (gemma) or
+    made it loop (paddle's text neighbour under perturb), and the control,
+    forced to the arm's neighbour's tokens, had none: V3's beside_text failed
+    on the harness. The source is the held run's neighbour, decoding alone once
+    the subject has answered, where no fault fires; both forced neighbours
+    decode it, so the fault is judged, not the harness."""
+    backend, a = _rig(monkeypatch, probe, model="tie")
+    v = asyncio.run(probe.gate(backend, a, probe.Faults(fault)))
+    for runs in v["arms"].values():
+        assert "DegenerateGenerationError" in runs["arm"]["neighbour"]["error"]
+        source = runs["held"]["neighbour"]["token_ids"]
+        assert runs["arm_forced"]["neighbour"]["token_ids"] == source
+        assert runs["control_forced"]["neighbour"]["token_ids"] == source
+    assert all(
+        "the image moved the subject's logits" in f for f in v["verdict"]["failures"]
+    )
+    _b, held, _faults = _neighbour(monkeypatch, probe, "tie", fault=fault)
+    staged = held["families"]["staged"]
+    source = staged["held"]["neighbour"]["token_ids"]
+    assert "error" in staged["arm"]["neighbour"]
+    for run in ("arm_forced", "control_forced"):
+        assert staged[run]["neighbour"]["token_ids"] == source
 
 
 def test_a_fault_on_every_requests_path_is_invisible_to_the_gates(monkeypatch, probe):
@@ -1357,6 +1401,7 @@ LAYOUT = {
     "seats_at_start": {"0": -1, "1": -1},
     "answer_seen": True,
     "prompt_ops": _OPS[:3],
+    "cells_written_by_prompt_end": {"0": 6, "1": 6},
 }
 
 
@@ -1413,6 +1458,7 @@ def _held_runs(*, held=None, held_again=None, arm=None, image_push=None):
         "held_again": held_again or _run(),
         "arm": arm or _run(neighbour_decoding_beside=True, neighbour_live_at_end=True),
     }
+    runs["held"]["neighbour"] = {"token_ids": list(NEIGHBOUR_IDS)}
     tokens = runs["held"]["tokens"]
     alone = _scored(tokens)
     runs["held_scored"] = dict(_run(runs["held"]["text"]), rows=alone)
@@ -1480,7 +1526,8 @@ def test_a_free_arm_that_parts_is_reported_and_not_judged(probe):
 
 def test_an_arm_moved_further_than_its_control_fails(probe):
     """Forced, the arm's runner-up rose by 1.0 logit at every position, its
-    control's nowhere: wider than its control at every statistic."""
+    control's nowhere: wider than its control at every statistic V3 judges (the
+    maximum reported)."""
     push = {k: 1.0 for k in range(len(FLOOR))}
     failures, arm = probe.judge_arm(
         "beside_image", _held_runs(image_push=push), eps=0.5
@@ -1488,9 +1535,40 @@ def test_an_arm_moved_further_than_its_control_fails(probe):
     assert failures == [
         "beside_image: the image moved the subject's logits further than its "
         "image-free control: p50 1.0 > 0.05 (control 0.0), p90 1.0 > 0.05 "
-        "(control 0.0), p99 1.0 > 0.05 (control 0.0), max 1.0 > 0.05 (control 0.0)"
+        "(control 0.0), p99 1.0 > 0.05 (control 0.0)"
     ]
     assert arm["comparison"]["breach"] == "wider than its control"
+
+
+def test_v3_reports_the_maximum_and_the_neighbour_scenario_judges_it(probe):
+    """One position of 200 moved by 1.0 logit, the control by nothing: V3's
+    control is a text request, not the image request, and one position of one
+    is not comparable with one of the other (gemma on the 3060: 6.37 at the
+    maximum against 6.06, its quantiles within), so V3 reports it; the
+    neighbour scenario, whose control's subject is the request itself, fails
+    on it. The quantiles hold in both."""
+    long = ("Quartz, Albite, Biotite; " * 9)[:200]
+    runs = _held_runs(
+        held=_run(long),
+        held_again=_run(long),
+        arm=_run(long, neighbour_decoding_beside=True),
+        image_push={150: 1.0},
+    )
+    failures, arm = probe.judge_arm("beside_image", runs, eps=0.5)
+    assert failures == [], failures
+    cmp = arm["comparison"]
+    assert cmp["judged"] == ["p50", "p90", "p99"] and cmp["breach"] is None
+    assert cmp["spread"]["max"] == {"subject": 1.0, "control": 0.0, "bound": 0.05}
+    assert cmp["spread"]["p99"]["subject"] <= cmp["spread"]["p99"]["bound"]
+    staged = {k: v for k, v in runs.items() if k != "control_held_scored"}
+    failures, record = probe.judge_neighbour_arm(
+        "beside_image", staged, eps=0.5, served=False
+    )
+    assert failures == [
+        "beside_image: the image moved the subject's logits further than its "
+        "image-free control: max 1.0 > 0.05 (control 0.0)"
+    ]
+    assert record["comparison"]["judged"] == ["p50", "p90", "p99", "max"]
 
 
 def test_a_scoring_run_that_did_not_take_its_tokens_fails(probe):
@@ -1552,14 +1630,16 @@ def test_a_run_with_no_neighbour_decoding_beside_it_fails(probe, run):
     assert not arm["beside"]
 
 
-def test_a_control_whose_neighbour_decoded_other_tokens_fails(probe):
-    """Its rows beside the subject were not the image arm's neighbour's."""
+@pytest.mark.parametrize("run", ["arm_forced", "control_forced"])
+def test_a_forced_neighbour_that_decoded_other_tokens_fails(probe, run):
+    """Both forced neighbours decode the held run's neighbour's tokens: else
+    their rows beside the subject were not alike."""
     runs = _held_runs()
-    runs["control_forced"]["neighbour"]["token_ids"] = [1, 2, 3]
+    runs[run]["neighbour"]["token_ids"] = [1, 2, 3]
     failures, _arm = probe.judge_arm("beside_image", runs, eps=0.5)
     assert failures == [
-        "beside_image: the control's neighbour did not decode the image neighbour's "
-        "tokens"
+        f"beside_image: in {run} the neighbour did not decode the held run's "
+        "neighbour's tokens"
     ]
 
 
@@ -1968,24 +2048,37 @@ def test_a_control_subject_whose_stream_failed_is_refused_and_released(
     assert released == [True]
 
 
-def test_an_image_neighbour_with_no_tokens_has_no_control(probe):
-    run = {"neighbour": {"error": "RuntimeError: looped"}}
-    with pytest.raises(RuntimeError, match="gave no tokens to match a control to"):
-        probe.neighbour_spec(run)
+def test_a_held_neighbour_with_no_tokens_is_no_source(probe):
+    run = {"neighbour": {"error": "RuntimeError: looped"}, "layout": {}}
+    with pytest.raises(RuntimeError, match="held run's neighbour gave no tokens"):
+        probe.neighbour_source(run)
+    with pytest.raises(RuntimeError, match="held run's neighbour gave no tokens"):
+        probe.neighbour_spec(dict(run, layout=LAYOUT, neighbour_tail=[1]))
 
 
-def test_a_held_run_refuses_to_force_a_neighbour(monkeypatch, probe):
+@pytest.mark.parametrize(
+    "decoding, kw, match",
+    [
+        (False, {"neighbour_tokens": [1]}, "forces a neighbour that decodes"),
+        (True, {"neighbour_after": True}, "a run whose subject answers alone"),
+    ],
+    ids=["force-held", "after-beside"],
+)
+def test_a_run_refuses_a_neighbour_it_cannot_have(
+    monkeypatch, probe, decoding, kw, match
+):
     """A neighbour that never decodes never consumes its tap: armed, it would
-    force the next run's neighbour on that seat."""
+    force the next run's neighbour on that seat. A neighbour decoding beside
+    the subject cannot also decode after it, alone."""
     backend, a = _rig(monkeypatch, probe)
 
     async def run():
         with probe.tapped(backend._engine) as tap:
             await probe.staged_run(
-                backend, a, "text", None, decoding=False, tap=tap, neighbour_tokens=[1]
+                backend, a, "text", None, decoding=decoding, tap=tap, **kw
             )
 
-    with pytest.raises(ValueError, match="forces a neighbour that decodes"):
+    with pytest.raises(ValueError, match=match):
         asyncio.run(run())
 
 

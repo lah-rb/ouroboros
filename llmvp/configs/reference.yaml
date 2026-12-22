@@ -768,10 +768,24 @@
 #     image), forced to the same tokens, alone beside the control's neighbour
 #     held and then beside it decoding; that neighbour is the arm's own text
 #     neighbour (beside_text) or a text neighbour of the image neighbour's shape
-#     (beside_image: as many cells, its tail), forced to the tokens the arm's
-#     neighbour decoded, and it starts by the same rule. Each pair is measured
-#     against its own reference alone, by THE RULE below: the image may move
-#     the request's logits no further than co-batching moves its control's.
+#     (beside_image: as many cells, its tail), and it starts by the same rule.
+#     The forced arm's neighbour and the control's are both forced to the tokens
+#     the HELD run's neighbour decoded, alone, once the request had answered:
+#     a fault in the arm moves the arm's own neighbour (on the 3060, perturb
+#     freed the request's cells and the neighbour's next rows landed in them:
+#     gemma's image neighbour decoded 329 tokens against 346, paddle's text
+#     neighbour looped and gave none). Each pair is measured against its own
+#     reference alone, by THE RULE below: the image may move the request's
+#     logits no further than co-batching moves its control's. V3's arms are
+#     judged at p50, p90 and p99 and on clear flips; the MAXIMUM, one
+#     position's, is REPORTED and never fails them: their control's subject is
+#     a text request of the image request's shape, not the request itself, and
+#     one position of one is not comparable with one of the other. Why: on the
+#     3060, 2026-12-21 (f1aab9b1, records out_final2), gemma-4-12b-3060-vl's
+#     unfaulted beside_image reached 6.37 at the maximum against 6.06 allowed,
+#     its quantiles at most 1.25x its control's (p50 1.25x on both arms: at the
+#     edge of the tolerance), while leak and perturb were caught at p50 on both
+#     models, about 3x the control on gemma and 7-8x on paddle.
 #     Until then the arm was held to a fixed near-tie margin (NEAR_TIE_EPS 0.5
 #     logits, the stream gate's `--drafted` rule), which co-batching with no
 #     image anywhere broke on gemma-4-12b-3060-vl (a token won by 0.76 flipped
@@ -803,14 +817,17 @@
 #     held reference beside an image request staged on the next seat; then A is
 #     forced to that reference's tokens beside the image request decoding, and
 #     beside a CONTROL of the same shape decoding: as many text cells staged as
-#     the image neighbour's prompt and image took, its tail, and the tokens the
-#     image neighbour decoded, forced (A's own cells laid out as beside the
-#     image: compare_subject_layouts). Its INSTALL ARM too: A forced to its own
-#     tokens while an image installs on another seat, against a text read of as
-#     many cells landing at the same token of A's answer. ALL THREE CHECKS --
+#     the image neighbour's prompt and image took, and its tail, both
+#     neighbours forced to the tokens the held run's image neighbour decoded
+#     (A's own cells laid out as beside the image: compare_subject_layouts).
+#     Its INSTALL ARM too: A forced to its own tokens while an image installs on
+#     another seat, against a text read of as many cells landing at the same
+#     token of A's answer. ALL THREE CHECKS --
 #     V3's arms, the neighbour scenario's staged arm and its install arm --
 #     judge against their controls by THE RULE
-#     (onboarding/margin_rule.against_control): of the subject's per-position
+#     (onboarding/margin_rule.against_control; V3's arms without its maximum,
+#     above, the neighbour scenario's with it, their control's subject being
+#     the request itself): of the subject's per-position
 #     top-20 |dlogit| against its reference, the image run's p50, p90 and p99
 #     at most the control's x 1.25 + 0.05 logits, and its maximum (one
 #     position's) at most the control's x 1.5 + 0.05 (CONTROL_REL_TOL,
@@ -825,11 +842,8 @@
 #     scenario: the image arm at most 1.16x its control at a quantile, 1.35x at
 #     the maximum, and a 0.82 flip where the control's clearest was 0.67 (the
 #     install arm, layout noise: a control landing elsewhere flipped that same
-#     0.82 token); with a fault, at least 1.5x at p50, most 4-24x. V3's control
-#     differs from its arm in the subject too (text for its image), so its
-#     co-batching noise is a text request's of the same shape, not the image
-#     request's own: the first runs of V3 under its controls are the record of
-#     whether the tolerance holds there. The 08-26 arms against A alone on an
+#     0.82 token); with a fault, at least 1.5x at p50, most 4-24x. The 08-26
+#     arms against A alone on an
 #     idle server (a whole image request, a text completion) are REPORTED, never
 #     failed;
 #   • what these gates catch was checked by injecting faults on the 3060
@@ -841,7 +855,10 @@
 #     control). V3, held then to the near-tie rule on its tokens, failed where
 #     the fault moved them, and passed a leak that left gemma's 160 tokens
 #     unchanged beside a text neighbour; its arms are measured by logits against
-#     their controls since, and leak and perturb never fire in a control. An
+#     their controls since, and leak and perturb never fire in a control: on
+#     the 3060 (out_final2) both faults failed V3's arms on both models at p50
+#     (2.9-8.5x the control), where the arm's own neighbour decoded at all (the
+#     reason for the held source above). An
 #     image written at the wrong positions is refused by the engine before any
 #     answer (VisionInstallError, or llama.cpp's position check), and V3 fails
 #     on the failed request; a seat left holding stale cells is scrubbed by the

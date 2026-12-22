@@ -215,3 +215,26 @@ def test_an_unforced_or_short_run_on_either_side_proves_nothing():
         mr.against_control(_figures(), _figures(positions=4), eps=EPS)["breach"]
         == mr.SHORT
     )
+
+
+def test_a_caller_may_judge_the_quantiles_and_report_the_maximum():
+    """V3's arms, whose control's subject is a text request of the image request's shape: on the 3060 gemma's
+    unfaulted image arm reached 6.37 at the maximum against 6.06 allowed (its quantiles within), while every fault
+    was caught at p50. The maximum is reported there, not judged; the quantiles and the flips still are.
+    """
+    over_max = _figures(top=10.0)
+    got = mr.against_control(over_max, _figures(), eps=EPS, judged=mr.QUANTILES)
+    assert got["breach"] is None and got["judged"] == ["p50", "p90", "p99"]
+    assert got["spread"]["max"] == {"subject": 10.0, "control": 2.5, "bound": 3.8}
+    assert mr.against_control(over_max, _figures(), eps=EPS)["judged"] == list(
+        mr.SPREAD
+    )
+    for wide in (_figures(p99=10.0), _figures(flips=(1.5,))):
+        assert mr.against_control(wide, _figures(), eps=EPS, judged=mr.QUANTILES)[
+            "breach"
+        ]
+
+
+def test_a_statistic_the_rule_does_not_know_is_refused():
+    with pytest.raises(ValueError, match="no statistic \\['p95'\\]"):
+        mr.against_control(_figures(), _figures(), eps=EPS, judged=("p50", "p95"))

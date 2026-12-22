@@ -142,6 +142,12 @@ CONTROL_REL_TOL = 0.25
 CONTROL_MAX_REL_TOL = 0.5
 CONTROL_ABS_TOL = 0.05
 QUANTILES = ("p50", "p90", "p99")
+#: Every statistic against_control reports, and by default judges. A caller whose control's subject is not its own
+#: (the batched-vision gate's V3 arms: the request with text for its image) judges the QUANTILES only and reports
+#: the maximum, one position's: on the 3060, 2026-12-21, gemma-4-12b's unfaulted image arm reached 6.37 at the
+#: maximum against 6.06 allowed by its text control, its quantiles within theirs, while every fault injected there
+#: was caught at p50 by 2-8x.
+SPREAD = (*QUANTILES, "max")
 #: against_control()'s answers beyond breach()'s.
 WIDER, FLIP_BEYOND = "wider than its control", "flip beyond its control"
 
@@ -162,17 +168,22 @@ def against_control(
     rel_tol: float = CONTROL_REL_TOL,
     max_rel_tol: float = CONTROL_MAX_REL_TOL,
     abs_tol: float = CONTROL_ABS_TOL,
+    judged: Sequence[str] = SPREAD,
 ) -> dict:
     """``subject`` and ``control`` (forced_agreement records, each forced to the same reference and read at its top
     ids): the subject passes when, at each of QUANTILES, its forced |dlogit| is at most the control's times
-    (1 + ``rel_tol``) plus ``abs_tol``, at the maximum times (1 + ``max_rel_tol``) plus ``abs_tol``, and every
+    (1 + ``rel_tol``) plus ``abs_tol``, at the maximum times (1 + ``max_rel_tol``) plus ``abs_tol`` -- each of these
+    that ``judged`` names (SPREAD: all; the rest are reported) --, and every
     position where its top token left the reference's is a near tie (margin under ``eps``) or no clearer than
     (1 + ``max_rel_tol``) times the clearest at which the control's did: one position's, like the maximum (on the
     3060 gemma's install arm flipped a 0.82 token where its control, landing at the same token of A's answer,
     flipped a 0.67 one, and in a run whose control landed earlier, that same 0.82 one).
     Returns {"breach": None, NOT_FORCED, SHORT (either run), WIDER or FLIP_BEYOND; "spread": per statistic the
-    subject's, the control's and the bound; "flip_bound"; "flips_beyond"; the tolerances}.
+    subject's, the control's and the bound; "judged"; "flip_bound"; "flips_beyond"; the tolerances}.
     """
+    unknown = [k for k in judged if k not in SPREAD]
+    if unknown:
+        raise ValueError(f"no statistic {unknown}: the statistics are {SPREAD}")
     s, c = _spread(subject), _spread(control)
     spread = {
         k: {
@@ -182,7 +193,7 @@ def against_control(
                 c[k] * (1 + (max_rel_tol if k == "max" else rel_tol)) + abs_tol, 4
             ),
         }
-        for k in (*QUANTILES, "max")
+        for k in SPREAD
     }
     clearest = max(
         (f["margin"] for f in control["flips"] + control["near_tie_flips"]),
@@ -195,14 +206,14 @@ def against_control(
         for f in subject["flips"] + subject["near_tie_flips"]
         if f["margin"] >= eps and (allowed is None or f["margin"] > allowed)
     ]
-    out = {"spread": spread, "flip_bound": round(flip_bound, 4), "flips_beyond": beyond,
+    out = {"spread": spread, "judged": list(judged), "flip_bound": round(flip_bound, 4), "flips_beyond": beyond,
            "eps": eps, "rel_tol": rel_tol, "max_rel_tol": max_rel_tol, "abs_tol": abs_tol}  # fmt: skip
     for run in (subject, control):
         if run["not_forced"] is not None:
             return {**out, "breach": NOT_FORCED}
         if run["positions"] < MIN_POSITIONS:
             return {**out, "breach": SHORT}
-    if any(v["subject"] > v["bound"] for v in spread.values()):
+    if any(spread[k]["subject"] > spread[k]["bound"] for k in judged):
         return {**out, "breach": WIDER}
     if beyond:
         return {**out, "breach": FLIP_BEYOND}
