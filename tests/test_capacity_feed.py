@@ -326,3 +326,75 @@ async def test_an_open_but_silent_link_still_has_a_backstop():
     feed._absolute_stale_s = 900.0
     feed._publish(Snapshot(free_cells=1, source="ws", received_at=_t.monotonic() - 901))
     assert feed.snapshot() is None
+
+
+# ── hot secondaries, polled (2026-12-21) ──────────────────────────────
+
+
+def _residents(*rows):
+    return {"data": {"health": {"residentCapacity": list(rows)}}}
+
+
+@pytest.mark.asyncio
+async def test_a_residentcapacity_poll_reads_each_secondary_by_name():
+    asked = []
+
+    async def post(query):
+        asked.append(query)
+        return _residents({**CAP_PAYLOAD, "model": "paddle-ocr-vl", "waiting": 2})
+
+    feed = _feed(post_fn=post)
+    assert (
+        not feed.residents_known() and feed.resident_snapshot("paddle-ocr-vl") is None
+    )
+    assert await feed.poll_residents()
+    assert "residentCapacity" in asked[0] and "model" in asked[0]
+    snap = feed.resident_snapshot("paddle-ocr-vl")
+    assert feed.residents_known() and snap.waiting == 2 and snap.source == "poll"
+    assert (
+        feed.resident_snapshot("ovis-ocr2") is None
+    )  # absent from a fresh poll: not hot
+    feed._snapshot_stale_s = 0.0
+    assert (
+        not feed.residents_known() and feed.resident_snapshot("paddle-ocr-vl") is None
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [ConnectionError("down"), {"errors": [{"message": "no such field"}]}, {"data": {}}],
+    ids=["unreachable", "errors", "no-field"],
+)
+async def test_a_failed_poll_reads_as_no_reading(answer):
+    async def post(query):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    feed = _feed(post_fn=post)
+    assert not await feed.poll_residents()
+    assert not feed.residents_known()
+
+
+@pytest.mark.asyncio
+async def test_the_poll_loop_reads_only_while_a_lane_wants_a_secondary():
+    polls = []
+
+    async def post(query):
+        polls.append(query)
+        return _residents()
+
+    feed = _feed(post_fn=post)
+    feed._resident_poll_s = 0.0
+    feed._connect = lambda: (_ for _ in ()).throw(ConnectionError("no ws in tests"))
+    feed.start()
+    try:
+        await asyncio.sleep(0.05)
+        assert not [q for q in polls if "residentCapacity" in q]
+        feed.want_resident("paddle-ocr-vl")
+        await asyncio.sleep(0.05)
+        assert [q for q in polls if "residentCapacity" in q]
+    finally:
+        await feed.stop()
+    assert feed._resident_task is None

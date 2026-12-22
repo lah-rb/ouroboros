@@ -141,19 +141,20 @@ class CapacityModel:
 
     # -- the gate --------------------------------------------------------
 
-    def admit(self, lane: str, est_kv: int, seats: int = 1) -> Verdict:
-        """May this unit of work start now?"""
+    def admit(
+        self, lane: str, est_kv: int, seats: int = 1, served_by: str = ""
+    ) -> Verdict:
+        """May this unit of work start now? ``served_by``: the hot secondary
+        that serves it (Lane.served_by), whose own capacity decides; "" for
+        the primary."""
+        if served_by:
+            return self._admit_served_by(served_by, est_kv, seats)
         if self.policy == "liveness":
             return self._admit_liveness()
         snap = self._feed.snapshot() if self._feed else None
 
-        # No signal — the caller's own conservative default governs, and
-        # it is the pre-capacity behaviour rather than a stall.
         if snap is None:
-            inflight = len(self._pending)
-            if inflight >= DEGRADED_WIDTH:
-                return Verdict(False, "no capacity signal (degraded to width 1)")
-            return Verdict(True, "degraded")
+            return self._no_signal()
 
         # A PARKED ENGINE STILL SHOWS FREE CELLS. Dispatching into a
         # context rebuild is the bug `serving` exists to prevent.
@@ -205,6 +206,53 @@ class CapacityModel:
                 )
 
         return Verdict(True, "fits", free_cells, free_seats)
+
+    def _admit_served_by(self, model: str, est_kv: int, seats: int) -> Verdict:
+        """A unit a hot SECONDARY serves (OCR on paddle beside muse), gated on
+        that model's own state: its residentCapacity entry, polled by the
+        feed. Until 2026-12-21 such a lane read the PRIMARY's serving, fatal
+        and queue state: paddle work was refused while muse's queue was deep
+        and paddle idle, and admitted while paddle itself was parked.
+
+        Only work that opens no text stream is gated this way (it takes no
+        text seat and no cells of the primary's pool, and the secondary's are
+        not accounted here): a lane declaring seats or cells is a fault.
+
+        The secondary not hot in a fresh reading: admitted, its work loads
+        it (the OCR tool's preflight); no fresh reading yet: admitted on a
+        live link, as the server is the backstop; the link down: refused."""
+        if seats or est_kv:
+            raise ValueError(
+                f"a lane served by {model!r} declares {seats} text seat(s) and "
+                f"{est_kv} cells: only work that opens no text stream is gated "
+                "on a secondary's capacity"
+            )
+        feed = self._feed
+        if feed is None:
+            return self._no_signal()
+        feed.want_resident(model)
+        if feed.link_state() == "down":
+            return Verdict(False, "host unreachable")
+        if not feed.residents_known():
+            return Verdict(True, f"no reading of {model} yet")
+        snap = feed.resident_snapshot(model)
+        if snap is None:
+            return Verdict(True, f"{model} not hot (its work loads it)")
+        if not snap.serving:
+            return Verdict(False, f"{model} not serving (paused or rebuilding)")
+        if snap.engine_fatal:
+            return Verdict(False, f"{model} engine fatal: {snap.engine_fatal[:60]}")
+        if snap.waiting > 0:
+            return Verdict(False, f"{model} queue depth {snap.waiting}")
+        return Verdict(True, f"fits ({model})")
+
+    def _no_signal(self) -> Verdict:
+        """No capacity signal at all — the caller's own conservative default
+        governs, and it is the pre-capacity behaviour rather than a stall."""
+        inflight = len(self._pending)
+        if inflight >= DEGRADED_WIDTH:
+            return Verdict(False, "no capacity signal (degraded to width 1)")
+        return Verdict(True, "degraded")
 
     def _admit_liveness(self) -> Verdict:
         feed = self._feed

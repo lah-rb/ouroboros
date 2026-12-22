@@ -10,6 +10,7 @@ tempted to "fix" the conservatism.
 
 from __future__ import annotations
 
+import pytest
 
 from agent.effects.capacity import Snapshot
 from agent.scheduler.capacity_model import (
@@ -317,3 +318,82 @@ def test_resize_on_an_unknown_token_is_a_no_op():
     before = m.effective()
     m.resize("not-a-token", 1_000)  # must not raise
     assert m.effective() == before
+
+
+# ── a lane a hot secondary serves (2026-12-21) ───────────────────────────
+#
+# OCR on paddle beside muse declares no text seat and no cells, so admission
+# read only the primary's serving, fatal and queue state: paddle work was refused
+# while muse's queue was deep and paddle idle, and admitted while paddle itself
+# was parked. It reads paddle's own residentCapacity entry now.
+
+
+class _ResidentFeed(_Feed):
+    """A feed with a residentCapacity reading: ``residents`` None = no fresh
+    poll; a dict = the fresh poll's entries (a name absent = not hot)."""
+
+    def __init__(self, snap=None, residents=None, link="up"):
+        super().__init__(snap)
+        self.residents, self.link, self.wanted = residents, link, set()
+
+    def want_resident(self, model):
+        self.wanted.add(model)
+
+    def residents_known(self):
+        return self.residents is not None
+
+    def resident_snapshot(self, model):
+        return (self.residents or {}).get(model)
+
+    def link_state(self):
+        return self.link
+
+
+def _served(primary=None, residents=None, link="up"):
+    m = CapacityModel(_ResidentFeed(primary or _snap(), residents, link))
+    m._now = lambda: 0.0
+    return m
+
+
+def test_a_secondary_served_lane_ignores_the_primarys_queue():
+    m = _served(_snap(waiting=7, serving=False), {"paddle": _snap(waiting=0)})
+    v = m.admit("ocr", est_kv=0, seats=0, served_by="paddle")
+    assert v.admitted and v.reason == "fits (paddle)"
+    assert m._feed.wanted == {"paddle"}
+    assert not m.admit("curate", est_kv=1000).admitted  # the primary's lanes still do
+
+
+@pytest.mark.parametrize(
+    "entry, reason",
+    [
+        (dict(waiting=2), "paddle queue depth 2"),
+        (dict(serving=False), "paddle not serving (paused or rebuilding)"),
+        (dict(engine_fatal="metal latch"), "paddle engine fatal: metal latch"),
+    ],
+    ids=["queue", "parked", "fatal"],
+)
+def test_a_secondary_served_lane_reads_the_secondarys_own_state(entry, reason):
+    m = _served(_snap(), {"paddle": _snap(**entry)})
+    v = m.admit("ocr", est_kv=0, seats=0, served_by="paddle")
+    assert not v.admitted and v.reason == reason
+
+
+@pytest.mark.parametrize(
+    "residents, link, admitted, reason",
+    [
+        ({}, "up", True, "paddle not hot (its work loads it)"),
+        (None, "up", True, "no reading of paddle yet"),
+        (None, "down", False, "host unreachable"),
+        ({"paddle": _snap()}, "down", False, "host unreachable"),
+    ],
+    ids=["not-hot", "no-reading", "down", "down-with-a-stale-reading"],
+)
+def test_without_the_secondarys_entry(residents, link, admitted, reason):
+    m = _served(_snap(waiting=3), residents, link)
+    v = m.admit("ocr", est_kv=0, seats=0, served_by="paddle")
+    assert (v.admitted, v.reason) == (admitted, reason)
+
+
+def test_a_secondary_served_lane_drawing_on_a_text_pool_is_a_fault():
+    with pytest.raises(ValueError, match="declares 1 text seat"):
+        _served(residents={}).admit("x", est_kv=0, seats=1, served_by="paddle")

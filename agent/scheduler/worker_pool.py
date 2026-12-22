@@ -88,6 +88,12 @@ class Lane:
     #: Fleet host this lane runs on (agent/scheduler/fleet.py); "" for a lane
     #: built by hand (tests). Per-host admission keys on it (P3).
     host: str = ""
+    #: The hot SECONDARY whose engine serves this lane's work (its registry
+    #: name, the fleet catalog's key: OCR on paddle beside muse); "" for the
+    #: host's primary. Admission reads that model's own capacity (LLMVP's
+    #: health.residentCapacity entry), never the primary's serving and queue
+    #: state, which say nothing about it (2026-12-21).
+    served_by: str = ""
 
 
 @dataclass
@@ -585,7 +591,9 @@ class WorkerPool:
         # lane is bounded by max_inflight for its own resource, nothing else.
         model = self._model_for(lane)
         if model is not None:
-            verdict = model.admit(lane.name, lane.est_kv, lane.seats)
+            verdict = model.admit(
+                lane.name, lane.est_kv, lane.seats, served_by=lane.served_by
+            )
             if not verdict.admitted:
                 # Kept for the periodic report: "nothing is moving" and
                 # "nothing is being ADMITTED" are different diagnoses, and

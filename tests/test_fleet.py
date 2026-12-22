@@ -266,3 +266,34 @@ def test_curate_lane_admits_its_minimum_viable_unit():
     assert F.DRAIN_SPECS["curate"].est_kv == (
         F.CURATE_MIN_DOC_TOKENS + F.CURATE_TURN_OVERHEAD_TOKENS
     )
+
+
+# ── a drain a hot secondary serves (2026-12-21) ──────────────────────────
+
+
+def test_a_drain_a_secondary_serves_names_it_on_its_lanes():
+    """OCR on the local paddle (a secondary beside muse) is gated on paddle's
+    own capacity (Lane.served_by); a drain the host's current model serves
+    names none, even when it is an OCR model (the box's paddle-ocr-vl-3060)."""
+
+    def ocr_lanes(host):
+        fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
+        fleet["lanes"]["ocr"] = {host: 1}
+        fleet["hosts"]["box"]["model"] = "paddle-ocr-vl-3060"
+        plan = F.desired_lanes(fleet, local_endpoint=LOCAL)
+        assert all(not ln.served_by for ln in plan.lanes if ln.flow != "ocr_drain")
+        return [(ln.host, ln.served_by) for ln in plan.lanes if ln.flow == "ocr_drain"]
+
+    assert ocr_lanes("local") == [("local", "paddle-ocr-vl")]
+    assert ocr_lanes("box") == [("box", "")]
+
+
+def test_a_text_drain_on_a_secondary_is_refused():
+    """A secondary serves work that opens no text stream; a text lane on one
+    would be admitted against a pool nobody accounts."""
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
+    fleet["hosts"]["local"]["models"]["paddle-ocr-vl"]["drains"].append("repack")
+    fleet["hosts"]["local"]["models"]["muse-glimmer-30b-cuda"]["drains"] = ["curate"]
+    fleet["lanes"]["repack"] = {"local": 1}
+    with pytest.raises(F.FleetError, match="served by the secondary 'paddle-ocr-vl'"):
+        F.desired_lanes(fleet, local_endpoint=LOCAL)

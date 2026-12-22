@@ -304,21 +304,22 @@ def _route(host: str, h: dict, local_endpoint: str, drain: str = "") -> dict:
     return route
 
 
-def _model_spec_for(h: dict, drain: str) -> dict:
-    """The catalog entry that serves `drain` now (the current model, or the
-    secondary that lists it)."""
+def _serving_model(h: dict, drain: str) -> tuple[str, dict]:
+    """(name, catalog entry) of the model that serves `drain` now: the current
+    model, or the secondary that lists it."""
     models = h.get("models") or {}
-    cur = models.get(str(h.get("model") or "")) or {}
+    current = str(h.get("model") or "")
+    cur = models.get(current) or {}
     if drain in (cur.get("drains") or []):
-        return cur
-    for spec in models.values():
+        return current, cur
+    for name, spec in models.items():
         if (
             isinstance(spec, dict)
             and spec.get("secondary")
             and drain in (spec.get("drains") or [])
         ):
-            return spec
-    return cur
+            return str(name), spec
+    return current, cur
 
 
 def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
@@ -358,9 +359,19 @@ def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
                     f"{drain} -- no lanes"
                 )
                 continue
-            mspec = _model_spec_for(h, drain)
+            served, mspec = _serving_model(h, drain)
+            # A drain a hot SECONDARY serves is gated on that model's own
+            # capacity (Lane.served_by), never the primary's (2026-12-21).
+            served_by = served if mspec.get("secondary") else ""
             pools = mspec.get("pools") or {}
             if host == LOCAL:
+                if served_by and (spec.seats or spec.est_kv):
+                    raise FleetError(
+                        f"{drain} on {host} is served by the secondary {served_by!r}, but "
+                        f"its lanes draw on a text pool ({spec.seats} seat(s), "
+                        f"{spec.est_kv} cells): a secondary serves only work that opens "
+                        "no text stream"
+                    )
                 res = spec.local_resource
                 pool_cap = pools.get(spec.pool)
                 caps[res] = (
@@ -370,7 +381,8 @@ def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
                 )
                 lanes += [Lane(name=x, flow=spec.flow, resource=res, est_kv=spec.est_kv,
                                seats=spec.seats, dynamic_kv=spec.dynamic_kv,
-                               idle_backoff_s=spec.local_backoff, host=LOCAL) for x in names]  # fmt: skip
+                               idle_backoff_s=spec.local_backoff, host=LOCAL,
+                               served_by=served_by) for x in names]  # fmt: skip
                 continue
             key = route_key(drain, host)
             routes[key] = _route(host, h, local_endpoint, drain)
@@ -383,7 +395,8 @@ def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
                 cap = n if pool_cap == "lanes" else int(pool_cap)
                 caps[res] = max(caps.get(res, 0), cap)
             lanes += [Lane(name=x, flow=spec.flow, resource=res, est_kv=0, seats=0,
-                           domain=key, idle_backoff_s=spec.remote_backoff, host=host)
+                           domain=key, idle_backoff_s=spec.remote_backoff, host=host,
+                           served_by=served_by)
                       for x in names]  # fmt: skip
     seen: set[str] = set()
     for ln in lanes:
@@ -623,7 +636,7 @@ def curate_view(fleet: dict) -> dict:
             continue
         if "curate" not in _host_drains(h):
             continue
-        seat = int(_model_spec_for(h, "curate").get("seat_tokens") or 0)
+        seat = int(_serving_model(h, "curate")[1].get("seat_tokens") or 0)
         if seat:
             assigned[host] = seat
     catalog = [

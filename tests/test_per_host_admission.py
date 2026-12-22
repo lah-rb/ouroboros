@@ -132,3 +132,39 @@ def test_host_models_follow_the_fleet_admission():
     assert set(models) == {"mac"} and models["mac"].policy == "liveness"
     assert started and started[0] in {"mac", "curate_remote", "table_triage_remote"}
     assert "box" not in models, "admission none: today's behaviour"
+
+
+@pytest.mark.asyncio
+async def test_an_ocr_lane_a_secondary_serves_is_gated_on_the_secondarys_entry():
+    """2026-12-21: OCR on the local paddle (a secondary beside muse) was
+    refused while muse's queue was deep and paddle idle. The pool hands the
+    lane's served_by to the gate, which reads paddle's residentCapacity entry."""
+    ran = []
+
+    async def run(lane):
+        ran.append(lane.name)
+        return "done"
+
+    async def post(query):
+        assert "residentCapacity" in query
+        return {"data": {"health": {"residentCapacity": [
+            {"model": "paddle-ocr-vl", "serving": True, "waiting": paddle_waiting[0]}]}}}  # fmt: skip
+
+    feed = CapacityFeed("http://127.0.0.1:8008/graphql", post_fn=post)
+    feed._snapshot = _snap(waiting=9)  # the primary's: a deep queue
+    feed._connected = True
+    model = CapacityModel(feed)
+    lane = Lane("ocr", "ocr_drain", "paddle", est_kv=0, seats=0, host="local",
+                served_by="paddle-ocr-vl")  # fmt: skip
+    pool = WorkerPool(effects=None, lanes=[lane], capacity_model=model)
+    pool._run_flow = run  # type: ignore[method-assign]
+
+    paddle_waiting = [0]
+    assert await feed.poll_residents()
+    assert await pool._one_unit(lane, pool.state[lane.name]) is True
+    assert ran == ["ocr"]
+
+    paddle_waiting[0] = 3
+    assert await feed.poll_residents()
+    assert await pool._one_unit(lane, pool.state[lane.name]) is False
+    assert ran == ["ocr"] and pool._last_refusal == "ocr: paddle-ocr-vl queue depth 3"

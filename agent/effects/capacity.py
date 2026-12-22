@@ -63,6 +63,15 @@ CAPACITY_HEALTH_QUERY = (
     + "\n    }\n  }\n}\n"
 )
 
+# Every hot secondary's capacity (LLMVP health.residentCapacity, 2026-12-21),
+# polled: the subscription carries the primary's frames alone. Read by the
+# admission of a lane a secondary serves (Lane.served_by).
+RESIDENT_CAPACITY_QUERY = (
+    "\nquery ResidentCapacity {\n  health {\n    residentCapacity {\n      model"
+    + _CAPACITY_FIELDS
+    + "\n    }\n  }\n}\n"
+)
+
 # Where batched vision requests spend their time (LLMVP
 # inference/vision_phases.py, 2026-10-06): integrated request-seconds per
 # phase, so the difference between two reads over the wall time between them
@@ -230,23 +239,88 @@ class CapacityFeed:
         self._backoff = self._backoff_initial_s
         self._sleep = asyncio.sleep  # seam: tests record instead of sleeping
 
+        # HOT SECONDARIES (2026-12-21): their capacity, polled every
+        # _resident_poll_s while a lane asks for one (want_resident), since no
+        # frame of theirs is pushed. A model absent from a poll is not hot.
+        self._resident_task: Optional[asyncio.Task] = None
+        self._residents_wanted: set[str] = set()
+        self._residents: dict[str, Snapshot] = {}
+        self._residents_at: Optional[float] = None  # when a poll last answered
+        self._resident_poll_s = 5.0
+
     # -- lifecycle -------------------------------------------------------
 
     def start(self) -> None:
         if self._task is None or self._task.done():
             self._stopping = False
             self._task = asyncio.create_task(self._run(), name="capacity-feed")
+        if self._resident_task is None or self._resident_task.done():
+            self._resident_task = asyncio.create_task(
+                self._poll_residents_loop(), name="capacity-feed-residents"
+            )
 
     async def stop(self) -> None:
         self._stopping = True
-        task, self._task = self._task, None
-        if task is None:
-            return
-        task.cancel()
+        tasks = [t for t in (self._task, self._resident_task) if t is not None]
+        self._task = self._resident_task = None
+        for task in tasks:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+
+    # -- hot secondaries ---------------------------------------------------
+
+    def want_resident(self, model: str) -> None:
+        """A lane served by the secondary ``model`` asks for its capacity:
+        the poll loop reads residentCapacity from now on."""
+        self._residents_wanted.add(model)
+
+    def residents_known(self) -> bool:
+        """Whether a residentCapacity poll answered within _snapshot_stale_s:
+        without one, resident_snapshot's None says nothing."""
+        at = self._residents_at
+        return at is not None and time.monotonic() - at <= self._snapshot_stale_s
+
+    def resident_snapshot(self, model: str) -> Optional[Snapshot]:
+        """``model``'s entry in the last fresh poll, or None: not hot (when
+        residents_known), or no fresh poll."""
+        return self._residents.get(model) if self.residents_known() else None
+
+    async def poll_residents(self) -> bool:
+        """One residentCapacity read; True when it answered. Never raises:
+        a failed read leaves the last one to age out."""
+        if self._post_fn is None:
+            return False
         try:
-            await task
-        except (asyncio.CancelledError, Exception):  # noqa: BLE001
-            pass
+            data = await self._post_fn(RESIDENT_CAPACITY_QUERY)
+            if not data or data.get("errors"):
+                return False
+            rows = ((data.get("data") or {}).get("health") or {}).get(
+                "residentCapacity"
+            )
+            if rows is None:
+                return False  # a server without the field
+            now = time.monotonic()
+            self._residents = {
+                str(r["model"]): Snapshot.from_graphql(r, "poll", now)
+                for r in rows
+                if r.get("model")
+            }
+            self._residents_at = now
+            return True
+        except Exception as exc:  # noqa: BLE001 — capacity never breaks a caller
+            logger.debug("resident capacity read failed: %s", exc)
+            return False
+
+    async def _poll_residents_loop(self) -> None:
+        while not self._stopping:
+            if self._residents_wanted:
+                await self.poll_residents()
+            # not the _sleep seam: that one records the subscription ladder's
+            # backoffs (tests)
+            await asyncio.sleep(self._resident_poll_s)
 
     # -- reading ---------------------------------------------------------
 
