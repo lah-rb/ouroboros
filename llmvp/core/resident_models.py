@@ -858,6 +858,46 @@ class _Registry:
 _registry = _Registry()
 
 
+class NameBurned(RuntimeError):
+    """``name`` failed to unload in this process: its C contexts and wired
+    memory may still be allocated, and the entry was the only handle that
+    could reach them. Loading it again, as a secondary (load) or as the
+    primary (swapModel), would stack a second copy on top of the orphans."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"{name!r} previously failed to unload — its C contexts and wired "
+            f"memory may still be allocated, and loading again would stack a "
+            f"second copy on top. Restart the process."
+        )
+        self.model = name
+
+
+class HeldAsSecondary(ValueError):
+    """swapModel named a model this process holds hot as a secondary. A swap
+    loads its target afresh as the primary, so the secondary's copy would
+    stay beside it: two copies of one model (load refuses the mirror case,
+    the primary's own name). A swap does not promote the secondary."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"{name!r} is hot as a secondary: swapping to it would load a second "
+            f"copy beside that one. Unload it first (unloadModel({name!r})), "
+            "then swap"
+        )
+        self.model = name
+
+
+def refuse_as_primary(name: str) -> None:
+    """swapModel's check, before any drain or teardown: raise NameBurned for a
+    name that failed to unload here, HeldAsSecondary for one hot as a
+    secondary; return for any other."""
+    if name in _registry.burned:
+        raise NameBurned(name)
+    if name in _registry.entries:
+        raise HeldAsSecondary(name)
+
+
 def get_resident(name: str) -> Optional[Any]:
     """The live backend for ``name``, or None if it is not hot here.
 
@@ -1185,11 +1225,7 @@ async def load(name: str) -> Any:
     from inference.backends.factory import create_backend
 
     if name in _registry.burned:
-        raise RuntimeError(
-            f"{name!r} previously failed to unload — its C contexts and wired "
-            f"memory may still be allocated, and loading again would stack a "
-            f"second copy on top. Restart the process."
-        )
+        raise NameBurned(name)
 
     async with _registry.get_lock():
         existing = _registry.entries.get(name)

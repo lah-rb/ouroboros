@@ -1988,7 +1988,8 @@ class Mutation:
             r = await _swap.swap_model(name, drain_s=drain_s, session_manager=mgr)
         except Exception:
             # Raised = nothing was torn down (bad name/config, concurrent
-            # swap) — the detached manager is still fully valid.
+            # swap, a target hot as a secondary or burned) — the detached
+            # manager is still fully valid.
             _session_manager = mgr
             raise
 

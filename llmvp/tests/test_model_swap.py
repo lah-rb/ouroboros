@@ -231,6 +231,78 @@ def test_swap_double_failure_reports_modelless(catalog, swap_harness, monkeypatc
     assert model_swap.swap_in_progress() is None
 
 
+# ── A swap to a model held as a secondary (2026-12-21) ──────────────
+#
+# resident_models.load refuses the active primary's name; swap_model had no
+# mirror check, so a swap to a model hot as a secondary loaded a second copy of
+# it beside the first, and a swap to a name burned by a failed unload stacked a
+# copy on its orphaned memory.
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """The resident registry, emptied before and after; a drain that records."""
+    from core import resident_models
+
+    drained = []
+
+    async def drain(backend, session_manager, drain_s):
+        drained.append(backend)
+        return {}
+
+    monkeypatch.setattr(model_swap, "_drain", drain)
+    resident_models._reset_for_tests()
+    yield SimpleNamespace(rm=resident_models, drained=drained)
+    resident_models._reset_for_tests()
+
+
+@pytest.mark.parametrize("how", ["hot", "burned"])
+def test_a_swap_to_a_model_held_as_a_secondary_is_refused_before_any_drain(
+    catalog, swap_harness, held, monkeypatch, how
+):
+    monkeypatch.setattr(model_swap, "get_backend", lambda: SimpleNamespace())
+    if how == "hot":
+        held.rm._registry.entries["beta"] = SimpleNamespace(name="beta")
+        refusal, says = held.rm.HeldAsSecondary, "unloadModel('beta')"
+    else:
+        held.rm._registry.burned.add("beta")
+        refusal, says = held.rm.NameBurned, "Restart the process"
+    with pytest.raises(refusal, match="'beta'") as refused:
+        asyncio.run(model_swap.swap_model("beta", drain_s=0))
+    assert says in str(refused.value) and refused.value.model == "beta"
+    assert held.drained == [] and swap_harness == []  # nothing drained or torn down
+    assert get_config().model.name == "alpha-model"
+    assert model_registry.active_name() == "alpha"
+    assert model_swap.swap_in_progress() is None
+    assert "beta" in held.rm._registry.entries or how == "burned"  # not promoted
+
+
+def test_the_mutation_refuses_it_and_keeps_the_session_manager(
+    catalog, swap_harness, held, monkeypatch
+):
+    """Surfaced as swap's other refusals are: a GraphQL error, the model named,
+    the session manager left installed (nothing was torn down)."""
+    import api.graphql_api as gql
+
+    manager = object()
+    monkeypatch.setattr(gql, "_session_manager", manager)
+    held.rm._registry.entries["beta"] = SimpleNamespace(name="beta")
+    result = asyncio.run(
+        gql.schema.execute('mutation { swapModel(name: "beta") { ok } }')
+    )
+    (error,) = result.errors
+    assert "'beta' is hot as a secondary" in error.message
+    assert "unloadModel('beta')" in error.message
+    assert gql._session_manager is manager
+    assert swap_harness == []
+
+
+def test_load_refuses_a_burned_name_with_the_same_error(held):
+    held.rm._registry.burned.add("beta")
+    with pytest.raises(held.rm.NameBurned, match="'beta' previously failed"):
+        asyncio.run(held.rm.load("beta"))
+
+
 # ── Drain ────────────────────────────────────────────────────────────
 
 

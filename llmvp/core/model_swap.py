@@ -15,7 +15,8 @@ and a lane never counts it against the request's paper.
 
 Contract for callers (the GraphQL mutation): ``swap_model`` may RAISE only
 before any teardown begins (unknown name, invalid config, concurrent
-swap, no-op is a normal return). A generation still decoding after the
+swap, a target hot as a secondary or burned by a failed unload:
+resident_models.HeldAsSecondary / NameBurned; no-op is a normal return). A generation still decoding after the
 drain REFUSES the swap (``ok`` False, ``error`` "swap refused", nothing
 torn down). From teardown onward every failure is
 reported in the returned dict (``ok``/``rolled_back``/``error``) — the
@@ -153,6 +154,12 @@ async def swap_model(
                 f"{name!r} is a remote provider entry — always available, "
                 "nothing to swap; address it per-request via the model field"
             )
+        # A name hot as a secondary (or burned by a failed unload) is refused
+        # here, before any drain: the swap would load a second copy of it
+        # (resident_models.refuse_as_primary; load refuses the mirror case).
+        from core import resident_models
+
+        resident_models.refuse_as_primary(name)
         previous = model_registry.active_name() or "(unknown)"
         if name == previous:
             return {
