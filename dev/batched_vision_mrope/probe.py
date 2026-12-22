@@ -1598,8 +1598,9 @@ async def install_runs(backend, a, subject, tap, faults=None) -> dict:
     then A forced to them while an image installs on another seat once A has
     decoded --neighbour-at tokens (install_only), and the same while another
     seat reads as many TEXT cells as the image took (install_text_only), the
-    image-free control. A takes the lowest seat each time. A keyed fault is
-    armed where the image installs."""
+    image-free control, once A has decoded as many tokens as it had when the
+    image's cells landed ("landed_at" in each run). A takes the lowest seat
+    each time. A keyed fault is armed where the image installs."""
     engine = backend._engine
     other = Path(a.other_image or a.image).read_bytes()
     faults = faults or Faults(None)
@@ -1621,7 +1622,19 @@ async def install_runs(backend, a, subject, tap, faults=None) -> dict:
     idle = runs["idle"]["tokens"]
     await alone("idle_scored", forced=idle)
     tops = [r["top_ids"] for r in runs["idle_scored"]["rows"]]
-    cells = 0
+    # A's tokens when the image's cells landed: the control's text read starts
+    # there, so both disturb A at the same point of its answer (the image lands
+    # after its encoding, a text read at once: started together, the read
+    # landed some forty tokens earlier on paddle).
+    landed: list = []
+    image = engine.eval_image_on_slot
+
+    def marked(slot, n_cells, decode, _image=image):
+        out = _image(slot, n_cells, decode)
+        landed.append(decoding_tokens(engine))
+        return out
+
+    cells, at = 0, a.neighbour_at
     for name, work in (("install_forced", "image"), ("install_control_forced", "text")):
         order = order_seats(backend)
         rec = tap.arm(order[0], idle, compact=True, ref_ids=tops)
@@ -1629,16 +1642,24 @@ async def install_runs(backend, a, subject, tap, faults=None) -> dict:
             beside = lambda: install_only(backend, other, a.question)  # noqa: E731
         else:
             beside = lambda: install_text_only(backend, cells, [])  # noqa: E731
-        with faults.around(engine, order[0], armed=work == "image"):
-            got, info, ov = await overlap(engine, subject, beside, a.neighbour_at)
+        with (
+            shadowed(engine, "eval_image_on_slot", marked),
+            faults.around(engine, order[0], armed=work == "image"),
+        ):
+            got, info, ov = await overlap(engine, subject, beside, at)
         if work == "image":
             cells = int(info["n_tokens"]) + int(info["cell_debt"])
+            at = landed[-1] if landed else at
+            landed_at = at
+        else:
+            landed_at = ov["neighbour_tokens_at_start"]
         runs[name] = {
             **got,
             "tokens": list(rec.tokens),
             "rows": rec.logits,
             "overlap": ov,
             "other": info,
+            "landed_at": landed_at,
         }
     return runs
 

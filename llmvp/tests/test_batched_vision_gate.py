@@ -714,14 +714,16 @@ def _subject(backend, model):
     return subject
 
 
-def _installs(monkeypatch, probe, backend):
+def _installs(monkeypatch, probe, backend, *, encode_s=0.0):
     """probe.install_only and install_text_only over the fake engine: an image of
-    six cells (mtmd's atomic decode), or as many text cells, on the next seat."""
+    six cells (mtmd's atomic decode) after ``encode_s`` of encoding, or as many
+    text cells at once, on the next seat."""
     engine = backend._engine
 
     async def install_only(backend_, image, question):
         seat = await backend.acquire_instance(persona="vision")
         try:
+            await asyncio.sleep(encode_s)
             await asyncio.wrap_future(
                 engine.control(
                     lambda: engine.eval_image_on_slot(
@@ -747,11 +749,11 @@ def _installs(monkeypatch, probe, backend):
     monkeypatch.setattr(probe, "install_text_only", install_text_only)
 
 
-def _neighbour(monkeypatch, probe, model, *, fault=None, **rig):
+def _neighbour(monkeypatch, probe, model, *, fault=None, encode_s=0.0, **rig):
     """neighbour_held over the fake engine, A a text stream from MODELS[model]."""
     backend, a = _rig(monkeypatch, probe, model=model, **rig)
     a.neighbour_at = 3
-    _installs(monkeypatch, probe, backend)
+    _installs(monkeypatch, probe, backend, encode_s=encode_s)
     faults = probe.Faults(fault)
 
     async def run():
@@ -872,6 +874,17 @@ def test_the_install_arm_is_held_to_a_text_read_of_as_many_cells(monkeypatch, pr
         assert install[run]["tokens"] == install["idle"]["tokens"]
     v = probe.judge_neighbour(held, _alone("layout"), eps=0.5, served=False)
     assert v["install"]["comparison"]["breach"] is None
+
+
+def test_the_text_read_lands_where_the_image_did(monkeypatch, probe):
+    """The image lands after its encoding, A decoding on meanwhile; the
+    control's text read waits for A to reach the token the image landed at, so
+    both disturb A at the same point of its answer."""
+    _b, held, _ = _neighbour(monkeypatch, probe, "layout", encode_s=0.012)
+    install = held["families"]["install"]
+    image, control = install["install_forced"], install["install_control_forced"]
+    assert image["landed_at"] >= 6
+    assert image["landed_at"] <= control["landed_at"] <= image["landed_at"] + 3
 
 
 def test_an_install_that_lands_after_A_ended_proves_nothing(monkeypatch, probe):
