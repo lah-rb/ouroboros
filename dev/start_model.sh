@@ -2,7 +2,9 @@
 # Restart LLMVP on a given model config, stability-check the KV cache, and warm
 # the cross-task flow cache. Extracted from cross_val_campaign.sh's restart_server
 # so a single model can be brought up cleanly (SIGTERM, not pkill — pool leaks on
-# hard-kill; SIGKILL only as a wedged-server fallback; free port 8008).
+# hard-kill; SIGKILL only as a wedged-server fallback). It stops only the server
+# it (or server_keeper.sh) started, by the pid it recorded (dev/llmvp_dev_server.sh);
+# a server it did not start on port 8008 stops it with a message instead.
 #   usage: dev/start_model.sh <config-name-without-.yaml>
 set -u
 CONFIG="${1:?usage: start_model.sh <config>}"
@@ -11,6 +13,7 @@ LLMVP=$ROOT/llmvp
 SRVLOG=$LLMVP/logs/llmvp_server.log
 cd "$ROOT"
 log(){ echo "[$(date +%H:%M:%S)] $*"; }
+. "$ROOT/dev/llmvp_dev_server.sh"
 
 health_inst(){ curl -s -m 5 -X POST http://localhost:8008/graphql -H 'Content-Type: application/json' \
   -d '{"query":"{ health { availableInstances } }"}' 2>/dev/null \
@@ -22,19 +25,16 @@ for f in swa_full kv_unified flow_kv_cache; do
 done
 printf '%s' "$CONFIG" > "$LLMVP/active_config.txt"
 
-# stop the current server (SIGTERM, wait up to 20s, SIGKILL fallback)
-pid=$(pgrep -f "api/main.py" | head -1)
-if [ -n "$pid" ]; then
-  log "SIGTERM server pid=$pid"
-  kill -TERM "$pid" 2>/dev/null
-  for i in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-  if kill -0 "$pid" 2>/dev/null; then log "  stuck -> SIGKILL"; kill -9 "$pid" 2>/dev/null; sleep 2; fi
+# stop the server these scripts started (SIGTERM, wait up to 20s, SIGKILL fallback)
+dev_server_stop
+if port_8008_answers; then
+  log "port 8008 answers, and not from a server these scripts started: stop that server first"
+  exit 1
 fi
-lsof -ti:8008 2>/dev/null | xargs -r kill -9 2>/dev/null; sleep 1
 
 # relaunch
 log "relaunch on $CONFIG"
-( cd "$LLMVP" && nohup .venv/bin/python api/main.py >> logs/llmvp_server.log 2>&1 & )
+dev_server_start
 ready=0
 for i in $(seq 1 120); do
   [ "$(health_inst)" = "1" ] && { log "server ready (~$((i*3))s)"; ready=1; break; }

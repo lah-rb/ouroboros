@@ -34,7 +34,7 @@
 # EVERYTHING HERE IS UNVALIDATED. The numbers are arithmetic from headers and
 # formats/laguna.yaml is read from the chat template, not observed. Before
 # trusting either: a render probe, a thinking on/off probe, and
-# dev/memguard_boot_probe.sh at this n_ctx. The tekken family shipped with
+# dev/archive/memguard_boot_probe.sh at this n_ctx. The tekken family shipped with
 # `thinking: true` LYING for weeks because nobody rendered it.
 
 # ── THE BATCH-STRUCTURAL RAMBLE (replicated 2026-07-30, 2/2) ─────────

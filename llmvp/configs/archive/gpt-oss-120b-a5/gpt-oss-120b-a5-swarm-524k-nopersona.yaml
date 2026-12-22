@@ -3,7 +3,7 @@
 #
 # PRODUCTION SWARM CONFIG — gpt-oss-120b-a5, shared cell pool 524288.
 #
-# MEASURED CEILING LADDER (2026-07-26, dev/memguard_boot_probe.sh, steady
+# MEASURED CEILING LADDER (2026-07-26, dev/archive/memguard_boot_probe.sh, steady
 # wired with nothing else running). The REAL wired limit on this box is
 # `sysctl iogpu.wired_limit_mb` = **113 GB**, not the 116 that several docs
 # and configs assumed:

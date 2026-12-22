@@ -29,7 +29,7 @@ at `48e9cafb`).
   `blind_panel/CHALLENGE_v2_CHECKLIST.md` the judge's half of
   `missions/game_challenge_tier.yaml` (v2 brief). The `_v1` rubric/checklist are the ARCHIVED
   pre-epoch instrument for `tier_20260731-050209` and earlier — never used for new placements.
-  `agent/tier/stage.py` strips and blind-scans each artifact. `tier_batch.sh` is the SUPERSEDED
+  `agent/tier/stage.py` strips and blind-scans each artifact. `archive/tier_batch.sh` is the SUPERSEDED
   shell original, kept as the provenance of run `tier_20260729-010118`.
 - `stop_token_audit.py` — every model's GGUF `eot`/`eom` vs its family's `gen_stop`. Belongs in
   the new-family battery: a model can declare a turn-terminator we never stop on, and **no guard
@@ -87,11 +87,11 @@ at `48e9cafb`).
 - `spec_bench.py` — speculative-decode A/B. `reasoning_headswap_spike.py` — per-request reasoning head-swap validation.
 - `replay_runaway.py` — repetition-guard regression. `refresh_efficacy.py` (removed 2026-12-10) — in-process context-refresh efficacy.
 - `warm_flows.py` — pre-warm per-flow KV. `patch_cache_cfg.py` — idempotent config-field setter.
-- `start_model.sh` / `warm_check.sh` / `server_keeper.sh` — server lifecycle (bring-up + KV check + warm; keep-alive).
+- `start_model.sh` / `warm_check.sh` / `server_keeper.sh` — server lifecycle (bring-up + KV check + warm; keep-alive). start_model.sh and server_keeper.sh (`<config> <sweep-pid>`) track the server they start by its pid (`llmvp_dev_server.sh`, `llmvp/logs/dev_server.pid`) and signal nothing else; a server they did not start on port 8008 stops them (2026-12-21).
 
 ## Health & memory monitoring
 - `contam_monitor.py` — live stub-emission (souring) monitor. `canary_probe.py` (removed 2026-12-10) — pluggable server-health probes. `marathon_health.py` (removed 2026-12-10) — per-run yield/souring report. (Classifiers live in `agent/trace_health.py`.)
-- `mem_ledger.sh` / `mem_snapshot.sh` / `footprint_sampler.sh` — differential & one-shot memory diagnostics.
+- `mem_ledger.sh` / `mem_snapshot.sh` / `footprint_sampler.sh` — differential & one-shot memory diagnostics. They look no process up by name (2026-12-21): the processes they always record are the pids passed in (`footprint_sampler.sh <pid-file>`; LLMVP's server registers in `/tmp/llmvp.pid`).
 - `docker_bounce.sh` (removed 2026-12-10) — self-gating Docker Desktop restart (image/VM memory reclaim).
 - The import-rot + compiled-flow smoke harnesses live in the host: `agent/cli_smoke.py`
   (`ouroboros.py cli-smoke`) and `agent/flow_smoke.py` (`ouroboros.py smoke`).
