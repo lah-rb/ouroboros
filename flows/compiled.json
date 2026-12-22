@@ -11741,7 +11741,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -11777,7 +11778,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},
@@ -12884,6 +12886,11 @@
         "from": "context.triaged_findings",
         "optional": true
       },
+      "triage_failure": {
+        "type": "string",
+        "from": "context.triage_failure",
+        "optional": true
+      },
       "consumer_report": {
         "type": "string",
         "from": "context.questionnaire_report",
@@ -12929,7 +12936,7 @@
           "rules": [
             {
               "condition": "result.file_count > 0",
-              "transition": "write_brief"
+              "transition": "read_docs"
             },
             {
               "condition": "true",
@@ -12942,12 +12949,36 @@
         ],
         "terminal": false
       },
+      "read_docs": {
+        "action": "read_shipped_docs",
+        "description": "Read the documentation that shipped with the product",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "write_brief"
+            }
+          ]
+        },
+        "publishes": [
+          "shipped_docs"
+        ],
+        "terminal": false
+      },
       "write_brief": {
         "action": "inference",
         "description": "Write the consumer's orientation and their questionnaire",
         "context": {
           "required": [
-            "project_manifest"
+            "project_manifest",
+            "shipped_docs"
           ],
           "optional": []
         },
@@ -12978,7 +13009,7 @@
             "output_key": "project_docs",
             "params": {
               "source": {
-                "$ref": "context.project_manifest"
+                "$ref": "context.shipped_docs"
               }
             }
           }
@@ -13003,10 +13034,11 @@
       },
       "split_brief": {
         "action": "split_consumer_brief",
-        "description": "Separate the orientation from the questionnaire",
+        "description": "Separate the consumer's charter (orientation and shipped docs) from the questionnaire",
         "context": {
           "required": [
-            "inference_response"
+            "inference_response",
+            "shipped_docs"
           ],
           "optional": []
         },
@@ -13026,7 +13058,7 @@
           ]
         },
         "publishes": [
-          "consumer_brief",
+          "consumer_charter",
           "questionnaire"
         ],
         "terminal": false
@@ -13036,7 +13068,7 @@
         "description": "The consumer uses the product",
         "context": {
           "required": [
-            "consumer_brief"
+            "consumer_charter"
           ],
           "optional": []
         },
@@ -13059,7 +13091,7 @@
         "flow": "consumer_session",
         "input_map": {
           "execution_persona": {
-            "$ref": "context.consumer_brief"
+            "$ref": "context.consumer_charter"
           },
           "working_directory": {
             "$ref": "input.working_directory"
@@ -13113,27 +13145,32 @@
           ]
         },
         "params": {},
-        "prompt_template": {
-          "template": "polish_gate/ask_question",
-          "context_keys": [
-            "question_current"
-          ],
-          "input_keys": [],
-          "output": "free_text"
-        },
-        "config": {
-          "temperature": "t*1.0",
-          "effort": 10
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
+        "turn": {
+          "response_shape": "prose",
+          "sections": [
             {
-              "condition": "true",
-              "transition": "record_answer"
+              "type": "instruction",
+              "template": "polish_gate/ask_question",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
             }
-          ]
+          ],
+          "transitions": {
+            "default": "record_answer",
+            "no_answer": "record_answer"
+          },
+          "config": {
+            "temperature": "t*1.0",
+            "effort": 10
+          },
+          "retries": 3,
+          "rewind_on_retry": true,
+          "response": {}
         },
+        "config": {},
         "publishes": [
           "inference_response"
         ],
@@ -13183,25 +13220,32 @@
           ]
         },
         "params": {},
-        "prompt_template": {
-          "template": "polish_gate/summarize_experience",
-          "context_keys": [],
-          "input_keys": [],
-          "output": "free_text"
-        },
-        "config": {
-          "temperature": "t*0.5",
-          "effort": 50
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
+        "turn": {
+          "response_shape": "prose",
+          "sections": [
             {
-              "condition": "true",
-              "transition": "end_session"
+              "type": "instruction",
+              "template": "polish_gate/summarize_experience",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
             }
-          ]
+          ],
+          "transitions": {
+            "default": "end_session",
+            "no_answer": "end_session"
+          },
+          "config": {
+            "temperature": "t*0.5",
+            "effort": 50
+          },
+          "retries": 3,
+          "rewind_on_retry": true,
+          "response": {}
         },
+        "config": {},
         "publishes": [
           "experience_summary"
         ],
@@ -13283,16 +13327,18 @@
       },
       "triage_findings": {
         "action": "inference",
-        "description": "Route each finding to a direct fix or a design pass, with its pass description",
+        "description": "Route each finding to a direct fix, a documentation remedy or a design pass, with its pass description",
         "context": {
           "required": [
             "polish_findings"
           ],
           "optional": [
             "project_manifest",
+            "shipped_docs",
             "terminal_output",
             "questionnaire_answers",
-            "experience_summary"
+            "experience_summary",
+            "triage_note"
           ]
         },
         "params": {},
@@ -13303,10 +13349,12 @@
             "existing_architecture",
             "verified_behaviours",
             "project_listing",
+            "project_docs",
             "consumer_session",
             "consumer_answers",
             "experience_summary",
-            "pass_description_rules"
+            "pass_description_rules",
+            "triage_note"
           ],
           "input_keys": [],
           "output": "parsed"
@@ -13381,6 +13429,16 @@
                 "default": ""
               }
             }
+          },
+          {
+            "formatter": "format_project_docs",
+            "output_key": "project_docs",
+            "params": {
+              "source": {
+                "$ref": "context.shipped_docs",
+                "default": {}
+              }
+            }
           }
         ],
         "config": {
@@ -13403,12 +13461,15 @@
       },
       "route_findings": {
         "action": "route_polish_findings",
-        "description": "Parse the triage verdict",
+        "description": "Parse the triage verdict, asking again for an unusable one",
         "context": {
           "required": [
             "inference_response"
           ],
-          "optional": []
+          "optional": [
+            "polish_findings",
+            "triage_attempts"
+          ]
         },
         "params": {},
         "config": {},
@@ -13416,13 +13477,20 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.reask == true",
+              "transition": "triage_findings"
+            },
+            {
               "condition": "true",
               "transition": "gate_done"
             }
           ]
         },
         "publishes": [
-          "triaged_findings"
+          "triaged_findings",
+          "triage_note",
+          "triage_failure",
+          "triage_attempts"
         ],
         "terminal": false
       },
@@ -21316,7 +21384,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -21352,7 +21421,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},
@@ -22785,7 +22855,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -22821,7 +22892,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},
@@ -24254,7 +24326,8 @@
           "polish_findings",
           "consumer_report",
           "experience_summary",
-          "triaged_findings"
+          "triaged_findings",
+          "triage_failure"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -24290,7 +24363,8 @@
             "polish_findings",
             "consumer_report",
             "experience_summary",
-            "triaged_findings"
+            "triaged_findings",
+            "triage_failure"
           ]
         },
         "params": {},

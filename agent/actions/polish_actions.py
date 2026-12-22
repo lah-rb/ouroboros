@@ -19,6 +19,7 @@ import json
 import logging
 from typing import Any
 
+from agent.llm_json import decode_braced
 from agent.markdown_fence import extract_fenced_blocks
 from agent.models import StepInput, StepOutput
 from agent.goal_factory import (
@@ -27,7 +28,7 @@ from agent.goal_factory import (
     pass_criteria_of,
     quality_goal,
 )
-from agent.persistence.models import goal_statement
+from agent.persistence.models import NoteRecord, OperatorWarningTag, goal_statement
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,85 @@ async def action_mark_quality_verified(step_input: StepInput) -> StepOutput:
     )
 
 
+# ── the documentation that shipped ────────────────────────────────────
+
+# Documentation extensions and stems a product actually ships to its users.
+# Deliberately narrow: the polish phase shows the consumer ONLY what shipped
+# with the product, and a broad match here would hand them design notes or a
+# task list, which is the one thing that turns a user back into a developer.
+_DOC_SUFFIXES = (".md", ".rst", ".txt")
+_DOC_STEMS = ("readme", "usage", "manual", "guide", "help", "instructions", "changelog")
+
+
+def _is_shipped_doc(path: str) -> bool:
+    name = str(path).lower().replace("\\", "/").rsplit("/", 1)[-1]
+    return name.endswith(_DOC_SUFFIXES) and name.rsplit(".", 1)[0] in _DOC_STEMS
+
+
+async def action_read_shipped_docs(step_input: StepInput) -> StepOutput:
+    """The product's user-facing documentation, each file's whole text.
+
+    NOT the scan's manifest: its value for a file is the file's SIGNATURE,
+    and a markdown file's signature is its heading outline. The brief author
+    was given that outline under "the documentation that shipped with it"
+    for five polish loops of the qwen3.8 arm (2026-12-21: `# Ashen Hollow /
+    ## Run / ## Commands / ## Files`, never a command), and the consumer was
+    given nothing. This reads the files themselves, through the effects.
+
+    Listed from the workspace, not from the manifest: the scan reads `*.md`
+    but not `*.rst` or `*.txt`, so a README.txt was never in it. Directories
+    the scan excludes (virtual environments, caches, build output) are
+    excluded here too, and a file past the scan's read limit is named with
+    its size rather than read, as the scan treats it.
+
+    Publishes shipped_docs: {path: text}, top-level files first, a README
+    first among them. format_project_docs renders it for every step that
+    shows the docs (the brief author, the consumer's charter, triage), so
+    all of them see the same text.
+    """
+    from agent.actions.refinement_actions import _MAX_FILE_SIZE, _excluded
+
+    effects = step_input.effects
+    if effects is None:
+        return StepOutput(
+            result={"count": 0},
+            observations="No effects — the shipped documentation was not read",
+            context_updates={"shipped_docs": {}},
+        )
+    listing = await effects.list_directory(".", recursive=True)
+    entries = [
+        e
+        for e in listing.entries
+        if e.is_file and not _excluded(e.path) and _is_shipped_doc(e.path)
+    ]
+
+    def _order(e) -> tuple:
+        path = e.path.replace("\\", "/")
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+        return (path.count("/"), stem != "readme", path)
+
+    docs: dict[str, str] = {}
+    for e in sorted(entries, key=_order):
+        size = int(getattr(e, "size", 0) or 0)
+        if size > _MAX_FILE_SIZE:
+            docs[e.path] = (
+                f"(not read here: {size:,} bytes, past the {_MAX_FILE_SIZE:,}-byte "
+                "read limit)"
+            )
+            continue
+        content = await effects.read_file(e.path)
+        docs[e.path] = content.content if content.exists else "(file not readable)"
+    return StepOutput(
+        result={"count": len(docs)},
+        observations=(
+            f"Shipped documentation: {', '.join(docs)}"
+            if docs
+            else "The product shipped no user-facing documentation"
+        ),
+        context_updates={"shipped_docs": docs},
+    )
+
+
 # ── brief authoring ───────────────────────────────────────────────────
 
 
@@ -69,14 +149,22 @@ def _between(text: str, start: str, end: str) -> str:
 
 
 async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
-    """Split the authoring step's output into orientation and questionnaire.
+    """Split the authoring step's output into the consumer's charter and the
+    questionnaire.
 
     They are written in one call so the questions come from the same reading of
     the product as the orientation, but they go to DIFFERENT places: the
-    orientation is all the consumer ever sees, and the questionnaire must not
-    reach them until they have finished. Splitting here is what keeps the
-    questions out of the session that is supposed to be uninfluenced by them.
+    consumer is given the orientation and the product's shipped documentation
+    (consumer_charter) and nothing else, and the questionnaire must not reach
+    them until they have finished. Splitting here is what keeps the questions
+    out of the session that is supposed to be uninfluenced by them.
+
+    The documentation is rendered by format_project_docs over shipped_docs,
+    the formatter and the text the brief author read, verbatim.
     """
+    from agent.formatters import format_project_docs
+    from agent.loader import load_prompt_text
+
     raw = str(step_input.context.get("inference_response") or "")
     brief = _between(raw, "---ORIENTATION---", "---END ORIENTATION---")
     questions = _between(raw, "---QUESTIONNAIRE---", "---END QUESTIONNAIRE---")
@@ -88,15 +176,20 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"ok": False},
             observations="No orientation in the brief — skipping the consumer run",
-            context_updates={"consumer_brief": "", "questionnaire": ""},
+            context_updates={"consumer_charter": "", "questionnaire": ""},
         )
+    docs = format_project_docs({"source": step_input.context.get("shipped_docs")}, {})
+    charter = load_prompt_text("polish_gate/consumer_charter").format(
+        orientation=brief, docs=docs
+    )
     return StepOutput(
         result={"ok": True, "has_questions": bool(questions)},
         observations=(
-            f"Consumer brief ready ({len(brief)} chars)"
+            f"Consumer charter ready ({len(brief)} chars of orientation, "
+            f"{len(docs)} of shipped documentation)"
             + ("" if questions else " — no questionnaire, reflection only")
         ),
-        context_updates={"consumer_brief": brief, "questionnaire": questions},
+        context_updates={"consumer_charter": charter, "questionnaire": questions},
     )
 
 
@@ -193,22 +286,66 @@ async def action_record_answer(step_input: StepInput) -> StepOutput:
 # ── harvest ───────────────────────────────────────────────────────────
 
 
-def _findings(raw: Any) -> list[dict]:
-    """Findings out of polish_conclude's output, tolerant of framing."""
+# Named repairs for a findings reply that is almost JSON, each tried alone on
+# the reply's {...} span (llm_json.decode_braced), and only after the reply
+# failed to decode as written. Not json_repair: given loop 3's triage reply
+# (qwen3.8's open polish arm, 2026-12-21), whose JSON opened `"findings': [`,
+# it read everything up to the next double quote as one key and returned the
+# first finding flattened, the other four gone.
+_FINDINGS_REPAIRS: tuple[tuple[str, str], ...] = (
+    # a key opened with one quote and closed with the other: "findings': [
+    (r"\"(\w+)'(\s*:)", r'"\1"\2'),
+    (r"'(\w+)\"(\s*:)", r'"\1"\2'),
+    # a comma before a closing bracket or brace
+    (r",(\s*[\]}])", r"\1"),
+)
+
+
+def _json_fault(text: str) -> str:
+    """Where ``text`` stops being JSON, for a model to be told: the decoder's
+    message, its line and column, and the line itself."""
+    start, end = text.find("{"), text.rfind("}")
+    span = text[start : end + 1] if 0 <= start < end else text
+    try:
+        json.JSONDecoder(strict=False).decode(span)
+    except json.JSONDecodeError as e:
+        lines = span.splitlines() or [""]
+        line = lines[min(e.lineno, len(lines)) - 1].strip()
+        return f"{e.msg} at line {e.lineno}, column {e.colno}: `{line[:160]}`"
+    return "it holds more than one JSON value"
+
+
+def _findings_reply(raw: Any) -> tuple[list[dict] | None, str]:
+    """The findings a conclude or triage reply carries, or None and why not.
+
+    A reply is read as written; one that does not decode is read again after
+    each named repair (_FINDINGS_REPAIRS). A reply that is not a findings
+    object even then is UNREADABLE, never "no findings": an empty list is a
+    reply that said so (``{"findings": []}``).
+    """
     if isinstance(raw, list):
-        return [f for f in raw if isinstance(f, dict)]
+        return [f for f in raw if isinstance(f, dict)], ""
     text = str(raw or "").strip()
     if not text:
-        return []
+        return None, "the reply was empty"
+    candidate = _fenced_json(text)
     try:
-        parsed = json.loads(_fenced_json(text))
-    except (json.JSONDecodeError, TypeError):
-        return []
+        parsed = json.loads(candidate)
+    except json.JSONDecodeError:
+        parsed = decode_braced(candidate, strict=False, repairs=_FINDINGS_REPAIRS)
+        if parsed is None:
+            return None, f"it is not valid JSON ({_json_fault(candidate)})"
+        logger.info("polish findings: an almost-JSON reply was read after a repair")
     if isinstance(parsed, dict):
-        parsed = parsed.get("findings", parsed.get("goals", []))
-    return (
-        [f for f in parsed if isinstance(f, dict)] if isinstance(parsed, list) else []
-    )
+        parsed = parsed.get("findings", parsed.get("goals"))
+    if not isinstance(parsed, list):
+        return None, 'it has no "findings" list'
+    return [f for f in parsed if isinstance(f, dict)], ""
+
+
+def _findings(raw: Any) -> list[dict]:
+    """Findings out of a conclude or triage reply; [] when unreadable."""
+    return _findings_reply(raw)[0] or []
 
 
 async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
@@ -219,6 +356,17 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     entirely satisfied pass re-enter forever. (This is deliberately NOT the
     vacuous-verification rule, which fails a gate that had zero CHECKABLE
     items; here the checkable item was the session, and it happened.)
+
+    ONLY TRIAGED FINDINGS ARE FILED. When the gate returns no usable triage
+    verdict (triage_failure: a reply neither a named repair nor a re-ask
+    could make usable; or none at all for the findings conclude reported),
+    nothing is filed from this entry, and the operator is told loudly
+    (_triage_failed). The fallback this replaces filed conclude's raw
+    complaints: in complaint phrasing, unrouted, and every functional one
+    without a pass description, against the rule that every functional goal
+    gets one where it is made. On loop 3 of qwen3.8's open polish arm
+    (2026-12-21) its implementer wrote weak checks of its own and loops 4
+    and 5 found the same problem again.
     """
     from agent.actions.mission_actions import _quality_finding_signature
 
@@ -226,32 +374,14 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     if not mission:
         return StepOutput(result={"done": True}, observations="No mission")
 
-    # Prefer the TRIAGED findings: same findings, rephrased as target state
-    # and each carrying a route. Falls back to the blind conclude output when
-    # triage did not run (an older mission, or a flow set without the step) —
-    # those are all "fix", which is exactly the pre-triage behaviour.
     triaged = step_input.context.get("triaged_findings")
+    failure = str(step_input.context.get("triage_failure") or "").strip()
     blind = _findings(step_input.context.get("polish_findings"))
-    if triaged:
-        findings = _findings(triaged)
-    else:
-        findings = blind
-        if blind:
-            # The fallback is CORRECT — never drop a consumer's findings
-            # because a routing step failed — but it must not be quiet. On the
-            # first live entry a formatter bug fed triage an empty list, it
-            # truthfully reported "the user reported nothing", and this
-            # fallback filed the untriaged complaints exactly as before. The
-            # gate looked healthy from every angle: the step ran, it logged,
-            # the goals landed. WARNING, because "triage ran and found
-            # nothing" and "triage produced nothing usable" are the same shape
-            # from outside, and only one of them is fine.
-            logger.warning(
-                "polish harvest: triage produced no routed findings but "
-                "conclude reported %d — filing them UNTRIAGED (complaint "
-                "phrasing, no design routing). Check the triage step.",
-                len(blind),
-            )
+    if blind and not failure and not triaged:
+        failure = "the gate returned no triage verdict"
+    if failure:
+        return _triage_failed(mission, failure, blind)
+    findings = _findings(triaged)
     designed = list(getattr(mission, "polish_designed", None) or [])
     directives: list[str] = []
     existing = {
@@ -276,9 +406,13 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         )
         # The pass description triage wrote from the consumer's session
         # (route_polish_findings has already warned about any functional
-        # finding without one). The untriaged fallback carries none.
+        # finding without one).
         criteria = (pass_criteria_of(finding) or "") if cls == "functional" else ""
-        if str(finding.get("route", "") or "").lower() == "design":
+        route = str(finding.get("route", "") or "").lower()
+        # "docs": a documentation remedy (GoalRecord.docs_remedy). Filed like
+        # a fix; the mark tells the play-test it is checked by reading.
+        docs = route == "docs"
+        if route == "design":
             # Routed to a design pass. It becomes goals in replan, against the
             # architecture, so no goal is filed here — but the signature IS
             # recorded. Without that the finding carries no goal to dedup
@@ -306,6 +440,9 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
                 # finding's repro and evidence the same way).
                 if criteria and getattr(prior, "type", "") == "functional":
                     prior.pass_criteria = criteria
+                    # and so does its remedy: a goal that passed as program
+                    # behaviour may now be a documentation remedy, or back.
+                    prior.docs_remedy = docs
             else:
                 skipped += 1
             continue
@@ -319,6 +456,7 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
                 origin="polish_gate",
                 finding_signature=sig,
                 pass_criteria=criteria,
+                docs_remedy=docs,
             )
         else:
             goal = quality_goal(
@@ -381,7 +519,64 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     )
 
 
-_VALID_ROUTES = ("fix", "design")
+#: The operator-warning tag of _triage_failed's note.
+_POLISH_TRIAGE_TAG: OperatorWarningTag = "polish_triage"
+
+
+def _triage_failed(mission: Any, failure: str, blind: list[dict]) -> StepOutput:
+    """Book a polish entry whose findings could not be triaged, filing none,
+    and tell the operator: an ERROR in the run log and a mission note tagged
+    ``polish_triage`` (`mission status` lists it under "Warnings") that
+    carries conclude's findings verbatim, so nothing the person said is lost.
+
+    Not the alternative of writing each finding's pass description through
+    a second step: the pass description of a polish finding is triage's,
+    the one step that sees the session, the design and the docs together,
+    and a second writer would file complaint-phrased, unrouted goals, the
+    defect triage exists to prevent. A triage that failed its repair and
+    its re-ask is a model fault to see, not to file around. The entry is
+    booked (polish_max_entries bounds the loop either way); quality_verified
+    is left as it is, so a later entry runs a fresh consumer session when
+    the budget allows."""
+    listed = "\n".join(
+        f"- ({f.get('class') or 'functional'}) "
+        f"{str(f.get('description') or f.get('finding') or '').strip()}"
+        for f in blind
+    )
+    message = (
+        f"Polish entry: triage failed ({failure}); none of the "
+        f"{len(blind)} finding(s) the consumer reported was filed."
+    )
+    logger.error("polish harvest: %s", message)
+    mission.notes.append(
+        NoteRecord(
+            content=f"{message}\nWhat the consumer reported:\n{listed or '(nothing)'}",
+            tags=[_POLISH_TRIAGE_TAG, "polish_gate", "triage_findings"],
+            source_flow="polish_gate",
+        )
+    )
+    mission.polish_entries = int(getattr(mission, "polish_entries", 0) or 0) + 1
+    return StepOutput(
+        result={
+            "created": 0,
+            "reopened": 0,
+            "designed": 0,
+            "entry": mission.polish_entries,
+            "triage_failed": True,
+        },
+        observations=message,
+        context_updates={"mission": mission},
+    )
+
+
+_VALID_ROUTES = ("fix", "docs", "design")
+
+# How many times an unusable triage reply is asked for again. One: a reply
+# a named repair cannot read is a model fault, and the second answer to the
+# same request at the same temperature rarely differs from the first in kind
+# (the triage reply is 7k-25k generated tokens on qwen3.8). Past it the gate
+# returns triage_failure.
+_TRIAGE_REASKS = 1
 
 
 async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
@@ -390,7 +585,13 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     Runs after the FIRST project-aware step in the polish flow. Each finding
     comes back rephrased as the target state and carrying a route:
 
-      "fix"    — one clear change; becomes a goal exactly as before.
+      "fix"    — one clear change to what the product does; becomes a goal.
+      "docs"   — the product already does it and its shipped docs or its
+                 help already say how, but the person could not find it: a
+                 change to what the product TELLS its user (the docs, the
+                 help text, one pointer to the help). Becomes a goal marked
+                 as a documentation remedy (GoalRecord.docs_remedy), whose
+                 pass description is checked by reading.
       "design" — compound, structural, or contradicting the architecture;
                  goes to replan for decomposition against it.
 
@@ -408,10 +609,47 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     on its headline alone. A quality finding carries none (quality goals are
     patched, never play-tested).
 
-    Context: inference_response.  Publishes: triaged_findings.
+    A reply that is not a findings object, even after the named repairs
+    (_findings_reply), or that routes none of the findings the person
+    reported, is NEVER read as "nothing found": loop 3 of qwen3.8's open
+    polish arm (2026-12-21) routed all five findings with good pass
+    descriptions in JSON that opened `"findings': [`, and the reply was
+    discarded whole. It is asked for again (result.reask, routed back to
+    triage_findings with triage_note naming what was wrong), _TRIAGE_REASKS
+    times; past that the step publishes triage_failure, the gate returns it,
+    and the harvest acts on it.
+
+    Context: inference_response, polish_findings (conclude's reply, the
+    count a triage must carry), triage_attempts.  Publishes:
+    triaged_findings, triage_note, triage_failure, triage_attempts.
     """
     raw = step_input.context.get("inference_response")
-    findings = _findings(raw)
+    findings, unusable = _findings_reply(raw)
+    reported = len(_findings(step_input.context.get("polish_findings")))
+    if findings is not None and not findings and reported:
+        unusable = (
+            f"it routed none of the {reported} findings the person reported; "
+            "every finding takes a route"
+        )
+    if unusable:
+        attempts = int(step_input.context.get("triage_attempts") or 0) + 1
+        reask = attempts <= _TRIAGE_REASKS
+        logger.warning(
+            "polish triage: reply %d could not be used (%s) — %s",
+            attempts,
+            unusable,
+            "asking again" if reask else "giving up; the gate returns triage_failure",
+        )
+        return StepOutput(
+            result={"count": 0, "design": 0, "docs": 0, "reask": reask},
+            observations=f"triage reply {attempts} unusable: {unusable}",
+            context_updates={
+                "triaged_findings": [],
+                "triage_attempts": attempts,
+                "triage_note": unusable if reask else "",
+                "triage_failure": "" if reask else unusable,
+            },
+        )
     routed: list[dict] = []
     for finding in findings:
         text = str(finding.get("description") or finding.get("finding") or "").strip()
@@ -440,19 +678,20 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
             entry[PASS_CRITERIA_KEY] = criteria or ""
         routed.append(entry)
 
-    n_design = sum(1 for f in routed if f["route"] == "design")
-    logger.info(
-        "polish triage: %d finding(s) — %d fix, %d design",
-        len(routed),
-        len(routed) - n_design,
-        n_design,
-    )
+    n = {r: sum(1 for f in routed if f["route"] == r) for r in _VALID_ROUTES}
+    tally = ", ".join(f"{n[r]} {r}" for r in _VALID_ROUTES)
+    logger.info("polish triage: %d finding(s) — %s", len(routed), tally)
     return StepOutput(
-        result={"count": len(routed), "design": n_design},
-        observations=(
-            f"triage: {len(routed) - n_design} fix, {n_design} design"
-            if routed
-            else "triage: no findings to route"
-        ),
-        context_updates={"triaged_findings": routed},
+        result={
+            "count": len(routed),
+            "design": n["design"],
+            "docs": n["docs"],
+            "reask": False,
+        },
+        observations=(f"triage: {tally}" if routed else "triage: no findings to route"),
+        context_updates={
+            "triaged_findings": routed,
+            "triage_note": "",
+            "triage_failure": "",
+        },
     )

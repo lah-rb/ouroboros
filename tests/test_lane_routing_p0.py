@@ -157,3 +157,36 @@ def test_an_unrouted_domain_warns_once(tmp_path, caplog):
         eff._get_inference("")
     warned = [r for r in caplog.records if "not routed" in r.getMessage()]
     assert a is b and len(warned) == 1 and "curate_remote" in warned[0].getMessage()
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_answered_nothing_keeps_its_thinking(tmp_path):
+    """Loop 2 of qwen3.8's open polish arm (2026-12-21): the consumer's
+    reflection generated 603 tokens, all of them reasoning, and the turn
+    ended inside its unclosed think, so the answer came back "". The record
+    kept neither: thinking was fetched only for a non-empty answer, the one
+    case where it is the whole of what the turn did."""
+    from agent.effects.protocol import InferenceResult
+
+    class _Thought(_Host):
+        async def session_turn(self, session_id, prompt, config_overrides=None, **_):
+            return InferenceResult(
+                text="",
+                tokens_generated=603,
+                generated_tokens=603,
+                reasoning_tokens=603,
+                finished=True,
+                request_id=session_id,
+                session_turn_id=64,
+                end_reason="completed",
+            )
+
+    local = _Thought({"sess-8cb5": "Need write reflection as person."})
+    eff, _ = _effects(tmp_path, local, _Host({}))
+    with step_context("m1", 0, "polish_gate", "summarize_experience"):
+        await eff.session_inference("sess-8cb5", "Now write that reflection.")
+    await eff.history_close("completed")
+    (turn,) = reader.load_turns(str(tmp_path / ".agent"))
+    assert turn["response_content"] == ""
+    assert turn["thinking_content"] == "Need write reflection as person."
+    assert local.asked == ["sess-8cb5"]

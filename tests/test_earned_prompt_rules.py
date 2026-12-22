@@ -1429,6 +1429,47 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="consumer persona: read the note and the shipped documentation first",
+        source=Prompt("personas/consumer"),
+        anchors=("the documentation that shipped", "in your charter"),
+        evidence=(
+            "qwen3.8's open polish arm, tier_20261220-225153 (2026-12-21/22): "
+            "none of 190 consumer turns carried the README, every "
+            "discoverability complaint was judged against no manual, and the "
+            "game came to print its combat commands on every combat turn; the "
+            "operator, 2026-12-22: 'The desire for the challenge is hard to "
+            "see emulated in averages.'"
+        ),
+    ),
+    EarnedRule(
+        rule="polish questionnaire: ask about the product as a whole",
+        source=Prompt("polish_gate/write_brief"),
+        anchors=("hung together as", "overly repetitive or distracting"),
+        evidence=(
+            "the operator, 2026-12-22, from qwen3.8's open polish arm "
+            "(tier_20261220-225153): the questionnaires asked only about the "
+            "domain's parts, while the game came to repeat its command list "
+            "on every combat turn and its location, exits and actions after "
+            "every action."
+        ),
+    ),
+    EarnedRule(
+        rule="polish triage: a discoverability complaint is checked against the docs first",
+        source=Prompt("polish_gate/triage"),
+        anchors=(
+            "Before you write a program-behaviour goal",
+            "Prefer one pointer to instructions repeated",
+            "in the product's own voice",
+        ),
+        evidence=(
+            "qwen3.8's open polish arm, tier_20261220-225153 (2026-12-21/22): "
+            "every remedy was program behaviour, and the game came to print "
+            "'In combat you can: attack Grave Rat, guard, use Bitter Tonic, "
+            "flee.' on every combat turn while its README and `help` already "
+            "listed the commands; the operator's ruling of 2026-12-22."
+        ),
+    ),
+    EarnedRule(
         rule="polish triage: a functional finding's pass description is grounded in the session",
         source=Prompt("polish_gate/triage"),
         anchors=("ALSO CARRIES A PASS DESCRIPTION", "Ground it in that session"),

@@ -13,8 +13,9 @@ content: |-
   - You reach the product by choosing an option below and putting your text in
     it. That wrapper is how this conversation is transported. It is not a
     feature of the software, it belongs to no one, and it is not being judged.
-  - There is no shell and no file access. You have the product and whatever it
-    shipped with, the same as anyone who downloaded it.
+  - There is no shell and no file access. You have the product and the
+    documentation it shipped with (in your charter), the same as anyone who
+    downloaded it.
 
   Stop when you have a real impression of what using this is like — not when
   you have covered everything. You will be asked about the experience

@@ -217,6 +217,46 @@ def test_the_prompts_name_the_block_the_statement_renders():
         assert name in load_prompt_text(prompt), prompt
 
 
+_DOCS_PROMPTS = (
+    "interact/charter_function",
+    "interact/evaluate_rules",
+    "interact/derive_goal_acceptance",
+    "survey/charter",
+    "survey/evaluate_rules",
+    "survey/derive_goal_acceptance",
+)
+
+
+def _prompt_text(prompt: str) -> str:
+    import yaml
+
+    data = yaml.safe_load((ROOT / "prompts" / f"{prompt}.yaml").read_text())
+    if isinstance(data.get("content"), str):
+        return data["content"]
+    return "\n".join(str(s.get("content") or "") for s in data["sections"])
+
+
+def test_a_documentation_remedy_is_marked_by_the_name_the_play_test_reads():
+    """Polish triage's "docs" route (operator, 2026-12-22): a change to what
+    the product tells its user, checked by reading a shipped document or the
+    help. The charter authors, the evaluators and the regression-check
+    derivations read a shipped document as part of the session only for a
+    goal so marked, and give that rule by the marker's name; renaming the
+    marker in code without the prompts fails here."""
+    from agent.persistence.models import DOCS_REMEDY_MARKER
+
+    marked = _goal(docs_remedy=True).statement()
+    assert marked.split("\n")[1] == DOCS_REMEDY_MARKER
+    assert _goal(docs_remedy=True, pass_criteria="").statement() == (
+        f"{HEADLINE}\n{DOCS_REMEDY_MARKER}"
+    )
+    assert DOCS_REMEDY_MARKER not in _goal().statement()
+    name = DOCS_REMEDY_MARKER.strip("-").split(":")[0]
+    assert name == "DOCUMENTATION REMEDY"
+    for prompt in _DOCS_PROMPTS:
+        assert name in _prompt_text(prompt), prompt
+
+
 @pytest.mark.asyncio
 async def test_the_authored_test_brief_states_the_goal():
     goal = _goal(id="g1")

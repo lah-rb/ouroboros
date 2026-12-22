@@ -49,6 +49,12 @@ content: |
     when everything else worked, and a part the session contradicted
     makes it `failed`; name that part in `note`. An instance the block
     names only by its kind may be any instance of that kind.
+  - A goal marked DOCUMENTATION REMEDY changes what the product tells its
+    user. Its turn may be the session's `cat` of the shipped document its
+    PASS DESCRIPTION names, quoted as that turn printed it, or the
+    program's answer to `help`: it is `confirmed` only if that text says
+    what the block requires and doing what it says works as the block
+    requires.
   - Judge each goal only by its own capability: never fail a goal because
     the session did not do something else first.
   - Copy each `goal_id` exactly as the list gives it.

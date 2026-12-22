@@ -62,6 +62,12 @@ content: |
     combines the result with this session's. If the guidance includes
     running a test suite or reading source files, carry its play steps
     and leave those to the framework.
+  - A goal marked DOCUMENTATION REMEDY changes what the product tells its
+    user, not what it does. Where its PASS DESCRIPTION names a document
+    the product ships (its README, a manual), a step reads that document
+    with `cat <path>`, as a user reads what came with the product; its
+    other steps are played in the program as usual (typing `help`,
+    following what the document or the help says to do).
 
   ## PASS CRITERIA
   When the test objective carries a PASS DESCRIPTION block, draw this

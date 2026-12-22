@@ -150,6 +150,7 @@ def functional_goal(
     verification_evidence: str = "",
     capability_absent: bool = False,
     pass_criteria: str = "",
+    docs_remedy: bool = False,
 ) -> GoalRecord:
     """A user-facing behaviour to verify (or, capability_absent, to build).
 
@@ -162,7 +163,9 @@ def functional_goal(
     description is the headline; pass_criteria what a session must show for
     the goal to count as passed (GoalRecord.pass_criteria). The design
     derivation, the directive planner and polish triage write both;
-    GoalRecord.statement() renders them for a model.
+    GoalRecord.statement() renders them for a model. docs_remedy: polish
+    triage's "docs" route, a change to what the product tells its user
+    rather than to what it does (GoalRecord.docs_remedy).
     """
     text = _validate(description, origin, finding_signature)
     return GoalRecord(
@@ -177,6 +180,7 @@ def functional_goal(
         repro_commands=[str(c) for c in (repro_commands or []) if str(c).strip()],
         verification_evidence=str(verification_evidence or ""),
         capability_absent=bool(capability_absent),
+        docs_remedy=bool(docs_remedy),
     )
 
 

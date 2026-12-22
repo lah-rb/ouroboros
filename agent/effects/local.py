@@ -344,7 +344,18 @@ class LocalEffects:
             return
         try:
             thinking = ""
-            if self.capture_thinking and getattr(result, "text", None):
+            # Whenever the call generated anything, its answer empty or not.
+            # A turn that ended inside its reasoning answers "" and its
+            # thinking is the whole of what it did: the summary of loop 2 of
+            # qwen3.8's open polish arm (2026-12-21) was recorded as 603
+            # tokens and nothing, while the server held 2,798 characters of
+            # its plan and the start of a draft, inside an unclosed think.
+            generated = int(
+                getattr(result, "generated_tokens", 0)
+                or getattr(result, "tokens_generated", 0)
+                or 0
+            )
+            if self.capture_thinking and generated > 0:
                 # Correlate on the session id for session turns and the
                 # client-minted request id for stateless calls; fall back to
                 # "the most recent generation" only when the id yields nothing.

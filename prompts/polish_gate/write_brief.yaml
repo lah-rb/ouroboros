@@ -43,6 +43,12 @@ sections:
     the product does not do that they wanted, and one that asks what, if
     anything, they would change first.
 
+    Ask about the product as a whole as well: whether it hung together as
+    one thing, and whether anything felt overly repetitive or distracting.
+    The questions are put to the user only after they have finished, so
+    asking these tells them nothing about what to notice while using it;
+    the orientation still must not.
+
     Every question must be answerable by someone who used the product and
     never saw its code.
   cache: true
@@ -81,7 +87,8 @@ sections:
 - id: docs
   content: |
     The documentation that shipped with it — this, and only this, is what the
-    user will be allowed to read:
+    user will be allowed to read. They are given it verbatim, below your
+    orientation:
     {context.project_docs}
 - id: entry
   content: |

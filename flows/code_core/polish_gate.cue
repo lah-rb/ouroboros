@@ -11,8 +11,14 @@
 //   1. The brief author sees the project but NOT the mission objective. The
 //      original prompt is what turns a consumer back into a developer
 //      checking whether the spec was met.
-//   2. The consumer sees the brief and the product's own shipped docs, and
-//      nothing else. No source, no shell, no objective.
+//   2. The consumer is given the brief and the product's own shipped docs,
+//      verbatim, in its charter (split_brief: format_project_docs over
+//      shipped_docs, the text the brief author read), and nothing else. No
+//      source, no shell, no objective. The docs are given because a model
+//      cannot credibly play a user who would rather figure a product out
+//      than read its manual (operator, 2026-12-22: "The desire for the
+//      challenge is hard to see emulated in averages"); without them every
+//      discoverability complaint was judged against no manual.
 //   3. The consumer is never told what to look for. A user told what to
 //      notice is not a user.
 //
@@ -46,8 +52,13 @@ polish_gate: #FlowDefinition & {
 		polish_findings:    {type: "string", from: "context.polish_findings",    optional: true}
 		// The triage verdict: the same findings, rephrased as target state and
 		// each carrying its route and, a functional one, its pass description.
-		// harvest prefers this over polish_findings.
+		// The harvest files only these; polish_findings reach the operator,
+		// verbatim, when no usable verdict came back (triage_failure below).
 		triaged_findings:   {type: "string", from: "context.triaged_findings",   optional: true}
+		// Why no triage verdict could be used, after the named repairs and a
+		// re-ask (route_polish_findings); "" when one was. The harvest reads
+		// it so an unusable verdict is never taken for "nothing found".
+		triage_failure: {type: "string", from: "context.triage_failure", optional: true}
 		consumer_report:    {type: "string", from: "context.questionnaire_report", optional: true}
 		experience_summary: {type: "string", from: "context.experience_summary",  optional: true}
 	}
@@ -65,10 +76,26 @@ polish_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.file_count > 0", transition: "write_brief"},
+					{condition: "result.file_count > 0", transition: "read_docs"},
 					{condition: "true", transition: "gate_empty"},
 				]
 			}
+		}
+
+		// The shipped documentation, each file's whole text. Not the scan's
+		// manifest: it holds a file's signature, and a markdown file's
+		// signature is its heading outline. format_project_docs renders this
+		// for every step that shows the docs.
+		read_docs: #StepDefinition & {
+			action:      "read_shipped_docs"
+			description: "Read the documentation that shipped with the product"
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "true", transition: "write_brief"},
+				]
+			}
+			publishes: ["shipped_docs"]
 		}
 
 		// The brief author has the project in front of it and NOT the mission
@@ -77,7 +104,7 @@ polish_gate: #FlowDefinition & {
 		write_brief: #StepDefinition & {
 			action:      "inference"
 			description: "Write the consumer's orientation and their questionnaire"
-			context: required: ["project_manifest"]
+			context: required: ["project_manifest", "shipped_docs"]
 			prompt_template: {
 				template:     "polish_gate/write_brief"
 				output:       "parsed"
@@ -93,7 +120,7 @@ polish_gate: #FlowDefinition & {
 				{
 					formatter:  "format_project_docs"
 					output_key: "project_docs"
-					params: source: {$ref: "context.project_manifest"}
+					params: source: {$ref: "context.shipped_docs"}
 				},
 			]
 			// MEDIUM: authoring a brief and a domain-specific question set —
@@ -111,8 +138,8 @@ polish_gate: #FlowDefinition & {
 
 		split_brief: #StepDefinition & {
 			action:      "split_consumer_brief"
-			description: "Separate the orientation from the questionnaire"
-			context: required: ["inference_response"]
+			description: "Separate the consumer's charter (orientation and shipped docs) from the questionnaire"
+			context: required: ["inference_response", "shipped_docs"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -123,16 +150,16 @@ polish_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_empty"},
 				]
 			}
-			publishes: ["consumer_brief", "questionnaire"]
+			publishes: ["consumer_charter", "questionnaire"]
 		}
 
 		consumer_run: #StepDefinition & {
 			action:      "flow"
 			flow:        "consumer_session"
 			description: "The consumer uses the product"
-			context: required: ["consumer_brief"]
+			context: required: ["consumer_charter"]
 			input_map: {
-				execution_persona: {$ref: "context.consumer_brief"}
+				execution_persona: {$ref: "context.consumer_charter"}
 				working_directory: {$ref: "input.working_directory"}
 				// The product's own entry point. NOT effective_smoke_command,
 				// which is the piped self-terminating form — a consumer needs
@@ -178,25 +205,35 @@ polish_gate: #FlowDefinition & {
 				// reasoning behind it, is already in this KV.
 				optional: ["inference_session_id"]
 			}
-			prompt_template: {
-				template:     "polish_gate/ask_question"
-				output:       "free_text"
-				context_keys: ["question_current"]
-				input_keys: []
-			}
-			// MEDIUM (2026-08-16): a substantive account of an experience, not a menu
-			// pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): recall in
-			// the consumer's own voice, once per question; the pipeline's judgement
-			// happens later (conclude, triage_findings). Deep thinking pulls a user's
-			// account toward a reviewer's (policy §(g)).
-			config: effort:      10
-			config: temperature: "t*1.0"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "record_answer"},
+			// A prose TURN, so an empty answer is never recorded as the
+			// person's: it is taken back (rewind_on_retry) and asked again.
+			// Loop 2 of qwen3.8's open polish arm (2026-12-21): this turn's
+			// fifth answer generated 585 tokens and ended inside its unclosed
+			// think, the answer came back "", and the report recorded "(no
+			// answer given)" while the failed turn stayed in the session.
+			turn: #Turn & {
+				response_shape: "prose"
+				sections: [
+					{type: "instruction", template: "polish_gate/ask_question"},
+					{type: "envelope"},
 				]
+				response: {}
+				transitions: {
+					default: "record_answer"
+					// Every attempt empty: recorded as no answer, and the
+					// questionnaire goes on.
+					no_answer: "record_answer"
+				}
+				// MEDIUM (2026-08-16): a substantive account of an experience, not a menu
+				// pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
+				// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): recall in
+				// the consumer's own voice, once per question; the pipeline's judgement
+				// happens later (conclude, triage_findings). Deep thinking pulls a user's
+				// account toward a reviewer's (policy §(g)).
+				config: effort:      10
+				config: temperature: "t*1.0"
+				retries:         3
+				rewind_on_retry: true
 			}
 			publishes: ["inference_response"]
 		}
@@ -220,24 +257,34 @@ polish_gate: #FlowDefinition & {
 
 		// Also inside the consumer's session: this is a look back over what
 		// they did and thought, not a re-read of the transcript.
+		//
+		// A prose TURN, so an empty reflection is taken back and asked again,
+		// never handed to conclude and triage as the person's (loop 2 of
+		// qwen3.8's open polish arm, 2026-12-21: 603 tokens, all of them
+		// reasoning, the turn ended on the model's own stop token inside its
+		// unclosed think, and experience_summary was saved empty).
 		summarize_experience: #StepDefinition & {
 			action:      "inference"
 			description: "The consumer reflects on the whole experience"
 			context: optional: ["inference_session_id"]
-			prompt_template: {
-				template:     "polish_gate/summarize_experience"
-				output:       "free_text"
-				context_keys: []
-				input_keys: []
-			}
-			// MEDIUM: reflection — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			config: effort:      50
-			config: temperature: "t*0.5"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "end_session"},
+			turn: #Turn & {
+				response_shape: "prose"
+				sections: [
+					{type: "instruction", template: "polish_gate/summarize_experience"},
+					{type: "envelope"},
 				]
+				response: {}
+				transitions: {
+					default: "end_session"
+					// Every attempt empty: conclude reads the answers alone
+					// (experience_summary is optional there).
+					no_answer: "end_session"
+				}
+				// MEDIUM: reflection — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
+				config: effort:      50
+				config: temperature: "t*0.5"
+				retries:         3
+				rewind_on_retry: true
 			}
 			publishes: ["experience_summary"]
 		}
@@ -312,16 +359,25 @@ polish_gate: #FlowDefinition & {
 		// record_answer keeps, NOT read from context.questionnaire_report: that
 		// key holds conclude's reply, because the runtime publishes an
 		// inference step's response under every key the step publishes.
+		//
+		// And it is given the shipped documentation (operator, 2026-12-22),
+		// by the formatter the brief author and the consumer's charter use:
+		// a complaint about not knowing what to type is checked against it,
+		// and the docs or the help already answering it make a "docs" route,
+		// a change to what the product tells its user, checked by reading.
 		triage_findings: #StepDefinition & {
 			action:      "inference"
-			description: "Route each finding to a direct fix or a design pass, with its pass description"
+			description: "Route each finding to a direct fix, a documentation remedy or a design pass, with its pass description"
 			context: {
 				required: ["polish_findings"]
 				optional: [
-					"project_manifest",
+					"project_manifest", "shipped_docs",
 					// The consumer's session (consumer_run), their answers
 					// (record_answer) and their reflection (summarize_experience).
 					"terminal_output", "questionnaire_answers", "experience_summary",
+					// Set by route_findings when it asks again: what was wrong
+					// with the previous reply.
+					"triage_note",
 				]
 			}
 			prompt_template: {
@@ -329,7 +385,8 @@ polish_gate: #FlowDefinition & {
 				output:       "parsed"
 				context_keys: [
 					"consumer_findings", "existing_architecture", "verified_behaviours", "project_listing",
-					"consumer_session", "consumer_answers", "experience_summary", "pass_description_rules",
+					"project_docs", "consumer_session", "consumer_answers", "experience_summary",
+					"pass_description_rules", "triage_note",
 				]
 				input_keys: []
 			}
@@ -380,6 +437,11 @@ polish_gate: #FlowDefinition & {
 					output_key: "project_listing"
 					params: source: {$ref: "context.project_manifest", default: ""}
 				},
+				{
+					formatter:  "format_project_docs"
+					output_key: "project_docs"
+					params: source: {$ref: "context.shipped_docs", default: {}}
+				},
 			]
 			// HIGH: routing decides whether a finding becomes one goal or a
 			// decomposition pass, and a wrong route either strands a compound
@@ -396,17 +458,27 @@ polish_gate: #FlowDefinition & {
 			publishes: ["inference_response"]
 		}
 
+		// A reply that is almost JSON is read after a named repair; one that
+		// cannot be read, or routes none of the person's findings, is asked
+		// for again, once, never taken for "nothing found" (loop 3 of the
+		// qwen3.8 arm, 2026-12-21: five findings routed in JSON that opened
+		// `"findings': [`, discarded whole). Past the re-ask the gate returns
+		// triage_failure.
 		route_findings: #StepDefinition & {
 			action:      "route_polish_findings"
-			description: "Parse the triage verdict"
-			context: required: ["inference_response"]
+			description: "Parse the triage verdict, asking again for an unusable one"
+			context: {
+				required: ["inference_response"]
+				optional: ["polish_findings", "triage_attempts"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "result.reask == true", transition: "triage_findings"},
 					{condition: "true", transition: "gate_done"},
 				]
 			}
-			publishes: ["triaged_findings"]
+			publishes: ["triaged_findings", "triage_note", "triage_failure", "triage_attempts"]
 		}
 
 		gate_done: #StepDefinition & _templates.terminal_success

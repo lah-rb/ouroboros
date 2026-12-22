@@ -157,12 +157,11 @@ def test_schema_sections_carry_their_file():
 
 def test_docs_beyond_the_share_are_named_with_their_size():
     _served(4000)  # share ≈ 3,000 chars
-    manifest = {
+    shipped = {
         "README.md": "# Play\n" + "Type north to go north.\n" * 100,  # ~2.4k
         "docs/manual.md": "# Manual\n" + "m" * 2000,
-        "main.py": "def main(): ...",
     }
-    out = format_project_docs({"source": manifest}, {})
+    out = format_project_docs({"source": shipped}, {})
     assert out.startswith("--- README.md ---")
     assert "Type north to go north." in out
     assert "docs/manual.md (2,009 chars)" in out

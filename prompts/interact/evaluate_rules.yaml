@@ -34,6 +34,12 @@ content: |
     everything else worked; name that part in the summary as the unmet
     expectation. An instance the block names only by its kind may be
     any instance of that kind.
+  - A goal marked DOCUMENTATION REMEDY changes what the product tells its
+    user. Reading the shipped document its PASS DESCRIPTION names (the
+    session's `cat` of it) is part of what the user did, and the text the
+    session showed is what the product told them: the goal is met only if
+    that text, or the program's own `help`, says what the block requires,
+    and doing what it says works as the block requires.
   - A reproduction sequence in the objective names ONE route to the
     behavior, not the only acceptable one. If the session exercised the
     same capability with a different instance — another item, room, or

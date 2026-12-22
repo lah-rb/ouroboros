@@ -132,13 +132,22 @@ def test_harvest_lands_functional_goals_and_forces_a_re_gate():
 
     m = _mission(top_phase="polish")
     m.quality_verified = True
-    findings = (
-        '[{"description": "the help text never mentions save", "class": "functional"},'
-        ' {"description": "the prose is flat in the second room", "class": "quality"}]'
-    )
+    triaged = [
+        {
+            "description": "the help text mentions saving",
+            "class": "functional",
+            "route": "fix",
+            "pass_criteria": "The user types `help`; its answer names `save`.",
+        },
+        {
+            "description": "the second room's prose is as vivid as the first's",
+            "class": "quality",
+            "route": "fix",
+        },
+    ]
     asyncio.run(
         action_harvest_polish_findings(
-            StepInput(context={"mission": m, "polish_findings": findings}, params={})
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     landed = [g for g in m.goals if g.origin == "polish_gate"]
@@ -154,17 +163,17 @@ def test_a_repeated_finding_reopens_rather_than_duplicating():
     from agent.models import StepInput
 
     m = _mission(top_phase="polish", polish_max_entries=2)
-    finding = '[{"description": "the help text never mentions save"}]'
+    triaged = [{"description": "the help text mentions saving", "route": "fix"}]
     asyncio.run(
         action_harvest_polish_findings(
-            StepInput(context={"mission": m, "polish_findings": finding}, params={})
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     for g in m.goals:
         g.status = "complete"
     asyncio.run(
         action_harvest_polish_findings(
-            StepInput(context={"mission": m, "polish_findings": finding}, params={})
+            StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     polish_goals = [g for g in m.goals if g.origin == "polish_gate"]
@@ -353,27 +362,35 @@ def test_a_design_finding_is_not_re_routed_on_a_later_entry():
     assert m.polish_entries == 2
 
 
-def test_untriaged_findings_still_land_as_before():
-    """A mission that predates triage, or a flow set without the step, must
-    behave exactly as it did — every finding a fix goal."""
+def test_findings_without_a_triage_verdict_file_nothing_and_warn_the_operator():
+    """The untriaged fallback filed conclude's raw complaints, every
+    functional one without a pass description (loop 3 of qwen3.8's open
+    polish arm, 2026-12-21). Without a verdict nothing is filed; the findings
+    go to the operator, verbatim, under "Warnings"."""
     import asyncio
 
     from agent.actions.polish_actions import action_harvest_polish_findings
     from agent.models import StepInput
+    from agent.persistence.models import OPERATOR_WARNING_TAGS
 
     m = _mission(top_phase="polish")
+    m.quality_verified = True
     findings = (
         '[{"description": "the help text never mentions save", "class": "functional"}]'
     )
-    asyncio.run(
+    out = asyncio.run(
         action_harvest_polish_findings(
             StepInput(context={"mission": m, "polish_findings": findings}, params={})
         )
     )
-    assert [g.description for g in m.goals if g.origin == "polish_gate"] == [
-        "the help text never mentions save"
-    ]
+    assert out.result["triage_failed"] is True
+    assert not [g for g in m.goals if g.origin == "polish_gate"]
     assert not m.pending_directive
+    (note,) = m.notes
+    assert set(note.tags) & set(OPERATOR_WARNING_TAGS)
+    assert "the help text never mentions save" in note.content
+    assert m.polish_entries == 1, "the entry is booked"
+    assert m.quality_verified is True, "nothing landed, nothing to re-gate"
 
 
 def test_the_formatter_accepts_the_raw_string_conclude_emits():
@@ -392,9 +409,9 @@ def test_the_formatter_accepts_the_raw_string_conclude_emits():
     assert "reported nothing" not in out
 
 
-def test_an_empty_triage_falls_back_loudly(caplog):
-    """The fallback must stay — never drop a consumer's findings — but it must
-    be visible, or a broken triage is indistinguishable from a clean run."""
+def test_a_failed_triage_files_nothing_and_says_why(caplog):
+    """The gate's triage_failure (a reply no named repair or re-ask made
+    usable) is never taken for "nothing found", and never filed around."""
     import asyncio
     import logging
 
@@ -405,7 +422,7 @@ def test_an_empty_triage_falls_back_loudly(caplog):
     findings = (
         '[{"description": "the help text never mentions save", "class": "functional"}]'
     )
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.ERROR):
         asyncio.run(
             action_harvest_polish_findings(
                 StepInput(
@@ -413,13 +430,15 @@ def test_an_empty_triage_falls_back_loudly(caplog):
                         "mission": m,
                         "polish_findings": findings,
                         "triaged_findings": [],
+                        "triage_failure": "it is not valid JSON (the fault)",
                     },
                     params={},
                 )
             )
         )
-    assert [g for g in m.goals if g.origin == "polish_gate"], "findings must survive"
-    assert any("UNTRIAGED" in r.message for r in caplog.records)
+    assert not m.goals
+    assert "it is not valid JSON (the fault)" in m.notes[0].content
+    assert any("triage failed" in r.message for r in caplog.records)
 
 
 # ── pass descriptions, written from the consumer's session ────────────
@@ -662,11 +681,13 @@ def test_the_triage_prompts_example_files_goals_with_their_pass_descriptions():
     _harvest(m, routed)
 
     fixes = [e for e in entries if e["route"] == "fix" and e["class"] == "functional"]
+    docs = [e for e in entries if e["route"] == "docs"]
     designs = [e for e in entries if e["route"] == "design"]
-    assert fixes and designs
+    assert fixes and docs and designs
     filed = {g.description: g for g in m.goals if g.type == "functional"}
-    for e in fixes:
+    for e in fixes + docs:
         assert filed[e["description"]].pass_criteria == e["pass_criteria"]
+        assert filed[e["description"]].docs_remedy is (e in docs)
     for e in designs:
         assert e["pass_criteria"] in m.pending_directive
 
@@ -729,17 +750,20 @@ _AUTHORED = (
 
 @pytest.mark.asyncio
 async def test_the_brief_and_the_questions_go_to_different_places():
-    """Written in one call, split here: the orientation is all the consumer
-    sees, and the questions must not reach the session they would influence."""
+    """Written in one call, split here: the orientation (with the shipped
+    docs) is all the consumer is given, and the questions must not reach the
+    session they would influence."""
     from agent.actions.polish_actions import action_split_consumer_brief
 
-    out = await action_split_consumer_brief(_step({"inference_response": _AUTHORED}))
+    out = await action_split_consumer_brief(
+        _step({"inference_response": _AUTHORED, "shipped_docs": {}})
+    )
     assert out.result == {"ok": True, "has_questions": True}
-    brief = out.context_updates["consumer_brief"]
+    charter = out.context_updates["consumer_charter"]
     questions = out.context_updates["questionnaire"]
-    assert brief == "You bought a lighthouse game. Type `help`."
-    assert "confused" in questions and "confused" not in brief
-    assert "notes the authoring step" not in brief + questions
+    assert charter.startswith("You bought a lighthouse game. Type `help`.\n")
+    assert "confused" in questions and "confused" not in charter
+    assert "notes the authoring step" not in charter + questions
 
 
 @pytest.mark.asyncio
@@ -749,7 +773,7 @@ async def test_a_brief_without_an_orientation_spends_the_entry():
     raw = "---QUESTIONNAIRE---\n1. Anything?\n---END QUESTIONNAIRE---\n"
     out = await action_split_consumer_brief(_step({"inference_response": raw}))
     assert out.result == {"ok": False}
-    assert out.context_updates == {"consumer_brief": "", "questionnaire": ""}
+    assert out.context_updates == {"consumer_charter": "", "questionnaire": ""}
 
 
 @pytest.mark.asyncio
