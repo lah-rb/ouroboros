@@ -2889,8 +2889,20 @@ async def _run_vision_batched(
                 log.error("batched vision install failed (%s) — not served", exc)
                 stats["failed"] += 1
                 raise
-            except Exception:
-                log.exception("batched vision failed — not served")
+            except Exception as exc:
+                if backend.has_shut_down():
+                    # The model went under the request (an unload, a swap, a
+                    # stop): its code says why, and the traceback says nothing
+                    # more. ONE line a page (2026-12-21: there were three, two
+                    # with tracebacks).
+                    log.error(
+                        "batched vision: not served, %s went under it (%s: %s)",
+                        mcfg.name,
+                        type(exc).__name__,
+                        exc,
+                    )
+                else:
+                    log.exception("batched vision failed — not served")
                 stats["failed"] += 1
                 raise
             finally:
@@ -2907,7 +2919,11 @@ async def _run_vision_batched(
                             )
                         )
                     except Exception:  # noqa: BLE001
-                        log.exception("batched vision: seat scrub failed")
+                        # A seat whose model went (the backend shut down) has
+                        # nothing left to scrub, and the request's own line
+                        # said so; a real scrub failure is an ERROR.
+                        if not backend.has_shut_down():
+                            log.exception("batched vision: seat scrub failed")
                     await backend.release_instance(instance)
     finally:
         phases.end()

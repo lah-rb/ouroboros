@@ -1635,6 +1635,10 @@ class LlamaCppBackend:
             )
         return self._resident_name
 
+    def has_shut_down(self) -> bool:
+        """Whether shutdown() has begun (it is never undone)."""
+        return self._shut_down.is_set()
+
     def no_engine_error(self, not_up: str) -> BaseException:
         """What a request that reaches this backend with no engine to run on
         is refused with. After shutdown(), what the engine answered its own
@@ -4076,6 +4080,14 @@ class LlamaCppBackend:
         is handled by generation_guard, not here. A decode-poisoned context
         heals through the engine's rebuild, not here."""
         seat = inst
+        if self._shut_down.is_set():
+            # The seat went with the engine (an unload, a swap, a stop): there
+            # is no sequence to clear and no queue to put it on. Until
+            # 2026-12-21 each request the shutdown cut short logged a WARNING
+            # here ("seat clear failed on release").
+            seat._leased_at = None
+            self._checked_out = max(0, self._checked_out - 1)
+            return
         if chaos.armed("leak_seat") and chaos.take(
             "leak_seat",
             f"seat seq {seat.seq}'s release skipped: left for the reaper",

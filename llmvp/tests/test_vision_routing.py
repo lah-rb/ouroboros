@@ -20,6 +20,8 @@ model without one serves no vision request.
 from __future__ import annotations
 
 import asyncio
+import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -364,3 +366,96 @@ def test_a_seat_released_still_ends_the_wait_and_a_full_wait_is_still_busy():
         return got, got2, await b._wait_for_seat(b._pool_queue, 1.0, "vision")
 
     assert asyncio.run(scenario()) == ("seat", "seat2", "seat3")
+
+
+# ── one log line a page when the model goes (2026-12-21) ─────────────────
+#
+# A page in flight when ovis was unloaded on the rig logged an ERROR with a
+# traceback for the request, a second ERROR with a traceback ("seat scrub
+# failed": the scrub asked the engine that had just shut down) and a WARNING
+# ("seat clear failed on release").
+
+
+class _ShutEngine:
+    """The rig's engine, refusing control work once the backend has shut down
+    (as BatchedEngine.control does after its shutdown); ``scrub_raises``: the
+    second control call (the scrub, after the head) fails on its own."""
+
+    def __init__(self, backend, scrub_raises=None):
+        self.backend, self.scrub_raises, self.calls = backend, scrub_raises, 0
+
+    def control(self, fn):
+        from concurrent.futures import Future
+
+        from core.errors import ModelUnloaded
+
+        self.calls += 1
+        if self.backend.has_shut_down():
+            raise ModelUnloaded("paddle-ocr-vl")
+        if self.calls == 2 and self.scrub_raises is not None:
+            raise self.scrub_raises
+        fut = Future()
+        fut.set_result(None)
+        return fut
+
+
+def _records(caplog, at=logging.WARNING):
+    return [r for r in caplog.records if r.levelno >= at]
+
+
+def test_a_page_whose_model_went_under_it_logs_one_line(monkeypatch, caplog):
+    import core.inference as ci
+    from core.errors import ModelUnloaded
+
+    async def _unloaded_mid_decode(**kw):
+        rig.backend._shut_down.set()
+        raise ModelUnloaded("paddle-ocr-vl")
+
+    rig = batched_vision_rig(monkeypatch, _unloaded_mid_decode)
+    _serving(rig, "paddle-ocr-vl")
+    rig.backend._engine = _ShutEngine(rig.backend)
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(ModelUnloaded):
+            asyncio.run(
+                ci._run_vision_batched(
+                    rig.backend, rig.mcfg, rig.msgs, None, [], 64, 0.0
+                )
+            )
+    (line,) = _records(caplog)
+    assert line.levelno == logging.ERROR and line.exc_info is None
+    assert "paddle-ocr-vl went under it" in line.getMessage()
+    assert "ModelUnloaded" in line.getMessage()
+
+
+def test_a_real_scrub_failure_is_still_an_error_with_its_traceback(monkeypatch, caplog):
+    import core.inference as ci
+
+    async def _answer(**kw):
+        return "text"
+
+    rig = batched_vision_rig(monkeypatch, _answer)
+    _serving(rig, "paddle-ocr-vl")
+    rig.backend._engine = _ShutEngine(
+        rig.backend, RuntimeError("seq 3 would not clear")
+    )
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(
+            ci._run_vision_batched(rig.backend, rig.mcfg, rig.msgs, None, [], 64, 0.0)
+        )
+    (line,) = _records(caplog)
+    assert line.getMessage() == "batched vision: seat scrub failed"
+    assert line.levelno == logging.ERROR and line.exc_info is not None
+
+
+def test_a_seat_given_back_after_the_shutdown_is_let_go_quietly(caplog):
+    async def scenario():
+        b = _waiting_backend(1.0, resident_name="paddle-ocr-vl")
+        b._checked_out = 1
+        await b.shutdown()
+        with caplog.at_level(logging.DEBUG):
+            await b.release_instance(SimpleNamespace(seq=0, _leased_at=1.0))
+        return b
+
+    b = asyncio.run(scenario())
+    assert _records(caplog) == []
+    assert b._checked_out == 0

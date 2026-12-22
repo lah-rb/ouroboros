@@ -1610,9 +1610,11 @@ def batched_vision_rig(monkeypatch, generate, pool=None, *, max_streams=3):
         _engine = _Engine()
         _vision_batched_stats = None  # the batched path's counters, as declared
         _vision_installing: set = set()
-        # never shut down: the real refusal of a request with no engine
+        # not shut down until a test sets it: the real refusal of a request
+        # with no engine, and the real answer to "has it shut down"
         _shut_down = asyncio.Event()
         no_engine_error = LlamaCppBackend.no_engine_error
+        has_shut_down = LlamaCppBackend.has_shut_down
         _primary_instance = SimpleNamespace(
             _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
         )
