@@ -1604,10 +1604,15 @@ def batched_vision_rig(monkeypatch, generate, pool=None, *, max_streams=3):
 
     encoders = pool if pool is not None else _Pool()
 
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
     class _Backend:
         _engine = _Engine()
         _vision_batched_stats = None  # the batched path's counters, as declared
         _vision_installing: set = set()
+        # never shut down: the real refusal of a request with no engine
+        _shut_down = False
+        no_engine_error = LlamaCppBackend.no_engine_error
         _primary_instance = SimpleNamespace(
             _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
         )

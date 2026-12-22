@@ -172,8 +172,9 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from core.errors import PromptTooLarge, RetryShortly
+from core.errors import ModelUnloaded, PromptTooLarge, RetryShortly
 from inference import chaos
+from inference.capacity import PRIMARY
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
     TokenPipeline,
@@ -415,6 +416,19 @@ class RetriableEngineError(RetryShortly):
     """A shared-context failure killed this stream through no fault of its
     own (latch rebuild, KV-pressure eviction). Safe to retry once the
     engine reports healthy (code RETRIABLE, core/errors.py)."""
+
+
+def shutdown_error(model_name: str) -> BaseException:
+    """What work an engine still holds when it shuts down is answered with,
+    and what it refuses afterwards: by whose engine it is
+    (EngineOptions.model_name). The primary's shuts down for a swap or a
+    stop, and the same request may be served after either: RETRIABLE. A hot
+    secondary's shuts down because the model was unloaded (unloadModel, or
+    the server stopping), and a retry could only fail: ModelUnloaded, code
+    MODEL_NOT_LOADED (2026-12-21; it was RETRIABLE)."""
+    if model_name == PRIMARY:
+        return RetriableEngineError("engine shut down")
+    return ModelUnloaded(model_name)
 
 
 class OutputBridge:
@@ -1305,10 +1319,10 @@ class BatchedEngine:
         req.request_id = req.request_id or stream_id
         req._stream_id = stream_id  # type: ignore[attr-defined]
         with self._wake:
-            if self._shutdown or self._fatal is not None:
-                raise RetriableEngineError(
-                    f"engine unavailable ({self._fatal or 'shut down'})"
-                )
+            if self._shutdown:
+                raise shutdown_error(self.options.model_name)
+            if self._fatal is not None:
+                raise RetriableEngineError(f"engine unavailable ({self._fatal})")
             self._join_inbox.append(req)
             self._wake.notify_all()
         return stream_id
@@ -1331,7 +1345,7 @@ class BatchedEngine:
         fut: concurrent.futures.Future = concurrent.futures.Future()
         with self._wake:
             if self._shutdown:
-                raise RetriableEngineError("engine is shut down")
+                raise shutdown_error(self.options.model_name)
             self._control_inbox.append((fn, fut))
             self._wake.notify_all()
         return fut
@@ -1424,8 +1438,10 @@ class BatchedEngine:
                     self._clean_steps_since_pressure = 0
                     self._consecutive_pressure = 0
                 if self._shutdown:
+                    # A secondary's work fails MODEL_NOT_LOADED: its model
+                    # is gone (shutdown_error).
                     self._answer_everyone_at_shutdown(
-                        RetriableEngineError("engine shut down")
+                        shutdown_error(self.options.model_name)
                     )
                     return
                 if self._paused:

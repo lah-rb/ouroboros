@@ -17,7 +17,7 @@ from typing import Any, AsyncGenerator, List, Optional, Tuple
 
 # Local imports
 from core.config import ActiveConfigView, get_config
-from core.errors import PromptTooLarge, RetryShortly, SeatBusy
+from core.errors import PromptTooLarge, SeatBusy
 from inference.backends.factory import get_backend, initialize_backend_async
 from inference.generate_options import GenerateOptions
 from inference.repetition import DegenerateGenerationError
@@ -2702,7 +2702,9 @@ async def _run_vision_batched(
 
     engine = backend._engine
     if engine is None:
-        raise RetryShortly(f"{mcfg.name}: its batched engine is not up yet")
+        # Not up yet, or gone: a secondary unloaded since this request was
+        # routed to it is MODEL_NOT_LOADED (backend.no_engine_error).
+        raise backend.no_engine_error(f"{mcfg.name}: its batched engine is not up yet")
     stats = backend._vision_batched_stats
     if stats is None:
         stats = {

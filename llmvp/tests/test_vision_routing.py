@@ -210,3 +210,57 @@ async def test_a_full_gate_holds_its_own_models_requests_only(monkeypatch):
     assert (await first).text == "a" and (await second).text == "a"
     assert a.backend.vision_phases.snapshot()["requests"] == 2
     assert b.backend.vision_phases.snapshot()["requests"] == 1
+
+
+# ── a request on a secondary that is unloaded under it (2026-12-21) ──────
+#
+# The rig: unloading a secondary with a page in flight failed it RETRIABLE
+# ("engine shut down") and a retry could only fail, the model being gone. The
+# engine now answers its own work MODEL_NOT_LOADED (tests/test_batched_engine.py,
+# WHOSE); these are the requests that reach the backend after its engine went.
+
+
+def _backend(**kw):
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    b = LlamaCppBackend(make_config(), **kw)
+    b._ready_event.set()  # as initialize() leaves it
+    return b
+
+
+@pytest.mark.parametrize(
+    "kw, code",
+    [
+        ({"resident_name": "ovis-ocr2"}, "MODEL_NOT_LOADED"),
+        ({"primary": True}, "RETRIABLE"),
+    ],
+    ids=["secondary", "primary"],
+)
+def test_a_request_reaching_a_shut_down_backend_is_refused_by_whose_it_is(kw, code):
+    """A vision request waiting at the model's stream gate when it is unloaded
+    reaches acquire_instance after the shutdown: until 2026-12-21 RETRIABLE
+    ("Backend not initialized"). One that was routed to the secondary just
+    before the unload reaches the vision path with no engine."""
+    import core.inference as ci
+
+    b = _backend(**kw)
+    asyncio.run(b.shutdown())
+    with pytest.raises(RuntimeError) as seat:
+        asyncio.run(b.acquire_instance(persona="vision"))
+    assert seat.value.extensions["code"] == code
+    with pytest.raises(RuntimeError) as path:
+        asyncio.run(ci._run_vision_batched(b, b.config.model, [], None, [], 64, 0.0))
+    assert path.value.extensions["code"] == code
+    if code == "MODEL_NOT_LOADED":
+        assert seat.value.extensions["model"] == "ovis-ocr2"
+
+
+def test_a_backend_not_up_yet_is_still_a_retry():
+    import core.inference as ci
+    from core.errors import RetryShortly
+
+    b = _backend(resident_name="ovis-ocr2")
+    with pytest.raises(RetryShortly, match="Backend not initialized"):
+        asyncio.run(b.acquire_instance(persona="vision"))
+    with pytest.raises(RetryShortly, match="not up yet"):
+        asyncio.run(ci._run_vision_batched(b, b.config.model, [], None, [], 64, 0.0))

@@ -39,6 +39,7 @@ CLASSES = [
     (ModelSwapInProgress("swap"), errors.RETRIABLE, RuntimeError),
     (InactiveLocalModel("not hot"), errors.MODEL_NOT_LOADED, RuntimeError),
     (errors.ModelNotServed("unknown model 'x'"), errors.MODEL_NOT_LOADED, KeyError),
+    (errors.ModelUnloaded("ovis-ocr2"), errors.MODEL_NOT_LOADED, RuntimeError),
     (SessionGone("Session s not found"), errors.SESSION_GONE, ValueError),
     (ImageIntakeError("image is empty"), errors.IMAGE_REFUSED, ValueError),
 ]
@@ -48,6 +49,13 @@ CLASSES = [
 def test_each_refusal_carries_its_code_and_keeps_its_builtin_base(exc, code, base):
     assert isinstance(exc, CodedError) and isinstance(exc, base)
     assert exc.extensions["code"] == code and code in errors.CODES
+
+
+def test_an_unloaded_model_is_named_beside_its_code():
+    assert errors.ModelUnloaded("ovis-ocr2").extensions == {
+        "code": "MODEL_NOT_LOADED",
+        "model": "ovis-ocr2",
+    }
 
 
 def test_the_numbers_travel_in_the_extensions():

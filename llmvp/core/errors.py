@@ -22,7 +22,10 @@ The codes and what travels with them:
   RETRIABLE         the server could not serve the request now (an engine stall,
                     eviction or rebuild, a model swap, a server not yet up); the
                     same request may succeed on a retry
-  MODEL_NOT_LOADED  the request names a model this server does not serve now
+  MODEL_NOT_LOADED  the request names a model this server does not serve now,
+                    or one unloaded while the request was in flight
+                    (ModelUnloaded; ``model`` names it): a retry cannot reach
+                    it until something loads it again
   SESSION_GONE      the request names a session this server does not hold
   IMAGE_REFUSED     the server refused an image of the request
 """
@@ -108,6 +111,24 @@ class ModelNotServed(CodedError, KeyError):
     """The request names a model no configuration of this server knows."""
 
     code = MODEL_NOT_LOADED
+
+
+class ModelUnloaded(CodedError, RuntimeError):
+    """The model this request runs on was unloaded while it was in flight (a
+    hot secondary's unloadModel, or the server stopping): its engine answers
+    the work it still holds with this. Until 2026-12-21 it was RETRIABLE
+    ("engine shut down"), and the retry could only fail: the model was gone,
+    and the next request naming it got MODEL_NOT_LOADED (rig, 2026-12-21: a
+    page in flight on ovis when it was unloaded)."""
+
+    code = MODEL_NOT_LOADED
+
+    def __init__(self, model: str) -> None:
+        super().__init__(
+            f"model {model!r} was unloaded while this request was in flight; "
+            "it is not served now (loadModel serves it again)",
+            model=model,
+        )
 
 
 class SessionGone(CodedError, ValueError):

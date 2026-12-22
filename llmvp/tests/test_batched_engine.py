@@ -243,6 +243,80 @@ class TestShutdownAnswersEveryCaller:
             fut.result(2)
 
 
+#: Whose engine shuts down, and the code its work is answered with: the
+#: primary's (a swap, a stop: the same request may be served after either) and
+#: a hot secondary's (unloaded: a retry could only fail; 2026-12-21).
+WHOSE = [("", "RETRIABLE"), ("ovis-ocr2", "MODEL_NOT_LOADED")]
+
+
+@pytest.mark.parametrize("name, code", WHOSE, ids=["primary", "secondary"])
+def test_a_live_stream_is_answered_by_whose_engine_shut_down(name, code):
+    """The rig, 2026-12-21: a page decoding on ovis when ovis was unloaded
+    failed RETRIABLE ("engine shut down"), and its retry could only fail."""
+    import dataclasses
+    import threading
+
+    from core.errors import ModelUnloaded
+
+    sampling, release = threading.Event(), threading.Event()
+
+    class _Holding(FakeSampler):
+        def sample(self, ctx, idx):
+            if self.sampled_at:  # the stream is live: hold it mid-decode
+                sampling.set()
+                release.wait(5)
+            return super().sample(ctx, idx)
+
+    eng = engine_with(FakeCtx(), samplers={"page": _Holding([10, 11, 12])})
+    eng.options = dataclasses.replace(eng.options, model_name=name)
+    eng.start()
+    req = make_request("page", [100])
+    eng.submit(req)
+    assert sampling.wait(5)
+    stopper = threading.Thread(target=eng.shutdown)
+    stopper.start()
+    _wait_until(lambda: eng._shutdown)
+    release.set()
+    stopper.join(5)
+
+    assert req.out.done and req.out.error.extensions["code"] == code
+    if name:
+        assert isinstance(req.out.error, ModelUnloaded)
+        assert req.out.error.extensions["model"] == name
+        assert "unloaded while this request was in flight" in str(req.out.error)
+    else:
+        assert isinstance(req.out.error, RetriableEngineError)
+
+
+@pytest.mark.parametrize("name, code", WHOSE, ids=["primary", "secondary"])
+def test_work_without_a_stream_and_later_work_are_answered_alike(name, code):
+    """A request in the inbox, one parked for room and a control operation
+    not yet run get the same answer as a live stream, and so does work that
+    arrives after the shutdown (submit, control)."""
+    import dataclasses
+
+    eng = _mk_engine()
+    eng.options = dataclasses.replace(eng.options, model_name=name)
+    eng.start()
+    eng.pause(timeout=5)
+    inbox = make_request("inbox", [100, 101])
+    eng.submit(inbox)
+    parked = make_request("parked", [100, 101])
+    eng._waiting.append(parked)
+    fut = eng.control(lambda: "never runs")
+    eng.shutdown()
+
+    assert inbox.out.error.extensions["code"] == code
+    assert parked.out.error.extensions["code"] == code
+    assert fut.exception(2).extensions["code"] == code
+    with pytest.raises(RuntimeError) as late:
+        eng.submit(make_request("late", [100]))
+    assert late.value.extensions["code"] == code
+    with pytest.raises(RuntimeError) as late:
+        eng.control(lambda: None)
+    assert late.value.extensions["code"] == code
+
+
 @pytest.mark.parametrize("case", ["no-seat", "sampler-refused", "empty-prompt"])
 def test_a_request_the_engine_cannot_run_is_answered_not_admitted(case):
     """Each is the caller's error on its own bridge; the engine runs nothing

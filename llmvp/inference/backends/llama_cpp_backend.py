@@ -47,7 +47,12 @@ from inference.llama_compat import (
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference import gguf_sizes
 from inference.load_options import ROPE_FIELDS, context_options, model_options
-from inference.batched_engine import CacheProfile, EngineOptions, HeadSplice
+from inference.batched_engine import (
+    CacheProfile,
+    EngineOptions,
+    HeadSplice,
+    shutdown_error,
+)
 from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.generate_options import PRIVATE_LOOP_FIELDS, GenerateOptions
@@ -293,6 +298,10 @@ class LlamaCppBackend:
                 "not both"
             )
         self._resident_name = resident_name
+        # Set as shutdown() begins, and never cleared: a backend is not
+        # brought up again (a swap or a reload builds a new one). What a
+        # request reaching it afterwards gets: no_engine_error.
+        self._shut_down = False
         self._primary_instance: Any = None  # Owns the model weights
         # The idle seats (SeqSlot), handed out by acquire_instance. None until
         # initialize() has warmed the engine, and again after shutdown().
@@ -1624,6 +1633,17 @@ class LlamaCppBackend:
                 "to serve under"
             )
         return self._resident_name
+
+    def no_engine_error(self, not_up: str) -> BaseException:
+        """What a request that reaches this backend with no engine to run on
+        is refused with. After shutdown(), what the engine answered its own
+        work with (batched_engine.shutdown_error): a hot secondary was
+        unloaded, MODEL_NOT_LOADED; the primary is being swapped or stopped,
+        RETRIABLE. Before initialize() has finished, ``not_up``, RETRIABLE: a
+        retry may be served."""
+        if self._shut_down:
+            return shutdown_error(self.served_name())
+        return RetryShortly(not_up)
 
     def _warm_batched(self) -> None:
         """Warm the batched context: pin every persona's static head on its
@@ -3345,8 +3365,12 @@ class LlamaCppBackend:
         """Clean up the engine, the projectors and the primary.
 
         The projectors are freed first, then the primary instance (which
-        owns the model weights) is closed last to avoid use-after-free.
+        owns the model weights) is closed last to avoid use-after-free. The
+        engine answers the work it still holds with shutdown_error (a
+        secondary's: MODEL_NOT_LOADED), and from here on so does a request
+        that reaches this backend (no_engine_error).
         """
+        self._shut_down = True
         if self._refresh_loop_task is not None:
             self._refresh_loop_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -3408,8 +3432,11 @@ class LlamaCppBackend:
         # ── Readiness + refresh-admission gates ─────────────────────
         await self._gate_generation()
 
-        if self._pool_queue is None:
-            raise RetryShortly("Backend not initialized")
+        if self._shut_down or self._pool_queue is None:
+            # A request that waited at a gate (a secondary's vision stream
+            # gate, say) while the model was unloaded: until 2026-12-21
+            # RETRIABLE "Backend not initialized", which a retry could not cure.
+            raise self.no_engine_error("Backend not initialized")
 
         persona_key = persona or "default"
         # Any seat serves any persona — the fork at handout stamps the
