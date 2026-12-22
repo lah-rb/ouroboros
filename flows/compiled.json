@@ -12884,6 +12884,11 @@
         "from": "context.triaged_findings",
         "optional": true
       },
+      "triage_failure": {
+        "type": "string",
+        "from": "context.triage_failure",
+        "optional": true
+      },
       "consumer_report": {
         "type": "string",
         "from": "context.questionnaire_report",
@@ -13318,7 +13323,8 @@
             "shipped_docs",
             "terminal_output",
             "questionnaire_answers",
-            "experience_summary"
+            "experience_summary",
+            "triage_note"
           ]
         },
         "params": {},
@@ -13333,7 +13339,8 @@
             "consumer_session",
             "consumer_answers",
             "experience_summary",
-            "pass_description_rules"
+            "pass_description_rules",
+            "triage_note"
           ],
           "input_keys": [],
           "output": "parsed"
@@ -13440,12 +13447,15 @@
       },
       "route_findings": {
         "action": "route_polish_findings",
-        "description": "Parse the triage verdict",
+        "description": "Parse the triage verdict, asking again for an unusable one",
         "context": {
           "required": [
             "inference_response"
           ],
-          "optional": []
+          "optional": [
+            "polish_findings",
+            "triage_attempts"
+          ]
         },
         "params": {},
         "config": {},
@@ -13453,13 +13463,20 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.reask == true",
+              "transition": "triage_findings"
+            },
+            {
               "condition": "true",
               "transition": "gate_done"
             }
           ]
         },
         "publishes": [
-          "triaged_findings"
+          "triaged_findings",
+          "triage_note",
+          "triage_failure",
+          "triage_attempts"
         ],
         "terminal": false
       },

@@ -308,3 +308,95 @@ def test_a_quality_finding_routed_docs_stays_a_quality_goal():
     _harvest(m, [{**_DOCS_FINDING, "class": "quality"}])
     (goal,) = m.goals
     assert goal.type == "quality" and not goal.docs_remedy
+
+
+# ── E1: an almost-JSON triage reply is repaired or asked for again ────
+
+_LOOP3 = "fixtures/llm_json/qwen38_polish_triage_loop3_20261221.txt"
+
+
+def _loop3_reply() -> str:
+    from pathlib import Path
+
+    return (Path(__file__).parent / _LOOP3).read_text()
+
+
+def _route_with(raw: str, **context):
+    import asyncio
+
+    from agent.actions.polish_actions import action_route_polish_findings
+
+    return asyncio.run(
+        action_route_polish_findings(
+            StepInput(context={"inference_response": raw, **context}, params={})
+        )
+    )
+
+
+_REPORTED = '{"findings": [{"description": "x", "class": "functional"}]}'
+
+
+def test_loop_3s_reply_routes_all_five_findings():
+    """The arm's recorded reply: five findings routed to design with good
+    pass descriptions, in JSON that opened `"findings': [`. Read as
+    written, then as json_repair reads it, it gave nothing and one
+    flattened finding; the harvest filed the blind complaints untriaged,
+    without pass descriptions, and loops 4 and 5 found the topic problem
+    again."""
+    out = _route_with(_loop3_reply(), polish_findings=_REPORTED)
+    routed = out.context_updates["triaged_findings"]
+    assert len(routed) == 5 and out.result["reask"] is False
+    assert {f["route"] for f in routed} == {"design"}
+    assert all(f["pass_criteria"] for f in routed)
+    assert out.context_updates["triage_failure"] == ""
+
+
+def test_a_comma_before_a_closing_bracket_is_repaired():
+    raw = '{"findings": [{"description": "a", "class": "quality", "route": "fix"},]}'
+    out = _route_with(raw)
+    assert [f["description"] for f in out.context_updates["triaged_findings"]] == ["a"]
+
+
+def test_an_unreadable_reply_is_asked_for_again_then_reported():
+    first = _route_with('Let me think. ```json\n{"findings": [\n```')
+    assert first.result["reask"] is True
+    assert "not valid JSON" in first.context_updates["triage_note"]
+    assert first.context_updates["triage_failure"] == ""
+    second = _route_with(
+        "still no json", triage_attempts=first.context_updates["triage_attempts"]
+    )
+    assert second.result["reask"] is False
+    assert second.context_updates["triage_note"] == ""
+    assert "not valid JSON" in second.context_updates["triage_failure"]
+
+
+def test_json_without_a_findings_list_is_not_nothing_found():
+    out = _route_with('{"verdict": "all good"}', polish_findings='{"findings": []}')
+    assert out.result["reask"] is True
+    assert '"findings" list' in out.context_updates["triage_note"]
+
+
+def test_routing_none_of_the_reported_findings_is_not_nothing_found():
+    out = _route_with('{"findings": []}', polish_findings=_REPORTED)
+    assert out.result["reask"] is True
+    assert "none of the 1 findings" in out.context_updates["triage_note"]
+    nothing = _route_with('{"findings": []}', polish_findings='{"findings": []}')
+    assert nothing.result["reask"] is False
+    assert nothing.context_updates["triage_failure"] == ""
+
+
+def test_the_gate_asks_triage_again_with_what_was_wrong():
+    from agent.resolvers.rule import resolve_rule
+    from tests.conftest import StubStepOutput, compiled_flow
+
+    resolver = compiled_flow("polish_gate")["steps"]["route_findings"]["resolver"]
+    assert resolve_rule(resolver, StubStepOutput({"reask": True}), {}, {}) == (
+        "triage_findings"
+    )
+    assert resolve_rule(resolver, StubStepOutput({"reask": False}), {}, {}) == (
+        "gate_done"
+    )
+    note = "it is not valid JSON (the fault)"
+    asked = _render("triage_findings", {**_triage_accumulator({}), "triage_note": note})
+    assert note in asked
+    assert note not in _render("triage_findings", _triage_accumulator({}))

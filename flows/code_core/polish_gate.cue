@@ -54,6 +54,10 @@ polish_gate: #FlowDefinition & {
 		// each carrying its route and, a functional one, its pass description.
 		// harvest prefers this over polish_findings.
 		triaged_findings:   {type: "string", from: "context.triaged_findings",   optional: true}
+		// Why no triage verdict could be used, after the named repairs and a
+		// re-ask (route_polish_findings); "" when one was. The harvest reads
+		// it so an unusable verdict is never taken for "nothing found".
+		triage_failure: {type: "string", from: "context.triage_failure", optional: true}
 		consumer_report:    {type: "string", from: "context.questionnaire_report", optional: true}
 		experience_summary: {type: "string", from: "context.experience_summary",  optional: true}
 	}
@@ -350,6 +354,9 @@ polish_gate: #FlowDefinition & {
 					// The consumer's session (consumer_run), their answers
 					// (record_answer) and their reflection (summarize_experience).
 					"terminal_output", "questionnaire_answers", "experience_summary",
+					// Set by route_findings when it asks again: what was wrong
+					// with the previous reply.
+					"triage_note",
 				]
 			}
 			prompt_template: {
@@ -358,7 +365,7 @@ polish_gate: #FlowDefinition & {
 				context_keys: [
 					"consumer_findings", "existing_architecture", "verified_behaviours", "project_listing",
 					"project_docs", "consumer_session", "consumer_answers", "experience_summary",
-					"pass_description_rules",
+					"pass_description_rules", "triage_note",
 				]
 				input_keys: []
 			}
@@ -430,17 +437,27 @@ polish_gate: #FlowDefinition & {
 			publishes: ["inference_response"]
 		}
 
+		// A reply that is almost JSON is read after a named repair; one that
+		// cannot be read, or routes none of the person's findings, is asked
+		// for again, once, never taken for "nothing found" (loop 3 of the
+		// qwen3.8 arm, 2026-12-21: five findings routed in JSON that opened
+		// `"findings': [`, discarded whole). Past the re-ask the gate returns
+		// triage_failure.
 		route_findings: #StepDefinition & {
 			action:      "route_polish_findings"
-			description: "Parse the triage verdict"
-			context: required: ["inference_response"]
+			description: "Parse the triage verdict, asking again for an unusable one"
+			context: {
+				required: ["inference_response"]
+				optional: ["polish_findings", "triage_attempts"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "result.reask == true", transition: "triage_findings"},
 					{condition: "true", transition: "gate_done"},
 				]
 			}
-			publishes: ["triaged_findings"]
+			publishes: ["triaged_findings", "triage_note", "triage_failure", "triage_attempts"]
 		}
 
 		gate_done: #StepDefinition & _templates.terminal_success

@@ -41,6 +41,8 @@
 #   consumer_answers       — the questionnaire, each answer under its question
 #   experience_summary     — the person's reflection on the whole experience
 #   pass_description_rules — what a pass description is (the shared text)
+#   triage_note            — set when this is asked again: what was wrong with
+#                            the previous reply (route_polish_findings)
 #
 # The output examples are from an unrelated program (a to-do list), as the
 # design derivation's are: a pass description is read by the play-test's
@@ -257,6 +259,14 @@ sections:
   content: |
     How they described the experience as a whole:
     {context.experience_summary}
+- id: reask
+  when: context.triage_note
+  content: |
+    ---YOUR PREVIOUS REPLY---
+    Your previous reply to this request could not be used, and nothing from
+    it was kept: {context.triage_note}. Reply again in full, every finding
+    routed.
+    ---END PREVIOUS REPLY---
 - id: output_reminder
   content: |
     ---

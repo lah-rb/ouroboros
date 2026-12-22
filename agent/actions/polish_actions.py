@@ -19,6 +19,7 @@ import json
 import logging
 from typing import Any
 
+from agent.llm_json import decode_braced
 from agent.markdown_fence import extract_fenced_blocks
 from agent.models import StepInput, StepOutput
 from agent.goal_factory import (
@@ -285,22 +286,66 @@ async def action_record_answer(step_input: StepInput) -> StepOutput:
 # ── harvest ───────────────────────────────────────────────────────────
 
 
-def _findings(raw: Any) -> list[dict]:
-    """Findings out of polish_conclude's output, tolerant of framing."""
+# Named repairs for a findings reply that is almost JSON, each tried alone on
+# the reply's {...} span (llm_json.decode_braced), and only after the reply
+# failed to decode as written. Not json_repair: given loop 3's triage reply
+# (qwen3.8's open polish arm, 2026-12-21), whose JSON opened `"findings': [`,
+# it read everything up to the next double quote as one key and returned the
+# first finding flattened, the other four gone.
+_FINDINGS_REPAIRS: tuple[tuple[str, str], ...] = (
+    # a key opened with one quote and closed with the other: "findings': [
+    (r"\"(\w+)'(\s*:)", r'"\1"\2'),
+    (r"'(\w+)\"(\s*:)", r'"\1"\2'),
+    # a comma before a closing bracket or brace
+    (r",(\s*[\]}])", r"\1"),
+)
+
+
+def _json_fault(text: str) -> str:
+    """Where ``text`` stops being JSON, for a model to be told: the decoder's
+    message, its line and column, and the line itself."""
+    start, end = text.find("{"), text.rfind("}")
+    span = text[start : end + 1] if 0 <= start < end else text
+    try:
+        json.JSONDecoder(strict=False).decode(span)
+    except json.JSONDecodeError as e:
+        lines = span.splitlines() or [""]
+        line = lines[min(e.lineno, len(lines)) - 1].strip()
+        return f"{e.msg} at line {e.lineno}, column {e.colno}: `{line[:160]}`"
+    return "it holds more than one JSON value"
+
+
+def _findings_reply(raw: Any) -> tuple[list[dict] | None, str]:
+    """The findings a conclude or triage reply carries, or None and why not.
+
+    A reply is read as written; one that does not decode is read again after
+    each named repair (_FINDINGS_REPAIRS). A reply that is not a findings
+    object even then is UNREADABLE, never "no findings": an empty list is a
+    reply that said so (``{"findings": []}``).
+    """
     if isinstance(raw, list):
-        return [f for f in raw if isinstance(f, dict)]
+        return [f for f in raw if isinstance(f, dict)], ""
     text = str(raw or "").strip()
     if not text:
-        return []
+        return None, "the reply was empty"
+    candidate = _fenced_json(text)
     try:
-        parsed = json.loads(_fenced_json(text))
-    except (json.JSONDecodeError, TypeError):
-        return []
+        parsed = json.loads(candidate)
+    except json.JSONDecodeError:
+        parsed = decode_braced(candidate, strict=False, repairs=_FINDINGS_REPAIRS)
+        if parsed is None:
+            return None, f"it is not valid JSON ({_json_fault(candidate)})"
+        logger.info("polish findings: an almost-JSON reply was read after a repair")
     if isinstance(parsed, dict):
-        parsed = parsed.get("findings", parsed.get("goals", []))
-    return (
-        [f for f in parsed if isinstance(f, dict)] if isinstance(parsed, list) else []
-    )
+        parsed = parsed.get("findings", parsed.get("goals"))
+    if not isinstance(parsed, list):
+        return None, 'it has no "findings" list'
+    return [f for f in parsed if isinstance(f, dict)], ""
+
+
+def _findings(raw: Any) -> list[dict]:
+    """Findings out of a conclude or triage reply; [] when unreadable."""
+    return _findings_reply(raw)[0] or []
 
 
 async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
@@ -483,6 +528,13 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
 
 _VALID_ROUTES = ("fix", "docs", "design")
 
+# How many times an unusable triage reply is asked for again. One: a reply
+# a named repair cannot read is a model fault, and the second answer to the
+# same request at the same temperature rarely differs from the first in kind
+# (the triage reply is 7k-25k generated tokens on qwen3.8). Past it the gate
+# returns triage_failure.
+_TRIAGE_REASKS = 1
+
 
 async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     """Parse the triage verdict into routed findings.
@@ -514,10 +566,47 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     on its headline alone. A quality finding carries none (quality goals are
     patched, never play-tested).
 
-    Context: inference_response.  Publishes: triaged_findings.
+    A reply that is not a findings object, even after the named repairs
+    (_findings_reply), or that routes none of the findings the person
+    reported, is NEVER read as "nothing found": loop 3 of qwen3.8's open
+    polish arm (2026-12-21) routed all five findings with good pass
+    descriptions in JSON that opened `"findings': [`, and the reply was
+    discarded whole. It is asked for again (result.reask, routed back to
+    triage_findings with triage_note naming what was wrong), _TRIAGE_REASKS
+    times; past that the step publishes triage_failure, the gate returns it,
+    and the harvest acts on it.
+
+    Context: inference_response, polish_findings (conclude's reply, the
+    count a triage must carry), triage_attempts.  Publishes:
+    triaged_findings, triage_note, triage_failure, triage_attempts.
     """
     raw = step_input.context.get("inference_response")
-    findings = _findings(raw)
+    findings, unusable = _findings_reply(raw)
+    reported = len(_findings(step_input.context.get("polish_findings")))
+    if findings is not None and not findings and reported:
+        unusable = (
+            f"it routed none of the {reported} findings the person reported; "
+            "every finding takes a route"
+        )
+    if unusable:
+        attempts = int(step_input.context.get("triage_attempts") or 0) + 1
+        reask = attempts <= _TRIAGE_REASKS
+        logger.warning(
+            "polish triage: reply %d could not be used (%s) — %s",
+            attempts,
+            unusable,
+            "asking again" if reask else "giving up; the gate returns triage_failure",
+        )
+        return StepOutput(
+            result={"count": 0, "design": 0, "docs": 0, "reask": reask},
+            observations=f"triage reply {attempts} unusable: {unusable}",
+            context_updates={
+                "triaged_findings": [],
+                "triage_attempts": attempts,
+                "triage_note": unusable if reask else "",
+                "triage_failure": "" if reask else unusable,
+            },
+        )
     routed: list[dict] = []
     for finding in findings:
         text = str(finding.get("description") or finding.get("finding") or "").strip()
@@ -550,7 +639,16 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     tally = ", ".join(f"{n[r]} {r}" for r in _VALID_ROUTES)
     logger.info("polish triage: %d finding(s) — %s", len(routed), tally)
     return StepOutput(
-        result={"count": len(routed), "design": n["design"], "docs": n["docs"]},
+        result={
+            "count": len(routed),
+            "design": n["design"],
+            "docs": n["docs"],
+            "reask": False,
+        },
         observations=(f"triage: {tally}" if routed else "triage: no findings to route"),
-        context_updates={"triaged_findings": routed},
+        context_updates={
+            "triaged_findings": routed,
+            "triage_note": "",
+            "triage_failure": "",
+        },
     )
