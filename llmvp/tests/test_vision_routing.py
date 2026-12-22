@@ -273,3 +273,94 @@ def test_a_backend_not_up_yet_is_still_a_retry():
         asyncio.run(b.acquire_instance(persona="vision"))
     with pytest.raises(RetryShortly, match="not up yet"):
         asyncio.run(ci._run_vision_batched(b, b.config.model, [], None, [], 64, 0.0))
+
+
+# ── a request waiting for a seat when the model goes (2026-12-21) ────────
+#
+# acquire_instance waited for a released seat up to backend_timeout. A request
+# waiting there when its secondary was unloaded waited it out (300 s on paddle)
+# and failed BUSY, which its client retried against a model that was gone.
+
+
+def _waiting_backend(timeout: float, **kw):
+    """A backend that is up with every seat taken: one seat, checked out."""
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    config = make_config()
+    config.app.backend_timeout = timeout
+    b = LlamaCppBackend(config, **kw)
+    b._ready_event.set()
+    b._pool_queue = asyncio.Queue()
+    b._engine = _Engine()
+    return b
+
+
+class _Engine:
+    """What acquire_instance and shutdown ask of the engine."""
+
+    _persona_heads = {"default": None, "vision": None}
+
+    def shutdown(self):
+        pass
+
+
+@pytest.mark.parametrize(
+    "kw, unloaded, code",
+    [
+        ({"resident_name": "paddle-ocr-vl"}, True, "MODEL_UNLOADED"),
+        ({"resident_name": "paddle-ocr-vl"}, False, "MODEL_NOT_LOADED"),
+        ({"primary": True}, False, "RETRIABLE"),
+    ],
+    ids=["secondary-unloaded", "secondary-stopped", "primary"],
+)
+def test_a_request_waiting_for_a_seat_fails_at_once_when_the_model_goes(
+    kw, unloaded, code
+):
+    from core import resident_models
+
+    resident_models._reset_for_tests()
+    if unloaded:
+        resident_models._registry.unloaded.add("paddle-ocr-vl")
+
+    async def scenario():
+        b = _waiting_backend(600.0, **kw)
+        waiters = [
+            asyncio.create_task(b.acquire_instance(persona="vision")) for _ in range(3)
+        ]
+        await asyncio.sleep(0.05)
+        assert not any(w.done() for w in waiters), "every seat is taken: they wait"
+        t0 = asyncio.get_running_loop().time()
+        await b.shutdown()
+        done = await asyncio.wait_for(
+            asyncio.gather(*waiters, return_exceptions=True), timeout=2.0
+        )
+        return done, asyncio.get_running_loop().time() - t0
+
+    try:
+        answers, took = asyncio.run(scenario())
+    finally:
+        resident_models._reset_for_tests()
+    assert took < 2.0
+    assert [a.extensions["code"] for a in answers] == [code] * 3
+
+
+def test_a_seat_released_still_ends_the_wait_and_a_full_wait_is_still_busy():
+    from core.errors import SeatBusy
+
+    async def scenario():
+        b = _waiting_backend(0.2, resident_name="paddle-ocr-vl")
+        waiter = asyncio.create_task(b._wait_for_seat(b._pool_queue, 600.0, "vision"))
+        await asyncio.sleep(0.01)
+        b._pool_queue.put_nowait("seat")
+        got = await asyncio.wait_for(waiter, 2.0)
+        with pytest.raises(SeatBusy, match="busy"):
+            await b._wait_for_seat(b._pool_queue, 0.05, "vision")
+        # the busy wait left no getter behind to swallow the next seat
+        b._pool_queue.put_nowait("seat2")
+        got2 = await b._wait_for_seat(b._pool_queue, 1.0, "vision")
+        # a seat released as the shutdown begins is taken, never dropped
+        b._shut_down.set()
+        b._pool_queue.put_nowait("seat3")
+        return got, got2, await b._wait_for_seat(b._pool_queue, 1.0, "vision")
+
+    assert asyncio.run(scenario()) == ("seat", "seat2", "seat3")

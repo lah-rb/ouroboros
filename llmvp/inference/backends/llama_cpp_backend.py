@@ -300,8 +300,9 @@ class LlamaCppBackend:
         self._resident_name = resident_name
         # Set as shutdown() begins, and never cleared: a backend is not
         # brought up again (a swap or a reload builds a new one). What a
-        # request reaching it afterwards gets: no_engine_error.
-        self._shut_down = False
+        # request reaching it afterwards gets: no_engine_error. An event, so a
+        # request waiting for a seat ends at once (_wait_for_seat).
+        self._shut_down = asyncio.Event()
         self._primary_instance: Any = None  # Owns the model weights
         # The idle seats (SeqSlot), handed out by acquire_instance. None until
         # initialize() has warmed the engine, and again after shutdown().
@@ -1641,7 +1642,7 @@ class LlamaCppBackend:
         MODEL_UNLOADED, or stopped with the server, MODEL_NOT_LOADED; the
         primary being swapped or stopped, RETRIABLE. Before initialize() has finished, ``not_up``, RETRIABLE: a
         retry may be served."""
-        if self._shut_down:
+        if self._shut_down.is_set():
             return shutdown_error(self.served_name())
         return RetryShortly(not_up)
 
@@ -3370,7 +3371,10 @@ class LlamaCppBackend:
         secondary's: MODEL_UNLOADED or MODEL_NOT_LOADED), and from here on so
         does a request that reaches this backend (no_engine_error).
         """
-        self._shut_down = True
+        # First: a request waiting for a seat is answered now, with what the
+        # engine answers its own work (no_engine_error), not left to wait out
+        # backend_timeout and fail BUSY.
+        self._shut_down.set()
         if self._refresh_loop_task is not None:
             self._refresh_loop_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -3432,7 +3436,7 @@ class LlamaCppBackend:
         # ── Readiness + refresh-admission gates ─────────────────────
         await self._gate_generation()
 
-        if self._shut_down or self._pool_queue is None:
+        if self._shut_down.is_set() or self._pool_queue is None:
             # A request that waited at a gate (a secondary's vision stream
             # gate, say) while the model was unloaded: until 2026-12-21
             # RETRIABLE "Backend not initialized", which a retry could not cure.
@@ -3459,13 +3463,7 @@ class LlamaCppBackend:
 
         # --- Slow path: wait for a release ---------------------------
         if inst is None:
-            try:
-                inst = await asyncio.wait_for(queue.get(), timeout=timeout)
-            except asyncio.TimeoutError:
-                raise SeatBusy(
-                    f"All inference instances are busy [{persona_key}] — try "
-                    f"again later (seats={self._pool_size})"
-                )
+            inst = await self._wait_for_seat(queue, timeout, persona_key)
 
         # From here the instance is off its queue: any exception — including
         # a consumer CancelledError landing in the heal/restore awaits below
@@ -3509,6 +3507,40 @@ class LlamaCppBackend:
             with contextlib.suppress(Exception):
                 queue.put_nowait(inst)
             raise
+
+    async def _wait_for_seat(
+        self, queue: asyncio.Queue, timeout: float, persona_key: str
+    ) -> Any:
+        """A seat released into ``queue``, or the end of the wait: SeatBusy
+        once ``timeout`` (backend_timeout) has passed, and AT ONCE when this
+        backend shuts down, with no_engine_error (an unloaded secondary's
+        MODEL_UNLOADED, a stopping one's MODEL_NOT_LOADED, the primary's
+        RETRIABLE). Until 2026-12-21 a request waiting here when its model was
+        unloaded waited the whole backend_timeout and failed BUSY, which its
+        client retried against a model that was gone.
+
+        A seat released as the shutdown begins is taken, never dropped: the
+        caller's own path then meets the engine's refusal and puts it back."""
+        get = asyncio.ensure_future(queue.get())
+        gone = asyncio.ensure_future(self._shut_down.wait())
+        try:
+            await asyncio.wait(
+                {get, gone}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            # Cancelling the get leaves an unclaimed seat in the queue
+            # (asyncio.Queue hands it to the next waiter), as wait_for did.
+            for waiter in (get, gone):
+                if not waiter.done():
+                    waiter.cancel()
+        if get.done() and not get.cancelled():
+            return get.result()
+        if gone.done():
+            raise self.no_engine_error("Backend not initialized")
+        raise SeatBusy(
+            f"All inference instances are busy [{persona_key}] — try "
+            f"again later (seats={self._pool_size})"
+        )
 
     def _stream_host_bytes(
         self,
