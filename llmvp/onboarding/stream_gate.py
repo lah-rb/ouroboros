@@ -89,6 +89,11 @@ from onboarding._gate import (  # noqa: E402
     worker_env,
 )
 
+# --eps's default, in logits: the NEAR TIE, one reading for the session arm's margin reading and for --drafted
+# (module doc). The near-tie rule and its threshold live in onboarding/margin_rule (2026-12-21: the
+# batched-vision gate judges by them too).
+from onboarding.margin_rule import NEAR_TIE_EPS  # noqa: E402
+
 # On the Mac (2026-12-09, dev/moe_stream/mac_port/README.md) the streaming tree is the e5cd6e34b port: there is no
 # two-card split, no O_DIRECT, and none of the CUDA-only paths.
 # One streaming tree on every machine since 2026-12-11 (the box's MiMo left the October tree, ~/build/moe_stream).
@@ -102,10 +107,6 @@ PROMPT = (
 #: The production config each streamed model set measures: its GGUF, loader environment, split and bundle are
 #: read from it (core.config.load_named_config), so the gate measures what LLMVP serves on this machine.
 SET_CONFIGS = {"mimo-v2.6-pro": "mimo-v2.6-pro-mac" if MAC else "mimo-v2.6-pro"}
-#: --eps's default, in logits: two tokens whose logits differ by at most this much are a NEAR TIE, which another
-#: batching of the same state can break the other way. One reading for the session arm's margin reading and for
-#: --drafted (module doc).
-NEAR_TIE_EPS = 0.5
 #: The session arm's answered turns' efforts; its probe runs at the last.
 SESSION_EFFORTS = (100, 0, 100)
 #: How llama-completion ends a run on stdout (tools/completion/completion.cpp): the generated text, " [end of
