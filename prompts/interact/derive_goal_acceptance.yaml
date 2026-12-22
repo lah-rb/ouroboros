@@ -70,6 +70,11 @@ sections:
          `grep -qF '<exact text>' path` ONLY to confirm content the program
          PRODUCES (an output/data/config file the goal says it writes), and
          only when the goal STATES that literal.
+         For a goal marked DOCUMENTATION REMEDY the document IS the end
+         state: `grep -qF '<exact text>' <path>` may confirm what the goal
+         requires a document the product ships (its README, a manual) to
+         say, the text copied from the session's reading of it (rule 7);
+         the help text is checked by driving the program (`help`).
       2. NEVER RE-DERIVE THE PROGRAM'S OWN WORK inside a check and compare —
          a slightly-wrong re-derivation fails a correct result forever.
       3. A CHECK MUST BE ABLE TO FAIL IF THE GOAL IS UNMET. Never write a

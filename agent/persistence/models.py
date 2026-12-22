@@ -563,6 +563,20 @@ class GoalRecord(BaseModel):
     # the default "test this capability works" verification. Composes with
     # interaction_mode="exploratory". See action_functional_sweep_next.
     capability_absent: bool = False
+    # A DOCUMENTATION REMEDY (polish triage's "docs" route): the product
+    # already does what the person wanted, and its shipped documentation or
+    # its own help already says how, but the person could not find it. The
+    # change is to what the product TELLS its user (the README or another
+    # shipped document, the help text, or one pointer to the help), not to
+    # what it does, and the pass description is checked by reading: the
+    # document by its path, or the program's help output. statement() marks
+    # it (DOCS_REMEDY_MARKER), and the play-test's charter author and
+    # evaluator and the regression-check derivation read a shipped document
+    # as part of the session only for a goal so marked. Before, every polish
+    # remedy was program behaviour: qwen3.8's open polish arm (2026-12-21/22)
+    # came to print its combat commands on every combat turn while its README
+    # and `help` already listed them.
+    docs_remedy: bool = False
     # Per-goal grounded acceptance checks (ops port — TaskState.completion_criteria
     # analog): [{command, name, required}] shell checks derived ONCE per goal,
     # grounded in the explored session (interact's derive_acceptance step), then
@@ -707,25 +721,44 @@ class GoalRecord(BaseModel):
         the evaluator (interact's eval_objective) and the regression-check
         derivation all read the same pass description. The block's label is
         the name interact/charter_function and interact/evaluate_rules use
-        for it."""
-        return goal_statement(self.description, self.pass_criteria)
+        for it. A documentation remedy is marked under the headline
+        (DOCS_REMEDY_MARKER), by the name the same prompts use for it."""
+        return goal_statement(
+            self.description, self.pass_criteria, docs_remedy=self.docs_remedy
+        )
 
 
-def goal_statement(headline: str, pass_criteria: str) -> str:
+#: The line statement() puts under the headline of a documentation remedy
+#: (GoalRecord.docs_remedy). Its name, DOCUMENTATION REMEDY, is the one the
+#: play-test's charter, evaluator and regression-check prompts give their
+#: rules for it by.
+DOCS_REMEDY_MARKER = (
+    "---DOCUMENTATION REMEDY: this goal changes what the product tells its "
+    "user (its shipped documentation, its help text, or one pointer to its "
+    "help), not what the product does---"
+)
+
+
+def goal_statement(
+    headline: str, pass_criteria: str, *, docs_remedy: bool = False
+) -> str:
     """A headline and its labelled pass description, as a model reads them
-    (GoalRecord.statement). Also how a polish finding routed to design
-    carries its pass description into the directive the planner decomposes,
-    so the planner reads it under the same label as every other model."""
+    (GoalRecord.statement), a documentation remedy marked under the
+    headline. Also how a polish finding routed to design carries its pass
+    description into the directive the planner decomposes, so the planner
+    reads it under the same label as every other model."""
     criteria = str(pass_criteria or "").strip()
-    if not criteria:
-        return headline
-    return (
-        f"{headline}\n"
-        "---PASS DESCRIPTION (what a session must show for this goal "
-        "to count as passed)---\n"
-        f"{criteria}\n"
-        "---END PASS DESCRIPTION---"
-    )
+    lines = [headline]
+    if docs_remedy:
+        lines.append(DOCS_REMEDY_MARKER)
+    if criteria:
+        lines += [
+            "---PASS DESCRIPTION (what a session must show for this goal "
+            "to count as passed)---",
+            criteria,
+            "---END PASS DESCRIPTION---",
+        ]
+    return "\n".join(lines)
 
 
 class FailedAttempt(BaseModel):

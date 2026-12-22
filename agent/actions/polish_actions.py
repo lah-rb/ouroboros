@@ -370,7 +370,11 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         # (route_polish_findings has already warned about any functional
         # finding without one). The untriaged fallback carries none.
         criteria = (pass_criteria_of(finding) or "") if cls == "functional" else ""
-        if str(finding.get("route", "") or "").lower() == "design":
+        route = str(finding.get("route", "") or "").lower()
+        # "docs": a documentation remedy (GoalRecord.docs_remedy). Filed like
+        # a fix; the mark tells the play-test it is checked by reading.
+        docs = route == "docs"
+        if route == "design":
             # Routed to a design pass. It becomes goals in replan, against the
             # architecture, so no goal is filed here — but the signature IS
             # recorded. Without that the finding carries no goal to dedup
@@ -398,6 +402,9 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
                 # finding's repro and evidence the same way).
                 if criteria and getattr(prior, "type", "") == "functional":
                     prior.pass_criteria = criteria
+                    # and so does its remedy: a goal that passed as program
+                    # behaviour may now be a documentation remedy, or back.
+                    prior.docs_remedy = docs
             else:
                 skipped += 1
             continue
@@ -411,6 +418,7 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
                 origin="polish_gate",
                 finding_signature=sig,
                 pass_criteria=criteria,
+                docs_remedy=docs,
             )
         else:
             goal = quality_goal(
@@ -473,7 +481,7 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     )
 
 
-_VALID_ROUTES = ("fix", "design")
+_VALID_ROUTES = ("fix", "docs", "design")
 
 
 async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
@@ -482,7 +490,13 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
     Runs after the FIRST project-aware step in the polish flow. Each finding
     comes back rephrased as the target state and carrying a route:
 
-      "fix"    — one clear change; becomes a goal exactly as before.
+      "fix"    — one clear change to what the product does; becomes a goal.
+      "docs"   — the product already does it and its shipped docs or its
+                 help already say how, but the person could not find it: a
+                 change to what the product TELLS its user (the docs, the
+                 help text, one pointer to the help). Becomes a goal marked
+                 as a documentation remedy (GoalRecord.docs_remedy), whose
+                 pass description is checked by reading.
       "design" — compound, structural, or contradicting the architecture;
                  goes to replan for decomposition against it.
 
@@ -532,19 +546,11 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
             entry[PASS_CRITERIA_KEY] = criteria or ""
         routed.append(entry)
 
-    n_design = sum(1 for f in routed if f["route"] == "design")
-    logger.info(
-        "polish triage: %d finding(s) — %d fix, %d design",
-        len(routed),
-        len(routed) - n_design,
-        n_design,
-    )
+    n = {r: sum(1 for f in routed if f["route"] == r) for r in _VALID_ROUTES}
+    tally = ", ".join(f"{n[r]} {r}" for r in _VALID_ROUTES)
+    logger.info("polish triage: %d finding(s) — %s", len(routed), tally)
     return StepOutput(
-        result={"count": len(routed), "design": n_design},
-        observations=(
-            f"triage: {len(routed) - n_design} fix, {n_design} design"
-            if routed
-            else "triage: no findings to route"
-        ),
+        result={"count": len(routed), "design": n["design"], "docs": n["docs"]},
+        observations=(f"triage: {tally}" if routed else "triage: no findings to route"),
         context_updates={"triaged_findings": routed},
     )

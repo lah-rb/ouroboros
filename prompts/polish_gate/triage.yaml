@@ -20,11 +20,23 @@
 # said they expected. The rules of a pass description are the text every
 # writer of one shares (prompts/goals/pass_description.yaml).
 #
+# It also knows the product's documentation (operator, 2026-12-22). Before, it
+# routed every finding as program behaviour, and the person had seen no
+# manual: on qwen3.8's open polish arm (2026-12-21/22) the game came to print
+# "In combat you can: attack Grave Rat, guard, use Bitter Tonic, flee." on
+# every combat turn while its README and `help` already listed the commands.
+# Now a discoverability complaint is first checked against the shipped docs
+# (format_project_docs, the text the person was given) and the help as the
+# session shows it, and may take the "docs" route: a change to what the
+# product tells its user, whose pass description is checked by reading.
+#
 # Pre-computed context:
 #   consumer_findings      — what the blind conclude step extracted
 #   existing_architecture  — the modules and data shapes as designed
 #   verified_behaviours    — completed behavioural goals (contention reference)
 #   project_listing        — the files as they sit on disk
+#   project_docs           — the shipped documentation, verbatim, as the
+#                            person was given it
 #   consumer_session       — the session's transcript (fit: tail)
 #   consumer_answers       — the questionnaire, each answer under its question
 #   experience_summary     — the person's reflection on the whole experience
@@ -60,11 +72,26 @@ sections:
   cache: true
 - id: instructions
   content: |
-    Every finding takes one of two routes.
+    Every finding takes one of three routes.
 
     "fix" — the finding names one change against the project as it stands. It
     is clear which behaviour is wrong and what right would look like. Most
     findings are this.
+
+    "docs" — the product already does what the person wanted, and its
+    shipped documentation or its own help already says how, but the person
+    could not find it. Before you write a program-behaviour goal for a
+    complaint about not knowing what to type or what something does, check
+    the documentation below (the person was given it, verbatim) and the
+    product's own help where the session shows it. If they already answer
+    the complaint, the remedy changes what the product TELLS its user, not
+    what it does: a change to the README or another shipped document, a
+    change to the help text, or ONE pointer in the scene where the person got
+    stuck, pointing to the help. Prefer one pointer to instructions repeated
+    on every turn: a pointer the person sees once at the moment they need it
+    beats a reminder they learn to skip. Anything the remedy adds to the
+    product's prose is written in the product's own voice, as the rest of
+    its text is.
 
     "design" — the finding cannot become one honest work item. Send it here
     when it carries several separate complaints that need separate repairs and
@@ -79,6 +106,10 @@ sections:
     route both, and say in each description that they belong together. These
     go to a design pass that decomposes and reconciles them against the
     architecture.
+
+    Choose "docs" only when the documentation or the help really does answer
+    the complaint, or would with the remedy you name; when the product cannot
+    do what the person wanted, it is a "fix" or a "design".
 
     Choose "design" because the finding genuinely needs decomposition, not
     because it is large or awkwardly worded. A finding you can restate as one
@@ -102,12 +133,12 @@ sections:
     none invented.
 
     EVERY "functional" FINDING ALSO CARRIES A PASS DESCRIPTION, whichever its
-    route: a "fix" becomes a goal that a tester play-tests against it, and a
-    "design" finding's is handed to the design pass with it, to be split
-    among the goals it makes. A "quality" finding carries none. Below the
-    findings you have the person's session as the terminal showed it (what
-    they typed, after `>`, and what the program printed), their answers
-    afterwards and their reflection.
+    route: a "fix" or a "docs" finding becomes a goal that a tester checks
+    against it, and a "design" finding's is handed to the design pass with
+    it, to be split among the goals it makes. A "quality" finding carries
+    none. Below the findings you have the person's session as the terminal
+    showed it (what they typed, after `>`, and what the program printed),
+    their answers afterwards and their reflection.
 
     {context.pass_description_rules}
 
@@ -115,13 +146,23 @@ sections:
     the things the program showed by the names it printed. Where the
     program's answer in the session was the problem, say what it answered
     then, and that it must no longer answer so.
+
+    A "docs" finding's pass description is checked by reading: a document by
+    its path (README.md says, under the heading where a reader looks for
+    it, ...), the program's answer to `help`, or the one pointer and where it
+    appears. Say what the person could not find in the session, where the
+    documentation or the help already says it, and what a reader must find
+    afterwards, and that typing what it documents does what it says. A
+    pointer appears once where the person got stuck; say that it is not
+    repeated on every turn.
   cache: true
 - id: output_format
   content: |
     Respond with ONLY a fenced JSON object: a "findings" array with one object
     a finding, each with a "description" (the target state), a "class"
-    ("functional" or "quality"), a "route" ("fix" or "design") and, for a
-    "functional" finding, a "pass_criteria" string (its pass description).
+    ("functional" or "quality"), a "route" ("fix", "docs" or "design") and,
+    for a "functional" finding, a "pass_criteria" string (its pass
+    description).
 
     ✅ CORRECT — for a command-line to-do list:
     ```json
@@ -132,6 +173,12 @@ sections:
           "class": "functional",
           "route": "fix",
           "pass_criteria": "With tasks in the list, the user types `done` followed by the number `list` prints beside one of them. In the person's session `done 2` answered \"no task with id 2\" while `list` showed a task numbered 2; the program must no longer answer so. It confirms the task by its text, and afterwards `list` shows that task as done and every other task as it was."
+        },
+        {
+          "description": "the first screen tells the user once that `help` lists the commands, and `help` names how to change a task's text",
+          "class": "functional",
+          "route": "docs",
+          "pass_criteria": "The user starts the program. In the person's session they deleted a task and added it again to change its words, and never typed `help`; the README's Commands section and `help` already name `edit <number> <new text>`, and nothing on screen pointed to `help`. The first screen says once that `help` lists the commands, and no later screen repeats it. The user types `help`, and its answer names `edit` with the number and the new text. Typing `edit` with a number `list` shows and new words changes that task's text, and `list` afterwards shows the new words in its place."
         },
         {
           "description": "archiving asks before it removes tasks, and an archived task can be listed and brought back",
@@ -149,8 +196,10 @@ sections:
     ```
     The "fix" names the command as the person typed it, what the program
     answered then, what it must answer instead and the state afterwards. The
-    "design" finding carries several parts; its pass description names them
-    all, for the design pass to split.
+    "docs" finding names what the person could not find, where the README
+    and the help already said it, the one pointer, and what reading `help`
+    and following it must show. The "design" finding carries several parts;
+    its pass description names them all, for the design pass to split.
 
     ✅ CORRECT — nothing was found:
     ```json
@@ -188,6 +237,11 @@ sections:
   content: |
     The files as they sit on disk:
     {context.project_listing}
+- id: docs
+  content: |
+    The documentation that shipped with the product, as the person was given
+    it (verbatim, beside their orientation):
+    {context.project_docs}
 - id: session
   when: context.consumer_session
   content: |

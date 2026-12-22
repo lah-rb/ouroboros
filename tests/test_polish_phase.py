@@ -662,11 +662,13 @@ def test_the_triage_prompts_example_files_goals_with_their_pass_descriptions():
     _harvest(m, routed)
 
     fixes = [e for e in entries if e["route"] == "fix" and e["class"] == "functional"]
+    docs = [e for e in entries if e["route"] == "docs"]
     designs = [e for e in entries if e["route"] == "design"]
-    assert fixes and designs
+    assert fixes and docs and designs
     filed = {g.description: g for g in m.goals if g.type == "functional"}
-    for e in fixes:
+    for e in fixes + docs:
         assert filed[e["description"]].pass_criteria == e["pass_criteria"]
+        assert filed[e["description"]].docs_remedy is (e in docs)
     for e in designs:
         assert e["pass_criteria"] in m.pending_directive
 

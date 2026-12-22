@@ -71,7 +71,10 @@ content: |
     on its own.
   - Every step is something a player does in the running program. The
     project's automated tests and its source files are not part of the
-    route.
+    route. A goal marked DOCUMENTATION REMEDY changes what the product
+    tells its user: where its PASS DESCRIPTION names a document the
+    product ships (its README, a manual), the route reads that document
+    with `cat <path>` at the point the goal is placed.
 
   ## CONSTRAINT
   State explicitly: "Play the route to its end before closing the session.

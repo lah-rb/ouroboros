@@ -13308,13 +13308,14 @@
       },
       "triage_findings": {
         "action": "inference",
-        "description": "Route each finding to a direct fix or a design pass, with its pass description",
+        "description": "Route each finding to a direct fix, a documentation remedy or a design pass, with its pass description",
         "context": {
           "required": [
             "polish_findings"
           ],
           "optional": [
             "project_manifest",
+            "shipped_docs",
             "terminal_output",
             "questionnaire_answers",
             "experience_summary"
@@ -13328,6 +13329,7 @@
             "existing_architecture",
             "verified_behaviours",
             "project_listing",
+            "project_docs",
             "consumer_session",
             "consumer_answers",
             "experience_summary",
@@ -13404,6 +13406,16 @@
               "source": {
                 "$ref": "context.project_manifest",
                 "default": ""
+              }
+            }
+          },
+          {
+            "formatter": "format_project_docs",
+            "output_key": "project_docs",
+            "params": {
+              "source": {
+                "$ref": "context.shipped_docs",
+                "default": {}
               }
             }
           }

@@ -1454,6 +1454,22 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="polish triage: a discoverability complaint is checked against the docs first",
+        source=Prompt("polish_gate/triage"),
+        anchors=(
+            "Before you write a program-behaviour goal",
+            "Prefer one pointer to instructions repeated",
+            "in the product's own voice",
+        ),
+        evidence=(
+            "qwen3.8's open polish arm, tier_20261220-225153 (2026-12-21/22): "
+            "every remedy was program behaviour, and the game came to print "
+            "'In combat you can: attack Grave Rat, guard, use Bitter Tonic, "
+            "flee.' on every combat turn while its README and `help` already "
+            "listed the commands; the operator's ruling of 2026-12-22."
+        ),
+    ),
+    EarnedRule(
         rule="polish triage: a functional finding's pass description is grounded in the session",
         source=Prompt("polish_gate/triage"),
         anchors=("ALSO CARRIES A PASS DESCRIPTION", "Ground it in that session"),

@@ -195,3 +195,116 @@ async def test_the_consumer_is_given_the_readme_verbatim_in_its_charter():
     shown = format_project_docs({"source": acc["shipped_docs"]}, {})
     assert shown in seed and shown in _render("write_brief", acc)
     assert "What confused you first?" not in seed
+
+
+# ── D: triage knows the documentation ─────────────────────────────────
+
+
+def _triage_accumulator(shipped_docs: dict) -> dict:
+    findings = (
+        '{"findings": [{"description": "the game never says how to fight", '
+        '"class": "functional"}]}'
+    )
+    return {
+        "polish_findings": findings,
+        "questionnaire_report": findings,
+        "terminal_output": "[Turn 1] (send_input)\n  > hit rat\nI don't understand.",
+        "questionnaire_answers": [
+            {"question": "Was it clear what to type?", "answer": "No."}
+        ],
+        "experience_summary": "I guessed at commands.",
+        "shipped_docs": shipped_docs,
+    }
+
+
+@pytest.mark.asyncio
+async def test_triage_is_given_the_docs_the_person_was_given():
+    """The same formatter over the same shipped_docs as the brief author and
+    the consumer's charter: a discoverability complaint is checked against
+    the text the person had."""
+    from agent.formatters import format_project_docs
+
+    docs = (await _gathered(_workspace()))["shipped_docs"]
+    prompt = _render("triage_findings", _triage_accumulator(docs))
+    assert format_project_docs({"source": docs}, {}) in prompt
+    assert README_BODY_LINE in prompt
+
+
+def _route(raw: str):
+    from agent.actions.polish_actions import action_route_polish_findings
+
+    import asyncio
+
+    return asyncio.run(
+        action_route_polish_findings(
+            StepInput(context={"inference_response": raw}, params={})
+        )
+    )
+
+
+def _mission():
+    from agent.persistence.models import MissionConfig, MissionState
+
+    return MissionState(
+        objective="build a thing",
+        config=MissionConfig(working_directory="/tmp/x", top_phase="polish"),
+    )
+
+
+def _harvest(mission, triaged) -> None:
+    import asyncio
+
+    from agent.actions.polish_actions import action_harvest_polish_findings
+
+    asyncio.run(
+        action_harvest_polish_findings(
+            StepInput(
+                context={"mission": mission, "triaged_findings": triaged}, params={}
+            )
+        )
+    )
+
+
+_DOCS_FINDING = {
+    "description": "the first encounter points once to `help`, which lists `attack`",
+    "class": "functional",
+    "route": "docs",
+    "pass_criteria": "The player meets a monster; the scene says once that "
+    "`help` lists the commands, and `help` names `attack`.",
+}
+
+
+def test_a_docs_finding_becomes_a_goal_marked_as_a_documentation_remedy():
+    import json
+
+    from agent.persistence.models import DOCS_REMEDY_MARKER
+
+    routed = _route(json.dumps({"findings": [_DOCS_FINDING]}))
+    assert routed.result["docs"] == 1
+    (entry,) = routed.context_updates["triaged_findings"]
+    assert entry["route"] == "docs"
+    m = _mission()
+    _harvest(m, [entry])
+    (goal,) = m.goals
+    assert goal.type == "functional" and goal.docs_remedy
+    assert goal.pass_criteria == _DOCS_FINDING["pass_criteria"]
+    assert DOCS_REMEDY_MARKER in goal.statement()
+
+
+def test_a_re_reported_goal_takes_the_remedy_of_the_new_triage():
+    """The consumer re-reported what the goal passed as program behaviour;
+    this session's triage found the docs already answer it."""
+    m = _mission()
+    _harvest(m, [{**_DOCS_FINDING, "route": "fix"}])
+    (goal,) = m.goals
+    assert not goal.docs_remedy
+    goal.status = "complete"
+    _harvest(m, [_DOCS_FINDING])
+    assert goal.status == "incomplete" and goal.docs_remedy
+
+
+def test_a_quality_finding_routed_docs_stays_a_quality_goal():
+    m = _mission()
+    _harvest(m, [{**_DOCS_FINDING, "class": "quality"}])
+    (goal,) = m.goals
+    assert goal.type == "quality" and not goal.docs_remedy

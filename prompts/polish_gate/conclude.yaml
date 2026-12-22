@@ -34,7 +34,8 @@ sections:
     cannot re-run the user.
 
     Classify each one:
-      "functional" — a person could check it by using the product again.
+      "functional" — a person could check it by using the product again, or
+        by reading what shipped with it (its documentation, its help).
         Something is missing, wrong, unclear, or does not do what it says.
       "quality"    — a matter of feel, wording or polish with no clean
         re-test. Prose, tone, pacing, presentation.

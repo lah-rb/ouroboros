@@ -334,13 +334,19 @@ polish_gate: #FlowDefinition & {
 		// record_answer keeps, NOT read from context.questionnaire_report: that
 		// key holds conclude's reply, because the runtime publishes an
 		// inference step's response under every key the step publishes.
+		//
+		// And it is given the shipped documentation (operator, 2026-12-22),
+		// by the formatter the brief author and the consumer's charter use:
+		// a complaint about not knowing what to type is checked against it,
+		// and the docs or the help already answering it make a "docs" route,
+		// a change to what the product tells its user, checked by reading.
 		triage_findings: #StepDefinition & {
 			action:      "inference"
-			description: "Route each finding to a direct fix or a design pass, with its pass description"
+			description: "Route each finding to a direct fix, a documentation remedy or a design pass, with its pass description"
 			context: {
 				required: ["polish_findings"]
 				optional: [
-					"project_manifest",
+					"project_manifest", "shipped_docs",
 					// The consumer's session (consumer_run), their answers
 					// (record_answer) and their reflection (summarize_experience).
 					"terminal_output", "questionnaire_answers", "experience_summary",
@@ -351,7 +357,8 @@ polish_gate: #FlowDefinition & {
 				output:       "parsed"
 				context_keys: [
 					"consumer_findings", "existing_architecture", "verified_behaviours", "project_listing",
-					"consumer_session", "consumer_answers", "experience_summary", "pass_description_rules",
+					"project_docs", "consumer_session", "consumer_answers", "experience_summary",
+					"pass_description_rules",
 				]
 				input_keys: []
 			}
@@ -401,6 +408,11 @@ polish_gate: #FlowDefinition & {
 					formatter:  "format_project_listing"
 					output_key: "project_listing"
 					params: source: {$ref: "context.project_manifest", default: ""}
+				},
+				{
+					formatter:  "format_project_docs"
+					output_key: "project_docs"
+					params: source: {$ref: "context.shipped_docs", default: {}}
 				},
 			]
 			// HIGH: routing decides whether a finding becomes one goal or a
