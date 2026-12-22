@@ -112,6 +112,28 @@ def test_cold_model_is_loaded_then_reverified(calls, monkeypatch):
     assert seq == [], "both the pre-check and the re-verify must run"
 
 
+def test_a_model_unloaded_on_purpose_is_not_loaded_back(calls):
+    """2026-12-22: the next batch's preflight loaded a model the operator had
+    unloaded (unloadModel), clearing the mark. It refuses now, saying what
+    resumes it, and the batch's main reports that and nothing else (not
+    "start the server or spawn a private one", which would load it too)."""
+    log, models, _ = calls
+    models.result = {"muse-glimmer-30b": "active", "paddle-ocr-vl": "unloaded"}
+    with pytest.raises(_MOD.llmvp_wire.UnloadedOnPurpose) as refused:
+        _MOD._ensure_llmvp_model(_URL, "paddle-ocr-vl")
+    assert str(refused.value) == (
+        "paddle-ocr-vl was unloaded on purpose; loadModel it to resume"
+    )
+    assert not [e for e in log if e[0] == "load"]
+
+
+def test_a_state_llmvp_does_not_send_fails_loudly(calls):
+    _, models, _ = calls
+    models.result = {"paddle-ocr-vl": "sleeping"}
+    with pytest.raises(ValueError, match="does not send: 'sleeping'"):
+        _MOD._ensure_llmvp_model(_URL, "paddle-ocr-vl")
+
+
 def test_server_down_is_not_a_load_attempt(calls):
     """Nothing to ask if nothing is listening — and the message must not
     blame the model."""
@@ -235,3 +257,25 @@ def test_error_kind_classifies_by_the_exception_not_its_text():
     assert kind(OSError(28, "No space left on device")) == "toolchain"
     assert kind(urllib.error.HTTPError("u", 404, "x", {}, None)) == "other"
     assert kind(ValueError("the timeout of a dispatch")) == "other"
+
+
+def test_a_batch_refused_a_model_unloaded_on_purpose_says_only_what_resumes_it(
+    monkeypatch, capsys
+):
+    """The batch's main answers the refusal as it stands, exit 3: not with its
+    usual "start the server, or spawn a private one", either of which would
+    load the model the operator took down."""
+
+    def refuse(base_url, model):
+        raise _MOD.llmvp_wire.UnloadedOnPurpose(model)
+
+    monkeypatch.setattr(_MOD, "_ensure_llmvp_model", refuse)
+    monkeypatch.setattr(sys, "argv", ["extract_batch.py", "--pdfs", "p.pdf",
+                                      "--databank-dir", "db", "--vl-backend", "llmvp",
+                                      "--model", "paddle-ocr-vl", "--llmvp-url", _URL])  # fmt: skip
+    assert _MOD.main() == 3
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out == {
+        "error": f"LLMVP at {_URL}: paddle-ocr-vl was unloaded on purpose; "
+        "loadModel it to resume"
+    }

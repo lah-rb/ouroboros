@@ -56,6 +56,7 @@ from agent.databank import (
     source_md_rel,
 )
 from agent.loader import load_prompt_text
+from agent.paths import pdf_extract_lib
 
 logger = logging.getLogger(__name__)
 
@@ -135,8 +136,23 @@ def _gql(endpoint: str, query: str, variables: dict, timeout: float = 900) -> di
     return d.get("data") or {}
 
 
+#: LLMVP's GraphQL wire, shared with the host tools (its models query and the rule below).
+_WIRE = pdf_extract_lib("llmvp_wire")
+
+
 def ensure_reader(endpoint: str, model: str) -> None:
-    """A secondary is COLD after every server restart: knock on loadModel (a no-op once it is resident)."""
+    """A secondary is COLD after every server restart: load it when the models query says
+    cold, and not when it is already servable. This loads ON THE LANE'S OWN INITIATIVE,
+    so a reader unloaded on purpose is never loaded back: llmvp_wire.servable_action
+    raises UnloadedOnPurpose (2026-12-22; until then every repair unit's knock on loadModel
+    loaded it back and cleared the mark)."""
+    states = {
+        str(m["name"]): str(m.get("state"))
+        for m in _gql(endpoint, _WIRE.MODELS_QUERY, {}, 60).get("models") or []
+        if m.get("name")
+    }
+    if _WIRE.servable_action(model, states) == "ready":
+        return
     res = _gql(
         endpoint,
         "mutation($n:String!){ loadModel(name:$n){ ok detail } }",
@@ -624,6 +640,10 @@ async def action_ocr_loop_batch(step_input):
     try:
         try:
             await asyncio.to_thread(ensure_reader, endpoint, reader_model(effects))
+        except _WIRE.UnloadedOnPurpose as e:
+            # Not loaded back: say so where the operator reads, and what resumes it.
+            logger.warning("ocr loops: backup reader at %s: %s", endpoint, e)
+            return _out([], f"backup reader at {endpoint}: {e}")
         except Exception as e:  # noqa: BLE001 -- the box, not the document
             return _out([], f"backup reader unavailable at {endpoint}: {e}"[:300])
         res = await repair_one(effects, key, databank[key], endpoint=endpoint)

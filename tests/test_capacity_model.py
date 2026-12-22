@@ -332,9 +332,10 @@ class _ResidentFeed(_Feed):
     """A feed with a residentCapacity reading: ``residents`` None = no fresh
     poll; a dict = the fresh poll's entries (a name absent = not hot)."""
 
-    def __init__(self, snap=None, residents=None, link="up"):
+    def __init__(self, snap=None, residents=None, link="up", unloaded=()):
         super().__init__(snap)
         self.residents, self.link, self.wanted = residents, link, set()
+        self.unloaded = set(unloaded)
 
     def want_resident(self, model):
         self.wanted.add(model)
@@ -345,12 +346,15 @@ class _ResidentFeed(_Feed):
     def resident_snapshot(self, model):
         return (self.residents or {}).get(model)
 
+    def unloaded_on_purpose(self, model):
+        return self.residents is not None and model in self.unloaded
+
     def link_state(self):
         return self.link
 
 
-def _served(primary=None, residents=None, link="up"):
-    m = CapacityModel(_ResidentFeed(primary or _snap(), residents, link))
+def _served(primary=None, residents=None, link="up", unloaded=()):
+    m = CapacityModel(_ResidentFeed(primary or _snap(), residents, link, unloaded))
     m._now = lambda: 0.0
     return m
 
@@ -397,3 +401,21 @@ def test_without_the_secondarys_entry(residents, link, admitted, reason):
 def test_a_secondary_served_lane_drawing_on_a_text_pool_is_a_fault():
     with pytest.raises(ValueError, match="declares 1 text seat"):
         _served(residents={}).admit("x", est_kv=0, seats=1, served_by="paddle")
+
+
+def test_a_secondary_unloaded_on_purpose_is_refused_with_what_resumes_it(caplog):
+    """2026-12-22: the gate admitted it as "not hot (its work loads it)", and
+    the work loaded it back. It is refused now, logged once, until it is seen
+    otherwise."""
+    import logging
+
+    m = _served(_snap(), {}, unloaded=("paddle",))
+    with caplog.at_level(logging.WARNING, logger="agent.scheduler.capacity_model"):
+        for _ in range(3):
+            v = m.admit("ocr", est_kv=0, seats=0, served_by="paddle")
+            assert not v.admitted
+            assert v.reason == "paddle was unloaded on purpose; loadModel it to resume"
+    assert [r.getMessage() for r in caplog.records] == [f"capacity gate: {v.reason}"]
+    m._feed.unloaded.clear()  # loaded again (a loadModel), then cold
+    assert m.admit("ocr", est_kv=0, seats=0, served_by="paddle").admitted
+    assert "paddle" not in m._told_unloaded

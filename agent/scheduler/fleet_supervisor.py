@@ -160,9 +160,18 @@ class FleetSupervisor:
         logger.info(
             "fleet: swapping %s %s -> %s (its lanes retire first)", host, live, want
         )
+        client = self._client(host)
+        refusal = await self._refusal(client, host, want)
+        if refusal:
+            # As a failed swap: the fleet records what the host really serves,
+            # so its lanes are the ones that model serves.
+            logger.error("fleet: %s not swapped to %s: %s", host, want, refusal)
+            if live:
+                await self._adopt(host, live)
+            self.reconcile()
+            return False
         self.reconcile(exclude_hosts={host})
         await self._drain(host)
-        client = self._client(host)
         ok, err = False, ""
         try:
             data = await client.swap_model(want, self.swap_drain_s, timeout=1800.0)
@@ -188,6 +197,30 @@ class FleetSupervisor:
             await self._adopt(host, now)
         self.reconcile()
         return False
+
+    async def _refusal(self, client, host: str, want: str) -> str:
+        """Why the fleet must not load `want` on `host` on its own initiative, or ""
+        (llmvp_wire.servable_action, the rule every such client follows): a model
+        unloaded on purpose (2026-12-22: a swap would load it back), one the host's
+        registry lacks, a state LLMVP does not send. An unreachable host is left to
+        the swap's own failure, as before."""
+        from agent.paths import pdf_extract_lib
+
+        wire = pdf_extract_lib("llmvp_wire")
+        if client is None:
+            return ""
+        try:
+            states = await client.model_states(timeout=30.0)
+        except Exception as e:  # noqa: BLE001 -- unreachable: the swap reports it
+            logger.info(
+                "fleet: %s unreachable for the models check (%s)", host, str(e)[:80]
+            )
+            return ""
+        try:
+            wire.servable_action(want, states)
+        except (wire.UnloadedOnPurpose, KeyError, ValueError) as e:
+            return str(e.args[0]) if isinstance(e, KeyError) else str(e)
+        return ""
 
     async def _adopt(self, host: str, model: str) -> None:
         """Record the model the host really serves -- through the event queue,

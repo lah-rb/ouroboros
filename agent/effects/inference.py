@@ -173,7 +173,8 @@ mutation PurgeSnapshot($key: String!) {
 """
 
 # The server's models and which one is active (the admin view of a host).
-MODELS_QUERY = "{ models { name state } }"
+# LLMVP's models query, the host tools' (one source of its text and its states).
+MODELS_QUERY = pdf_extract_lib("llmvp_wire").MODELS_QUERY
 
 # Hot-swap the served model; the name and the drain are variables, never
 # interpolated into the document.
@@ -723,12 +724,19 @@ class InferenceEffect:
         """
         return await self._post(query, variables, timeout)
 
+    async def model_states(self, timeout: float = 30.0) -> dict[str, str]:
+        """{registry name: state} from the models query (llmvp_wire.MODEL_STATES:
+        active, hot, unloaded, cold). Raises on transport failure
+        (raw_graphql)."""
+        data = await self.raw_graphql(MODELS_QUERY, timeout=timeout)
+        models = ((data or {}).get("data") or {}).get("models") or []
+        return {str(m["name"]): str(m.get("state")) for m in models if m.get("name")}
+
     async def active_model(self, timeout: float = 30.0) -> str | None:
         """The name of the server's active model, None when none is active.
         Raises on transport failure (raw_graphql)."""
-        data = await self.raw_graphql(MODELS_QUERY, timeout=timeout)
-        models = ((data or {}).get("data") or {}).get("models") or []
-        return next((m.get("name") for m in models if m.get("state") == "active"), None)
+        states = await self.model_states(timeout=timeout)
+        return next((name for name, s in states.items() if s == "active"), None)
 
     async def swap_model(
         self, name: str, drain_s: float, timeout: float = 1800.0

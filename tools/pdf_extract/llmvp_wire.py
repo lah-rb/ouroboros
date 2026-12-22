@@ -65,10 +65,52 @@ class LLMVPError(RuntimeError):
         self.code = str(self.extensions.get("code") or "")
 
 
+#: A registry entry's residency as LLMVP's models query gives it (llmvp/core/
+#: resident_models.py STATES, the source; tests/test_llmvp_code_readers.py keeps the two
+#: equal): the primary, a hot secondary, a secondary a deliberate unloadModel took down
+#: (2026-12-22), any other config.
+MODEL_STATES = ("active", "hot", "unloaded", "cold")
+MODELS_QUERY = "{ models { name state } }"
+
+
+class UnloadedOnPurpose(RuntimeError):
+    """``model`` was unloaded on purpose (unloadModel) and no loadModel has named it
+    since: a client that loads models on its own initiative must not load it back
+    (2026-12-22). The server's state, not the request's fault (wire_fault)."""
+
+    def __init__(self, model: str) -> None:
+        super().__init__(f"{model} was unloaded on purpose; loadModel it to resume")
+        self.model = model
+
+
+def servable_action(model: str, states: dict) -> str:
+    """What a client that makes ``model`` servable ON ITS OWN INITIATIVE does, from the
+    models query's ``{name: state}``: "ready" (active or hot) or "load" (cold). Raises
+    UnloadedOnPurpose for an unloaded model, KeyError for a name the registry lacks,
+    ValueError for a state not in MODEL_STATES. The one rule for every such client: the
+    OCR batch's preflight and the recognizer's reload (tools/pdf_extract/extract_batch.py),
+    ocr_loops' reader (agent/actions/ocr_loop_actions.py) and the fleet's swaps
+    (agent/scheduler/fleet_supervisor.py)."""
+    if model not in states:
+        known = ", ".join(sorted(states)) or "(none)"
+        raise KeyError(f"unknown model {model!r}; registry has: {known}")
+    state = states[model]
+    if state in ("active", "hot"):
+        return "ready"
+    if state == "unloaded":
+        raise UnloadedOnPurpose(model)
+    if state == "cold":
+        return "load"
+    raise ValueError(f"{model!r} is in a state LLMVP does not send: {state!r}")
+
+
 def wire_fault(exc: BaseException) -> bool:
     """The wire or the server failed, not the request: a connection refused, reset, lost
-    or timed out, an HTTP 5xx, or an LLMVP refusal whose code names the server's state.
+    or timed out, an HTTP 5xx, an LLMVP refusal whose code names the server's state, or a
+    model unloaded on purpose.
     """
+    if isinstance(exc, UnloadedOnPurpose):
+        return True
     if isinstance(exc, LLMVPError):
         return exc.code in SERVER_SIDE_CODES
     if isinstance(exc, urllib.error.HTTPError):

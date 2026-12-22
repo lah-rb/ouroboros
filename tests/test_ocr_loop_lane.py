@@ -558,3 +558,57 @@ def test_a_re_collapsed_live_page_is_found_in_the_cut_original_by_its_context():
     ]
     live = "intro text of the kept page before the loop *[degenerate OCR run collapsed: 120 repeated words of 'x y' — content at this location was not read]* rest"
     assert M._in_original(live, orig) == [2]
+
+
+# ── the backup reader is not loaded back after a deliberate unload (2026-12-22) ──
+
+
+@pytest.mark.parametrize(
+    "state, loads",
+    [("cold", True), ("hot", False), ("active", False), ("unloaded", None)],
+)
+def test_the_reader_is_loaded_only_when_cold(monkeypatch, state, loads):
+    """ensure_reader loads on the lane's own initiative: through
+    llmvp_wire.servable_action, a cold reader is loaded, a servable one is
+    left alone, and one unloaded on purpose raises UnloadedOnPurpose with no
+    loadModel (every repair unit's knock used to load it back)."""
+    asked = []
+
+    def gql(endpoint, query, variables, timeout=900):
+        asked.append("load" if "loadModel" in query else "models")
+        if "loadModel" in query:
+            return {"loadModel": {"ok": True, "detail": ""}}
+        return {"models": [{"name": "ovis-ocr2-3060", "state": state}]}
+
+    monkeypatch.setattr(M, "_gql", gql)
+    if loads is None:
+        with pytest.raises(M._WIRE.UnloadedOnPurpose, match="unloaded on purpose"):
+            M.ensure_reader("http://box/graphql", "ovis-ocr2-3060")
+        assert asked == ["models"]
+        return
+    M.ensure_reader("http://box/graphql", "ovis-ocr2-3060")
+    assert asked == (["models", "load"] if loads else ["models"])
+
+
+def test_a_unit_whose_reader_was_unloaded_on_purpose_says_so(
+    tmp_path, reader_and_judge, monkeypatch, caplog
+):
+    import logging
+
+    from agent.models import StepInput
+
+    ws = _ws(tmp_path, {"review_status": "accepted"})
+
+    def unloaded(endpoint, model):
+        raise M._WIRE.UnloadedOnPurpose(model)
+
+    monkeypatch.setattr(M, "ensure_reader", unloaded)
+    with caplog.at_level(logging.WARNING, logger="agent.actions.ocr_loop_actions"):
+        out = asyncio.run(M.action_ocr_loop_batch(StepInput(effects=_fx(ws))))
+    assert not out.result["outcomes"] and reader_and_judge["reads"] == 0
+    assert "was unloaded on purpose; loadModel it to resume" in out.result["reason"]
+    assert any(
+        "unloaded on purpose" in r.getMessage() and r.levelno == logging.WARNING
+        for r in caplog.records
+    )
+    assert not M._CLAIMS

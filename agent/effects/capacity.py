@@ -69,7 +69,7 @@ CAPACITY_HEALTH_QUERY = (
 RESIDENT_CAPACITY_QUERY = (
     "\nquery ResidentCapacity {\n  health {\n    residentCapacity {\n      model"
     + _CAPACITY_FIELDS
-    + "\n    }\n  }\n}\n"
+    + "\n    }\n    unloadedModels\n  }\n}\n"
 )
 
 # Where batched vision requests spend their time (LLMVP
@@ -245,6 +245,8 @@ class CapacityFeed:
         self._resident_task: Optional[asyncio.Task] = None
         self._residents_wanted: set[str] = set()
         self._residents: dict[str, Snapshot] = {}
+        # the models unloaded on purpose, as the same poll read them (2026-12-22)
+        self._unloaded: frozenset[str] = frozenset()
         self._residents_at: Optional[float] = None  # when a poll last answered
         self._resident_poll_s = 5.0
 
@@ -288,6 +290,12 @@ class CapacityFeed:
         residents_known), or no fresh poll."""
         return self._residents.get(model) if self.residents_known() else None
 
+    def unloaded_on_purpose(self, model: str) -> bool:
+        """Whether the last fresh poll lists ``model`` among the models a
+        deliberate unloadModel took down (health.unloadedModels); False with no
+        fresh poll."""
+        return self.residents_known() and model in self._unloaded
+
     async def poll_residents(self) -> bool:
         """One residentCapacity read; True when it answered. Never raises:
         a failed read leaves the last one to age out."""
@@ -297,17 +305,19 @@ class CapacityFeed:
             data = await self._post_fn(RESIDENT_CAPACITY_QUERY)
             if not data or data.get("errors"):
                 return False
-            rows = ((data.get("data") or {}).get("health") or {}).get(
-                "residentCapacity"
+            health = (data.get("data") or {}).get("health") or {}
+            rows, unloaded = health.get("residentCapacity"), health.get(
+                "unloadedModels"
             )
-            if rows is None:
-                return False  # a server without the field
+            if rows is None or unloaded is None:
+                return False  # a server without the fields
             now = time.monotonic()
             self._residents = {
                 str(r["model"]): Snapshot.from_graphql(r, "poll", now)
                 for r in rows
                 if r.get("model")
             }
+            self._unloaded = frozenset(str(n) for n in unloaded)
             self._residents_at = now
             return True
         except Exception as exc:  # noqa: BLE001 — capacity never breaks a caller

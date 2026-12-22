@@ -246,6 +246,16 @@ class HealthStatus:
     capacity: Optional["Capacity"] = None
 
     @strawberry.field
+    def unloaded_models(self) -> List[str]:
+        """The models a deliberate unloadModel took down in this process and no
+        loadModel has named since, sorted: the models query's "unloaded"
+        entries, without its catalog scan, for the lane gate's poll
+        (agent/effects/capacity.py, 2026-12-22)."""
+        from core import resident_models
+
+        return resident_models.unloaded_names()
+
+    @strawberry.field
     def resident_capacity(self) -> List["Capacity"]:
         """Each hot secondary's capacity (loadModel), named by the name it was
         loaded under, in load order; ``capacity`` is the primary's alone. A
@@ -1027,11 +1037,15 @@ class ModelInfoGQL:
     active: bool
     provider: str = "local_llama"
     error: Optional[str] = None
-    # Phase 2b residency. "active" is the primary (swapModel's target);
-    # "hot" is a loaded SECONDARY servable by name; "cold" is catalog only.
-    # Kept distinct from `active` rather than folded into it, because the
-    # primary and a secondary are reached through different machinery and a
-    # single boolean would hide that.
+    # Phase 2b residency (resident_models.residency, STATES). "active" is the
+    # primary (swapModel's target); "hot" is a loaded SECONDARY servable by
+    # name; "unloaded" is a secondary a deliberate unloadModel took down in this
+    # process and no loadModel has named since (2026-12-22): a client that loads
+    # models on its own initiative must refuse it, not load it back; "cold" is
+    # catalog only (after a restart an unloaded model is cold again). Kept
+    # distinct from `active` rather than folded into it, because the primary
+    # and a secondary are reached through different machinery and a single
+    # boolean would hide that.
     state: str = "cold"
     footprint_gb: float = 0.0
 
@@ -1697,7 +1711,7 @@ class Query:
                 active=e.active,
                 provider=e.provider,
                 error=e.error,
-                state=("active" if e.active else ("hot" if e.name in hot else "cold")),
+                state=resident_models.residency(e.name, active=e.active),
                 footprint_gb=(
                     active_gb
                     if e.active

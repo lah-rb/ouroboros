@@ -15,6 +15,8 @@ import importlib.util
 import os
 import sys
 
+import pytest
+
 from agent.effects.protocol import FailureKind
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -23,6 +25,7 @@ _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 def _load(name: str, path: str):
     spec = importlib.util.spec_from_file_location(name, os.path.join(_ROOT, path))
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod  # its dataclasses look their module up there
     spec.loader.exec_module(mod)
     return mod
 
@@ -68,3 +71,35 @@ def test_a_deliberate_unload_is_its_own_kind_server_side_and_never_retried():
     assert kind is FailureKind.MODEL_UNLOADED
     assert kind.server_side and not kind.retried
     assert kind is not FailureKind.MODEL_NOT_LOADED
+
+
+# ── a model's residency, as the clients read it (2026-12-22) ──────────────
+
+_RESIDENT = _load("_llmvp_resident_models_states", "llmvp/core/resident_models.py")
+
+
+def test_the_clients_know_every_state_llmvp_gives_a_model():
+    assert llmvp_wire.MODEL_STATES == _RESIDENT.STATES
+
+
+def test_every_state_is_handled_by_the_one_rule_of_clients_that_load_models():
+    """llmvp_wire.servable_action: what the OCR preflight, the recognizer's
+    reload, ocr_loops' reader and the fleet do with each state, every state
+    stated (a new one raises)."""
+    act = {}
+    for state in llmvp_wire.MODEL_STATES:
+        try:
+            act[state] = llmvp_wire.servable_action("m", {"m": state})
+        except llmvp_wire.UnloadedOnPurpose as exc:
+            act[state] = str(exc)
+    assert act == {
+        "active": "ready",
+        "hot": "ready",
+        "unloaded": "m was unloaded on purpose; loadModel it to resume",
+        "cold": "load",
+    }
+    with pytest.raises(KeyError, match="unknown model 'm'; registry has: n"):
+        llmvp_wire.servable_action("m", {"n": "cold"})
+    with pytest.raises(ValueError, match="does not send"):
+        llmvp_wire.servable_action("m", {"m": "warm"})
+    assert llmvp_wire.wire_fault(llmvp_wire.UnloadedOnPurpose("m"))

@@ -95,6 +95,9 @@ class CapacityModel:
         # 46 ms). Sized above a dispatch -> admit round trip.
         self._min_settle_s = 5.0
         self._now = time.monotonic  # seam for tests
+        # Secondaries the gate has refused as unloaded on purpose and logged
+        # (once each, until it sees them otherwise).
+        self._told_unloaded: set[str] = set()
 
     # -- accounting ------------------------------------------------------
 
@@ -218,9 +221,12 @@ class CapacityModel:
         text seat and no cells of the primary's pool, and the secondary's are
         not accounted here): a lane declaring seats or cells is a fault.
 
-        The secondary not hot in a fresh reading: admitted, its work loads
-        it (the OCR tool's preflight); no fresh reading yet: admitted on a
-        live link, as the server is the backstop; the link down: refused."""
+        The secondary unloaded on purpose (health.unloadedModels): refused,
+        with what resumes it, and logged once (2026-12-22: it was admitted as
+        "not hot", and its work loaded it back). Not hot otherwise in a fresh
+        reading: admitted, its work loads it (the OCR tool's preflight, cold
+        after a restart); no fresh reading yet: admitted on a live link, as the
+        server is the backstop; the link down: refused."""
         if seats or est_kv:
             raise ValueError(
                 f"a lane served by {model!r} declares {seats} text seat(s) and "
@@ -235,6 +241,15 @@ class CapacityModel:
             return Verdict(False, "host unreachable")
         if not feed.residents_known():
             return Verdict(True, f"no reading of {model} yet")
+        if feed.unloaded_on_purpose(model):
+            from agent.paths import pdf_extract_lib
+
+            reason = str(pdf_extract_lib("llmvp_wire").UnloadedOnPurpose(model))
+            if model not in self._told_unloaded:
+                self._told_unloaded.add(model)
+                logger.warning("capacity gate: %s", reason)
+            return Verdict(False, reason)
+        self._told_unloaded.discard(model)
         snap = feed.resident_snapshot(model)
         if snap is None:
             return Verdict(True, f"{model} not hot (its work loads it)")

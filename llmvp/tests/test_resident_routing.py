@@ -238,3 +238,66 @@ def test_the_engines_answer_follows_why_it_went(monkeypatch):
     _unloaded(monkeypatch)
     assert isinstance(shutdown_error("secondary"), ModelUnloaded)
     assert isinstance(shutdown_error("never-unloaded"), ModelStopped)
+
+
+# ── the deliberate unload, visible to clients (2026-12-22) ───────────────
+#
+# Clients that load models on their own initiative (the OCR batch's preflight,
+# ocr_loops' reader, the fleet, the lane gate) read it here and refuse, instead
+# of loading the model back.
+
+
+def _models_query(monkeypatch):
+    import asyncio
+    import types
+
+    import api.graphql_api as gql
+    from core import model_registry
+    from inference.backends import factory
+
+    entries = [
+        types.SimpleNamespace(name=n, family="f", model_path="/m.gguf", gguf_size_gb=1.0,
+                              weights_present=True, active=n == "primary",
+                              provider="local_llama", error=None)
+        for n in ("primary", "secondary", "other")
+    ]  # fmt: skip
+    monkeypatch.setattr(model_registry, "list_models", lambda: entries)
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
+    monkeypatch.setattr(
+        gql,
+        "get_health_status",
+        lambda: {"status": "ok", "pool_size": 1, "available_instances": 1},
+    )
+    result = asyncio.run(
+        gql.schema.execute("{ models { name state } health { unloadedModels } }")
+    )
+    assert result.errors is None, result.errors
+    return (
+        {m["name"]: m["state"] for m in result.data["models"]},
+        result.data["health"]["unloadedModels"],
+    )
+
+
+def test_the_models_query_names_a_model_unloaded_on_purpose(
+    monkeypatch, installed_config
+):
+    _unloaded(monkeypatch)
+    states, unloaded = _models_query(monkeypatch)
+    assert states == {"primary": "active", "secondary": "unloaded", "other": "cold"}
+    assert unloaded == ["secondary"]
+    assert set(states.values()) <= set(resident_models.STATES)
+
+    resident_models._reset_for_tests()  # the restart: cold again, loadable
+    _registry(monkeypatch)
+    states, unloaded = _models_query(monkeypatch)
+    assert states["secondary"] == "cold" and unloaded == []
+
+
+def test_residency_ranks_primary_then_hot_then_unloaded():
+    resident_models._registry.unloaded.add("secondary")
+    assert resident_models.residency("secondary", active=True) == "active"
+    _make_hot("secondary")
+    assert resident_models.residency("secondary", active=False) == "hot"
+    resident_models._registry.entries.clear()
+    assert resident_models.residency("secondary", active=False) == "unloaded"
+    assert resident_models.residency("nobody", active=False) == "cold"

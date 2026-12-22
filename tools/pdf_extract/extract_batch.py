@@ -316,7 +316,6 @@ _PLACEHOLDER_VL_URL = "http://127.0.0.1:1/"
 _VISION_EFFORT = 0
 #: How long a SPAWNED llama-server / mlx_vlm.server gets to answer /health.
 _SPAWNED_HEALTH_WAIT_S = 120.0
-_MODELS_QUERY = "{ models { name state } }"
 _LOAD_MUTATION = (
     "mutation($n:String!){ loadModel(name:$n){ ok state footprintGb detail } }"
 )
@@ -436,8 +435,9 @@ def _graphql(base_url: str, query: str, variables: dict | None, timeout: float) 
 
 def _llmvp_models(base_url: str, timeout: float = 3.0) -> Optional[dict]:
     """{registry name: state} from the fleet server, or None if it is not
-    answering. State is "active" (the primary), "hot" (a resident secondary)
-    or "cold" (a config with no weights loaded).
+    answering. State is one of llmvp_wire.MODEL_STATES: "active" (the
+    primary), "hot" (a resident secondary), "unloaded" (a secondary unloaded
+    on purpose) or "cold" (a config with no weights loaded).
 
     TAKES THE BASE URL, NOT A PORT, and asks GraphQL, not /v1/models: the
     preflight once rebuilt the address as 127.0.0.1:<port> and asked the
@@ -448,7 +448,7 @@ def _llmvp_models(base_url: str, timeout: float = 3.0) -> Optional[dict]:
     optional — the remote fleet does not mount it at all.
     """
     try:
-        data = _graphql(base_url, _MODELS_QUERY, None, timeout)
+        data = _graphql(base_url, llmvp_wire.MODELS_QUERY, None, timeout)
     except Exception:  # noqa: BLE001 — down, starting, or not listening
         return None
     return {
@@ -485,14 +485,20 @@ def _ensure_llmvp_model(base_url: str, model: str) -> tuple[bool, str]:
     page is rendered turns a per-crop failure into one clear startup answer.
     A name the registry does not know fails fast without a loadModel — the
     server would only KeyError, and the fix is a config, not a load.
+
+    This loads ON THE TOOL'S OWN INITIATIVE, so a model unloaded on purpose is
+    never loaded back: llmvp_wire.servable_action raises UnloadedOnPurpose
+    ("X was unloaded on purpose; loadModel it to resume", 2026-12-22), which
+    the caller reports as it stands. Until then the next batch loaded it back.
     """
     states = _llmvp_models(base_url)
     if states is None:
         return False, "not reachable"
-    if model not in states:
-        known = ", ".join(sorted(states)) or "(none)"
-        return False, f"unknown model {model!r}; registry has: {known}"
-    if states[model] in ("hot", "active"):
+    try:
+        action = llmvp_wire.servable_action(model, states)
+    except KeyError as exc:
+        return False, str(exc.args[0])
+    if action == "ready":
         return True, "already hot"
     ok, detail = _llmvp_load(base_url, model)
     if not ok:
@@ -742,16 +748,18 @@ class _GraphQLVisionRecognizer:
                 raise
             # A RESIDENT SECONDARY IS COLD AFTER EVERY SERVER BOUNCE. The
             # preflight normally warms it, but a bounce mid-batch shows up here
-            # as MODEL_NOT_LOADED. Load it ONCE per recognizer and retry that
-            # request once — preocr_triage's idiom; anything else propagates.
+            # as MODEL_NOT_LOADED. Load it ONCE per recognizer, through the
+            # preflight's own rule (a model unloaded on purpose meanwhile
+            # raises UnloadedOnPurpose, never loads), and retry that request
+            # once — preocr_triage's idiom; anything else propagates.
             if exc.code != "MODEL_NOT_LOADED":
                 raise
             with self._lock:
                 if not self._warmed:
                     self._warmed = True
-                    ok, why = _llmvp_load(self.base_url, self.model)
+                    ok, why = _ensure_llmvp_model(self.base_url, self.model)
                     if not ok:
-                        raise RuntimeError(f"loadModel refused: {why}") from exc
+                        raise RuntimeError(f"{self.model} not loaded: {why}") from exc
             text, served = _vision_completion(
                 self.base_url,
                 self.model,
@@ -1961,7 +1969,13 @@ def main() -> int:
     server = None
     if args.vl_backend == "llmvp":
         port = 0  # nothing is spawned; the fleet server owns its port
-        ok, why = _ensure_llmvp_model(args.llmvp_url, args.model)
+        try:
+            ok, why = _ensure_llmvp_model(args.llmvp_url, args.model)
+        except llmvp_wire.UnloadedOnPurpose as exc:
+            # Not "start the server or spawn a private one": that would load
+            # the model the operator took down. Say what resumes it.
+            print(json.dumps({"error": f"LLMVP at {args.llmvp_url}: {exc}"}))
+            return 3
         if not ok:
             print(
                 json.dumps(

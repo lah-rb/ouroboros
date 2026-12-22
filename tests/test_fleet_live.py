@@ -133,6 +133,7 @@ def test_an_unreadable_event_never_hides_the_queue(tmp_path):
 class _Client:
     """A host's GraphQL endpoint; the admin calls are the effect's own."""
 
+    model_states = InferenceEffect.model_states
     active_model = InferenceEffect.active_model
     swap_model = InferenceEffect.swap_model
 
@@ -147,12 +148,16 @@ class _Client:
                 return {"data": {"swapModel": {"ok": False, "error": "refused"}}}
             self.host.model = want
             return {"data": {"swapModel": {"ok": True, "name": want}}}
-        return {"data": {"models": [{"name": self.host.model, "state": "active"}]}}
+        states = {**self.host.states, self.host.model: "active"}
+        models = [{"name": n, "state": s} for n, s in states.items()]
+        return {"data": {"models": models}}
 
 
 class _Host:
     def __init__(self, model):
         self.model, self.fail_swap = model, False
+        # the host's other registry entries (the models query lists them all)
+        self.states = {MUSE: "cold", QWEN: "cold"}
 
 
 class _FleetEff:
@@ -467,3 +472,44 @@ def test_a_fleet_mode_start_injects_no_lane_disables(monkeypatch, tmp_path):
     monkeypatch.setenv("OUROBOROS_DISABLE_LANES", "curate5")
     T.start_mission("repack")
     assert seen["env"]["OUROBOROS_DISABLE_LANES"] == "curate5", "the emergency switch"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "state, says",
+    [
+        ("unloaded", f"{QWEN} was unloaded on purpose; loadModel it to resume"),
+        (None, f"unknown model {QWEN!r}"),
+    ],
+    ids=["unloaded-on-purpose", "not-in-its-registry"],
+)
+async def test_the_fleet_does_not_load_a_model_unloaded_on_purpose(state, says, caplog):
+    """2026-12-22: the fleet swaps a host's model on its own initiative, so it
+    follows the rule every such client does (llmvp_wire.servable_action): a
+    model the operator unloaded on purpose is not loaded back. Nothing is
+    drained or swapped; the host keeps its lanes; the reason is logged."""
+    import logging
+
+    eff = _FleetEff(_fleet(MUSE), MUSE)
+    if state is None:
+        del eff.host.states[QWEN]
+    else:
+        eff.host.states[QWEN] = state
+    pool, sup = await _pool(eff)
+    eff._fleet, swap = F.apply_patch(
+        eff._fleet, {"op": "set_model", "host": "mac", "model": QWEN}
+    )
+    eff._fleet_swaps = {swap}
+    with caplog.at_level(logging.ERROR, logger="agent.scheduler.fleet_supervisor"):
+        assert await sup.swap("mac") is False
+    assert not any("swapModel" in q for q in eff.client.calls)
+    assert eff.host.model == MUSE and "translate_r1" in _names(pool)
+    assert eff._fleet["hosts"]["mac"]["model"] == MUSE
+    assert eff.events == [{"op": "adopt_model", "host": "mac", "model": MUSE}]
+    (line,) = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "agent.scheduler.fleet_supervisor" and r.levelno >= logging.ERROR
+    ]
+    assert line.startswith(f"fleet: mac not swapped to {QWEN}: ") and says in line
+    await pool.stop()

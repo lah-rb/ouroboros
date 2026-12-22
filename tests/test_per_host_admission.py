@@ -147,7 +147,7 @@ async def test_an_ocr_lane_a_secondary_serves_is_gated_on_the_secondarys_entry()
 
     async def post(query):
         assert "residentCapacity" in query
-        return {"data": {"health": {"residentCapacity": [
+        return {"data": {"health": {"unloadedModels": [], "residentCapacity": [
             {"model": "paddle-ocr-vl", "serving": True, "waiting": paddle_waiting[0]}]}}}  # fmt: skip
 
     feed = CapacityFeed("http://127.0.0.1:8008/graphql", post_fn=post)

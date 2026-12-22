@@ -193,14 +193,26 @@ def test_sampling_defaults_match_the_stock_client(server):
     assert "topP" not in req and "minPixels" not in req
 
 
-def test_a_cold_secondary_is_loaded_once_and_the_request_retried(server):
+def _kind(query: str) -> str:
+    return (
+        "load" if "loadModel" in query else "models" if "models" in query else "vision"
+    )
+
+
+@pytest.mark.parametrize("state", ["cold", "unloaded"])
+def test_a_cold_secondary_is_loaded_once_and_the_request_retried(server, state):
     """A resident secondary is cold after every server bounce; the first
-    request warms it. preocr_triage's idiom: loadModel once, retry once."""
+    request warms it. preocr_triage's idiom: loadModel once, retry once, and
+    through the preflight's rule: one the models query names unloaded on
+    purpose (2026-12-22) is not loaded back, the crop failing server-side."""
     calls = {"n": 0}
+    states = [state, "hot"]
 
     def respond(body):
         if "loadModel" in body["query"]:
             return {"data": {"loadModel": {"ok": True, "detail": "loaded"}}}
+        if "models" in body["query"]:
+            return {"data": {"models": [{"name": _MODEL, "state": states.pop(0)}]}}
         calls["n"] += 1
         if calls["n"] == 1:
             return {
@@ -217,12 +229,21 @@ def test_a_cold_secondary_is_loaded_once_and_the_request_retried(server):
 
     server["respond"] = respond
     rec = _MOD._GraphQLVisionRecognizer(_URL, _MODEL, 1)
+    kinds = lambda: [_kind(b["query"]) for _, b in server["seen"]]  # noqa: E731
+    if state == "unloaded":
+        with pytest.raises(_MOD.llmvp_wire.UnloadedOnPurpose) as refused:
+            list(rec.predict([{"image": _crop(0, 0, 0), "query": "OCR:"}]))
+        assert (
+            str(refused.value)
+            == f"{_MODEL} was unloaded on purpose; loadModel it to resume"
+        )
+        assert _MOD.llmvp_wire.wire_fault(refused.value)
+        assert _MOD.error_kind(refused.value) == "toolchain"
+        assert kinds() == ["vision", "models"]
+        return
     out = list(rec.predict([{"image": _crop(0, 0, 0), "query": "OCR:"}]))
     assert out[0]["result"] == "warm now"
-    kinds = [
-        "load" if "loadModel" in b["query"] else "vision" for _, b in server["seen"]
-    ]
-    assert kinds == ["vision", "load", "vision"]
+    assert kinds() == ["vision", "models", "load", "models", "vision"]
 
 
 def test_a_deliberately_unloaded_secondary_is_not_loaded_back(server):

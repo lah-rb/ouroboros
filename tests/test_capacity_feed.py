@@ -331,8 +331,12 @@ async def test_an_open_but_silent_link_still_has_a_backstop():
 # ── hot secondaries, polled (2026-12-21) ──────────────────────────────
 
 
-def _residents(*rows):
-    return {"data": {"health": {"residentCapacity": list(rows)}}}
+def _residents(*rows, unloaded=()):
+    return {
+        "data": {
+            "health": {"residentCapacity": list(rows), "unloadedModels": list(unloaded)}
+        }
+    }
 
 
 @pytest.mark.asyncio
@@ -398,3 +402,18 @@ async def test_the_poll_loop_reads_only_while_a_lane_wants_a_secondary():
     finally:
         await feed.stop()
     assert feed._resident_task is None
+
+
+@pytest.mark.asyncio
+async def test_the_poll_reads_the_models_unloaded_on_purpose():
+    async def post(query):
+        assert "unloadedModels" in query
+        return _residents(unloaded=["paddle-ocr-vl"])
+
+    feed = _feed(post_fn=post)
+    assert not feed.unloaded_on_purpose("paddle-ocr-vl")  # no reading yet
+    assert await feed.poll_residents()
+    assert feed.unloaded_on_purpose("paddle-ocr-vl")
+    assert not feed.unloaded_on_purpose("ovis-ocr2")
+    feed._snapshot_stale_s = 0.0
+    assert not feed.unloaded_on_purpose("paddle-ocr-vl")  # stale: says nothing

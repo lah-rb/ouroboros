@@ -911,6 +911,31 @@ def was_unloaded(name: str) -> bool:
     return name in _registry.unloaded
 
 
+def unloaded_names() -> list:
+    """The names a deliberate unload took down and no loadModel has named
+    since, sorted (health's unloadedModels)."""
+    return sorted(_registry.unloaded)
+
+
+#: A registry entry's residency, as the models query gives it (residency()):
+#: the primary; a hot secondary; a secondary a deliberate unloadModel took down
+#: in this process, which clients that load models on their own initiative must
+#: not load back (2026-12-22); any other config. tools/pdf_extract/llmvp_wire.py
+#: MODEL_STATES is the clients' copy (tests/test_llmvp_code_readers.py).
+STATES = ("active", "hot", "unloaded", "cold")
+
+
+def residency(name: str, *, active: bool) -> str:
+    """``name``'s state in STATES; ``active``: it is the primary."""
+    if active:
+        return "active"
+    if name in _registry.entries:
+        return "hot"
+    if name in _registry.unloaded:
+        return "unloaded"
+    return "cold"
+
+
 def gone_error(name: str) -> Exception:
     """What a request on the secondary ``name`` gets once its engine is gone:
     ModelUnloaded (MODEL_UNLOADED) after a deliberate unload, else
