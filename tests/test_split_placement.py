@@ -290,3 +290,35 @@ def test_a_log_that_does_not_match_the_model_is_refused(model_dir, tmp_path):
     torn.write_bytes((tmp_path / "other.bin").read_bytes()[:-3])
     with pytest.raises(ValueError, match="whole records"):
         P.read_log(torn)
+
+
+def test_the_readers_file_is_the_generated_tokens_or_the_whole_text(tmp_path):
+    """routing_reader.cpp's file: two layers, three tokens of which the first is the prompt."""
+    p = tmp_path / "text.routing"
+    ids = np.arange(3 * 2 * N_USED, dtype=np.int16) % N_EXPERT
+    head = [P.READER_MAGIC, 3, len(BLOCKS), N_USED, N_EXPERT, 1, *BLOCKS]
+    p.write_bytes(np.array(head, np.int32).tobytes() + ids.tobytes())
+    log = P.read_log(p)
+    assert (log.n_tokens, log.layers, log.n_expert) == (2, list(BLOCKS), N_EXPERT)
+    assert log.ids.tolist() == ids.reshape(-1, N_USED)[2:].tolist()
+    assert (
+        P.read_routing(p, whole=True).ids.tolist() == ids.reshape(-1, N_USED).tolist()
+    )
+
+
+def test_a_member_whose_set_moves_is_replayed_from_the_record_it_moves_at(tmp_path):
+    """One slot; experts 0 1 0 1. The member takes expert 1 before the last record."""
+    p = tmp_path / "tiny.bin"
+    write_log(p, [(1, [e]) for e in (0, 1, 0, 1)], n_expert=4, n_embd=4)
+    log = P.read_log(p)
+
+    def move(record, layer, state):
+        assert layer == 0
+        if record == 3:
+            assert state.loads[:3].tolist() == [1, 1, 1] and state.slot_of[0] == {0: 0}
+            state.held[0].add(1)
+
+    rep = P.simulate(log, 1, move=move, keep_loaded=True)
+    assert rep.loads.tolist() == [1, 1, 1, 0]
+    assert rep.remote.tolist() == [0, 0, 0, 1]
+    assert rep.loaded.ravel().tolist() == [True, True, True, False]

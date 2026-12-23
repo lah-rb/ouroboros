@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
-"""Rung 4's first window on the rig's cards (PLAN.md section 10; what is expected is in PREDICTION_RUNG4.md).
+"""Rung 4's windows on the rig's cards (PLAN.md section 10; what is expected is in PREDICTION_RUNG4.md).
 
     rung4.py --mac-sh SH prep                     no card: files, the Mac's member at its full budget, --split-check
-    rung4.py --mac-sh SH window [--steps 4a,4b,4c,4g] [--budget-scale 1]
-    rung4.py --mac-sh SH lean [--texts long|short]  a window of its own: what a lean costs with the member in reach
-    rung4.py rehearse --rpc-server ... --olmoe ... no card: 4a's and the lean stage's whole paths on the CPU
-    rung4.py plan                                 the steps, their GPU minutes and commands; runs nothing
+    rung4.py --mac-sh SH window --tag NAME [--steps 4c,lean-code2] [--budget-scale 1]
+    rung4.py rehearse --rpc-server ... --olmoe ... no card: 4a's, 4c's and a lean step's whole paths on the CPU
+    rung4.py plan [--steps ...]                   the steps and their GPU minutes; runs nothing
 
 Run with llmvp's venv, from the checkout whose config is served. Everything is read from the config
-(mimo-v2.6-pro-split): the addresses, the placement, the bundle, the model.
+(mimo-v2.6-pro-split): the addresses, the placement, the bundle, the model. --tag names the window: its runs go to
+--out/NAME and its record to --out/NAME.json. Without --steps a window is the next one, NEXT.
 
-    step   GPU minutes (expected / budget)   what
-    4a       5 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces, divergence
-    4b       6 / 15   MiMo on the split bundle, the switch off: the stream gate against moe-stream-ds41
-    4c      12 / 25   MiMo split, exact routing, the real member: two identical runs, speed against the predictions
-    4g       5 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's split block, stop
-            28 / 60
-    lean   250 / 330 on the long texts (the default), 100 / 140 on the short ones; done text by text, and a text whose
-           arms are all recorded is not run again, so it can be spread over windows
+    step              GPU minutes (expected / budget)   what
+    4a                  1 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces
+    4b                  4 / 15   MiMo on the split bundle, the switch off: the stream gate against moe-stream-ds41
+    4c                 15 / 28   MiMo split, exact routing, the real member: ARMS_4C
+    4g                  3 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's block, stop
+    lean-code2         91 / 125  what a lean costs with the member in reach, one text a step: LEAN_ARMS
+    lean-prose2        91 / 125
+    lean-reasoning2    70 / 95
+
+A lean step already recorded for this placement is not run again; the pooled table is printed after each.
 
 WHAT IT CHECKS BEFORE A CARD IS TOUCHED, and again before every step: no other window of this script (its lock file), both
 cards under FREE_MIB, nothing answering on port 8008. It never stops a server: the caller pauses the arm and stops
 LLMVP first, and restores both after. It writes under --out only, reads the arm's files never, and stops only
 processes it started, by their pids. A step over its budget is stopped and the window ends.
 
-THE MAC'S MEMBER runs under the Mac user's launchd (member_agent.py), so no SSH session has to live as long as it does; it is started before the first card is touched and held to the end. It refuses to start (and this script then
-stops, saying why) when a model server answers on the Mac's port 8008 or the 96 GiB do not fit. Nothing here
+THE MAC'S MEMBER runs under the Mac user's launchd (member_agent.py), so no SSH session has to live as long as it does; it is
+started before the first card is touched and held to the end. It refuses to start (and this script then stops, saying why) when a model server answers on the Mac's port 8008 or the 96 GiB do not fit. Nothing here
 stops that server.
 
 A step that fails ends the window: what follows would measure a build already known to be wrong. 4a's divergence line and
@@ -66,13 +68,23 @@ GPT_OSS = Path("/mnt/rockolmo/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gg
 FREE_MIB = 2000
 PORT = 8018  # 4g's server; never 8008
 MOCK_PORT = 47660
-#: the figures of PREDICTION_RUNG4.md: (registered, with the member's timings, band)
-EXPECTED = {
-    "base": (None, None, (2.6, 3.1)),
-    "split": (5.09, 5.44, (4.5, 5.9)),
-    "reference": (5.31, None, (4.6, 6.2)),
-    "bench": (5.67, 6.05, (5.0, 6.6)),
-}
+#: 4c: (arm, text, tokens, with the member, what differs from the served settings: 12 slots, 114,688, 512-token batches)
+NO_GUESSES = {
+    "LLAMA_MOE_STREAM_PREFETCH": "0"
+}  # and with it the upload-ahead, which takes its guesses
+ARMS_4C = (
+    ("alone.unseen", "unseen", 256, False, {}),
+    ("split.unseen", "unseen", 256, True, {}),
+    ("split.unseen.again", "unseen", 256, True, {}),
+    ("split.code", "code", 256, True, {}),
+    ("alone.reference", "reference", 256, False, {}),
+    ("split.reference", "reference", 256, True, {}),
+    ("noguess.unseen", "unseen", 256, True, {"env": NO_GUESSES}),
+    ("noguess.reference", "reference", 256, True, {"env": NO_GUESSES}),
+    ("bench.reference", "reference", 256, True, {"slots": 17, "ctx": 8192, "ub": 1}),
+)
+#: arm -> (tok/s predicted, its band), PREDICTION_RUNG4.md
+EXPECTED: dict = {}
 #: the lean stage: (arm, lean, None on this machine alone, else the split's further environment)
 NOT_FAVOURED, FAVOURED = {"LLAMA_MOE_STREAM_SPLIT_LEAN": "0"}, {"LLAMA_MOE_STREAM_SPLIT_LEAN": "1"}  # fmt: skip
 LEAN_ARMS = (
@@ -85,23 +97,31 @@ LEAN_ARMS = (
     ("not favoured lean 1", 1.0, NOT_FAVOURED),
     ("favoured lean 1", 1.0, FAVOURED),
 )
-#: (text of results/lean_quality_texts_20261129, chunks of 512 tokens, half of each scored)
-LEAN_TEXTS = {
-    "long": (("code2", 8), ("prose2", 8), ("reasoning2", 6)),
-    "short": (("code", 3), ("prose", 3), ("reasoning", 2)),
-}
-LEAN_MINUTES = {"long": (250, 330), "short": (100, 140)}
-STEPS = {"4a": (5, 10), "4b": (6, 15), "4c": (12, 25), "4g": (5, 10)}
-#: the text of the routing log the placement was ranked on (measure_mimo.py's prompt in MiMo's template, 88 tokens)
+#: a lean step's text (results/lean_quality_texts_20261129): its chunks of 512 tokens, half of each scored
+LEAN_TEXTS = {"lean-code2": ("code2", 8), "lean-prose2": ("prose2", 8), "lean-reasoning2": ("reasoning2", 6)}  # fmt: skip
+#: 17 slots with one token a pass: the lean record's settings. 17 fit only so (PREDICTION_RUNG4.md, "The slots")
+LEAN_SLOTS = 17
+STEPS = {
+    "4a": (1, 10), "4b": (4, 15), "4c": (15, 28), "4g": (3, 10),
+    "lean-code2": (91, 125), "lean-prose2": (91, 125), "lean-reasoning2": (70, 95),
+}  # fmt: skip
+NEXT = "4c,lean-code2"
+#: 4c's texts, in MiMo's template. reference: rung 1's routing log (measure_mimo.py's prompt); code: the first window's
+#: 256-token text; unseen: no routing log of it exists
 REFERENCE = (
     "You are a mineralogist. A Raman spectrum of an unknown white mineral shows strong bands at 1086, 712, "
     "282 and 155 cm-1, and the sample effervesces in dilute HCl. Identify the mineral, explain which band "
     "belongs to which vibrational mode, and say how you would distinguish it from aragonite."
 )
-OTHER = (
+CODE = (
     "Write a Python function that parses a CSV file of mineral analyses, groups the rows by locality, and returns the "
     "mean and standard deviation of every oxide. Explain each step, then show how you would test it."
 )
+UNSEEN = (
+    "Explain how a river delta forms, why some deltas are shaped like a bird's foot and others like a fan, and what happens "
+    "to a delta when a dam is built upstream. Give two real examples."
+)
+TEXTS = {"reference": REFERENCE, "code": CODE, "unseen": UNSEEN}
 TEMPLATE = "<|im_start|>user\n{}<|im_end|><|im_start|>assistant\n"
 
 
@@ -147,6 +167,8 @@ class Window(r3r.RealRung):
         self.bundle = resolve_bundle(m.ouro_bundle)
         a.commit = json.loads((self.bundle / "manifest.json").read_text())["commit"]
         super().__init__(a)
+        self.runs = a.out / a.tag
+        self.runs.mkdir(parents=True, exist_ok=True)
         self.env = dict(m.ouro_env)
         self.held_member = None
         self.cards = not a.what == "rehearse"
@@ -173,7 +195,9 @@ class Window(r3r.RealRung):
 
     def cuda(self, name: str, *args, env=None, split=False, mock=False, **kw) -> dict:
         """One run of the driver on the cards (or, rehearsing, on two CPU devices)."""
-        where = ("--cards",) if self.cards else (*self.rehearsal, "--tensor-split")
+        where = ("--cards",)
+        if not self.cards:  # 4a on two CPU devices, the rest on the CPU itself
+            where = (*self.rehearsal, "--tensor-split") if self.rehearsal else ()
         keep = self.a.member_addr, self.port
         if mock:
             self.a.member_addr, self.port = "127.0.0.1", MOCK_PORT
@@ -265,7 +289,7 @@ class Window(r3r.RealRung):
         replies = self.runs / "4a.replies.bin"
         replies.unlink(missing_ok=True)
         try:
-            common = ("--text", str(self.text("other", OTHER)), "--dump", "l_out-0")
+            common = ("--text", str(self.text("4a.code", CODE)), "--dump", "l_out-0")
             local = self.cuda("4a.local.0", *common, "--predict", "96")
             if local["end"] != "complete":
                 raise Stop(f"4a: the run without a split: {local}")
@@ -394,30 +418,28 @@ class Window(r3r.RealRung):
     def step_4c(self) -> None:
         self.start_member()
         m = self.config.model
-        prod = ("--ctx", str(m.n_ctx), "--io-threads", str(m.moe_stream_io_threads), "--direct", "--special")  # fmt: skip
-        other = ("--text", str(self.text("4c.other", TEMPLATE.format(OTHER))))
-        reference = ("--text", str(self.text("4c.reference", TEMPLATE.format(REFERENCE))))  # fmt: skip
-        base = self.cuda("4c.base.0", *prod, *other, "--predict", "256", env=self.env)
-        self.must("4c", "the base completes", base["end"] == "complete", self.speed("base", base))  # fmt: skip
-        rows = [
-            self.cuda(f"4c.split{i}.0", *prod, *other, "--predict", "256", env=self.env, split=True)
-            for i in (1, 2)
-        ]  # fmt: skip
-        for i, row in enumerate(rows, 1):
-            self.must("4c", f"split run {i} completes", self.whole(row), self.speed("split", row))  # fmt: skip
-        same = self.logits("4c.split1.0").tobytes() == self.logits("4c.split2.0").tobytes()  # fmt: skip
+        self.arms_4c(ARMS_4C, m.n_ctx, m.moe_stream_io_threads, self.env, mock=False)
+
+    def arms_4c(self, arms, n_ctx: int, io: int, env: dict, mock: bool) -> None:
+        """Every arm a fresh process. All must complete, a split one with no timeout; speeds are readings."""
+        args = ("--io-threads", str(io), "--direct", "--special")
+        keep = self.a.slots
+        for name, text, tokens, split, over in arms:
+            path = self.text(f"4c.text.{text}", TEMPLATE.format(TEXTS[text]))
+            ctx = str(over.get("ctx", n_ctx))
+            self.a.slots = over.get("slots", keep)
+            try:
+                row = self.cuda(
+                    f"4c.{name}.0", *args, "--ctx", ctx, "--ub", str(over.get("ub", 512)), "--text", str(path),
+                    "--predict", str(tokens), env={**env, **over.get("env", {})}, split=split, mock=mock and split,
+                )  # fmt: skip
+            finally:
+                self.a.slots = keep
+            ok = self.whole(row) if split else row["end"] == "complete"
+            self.must("4c", name, ok, self.speed(name, row, over.get("ub") == 1))
+        one, two = (self.logits(f"4c.{n}.0") for n in ("split.unseen", "split.unseen.again"))  # fmt: skip
+        same = one.tobytes() == two.tobytes()
         self.must("4c", "two runs identical", same, {"bit-identical": same})
-        parts = self.partings("4c.base", "4c.split1")
-        self.reading("4c", "where the split's text parts from the base's", parts)
-        row = self.cuda("4c.reference.0", *prod, *reference, "--predict", "1024", env=self.env, split=True)  # fmt: skip
-        self.must("4c", "1,024 tokens of the reference text", self.whole(row), self.speed("reference", row))  # fmt: skip
-        keep, self.a.slots = self.a.slots, 17
-        try:
-            bench = ("--ctx", "8192", *prod[2:])
-            row = self.cuda("4c.bench.0", *bench, *reference, "--predict", "256", env=self.env, split=True)  # fmt: skip
-        finally:
-            self.a.slots = keep
-        self.must("4c", "the bench settings", self.whole(row), self.speed("bench", row))
 
     @staticmethod
     def whole(row: dict) -> bool:
@@ -426,19 +448,29 @@ class Window(r3r.RealRung):
             row["end"] == "complete" and s.get("requests", 0) > 0 and s["timeouts"] == 0
         )
 
-    def speed(self, arm: str, row: dict) -> dict:
-        """tok/s beside what was registered, and the split's counters. A reading: the plan passes on completion."""
-        registered, timed, band = EXPECTED[arm]
+    def speed(self, arm: str, row: dict, one_token_batches: bool) -> dict:
+        """tok/s beside what was registered, where a token's time went, and the counters. A reading."""
         if row["end"] != "complete":
             return row
         got = self.tps(row)
+        predicted, low, high = EXPECTED.get(arm, (None, None, None))
+        lines = self.stat_lines(f"4c.{arm}.0")
+        passes = row["positions"] - 1
+        # the loader's sums run over every one-token pass: with 1-token batches the prompt's too
+        summed = passes + (row["prompt"] if one_token_batches else 0)
+        stall = [float(ln.split("= ")[1].split(" ms")[0]) for ln in lines if ln.startswith("load stall")]  # fmt: skip
         out = {
-            "tok/s": got, "registered": registered, "with the member's timings": timed,
-            "band": band, "in the band": band[0] <= got <= band[1], "tokens": row["positions"], "load_s": round(row["load_ms"] / 1000, 1),
+            "tok/s": got, "predicted": predicted, "band": [low, high],
+            "in the band": None if low is None else low <= got <= high, "tokens": row["positions"],
+            "ms a token": round(row["gen_ms"] / passes, 1),
+            "of it, this machine's loads": round(stall[0] / summed, 1) if stall else None,
+            "guessing": [ln.split(" = ", 1)[1] for ln in lines if ln.startswith(("read-ahead", "upload-ahead"))],
         }  # fmt: skip
         s = row.get("split") or {}
         if s.get("requests"):
             visits = s["requests"] + s["layers_without"]
+            # decode_wait_ms is a mean over the requests, not over the layer visits
+            out["of it, waiting for the member after them"] = round(s["decode_wait_ms"] * s["requests"] / summed, 1)  # fmt: skip
             out |= {
                 "experts a layer visit": round(s["pairs"] / visits, 3),
                 "visits asking none": round(s["layers_without"] / visits, 4),
@@ -525,7 +557,10 @@ class Window(r3r.RealRung):
             self.deadline = t0 + budget * 60 * self.a.budget_scale
             print(f"== {step}: {expected} GPU minutes expected, {budget} at most", flush=True)  # fmt: skip
             try:
-                getattr(self, f"step_{step}")()
+                if step in LEAN_TEXTS:
+                    self.step_lean(step)
+                else:
+                    getattr(self, f"step_{step}")()
             finally:
                 spent = (time.time() - t0) / 60
                 self.results.setdefault("minutes", {})[step] = round(spent, 2)
@@ -546,11 +581,11 @@ class Window(r3r.RealRung):
         return super().driver(*args, timeout=self.left(), **kw)
 
     def save(self) -> None:
-        path = self.out / f"{self.a.what}.json"
+        path = self.out / f"{self.a.tag}.json"
         path.write_text(json.dumps(self.results, indent=1, default=float) + "\n")
 
     def rehearse(self) -> None:
-        """4a on two CPU servers of the CPU build, through the same code."""
+        """4a on two CPU servers of the CPU build; 4c and a lean step on OLMoE with the mock; all through the same code."""
         servers = []
         ends = []
         for port in (MOCK_PORT + 1, MOCK_PORT + 2):
@@ -566,7 +601,7 @@ class Window(r3r.RealRung):
         time.sleep(2)
         try:
             self.step_4a()
-            self.rehearse_lean()
+            self.rehearse_mimo()
         finally:
             for s in servers:
                 s.terminate()
@@ -575,16 +610,13 @@ class Window(r3r.RealRung):
 
     # ---------------------------------------------------------------- the lean, with the member in reach
 
-    def lean(self) -> None:
+    def step_lean(self, step: str) -> None:
         """Perplexity and speed at lean 0.5 and 1 (the routing's and the read-ahead's, as the lean configs serve): this
         machine alone, the member's experts not favoured, and favoured; each against this machine's exact logits of
-        the same text, taken in the same window. lean_quality.py's run and reading: 17 slots, one token a pass.
+        the same text, taken in the same step. lean_quality.py's run and reading: every arm at the same slots.
         """
-        texts = LEAN_TEXTS[self.a.texts]
-        self.guard()
-        self.prep()
-        self.deadline = time.time() + LEAN_MINUTES[self.a.texts][1] * 60 * self.a.budget_scale  # fmt: skip
-        m = self.config.model
+        self.start_member()
+        text, chunks = LEAN_TEXTS[step]
         env = {k: v for k, v in self.env.items() if k.startswith(("LLAMA_", "GGML_"))}
         split = {
             "LLAMA_ARG_MOE_STREAM_SPLIT": "activations",
@@ -592,13 +624,16 @@ class Window(r3r.RealRung):
             "LLAMA_ARG_MOE_STREAM_SPLIT_PLACEMENT": str(self.a.placement),
         }
         tree = json.loads((self.bundle / "manifest.json").read_text())["tree"]
-        for text, chunks in texts:
-            self.guard()
-            self.lean_text(
-                HERE.parent / "results/lean_quality_texts_20261129" / f"text_{text}.txt",
-                text, chunks, env, split, Path(tree) / "build/bin", Path(m.path), 17, "tensor",
-            )  # fmt: skip
-        self.lean_report([t for t, _ in texts])
+        self.lean_text(
+            HERE.parent / "results/lean_quality_texts_20261129" / f"text_{text}.txt",
+            text, chunks, env, split, Path(tree) / "build/bin", self.a.model, LEAN_SLOTS, "tensor",
+        )  # fmt: skip
+        self.lean_report()
+
+    def lean_dir(self) -> Path:
+        """By placement: arms of two placements are not pooled."""
+        tag = json.loads(self.a.placement.read_text())["hash"].split(":")[1][:12]
+        return self.out / "lean" / tag
 
     def lean_text(
         self, path, name, chunks, env, split, bin_dir, model, slots, sm
@@ -607,7 +642,7 @@ class Window(r3r.RealRung):
         import lean_quality as lq
 
         lq.CFG.update(model=model, slots=slots, bin=bin_dir, split=sm)
-        out = self.out / "lean" / name
+        out = self.lean_dir() / name
         out.mkdir(parents=True, exist_ok=True)
         base = out / "exact_logits.bin"
         done = out / "summary.json"
@@ -635,11 +670,13 @@ class Window(r3r.RealRung):
         base.unlink()  # a GB a text; the comparisons are made
         (out / "partial.json").rename(done)
 
-    def lean_report(self, names: list) -> None:
-        """Pooled over the texts by inverse variance, as lean_knee.py pools."""
+    def lean_report(self) -> None:
+        """Pooled over the texts recorded so far by inverse variance, as lean_knee.py pools."""
         import lean_knee as lk
 
-        texts = {n: json.loads((self.out / "lean" / n / "summary.json").read_text()) for n in names}  # fmt: skip
+        root = self.lean_dir()
+        texts = {p.parent.name: json.loads(p.read_text()) for p in sorted(root.glob("*/summary.json"))}  # fmt: skip
+        names = list(texts)
         table = []
         for i, (arm, _lean, _extra) in enumerate(LEAN_ARMS):
             got = [
@@ -657,21 +694,26 @@ class Window(r3r.RealRung):
                 "KLD": [texts[n][i]["mean_kld"] for n in names],
             })  # fmt: skip
             self.reading("lean", arm, table[-1])
-        (self.out / "lean" / "pooled.json").write_text(json.dumps(table, indent=1))
+        (root / "pooled.json").write_text(json.dumps(table, indent=1))
 
     def close(self) -> None:
         if self.held_member is not None:
             self.held_member.stop()
 
-    def rehearse_lean(self) -> None:
-        """The lean stage's own code on OLMoE, two chunks of a text, the mock as member."""
+    def rehearse_mimo(self) -> None:
+        """4c's and the lean steps' own code on OLMoE, the mock as member."""
         inputs = self.a.olmoe
-        keep = self.a.placement, self.a.experts
         self.a.placement = inputs / "olmoe.split-1000m.json"
         self.a.experts = inputs / "olmoe.experts.npz"
-        shutil.rmtree(self.out / "lean" / "rehearsal", ignore_errors=True)
-        m = self.mock("lean.rehearsal", "--redial")
+        self.a.model = self.a.olmoe_model
+        self.a.slots, self.rehearsal = 24, None
+        shutil.rmtree(self.lean_dir(), ignore_errors=True)
+        m = self.mock("rehearsal", "--redial")
         try:
+            env = {k: v for k, v in self.env.items() if k.startswith("LLAMA_") and "PACKED" not in k}  # fmt: skip
+            env["LLAMA_MOE_STREAM_RAM_CACHE_GB"] = "2"
+            arms = [(n, t, 24, s, {**o, "ctx": 1024} | ({"slots": 25} if "slots" in o else {})) for n, t, _, s, o in ARMS_4C]  # fmt: skip
+            self.arms_4c(arms, 1024, 4, env, mock=True)
             self.lean_text(
                 HERE.parent / "results/lean_quality_texts_20261129/text_code.txt",
                 "rehearsal", 2, {}, {
@@ -680,12 +722,12 @@ class Window(r3r.RealRung):
                     "LLAMA_ARG_MOE_STREAM_SPLIT_PLACEMENT": str(self.a.placement),
                     "CUDA_VISIBLE_DEVICES": "",
                 },
-                self.a.rpc_server.parent, self.a.olmoe_model, 24, "layer",
+                self.a.rpc_server.parent, self.a.model, 24, "layer",
             )  # fmt: skip
         finally:
             m.stop()
-            self.a.placement, self.a.experts = keep
-        self.lean_report(["rehearsal"])
+        self.lean_report()
+        shutil.rmtree(self.lean_dir())
 
 
 def eval_speed(line: str | None) -> float | None:
@@ -704,7 +746,7 @@ class AgentMember:
 
     def __init__(self, a: argparse.Namespace, port: int) -> None:
         self.sh, self.dir = str(a.mac_sh), a.mac_dir
-        self.log = a.out / "runs" / "member.log"
+        self.log = a.out / a.tag / "member.log"
         placement = a.placement.read_text()
         agent = (HERE / "member_agent.py").read_text()
         self.run(f"mkdir -p {self.dir}/agent && rm -f {self.dir}/agent/member.log")
@@ -767,15 +809,15 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     out = Path.home() / "tmp/rig_mac_split_20261222/rung4"
-    ap.add_argument("what", choices=("plan", "prep", "window", "lean", "rehearse"))
+    ap.add_argument("what", choices=("plan", "prep", "window", "rehearse"))
     ap.add_argument("--out", type=Path, default=out)
     ap.add_argument("--mac-sh", type=Path, help="the ssh wrapper to the Mac")
     ap.add_argument("--mac-dir", default="~/tmp/rig_mac_split_20261222/p6r")
     ap.add_argument("--mac-bin", default="~/build/ouro_trees/split/build-split/bin/split-member")  # fmt: skip
     ap.add_argument("--mac-lock", default="~/tmp/GPU_LOCK")
-    ap.add_argument("--steps", default=",".join(STEPS))
+    ap.add_argument("--steps", default=NEXT)
+    ap.add_argument("--tag", default="", help="this window's name (its folder and record under --out)")  # fmt: skip
     ap.add_argument("--budget-scale", type=float, default=1.0)
-    ap.add_argument("--texts", choices=tuple(LEAN_TEXTS), default="long", help="the lean stage's")  # fmt: skip
     ap.add_argument("--olmoe", type=Path, help="rung 3's inputs folder: OLMoE's placement and experts (rehearse)")  # fmt: skip
     ap.add_argument("--olmoe-model", type=Path, help="OLMoE's GGUF (rehearse)")
     ap.add_argument("--rpc-server", type=Path, help="the CPU build's ggml-rpc-server (rehearse)")  # fmt: skip
@@ -788,11 +830,21 @@ def main() -> int:
         for step in steps:
             print(f"{step}: {STEPS[step][0]} GPU minutes expected, {STEPS[step][1]} at most")  # fmt: skip
         print(f"in all {sum(STEPS[s][0] for s in steps)} expected, {sum(STEPS[s][1] for s in steps)} at most")  # fmt: skip
-        for name, (expected, most) in LEAN_MINUTES.items():
-            print(f"the lean stage, {name} texts: {expected} expected, {most} at most")
         return 0
-    if a.what in ("prep", "window", "lean") and a.mac_sh is None:
+    unknown = [step for step in steps if step not in STEPS]
+    if unknown:
+        ap.error(f"no step {unknown}: {list(STEPS)}")
+    if a.what in ("prep", "window") and a.mac_sh is None:
         ap.error("--mac-sh is needed to reach the member")
+    if a.what == "window" and not a.tag:
+        ap.error("--tag names the window")
+    a.tag = a.tag or a.what
+    if a.what == "window" and (a.out / f"{a.tag}.json").exists():
+        ap.error(
+            f"{a.out / a.tag}.json exists: a window is not written over, give another --tag"
+        )
+    # a window that is told to stop still stops its member and gives up its lock
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped by a signal"))
     try:
         with Lock(a.out / "window.lock"):
             w = Window(a)

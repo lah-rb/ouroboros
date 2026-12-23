@@ -70,6 +70,7 @@ import sys
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -79,6 +80,7 @@ FINGERPRINT_SAMPLE = 65536
 MODES = ("activations", "weights")
 #: the loader halves its use counters every this many tokens (llama-moe-stream.cpp MOE_STREAM_HOT_DECAY_TOKENS)
 DECAY_TOKENS = 64
+READER_MAGIC = 0x32545452  # routing_reader.cpp's file
 LOG_MAGIC = 0x524F5554  # dev/moe_stream/patch_log_routing.py's record header
 
 # ggml type id -> (elements a block, bytes a block); gguf-py's GGML_QUANT_SIZES at the streaming tree 66c7a780f
@@ -370,9 +372,34 @@ def record_bytes(n_used: int, n_expert: int, n_embd: int) -> int:
     return 24 + 4 * n_used + n_used + 2 * n_expert + 4 * n_embd
 
 
+def read_routing(path: Path, whole: bool = False) -> RoutingLog:
+    """routing_reader.cpp's file: a text's routing without the router's inputs or where each expert was. Only the
+    tokens that count are kept (the prompt, which the rig reads in batches and without the member, is not), unless
+    ``whole``."""
+    head = np.fromfile(path, dtype=np.int32, count=6)
+    n_tok, n_layers, k, n_expert, first = (int(v) for v in head[1:6])
+    blocks = np.fromfile(path, dtype=np.int32, count=n_layers, offset=24)
+    ids = np.fromfile(path, dtype=np.int16, offset=24 + 4 * n_layers)
+    ids = ids.reshape(n_tok, n_layers, k)[0 if whole else first :].astype(np.int32)
+    n = len(ids)
+    return RoutingLog(
+        path,
+        k,
+        n_expert,
+        0,
+        np.tile(blocks, n).astype(np.int32),
+        np.repeat(np.arange(n, dtype=np.int32), n_layers),
+        ids.reshape(-1, k),
+        np.zeros((0, k), dtype=np.uint8),
+    )
+
+
 def read_log(path: Path) -> RoutingLog:
-    """Reads a routing log; refuses one that is not every record one token of the same geometry."""
+    """Reads a routing log, the loader's or routing_reader's; refuses a loader's log that is not every record one token
+    of the same geometry."""
     path = Path(path)
+    if int(np.fromfile(path, dtype=np.int32, count=1)[0]) == READER_MAGIC:
+        return read_routing(path)
     head = np.fromfile(path, dtype=np.int32, count=6)
     if head.size < 6 or int(head[0]) != LOG_MAGIC:
         raise ValueError(f"{path}: not a routing log")
@@ -447,6 +474,7 @@ class Replay:
     chosen: np.ndarray | None = None
     misses: np.ndarray | None = None
     uses: np.ndarray | None = None
+    loaded: np.ndarray | None = None  # [records, used]: which of the record's experts were loaded
 
 
 def simulate(
@@ -462,6 +490,8 @@ def simulate(
     tally: tuple | None = None,
     keep_chosen: bool = False,
     decay_tokens: int = DECAY_TOKENS,
+    move=None,
+    keep_loaded: bool = False,
 ) -> Replay:
     """Replays the log through each layer's card slots under the loader's rule and, with ``ram_slots``, the RAM cache
     as one least-recently-used pool of that many experts across all layers (ram_acquire). ``remote`` {block: expert
@@ -469,7 +499,9 @@ def simulate(
     re-chooses each record's experts from ``logits`` [records, n_expert] as the loader's routing lean does: the
     bonus on every expert in the layer's slots (and, with ``favour_remote``, the member's) for the choice only.
     Open loop: the logged inputs are those of the exact run. ``tally`` (first token, end token): count card misses
-    and uses per expert over those tokens."""
+    and uses per expert over those tokens. ``move(record, layer index, state)``, called before each
+    record, may change what the member holds (``state.held``: a set of expert ids a layer) and sees the card slots
+    (``state.slot_of``) and the loads and member's shares of the records before; ``keep_loaded`` keeps which experts each record loaded."""
     layers = log.layers
     li_of = np.full(max(layers) + 1, -1, dtype=np.int64)
     li_of[layers] = np.arange(len(layers))
@@ -499,12 +531,14 @@ def simulate(
     chosen_all = np.zeros((n, k), np.int32) if keep_chosen else None
     misses = np.zeros((n_l, n_e), np.int64) if tally else None
     uses = np.zeros((n_l, n_e), np.int64) if tally else None
+    loaded = np.zeros((n, k), bool) if keep_loaded else None
     slot_expert = [[-1] * slots for _ in range(n_l)]
     slot_last = [[0] * slots for _ in range(n_l)]
     slot_of: list = [{} for _ in range(n_l)]
     hot = [[0] * n_e for _ in range(n_l)]
     use_ctr = [0] * n_l
     ram: OrderedDict = OrderedDict()
+    state = SimpleNamespace(held=rem_sets, slot_of=slot_of, loads=loads, remote=n_remote)
     decay_every = decay_tokens * n_l
     lidx = li_of[log.layer].tolist()
     ids_rows = log.ids.tolist()
@@ -534,6 +568,8 @@ def simulate(
             for hh in hot:
                 for e in range(n_e):
                     hh[e] >>= 1
+        if move is not None:
+            move(r, li, state)
         rs = rem_sets[li]
         local = [e for e in uniq if e not in rs]
         n_remote[r] = len(uniq) - len(local)
@@ -573,6 +609,8 @@ def simulate(
             if lean:
                 slotmask[li][e] = 1.0
             n_load += 1
+            if keep_loaded:
+                loaded[r, row.index(e)] = True
             if counting:
                 misses[li, e] += 1
             if ram_slots:
@@ -603,6 +641,7 @@ def simulate(
         chosen_all,
         misses,
         uses,
+        loaded,
     )
 
 
@@ -721,7 +760,7 @@ def build(
     if not cost:
         raise ValueError("the model has no routed-expert tensors")
     for log in logs:
-        if (log.n_expert, log.n_used, log.n_embd) != (
+        if (log.n_expert, log.n_used, log.n_embd or model.n_embd) != (
             model.n_expert,
             model.n_expert_used,
             model.n_embd,
@@ -737,12 +776,35 @@ def build(
     ranges = ranges or [(0, log.n_tokens) for log in logs]
     counts = rank_counts(logs, slots, policy, ranges)
     chosen = choose(counts, cost, budget_bytes, allocation)
-    n = sum(len(v) for v in chosen.values())
-    used = sum(cost[b] * len(v) for b, v in chosen.items())
-    layers = {str(b): v for b, v in chosen.items()}
     in_sample = sum(counts[b][v].sum() for b, v in chosen.items() if v) / sum(
         c.sum() for c in counts.values()
     )
+    provenance = {
+        "tool": "dev/moe_stream/split/placement.py",
+        "policy": policy,
+        "allocation": allocation,
+        "slots": slots,
+        "evict_rule": f"the loader's (use counter halved every {DECAY_TOKENS} tokens, ties least recent)",
+        "logs": log_meta or [{"path": str(log.path)} for log in logs],
+        "rank_tokens": [list(r) for r in ranges],
+        "in_sample_share": float(in_sample),
+    }
+    return document(model, fp, chosen, cost, budget_bytes, provenance, mode)
+
+
+def document(
+    model: Model,
+    fp: str,
+    chosen: dict,
+    cost: dict,
+    budget_bytes: int,
+    provenance: dict,
+    mode: str = "activations",
+) -> dict:
+    """The placement file's content for one member's ``chosen`` {block: expert ids}."""
+    n = sum(len(v) for v in chosen.values())
+    used = sum(cost[b] * len(v) for b, v in chosen.items())
+    layers = {str(b): v for b, v in chosen.items()}
     return {
         "format": FORMAT,
         "hash": placement_hash(fp, mode, budget_bytes, [layers]),
@@ -760,16 +822,7 @@ def build(
         },
         "budget": {"bytes": int(budget_bytes), "bytes_used": int(used), "experts": n},
         "members": [{"member": 0, "experts": n, "bytes": int(used), "layers": layers}],
-        "provenance": {
-            "tool": "dev/moe_stream/split/placement.py",
-            "policy": policy,
-            "allocation": allocation,
-            "slots": slots,
-            "evict_rule": f"the loader's (use counter halved every {DECAY_TOKENS} tokens, ties least recent)",
-            "logs": log_meta or [{"path": str(log.path)} for log in logs],
-            "rank_tokens": [list(r) for r in ranges],
-            "in_sample_share": float(in_sample),
-        },
+        "provenance": provenance,
     }
 
 

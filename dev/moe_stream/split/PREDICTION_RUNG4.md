@@ -41,7 +41,26 @@ The stream gate reads IDENTICAL over 64 tokens: `moe-stream-split`'s ouro_llama 
 The boot passes the preflight and the loader's own handshake (two connections from one member), one completion returns text, and health's split block reads
 `state: ready`, requests above 0, timeouts 0, the placement's hash. Speed there is a reading: one short completion.
 
-## The lean stage (`rung4.py lean`), a window of its own
+## The slots: what fits on the cards, by the window's own allocations
+
+The first window's bench arm (17 slots, micro-batches of 512) ran out of memory. The split did not cause it, and nothing leaked: every buffer the loader places
+on a card has the same size with and without the member (458.77 and 160.78 MiB of compute for MiMo), and the same 17 slots at a micro-batch of 512
+ran out on one machine on 2026-11-30 (`../README.md`, the same 354.77 MiB buffer). A card holds 10,735 MiB of the model, 659.8 MiB a slot, the KV cache and the compute buffers:
+
+| slots, window, micro-batch | MiB a card | against production's | |
+|---|---|---|---|
+| 12, 114,688, 512 | 22,024 | | ran, split on |
+| 13, 114,688, 512 | 22,684 | +660 | does not fit |
+| 17, 8,192, 512 | 22,619 | +595 | ran out, by a 12 MiB buffer near the end |
+| **16, 8,192, 512** | 21,959 | -65 | fits (computed) |
+| **17, 8,192, 1** | 22,190 | +166 | ran on 2026-11-30, with less memory free than now |
+| **17, 512, 1** (the lean stage) | 22,003 | -21 | fits (computed) |
+| 18, 8,192, 1 | 22,850 | +826 | does not fit |
+
+So with the split on the most is 17 slots at one token a pass and 16 at 512. The lean stage was planned at 17 slots and one token a pass, for the arms on this machine alone as
+well: it stays there, every arm the same, and its table needs no other slot count.
+
+## The lean stage (`lean-code2`, `lean-prose2`, `lean-reasoning2`)
 
 **The question** (the operator, 2026-12-22): "We should also plan on retesting the lean perplexity to see if it changes with additional experts avaliable
 on the second machine." Does having the member's experts in reach lower what a lean costs in perplexity, at the same lean, and what does it do to speed?
