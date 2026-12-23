@@ -41,7 +41,7 @@ ran out of memory ("The slots" below). Why the split missed on other text, and w
 
 ## 4c again, the second window (registered 2026-12-22, before it runs)
 
-The placement is `44f15703`, ranked on fourteen texts; none of this window's texts is one of them. Predicted by `rung1d.py predict` and, for the arms without guesses and the
+The placement is `44f15703`, ranked on fifteen texts; none of this window's texts is one of them. Predicted by `rung1d.py predict` and, for the arms without guesses and the
 17 slots, by `rung1e_devices.py`'s clock; the two agree within 4 % on the served settings. All at 256 tokens.
 
 | arm | what differs from the served settings (12 slots, 114,688, micro-batches of 512) | predicted tok/s | band (about 80 %) |

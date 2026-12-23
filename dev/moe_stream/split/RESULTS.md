@@ -368,7 +368,7 @@ first window; "own" is ranked on the text's own group, the ceiling.
 - Every text's own ranking still saves 13 points more. What it would take to get some of that is rung 1e.
 
 **The placement.** `llmvp/data/mimo-v2.6-pro.split-96g.json`: hash `sha256:44f1570309fd3191e5676f0724eb58cce88593dac5c492a0c4cc54e509e7665f`, 5,140 experts, 51 to 115 a layer, 2,114 of them also in the old one (`866e37bb`, kept in
-`~/tmp/rig_mac_split_20261222/rung1/`). Ranked on the fourteen texts that no window uses; a rerun gives the same bytes. The member must be started again with it: the handshake compares the hash.
+`~/tmp/rig_mac_split_20261222/rung1/`). Ranked on the fifteen texts that no window uses; a rerun gives the same bytes. The member must be started again with it: the handshake compares the hash.
 
 **Records:** `~/tmp/rig_mac_split_20261222/rung1d/`.
 
