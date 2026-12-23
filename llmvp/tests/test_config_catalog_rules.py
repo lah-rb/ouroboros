@@ -396,9 +396,10 @@ PRO_CHAIN = {
 
 
 def _pro_family(tmp_path) -> Path:
-    """A copy of the live family without its split variant: PRO_CHAIN and the Mac's configs."""
+    """A copy of the live family without its split variants: PRO_CHAIN and the Mac's configs."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro")
     (root / SPLIT).unlink()
+    (root / SPLIT_FOLLOW).unlink()
     return root
 
 
@@ -471,6 +472,7 @@ def test_r4_catches_two_models_naming_one_pack(tmp_path):
     weights and pack are not a finding on their own (the clean copy above)."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro", "mimo-v2.6-flash")
     (root / SPLIT).unlink()  # as _pro_family
+    (root / SPLIT_FOLLOW).unlink()
     pro_pack = yaml.safe_load((root / PRO).read_text())["model"]["ouro_env"][
         "LLAMA_MOE_STREAM_PACKED"
     ]
@@ -492,6 +494,8 @@ SPLIT_FIXTURE = (
     Path(__file__).resolve().parent / "fixtures" / "mimo-v2.6-pro-split.yaml"
 )
 SPLIT = "mimo-v2.6-pro/mimo-v2.6-pro-split.yaml"
+#: the variant whose member's set follows the session: it extends SPLIT, so what breaks SPLIT would be flagged twice
+SPLIT_FOLLOW = "mimo-v2.6-pro/mimo-v2.6-pro-split-follow.yaml"
 #: the example's placement file, relative to the LLMVP directory (core.config.BASE_DIR): both machines' checkouts
 #: hold it there. The tests point BASE_DIR at a temporary folder.
 PLACEMENT = "data/mimo-v2.6-pro.split-96g.json"
@@ -513,6 +517,7 @@ def _split_catalog(tmp_path, monkeypatch) -> Path:
     """A copy of MiMo-V2.6-Pro's live family with the example split config beside the base it extends, and its
     placement file in a temporary LLMVP directory."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro")
+    (root / SPLIT_FOLLOW).unlink()
     shutil.copy(SPLIT_FIXTURE, root / SPLIT)
     llmvp = tmp_path / "llmvp"
     monkeypatch.setattr(C, "BASE_DIR", llmvp)

@@ -598,3 +598,15 @@ def test_the_shipped_split_config_names_its_committed_placement():
     placement = read_placement(cfg.model.split.placement)
     assert placement.mode == cfg.model.split.mode
     assert len(placement.member_experts) == len(cfg.model.split.members)
+
+
+def test_the_shipped_split_that_follows_is_the_split_and_the_field():
+    """configs/mimo-v2.6-pro/mimo-v2.6-pro-split-follow.yaml: its name and the one switch over the fixed set's config.
+    That its placement has the table is the catalog's (R5), on the live files."""
+    fixed = C.load_named_config("mimo-v2.6-pro-split").model_dump()
+    follows = C.load_named_config("mimo-v2.6-pro-split-follow").model_dump()
+    assert fixed["model"]["moe_stream_split_follow"] is None
+    assert follows["model"]["moe_stream_split_follow"] is True
+    for key in ("name", "moe_stream_split_follow"):
+        follows["model"][key] = fixed["model"][key]
+    assert follows == fixed
