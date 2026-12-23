@@ -513,7 +513,8 @@ def test_the_example_loads_through_the_real_loader_beside_its_base(tmp_path):
 
 def test_the_shipped_split_config_names_its_committed_placement():
     """configs/mimo-v2.6-pro/mimo-v2.6-pro-split.yaml: the base unchanged but for the bundle and the split, one stream,
-    and a placement file whose content is what its hash names (the boot refuses an edited one)."""
+    and a placement file whose content is what its hash names (the boot refuses an edited one).
+    """
     from inference.split_placement import read_placement
 
     cfg = C.load_named_config("mimo-v2.6-pro-split")
@@ -521,7 +522,9 @@ def test_the_shipped_split_config_names_its_committed_placement():
     assert base.model.split is None
     assert cfg.model.ouro_bundle != base.model.ouro_bundle
     assert cfg.model.ouro_env == base.model.ouro_env
-    assert Path(cfg.model.path).name == Path(base.model.path).name  # one model, wherever its copy is
+    assert (
+        Path(cfg.model.path).name == Path(base.model.path).name
+    )  # one model, wherever its copy is
     assert cfg.resources.max_concurrent_requests == 1
     placement = read_placement(cfg.model.split.placement)
     assert placement.mode == cfg.model.split.mode
