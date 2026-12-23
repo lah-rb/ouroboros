@@ -2,8 +2,8 @@
 // from one buffer in memory (no files, no GPU) to the rig's reader, a1_read.c, over the protocol in
 // a1_proto.h: one thread a connection, requests answered in order.
 //
-//   a1_sender --dial 192.168.1.180:47640 --bound-if en0 [--source 192.168.1.209]
-//   a1_sender --listen 192.168.1.209:47640 --bound-if en0
+//   a1_sender --dial 192.0.2.10:47640 --bound-if en0 [--source 192.0.2.20]
+//   a1_sender --listen 192.0.2.20:47640 --bound-if en0
 //             [--buffer-mib 256] [--max-life 3600] [--detach --pidfile F --log F]
 //
 // --dial (what the Mac uses): the sender opens the connections, outward, to the reader's listener,

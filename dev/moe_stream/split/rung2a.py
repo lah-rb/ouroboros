@@ -45,8 +45,10 @@ RUNG1 = Path("/home/lah-rb/tmp/rig_mac_split_20261222/rung1")
 PLACEMENT = RUNG1 / "mimo-v2.6-pro.split-96g.json"
 TRACE = RUNG1 / "trace" / "mimo-v2.6-pro.split-96g.trace.bin"
 LOOP_PORT = 47620
-RIG_LAN = "192.168.1.180"
-MAC_LAN = "192.168.1.209"
+# The LAN leg's two addresses are this network's own, so they are not written here: the leg reads them from
+# the environment and refuses to start without them (main()).
+RIG_LAN = os.environ.get("SPLIT_RIG_LAN", "")
+MAC_LAN = os.environ.get("SPLIT_MAC_LAN", "")
 LAN_PORT = 47622
 MAC_IDLE_PORT = 47623  # nothing listens there: the connect-side absent check
 MAC_DIR = "~/tmp/rig_mac_split_20261222/p2"
@@ -855,6 +857,10 @@ def main() -> int:
     ap.add_argument("--placement", default=str(PLACEMENT))
     ap.add_argument("--trace", default=str(TRACE))
     args = ap.parse_args()
+    if args.leg == "lan" and not (RIG_LAN and MAC_LAN):
+        sys.exit(
+            "the lan leg needs SPLIT_RIG_LAN and SPLIT_MAC_LAN (the rig's and the Mac's wired addresses)"
+        )
     model = json.loads(Path(args.placement).read_text())["model"]
     GEOMETRY.update(n_embd=model["n_embd"], k=model["n_expert_used"])
     if args.leg == "codec":

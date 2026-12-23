@@ -82,7 +82,8 @@ CHIP_INTERLEAVE_KIB = 512  # the stripe's own md chunk
 # chipset's, behind DMI 4.0 x8 (plan section 3.5).
 CPU_ROOT_DEVICES = {0x01, 0x06}
 LINKS = {
-    "lan": {"rig_if": "enp7s0", "mac_if": "en0", "mac_addr": "192.168.1.209"},
+    # mac_addr is this network's own and is not written here: --mac-addr gives it (refused when missing).
+    "lan": {"rig_if": "enp7s0", "mac_if": "en0", "mac_addr": None},
     "tb": {"rig_if": "thunderbolt0", "mac_if": "bridge0", "mac_addr": None},
 }
 MAC_IFS = ["en0", "en1", "bridge0"]
