@@ -1,0 +1,22 @@
+# MiMo-V2.6-Pro split across the rig and the Mac (2026-12-22, being measured; dev/moe_stream/split/). The rig serves
+# this config and keeps the trunk, the routing and the slots of the base it extends; the Mac holds the placement's
+# 5,140 experts (96 GiB) and evaluates them, one exchange a layer in every generated token. Exact routing.
+# Not a tier config: no window has run on it. What is predicted for production exact: 5.09 tok/s as registered
+# before any split run, 5.44 with the member's measured timings, against 2.87 on the rig alone.
+#
+# BOTH MACHINES ARE NEEDED: the boot is refused, by name, unless the member dials in and matches, and a member lost in
+# a run parks the server until a restart (reference.yaml, model.moe_stream_split). `llmvp.py --split-check --config
+# mimo-v2.6-pro-split` asks the member alone. The member is the tree's split-member, built from the same commit as
+# the bundle; it refuses to start beside the Mac's own model server.
+extends: mimo-v2.6-pro
+model:
+  name: "mimo-v2.6-pro-split"
+  ouro_bundle: moe-stream-split
+  moe_stream_split: activations
+  # the direct 10G link's two ends: self-assigned addresses, read again after a cable or a reboot
+  moe_stream_split_listen: "169.254.42.81:47630"
+  moe_stream_split_members: ["169.254.15.6"]
+  moe_stream_split_member_models:
+    - /Users/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  moe_stream_split_placement: ./data/mimo-v2.6-pro.split-96g.json
+  # moe_stream_split_deadline_ms unstated: 2000

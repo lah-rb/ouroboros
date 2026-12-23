@@ -827,7 +827,7 @@ p=$(cat {self.pidfile}); while kill -0 $p 2>/dev/null; do sleep 0.1; done
                 self.session.wait(timeout=20)
 
 
-def main() -> int:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--bin", type=Path, required=True)
@@ -851,15 +851,17 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--predict", type=int, default=256)
     ap.add_argument("--legs", default="inert,refuse,correct,arith,lost,same,cost")
-    a = ap.parse_args()
-    rung = Rung(a)
-    for leg in a.legs.split(","):
+    return ap
+
+
+def run(rung: Rung) -> int:
+    for leg in rung.a.legs.split(","):
         getattr(rung, f"leg_{leg}")()
-        path = a.out / f"{leg}.json"
+        path = rung.out / f"{leg}.json"
         path.write_text(json.dumps(rung.results[leg], indent=1, default=float) + "\n")
     print("FAILED: " + "; ".join(rung.failed) if rung.failed else "all passed")
     return 1 if rung.failed else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run(Rung(parser().parse_args())))

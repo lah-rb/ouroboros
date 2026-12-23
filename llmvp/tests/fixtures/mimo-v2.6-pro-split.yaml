@@ -1,7 +1,7 @@
-# AN EXAMPLE, NOT A SERVED CONFIG (tests/fixtures/, 2026-12-22). No bundle built so far has the split
-# (capability moe_split), so no config with the switch ships: tests copy this file into a copy of configs/mimo-v2.6-pro/ and
-# hold it to the schema (core/config.py Config._validate_the_split), the catalog (core/catalog_rules.py R5) and
-# the backend's capability refusal.
+# AN EXAMPLE, NOT THE SERVED CONFIG (tests/fixtures/, 2026-12-22): configs/mimo-v2.6-pro/mimo-v2.6-pro-split.yaml is that,
+# with the link's own addresses. Tests put this one in its place in a copy of configs/mimo-v2.6-pro/ and hold it to the
+# schema (core/config.py Config._validate_the_split), the catalog (core/catalog_rules.py R5) and the backend's
+# capability refusal.
 #
 # MiMo-V2.6-Pro split across two machines: the primary (the rig's two cards) serves this config, keeping the
 # trunk, the routing and the slots of the base it extends; the one member holds the placement's experts and

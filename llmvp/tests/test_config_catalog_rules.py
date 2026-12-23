@@ -12,8 +12,8 @@ files or comes from the new-model guide:
   * R4, the streamed-model checklist: the facts reference.yaml S3/S5 states for every moe_stream config.
   * R5, the split-model checklist: what reference.yaml states at model.moe_stream_split for every split config
     that one config's schema cannot see (the base it extends, the placement file, the members' addresses, the
-    folder a measurement's mode belongs in). No split config ships yet: tests/fixtures/mimo-v2.6-pro-split.yaml
-    is placed in a copy of the catalog.
+    folder a measurement's mode belongs in). tests/fixtures/mimo-v2.6-pro-split.yaml, the
+    example with documentation addresses, takes the served one's place in a copy of the catalog.
 
 The live catalog must break neither. Each rule is shown catching a config built or mutated to break it, on a
 copy of the catalog in a temporary folder (the real loader reads it: `check_catalog(root)`). archive/ is
@@ -386,13 +386,20 @@ def test_r2_catches_the_record_a_lean_that_restates_ouro_env(tmp_path):
 # ── R4: the streamed-model checklist ─────────────────────────────────────────
 
 #: MiMo-V2.6-Pro's box configs: the base and the two leans that inherit from it (the Mac configs in the same
-#: folder are a chain of their own).
+#: folder are a chain of their own; the split variant is R5's, and refuses some of the bases these tests break).
 PRO = "mimo-v2.6-pro/mimo-v2.6-pro.yaml"
 PRO_CHAIN = {
     PRO,
     "mimo-v2.6-pro/mimo-v2.6-pro-lean05.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-lean1.yaml",
 }
+
+
+def _pro_family(tmp_path) -> Path:
+    """A copy of the live family without its split variant: PRO_CHAIN and the Mac's configs."""
+    root = _copy_live(tmp_path, "mimo-v2.6-pro")
+    (root / SPLIT).unlink()
+    return root
 
 
 def _drop(*path):
@@ -445,7 +452,7 @@ def test_every_checklist_item_has_a_mutant():
 def test_r4_catches_a_streamed_base_that_breaks_one_item(tmp_path, item, change):
     """MiMo-V2.6-Pro's base, mutated to break one checklist item: that item, and only it, is flagged on the
     base and on the two leans that inherit it."""
-    root = _copy_live(tmp_path, "mimo-v2.6-pro")
+    root = _pro_family(tmp_path)
     _edit(root / PRO, change)
     findings = check_catalog(root)
     assert {(f.rule, f.item) for f in findings} == {(Rule.R4, item)}
@@ -463,6 +470,7 @@ def test_r4_catches_two_models_naming_one_pack(tmp_path):
     rule cannot tell which is wrong, so both models' configs are flagged; the leans that share their base's
     weights and pack are not a finding on their own (the clean copy above)."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro", "mimo-v2.6-flash")
+    (root / SPLIT).unlink()  # as _pro_family
     pro_pack = yaml.safe_load((root / PRO).read_text())["model"]["ouro_env"][
         "LLAMA_MOE_STREAM_PACKED"
     ]
@@ -766,7 +774,7 @@ def test_a_config_that_does_not_load_stops_the_check_naming_it(tmp_path):
 
 
 def test_the_flag_prints_findings_grouped_by_rule_and_exits_nonzero(tmp_path, capsys):
-    root = _copy_live(tmp_path, "mimo-v2.6-pro")
+    root = _pro_family(tmp_path)
     base_env = yaml.safe_load((root / PRO).read_text())["model"]["ouro_env"]
     _edit(root / PRO, _set("model", "flow_kv_cache", value=True))
     _edit(  # one knob short of its parent: R2 only (R4 reads the RAM cache knob, kept here)
