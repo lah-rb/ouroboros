@@ -330,6 +330,7 @@ class _SplitLib:
         self.handle, self.load_error = handle, load_error
         self.report, self.lost = report, lost
         self.set = []
+        self.started = []
 
     def __getattr__(self, name):
         if name.startswith("ouro_params_set_"):
@@ -343,6 +344,7 @@ class _SplitLib:
             "ouro_split_load_error": lambda: self.load_error,
             "ouro_split_lost": lambda h: self.lost,
             "ouro_split_report": lambda h: self.report,
+            "ouro_split_follow_start": lambda h, seq: self.started.append((h, seq)),
         }[name]
 
     @staticmethod
@@ -395,6 +397,18 @@ def test_a_model_reports_its_split(monkeypatch):
         ("moe_stream_split", b"activations"),
         ("moe_stream_split_deadline_ms", 500),
     ]
+
+
+def test_a_sequence_starts_the_members_set_again(monkeypatch):
+    lib = _SplitLib(handle=7)
+    model = _on_lib(monkeypatch, lib, ("moe_split", "moe_split_follow")).Model(
+        "/m.gguf", {"moe_stream_split_follow": 1}
+    )
+    assert model.split_follow_start(3) is None
+    assert lib.started == [(7, 3)]
+    # through ouro_params_set_int, as the contract states the option
+    assert lib.set == [("moe_stream_split_follow", 1)]
+    assert type(lib.set[0][1]) is int
 
 
 def test_a_lost_member_is_a_decode_error_of_its_own_code():

@@ -1063,7 +1063,8 @@ class EngineOptions:
     ``draft_scheme``: the initial block by load (set_draft_scheme).
     ``on_unservable``: called with the unhealed count when it reaches
     UNHEALED_LIMIT. ``split``: the live split of a model split across
-    machines (inference/split_link.SplitWatch: ``lost()``, ``why()``), None
+    machines (inference/split_link.SplitWatch: ``lost()``, ``why()``,
+    ``follow_start()``), None
     for a model that runs here alone. ``extra_occupancy`` / ``extra_occupancy_by_key``: cells
     held on the backend's snapshot band, in all and per pin key (cached ints
     only: they run on the decode thread)."""
@@ -3032,6 +3033,23 @@ class BatchedEngine:
         slot._needs_context_refresh = False
         slot.cells_lost = None
         slot._last_completion_tokens = None
+
+    def issue_seat(self, slot: SeqSlot, persona: str) -> None:
+        """Give an idle seat to a NEW owner, a session or a request without
+        one (DECODE THREAD; the backend's acquire_instance, the one way a seat
+        is handed out): prepared on ``persona``'s head, and, on a split model
+        whose member's set follows the session, that set started again from the
+        placement (SplitWatch.follow_start). The tree starts it by itself only
+        for a sequence decoded from position 0, and this one begins behind a
+        forked head, on the sequence id of the seat's last owner.
+
+        ONLY HERE (dev/moe_stream/split/FOLLOW.md): the set is the session's
+        state. Its next turn, a restored turn checkpoint, a head swap and a
+        replay after a rebuild (restore_session_static, which prepares the seat
+        too) all keep it."""
+        self.prepare_seat(slot, persona)
+        if self.options.split is not None:
+            self.options.split.follow_start(int(slot.seq))
 
     def clear_seat(self, slot: SeqSlot) -> bool:
         """Strip a seat's KV for reuse — REFUSED while the seat is occupied.

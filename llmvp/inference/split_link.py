@@ -244,9 +244,28 @@ def preflight(config: Config, bundle: Any) -> MemberAnswer:
     return answer
 
 
+#: The report's ``follow`` block as health shows it (dev/moe_stream/split/FOLLOW.md, Health), in its order.
+FOLLOW_HEALTH = (
+    "every",
+    "prior_sha256",
+    "sequence",
+    "tokens",
+    "moved_now",
+    "swaps",
+    "commits",
+    "starts",
+    "switches",
+    "rewinds",
+    "wait_ms_total",
+    "wait_ms_max",
+    "member_read_ms",
+)
+
+
 class SplitWatch:
-    """The live split of a loaded model, for the engine (``lost``, ``why``) and health (``health``), from any thread.
-    ``detach`` before the model is freed: after it nothing here touches the model."""
+    """The live split of a loaded model, for the engine (``lost``, ``why``, ``follow_start``) and health (``health``), from any
+    thread. ``detach`` before the model is freed: after it nothing here touches the model.
+    """
 
     def __init__(self, model: Any, split: Split) -> None:
         self._model = model  # ouro_llama's Model
@@ -260,6 +279,16 @@ class SplitWatch:
     def lost(self) -> bool:
         with self._lock:
             return self._model is not None and self._model.split_lost()
+
+    def follow_start(self, seq: int) -> None:
+        """Sequence ``seq`` has a new owner (BatchedEngine.issue_seat): a member's set that follows the session starts
+        from the placement again. Nothing for a fixed set, whose bundle may have no such call.
+        """
+        if not self._split.follow:
+            return
+        with self._lock:
+            if self._model is not None:
+                self._model.split_follow_start(seq)
 
     def _report(self) -> dict:
         with self._lock:
@@ -275,7 +304,11 @@ class SplitWatch:
         r = self._report()
         round_trip = r.get("t_remote_ms") or {}
         (member,) = self._split.members
+        follow = None
+        if self._split.follow and r:  # nothing is reported once detached
+            follow = {key: r["follow"][key] for key in FOLLOW_HEALTH}
         return {
+            "follow": follow,
             "mode": self._split.mode,
             "listen": self._split.listen,
             "deadline_ms": self._split.deadline_ms,

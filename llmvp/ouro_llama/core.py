@@ -193,6 +193,12 @@ class Model:
         """The split's state, failure and counters (the tree's llama_moe_split::report); {} without a split."""
         return json.loads(self.lib.ouro_split_report(self.h).decode())
 
+    def split_follow_start(self, seq_id: int) -> None:
+        """Sequence ``seq_id`` starts from the placement's set at its next decode (OURO_CAP_MOE_SPLIT_FOLLOW; any
+        thread, no I/O): for a new session on a seat whose KV is forked, which the tree cannot tell from the last one.
+        """
+        self.lib.ouro_split_follow_start(self.h, seq_id)
+
     def special(self, name: str) -> int:
         return int(self.lib.ouro_vocab_special(self.h, _b(name)))
 
