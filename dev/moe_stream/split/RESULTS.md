@@ -451,6 +451,30 @@ Idle link time, ms a token (computed by the clock, loads at 0.85 ms):
 - **For the section the free lookahead is nearly enough:** +9.6 % at two and three ahead against +16 % for a perfect head, because the drive's 345 experts a second are the limit. More lead than three layers buys nothing.
 - **A head is worth building only if it feeds both,** and is right about 80 % of the time three or more layers ahead, where the free lookahead is at 56 %: about +19 % against the section's +9.6 %. A whole token ahead at 74 % would do the same.
 
+**What a trained head reaches: linear probes** (`rung1e_probe.py`, first fit: 12 texts, 26,075 tokens; six source layers' router inputs; ridge on 1,024 directions; held out across texts). "Free" is the lookahead, "both" gives the probe the
+free scores too. The share of the eight experts named, mean over the source layers (4, 16, 32, 48, 60, and 69 for the next token):
+
+| ahead | source layers | free | probe | both | free, first guess | both, first guess |
+|---|---|---|---|---|---|---|
+| 1 | 5 | 74 % | 52 % | 72 % | 94 % | 97 % |
+| 2 | 5 | 67 % | 50 % | 67 % | 92 % | 95 % |
+| 3 | 5 | 51 % | 45 % | 61 % | 79 % | 93 % |
+| 5 | 5 | 43 % | 42 % | 53 % | 68 % | 86 % |
+| 8 | 5 | 34 % | 41 % | 47 % | 52 % | 79 % |
+| 12 | 4 | 27 % | 37 % | 41 % | 50 % | 68 % |
+| 20 | 4 | 12 % | 28 % | 28 % | 22 % | 54 % |
+| next token, layer 1 | 1 | 2 % | 26 % | 26 % | 2 % | 36 % |
+| next token, layer 2 | 1 | 2 % | 28 % | 27 % | 2 % | 37 % |
+| next token, layer 3 | 1 | 2 % | 28 % | 27 % | 2 % | 38 % |
+| next token, layer 5 | 1 | 2 % | 28 % | 28 % | 2 % | 39 % |
+| next token, layer 9 | 1 | 2 % | 28 % | 27 % | 2 % | 38 % |
+
+- **No linear head comes near 80 % three layers ahead:** 61 % against the free lookahead's 51 %. By the bound above that is worth nothing for the section, which the drive limits, and about nothing for both. One token ahead is
+  28 %; how much of that is only each layer's most-used experts was not measured.
+- The mean hides where it helps: from layer 16 the free lookahead names 44 / 31 / 16 % at 1 / 2 / 3 ahead and the probe with it 76 / 75 / 55 %; from layer 32 on it adds nothing up to three ahead. The free lookahead is weak where the layers' inputs still
+  change a lot.
+- A larger or non-linear head, or more text, was not tried. The full fit (every dumped text) is owed.
+
 ## Rung 3: the tree's rig side, end to end on gate models (2026-12-22, work package P6)
 
 The full record is `~/tmp/rig_mac_split_20261222/rung3/RESULTS.md`; the harness is `rung3.py` with `rung3_driver.cpp` and
