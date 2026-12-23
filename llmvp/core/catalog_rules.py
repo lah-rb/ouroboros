@@ -497,7 +497,9 @@ def _r4_packs(streamed: list[tuple[str, C.Config]]) -> list[Finding]:
 # refusals are Config._validate_the_split's): the base the split extends, the placement file on disk, how far its
 # addresses reach (whether the listen address is this machine's own is the boot's: the catalog is checked on every
 # machine), and the folder a measurement's mode belongs in. Each quotes its line, as R4's do.
-# The placement file is read for its mode and its members only (dev/moe_stream/split/placement.py writes it);
+# The placement file is read for its mode and its members only (dev/moe_stream/split/placement.py writes it), and
+# for its follow table where the config needs one (inference/split_placement.check_follow_prior, the boot's reading
+# too; there against the model's own expert count, here against the one the file states: no weights are read);
 # its hash and the model's fingerprint are compared by the boot's handshake, where both machines answer.
 
 #: The placement file's keys R5 reads: the mode it was made for and one entry a member.
@@ -564,6 +566,28 @@ def _split_placement(
     return None
 
 
+def _split_follow(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> Optional[str]:
+    if not cfg.model.split.follow or _split_placement(cfg, chain, rel) is not None:
+        return None  # an unread placement is that item's finding
+    from inference.split_placement import FollowPriorInvalid, check_follow_prior
+
+    try:
+        doc = json.loads(cfg.model.split.placement.read_text(encoding="utf-8"))
+        check_follow_prior(doc, int(doc["model"]["n_expert"]))
+    except FollowPriorInvalid as exc:
+        problem = str(exc)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        problem = f"it does not read as a placement ({type(exc).__name__}: {exc})"
+    else:
+        return None
+    return (
+        "model.moe_stream_split_follow is true and the placement file "
+        f"{cfg.model.moe_stream_split_placement} does not serve it: {problem}"
+    )
+
+
 def _split_addresses(
     cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
 ) -> Optional[str]:
@@ -608,6 +632,13 @@ SPLIT_CHECKLIST: tuple[SplitItem, ...] = (
             "model.moe_stream_split_members",
         ),
         _split_placement,
+    ),
+    SplitItem(
+        "follow",
+        "with moe_stream_split_follow: true, the placement file has a follow table, one number an expert for every "
+        "layer a member holds experts of",
+        ("model.moe_stream_split_follow", "model.moe_stream_split_placement"),
+        _split_follow,
     ),
     SplitItem(
         "addresses",

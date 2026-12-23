@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from core.config import Config, Split, SplitMember
-from inference import split_placement, split_wire
+from inference import gguf_sizes, split_placement, split_wire
 from inference.split_wire import Check
 
 log = logging.getLogger("llm-mvp")
@@ -66,22 +66,34 @@ class MemberAnswer:
 
 
 def bundle_with_the_split(model: Any) -> Any:
-    """The process's bundle, which must have the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT). Any other
-    is refused naming the capability, so a split config never runs unsplit."""
+    """The process's bundle, which must have the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT), and, for
+    a config whose member's set follows the session, that too (moe_split_follow, OURO_CAP_MOE_SPLIT_FOLLOW). Any other
+    is refused naming the capability, so a split config never runs unsplit, nor on a fixed set it did not ask for.
+    """
     from inference.llama_compat import ouro_module
     from ouro_llama import UnsupportedOption
 
     bundle = ouro_module().loaded()
-    if bundle.has("moe_split"):
-        return bundle
     man = getattr(bundle, "manifest", None) or {}
+    lacks = (
+        f"this process's bundle {getattr(getattr(bundle, 'path', None), 'name', '?')} "
+        f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does not have it"
+    )
+    if bundle.has("moe_split"):
+        if model.split.follow and not bundle.has("moe_split_follow"):
+            raise UnsupportedOption(
+                f"{model.name}: model.moe_stream_split_follow: true needs a bundle "
+                "whose split can move the member's set (capability "
+                "moe_split_follow, the shim's OURO_CAP_MOE_SPLIT_FOLLOW), and "
+                f"{lacks}. Name a bundle built with it (model.ouro_bundle), or "
+                "serve the split config without the field: its set is fixed"
+            )
+        return bundle
     raise UnsupportedOption(
         f"{model.name}: model.moe_stream_split {model.moe_stream_split!r} needs a "
         "bundle with the split (capability moe_split, the shim's "
-        f"OURO_CAP_MOE_SPLIT), and this process's bundle "
-        f"{getattr(getattr(bundle, 'path', None), 'name', '?')} "
-        f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does "
-        "not have it. A split config never runs unsplit: name a bundle "
+        f"OURO_CAP_MOE_SPLIT), and {lacks}. "
+        "A split config never runs unsplit: name a bundle "
         "built with the split (model.ouro_bundle), or serve the base this "
         "config extends"
     )
@@ -155,6 +167,8 @@ def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello,
             f"{model.path} is {mine}",
             Check.MODEL_FINGERPRINT,
         )
+    if split.follow:
+        _follow_prior(config, split)
     hello = split_wire.Hello(
         tree_commit=bytes.fromhex(commit),
         model_fingerprint=fingerprint,
@@ -166,6 +180,22 @@ def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello,
         client_id=f"llmvp preflight pid {os.getpid()}",
     )
     return hello, placement.member_experts[0]
+
+
+def _follow_prior(config: Config, split: Split) -> None:
+    """model.moe_stream_split_follow's table in the placement file, held to the expert count of the model's own header
+    (the file's own count is outside its hash). Raises SplitBootRefused."""
+    model = config.model
+    needs = f"model.moe_stream_split_follow: true and the placement {split.placement}"
+    n_expert = gguf_sizes.header(str(model.path))["expert_count"]
+    if not n_expert:
+        raise SplitBootRefused(
+            model.name, f"{needs}: the model {model.path} states no expert count"
+        )
+    try:
+        split_placement.read_follow_prior(split.placement, int(n_expert))
+    except split_placement.FollowPriorInvalid as exc:
+        raise SplitBootRefused(model.name, f"{needs}: {exc}") from exc
 
 
 def preflight(config: Config, bundle: Any) -> MemberAnswer:

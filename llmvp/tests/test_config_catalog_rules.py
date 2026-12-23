@@ -566,6 +566,25 @@ def _weights_outside_experiments(root, llmvp, monkeypatch):
     (llmvp / PLACEMENT).write_text(_placement(mode="weights"))
 
 
+def _follows(**keys):
+    """The member's set follows the session, on a placement with ``keys`` over the example's."""
+
+    def change(root, llmvp, monkeypatch):
+        _edit(root / SPLIT, _set("model", "moe_stream_split_follow", value=True))
+        doc = {
+            **json.loads(_placement()),
+            "model": {"n_expert": 4},
+            "members": [{"member": 0, "layers": {"1": [0, 2], "2": [3], "3": []}}],
+            **keys,
+        }
+        (llmvp / PLACEMENT).write_text(json.dumps(doc))
+
+    return change
+
+
+#: a table that serves _follows' member: layer 3, of which it holds nothing, needs no list
+FOLLOW = {"misses": {"1": [0.5, 0, 1, 2], "2": [0, 0, 0.25, 0]}}
+
 R5_MUTANTS = [
     (
         "base",
@@ -593,6 +612,26 @@ R5_MUTANTS = [
         "placement",
         _placement_text(_placement(members=2)),
         "names 2 member(s), model.moe_stream_split_members 1",
+    ),
+    (
+        "follow",
+        _follows(),
+        f"the placement file {PLACEMENT} does not serve it: it has no follow table",
+    ),
+    (
+        "follow",
+        _follows(follow={"misses": {"1": [0.5, 0, 1, 2]}}),
+        "its follow table has no list for layer(s) 2",
+    ),
+    (
+        "follow",
+        _follows(follow=FOLLOW, model={"n_expert": 5}),
+        "its follow table has 4 numbers for layer 1: the model has 5 experts",
+    ),
+    (
+        "follow",
+        _follows(follow=FOLLOW, model={}),
+        "it does not read as a placement (KeyError: 'n_expert')",
     ),
     (
         "addresses",
@@ -641,6 +680,19 @@ def test_r5_catches_a_split_config_that_breaks_one_item(
     assert findings[0].message.endswith(
         f'reference.yaml model.moe_stream_split: "{quote}"'
     )
+
+
+def test_r5_takes_a_set_that_follows_with_its_table(tmp_path, monkeypatch):
+    root = _split_catalog(tmp_path, monkeypatch)
+    _follows(follow=FOLLOW)(root, tmp_path / "llmvp", monkeypatch)
+    assert check_catalog(root) == []
+
+
+def test_r5_leaves_an_unread_placement_to_its_own_item(tmp_path, monkeypatch):
+    root = _split_catalog(tmp_path, monkeypatch)
+    _follows()(root, tmp_path / "llmvp", monkeypatch)
+    _no_placement(root, tmp_path / "llmvp", monkeypatch)
+    assert [f.item for f in check_catalog(root)] == ["placement"]
 
 
 def test_r5_catches_the_switch_put_in_the_base(tmp_path, monkeypatch):

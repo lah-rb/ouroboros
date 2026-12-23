@@ -85,7 +85,7 @@ def _split_options(model: Any) -> dict:
             "model.moe_stream_split is read from a config's model section (ModelConfig.split), not a settings table"
         )
     split = model.split
-    return {
+    options = {
         "moe_stream_split": split.mode,
         # the tree's "<address>:<port>" a member: what it connects FROM and the port listened on HERE. The tree
         # binds its own address on the way to the member, which the preflight holds to split.listen_address
@@ -95,6 +95,11 @@ def _split_options(model: Any) -> dict:
         "moe_stream_split_placement": str(split.placement),
         "moe_stream_split_deadline_ms": split.deadline_ms,
     }
+    if split.follow:
+        # only when on: a bundle with the split and without capability moe_split_follow has no such option, and
+        # serves a fixed set as before
+        options["moe_stream_split_follow"] = 1
+    return options
 
 
 def _float(model: Any, name: str, default: float) -> float:

@@ -107,6 +107,7 @@ def test_without_the_switch_there_is_no_split():
         ("moe_stream_split_member_models", [MEMBER_MODEL]),
         ("moe_stream_split_placement", "./data/mimo.split-96g.json"),
         ("moe_stream_split_deadline_ms", 2000),
+        ("moe_stream_split_follow", True),
     ],
 )
 def test_a_split_field_without_the_switch_is_refused_naming_it(field, value):
@@ -193,6 +194,47 @@ def test_the_switch_needs_one_stream(streams, shown):
         f"needs resources.max_concurrent_requests: 1, {shown}: a split serves one stream"
         in said
     )
+
+
+# ── the member's set follows the session: a switch of its own ────────────────
+
+
+@pytest.mark.parametrize("stated, on", [(None, False), (False, False), (True, True)])
+def test_the_members_set_follows_only_when_stated(stated, on):
+    from inference.load_options import model_options
+
+    model = Config(**_raw(moe_stream_split_follow=stated)).model
+    assert model.split.follow is on
+    # off, no option at all: a bundle with the split may not know it. On, the integer the shim takes
+    options = model_options(model)
+    assert options.get("moe_stream_split_follow") == (1 if on else None)
+    assert type(options.get("moe_stream_split_follow", 1)) is int
+
+
+def test_a_set_that_follows_needs_the_member_to_evaluate(monkeypatch):
+    """weights is not built; once it is, its member evaluates nothing and has no set to move."""
+    monkeypatch.setattr(C, "SPLIT_MODES_BUILT", ("activations", "weights"))
+    Config(**_raw(moe_stream_split="weights"))
+    said = _refused(_raw(moe_stream_split="weights", moe_stream_split_follow=True))
+    assert (
+        "model.moe_stream_split_follow: true needs model.moe_stream_split: activations, not 'weights'"
+        in said
+    )
+
+
+@pytest.mark.parametrize(
+    "streams, shown", [(2, "not 2"), (None, "not None (unset: 128 seats)")]
+)
+def test_a_set_that_follows_needs_one_stream(streams, shown):
+    said = _refused(
+        _raw(
+            moe_stream_split_follow=True, resources={"max_concurrent_requests": streams}
+        )
+    )
+    assert (
+        f"model.moe_stream_split_follow: true needs resources.max_concurrent_requests: 1, {shown}: "
+        "the member's set is one sequence's"
+    ) in said
 
 
 # ── the members ──────────────────────────────────────────────────────────────
@@ -426,6 +468,33 @@ def test_a_split_config_is_refused_on_a_bundle_without_the_split(
     import os
 
     assert "LLAMA_TEST_KNOB" not in os.environ
+
+
+def test_a_set_that_follows_is_refused_on_a_bundle_whose_split_cannot_move_it(
+    monkeypatch, ouro_test_binding
+):
+    """A bundle with the split and without its newer capability: refused naming that one, never served on a fixed set."""
+    from inference import split_link
+    from ouro_llama import UnsupportedOption
+
+    monkeypatch.setattr(split_link, "preflight", lambda *a: pytest.fail("asked"))
+    bundle = ouro_test_binding.bundle
+    bundle.caps = {"moe_split"}
+    with pytest.raises(UnsupportedOption) as err:
+        _load(monkeypatch, _raw(moe_stream_split_follow=True))
+    said = str(err.value)
+    assert said.startswith(
+        "t: model.moe_stream_split_follow: true needs a bundle whose split can move the member's set "
+        "(capability moe_split_follow, the shim's OURO_CAP_MOE_SPLIT_FOLLOW), and this process's bundle "
+        "test-binding (test-binding @ -) does not have it."
+    )
+    model = Config(**_raw(moe_stream_split_follow=True)).model
+    bundle.caps = {"moe_split", "moe_split_follow"}
+    assert split_link.bundle_with_the_split(model) is bundle
+    # a fixed set asks for the split alone
+    bundle.caps, bundle.asked = {"moe_split"}, []
+    assert split_link.bundle_with_the_split(Config(**_raw()).model) is bundle
+    assert bundle.asked == ["moe_split"]
 
 
 def test_a_split_config_loads_with_its_options_once_the_members_answered(

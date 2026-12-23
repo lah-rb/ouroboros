@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from inference import gguf_sizes
 
@@ -27,6 +29,11 @@ class PlacementUnreadable(ValueError):
 
 class PlacementHashWrong(ValueError):
     """The file's content is not what its hash names: it was edited."""
+
+
+class FollowPriorInvalid(ValueError):
+    """The placement file has no ``follow`` table, or one that does not fit the model. Raised only for a config whose
+    member's set follows the session (model.moe_stream_split_follow)."""
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,51 @@ def read_placement(path: Path) -> Placement:
             f"{content}"
         )
     return placement
+
+
+def check_follow_prior(doc: Any, n_expert: int) -> None:
+    """Hold a parsed placement file's ``follow`` table, the scores the primary's choice of swaps starts from, to
+    dev/moe_stream/split/FOLLOW.md: ``{"misses": {"<layer>": [a number an expert]}}``, ``n_expert`` finite numbers of
+    0 or more in each list, and a list for every layer a member holds experts of. FollowPriorInvalid otherwise, saying
+    which layer. The table is outside the placement's hash, so nothing else checks it; the tree reads it from the file
+    again at load, so nothing is returned. Without the feature it is not looked at (read_placement leaves it alone).
+    """
+    follow = doc.get("follow")
+    if follow is None:
+        raise FollowPriorInvalid("it has no follow table")
+    misses = follow.get("misses") if isinstance(follow, dict) else None
+    if not isinstance(misses, dict):
+        raise FollowPriorInvalid("its follow table has no misses, a list a layer")
+    for layer, row in misses.items():
+        if not (layer.isdecimal() and str(int(layer)) == layer):
+            raise FollowPriorInvalid(
+                f"its follow table names {layer!r}, which is not a layer's number"
+            )
+        if not isinstance(row, list) or len(row) != n_expert:
+            has = f"{len(row)} numbers" if isinstance(row, list) else "no list"
+            raise FollowPriorInvalid(
+                f"its follow table has {has} for layer {layer}: the model has "
+                f"{n_expert} experts a layer"
+            )
+        for e, v in enumerate(row):
+            number = isinstance(v, (int, float)) and not isinstance(v, bool)
+            if not (number and math.isfinite(v) and v >= 0):
+                raise FollowPriorInvalid(
+                    f"its follow table has {v!r} for layer {layer}, expert {e}: "
+                    "card misses a token are a finite number, 0 or more"
+                )
+    held = {int(b) for m in doc["members"] for b, ids in m["layers"].items() if ids}
+    without = sorted(held - {int(b) for b in misses})
+    if without:
+        raise FollowPriorInvalid(
+            "its follow table has no list for layer(s) "
+            f"{', '.join(map(str, without))}, of which a member holds experts"
+        )
+
+
+def read_follow_prior(path: Path, n_expert: int) -> None:
+    """check_follow_prior on the placement at ``path`` (one read_placement took)."""
+    check_follow_prior(json.loads(Path(path).read_text(encoding="utf-8")), n_expert)
 
 
 def model_fingerprint(path: Path) -> str:
