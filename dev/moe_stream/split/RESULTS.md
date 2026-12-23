@@ -1,5 +1,53 @@
 # Rig + Mac split: results
 
+## Where it stands (2026-12-23, 06:45): one page
+
+MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated by the Mac over the direct link. Unless said otherwise: measured on the cards at the served settings (12 slots, a window of 114,688).
+
+**What the split is worth**
+
+| | rig alone | split, the Mac's set fixed | |
+|---|---|---|---|
+| exact, a text nobody ranked | 2.89 tok/s | 4.71, 4.79 | **+64 %**, same text and window |
+| exact, the reference text | 2.88 | 4.64 | +61 % |
+| lean 0.5 that favours the Mac's experts, a long coding turn | 4.56 (November, through LLMVP, another text) | **7.72** | about +70 %; not a paired measurement |
+| the same lean on three texts, 17 slots, a window of 512 | 7.09 / 6.27 / 7.74 | 9.09 / 9.07 / 10.05 | +28 / +45 / +30 % |
+
+- **What that lean costs:** no change in perplexity that the three texts can show, +0.07 ± 0.26 % against exact. The rig alone at lean 0.5 reads the same (+0.09 ± 0.24 %). It is not exact: KLD tells every lean from the split's own rounding.
+- Exact runs of the split repeat bit for bit.
+
+**What following adds** (every 16 tokens the rig swaps some of the Mac's experts for ones the running session uses; built, off by default)
+
+| | speed against the fixed set | distance from exact, against the fixed set's |
+|---|---|---|
+| exact, 384 tokens | river text +9.7 %, code question +11.9 %, Ouroboros turn +3.0 % | none: the routing is exact |
+| lean 0.5, the same 2,048-token text on both sets | **+7.7 % and +5.1 %** on two texts | KLD -12 % (-0.0034 ± 0.0016) and -3 % (-0.0011 ± 0.0018) |
+| lean 0.5, code2, windows of 512 | 9.01 against 9.09, with 38 s of read-back at the windows' starts in it | perplexity +0.04 ± 0.53 % (fixed -0.25 ± 0.56); KLD 0.0246 (fixed 0.0253) |
+
+- **The error on a speed is about 2 %** (the same arm in two windows or twice in one differs by 0.6 to 1.7 %), so both leaned gains are real and their mean, +6.4 %, is of two texts of one prompt. An earlier +11.8 % compared two different texts and is not used.
+- **Following is not further from exact than the fixed set, on what was measured, and may be a little closer:** both texts together -0.0023 ± 0.0012, 1.9 errors. That is not established.
+- **What it costs to run:** a session that comes right after a long one waits for the Mac to read the placement back, up to 5.8 s, unless its prompt takes longer than that to read. A server restarted at once waits likewise (up to 30 s, then refused by name).
+
+**Not built, and why**
+
+| | why |
+|---|---|
+| a section of the Mac's memory filled by guesses 2 and 3 layers ahead | exact: +6.4 % on Ouroboros's turns and +9.4 % on other text, by replay only. Under the lean: unknown, the replay's figure is withdrawn. Its reads take 4 to 6 ms beside a working member, and two layers last about 3.5 ms under the lean |
+| a trained head that predicts experts | it would need about 80 % right three layers ahead; the best linear probe reaches 62 %, the free lookahead 50 % |
+| one scheduler for all devices, rig only | no gain by replay: the links are idle 2 ms a token on the rig alone, 23 in the split |
+| the hottest experts on the Mac, the next on the cards | 4.7 % slower by replay than the order used |
+| warming the set from the prompt | no gain by replay over a swap every 16 tokens |
+
+**Not measured yet**
+
+- **Whether a leaned run repeats.** It is not expected to: a guess still in flight changes what a lean sees. A repeat is in the window that runs now, with following's perplexity on prose2 and reasoning2.
+- **Following beyond 2,048 tokens.** Of the tokens MiMo generated in its recorded tier arms, 82 % came later than that in their session.
+- Any of it through LLMVP beyond a boot and one short answer, and any whole Ouroboros run.
+- **One reply of 2.4 s** (once in 2.9 million, in the lean stage). The receiving thread on the rig did not run for that long; why is not known. The tree now logs such a reply.
+- The rig alone at lean 0.5 on the same text and in the same window as the split.
+
+The sections below are the record, oldest first; this page replaces their conclusions where they differ.
+
 ## Rung 1: offline replays (2026-12-22, work package P1)
 
 **Scope:** PLAN.md (`~/tmp/rig_mac_split_20261222/PLAN.md`, revision 2), "Rung 1: offline replays".
@@ -694,3 +742,35 @@ case against the section on cost and risk is made apart, below.
 
 **The section, argued without that number.** It would cost a message a layer, a lookahead two and three layers deep in the graph and a read in every layer's time. A read beside the working member takes 4 to 6 ms, two layers under the lean take about 3.5, so its guesses would have to come from three or four layers ahead, where they are right half
 the time. And following already takes the member's share to 6 of 8 experts. That is a reason to wait for the paired result, not a measurement.
+
+### The same text on both sets (`paired1`, 2026-12-23): how the registration stands
+
+Favoured lean 0.5, 2,048 tokens, served settings. Text 1 was written by the fixed set, text 2 by the following one; each was forced on the other set and on the exact split.
+
+| | fixed | following | gain (registered +2 to +6 %) | exact split |
+|---|---|---|---|---|
+| text 1 | 7.724 | 8.315 | **+7.7 %**: above the band | 4.366 |
+| text 2 | 8.217 | 8.638 | **+5.1 %**: inside | 4.679 |
+
+| KLD from exact, fixed / following | 0 to 512 | 512 to 1,024 | 1,024 to 1,536 | 1,536 to 2,048 | all, difference |
+|---|---|---|---|---|---|
+| text 1 | .0250 / .0254 | .0368 / .0317 | .0212 / .0195 | .0279 / .0207 | -0.0034 ± 0.0016 |
+| text 2 | .0309 / .0304 | .0318 / .0322 | .0451 / .0454 | .0593 / .0546 | -0.0011 ± 0.0018 |
+
+- **The first 512 tokens: as registered**, within 2 % of each other (registered within 10 %).
+- **After them: half right.** Registered 5 to 15 % lower; read 16 % lower on text 1 and 3 % on text 2. Only text 1's total is over two errors from none.
+- The first token agrees with the exact split's 94.4 and 94.8 % of the time on text 1, 91.7 and 92.7 % on text 2 (fixed, following).
+- So of `lean1`'s +11.8 % about half was the set and the rest the texts: text 2 is faster on either set (8.217 against 7.724 on the fixed one), which is 6.4 % by itself.
+- **And the replay was still wrong:** +5 to +8 % on two thinking texts where it gives thinking -0.3 to +3.6 %. What a leaned layer does to the next ones, which it cannot see, is the likely rest. That was not isolated.
+
+### What following costs in perplexity, first text (`cost-code2`, 2026-12-23)
+
+| code2, 17 slots, windows of 512 | tok/s | perplexity change | KLD |
+|---|---|---|---|
+| following, favoured 0.5 | 9.01 | +0.04 ± 0.53 % | 0.02461 |
+| fixed set, favoured 0.5 | 9.09 | -0.25 ± 0.56 % | 0.02525 |
+| alone, 0.5 | 7.09 | -0.07 ± 0.49 % | 0.02241 |
+| split, exact | 5.20 | -0.37 ± 0.37 % | 0.00977 |
+
+The exact logits, taken again, are the recorded ones (ln PPL apart by at most 4e-5). As registered: perplexity within 0.5 points of the fixed set's, KLD 0.024. The speed was registered at 9.4: the stage starts the set again at every window, and 38 s of the run are the read-back between windows; without them
+it is 9.8 tok/s (computed), 8 % over the fixed set. prose2 and reasoning2 are running.
