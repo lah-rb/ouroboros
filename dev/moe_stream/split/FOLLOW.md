@@ -68,5 +68,5 @@ Inside the split block of the report, only when the field is on:
 ## The wire
 
 Protocol version 2: `SWAP` / `SWAPPED`, in `PROTOCOL.md`. A member puts the placement's experts back when a connection ends and dials meanwhile;
-until they are in, a rig is refused NOT_READY, so READY always means the placement's set. **A server started again within some seconds of its stop is therefore refused at boot, by name**: after a long session
-MiMo's member reads for about 6 to 15 s. Start it again.
+until they are in, a rig is refused NOT_READY, so READY always means the placement's set. After a long session MiMo's member reads for about 6 to 15 s. LLMVP's boot waits for a member that says
+NOT_READY, up to 30 s (`READY_WAIT_S`, `inference/split_link.py`), so a server started again at once just starts later. The tree's own loader does not wait.

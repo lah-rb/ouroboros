@@ -1271,9 +1271,10 @@ model:
   # the base. On a bundle without the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT; the
   # builds of 2026-12-22 and before) a config with the switch is refused at boot, naming the capability: it
   # never runs unsplit. THE MEMBER DIALS, THE PRIMARY LISTENS (the operator, 2026-12-22): start the member
-  # first; it keeps dialling. A boot takes its connection twice, once for the preflight's handshake before
+  # first; it keeps dialling. A member that is there and not ready yet (loading, or reading its placement
+  # back after a session that moved it) is waited for, 30 s; an absent one is not. A boot takes its connection twice, once for the preflight's handshake before
   # the model loads and once for the loader's own, and refuses naming the check that failed.
-  # `llmvp.py --split-check --config <config>` runs the preflight alone. The steps for
+  # `llmvp.py --split-check --config <config>` runs the preflight alone, without that wait. The steps for
   # onboarding a split model (M1–M8) are written with its gates, after the streamed-model steps above.
   # moe_stream_split: null                   # [O] null | activations | weights. null: this machine alone,
   #                                          #     and no moe_stream_split_* key may be stated.

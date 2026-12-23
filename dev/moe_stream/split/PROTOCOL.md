@@ -156,7 +156,7 @@ member's value), `got` (the HELLO's value), `reason`.
 | 6 | PLACEMENT_HASH | placement hash | both, hex |
 | 7 | MEMBER_INDEX | the placement entry it holds | both |
 | 8 | GEOMETRY | n_embd and k_max equal; max_rows within its own | both |
-| 9 | NOT_READY | still loading, or its budget check failed | the reason |
+| 9 | NOT_READY | still loading, reading the placement back, or its budget check failed. LLMVP's boot asks again for 30 s; the loader refuses at once | the reason |
 | 10 | BUSY | another client is attached | which one |
 
 **The client's own checks:**

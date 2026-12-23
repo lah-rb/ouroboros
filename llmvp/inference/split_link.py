@@ -13,7 +13,12 @@ kernel until the loader listens, then taken. A member that does not close after 
 dial at all, so that too refuses the boot. Nothing is passed from one connection to the other: a member holds no
 session state, and the loader checks everything again.
 
-`llmvp.py --split-check --config <config>` runs the preflight alone.
+A MEMBER THAT IS THERE AND NOT READY IS WAITED FOR, up to READY_WAIT_S (the coordinator for the operator, 2026-12-23):
+it is loading its experts, or reading the placement's back after a session that moved them, and either ends by itself. It
+is present, so the rule that every member must be keeps. Nothing else is waited for: an absent member has its deadline to
+dial, and a mismatch does not mend.
+
+`llmvp.py --split-check --config <config>` asks once and says how it stands, without that wait.
 """
 
 from __future__ import annotations
@@ -34,6 +39,12 @@ log = logging.getLogger("llm-mvp")
 
 #: The most rows an EVAL carries: the tree's version 1 sends one token's row.
 MAX_ROWS = 1
+
+#: How long a boot waits for a member that answers NOT_READY. MiMo's member loads its 96 GiB in about 20 s, and reads
+#: back a whole moved set in 15.
+READY_WAIT_S = 30.0
+#: Between two questions to it.
+READY_ASK_S = 0.5
 
 
 class SplitBootRefused(RuntimeError):
@@ -198,9 +209,69 @@ def _follow_prior(config: Config, split: Split) -> None:
         raise SplitBootRefused(model.name, f"{needs}: {exc}") from exc
 
 
-def preflight(config: Config, bundle: Any) -> MemberAnswer:
+def _ready_member(
+    split: Split,
+    address: str,
+    hello: split_wire.Hello,
+    experts: int,
+    wait_s: float,
+) -> tuple[split_wire.MemberSession, float, float]:
+    """The member's session once it says READY, with how long it took to dial and to answer (ms). Raises what
+    split_wire raises: a NOT_READY of the member's own only after ``wait_s``, with the time waited in its reason.
+    """
+    began = time.perf_counter()
+    waiting = ""
+    while True:
+        started = time.perf_counter()
+        sock = split_wire.accept_from(split.listen, address, wait_ms=split.deadline_ms)
+        dialled = time.perf_counter()
+        try:
+            session = split_wire.attach_on(
+                sock, address, hello, expected_resident=experts, spin=False
+            )
+        except split_wire.SplitRefused as exc:
+            # ``expected`` is set where READY counted other experts than the placement's: no wait mends that
+            if exc.check is not Check.NOT_READY or exc.expected:
+                raise
+            waited = time.perf_counter() - began
+            if waited + READY_ASK_S > wait_s:
+                if not waiting:
+                    raise
+                raise split_wire.SplitRefused(
+                    address,
+                    Check.NOT_READY,
+                    reason=f"{exc.reason} (waited {waited:.0f} s for it)",
+                ) from exc
+            if not waiting:
+                log.info(
+                    "split member %s is not ready: %s. Waiting up to %.0f s",
+                    address,
+                    exc.reason,
+                    wait_s,
+                )
+            waiting = exc.reason
+            time.sleep(READY_ASK_S)
+            continue
+        if waiting:
+            log.info(
+                "split member %s is ready after %.1f s (it was: %s)",
+                address,
+                time.perf_counter() - began,
+                waiting,
+            )
+        return (
+            session,
+            (dialled - started) * 1e3,
+            (time.perf_counter() - dialled) * 1e3,
+        )
+
+
+def preflight(
+    config: Config, bundle: Any, *, wait_s: Optional[float] = None
+) -> MemberAnswer:
     """Every member of ``config``'s split present and matching, or SplitBootRefused naming what is not (the module
-    docstring). A member has the deadline to dial, then the deadline to answer."""
+    docstring). A member has the deadline to dial, then the deadline to answer; one that is there and not ready is
+    asked again for ``wait_s`` (READY_WAIT_S unless stated)."""
     split = config.model.split
     # one member is what is built (core.config.SPLIT_MEMBERS_BUILT)
     (member,) = split.members
@@ -216,11 +287,8 @@ def preflight(config: Config, bundle: Any) -> MemberAnswer:
                 f"this machine reaches it from {here}, so the listen address must be "
                 f"{here}"
             )
-        started = time.perf_counter()
-        sock = split_wire.accept_from(split.listen, address, wait_ms=split.deadline_ms)
-        dialled = time.perf_counter()
-        session = split_wire.attach_on(
-            sock, address, hello, expected_resident=experts, spin=False
+        session, dialled_ms, handshake_ms = _ready_member(
+            split, address, hello, experts, READY_WAIT_S if wait_s is None else wait_s
         )
     except split_wire.SplitRefused as exc:
         raise SplitBootRefused(name, str(exc), exc.check) from exc
@@ -228,12 +296,7 @@ def preflight(config: Config, bundle: Any) -> MemberAnswer:
         raise SplitBootRefused(name, f"split member {address}: {exc}") from exc
     except split_wire.CannotListen as exc:
         raise SplitBootRefused(name, str(exc)) from exc
-    answer = MemberAnswer(
-        member,
-        session.ready,
-        (dialled - started) * 1e3,
-        (time.perf_counter() - dialled) * 1e3,
-    )
+    answer = MemberAnswer(member, session.ready, dialled_ms, handshake_ms)
     if not session.close():
         raise SplitBootRefused(
             name,
@@ -338,7 +401,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         description=(
             "Run a split config's boot preflight alone: listen for its member, shake hands, and say what it "
             "answered. Loads the config's bundle and no model. Not while the split is being served: the "
-            "server holds the member. Exits 1 when the boot would be refused."
+            "server holds the member. Exits 1 when a member is not there, does not match or is not ready yet: "
+            "a boot would wait for the last."
         )
     )
     ap.add_argument("--config", required=True, help="a split config (a configs/ name)")
@@ -354,7 +418,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from ouro_llama import OuroError
 
     try:
-        answer = preflight(config, bundle_with_the_split(config.model))
+        answer = preflight(config, bundle_with_the_split(config.model), wait_s=0)
     except (SplitBootRefused, OuroError) as exc:
         print(exc)
         return 1

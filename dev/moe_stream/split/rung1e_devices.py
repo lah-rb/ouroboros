@@ -4,6 +4,7 @@
     rung1e_devices.py calibrate --logs DIR --model GGUF --log LOG --placement OLD --out F.json
     rung1e_devices.py policies  --logs DIR --model GGUF --costs F.json --rate R --latency MS --out F.json
     rung1e_devices.py moving    --logs DIR --model GGUF --costs F.json --rate R --latency MS --out F.json
+    rung1e_devices.py leaned    --logs DIR --model GGUF --costs F.json --placement P.json --rate R --latency MS --tokens N --out F.json
     rung1e_devices.py oracle    --logs DIR --model GGUF --log LOG --placement OLD --costs F.json --rate R --latency MS --out F.json
 
 The replay of placement.py counts loads. Which device should take a guess is a question of time, so this one keeps a clock for each
@@ -69,17 +70,20 @@ class Costs:
     latency: float = 3.0
     slots: int = D.SLOTS
     ram: int = D.RAM_SLOTS
+    paced: bool = False  # the member's time by how soon it is asked again
+    t0_ms: float = D.WINDOW["t0_ms"]
     depth_ms: float = 0.01  # the cards' cost of one more lookahead a layer
 
 
-def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: int = 0, known=None, moves=None) -> dict:  # fmt: skip
+def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: int = 0, known=None, moves=None, lean=None, follow=None) -> dict:  # fmt: skip
     """ids [visits, used], guesses [visits, 3, 12] of the visit's own layer's input; static: a set a layer, or None. known
     [visits, used]: what a predictor says each visit's experts will be. moves {token: [(new, old)]}: rung1e.Session's swaps
-    of the member's set, as layer x 384 + expert, in force from that token."""
+    of the member's set, as layer x 384 + expert, in force from that token. lean: a Lean, which chooses each
+    visit's experts again for what is at hand. follow: a Following, which moves the member's set by what it sees."""
     w = D.WINDOW
     n, k = ids.shape
     rows, li_of = ids.tolist(), layer_index.tolist()
-    compute = w["t0_ms"] / n_l + (c.depth_ms * max(0, max(pol.depths, default=1) - 1))
+    compute = c.t0_ms / n_l + (c.depth_ms * max(0, max(pol.depths, default=1) - 1))
     member = static is not None
     static = static or [set() for _ in range(n_l)]
     cache = c.slots - (1 if pol.guess_slot else 0)
@@ -98,6 +102,7 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
         ("loads", "drive loads", "slot hits", "ahead sent", "ahead right", "ram sent", "ram right", "swap sent", "swap right",
          "swap uses", "static uses", "none", "stall", "member", "links", "after"), 0.0)  # fmt: skip
     start_ms, visits = 0.0, 0
+    last_reply, kept = 0.0, 0.0
     guessed_up: dict = {}
     guessed_ram: set = set()
     told = known.tolist() if known is not None else None
@@ -122,6 +127,17 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
         count = r >= first
         if r == first:
             start_ms = now
+        if follow is not None and li == 0:
+            follow.boundary(static)
+        if lean is not None:
+            at_hand = [*slots[li], *(spare[li][:1] if spare[li] is not None else ())]
+            if lean.favour:
+                at_hand += [*static[li], *(e for at, e in swap if at == li)]
+            row, share = lean.choose(r, li, at_hand)
+            rows[r] = row
+            kept += share if count else 0.0
+        if follow is not None:
+            follow.observe(li, row)
         for d, g, e in asked.pop(r, ()):
             seen[d, g] += 1
             hits[d, g] += e in row
@@ -143,7 +159,12 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
                 local.append(e)
         end = now
         if mine:
-            end = wait + w["wire_ms"] + w["c0_ms"] + w["c1_ms"] * mine
+            if c.paced:  # rung 2b: 0.30 + 0.044 n asked back to back, 0.76 + 0.054 n every 2 ms
+                gap = min(1.0, max(0.0, now - last_reply) / 2.0)
+                end = wait + w["wire_ms"] + 0.30 + 0.46 * gap + (0.044 + 0.010 * gap) * mine  # fmt: skip
+            else:
+                end = wait + w["wire_ms"] + w["c0_ms"] + w["c1_ms"] * mine
+            last_reply = end
         member_end = end
         load = []
         kept = set(local)
@@ -316,8 +337,99 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
         pace += 0.02 * (now - routed - pace)
     ms = (now - start_ms) / (visits / n_l)
     out = {f: v / visits for f, v in tot.items()}
+    out["weight kept"] = kept / visits if lean is not None else 1.0
+    out["swaps a token"] = follow.swaps / (visits / n_l) if follow is not None else 0.0
     out["links idle, ms a token"] = ms - n_l * c.upload * (out["loads"] + out["ahead sent"])
     return {**out, "ms": ms, "tok/s": 1000 / ms, "k": k, "member": out["member"] if member else 0.0}  # fmt: skip
+
+
+class Lean:
+    """The loader's routing lean on a text's logged logits (open loop: the logits are the exact run's)."""
+
+    def __init__(self, path: Path, model: P.Model, blocks: list, amount: float, favour: bool) -> None:
+        router = P.read_router(model, blocks)
+        self.sigmoid = router.gating == "sigmoid"
+        if not self.sigmoid:
+            raise ValueError("this replay leans a sigmoid router only")
+        n_e = model.n_expert
+        self.bias = [router.bias.get(b, np.zeros(n_e, np.float32)) for b in blocks]
+        raw = np.memmap(path.with_suffix(".logits"), np.float16, "r").reshape(-1, n_e)
+        self.logits = raw[-P.read_log(path).n_tokens * len(blocks) :]
+        self.up = np.exp(-amount)
+        self.favour = favour
+
+    def choose(self, r: int, li: int, at_hand) -> tuple:
+        """The eight experts, best first, and the router's weight they keep of its own choice's."""
+        odds = np.exp(-self.logits[r].astype(np.float32))
+        plain = 1.0 / (1.0 + odds)
+        p = plain.copy()
+        idx = np.fromiter(at_hand, np.int64)
+        p[idx] = 1.0 / (1.0 + odds[idx] * self.up)
+        bias = self.bias[li]
+
+        def top(v):
+            t = np.argpartition(-v, 8)[:8]
+            return t[np.argsort(-v[t], kind="stable")]
+
+        got = top(p + bias)
+        return got.tolist(), float(plain[got].sum() / plain[top(plain + bias)].sum())
+
+
+class Following:
+    """src/llama-moe-follow.cpp in the loop: it sees the routing as it was chosen, a lean's too."""
+
+    EVERY, HALF, PRIOR, MARGIN, MOST = 16, 512, 256.0, 1.0, 256
+
+    def __init__(self, prior: np.ndarray, slots: int) -> None:
+        self.prior, self.n_slots = self.PRIOR * prior, slots
+        n_l, n_e = prior.shape
+        self.seen, self.now = np.zeros((n_l, n_e)), np.zeros((n_l, n_e))
+        self.hot = np.zeros((n_l, n_e), np.int64)
+        self.shadow: list = [{} for _ in range(n_l)]  # expert -> last use
+        self.tokens = self.visits = self.clock = self.swaps = 0
+        self.coming: list = []
+
+    def observe(self, li: int, row: list) -> None:
+        self.hot[li, row] += 1
+        self.visits += 1
+        if self.visits % (P.DECAY_TOKENS * len(self.shadow)) == 0:
+            self.hot >>= 1
+        s, h = self.shadow[li], self.hot[li]
+        for e in row:
+            if e in s:
+                continue
+            self.now[li, e] += 1
+            if len(s) >= self.n_slots:
+                del s[min((x for x in s if x not in row), key=lambda x: (h[x], s[x]))]
+            s[e] = 0
+        for e in row:
+            self.clock += 1
+            s[e] = self.clock
+
+    def boundary(self, held: list) -> None:
+        t, self.tokens = self.tokens, self.tokens + 1
+        if t == 0 or t % self.EVERY:
+            return
+        for li, e in self.coming:
+            held[li].add(e)
+        self.seen = self.seen * 0.5 ** (self.EVERY / self.HALF) + self.now
+        self.now[:] = 0
+        score, out = self.prior + self.seen, []
+        for li, mine in enumerate(held):
+            mask = np.zeros(score.shape[1], bool)
+            mask[list(mine)] = True
+            has, lacks = np.flatnonzero(mask), np.flatnonzero(~mask)
+            worst = has[np.argsort(score[li, has], kind="stable")]
+            best = lacks[np.argsort(-score[li, lacks], kind="stable")]
+            n = min(len(worst), len(best))
+            gain = score[li, best[:n]] - score[li, worst[:n]]
+            out += [(float(gain[j]), li, int(best[j]), int(worst[j])) for j in range(int((gain > self.MARGIN).sum()))]  # fmt: skip
+        out.sort(key=lambda v: -v[0])
+        out = out[: self.MOST]
+        self.swaps += len(out)
+        for _, li, _, old in out:
+            held[li].discard(old)
+        self.coming = [(li, new) for _, li, new, _ in out]
 
 
 def text_of(path: Path) -> tuple:
@@ -442,6 +554,77 @@ def cmd_moving(a) -> None:
     a.out.write_text(json.dumps([{"text": k[0], "arm": k[1], **g} for k, g in got.items()], indent=1) + "\n")  # fmt: skip
 
 
+def leaned(job) -> dict:
+    path, model_path, held, prior, pol, costs, amount, favour, tokens = job
+    ids, li, g, n_l = text_of(path)
+    n = min(len(ids), tokens * n_l)
+    blocks = P.read_log(path).layers
+    lean = Lean(path, P.read_model(model_path), blocks, amount, favour) if amount else None  # fmt: skip
+    follow = Following(prior, costs.slots) if prior is not None else None
+    return run(ids[:n], li[:n], g[:n], n_l, sets(held), pol, costs, lean=lean, follow=follow)  # fmt: skip
+
+
+#: rung 4's lean stage (2026-12-23), code2 and prose2: tok/s at 17 slots and windows of 512
+LEAN_STAGE = {
+    (0.0, "alone"): (3.71, 3.51), (0.0, "not favoured"): (5.20, 5.32),
+    (0.5, "alone"): (7.09, 6.27), (0.5, "not favoured"): (8.55, 8.41), (0.5, "favoured"): (9.09, 9.07),
+    (1.0, "alone"): (10.30, 8.75), (1.0, "not favoured"): (11.44, 10.79), (1.0, "favoured"): (11.32, 11.01),
+}  # fmt: skip
+
+
+def cmd_leaned(a) -> None:
+    """A set that follows and the section, exact and under a favoured lean of 0.5; first the clock against the lean stage."""
+    cost = P.read_model(a.model).expert_bytes()
+    fit = json.loads(a.costs.read_text())
+    base = Costs(rate=a.rate, latency=a.latency, paced=True, **{f: fit[f] for f in ("upload", "drive", "begin")})  # fmt: skip
+    today, section = Policy(), Policy(swap_gib=a.swap_gib, depths=(2, 3))
+    shipped = D.held_of(a.placement)
+    with ProcessPoolExecutor(a.workers) as pool:
+        names = ("lean_code2", "lean_prose2")
+        tried = {}
+        for t0 in (15.0, 20.0, 25.0, 30.0):
+            c = replace(base, slots=17, t0_ms=t0)
+            for (amount, who), _ in LEAN_STAGE.items():
+                for n in names:
+                    tried[t0, amount, who, n] = pool.submit(leaned, (a.logs / f"{n}.routing", a.model, None if who == "alone" else shipped, None, today, c, amount, who == "favoured", 1024))  # fmt: skip
+        tried = {k: f.result()["tok/s"] for k, f in tried.items()}
+        off = {t0: float(np.sqrt(np.mean([(tried[t0, *k, n] / m - 1) ** 2 for k, v in LEAN_STAGE.items() for n, m in zip(names, v)]))) for t0 in (15.0, 20.0, 25.0, 30.0)}  # fmt: skip
+        t0 = min(off, key=off.get)
+        print(f"the lean stage by this clock, T0 {t0:.0f} ms (rms {100 * off[t0]:.0f} %; the others " + ", ".join(f"{k:.0f}: {100 * v:.0f}" for k, v in off.items()) + "):\n")  # fmt: skip
+        print("| lean | arm | code2: replay (read) | prose2 |\n|---|---|---|---|")
+        for (amount, who), v in LEAN_STAGE.items():
+            print(f"| {amount} | {who} | " + " | ".join(f"{tried[t0, amount, who, n]:.2f} ({m})" for n, m in zip(names, v)) + " |", flush=True)  # fmt: skip
+
+        tables = {n: t["misses"] for n, t in E.load_tables(pool, a.logs).items()}
+        got = {}
+        for n in tables:
+            path = a.logs / f"{n}.routing"
+            if not (path.with_suffix(".guesses").exists() and path.with_suffix(".logits").exists()):  # fmt: skip
+                continue
+            others = E.others_of(tables, n)
+            prior = E.table_matrix(D.pooled(tables, others, cost)) / len({D.GROUPS[m] for m in others})  # fmt: skip
+            full = D.rank(tables, others, cost)
+            small = D.rank(tables, others, cost, budget=D.BUDGET - int(a.swap_gib * (1 << 30)))  # fmt: skip
+            for amount in (0.0, 0.5):
+                arms = {
+                    "alone": (None, None, today), "fixed set": (full, None, today), "follows": (full, prior, today),
+                    "section": (small, None, section), "both": (small, prior, section),
+                }  # fmt: skip
+                for arm, (held, pr, pol) in arms.items():
+                    got[n, amount, arm] = pool.submit(leaned, (path, a.model, held, pr, pol, base, amount, True, a.tokens))  # fmt: skip
+        got = {k: f.result() for k, f in got.items()}
+    texts = list(dict.fromkeys(k[0] for k in got))
+    kinds = {"MiMo's own turns": [n for n in texts if D.GROUPS[n] in D.MISSION], "other text": [n for n in texts if D.GROUPS[n] not in D.MISSION]}  # fmt: skip
+    print("\n| text | lean | the member | tok/s | against its fixed set | demand loads a visit | member's experts | router weight kept | swaps a token |\n" + "|---" * 9 + "|")  # fmt: skip
+    for kind, ns in kinds.items():
+        for amount in (0.0, 0.5):
+            fixed = E.group_mean({n: got[n, amount, "fixed set"]["ms"] for n in ns})
+            for arm in ("alone", "fixed set", "follows", "section", "both"):
+                m = {f: E.group_mean({n: got[n, amount, arm][f] for n in ns}) for f in ("ms", "loads", "static uses", "swap uses", "weight kept", "swaps a token")}  # fmt: skip
+                print(f"| {kind} | {amount or 'exact'} | {arm} | {1000 / m['ms']:.2f} | {100 * (fixed / m['ms'] - 1):+.1f} % | {m['loads']:.2f} | {m['static uses']:.2f} | {100 * m['weight kept']:.2f} % | {m['swaps a token']:.1f} |")  # fmt: skip
+    a.out.write_text(json.dumps([{"text": k[0], "lean": k[1], "arm": k[2], **g} for k, g in got.items()], indent=1) + "\n")  # fmt: skip
+
+
 def cmd_policies(a) -> None:
     cost = P.read_model(a.model).expert_bytes()
     fit = json.loads(a.costs.read_text())
@@ -564,7 +747,7 @@ def cmd_oracle(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    what = {"calibrate": cmd_calibrate, "policies": cmd_policies, "oracle": cmd_oracle, "moving": cmd_moving}
+    what = {"calibrate": cmd_calibrate, "policies": cmd_policies, "oracle": cmd_oracle, "moving": cmd_moving, "leaned": cmd_leaned}
     ap.add_argument("what", choices=what)
     ap.add_argument("--logs", type=Path, required=True)
     ap.add_argument("--model", type=Path, required=True)

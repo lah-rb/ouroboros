@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import importlib.util
 import json
+import re
 import socket
 import sys
 import threading
@@ -251,7 +252,6 @@ def test_this_modules_reading_is_the_placement_tools(boot):
         (Check.PLACEMENT_HASH, {"placement_hash": b"\x01" * 32}),
         (Check.MEMBER_INDEX, {"member_index": 1}),
         (Check.GEOMETRY, {"n_embd": 64}),
-        (Check.NOT_READY, {"not_ready": "loading: 12 of 3 experts"}),
         # READY, but not with the placement's experts
         (Check.NOT_READY, {"experts_resident": 2}),
     ],
@@ -264,10 +264,71 @@ def test_a_member_that_does_not_match_is_refused_by_the_check(boot, check, chang
     assert f"split member 127.0.0.1 refused: {check.name}" in str(exc)
 
 
+@pytest.fixture
+def short_wait(monkeypatch):
+    monkeypatch.setattr(split_link, "READY_WAIT_S", 0.5)
+    monkeypatch.setattr(split_link, "READY_ASK_S", 0.02)
+
+
+def test_a_member_that_turns_ready_boots(boot, short_wait, monkeypatch, caplog):
+    """It loads, or reads the placement back after a session that moved it: present, so it is waited for."""
+    monkeypatch.setattr(split_link, "READY_WAIT_S", 10.0)
+    loading = dataclasses.replace(boot.identity, not_ready="loading its experts")
+    with caplog.at_level("INFO", logger="llm-mvp"):
+        with DiallingMember(boot.listen, loading) as member:
+            threading.Timer(
+                0.3, lambda: setattr(member, "identity", boot.identity)
+            ).start()
+            answer = boot.run()
+    assert answer.ready.experts_resident == 3
+    assert [type(a) for a in member.answers].count(sw.Refuse) > 1, "asked again"
+    said = [r.getMessage() for r in caplog.records if "ready" in r.getMessage()]
+    assert len(said) == 2, "one line when the wait starts, one when it ends"
+    assert said[0].endswith("is not ready: loading its experts. Waiting up to 10 s")
+    assert "is ready after 0." in said[1] and "loading its experts" in said[1]
+
+
+def test_a_member_that_stays_not_ready_is_refused_with_the_time_waited(
+    boot, short_wait
+):
+    loading = dataclasses.replace(boot.identity, not_ready="loading its experts")
+    started = time.perf_counter()
+    with DiallingMember(boot.listen, loading):
+        exc = boot.refused()
+    assert 0.3 < time.perf_counter() - started < 3
+    assert exc.check is Check.NOT_READY
+    assert re.search(
+        r"refused: NOT_READY: loading its experts \(waited \d+ s for it\)$", str(exc)
+    )
+
+
+def test_a_member_that_goes_while_it_is_waited_for_is_absent(boot, monkeypatch):
+    monkeypatch.setattr(split_link, "READY_ASK_S", 0.02)
+    loading = dataclasses.replace(boot.identity, not_ready="loading its experts")
+    member = DiallingMember(boot.listen, loading)
+    threading.Timer(0.2, member.stop.set).start()
+    started = time.perf_counter()
+    with member:
+        exc = boot.refused()
+    assert exc.check is Check.MEMBER_ABSENT
+    assert time.perf_counter() - started < 5, "not the whole wait"
+
+
+def test_ready_with_other_experts_is_not_waited_for(boot):
+    """Nothing about it will change: READY_WAIT_S is the shipped one here."""
+    started = time.perf_counter()
+    with DiallingMember(
+        boot.listen, dataclasses.replace(boot.identity, experts_resident=2)
+    ):
+        assert boot.refused().check is Check.NOT_READY
+    assert time.perf_counter() - started < 5
+
+
 def test_a_member_that_does_not_dial_is_absent_after_the_deadline(boot):
+    """And no later: an absent member is not waited for."""
     started = time.perf_counter()
     exc = boot.refused()
-    assert time.perf_counter() - started >= DEADLINE_MS / 1000
+    assert DEADLINE_MS / 1000 <= time.perf_counter() - started < DEADLINE_MS / 1000 + 2
     assert exc.check is Check.MEMBER_ABSENT
     assert str(exc) == (
         "t: split boot refused: split member 127.0.0.1 refused: MEMBER_ABSENT: the "
@@ -570,6 +631,16 @@ def test_split_check_prints_the_members_answer(boot, split_check, capsys):
 def test_split_check_prints_the_refusal(split_check, capsys):
     assert split_check() == 1
     assert "refused: MEMBER_ABSENT: the member did not dial" in capsys.readouterr().out
+
+
+def test_split_check_says_at_once_that_a_member_is_not_ready(boot, split_check, capsys):
+    loading = dataclasses.replace(boot.identity, not_ready="loading its experts")
+    started = time.perf_counter()
+    with DiallingMember(boot.listen, loading) as member:
+        assert split_check() == 1
+    assert time.perf_counter() - started < 5
+    assert len(member.answers) == 1
+    assert "refused: NOT_READY: loading its experts" in capsys.readouterr().out
 
 
 def test_split_check_names_a_bundle_without_the_split(boot, split_check, capsys):
