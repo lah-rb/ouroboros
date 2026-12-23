@@ -1,6 +1,11 @@
 // Pack one layer's MXFP4 expert weights for expert streaming (2026-11-29, step 25 in README.md). Lossless.
 //
 //   moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format> (<gguf part> <data offset> <axis> <col bytes>){n_weights}
+//   moe_pack --verify <the same arguments>
+//
+// --verify writes nothing: it reads the pack FILE back, decodes every piece of every expert and compares it with the
+// GGUF's bytes. The encoder's own check runs on the pieces in memory, before they are written; this one is what must
+// pass before the GGUF's experts are given up (single_copy.py).
 //
 // Every weight's slab of every expert is cut into N_PIECES equal pieces, the parts the two cards hold under
 // -sm tensor -ts 1,1. A weight split on axis 1 (gate, up) gives each card a contiguous half of the slab. A weight
@@ -32,7 +37,8 @@
 //   4096   tables   per weight: u8 len_exp[256], u8 len_code[256]   (canonical codes: by length, then by symbol);
 //                   format 3, per weight 1280 bytes: u8 len_exp[256], u8 len_code[3][256], u8 class_of_exponent[256]
 //   8192   index    per expert, weight, piece: u64 file offset, u32 packed bytes, u32 0
-//   65536+ data     an expert's pieces one after the other, each padded to 4 KiB
+//   data_start      the index's end rounded up to 4 KiB, 65536 at least (Kimi K3.1 Pro's 896 experts need 94,208)
+//          data     an expert's pieces one after the other, each padded to 4 KiB
 // Every piece is decoded again and compared with its source before it is written.
 #include <algorithm>
 #include <array>
@@ -51,7 +57,14 @@
 
 static const int    BLOCK = 17, MAXLEN = 12, N_PIECES = 2, GROUP = 32;
 static int          CHUNK_BLOCKS = 32, FORMAT = 1;
-static const size_t ALIGN = 4096, DATA_START = 65536;
+static const size_t ALIGN = 4096;
+
+struct entry { uint64_t off; uint32_t size; uint32_t zero; };
+
+static size_t data_start(size_t n_expert, size_t n_w) {
+    const size_t end = 8192 + n_expert * n_w * N_PIECES * sizeof(entry);
+    return std::max<size_t>(65536, (end + ALIGN - 1) / ALIGN * ALIGN);
+}
 
 static void die(const char * m) { perror(m); exit(1); }
 
@@ -315,9 +328,111 @@ static void pwrite_all(int fd, const uint8_t * src, size_t n, size_t off) {
     }
 }
 
+static void need(bool ok, const char * path, const char * what) {
+    if (!ok) { fprintf(stderr, "%s: %s\n", path, what); exit(1); }
+}
+
+// the pack file, piece by piece, against the GGUF: every byte of every expert
+static int verify(const char * path, uint32_t layer, uint32_t n_expert, uint64_t nb_expert, int n_threads, const std::vector<int> & fd,
+                  const std::vector<uint64_t> & src_off, const std::vector<uint32_t> & axis, const std::vector<uint32_t> & col) {
+    const uint32_t n_w = (uint32_t) fd.size();
+    const size_t start = data_start(n_expert, n_w), nb_piece = nb_expert / N_PIECES, n_blocks = nb_piece / BLOCK;
+    const int in = open(path, O_RDONLY);
+    if (in < 0) die(path);
+    const off_t file_size = lseek(in, 0, SEEK_END);
+    need(file_size > (off_t) start, path, "shorter than a pack's head");
+    std::vector<uint8_t> head(start);
+    pread_all(in, head.data(), start, 0);
+    char magic[9] = "MOEPACK0";
+    magic[7] = (char) ('0' + FORMAT);
+    need(memcmp(head.data(), magic, 8) == 0, path, "not a pack of this format");
+    uint32_t h[7];
+    uint64_t nb = 0;
+    memcpy(h, head.data() + 8, sizeof(h));
+    memcpy(&nb, head.data() + 40, 8);
+    need(h[0] == layer && h[1] == n_expert && h[2] == n_w && h[3] == (uint32_t) N_PIECES && h[4] == (uint32_t) BLOCK &&
+         h[5] == (uint32_t) CHUNK_BLOCKS && h[6] == (uint32_t) MAXLEN && nb == nb_expert, path, "its header does not match the layer");
+    std::vector<table> te(n_w), tc(n_w);
+    std::vector<std::array<table, 3>> t3(n_w);
+    std::vector<const uint8_t *> cls(n_w);
+    auto lens = [&](table & t, const uint8_t * len) {
+        uint64_t k = 0;
+        for (int i = 0; i < 256; i++) {
+            need(len[i] >= 1 && len[i] <= MAXLEN, path, "a code table is damaged");
+            k += (uint64_t) 1 << (MAXLEN - len[i]);
+        }
+        need(k <= ((uint64_t) 1 << MAXLEN), path, "a code table is damaged");
+        memset(t.lut, 0, sizeof(t.lut));
+        memcpy(t.len, len, 256);
+        t.build();
+    };
+    for (uint32_t w = 0; w < n_w; w++) {
+        uint64_t off = 0;
+        uint32_t ax = 0, cb = 0;
+        memcpy(&off, head.data() + 56 + 16 * w, 8);
+        memcpy(&ax, head.data() + 64 + 16 * w, 4);
+        memcpy(&cb, head.data() + 68 + 16 * w, 4);
+        need(off == src_off[w] && ax == axis[w] && cb == col[w], path, "its weights are not the GGUF's (offset, axis or column)");
+        const uint8_t * t = head.data() + 4096 + (FORMAT == 3 ? 1280 : 512) * w;
+        lens(te[w], t);
+        if (FORMAT == 3) {
+            for (int k = 0; k < 3; k++) lens(t3[w][k], t + 256 * (1 + k));
+            cls[w] = t + 1024;
+            for (int x = 0; x < 256; x++) need(cls[w][x] < 3, path, "a class table is damaged");
+        } else {
+            lens(tc[w], t + 256);
+        }
+    }
+    std::vector<entry> index((size_t) n_expert * n_w * N_PIECES);
+    memcpy(index.data(), head.data() + 8192, index.size() * sizeof(entry));
+    // the pieces lie one after the other from data_start to the file's end: what the loader's reads count on
+    uint64_t at = start;
+    const size_t cap = 3 * nb_expert + 65536; // more than any piece can take
+    for (const entry & x : index) {
+        need(x.off == at && x.size > 0 && x.size <= cap, path, "its index is damaged");
+        at += (x.size + ALIGN - 1) / ALIGN * ALIGN;
+    }
+    need(at == (uint64_t) file_size, path, "its size is not what its index says");
+    std::atomic<uint32_t> next{0};
+    std::vector<std::thread> th;
+    for (int t = 0; t < n_threads; t++) th.emplace_back([&]() {
+        std::vector<uint8_t> slab(nb_expert), part(nb_piece), back(nb_piece), piece;
+        for (;;) {
+            const uint32_t e = next.fetch_add(1);
+            if (e >= n_expert) break;
+            for (uint32_t w = 0; w < n_w; w++) {
+                pread_all(fd[w], slab.data(), nb_expert, src_off[w] + (uint64_t) e * nb_expert);
+                for (int j = 0; j < N_PIECES; j++) {
+                    const uint8_t * src = slab.data() + (size_t) j * nb_piece;
+                    if (axis[w] == 0) {
+                        const size_t half = col[w] / N_PIECES;
+                        for (size_t c = 0; c < nb_expert / col[w]; c++) memcpy(part.data() + c * half, slab.data() + c * col[w] + (size_t) j * half, half);
+                        src = part.data();
+                    }
+                    const entry & x = index[((size_t) e * n_w + w) * N_PIECES + j];
+                    // a damaged piece can point its decoder anywhere: such a read ends the process, which is a refusal too
+                    piece.assign(x.size + ALIGN, 0);
+                    pread_all(in, piece.data(), x.size, x.off);
+                    if (FORMAT == 3) decode3(piece.data(), n_blocks, te[w], t3[w].data(), cls[w], back.data());
+                    else             decode(piece.data(), n_blocks, te[w], tc[w], back.data());
+                    if (memcmp(back.data(), src, nb_piece) != 0) {
+                        fprintf(stderr, "%s: layer %u expert %u weight %u piece %d does not decode to the GGUF's bytes\n", path, layer, e, w, j);
+                        exit(1);
+                    }
+                }
+            }
+        }
+    });
+    for (auto & t : th) t.join();
+    printf("{\"layer\": %u, \"verified_pieces\": %zu, \"head\": %zu}\n", layer, index.size(), start);
+    return 0;
+}
+
 int main(int argc, char ** argv) {
+    const bool verify_only = argc > 1 && strcmp(argv[1], "--verify") == 0;
+    if (verify_only) { argv++; argc--; }
     if (argc < 12 || (argc - 8) % 4 != 0) {
-        fprintf(stderr, "usage: moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format 1|2> (<gguf part> <data offset> <axis> <col bytes>)...\n");
+        fprintf(stderr, "usage: moe_pack [--verify] <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format 1|2> (<gguf part> <data offset> <axis> <col bytes>)...\n");
         return 1;
     }
     FORMAT       = atoi(argv[7]);
@@ -344,6 +459,8 @@ int main(int argc, char ** argv) {
             return 1;
         }
     }
+
+    if (verify_only) return verify(out_path, layer, n_expert, nb_expert, n_threads, fd, src_off, axis, col);
 
     // the tables, from every sample_step-th expert
     std::vector<table> te(n_w), tc(n_w);
@@ -386,7 +503,7 @@ int main(int argc, char ** argv) {
 
     const int out = open(out_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out < 0) die(out_path);
-    struct entry { uint64_t off; uint32_t size; uint32_t zero; };
+    const size_t DATA_START = data_start(n_expert, n_w);
     std::vector<entry> index((size_t) n_expert * n_w * N_PIECES);
     std::vector<std::vector<uint8_t>> rec(n_expert);   // an expert's record: its pieces, each padded to ALIGN
     std::vector<std::vector<uint32_t>> rec_sizes(n_expert);
@@ -471,7 +588,6 @@ int main(int argc, char ** argv) {
             memcpy(head.data() + 4096 + 512 * w + 256, tc[w].len, 256);
         }
     }
-    if (8192 + index.size() * sizeof(entry) > DATA_START) { fprintf(stderr, "the index does not fit its place\n"); return 1; }
     memcpy(head.data() + 8192, index.data(), index.size() * sizeof(entry));
     pwrite_all(out, head.data(), head.size(), 0);
     if (fsync(out) != 0) die("fsync");

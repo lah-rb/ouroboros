@@ -2,6 +2,7 @@
 
     llmvp.py --gguf-geometry ...   gguf_geometry.py  GGUF headers: KV geometry, bytes/token, slots, the template
     llmvp.py --pack-experts  ...   expert_pack.py  pack a streamed model's MXFP4 experts losslessly (moe_pack.cpp)
+    llmvp.py --single-copy   ...   single_copy.py  the same, and the pack is the only copy: the rest is a trunk GGUF
     llmvp.py --build-bundle  ...   ../ouro_llama/build_bundle.py  a llama.cpp tree + the ouro_llama shim -> a bundle
     llmvp.py --stream-gate   ...   stream_gate.py  the streaming tree's own tool vs ouro_llama: the text identical
     llmvp.py --parity        ...   parity.py       the scenario set through LLMVP's backend, per binding

@@ -529,6 +529,12 @@
 # The packer is for MXFP4 only. K-quant experts (GLM-5.3-Flash's Q4_K / Q5_K)
 # are not packed: they stream straight from the GGUF on the stripe, and the
 # config sets no LLAMA_MOE_STREAM_PACKED.
+# A pack the loader cannot use (a layer's file missing, no reader pool) sends
+# every expert load back to the GGUF with ONE warning line: read the load's log.
+# A model that does not fit twice: llmvp.py --single-copy keeps the experts in
+# the pack only and the rest in a trunk GGUF (its --help; the tree's patch and
+# what does not work on a trunk yet: dev/moe_stream/single_copy/README.md).
+# Such a pack is NOT superseded or rebuildable from disk: its manifest says so.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
 # One bundle, `moe-stream-ds41`, serves every streamed model (since 2026-12-11,

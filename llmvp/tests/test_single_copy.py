@@ -1,0 +1,673 @@
+"""onboarding/single_copy.py: a model's experts in their pack only, the rest in a trunk GGUF (2026-12-22).
+
+What is pinned: at no moment, whatever the run is cut off at, is a source shard gone whose expert bytes are not in a
+pack verified on the disk and whose other bytes are not in a verified trunk part; every interruption resumes to the
+same result; and every reader is refused what is no longer in the GGUF. The model is a few KB of random MXFP4 bytes in
+three shards, with layers that span shards; the encoder is the real one, compiled once.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import json
+import os
+import random
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+LLMVP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(LLMVP))
+
+from inference import gguf_sizes  # noqa: E402
+from onboarding import expert_pack, single_copy  # noqa: E402
+from onboarding.gguf_geometry import read_kv  # noqa: E402
+from onboarding.single_copy import Refused, ShardState  # noqa: E402
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("g++") is None, reason="the encoder needs g++"
+)
+
+F32, MXFP4 = 0, 39
+N_EXPERT = 8
+
+
+def _s(x: str) -> bytes:
+    return struct.pack("<Q", len(x)) + x.encode()
+
+
+def _gguf(path: Path, kvs: list[bytes], tensors: list[tuple]) -> None:
+    """tensors: (name, ggml type, ne, bytes)."""
+    infos, data = b"", b""
+    for name, kind, ne, body in tensors:
+        infos += _s(name) + struct.pack(f"<I{len(ne)}Q", len(ne), *ne)
+        infos += struct.pack("<IQ", kind, len(data))
+        data += body + b"\0" * (-len(body) % 32)
+    head = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kvs))
+    head += b"".join(kvs) + infos
+    path.write_bytes(head + b"\0" * (-len(head) % 32) + data)
+
+
+def _exps(rng: random.Random, layer: int, which: str, kind: int = MXFP4) -> tuple:
+    # 64 x 4 weights an expert: 8 blocks of 17 bytes, and a down column of 34 bytes, one block a card
+    ne = (64, 4, N_EXPERT)
+    body = b"".join(
+        bytes([rng.choice((120, 121, 122))]) + rng.randbytes(16)
+        for _ in range(8 * N_EXPERT)
+    )
+    return f"blk.{layer}.ffn_{which}_exps.weight", kind, ne, body
+
+
+def _dense(rng: random.Random, name: str, n: int) -> tuple:
+    return name, F32, (n,), rng.randbytes(4 * n)
+
+
+def make_model(root: Path, kind: int = MXFP4) -> Path:
+    """Three shards; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3."""
+    rng = random.Random(5)
+    root.mkdir(parents=True)
+    e = lambda layer, which: _exps(rng, layer, which, kind)  # noqa: E731
+    shards = [
+        [
+            _dense(rng, "token_embd.weight", 50),
+            *(e(0, w) for w in ("down", "gate", "up")),
+            _dense(rng, "blk.0.attn_norm.weight", 7),
+            e(1, "down"),
+        ],
+        [
+            e(1, "gate"),
+            e(1, "up"),
+            _dense(rng, "blk.1.ffn_gate_inp.weight", 9),
+            *(e(2, w) for w in ("down", "gate", "up")),
+            e(3, "down"),
+            e(3, "gate"),
+        ],
+        [e(3, "up"), _dense(rng, "output.weight", 33)],
+    ]
+    for i, tensors in enumerate(shards):
+        kvs = [_s("split.no") + struct.pack("<IH", 2, i)]
+        kvs += [_s("split.count") + struct.pack("<IH", 2, 3)]
+        if i == 0:
+            kvs += [_s("general.architecture") + struct.pack("<I", 8) + _s("toy")]
+        _gguf(root / f"toy-{i + 1:05d}-of-00003.gguf", kvs, tensors)
+    return root / "toy-00001-of-00003.gguf"
+
+
+@pytest.fixture(scope="session")
+def encoder(tmp_path_factory) -> Path:
+    exe = tmp_path_factory.mktemp("moe_pack") / "moe_pack"
+    src = LLMVP / "onboarding" / "moe_pack.cpp"
+    subprocess.run(["g++", "-O1", "-std=c++17", "-o", exe, src, "-lpthread"], check=True)  # fmt: skip
+    return exe
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch, encoder):
+    monkeypatch.setattr(expert_pack, "build_encoder", lambda: encoder)
+    first = make_model(tmp_path / "src")
+    return SimpleNamespace(
+        root=tmp_path,
+        first=first,
+        src=first.parent,
+        pack=tmp_path / "pack",
+        trunk=tmp_path / "trunk",
+        spool=tmp_path / "spool",
+        exe=encoder,
+        before=_digests(first.parent),
+    )
+
+
+def _digests(d: Path) -> dict:
+    return {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(d.iterdir())
+        if p.is_file()
+    }
+
+
+def _call(monkeypatch, *argv) -> None:
+    monkeypatch.setattr(sys, "argv", ["single_copy", *map(str, argv)])
+    single_copy.main()
+
+
+def _pack_args(box, *more) -> list:
+    return ["pack", "--model", box.first, "--unpublished", "a toy", "--threads", 2,
+            "--pack", box.pack, "--trunk", box.trunk, "--spool", box.spool, *more]  # fmt: skip
+
+
+def _convert_args(box, *more) -> list:
+    return ["convert", "--model", box.first, "--unpublished", "a toy", "--threads", 2,
+            "--pack", box.pack, "--trunk", box.trunk, *more]  # fmt: skip
+
+
+def _shard(path: Path) -> single_copy.Shard:
+    return single_copy.parse_header(path.name, path.stat().st_size, path.read_bytes())
+
+
+def _original(box) -> Path:
+    """The source as it was, for a convert deletes box.src."""
+    return box.root / "original" if (box.root / "original").exists() else box.src
+
+
+def _assert_replaced(box, names) -> None:
+    """Each named shard, against the ORIGINAL model: its layers' packs decode to it, its trunk part holds the rest."""
+    original = _original(box)
+    shards = [_shard(p) for p in sorted(original.iterdir())]
+    plan = single_copy.Plan(shards)
+    for name in names:
+        shard = plan.shards[name]
+        for layer in shard.layers:
+            expert_pack.verify_layer(box.exe, box.pack, layer, plan.entries(layer, original), 2, 3)  # fmt: skip
+        part = box.trunk / name
+        kv, table = _read(part)
+        kept = [t for t in shard.tensors if t.layer is None]
+        assert [t[0] for t in table] == [t.name for t in kept]
+        for t, (_, at) in zip(kept, table):
+            want = (original / name).read_bytes()[t.offset : t.offset + t.extent]
+            assert part.read_bytes()[at : at + t.extent] == want
+        gone = [t for t in shard.tensors if t.layer is not None]
+        assert kv.get("moe_pack.elided.name", []) == [t.name for t in gone]
+        assert kv.get("moe_pack.elided.offset", []) == [t.offset for t in gone]
+        assert kv.get("moe_pack.elided.pack_head", []) == [
+            single_copy.pack_head(box.pack / f"blk.{t.layer}.pack") for t in gone
+        ]
+
+
+def _read(part: Path) -> tuple[dict, list]:
+    kv = read_kv(str(part))
+    elided = kv.pop("moe_pack.elided.name", None)
+    header = part.read_bytes().replace(b"moe_pack.elided.name", b"moe_pack.elided.NAME")
+    shard = single_copy.parse_header(part.name, len(header), header)
+    if elided is not None:
+        kv["moe_pack.elided.name"] = elided
+    return kv, [(t.name, t.offset) for t in shard.tensors]
+
+
+def _states(box) -> dict:
+    m = box.pack / "manifest.json"
+    sc = json.loads(m.read_text()).get("single_copy") if m.exists() else None
+    return {n: s["state"] for n, s in sc["shards"].items()} if sc else {}
+
+
+# ── the pipeline ─────────────────────────────────────────────────────
+
+
+def test_the_pipeline_leaves_a_verified_pack_a_trunk_and_nothing_else(box, monkeypatch):
+    _call(monkeypatch, *_pack_args(box))
+    _assert_replaced(box, box.before)
+    assert _digests(box.src) == box.before  # a source is copied, never changed
+    assert list(box.spool.iterdir()) == []
+    m = json.loads((box.pack / "manifest.json").read_text())
+    sc = m["single_copy"]
+    assert sc["only_copy"] is True and sc["complete"] is True
+    assert sc["source"] == {"kind": "unpublished", "note": "a toy"}
+    assert {n: s["sha256"] for n, s in sc["shards"].items()} == box.before
+    assert sorted(m["layers"]) == ["0", "1", "2", "3"]
+    for record in m["layers"].values():
+        path = box.pack / f"blk.{record['layer']}.pack"
+        assert (
+            record["verified"]["sha256"]
+            == hashlib.sha256(path.read_bytes()).hexdigest()
+        )
+
+
+def test_a_spanning_layer_holds_its_first_shard_until_the_second_is_here(
+    box, monkeypatch
+):
+    seen = []
+    release = single_copy.Run.release
+
+    def watch(self, name):
+        seen.append((name[4:9], sorted(p.name[4:9] for p in box.spool.iterdir())))
+        release(self, name)
+
+    monkeypatch.setattr(single_copy.Run, "release", watch)
+    _call(monkeypatch, *_pack_args(box))
+    assert seen == [
+        ("00001", ["00001", "00002"]),
+        ("00002", ["00002", "00003"]),
+        ("00003", ["00003"]),
+    ]
+
+
+class Cut(BaseException):
+    """The power goes."""
+
+
+def _cut_at(monkeypatch, n: int | None, after: bool) -> list:
+    """Every step that changes a name on the disk (replace, rename, unlink) is counted, and the n-th cuts the run off
+    just before or just after it happens."""
+    log: list = []
+
+    def wrap(real):
+        def step(*a, **k):
+            log.append(a)
+            if len(log) - 1 == n and not after:
+                raise Cut
+            out = real(*a, **k)
+            if len(log) - 1 == n:
+                raise Cut
+            return out
+
+        return step
+
+    monkeypatch.setattr(os, "replace", wrap(os.replace))
+    monkeypatch.setattr(Path, "rename", wrap(Path.rename))
+    monkeypatch.setattr(Path, "unlink", wrap(Path.unlink))
+    return log
+
+
+def _every_cut(box, monkeypatch, args, hold: Path, fresh) -> int:
+    """Run ``args`` cut off at every step, before and after it; after each cut every shard that is gone is replaced,
+    and the same command finishes. Returns the number of steps."""
+    with monkeypatch.context() as m:
+        log = _cut_at(m, None, False)
+        _call(m, *args)
+        steps = len(log)
+    for n in range(steps):
+        for after in (False, True):
+            fresh()
+            with monkeypatch.context() as m:
+                _cut_at(m, n, after)
+                with pytest.raises(Cut):
+                    _call(m, *args)
+            states = _states(box)
+            gone = [
+                s
+                for s, state in states.items()
+                if state != ShardState.WANTED and not (hold / s).exists()
+            ]
+            _assert_replaced(box, gone)
+            if gone:
+                m_ = json.loads((box.pack / "manifest.json").read_text())
+                assert m_["single_copy"]["only_copy"] is True
+            _call(monkeypatch, *args)
+            _assert_replaced(box, box.before)
+            assert not [p for p in hold.iterdir() if p.suffix == ".gguf"]
+    return steps
+
+
+def test_the_pipeline_cut_off_at_any_step_loses_nothing_and_resumes(box, monkeypatch):
+    def fresh():
+        for d in (box.pack, box.trunk, box.spool):
+            shutil.rmtree(d, ignore_errors=True)
+
+    assert _every_cut(box, monkeypatch, _pack_args(box), box.spool, fresh) > 20
+
+
+def test_a_pack_that_differs_on_the_disk_keeps_its_shard(box, monkeypatch):
+    """The encoder checks the pieces in memory; what counts is the file. One flipped byte of layer 0's, after it was
+    written: refused, and the shard is still there."""
+    real = expert_pack.pack_layer
+
+    def damaged(exe, out, layer, *rest):
+        r = real(exe, out, layer, *rest)
+        path = out / f"blk.{layer}.pack"
+        b = bytearray(path.read_bytes())
+        b[65536 + 30] ^= 0x10
+        path.write_bytes(b)
+        return r
+
+    monkeypatch.setattr(expert_pack, "pack_layer", damaged)
+    with pytest.raises(SystemExit, match="layer 0: moe_pack --verify refused"):
+        _call(monkeypatch, *_pack_args(box))
+    # layer 0 lies whole in the first shard, so it is packed the moment that one is here
+    assert [p.name for p in box.spool.iterdir()] == [box.first.name]
+    assert _states(box)[box.first.name] == ShardState.HELD
+    assert not list(box.trunk.iterdir())
+
+
+@pytest.mark.parametrize("which", ["pack", "trunk"])
+def test_a_file_replaced_after_its_check_keeps_the_shard(box, monkeypatch, which):
+    """Verified, recorded, then another file is put in its place before the shard goes: it does not go."""
+    release = single_copy.Run.release
+
+    def swap(self, name):
+        path = (
+            box.pack / "blk.0.pack" if which == "pack" else box.trunk / box.first.name
+        )
+        path.write_bytes(path.read_bytes())
+        os.utime(path, ns=(1, 1))
+        release(self, name)
+
+    monkeypatch.setattr(single_copy.Run, "release", swap)
+    with pytest.raises(Refused, match="not the file that was verified"):
+        _call(monkeypatch, *_pack_args(box))
+    assert (box.spool / box.first.name).exists()
+
+
+def test_a_resumed_run_does_not_trust_a_shard_that_changed(box, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(single_copy.Run, "do_trunk", lambda self, name: (_ for _ in ()).throw(Cut()))  # fmt: skip
+        with pytest.raises(Cut):
+            _call(m, *_pack_args(box))
+    held = box.spool / box.first.name
+    held.write_bytes(held.read_bytes()[:-1] + b"x")
+    with pytest.raises(Refused, match="gone or changed since it was hashed"):
+        _call(monkeypatch, *_pack_args(box))
+
+
+def test_another_model_or_source_does_not_continue_a_run(box, monkeypatch):
+    _call(monkeypatch, *_pack_args(box))
+    args = _pack_args(box)
+    args[args.index("a toy")] = "another"
+    with pytest.raises(Refused, match="begun with source"):
+        _call(monkeypatch, *args)
+
+
+# ── what is refused before anything is written ───────────────────────
+
+
+def test_a_plan_writes_nothing_and_counts_the_shards_that_wait(
+    box, monkeypatch, capsys
+):
+    _call(monkeypatch, *_pack_args(box, "--plan"))
+    assert sorted(p.name for p in box.root.iterdir()) == ["src"]
+    assert "peak" in capsys.readouterr().out
+    plan = single_copy.Plan([_shard(p) for p in sorted(box.src.iterdir())])
+    size = [s.size for s in plan.shards.values()]
+    wanted = dict.fromkeys(plan.shards, ShardState.WANTED)
+    steps = list(plan.steps(wanted, set(), 1.0, False))
+    assert [s[1] for s in steps] == [size[0], size[0] + size[1], size[1] + size[2]]
+    raw = [plan.raw(n) for n in plan.layers]
+    assert [s[2] for s in steps] == [raw[0], sum(raw[:3]), sum(raw)]
+    assert steps[-1][3] == sum(s.trunk_bytes for s in plan.shards.values())
+
+
+def test_a_drive_without_room_is_refused_before_the_first_shard(box, monkeypatch):
+    real = os.statvfs
+    monkeypatch.setattr(os, "statvfs", lambda p: SimpleNamespace(f_bavail=1, f_frsize=real(p).f_frsize))  # fmt: skip
+    with pytest.raises(Refused, match="GB more are needed"):
+        _call(monkeypatch, *_pack_args(box))
+    assert not list(box.spool.iterdir())
+
+
+def test_experts_the_packer_cannot_take_are_refused_by_name(box, monkeypatch):
+    shutil.rmtree(box.src)
+    make_model(box.src, kind=8)
+    with pytest.raises(Refused, match=r"not MXFP4 \(blk\.0\.ffn_down_exps\.weight"):
+        _call(monkeypatch, *_pack_args(box))
+
+
+def test_the_spool_is_never_the_models_own_directory(box, monkeypatch):
+    args = _pack_args(box)
+    args[args.index(box.spool)] = box.src
+    with pytest.raises(Refused, match="need a directory each"):
+        _call(monkeypatch, *args)
+    assert _digests(box.src) == box.before
+
+
+def test_a_set_with_a_part_missing_is_not_a_model(box, monkeypatch):
+    (box.src / "toy-00002-of-00003.gguf").unlink()
+    with pytest.raises(Refused, match="not the shards of one whole GGUF"):
+        _call(monkeypatch, *_pack_args(box))
+
+
+def test_the_source_must_be_named(box, monkeypatch):
+    args = [a for a in _pack_args(box) if a not in ("--unpublished", "a toy")]
+    with pytest.raises(Refused, match="--repo, --revision, --files"):
+        _call(monkeypatch, *args)
+
+
+# ── the download ─────────────────────────────────────────────────────
+
+REV = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.fixture
+def hub(box):
+    """A hub on this machine that serves the toy's shards over ranges and drops every connection after 1,500 bytes."""
+    state = SimpleNamespace(ranges=[], sha={}, drop=1500)
+
+    class Hub(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if self.path == f"/api/models/o/m/tree/{REV}/Q":
+                rows = [
+                    {"type": "file", "path": f"Q/{p.name}", "size": p.stat().st_size,
+                     "lfs": {"oid": state.sha.get(p.name, box.before[p.name])}}
+                    for p in sorted(box.src.iterdir())
+                ]  # fmt: skip
+                body = json.dumps(rows).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            prefix = f"/o/m/resolve/{REV}/Q/"
+            assert self.path.startswith(prefix), self.path
+            body = (box.src / self.path[len(prefix) :]).read_bytes()
+            first, last = self.headers["Range"].removeprefix("bytes=").split("-")
+            first = int(first)
+            end = min(len(body), int(last) + 1) if last else len(body)
+            state.ranges.append((self.path[len(prefix) :], first))
+            self.send_response(206)
+            self.send_header("Content-Length", str(end - first))
+            self.end_headers()
+            self.wfile.write(
+                body[first:end] if last else body[first : first + state.drop]
+            )
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    state.url = f"http://127.0.0.1:{server.server_port}"
+    yield state
+    server.shutdown()
+    server.server_close()
+
+
+def _hub_args(box, hub, *more) -> list:
+    return ["pack", "--repo", "o/m", "--revision", REV, "--files", "Q/*.gguf", "--hub-url", hub.url,
+            "--pack", box.pack, "--trunk", box.trunk, "--spool", box.spool, "--threads", 2, *more]  # fmt: skip
+
+
+def test_a_download_goes_on_from_the_byte_it_stopped_at(box, hub, monkeypatch):
+    _call(monkeypatch, *_hub_args(box, hub))
+    _assert_replaced(box, box.before)
+    starts = [at for name, at in hub.ranges if name == box.first.name]
+    assert starts[:4] == [0, 0, 1500, 3000]  # the header, then the shard
+    sc = json.loads((box.pack / "manifest.json").read_text())["single_copy"]
+    assert sc["source"] == {"kind": "hub", "repo": "o/m", "revision": REV, "files": "Q/*.gguf"}  # fmt: skip
+    assert {n: s["sha256"] for n, s in sc["shards"].items()} == box.before
+
+
+def test_a_download_that_is_not_what_was_published_is_refused(box, hub, monkeypatch):
+    hub.sha[box.first.name] = "0" * 64
+    with pytest.raises(Refused, match="published as 0000"):
+        _call(monkeypatch, *_hub_args(box, hub))
+    assert not list(box.spool.iterdir())
+
+
+def test_a_branch_is_not_a_revision(box, hub, monkeypatch):
+    args = _hub_args(box, hub)
+    args[args.index(REV)] = "main"
+    with pytest.raises(Refused, match="not a commit"):
+        _call(monkeypatch, *args)
+
+
+# ── converting a model on disk ───────────────────────────────────────
+
+
+@pytest.fixture
+def two_copies(box, monkeypatch):
+    """The toy with its complete pack, as --pack-experts leaves them; box.root/original is a third copy to test by."""
+    shutil.copytree(box.src, box.root / "original")
+    box.pack.mkdir()
+    plan = single_copy.Plan([_shard(p) for p in sorted(box.src.iterdir())])
+    layers = {
+        str(n): expert_pack.pack_layer(box.exe, box.pack, n, plan.entries(n, box.src), 24, 2, 3)
+        for n in plan.layers
+    }  # fmt: skip
+    m = {"model": str(box.src), "format": 3, "layers": layers}
+    expert_pack.write_manifest(box.pack / "manifest.json", m)
+    return box
+
+
+def test_a_convert_without_free_only_says_what_it_would_do(
+    two_copies, monkeypatch, capsys
+):
+    box, pack = two_copies, _digests(two_copies.pack)
+    _call(monkeypatch, *_convert_args(box))
+    out = capsys.readouterr().out
+    assert str(box.first) in out and "nothing was verified, written or deleted" in out
+    assert _digests(box.src) == box.before and _digests(box.pack) == pack
+    assert not box.trunk.exists()
+
+
+def test_a_convert_deletes_the_shards_once_all_is_verified(two_copies, monkeypatch):
+    box = two_copies
+    _call(monkeypatch, *_convert_args(box, "--free"))
+    assert list(box.src.iterdir()) == []
+    _assert_replaced(box, box.before)
+    _call(monkeypatch, "check", "--pack", box.pack)
+
+
+def test_a_convert_refuses_when_one_layer_does_not_verify(two_copies, monkeypatch):
+    """The LAST layer, damaged: no shard goes, not even those whose own layers are good."""
+    box = two_copies
+    path = box.pack / "blk.3.pack"
+    b = bytearray(path.read_bytes())
+    b[-4096 + 20] ^= 1
+    path.write_bytes(b)
+    with pytest.raises(SystemExit, match="layer 3: moe_pack --verify refused"):
+        _call(monkeypatch, *_convert_args(box, "--free"))
+    assert _digests(box.src) == box.before
+
+
+def test_a_convert_needs_every_layer(two_copies, monkeypatch):
+    (two_copies.pack / "blk.2.pack").unlink()
+    with pytest.raises(Refused, match=r"no pack for layers \[2\]"):
+        _call(monkeypatch, *_convert_args(two_copies, "--free"))
+    assert _digests(two_copies.src) == two_copies.before
+
+
+def test_a_convert_refuses_links(two_copies, monkeypatch):
+    os.link(two_copies.first, two_copies.root / "elsewhere")
+    with pytest.raises(Refused, match="a link; deleting it would free nothing"):
+        _call(monkeypatch, *_convert_args(two_copies, "--free"))
+
+
+def test_a_convert_checks_the_repository_it_names(two_copies, hub, monkeypatch):
+    """Rebuilding by download is only possible if the repository has these very bytes."""
+    box = two_copies
+    hub.sha[box.first.name] = "0" * 64
+    args = ["convert", "--model", box.first, "--repo", "o/m", "--revision", REV, "--files", "Q/*.gguf",
+            "--hub-url", hub.url, "--pack", box.pack, "--trunk", box.trunk, "--threads", 2, "--free"]  # fmt: skip
+    with pytest.raises(Refused, match="published as 0000"):
+        _call(monkeypatch, *args)
+    assert _digests(box.src) == box.before
+
+
+def test_a_convert_cut_off_at_any_step_loses_nothing_and_resumes(
+    two_copies, monkeypatch
+):
+    box = two_copies
+    shutil.copytree(box.pack, box.root / "packed")
+
+    def fresh():
+        for d in (box.pack, box.trunk, box.src):
+            shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(box.root / "packed", box.pack)
+        shutil.copytree(box.root / "original", box.src)
+
+    args = _convert_args(box, "--free")
+    released = single_copy.Run.release
+
+    def only_when_all_are_replaced(self, name):
+        _assert_replaced(box, box.before)
+        released(self, name)
+
+    monkeypatch.setattr(single_copy.Run, "release", only_when_all_are_replaced)
+    assert _every_cut(box, monkeypatch, args, box.src, fresh) > 15
+
+
+# ── the readers ──────────────────────────────────────────────────────
+
+
+def test_check_names_a_damaged_file(box, monkeypatch):
+    _call(monkeypatch, *_pack_args(box))
+    _call(monkeypatch, "check", "--pack", box.pack)
+    path = box.pack / "blk.2.pack"
+    b = bytearray(path.read_bytes())
+    b[-1] ^= 1  # padding: no decoder would notice
+    path.write_bytes(b)
+    with pytest.raises(Refused, match=r"blk\.2\.pack"):
+        _call(monkeypatch, "check", "--pack", box.pack)
+
+
+def test_the_packer_does_not_pack_over_an_only_copy(box, monkeypatch):
+    _call(monkeypatch, *_pack_args(box))
+    pack = _digests(box.pack)
+    monkeypatch.setattr(expert_pack, "tensors", lambda model: {0: []})
+    monkeypatch.setattr(
+        sys, "argv", ["expert_pack", "--model", str(box.src), "--out", str(box.pack)]
+    )
+    with pytest.raises(SystemExit, match="only copy of its experts"):
+        expert_pack.main()
+    assert _digests(box.pack) == pack
+
+
+def test_a_trunk_is_not_a_source(box, monkeypatch):
+    _call(monkeypatch, *_pack_args(box))
+    args = _pack_args(box)
+    args[2] = box.trunk / box.first.name
+    args[args.index(box.trunk)] = box.root / "trunk2"
+    args[args.index(box.pack)] = box.root / "pack2"
+    with pytest.raises(Refused, match="already a trunk"):
+        _call(monkeypatch, *args)
+
+
+@pytest.mark.parametrize(
+    "stream, env, lacks",
+    [
+        (True, {}, "model.ouro_env.LLAMA_MOE_STREAM_PACKED"),
+        (False, {"LLAMA_MOE_STREAM_PACKED": "/p"}, "model.moe_stream: true"),
+        (True, {"LLAMA_MOE_STREAM_PACKED": "/p"}, None),
+    ],
+)
+def test_a_config_that_serves_a_trunk_without_its_pack_is_refused(
+    box, monkeypatch, stream, env, lacks
+):
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    _call(monkeypatch, *_pack_args(box))
+    # any part of the set is found out, whichever holds the experts
+    trunk = box.trunk / box.first.name
+    assert gguf_sizes.trunk_part(str(trunk)) == str(trunk)
+    assert gguf_sizes.trunk_part(str(box.first)) is None
+    model = SimpleNamespace(name="toy", path=trunk, moe_stream=stream, ouro_env=env)
+    backend = SimpleNamespace(config=SimpleNamespace(model=model))
+    refuse = LlamaCppBackend._refuse_a_trunk_without_its_pack
+    if lacks is None:
+        return refuse(backend)
+    with pytest.raises(ValueError, match="is a trunk") as said:
+        refuse(backend)
+    assert str(said.value).endswith(f"the config lacks {lacks}")
+    model.path = box.first
+    refuse(backend)  # the same config on an ordinary GGUF
+
+
+def test_a_layer_of_896_experts_fits_its_head(tmp_path, encoder):
+    """Kimi K3.1 Pro's count: the index alone takes 86,016 bytes, and the head was a fixed 65,536, so the encoder
+    packed the whole layer and then refused to write it."""
+    rng = random.Random(1)
+    src = tmp_path / "w.bin"
+    src.write_bytes(b"".join(b"x" + rng.randbytes(16) for _ in range(8 * 896 * 3)))
+    ts = [
+        (f"blk.4.ffn_{w}_exps.weight", str(src), i * 896 * 136, 136, 896, i > 0, 34)
+        for i, w in enumerate(("down", "gate", "up"))
+    ]
+    ts = [(*t[:5], int(t[5]), t[6]) for t in ts]
+    expert_pack.pack_layer(encoder, tmp_path, 4, ts, 24, 2, 3)
+    assert expert_pack.verify_layer(encoder, tmp_path, 4, ts, 2, 3)["head"] == 94208
+    index = struct.unpack_from("<Q", (tmp_path / "blk.4.pack").read_bytes(), 8192)
+    assert index == (94208,)
