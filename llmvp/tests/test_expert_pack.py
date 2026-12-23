@@ -73,6 +73,20 @@ def test_the_directory_of_a_split_gives_every_layer(pack):
     ]
 
 
+def test_experts_two_cards_would_not_halve_are_refused(pack, monkeypatch):
+    """gpt-oss-20b's 2,880 (2026-12-23): the cards cut on whole 128s, so 1,408 and 1,472; a pack holds equal halves."""
+    part = "m-00002-of-00002.gguf"
+    odd = [_tensor("blk.0.ffn_down_exps.weight", "MXFP4", (2880, 2880, 32), 32 * 1000)]
+    monkeypatch.setitem(PARTS, part, odd)
+    argv = ["expert_pack", "--model", str(pack.split), "--out", str(pack.out)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(
+        SystemExit, match=r"blk\.0\.ffn_down_exps\.weight.* 2880 .*1408 and 1472"
+    ):
+        pack.module.main()
+    assert not pack.out.exists()
+
+
 def test_a_splits_first_part_is_refused_before_anything_is_built(
     pack, monkeypatch, capsys
 ):
