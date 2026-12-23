@@ -42,7 +42,7 @@ one number an expert, its card misses a token averaged over the ranked texts, si
 | | |
 |---|---|
 | capability | `OURO_CAP_MOE_SPLIT_FOLLOW`, bit 17 |
-| model option | `moe_stream_split_follow`, set with `ouro_params_set_int`, 0 or 1 |
+| model option | `moe_stream_split_follow`, a switch: set with `ouro_params_set_bool` |
 | function, exported only with the capability | `void ouro_split_follow_start(const ouro_model * m, int32_t seq_id)` |
 
 **`ouro_split_follow_start`** is called when a seat is given to a NEW session, before its first decode there: the seat's KV is forked from a persona head, so the sequence does not begin at position 0 and the tree cannot tell it from the seat's last
