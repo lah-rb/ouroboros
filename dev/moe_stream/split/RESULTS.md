@@ -844,3 +844,13 @@ The run's last nine chunks read 4.1 on the Mac and 4.0 there. So a perplexity ov
 
 An eval callback cuts the graph after the tensor it asks for; under tensor split a cut after a partial sum is not all-reduced. On two CPU devices, gpt-oss-20b, 96 forced tokens: with 4a's `l_out-0` the logits are those of a run without a callback, bit for bit, and so is the number of all-reduces (4,560).
 The control, `ffn_moe_out-0`, is a partial sum: 95 all-reduces fewer, one a pass, and other logits (KLD 0.13). So what 4a and rung 3's tensor leg recorded stands; no other card run used a callback. The same check on the cards is owed: `dump_check.py cards`.
+
+## Would a better predictor help if it fed only the rig's own guessing? (registered 2026-12-23, not run yet)
+
+`guess_cards.py` (what is expected, the arms and the rule that decides are in its header) and `guess_driver.cpp`, on tree branch `guess-source` `c3c5069ca`, a checkout and build of its own; the member is built from the same commit. No predictor is built:
+an arm's routing is recorded, and the next runs of the same forced text get it as their guesses, whole, or with a head's errors.
+
+- **Drawing the errors evenly would be too harsh, twice.** On five texts of rung 1g the free lookahead one layer ahead has a recall of 0.76, near the best head's at three ahead. It is right 96, 92, 87, 81, 75, 67, 58, 49 % of the time by rank, and an upload takes the first ones; and 46 % of its wrong guesses are experts
+  the layer used in the last 16 tokens, so many of them are in a slot, in RAM or on the member and cost nothing. The degraded arm copies both (`head()`), at the head's recall layer by layer. The replay's table for a trained head (rung 1e) did not have the first of these, so its rows below 100 % are probably too low.
+- **A layer's row stays known.** A head three ahead has named the next two layers already, so an upload takes the nearest layer that still lacks something, not only the third.
+- Rehearsed on OLMoE (CPU, the real member's program): the logits of all ten arms are the same bit for bit; the perfect arms use every load they send ahead, and with the first layers known no layer waits. Under the lean and a set that follows a recording names 93 % of a repeat's experts there. Its speeds mean nothing.
