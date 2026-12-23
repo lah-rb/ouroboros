@@ -102,7 +102,7 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
         ("loads", "drive loads", "slot hits", "ahead sent", "ahead right", "ram sent", "ram right", "swap sent", "swap right",
          "swap uses", "static uses", "none", "stall", "member", "links", "after"), 0.0)  # fmt: skip
     start_ms, visits = 0.0, 0
-    last_reply, kept = 0.0, 0.0
+    last_reply, weight = 0.0, 0.0
     guessed_up: dict = {}
     guessed_ram: set = set()
     told = known.tolist() if known is not None else None
@@ -135,7 +135,7 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
                 at_hand += [*static[li], *(e for at, e in swap if at == li)]
             row, share = lean.choose(r, li, at_hand)
             rows[r] = row
-            kept += share if count else 0.0
+            weight += share if count else 0.0
         if follow is not None:
             follow.observe(li, row)
         for d, g, e in asked.pop(r, ()):
@@ -337,7 +337,7 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
         pace += 0.02 * (now - routed - pace)
     ms = (now - start_ms) / (visits / n_l)
     out = {f: v / visits for f, v in tot.items()}
-    out["weight kept"] = kept / visits if lean is not None else 1.0
+    out["weight kept"] = weight / visits if lean is not None else 1.0
     out["swaps a token"] = follow.swaps / (visits / n_l) if follow is not None else 0.0
     out["links idle, ms a token"] = ms - n_l * c.upload * (out["loads"] + out["ahead sent"])
     return {**out, "ms": ms, "tok/s": 1000 / ms, "k": k, "member": out["member"] if member else 0.0}  # fmt: skip

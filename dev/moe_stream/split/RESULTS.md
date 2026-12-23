@@ -597,3 +597,27 @@ The river text, 384 tokens: **fixed 4.91 tok/s, following 5.39: +9.8 %** (regist
 The third arm found no member. It had not crashed: it was reading 2,090 experts back, for 6.2 s, and dialled only after that, while a rig waits 2 s for a dial. The CPU rung had not seen it because OLMoE's few dozen moved experts are read back in
 a tenth of a second. The rung now has a member with a slow drive, which failed on the old member with the card's own refusal; the member now dials at once and says NOT_READY until the placement is back (tree `e7cbc0d27`).
 On the Mac with MiMo's experts: NOT_READY for 1.9 s after 276 swaps, then READY, and all 69 layers answer as before.
+
+### Following, the whole card window (`follow2`, 2026-12-23, 04:53 to 05:12): passed
+
+12 slots, 114,688, exact, 384 tokens, the fixed set and the one that follows in one window:
+
+| text | fixed | follows | gain | registered | experts a layer visit, fixed to following |
+|---|---|---|---|---|---|
+| the river text (twice, bit-identical) | 4.88 | 5.35, 5.37 | **+9.7 %** | +10 % | 2.68 to 3.88 |
+| the window's code text | 4.55 | 5.09 | **+11.9 %** | +7 % | 2.88 to 3.90 |
+| a coding request as Ouroboros sends them | 4.66 | 4.80 | **+3.0 %** | +5 % | 3.53 to 4.08 |
+
+9.7 to 10.9 swaps a token; the decode waited 4.4 to 4.9 ms for reads in a whole run. LLMVP booted `mimo-v2.6-pro-split-follow` in 122 s and answered.
+
+**Why the turn gains only 3 %.** Both reasons at once, and the replay shows each (`by_position.py`, held out):
+
+| tokens generated so far | 0-128 | 128-256 | 256-384 | 384-512 | 512-1,024 | 1,024-2,048 | 2,048-3,000 | the first 384 together |
+|---|---|---|---|---|---|---|---|---|
+| gain, MiMo's own turns | +0.4 % | +5.1 % | +6.4 % | +4.9 % | +5.2 % | +6.6 % | +9.4 % | **+3.9 %** |
+| gain, other text | +2.9 % | +12.0 % | +17.1 % | +19.8 % | +21.0 % | | | +9.8 % |
+
+- **The placement already fits those turns:** the fixed member serves 3.5 experts a visit there against 2.7 and 2.9 on the other two texts, so there is less to win.
+- **384 tokens is short:** the first 128 are worth nothing (the set has just started to move) and they are a third of the run. The +5 % registered was the figure for whole texts: my error, the replay of 384 tokens says +3.9 %.
+- **Real turns are long.** Of the 300,000 tokens MiMo generated in the recorded tier arms (69 turns, median 621 tokens, mean 4,347), 82 % came after the 2,048th of their session. Weighted by where the tokens are, the replay gives **about +8.6 %** exact on that work. It
+  has no text beyond 3,000 generated tokens, so four fifths of that figure rests on the last column.
