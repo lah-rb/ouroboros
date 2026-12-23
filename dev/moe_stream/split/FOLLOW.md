@@ -1,8 +1,8 @@
 # The member's set follows the session: the contract between the tree and LLMVP (2026-12-22)
 
-A split's member holds a fixed set of experts, the placement's. With `moe_stream_split_follow` on, that set moves with the text a sequence decodes, by swaps inside a layer.
-What it is worth, by replay (`RESULTS.md`, rung 1e): on MiMo's own turns in Ouroboros +7.1 % tok/s (+5.6 % by the simpler clock), on other text +16.7 %. It is also the base of the swapping section and of a trained
-predictor: both would name swaps through the same message, the same acknowledged switch and the same state a sequence.
+A split's member starts each session with the placement's experts, and the set then moves with the text the sequence decodes, by swaps inside a layer. It is the default of a split since 2026-12-23
+(the operator: "merge it, unless you see a reason to keep it off I would default to it being on"; built on 2026-12-22, off by default until the cards had read it). `moe_stream_split_follow: false` keeps the placement's set.
+What it is worth on the cards (`RESULTS.md`): +3 to +12 % tok/s exact, +5 and +8 % under a favoured lean of 0.5, with no cost in perplexity the texts could show.
 
 A name that changes is changed here first.
 
@@ -21,7 +21,7 @@ A name that changes is changed here first.
 
 ## The config field
 
-`model.moe_stream_split_follow`: optional, true or false, off when unset. On, it makes required, each refused by name:
+`model.moe_stream_split_follow`: optional. Unset, a split with `moe_stream_split: activations` follows; `false` is the fixed set, for baselines, gates, and a split that lacks one of these, each refused by name:
 
 | needs | why |
 |---|---|

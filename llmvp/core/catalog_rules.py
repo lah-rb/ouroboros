@@ -583,8 +583,9 @@ def _split_follow(
     else:
         return None
     return (
-        "model.moe_stream_split_follow is true and the placement file "
-        f"{cfg.model.moe_stream_split_placement} does not serve it: {problem}"
+        f"{C.SPLIT_FOLLOWS}, and the placement file "
+        f"{cfg.model.moe_stream_split_placement} does not serve it: {problem}. Make "
+        f"the table (dev/moe_stream/split/placement.py), or {C.SPLIT_FIXED_REMEDY}"
     )
 
 
@@ -635,7 +636,7 @@ SPLIT_CHECKLIST: tuple[SplitItem, ...] = (
     ),
     SplitItem(
         "follow",
-        "with moe_stream_split_follow: true, the placement file has a follow table, one number an expert for every "
+        "unless moe_stream_split_follow is false, the placement file has a follow table, one number an expert for every "
         "layer a member holds experts of",
         ("model.moe_stream_split_follow", "model.moe_stream_split_placement"),
         _split_follow,

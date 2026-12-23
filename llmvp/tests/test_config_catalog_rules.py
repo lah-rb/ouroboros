@@ -395,11 +395,15 @@ PRO_CHAIN = {
 }
 
 
+def _unlink(root, *configs) -> None:
+    for config in configs:
+        (root / config).unlink()
+
+
 def _pro_family(tmp_path) -> Path:
     """A copy of the live family without its split variants: PRO_CHAIN and the Mac's configs."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro")
-    (root / SPLIT).unlink()
-    (root / SPLIT_FOLLOW).unlink()
+    _unlink(root, SPLIT, *SPLIT_VARIANTS)
     return root
 
 
@@ -471,8 +475,7 @@ def test_r4_catches_two_models_naming_one_pack(tmp_path):
     rule cannot tell which is wrong, so both models' configs are flagged; the leans that share their base's
     weights and pack are not a finding on their own (the clean copy above)."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro", "mimo-v2.6-flash")
-    (root / SPLIT).unlink()  # as _pro_family
-    (root / SPLIT_FOLLOW).unlink()
+    _unlink(root, SPLIT, *SPLIT_VARIANTS)  # as _pro_family
     pro_pack = yaml.safe_load((root / PRO).read_text())["model"]["ouro_env"][
         "LLAMA_MOE_STREAM_PACKED"
     ]
@@ -494,30 +497,41 @@ SPLIT_FIXTURE = (
     Path(__file__).resolve().parent / "fixtures" / "mimo-v2.6-pro-split.yaml"
 )
 SPLIT = "mimo-v2.6-pro/mimo-v2.6-pro-split.yaml"
-#: the variant whose member's set follows the session: it extends SPLIT, so what breaks SPLIT would be flagged twice
-SPLIT_FOLLOW = "mimo-v2.6-pro/mimo-v2.6-pro-split-follow.yaml"
+#: the live split's variants: they extend SPLIT, so what breaks SPLIT would be flagged on them too
+SPLIT_VARIANTS = (
+    "mimo-v2.6-pro/mimo-v2.6-pro-split-fixed.yaml",
+    "mimo-v2.6-pro/mimo-v2.6-pro-split-lean05.yaml",
+)
 #: the example's placement file, relative to the LLMVP directory (core.config.BASE_DIR): both machines' checkouts
 #: hold it there. The tests point BASE_DIR at a temporary folder.
 PLACEMENT = "data/mimo-v2.6-pro.split-96g.json"
 
 
-def _placement(mode="activations", members=1) -> str:
-    """A placement file as R5 reads it: its mode and one entry a member (dev/moe_stream/split/placement.py writes
-    the rest, which the boot's handshake compares)."""
-    return json.dumps(
-        {
-            "format": "moe-split-placement/1",
-            "mode": mode,
-            "members": [{"member": i} for i in range(members)],
-        }
-    )
+#: a table that serves the example's member: layer 3, of which it holds nothing, needs no list
+FOLLOW = {"misses": {"1": [0.5, 0, 1, 2], "2": [0, 0, 0.25, 0]}}
+
+
+def _placement(mode="activations", members=1, **keys) -> str:
+    """A placement file as R5 reads it: its mode, one entry a member and the follow table
+    (dev/moe_stream/split/placement.py writes the rest, which the boot's handshake compares). A key given as None
+    is left out."""
+    layers = {"1": [0, 2], "2": [3], "3": []}
+    doc = {
+        "format": "moe-split-placement/1",
+        "mode": mode,
+        "model": {"n_expert": 4},
+        "members": [{"member": i, "layers": layers} for i in range(members)],
+        "follow": FOLLOW,
+        **keys,
+    }
+    return json.dumps({k: v for k, v in doc.items() if v is not None})
 
 
 def _split_catalog(tmp_path, monkeypatch) -> Path:
     """A copy of MiMo-V2.6-Pro's live family with the example split config beside the base it extends, and its
     placement file in a temporary LLMVP directory."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro")
-    (root / SPLIT_FOLLOW).unlink()
+    _unlink(root, *SPLIT_VARIANTS)
     shutil.copy(SPLIT_FIXTURE, root / SPLIT)
     llmvp = tmp_path / "llmvp"
     monkeypatch.setattr(C, "BASE_DIR", llmvp)
@@ -572,23 +586,11 @@ def _weights_outside_experiments(root, llmvp, monkeypatch):
 
 
 def _follows(**keys):
-    """The member's set follows the session, on a placement with ``keys`` over the example's."""
+    """The set follows, as a split's does unless told not to, on a placement with ``keys`` over the example's."""
+    return lambda root, llmvp, monkeypatch: (llmvp / PLACEMENT).write_text(
+        _placement(**keys)
+    )
 
-    def change(root, llmvp, monkeypatch):
-        _edit(root / SPLIT, _set("model", "moe_stream_split_follow", value=True))
-        doc = {
-            **json.loads(_placement()),
-            "model": {"n_expert": 4},
-            "members": [{"member": 0, "layers": {"1": [0, 2], "2": [3], "3": []}}],
-            **keys,
-        }
-        (llmvp / PLACEMENT).write_text(json.dumps(doc))
-
-    return change
-
-
-#: a table that serves _follows' member: layer 3, of which it holds nothing, needs no list
-FOLLOW = {"misses": {"1": [0.5, 0, 1, 2], "2": [0, 0, 0.25, 0]}}
 
 R5_MUTANTS = [
     (
@@ -620,7 +622,7 @@ R5_MUTANTS = [
     ),
     (
         "follow",
-        _follows(),
+        _follows(follow=None),
         f"the placement file {PLACEMENT} does not serve it: it has no follow table",
     ),
     (
@@ -630,12 +632,12 @@ R5_MUTANTS = [
     ),
     (
         "follow",
-        _follows(follow=FOLLOW, model={"n_expert": 5}),
+        _follows(model={"n_expert": 5}),
         "its follow table has 4 numbers for layer 1: the model has 5 experts",
     ),
     (
         "follow",
-        _follows(follow=FOLLOW, model={}),
+        _follows(model={}),
         "it does not read as a placement (KeyError: 'n_expert')",
     ),
     (
@@ -687,15 +689,15 @@ def test_r5_catches_a_split_config_that_breaks_one_item(
     )
 
 
-def test_r5_takes_a_set_that_follows_with_its_table(tmp_path, monkeypatch):
+def test_r5_asks_a_fixed_set_for_no_table(tmp_path, monkeypatch):
     root = _split_catalog(tmp_path, monkeypatch)
-    _follows(follow=FOLLOW)(root, tmp_path / "llmvp", monkeypatch)
+    _follows(follow=None)(root, tmp_path / "llmvp", monkeypatch)
+    _edit(root / SPLIT, _set("model", "moe_stream_split_follow", value=False))
     assert check_catalog(root) == []
 
 
 def test_r5_leaves_an_unread_placement_to_its_own_item(tmp_path, monkeypatch):
     root = _split_catalog(tmp_path, monkeypatch)
-    _follows()(root, tmp_path / "llmvp", monkeypatch)
     _no_placement(root, tmp_path / "llmvp", monkeypatch)
     assert [f.item for f in check_catalog(root)] == ["placement"]
 

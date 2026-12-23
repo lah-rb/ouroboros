@@ -90,6 +90,13 @@ SPLIT_MODES_BUILT = ("activations",)
 #: The mode whose member's set can follow the session
 #: (model.moe_stream_split_follow): the member must evaluate what it holds.
 SPLIT_FOLLOW_MODE = "activations"
+#: How every refusal names a set that follows, which most configs do not state,
+#: and the way out of it.
+SPLIT_FOLLOWS = (
+    "the member's set follows the session (model.moe_stream_split_follow, on "
+    "unless a config states false)"
+)
+SPLIT_FIXED_REMEDY = "state model.moe_stream_split_follow: false for the fixed set"
 #: Where the primary listens for its members ("<its own IP address>:<port>").
 #: Every reader and message takes the field's name from here.
 SPLIT_LISTEN = "moe_stream_split_listen"
@@ -460,7 +467,8 @@ class ModelConfig(_StrictSection):
     moe_stream_direct: bool = False
     # The ROUTING LEAN (NOT exact): the router favours experts already in the
     # slots, by this many logits, in both the routing and the read-ahead's guess
-    # (LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN). None = exact. Its own field
+    # (LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN); on a split it favours the
+    # member's experts too. None = exact. Its own field
     # so a lean config extends the base without restating its ouro_env (extends
     # replaces a nested map, it does not merge it).
     moe_stream_lean: Optional[float] = None
@@ -496,15 +504,19 @@ class ModelConfig(_StrictSection):
     # member (the request fails, the engine parks): a liveness bound, not a
     # speed one. None = SPLIT_DEADLINE_MS.
     moe_stream_split_deadline_ms: Optional[int] = None
-    # THE MEMBER'S SET FOLLOWS THE SESSION (2026-12-22,
-    # dev/moe_stream/split/FOLLOW.md): every 16 tokens the primary swaps a few
-    # of the member's experts for ones the running sequence uses. Added because
-    # the fixed set fits text it was not ranked on poorly (RESULTS.md, rung
-    # 1e: by replay +7 % tok/s on MiMo's own turns, +17 % on other text). A
-    # switch of its own: on, it needs moe_stream_split: activations, one stream
-    # (Config._validate_the_split), a placement file with a follow table
-    # (catalog R5, and the boot) and a bundle with the capability
-    # moe_split_follow (the boot). None or false = the placement's set, fixed.
+    # THE MEMBER'S SET FOLLOWS THE SESSION (dev/moe_stream/split/FOLLOW.md):
+    # every 16 tokens the primary swaps a few of the member's experts for ones
+    # the running sequence uses. None = ON, with moe_stream_split: activations;
+    # false = the placement's set, fixed (baselines, gates, a placement or a
+    # bundle without what it needs). It needs one stream (as every split:
+    # Config._validate_the_split), a placement file with a follow table (catalog
+    # R5, and the boot) and a bundle with the capability moe_split_follow (the
+    # boot); a split without one of them is refused and says to state false.
+    # History: added 2026-12-22, off by default, because the fixed set fits
+    # text it was not ranked on poorly; on by default since 2026-12-23 (the
+    # operator: "merge it, unless you see a reason to keep it off I would
+    # default to it being on") after the cards read +3 to +12 % tok/s exact and
+    # +5 and +8 % under a lean of 0.5, with no cost the texts could show.
     moe_stream_split_follow: Optional[bool] = None
     # Environment for the bundle's loader, set in this process before the model
     # loads (the streaming patches read LLAMA_MOE_STREAM_* / GGML_* knobs at
@@ -947,7 +959,11 @@ class ModelConfig(_StrictSection):
             members=members,
             placement=placement,
             deadline_ms=SPLIT_DEADLINE_MS if deadline is None else deadline,
-            follow=bool(self.moe_stream_split_follow),
+            follow=(
+                self.moe_stream_split == SPLIT_FOLLOW_MODE
+                if self.moe_stream_split_follow is None
+                else self.moe_stream_split_follow
+            ),
         )
 
     @model_validator(mode="after")
@@ -1929,10 +1945,10 @@ class Config(_StrictSection):
                 f"{switch} needs {', '.join(missing)}: required once the switch "
                 "is set"
             )
-        follow = "model.moe_stream_split_follow: true"
         if m.moe_stream_split_follow and m.moe_stream_split != SPLIT_FOLLOW_MODE:
             raise ValueError(
-                f"{follow} needs model.moe_stream_split: {SPLIT_FOLLOW_MODE}, not "
+                "model.moe_stream_split_follow: true needs "
+                f"model.moe_stream_split: {SPLIT_FOLLOW_MODE}, not "
                 f"{m.moe_stream_split!r}: it moves the set of experts the member "
                 "evaluates"
             )
@@ -1944,13 +1960,6 @@ class Config(_StrictSection):
         streams = self.resources.max_concurrent_requests
         if streams != 1:
             unset = " (unset: 128 seats)" if streams is None else ""
-            if m.moe_stream_split_follow:
-                raise ValueError(
-                    f"{follow} needs resources.max_concurrent_requests: 1, not "
-                    f"{streams!r}{unset}: the member's set is one sequence's, and "
-                    "two streams would take turns at it, waiting for the member's "
-                    "reads at every token"
-                )
             raise ValueError(
                 f"{switch} needs resources.max_concurrent_requests: 1, not "
                 f"{streams!r}{unset}: a split serves one stream (more through a "

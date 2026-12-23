@@ -31,7 +31,13 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from core.config import Config, Split, SplitMember
+from core.config import (
+    SPLIT_FIXED_REMEDY,
+    SPLIT_FOLLOWS,
+    Config,
+    Split,
+    SplitMember,
+)
 from inference import gguf_sizes, split_placement, split_wire
 from inference.split_wire import Check
 
@@ -78,7 +84,7 @@ class MemberAnswer:
 
 def bundle_with_the_split(model: Any) -> Any:
     """The process's bundle, which must have the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT), and, for
-    a config whose member's set follows the session, that too (moe_split_follow, OURO_CAP_MOE_SPLIT_FOLLOW). Any other
+    a config whose member's set follows the session (every split that does not state otherwise), that too (moe_split_follow, OURO_CAP_MOE_SPLIT_FOLLOW). Any other
     is refused naming the capability, so a split config never runs unsplit, nor on a fixed set it did not ask for.
     """
     from inference.llama_compat import ouro_module
@@ -93,11 +99,11 @@ def bundle_with_the_split(model: Any) -> Any:
     if bundle.has("moe_split"):
         if model.split.follow and not bundle.has("moe_split_follow"):
             raise UnsupportedOption(
-                f"{model.name}: model.moe_stream_split_follow: true needs a bundle "
+                f"{model.name}: {SPLIT_FOLLOWS}, which needs a bundle "
                 "whose split can move the member's set (capability "
                 "moe_split_follow, the shim's OURO_CAP_MOE_SPLIT_FOLLOW), and "
                 f"{lacks}. Name a bundle built with it (model.ouro_bundle), or "
-                "serve the split config without the field: its set is fixed"
+                f"{SPLIT_FIXED_REMEDY}"
             )
         return bundle
     raise UnsupportedOption(
@@ -197,7 +203,7 @@ def _follow_prior(config: Config, split: Split) -> None:
     """model.moe_stream_split_follow's table in the placement file, held to the expert count of the model's own header
     (the file's own count is outside its hash). Raises SplitBootRefused."""
     model = config.model
-    needs = f"model.moe_stream_split_follow: true and the placement {split.placement}"
+    needs = f"{SPLIT_FOLLOWS}, and the placement {split.placement}"
     n_expert = gguf_sizes.header(str(model.path))["expert_count"]
     if not n_expert:
         raise SplitBootRefused(
@@ -206,7 +212,9 @@ def _follow_prior(config: Config, split: Split) -> None:
     try:
         split_placement.read_follow_prior(split.placement, int(n_expert))
     except split_placement.FollowPriorInvalid as exc:
-        raise SplitBootRefused(model.name, f"{needs}: {exc}") from exc
+        raise SplitBootRefused(
+            model.name, f"{needs}: {exc}. Make the table, or {SPLIT_FIXED_REMEDY}"
+        ) from exc
 
 
 def _ready_member(

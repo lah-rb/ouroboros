@@ -36,6 +36,8 @@ HERE = "127.0.0.1"
 ELSEWHERE = "127.0.0.2"
 N_EMBD, K = 32, 2
 DEADLINE_MS = 300
+#: a follow table's row for the boot fixture's model: 8 experts a layer (_gguf), the member holding some of layer 0's
+ROW = [0.5, 0, 0.125, 1.0, 0.0, 0.25, 2, 0.000001]
 TOOL = Path(__file__).resolve().parents[2] / "dev" / "moe_stream" / "split"
 
 
@@ -116,6 +118,7 @@ def boot(tmp_path, tool, ouro_test_binding):
         "budget": {"bytes": 4096},
         "model": {"fingerprint": fp, "n_embd": N_EMBD, "n_expert_used": K},
         "members": [{"member": 0, "layers": layers}],
+        "follow": {"misses": {"0": ROW}},
     }
     placement.write_text(json.dumps(doc))
     config = Config(
@@ -128,7 +131,7 @@ def boot(tmp_path, tool, ouro_test_binding):
         )
     )
     bundle = ouro_test_binding.bundle
-    bundle.caps = {"moe_split"}
+    bundle.caps = {"moe_split", "moe_split_follow"}
     identity = sw.MemberIdentity(
         tree_commit=bytes.fromhex(bundle.commit),
         model_fingerprint=bytes.fromhex(fp.split(":")[1]),
@@ -463,15 +466,14 @@ def test_a_file_that_is_no_placement_is_refused(boot, nobody_listens, text):
 
 # ── the member's set follows the session: the placement's follow table ───────
 
-#: the boot fixture's model: 8 experts a layer (_gguf), the member holding some of layer 0's
-ROW = [0.5, 0, 0.125, 1.0, 0.0, 0.25, 2, 0.000001]
-
 
 def _following(boot, follow, **model) -> Boot:
-    """``boot`` with the feature on and ``follow`` as its placement's table (None: no table)."""
-    if follow is not None:
+    """``boot`` with ``follow`` as its placement's table (None: no table); a split follows unless told not to."""
+    if follow is None:
+        _edit(boot, lambda d: d.pop("follow"))
+    else:
         _edit(boot, lambda d: d.update(follow=follow))
-    return _with(boot, moe_stream_split_follow=True, **model)
+    return _with(boot, **model)
 
 
 def test_a_set_that_follows_boots_on_a_placement_with_its_table(boot):
@@ -511,11 +513,9 @@ def test_a_follow_table_that_does_not_fit_is_refused(
     boot = _following(boot, follow)
     exc = boot.refused()
     assert exc.check is None
-    assert (
-        f"model.moe_stream_split_follow: true and the placement {boot.placement}: "
-        in str(exc)
-    )
+    assert f"{C.SPLIT_FOLLOWS}, and the placement {boot.placement}: " in str(exc)
     assert says in str(exc)
+    assert str(exc).endswith(C.SPLIT_FIXED_REMEDY)
 
 
 def test_the_follow_table_is_held_to_the_models_own_expert_count(boot, nobody_listens):
@@ -538,6 +538,7 @@ def test_a_model_without_an_expert_count_has_no_set_to_follow(
 @pytest.mark.parametrize("follow", ["no table", {"misses": {"0": [1]}}])
 def test_a_fixed_set_does_not_read_the_follow_table(boot, follow):
     _edit(boot, lambda d: d.update(follow=follow))
+    boot = _with(boot, moe_stream_split_follow=False)
     before = boot.placement.read_bytes()
     with DiallingMember(boot.listen, boot.identity):
         boot.run()
@@ -650,12 +651,13 @@ def test_split_check_names_a_bundle_without_the_split(boot, split_check, capsys)
 
 
 def test_split_check_names_a_bundle_that_cannot_move_the_set(boot, split_check, capsys):
-    split_check.configs["follows"] = _following(boot, {"misses": {"0": ROW}}).config
-    assert split_check("follows") == 1
+    boot.bundle.caps = {"moe_split"}
+    assert split_check() == 1
     assert "(capability moe_split_follow" in capsys.readouterr().out
-    boot.bundle.caps = {"moe_split", "moe_split_follow"}
+    fixed = _with(boot, moe_stream_split_follow=False).config
+    split_check.configs["fixed"] = fixed
     with DiallingMember(boot.listen, boot.identity):
-        assert split_check("follows") == 0
+        assert split_check("fixed") == 0
 
 
 def test_split_check_of_a_config_without_a_split(split_check, capsys):

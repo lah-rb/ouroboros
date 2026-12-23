@@ -200,8 +200,8 @@ def test_the_switch_needs_one_stream(streams, shown):
 # ── the member's set follows the session: a switch of its own ────────────────
 
 
-@pytest.mark.parametrize("stated, on", [(None, False), (False, False), (True, True)])
-def test_the_members_set_follows_only_when_stated(stated, on):
+@pytest.mark.parametrize("stated, on", [(None, True), (True, True), (False, False)])
+def test_the_members_set_follows_unless_the_config_says_false(stated, on):
     from inference.load_options import model_options
 
     model = Config(**_raw(moe_stream_split_follow=stated)).model
@@ -213,27 +213,12 @@ def test_the_members_set_follows_only_when_stated(stated, on):
 def test_a_set_that_follows_needs_the_member_to_evaluate(monkeypatch):
     """weights is not built; once it is, its member evaluates nothing and has no set to move."""
     monkeypatch.setattr(C, "SPLIT_MODES_BUILT", ("activations", "weights"))
-    Config(**_raw(moe_stream_split="weights"))
+    assert Config(**_raw(moe_stream_split="weights")).model.split.follow is False
     said = _refused(_raw(moe_stream_split="weights", moe_stream_split_follow=True))
     assert (
         "model.moe_stream_split_follow: true needs model.moe_stream_split: activations, not 'weights'"
         in said
     )
-
-
-@pytest.mark.parametrize(
-    "streams, shown", [(2, "not 2"), (None, "not None (unset: 128 seats)")]
-)
-def test_a_set_that_follows_needs_one_stream(streams, shown):
-    said = _refused(
-        _raw(
-            moe_stream_split_follow=True, resources={"max_concurrent_requests": streams}
-        )
-    )
-    assert (
-        f"model.moe_stream_split_follow: true needs resources.max_concurrent_requests: 1, {shown}: "
-        "the member's set is one sequence's"
-    ) in said
 
 
 # ── the members ──────────────────────────────────────────────────────────────
@@ -387,6 +372,7 @@ def test_the_split_reaches_the_model_options():
         "moe_stream_split_members": "192.0.2.20:9900",
         "moe_stream_split_placement": str(C.BASE_DIR / "data" / "mimo.split-96g.json"),
         "moe_stream_split_deadline_ms": 500,
+        "moe_stream_split_follow": True,
     }
     # each member loads its own weights: not this machine's loader's business
     assert MEMBER_MODEL not in map(str, mo.values())
@@ -480,19 +466,21 @@ def test_a_set_that_follows_is_refused_on_a_bundle_whose_split_cannot_move_it(
     bundle = ouro_test_binding.bundle
     bundle.caps = {"moe_split"}
     with pytest.raises(UnsupportedOption) as err:
-        _load(monkeypatch, _raw(moe_stream_split_follow=True))
+        _load(monkeypatch, _raw())
     said = str(err.value)
     assert said.startswith(
-        "t: model.moe_stream_split_follow: true needs a bundle whose split can move the member's set "
+        f"t: {C.SPLIT_FOLLOWS}, which needs a bundle whose split can move the member's set "
         "(capability moe_split_follow, the shim's OURO_CAP_MOE_SPLIT_FOLLOW), and this process's bundle "
         "test-binding (test-binding @ -) does not have it."
     )
-    model = Config(**_raw(moe_stream_split_follow=True)).model
+    assert said.endswith(C.SPLIT_FIXED_REMEDY)
+    model = Config(**_raw()).model
     bundle.caps = {"moe_split", "moe_split_follow"}
     assert split_link.bundle_with_the_split(model) is bundle
     # a fixed set asks for the split alone
     bundle.caps, bundle.asked = {"moe_split"}, []
-    assert split_link.bundle_with_the_split(Config(**_raw()).model) is bundle
+    fixed = Config(**_raw(moe_stream_split_follow=False)).model
+    assert split_link.bundle_with_the_split(fixed) is bundle
     assert bundle.asked == ["moe_split"]
 
 
@@ -511,7 +499,7 @@ def test_a_split_config_loads_with_its_options_once_the_members_answered(
     monkeypatch.setattr(
         split_link, "preflight", lambda cfg, bundle: asked.append(bundle) or answer
     )
-    ouro_test_binding.bundle.caps = {"moe_split"}
+    ouro_test_binding.bundle.caps = {"moe_split", "moe_split_follow"}
     seen = _load(monkeypatch, _raw())
     assert asked == [ouro_test_binding.bundle]
     assert seen["path"] == "/tmp/t.gguf"
@@ -599,18 +587,22 @@ def test_the_shipped_split_config_names_its_committed_placement():
     assert len(placement.member_experts) == len(cfg.model.split.members)
 
 
-def test_the_shipped_split_that_follows_is_the_split_and_the_field():
-    """configs/mimo-v2.6-pro/mimo-v2.6-pro-split-follow.yaml: its name, the one switch and the bundle that has the
-    capability, over the fixed set's config. That its placement has the table is the catalog's (R5), on the live files.
+def test_the_shipped_splits_variants_change_one_thing_each():
+    """The split follows without saying so; -fixed is it with the field false, -lean05 (the served one) with the lean, both on
+    the split's own bundle. That the placement has the table is the catalog's (R5), on the live files.
     """
-    fixed = C.load_named_config("mimo-v2.6-pro-split").model_dump()
-    follows = C.load_named_config("mimo-v2.6-pro-split-follow").model_dump()
-    assert fixed["model"]["moe_stream_split_follow"] is None
-    assert follows["model"]["moe_stream_split_follow"] is True
-    assert follows["model"]["ouro_bundle"] != fixed["model"]["ouro_bundle"]
-    for key in ("name", "moe_stream_split_follow", "ouro_bundle"):
-        follows["model"][key] = fixed["model"][key]
-    assert follows == fixed
+    split = C.load_named_config("mimo-v2.6-pro-split")
+    assert split.model.moe_stream_split_follow is None and split.model.split.follow
+    for name, key, value in (
+        ("mimo-v2.6-pro-split-fixed", "moe_stream_split_follow", False),
+        ("mimo-v2.6-pro-split-lean05", "moe_stream_lean", 0.5),
+    ):
+        variant = C.load_named_config(name).model_dump()
+        whole = split.model_dump()
+        assert variant["model"].pop(key) == value and whole["model"].pop(key) is None
+        assert variant["model"].pop("name") == name
+        whole["model"].pop("name")
+        assert variant == whole
 
 
 def test_the_follow_option_is_of_the_type_the_shim_takes():

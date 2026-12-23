@@ -734,7 +734,7 @@ class LlamaCppBackend:
         ).result(timeout=30)
 
     def _apply_bundle_env(self) -> None:
-        """The bundle loader's environment (model.ouro_env, model.moe_stream_lean),
+        """The bundle loader's environment (model.ouro_env, model.moe_stream_lean, and on a split what the lean favours),
         which must be in place before the model loads."""
         m = self.config.model
         env = dict(m.ouro_env)
@@ -743,6 +743,10 @@ class LlamaCppBackend:
             env["LLAMA_MOE_STREAM_ROUTE_LEAN"] = env[
                 "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN"
             ] = f"{float(lean):g}"
+            if m.split is not None:
+                # the member's experts count as at hand, as the slots' do: the lean's quality, and a faster token
+                # (dev/moe_stream/split/RESULTS.md, 2026-12-23). A measurement of the other arm states it in ouro_env
+                env.setdefault("LLAMA_MOE_STREAM_SPLIT_LEAN", "1")
         if env:
             os.environ.update({str(k): str(v) for k, v in env.items()})
             log.info(

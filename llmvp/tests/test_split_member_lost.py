@@ -34,7 +34,8 @@ from inference.capacity import BUS, PRIMARY
 from inference.split_link import SplitWatch
 from ouro_llama.core import DECODE_MEMBER_LOST, DecodeError
 
-MODEL_SPLIT = Config(**_raw()).model.split
+# a fixed set: what a set that follows adds to health is tests/test_split_follow.py's
+MODEL_SPLIT = Config(**_raw(moe_stream_split_follow=False)).model.split
 PARKED = f"{FakeSplitModel.LOSS}; engine parked: restart LLMVP once the member is back"
 
 
@@ -360,7 +361,7 @@ def test_the_backend_watches_the_model_it_loaded(monkeypatch):
     """initialize() makes the watch, and the engine gets that one."""
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
-    b = LlamaCppBackend(Config(**_raw()))
+    b = LlamaCppBackend(Config(**_raw(moe_stream_split_follow=False)))
     model = FakeSplitModel()
     monkeypatch.setattr(b, "_kv_preflight", lambda: None)
     monkeypatch.setattr(

@@ -1258,12 +1258,13 @@ model:
   # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
   # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
   # moe_stream_direct: false                 # [O] bool; O_DIRECT expert reads
-  # moe_stream_lean: null                    # [O] float; routing lean in logits (NOT exact); null = exact
+  # moe_stream_lean: null                    # [O] float; routing lean in logits (NOT exact); null = exact.
+  #                                          #     On a split it favours the member's experts as the slots'
   # ouro_env: {}                             # [O] map; the bundle loader's environment
   #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
   #
   # A SPLIT streamed model (2026-12-22, being built; dev/moe_stream/split/): a second machine, a MEMBER,
-  # holds a fixed set of each layer's routed experts and works on them for this one, the PRIMARY, which
+  # holds some of each layer's routed experts and works on them for this one, the PRIMARY, which
   # keeps the trunk, the routing and the slots. moe_stream_split is THE SWITCH, and setting it makes the
   # fields after it required (the operator, 2026-12-22: "if a config defines a multiple machines, we need
   # to make all members be present to run the config. ... An optional config field turns on the logic in
@@ -1278,8 +1279,9 @@ model:
   # builds of 2026-12-22 and before) a config with the switch is refused at boot, naming the capability: it
   # never runs unsplit. THE MEMBER DIALS, THE PRIMARY LISTENS (the operator, 2026-12-22): start the member
   # first; it keeps dialling. A member that is there and not ready yet (loading, or reading its placement
-  # back after a session that moved it) is waited for, 30 s; an absent one is not. A boot takes its connection twice, once for the preflight's handshake before
-  # the model loads and once for the loader's own, and refuses naming the check that failed.
+  # back after a session that moved it) is waited for, 30 s; an absent one is not. A boot takes its
+  # connection twice, once for the preflight's handshake before the model loads and once for the loader's
+  # own, and refuses naming the check that failed.
   # `llmvp.py --split-check --config <config>` runs the preflight alone, without that wait. The steps for
   # onboarding a split model (M1–M8) are written with its gates, after the streamed-model steps above.
   # moe_stream_split: null                   # [O] null | activations | weights. null: this machine alone,
@@ -1315,30 +1317,33 @@ model:
   #                                          #     this, or a broken connection, is a LOST member: a
   #                                          #     liveness bound, not a speed one (a reply takes the round
   #                                          #     trip and the member's compute, a few ms).
-  # moe_stream_split_follow: false           # [O] bool; null = false. true: THE MEMBER'S SET FOLLOWS THE
-  #                                          #     SESSION. Every 16 tokens the primary swaps a few of the
-  #                                          #     member's experts, inside a layer, for ones the running
-  #                                          #     sequence uses. Added 2026-12-22 because the placement's
-  #                                          #     fixed set fits text it was not ranked on poorly; by
-  #                                          #     replay it is worth about 7 % in tok/s on MiMo's own turns
-  #                                          #     and 17 % on other text (dev/moe_stream/split/RESULTS.md,
-  #                                          #     rung 1e; not yet measured on the cards). Every session
+  # moe_stream_split_follow: null            # [O] bool; null = true with moe_stream_split: activations. THE
+  #                                          #     MEMBER'S SET FOLLOWS THE SESSION: every 16 tokens the
+  #                                          #     primary swaps a few of the member's experts, inside a
+  #                                          #     layer, for ones the running sequence uses. false: the
+  #                                          #     placement's set, fixed (baselines, gates). Added
+  #                                          #     2026-12-22, off by default, because the fixed set fits
+  #                                          #     text it was not ranked on poorly; on by default since
+  #                                          #     2026-12-23 (the operator, after the cards read +3 to
+  #                                          #     +12 % tok/s exact and +5 and +8 % under a lean of 0.5:
+  #                                          #     dev/moe_stream/split/RESULTS.md). Every session
   #                                          #     starts from the placement and its set is a function of
   #                                          #     the tokens it decodes, so a fresh one repeats; routing
   #                                          #     stays exact. A KV rewind does not rewind the set: after
   #                                          #     one the sums may round otherwise (health counts them,
-  #                                          #     split.follow.rewinds). A switch of its own; on, it needs
+  #                                          #     split.follow.rewinds). It needs
   #                                          #     moe_stream_split: activations,
   #                                          #     resources.max_concurrent_requests: 1, a placement file
   #                                          #     with a `follow` table (a number an expert a layer; it is
   #                                          #     outside the file's hash) and a bundle with the capability
   #                                          #     moe_split_follow (the shim's OURO_CAP_MOE_SPLIT_FOLLOW),
-  #                                          #     each refused by name. Contract:
+  #                                          #     each refused by name: a split that lacks one states
+  #                                          #     false. Contract:
   #                                          #     dev/moe_stream/split/FOLLOW.md.
   # `llmvp.py --check-configs` (R5 in core/catalog_rules.py) holds a split config to this checklist:
   #   its chain holds a streamed base without the switch, what the switch-off gate and the exact
   #   reference run on · the placement file exists, parses, names as many members as the config and the
-  #   same mode · with moe_stream_split_follow: true, the placement file has a follow table, one number an
+  #   same mode · unless moe_stream_split_follow is false, the placement file has a follow table, one number an
   #   expert for every layer a member holds experts of · the listen address and every member address is private or link-local, never public ·
   #   weights only under configs/experiments/
 

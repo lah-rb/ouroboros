@@ -1,0 +1,8 @@
+# MiMo-V2.6-Pro split across the rig and the Mac with the Mac's set of experts FIXED: the placement's, whatever is
+# running. For baselines and gates, which compare with a set that does not move; mimo-v2.6-pro-split is the same with the
+# set following the session. Exact routing. Not a tier config. Measured 2026-12-23 (12 slots, 114,688): 4.71 to 4.91 tok/s
+# on new texts, against 2.89 on the rig alone; following adds 3 to 12 % (dev/moe_stream/split/RESULTS.md).
+extends: mimo-v2.6-pro-split
+model:
+  name: "mimo-v2.6-pro-split-fixed"
+  moe_stream_split_follow: false

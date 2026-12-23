@@ -1,0 +1,14 @@
+# THE SERVED SPLIT: MiMo-V2.6-Pro across the rig and the Mac with the ROUTING LEAN at 0.5 (operator 2026-12-23: "yes, this
+# seems in the original spirit of the config"). NOT exact: the router leans toward experts already in the cards' slots or
+# held by the Mac (a lean on a split always favours the member: inference/backends/llama_cpp_backend.py), trading
+# perplexity for speed. Everything else as mimo-v2.6-pro-split, the Mac's set following the session among it.
+#
+# Measured 2026-12-23 at these settings (12 slots, 114,688; dev/moe_stream/split/RESULTS.md), 2,048 tokens of a coding turn,
+# the same text on both sets: 8.32 and 8.64 tok/s following, 7.72 and 8.22 with the set fixed; about 4.5 exact. On three
+# texts (17 slots, windows of 512 tokens) no perplexity change they can show: +0.22 ± 0.31 % against exact.
+# NOT measured: beyond 2,048 tokens of a session, where most of an Ouroboros run's tokens fall, and a whole Ouroboros run.
+# Leaned runs do not repeat to the last digit.
+extends: mimo-v2.6-pro-split
+model:
+  name: "mimo-v2.6-pro-split-lean05"
+  moe_stream_lean: 0.5  # both the routing and the read-ahead's guess

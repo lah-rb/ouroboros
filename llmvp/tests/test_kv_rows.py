@@ -8,9 +8,12 @@ be read before the primary context is created.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 import core.config as C
+from conftest import split_raw
 from inference.llama_compat import KV_ROWS_DISABLE, apply_kv_rows
 
 
@@ -92,16 +95,31 @@ def test_ouro_env_and_the_lean_are_in_place_when_the_model_loads(monkeypatch):
     they load exact and unprimed with no error."""
     seen = _environment_at_load(
         monkeypatch,
-        ("LLAMA_TEST_KNOB", *LEAN_KEYS),
+        ("LLAMA_TEST_KNOB", "LLAMA_MOE_STREAM_SPLIT_LEAN", *LEAN_KEYS),
         moe_stream=True,
         moe_stream_lean=0.5,
         ouro_env={"LLAMA_TEST_KNOB": "7"},
     )
     assert seen == {
+        "LLAMA_MOE_STREAM_SPLIT_LEAN": None,  # one machine has no member to favour
         "LLAMA_TEST_KNOB": "7",
         "LLAMA_MOE_STREAM_ROUTE_LEAN": "0.5",
         "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "0.5",
     }
+
+
+@pytest.mark.parametrize("stated", [None, "0"])
+def test_a_lean_on_a_split_favours_the_member(monkeypatch, stated):
+    """Unless ouro_env says otherwise, which only a measurement of the other arm does."""
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    key = "LLAMA_MOE_STREAM_SPLIT_LEAN"
+    for name in (key, *LEAN_KEYS):
+        monkeypatch.setenv(name, "before")  # recorded, so teardown restores
+    env = {key: stated} if stated else {}
+    cfg = C.Config(**split_raw(moe_stream_lean=0.5, ouro_env=env))
+    LlamaCppBackend(cfg)._apply_bundle_env()
+    assert [os.environ[k] for k in (key, *LEAN_KEYS)] == [stated or "1", "0.5", "0.5"]
 
 
 def test_no_lean_is_exact(monkeypatch):

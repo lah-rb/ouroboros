@@ -1,9 +1,9 @@
-# MiMo-V2.6-Pro split across the rig and the Mac (2026-12-22, being measured; dev/moe_stream/split/). The rig serves
-# this config and keeps the trunk, the routing and the slots of the base it extends; the Mac holds the placement's
-# 5,140 experts (96 GiB) and evaluates them, one exchange a layer in every generated token. Exact routing.
-# Not a tier config. Measured once (2026-12-22, 12 slots): 4.13 tok/s on a new text and 6.05 on the text the placement
-# was then ranked on, against 2.80 on the rig alone. The placement has since been ranked on fourteen texts; predicted, not
-# yet run: about 4.8 on MiMo's own turns in Ouroboros and 4.5 on other text.
+# MiMo-V2.6-Pro split across the rig and the Mac (2026-12-22; dev/moe_stream/split/). The rig serves this config and keeps
+# the trunk, the routing and the slots of the base it extends; the Mac holds 5,140 experts (96 GiB) and evaluates them,
+# one exchange a layer in every generated token. Exact routing. Every session starts from the placement's experts, and
+# the set follows it: every 16 tokens the rig swaps some for ones the session uses (FOLLOW.md; the default of a split since
+# 2026-12-23). mimo-v2.6-pro-split-fixed keeps the placement's; mimo-v2.6-pro-split-lean05 is the one that is served.
+# Not a tier config. Measured 2026-12-23 (12 slots, 114,688, 384 tokens): 4.80 to 5.37 tok/s, against 2.89 on the rig alone.
 #
 # BOTH MACHINES ARE NEEDED: the boot is refused, by name, unless the member dials in and matches, and a member lost in
 # a run parks the server until a restart (reference.yaml, model.moe_stream_split). `llmvp.py --split-check --config
@@ -12,9 +12,6 @@
 extends: mimo-v2.6-pro
 model:
   name: "mimo-v2.6-pro-split"
-  # the original parts, on the second 4 TB drive: the stripe keeps only the packed experts (the operator, 2026-12-22:
-  # "move all the models off of the stream drive except for the packed Mimo pro"). Read at load, for the dense weights
-  path: /mnt/rockolmo/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
   ouro_bundle: moe-stream-split
   moe_stream_split: activations
   # the direct 10G link's two ends: self-assigned addresses, read again after a cable or a reboot
