@@ -89,7 +89,7 @@ def main() -> int:
 
     r = dataclasses.replace
     cases = [
-        ("PROTOCOL_VERSION", r(good, version=2), None),
+        ("PROTOCOL_VERSION", r(good, version=1), None),
         ("MODE", r(good, mode=2), None),
         ("TREE_COMMIT", r(good, tree_commit=flipped(good.tree_commit)), None),
         (

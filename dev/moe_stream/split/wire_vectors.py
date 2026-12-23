@@ -38,6 +38,9 @@ HELLO = sw.Hello(
 )
 
 
+SWAPS = [sw.Swap(69, 383, 0), sw.Swap(1, 7, 300)]
+
+
 def frames() -> list[tuple[str, bytes]]:
     m = sw.MsgType
     f = sw.frame_bytes
@@ -50,7 +53,7 @@ def frames() -> list[tuple[str, bytes]]:
                 1,
                 [
                     sw.encode_ready(
-                        sw.Ready(1, 6144, 5140, 512, 103077642240, "build", "MTL0")
+                        sw.Ready(2, 6144, 5140, 512, 103077642240, "build", "MTL0")
                     )
                 ],
             ),
@@ -76,6 +79,11 @@ def frames() -> list[tuple[str, bytes]]:
             ),
         ),
         ("result", f(m.RESULT, 7, sw.result_parts(69, 2, 1234, X, n_embd=N_EMBD))),
+        ("swap", f(m.SWAP, 8, [sw.encode_swap(SWAPS, 500)])),
+        (
+            "swapped",
+            f(m.SWAPPED, 8, [sw.encode_swapped(sw.Swapped(3, 1234567890123))]),
+        ),
         ("ping", f(m.PING, 2)),
         ("pong", f(m.PONG, 2)),
         ("stats", f(m.STATS, 3)),
@@ -99,6 +107,7 @@ def refused() -> list[tuple[str, bytes, str]]:
     good = dict(frames())
     hello = good["hello"]
     evaluation = good["eval"]
+    swap = good["swap"]
 
     def patched(frame: bytes, at: int, raw: bytes) -> bytes:
         return frame[:at] + raw + frame[at + len(raw) :]
@@ -123,6 +132,9 @@ def refused() -> list[tuple[str, bytes, str]]:
         ("eval-k-over", patched(evaluation, 16 + 2, struct.pack("<H", 9))),
         ("eval-rows-0", patched(evaluation, 16 + 4, struct.pack("<I", 0))),
         ("eval-rows-over", patched(evaluation, 16 + 4, struct.pack("<I", 513))),
+        ("swap-count", patched(swap, 16, struct.pack("<I", 3))),
+        ("swap-waits-too-long", patched(swap, 16 + 4, struct.pack("<I", 1001))),
+        ("swap-reserved", patched(swap, 16 + 8 + 6, b"\x01")),
         ("eval-length", patched(evaluation, 16 + 4, struct.pack("<I", 3))),
     ]
     return [(name, raw, reading(raw)) for name, raw in cases]
@@ -141,6 +153,8 @@ def reading(raw: bytes) -> str:
         frame = conn.recv(deadline_ns=time.perf_counter_ns() + 10**9, max_body=4096)
         if frame.type is sw.MsgType.HELLO:
             sw.decode_hello(frame.body)
+        elif frame.type is sw.MsgType.SWAP:
+            sw.decode_swap(frame.body, deadline_ms=2000)
         else:
             sw.decode_eval(frame.body, n_embd=N_EMBD, k_max=8, max_rows=512)
     except sw.ProtocolViolation as exc:

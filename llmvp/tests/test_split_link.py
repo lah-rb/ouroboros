@@ -245,7 +245,7 @@ def test_this_modules_reading_is_the_placement_tools(boot):
 @pytest.mark.parametrize(
     "check, change",
     [
-        (Check.PROTOCOL_VERSION, {"version": 2}),
+        (Check.PROTOCOL_VERSION, {"version": 3}),
         (Check.TREE_COMMIT, {"tree_commit": b"\x01" * 20}),
         (Check.MODEL_FINGERPRINT, {"model_fingerprint": b"\x01" * 32}),
         (Check.PLACEMENT_HASH, {"placement_hash": b"\x01" * 32}),

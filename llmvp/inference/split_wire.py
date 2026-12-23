@@ -43,7 +43,7 @@ if sys.byteorder != "little":  # pragma: no cover - the rig and the Mac are both
     )
 
 MAGIC = b"OSPL"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 #: magic, type, flags, reserved, seq, body length (PROTOCOL.md, "Framing").
 HEADER = struct.Struct("<4sBBHII")
 HEADER_SIZE = HEADER.size
@@ -62,6 +62,11 @@ _READY = struct.Struct("<HHIIIQ")
 _U16 = struct.Struct("<H")
 _EVAL = struct.Struct("<HHI")
 _RESULT = struct.Struct("<HHII")
+_SWAP = struct.Struct("<II")
+_SWAP_ENTRY = struct.Struct("<HHHH")
+_SWAPPED = struct.Struct("<IIQ")
+# the most experts one SWAP exchanges
+SWAPS_MAX = 4096
 _NS_PER_MS = 1_000_000
 
 
@@ -71,6 +76,8 @@ class MsgType(IntEnum):
     REFUSE = 0x03
     EVAL = 0x10
     RESULT = 0x11
+    SWAP = 0x12
+    SWAPPED = 0x13
     PING = 0x20
     PONG = 0x21
     STATS = 0x30
@@ -288,6 +295,23 @@ class Result:
     compute_us: int
     y: memoryview
     t_remote_ns: int
+
+
+class Swap(NamedTuple):
+    """One expert of a layer, given up for another the member reads in its place."""
+
+    layer: int
+    out: int
+    into: int
+
+
+@dataclass(frozen=True)
+class Swapped:
+    """``pending``: experts named and not read yet. ``read_us``: the member's reading
+    on this connection."""
+
+    pending: int
+    read_us: int
 
 
 class Frame(NamedTuple):
@@ -563,6 +587,46 @@ def decode_result(body: memoryview, *, n_embd: int) -> ResultView:
             f"need {want}"
         )
     return ResultView(layer, n_rows, compute_us, body[_RESULT.size :].cast("f"))
+
+
+def encode_swap(swaps: Sequence[Swap], wait_ms: int) -> bytes:
+    if len(swaps) > SWAPS_MAX:
+        raise ValueError(f"{len(swaps)} swaps, over the {SWAPS_MAX} a SWAP carries")
+    return _SWAP.pack(len(swaps), wait_ms) + b"".join(
+        _SWAP_ENTRY.pack(s.layer, s.out, s.into, 0) for s in swaps
+    )
+
+
+def decode_swap(body: memoryview, *, deadline_ms: int) -> tuple[list[Swap], int]:
+    """The swaps, and how long the member may wait for their reads before it answers."""
+
+    def bad(what: str) -> NoReturn:
+        raise ProtocolViolation(what, code=ErrorCode.BAD_REQUEST)
+
+    if len(body) < _SWAP.size:
+        bad("SWAP shorter than its header")
+    n, wait_ms = _SWAP.unpack_from(body)
+    if n > SWAPS_MAX or len(body) != _SWAP.size + n * _SWAP_ENTRY.size:
+        bad(f"SWAP of {n} experts in {len(body)} bytes")
+    if wait_ms > deadline_ms // 2:
+        bad(f"SWAP would wait {wait_ms} ms, over half the deadline")
+    out = []
+    for layer, gone, into, reserved in _SWAP_ENTRY.iter_unpack(body[_SWAP.size :]):
+        if reserved:
+            bad("SWAP reserved bytes are not 0")
+        out.append(Swap(layer, gone, into))
+    return out, wait_ms
+
+
+def encode_swapped(s: Swapped) -> bytes:
+    return _SWAPPED.pack(s.pending, 0, s.read_us)
+
+
+def decode_swapped(body: memoryview) -> Swapped:
+    if len(body) != _SWAPPED.size:
+        raise ProtocolViolation(f"a SWAPPED of {len(body)} bytes")
+    pending, _reserved, read_us = _SWAPPED.unpack(body)
+    return Swapped(pending, read_us)
 
 
 def encode_stats(stats: dict) -> bytes:
@@ -856,6 +920,22 @@ class MemberSession:
         self.requests += 1
         self.rows += n_rows
         return Result(layer, n_rows, res.compute_us, res.y, end - start)
+
+    def swap(self, swaps: Sequence[Swap], *, wait_ms: int = 0) -> Swapped:
+        """Name experts the member gives up and the ones it reads in their places. The
+        first may not be asked for from now on, the second only once an answer has said
+        that nothing is pending. No swaps: only the question."""
+        body, _start, _end = self._exchange(
+            MsgType.SWAP,
+            (encode_swap(swaps, wait_ms),),
+            MsgType.SWAPPED,
+            _SWAPPED.size,
+            lambda seq: f"SWAP seq {seq} of {len(swaps)} experts",
+        )
+        try:
+            return decode_swapped(body)
+        except ProtocolViolation as exc:
+            self._fail(exc)
 
     def ping(self) -> int:
         """A keepalive exchange; returns its round trip in ns."""

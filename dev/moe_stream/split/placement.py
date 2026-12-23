@@ -30,6 +30,8 @@ THE PLACEMENT FILE (JSON, keys sorted, written the same way every time: the same
                 expert_bytes (one expert's bytes in each layer)
     budget      bytes (the member's budget), bytes_used, experts
     members     one entry a member: member (its index), experts, bytes, layers {"<block>": [expert ids, ascending]}
+    follow      misses {"<block>": [one number an expert]}: its card misses a token, averaged over the ranked texts. What a
+                member whose set follows the text starts from (FOLLOW.md); the member does not read it; NOT hashed
     provenance  how it was made (tool, policy, allocation, slots, the logs with their sha256, the tokens ranked
                 on, the in-sample share of card misses); NOT hashed, so a log moved on disk changes nothing
 
@@ -789,7 +791,12 @@ def build(
         "rank_tokens": [list(r) for r in ranges],
         "in_sample_share": float(in_sample),
     }
-    return document(model, fp, chosen, cost, budget_bytes, provenance, mode)
+    if policy == "misses":
+        follow = counts
+    else:
+        follow = rank_counts(logs, slots, "misses", ranges)
+    follow = {b: c / len(logs) for b, c in follow.items()}
+    return document(model, fp, chosen, cost, budget_bytes, provenance, follow, mode)
 
 
 def document(
@@ -799,9 +806,11 @@ def document(
     cost: dict,
     budget_bytes: int,
     provenance: dict,
+    follow: dict,
     mode: str = "activations",
 ) -> dict:
-    """The placement file's content for one member's ``chosen`` {block: expert ids}."""
+    """The placement file's content for one member's ``chosen`` {block: expert ids}. ``follow``: {block: each expert's
+    card misses a token}."""
     n = sum(len(v) for v in chosen.values())
     used = sum(cost[b] * len(v) for b, v in chosen.items())
     layers = {str(b): v for b, v in chosen.items()}
@@ -822,6 +831,9 @@ def document(
         },
         "budget": {"bytes": int(budget_bytes), "bytes_used": int(used), "experts": n},
         "members": [{"member": 0, "experts": n, "bytes": int(used), "layers": layers}],
+        "follow": {
+            "misses": {str(b): [round(float(v), 6) for v in c] for b, c in follow.items()}
+        },
         "provenance": provenance,
     }
 

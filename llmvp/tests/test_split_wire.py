@@ -294,6 +294,44 @@ def test_an_eval_out_of_bounds_is_a_bad_request(k, rows, trim, needle):
 # ---------------------------------------------------------------- handshake
 
 
+SWAPS = [sw.Swap(69, 383, 0), sw.Swap(1, 7, 300)]
+
+
+@pytest.mark.parametrize("swaps", [[], SWAPS], ids=["only-the-question", "two"])
+def test_a_swap_round_trips(swaps):
+    body = memoryview(sw.encode_swap(swaps, 500))
+    assert sw.decode_swap(body, deadline_ms=1000) == (swaps, 500)
+    answer = sw.Swapped(pending=2, read_us=1 << 40)
+    assert sw.decode_swapped(memoryview(sw.encode_swapped(answer))) == answer
+
+
+@pytest.mark.parametrize(
+    "body, needle",
+    [
+        pytest.param(sw.encode_swap(SWAPS, 0)[:4], "shorter", id="cut-header"),
+        pytest.param(sw.encode_swap(SWAPS, 0)[:-8], "2 experts in", id="cut-list"),
+        pytest.param(sw.encode_swap(SWAPS, 501), "half the deadline", id="long-wait"),
+        pytest.param(
+            sw.encode_swap(SWAPS, 0)[:-1] + b"\x01", "reserved", id="reserved"
+        ),
+        pytest.param(
+            struct.pack("<II", sw.SWAPS_MAX + 1, 0) + bytes(8 * (sw.SWAPS_MAX + 1)),
+            "experts in",
+            id="too-many",
+        ),
+    ],
+)
+def test_a_swap_out_of_bounds_is_a_bad_request(body, needle):
+    with pytest.raises(sw.ProtocolViolation, match=needle) as info:
+        sw.decode_swap(memoryview(body), deadline_ms=1000)
+    assert info.value.code is sw.ErrorCode.BAD_REQUEST
+
+
+def test_more_swaps_than_a_frame_carries_are_refused_before_they_are_sent():
+    with pytest.raises(ValueError, match="over the 4096"):
+        sw.encode_swap([sw.Swap(1, 0, 1)] * (sw.SWAPS_MAX + 1), 0)
+
+
 def test_a_matching_member_answers_ready(pair):
     a, b = pair
     member = FakeMember(b, make_identity())
@@ -308,7 +346,7 @@ def test_a_matching_member_answers_ready(pair):
 @pytest.mark.parametrize(
     "member_over, hello_over, check",
     [
-        pytest.param({"version": 2}, {}, sw.Check.PROTOCOL_VERSION, id="version"),
+        pytest.param({"version": 3}, {}, sw.Check.PROTOCOL_VERSION, id="version"),
         pytest.param({}, {"act_dtype": 2}, sw.Check.MODE, id="mode"),
         pytest.param(
             {"tree_commit": b"\x01" * 20}, {}, sw.Check.TREE_COMMIT, id="commit"
@@ -378,7 +416,7 @@ def test_another_version_is_refused_from_its_first_field_alone(pair):
     refusal = sw.decode_refuse(frame.body)
     assert (refusal.check, refusal.expected, refusal.got) == (
         sw.Check.PROTOCOL_VERSION,
-        "1",
+        str(sw.PROTOCOL_VERSION),
         "9",
     )
 

@@ -64,6 +64,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_SEQ_CP_APPLIED (1ull << 14) // ouro_memory_seq_cp is complete when it returns (llama_memory_update)
 #define OURO_CAP_SEQ_CP_TAIL    (1ull << 15) // ouro_memory_seq_cp_tail_ok is exported: a tail copy between two streams
 #define OURO_CAP_MOE_SPLIT      (1ull << 16) // moe_stream_split_* options and ouro_split_*: a streamed model split across machines
+#define OURO_CAP_MOE_SPLIT_FOLLOW (1ull << 17) // moe_stream_split_follow and ouro_split_follow_start: the member's set follows a session
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -130,6 +131,14 @@ OURO_API bool         ouro_split_lost(const ouro_model * m);    // a cheap read,
 OURO_API const char * ouro_split_report(const ouro_model * m);  // JSON: the split's state, failure and counters ("{}" without a split)
 OURO_API const char * ouro_split_tree_commit(void);             // the tree's commit as built (40 hex, "" outside a checkout): both machines' must match
 OURO_API bool         ouro_split_tree_dirty(void);              // the build had uncommitted changes, so that commit does not name it
+#endif
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_follow_start
+// OURO_CAP_MOE_SPLIT_FOLLOW (exported only with it): with the model option moe_stream_split_follow the member's experts follow
+// the text each sequence decodes, from the placement's follow table on. A sequence decoded from position 0 starts from the
+// placement by itself; one that begins with cells copied from another (a new session on a seat) starts when this says so.
+// Any thread; no I/O; nothing without a split.
+OURO_API void ouro_split_follow_start(const ouro_model * m, int32_t seq_id);
 #endif
 
 // ---- vocab --------------------------------------------------------------------------------------------------------

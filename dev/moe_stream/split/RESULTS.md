@@ -356,6 +356,43 @@ lean stage can see. The output norm was read in the same pass as the routing.
   6 or 12 GiB of swap slots are the same.
 - The working set drifts: the best set of one 256-token stretch covers 40 to 57 % of the next one's misses, 29 to 44 % of those eight stretches on, and another text's 23 to 34 %.
 
+### The shape that is built, and what it is worth by kind of text
+
+Swaps inside a layer, so that the member reads the new expert into the old one's slot (`FOLLOW.md`). The simpler clock (`rung1d.py`: every load costs the same), static set against following:
+
+| variant | all texts, tok/s | gain | MiMo's own turns | gain | their first 256 tokens | other text, gain | uses held | swaps a token |
+|---|---|---|---|---|---|---|---|---|
+| static | 4.62 | +0.0 % | 4.79 | +0.0 % | +0.0 % | +0.0 % | 38 % | 0.0 |
+| as built | 5.07 | +9.7 % | 5.05 | +5.6 % | +2.6 % | +16.4 % | 51 % | 6.5 |
+| any layer for any other | 5.08 | +10.0 % | 5.06 | +5.7 % | +2.7 % | +16.9 % | 51 % | 6.4 |
+| every 8 | 5.10 | +10.3 % | 5.08 | +6.0 % | +3.4 % | +17.2 % | 52 % | 7.0 |
+| every 32 | 5.02 | +8.7 % | 5.02 | +4.8 % | +1.1 % | +15.0 % | 50 % | 5.1 |
+| prior 64 tokens | 5.07 | +9.7 % | 5.04 | +5.3 % | +2.2 % | +17.0 % | 52 % | 7.4 |
+| prior 512 | 5.03 | +8.9 % | 5.04 | +5.3 % | +2.0 % | +14.6 % | 49 % | 5.0 |
+| half-life 256 | 5.06 | +9.5 % | 5.05 | +5.5 % | +2.5 % | +15.9 % | 51 % | 7.9 |
+| half-life 1024 | 5.07 | +9.6 % | 5.05 | +5.5 % | +2.6 % | +16.4 % | 51 % | 5.7 |
+| margin 0.5 | 5.07 | +9.6 % | 5.05 | +5.5 % | +2.4 % | +16.3 % | 51 % | 8.0 |
+| margin 2 | 5.07 | +9.6 % | 5.05 | +5.5 % | +2.4 % | +16.1 % | 51 % | 4.8 |
+| at most 128 a stretch | 5.06 | +9.5 % | 5.05 | +5.5 % | +2.1 % | +15.9 % | 51 % | 5.5 |
+| ranked by uses | 4.99 | +8.0 % | 4.99 | +4.3 % | +0.5 % | +13.8 % | 56 % | 6.1 |
+
+The clock with devices (`rung1e_devices.py`, commits every 32 tokens, texts of each kind pooled):
+
+| | MiMo's own turns in Ouroboros | other text |
+|---|---|---|
+| the set follows the session | **+7.1 %** | **+16.7 %** |
+| the section, 2 and 3 ahead | +7.6 % | +10.3 % |
+| both | +11.7 % | +22.1 % |
+| the ceiling of a set that moves (ranked on the text itself) | +11.6 % | +24.6 % |
+
+- The gain on the turns is smaller because the across-texts placement already fits them.
+- **Warming the set from the prompt is not worth building.** On the 12 texts with a prompt, the first 256 generated tokens ran at 4.97 tok/s with the static set, 5.09 following from cold with commits every 32, 5.13 with commits
+  every 16, and 5.13 with the best of seven warmings (the prompt's last 256 tokens at a quarter weight). The full weight of a prompt makes it worse: what a prompt routes to is not what the answer routes to. The logs
+  hold only the last 450 to 1,500 tokens of each prompt.
+
+**Built and tested on CPUs** (tree `split-follow`, OLMoE, `follow_rung.py`; the real `split-member` on the CPU): the tree's choice equals the replay's on all 20 texts, 235,000 swaps; swapped experts answer bit for bit as placed ones do, and
+the others do not change while it reads; a new process, a second session, an interleaved sequence and two sessions forked onto one seat all repeat bit for bit; a lost member is named. No card and no Metal yet.
+
 ### The lookahead as a scheduler over devices
 
 | policy | tok/s | against today | demand loads | saved | ahead: sent, right | to RAM | section: sent, right | member's experts | asks none | its turn, ms | waited for after the loads, ms | stall, ms |
