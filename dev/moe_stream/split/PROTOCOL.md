@@ -27,8 +27,8 @@ returns their weighted sum.
 - **One client at a time.** While a connection is attached, a member answers any other
   HELLO with REFUSE `BUSY` (after the identity checks).
 - **Who opens the TCP connection does not change the protocol**: once the connection
-  exists, the client sends HELLO. Section 10 says why the real design should have the
-  member dial the rig.
+  exists, the client sends HELLO. The member dials the rig (the operator, 2026-12-22:
+  section 10).
 - **Every member holds its own copy of the weights.** Nothing large crosses the wire;
   the handshake proves both sides hold the same model and placement.
 
@@ -322,44 +322,33 @@ both ends; one row is MiMo's 24.6 KB each way; ms, p50 / p99.
 - **Multi-row frames cost what the wire says:** a 512-row wave's wire time on the LAN was 86 ms,
   exactly 2 × 12.6 MB at 294 MB/s.
 
-## 10. On the Mac: two snags, and which side dials
+## 10. The member dials the rig
 
-Rung 0 met both, and this rung ran into the same arrangement:
+**The operator, 2026-12-22:** "The secondary side dials seems like a good fit." The rig listens
+on its address of the link and the member connects to it, from its own configured address, on
+the interface that has that address. There is no other direction in the member server.
 
-1. **The application firewall.** It is on, with "allow built-in signed software" off. A Python
-   process LISTENING on the Mac has its first inbound connection held while a dialog
-   ("Python.app: accept incoming connections?") waits on the Mac's screen. The allow list
-   names `/usr/bin/python3`, but what runs is a different binary (the Command Line Tools'
-   `Python.app`, or a uv-managed CPython whose path moves with every upgrade).
-2. **Local Network privacy.** A process started over SSH and detached keeps LAN access only
-   while that SSH session lives; after it ends, every connect fails at once with "No route
-   to host" and no packet leaves.
+- **The member keeps dialling**, every 100 ms, whenever no rig holds it: before a rig is up, and
+  after each connection ends. A boot makes two connections (the preflight's, then the loader's),
+  and a rig restarted after a loss finds the experts still in memory (they take 15 s to load).
+  This is not a re-attach: a lost link parks the rig's engine until an operator restarts it.
+- **MEMBER_ABSENT is "no member dialled in within the deadline".** A member that is still loading
+  dials too, and answers NOT_READY.
+- **What the rig must do:** listen before its deadline starts, accept one connection, and check
+  its source address against the member's configured one. Close the listening socket, or refuse
+  further connections, while a member is attached.
 
-And a third, smaller: the Mac's unscoped route to the rig is Wi-Fi (`en1` is first in its
-service order), so the member's socket must be scoped to the link's interface
-(`IP_BOUND_IF`: `en0` on the LAN, `bridge0` on Thunderbolt) unless the operator reorders the
-services.
+What rung 0 and rung 2b met on the Mac:
 
-**What the real design should do (my recommendation, for the operator's word):**
-
-- **The member dials the rig; the rig listens** on the link's address, the same arrangement
-  rung 0 and this rung ran on the LAN.
-  - It needs no firewall entry on the Mac (the firewall filters inbound connections only),
-    so no dialog can stall an unattended run.
-  - It fits "boot is the one place membership is established": the rig listens while it
-    boots and serves, and a member that has no connection keeps dialling. After an operator
-    restart the member is back within one dial interval, with nothing to restart on the Mac.
-  - The protocol is unchanged; MEMBER_ABSENT becomes "no member dialled in within the
-    deadline". The config's member address would name where the rig listens for that
-    member (and the member's source address to accept), which changes the meaning of the
-    field the operator accepted in section 7: his call, with P3 and P7.
-- **The alternative** keeps the plan's direction (the rig connects to the member): the
-  member's binary must then be on the firewall's allow list, which is an operator action on
-  the Mac each time that binary changes (a new bundle, a new Python).
-- **Either way the member needs a launch context that keeps Local Network access:** an SSH
-  session held open for the length of the run (what the mock does: detached in its own
-  process group with a pid file, and the session waits on that pid), or a LaunchAgent in
-  the operator's login session, granted Local Network access once.
+1. **The application firewall** filters inbound connections only, so a member that dials needs no
+   entry in it and raises no dialog.
+2. **Local Network privacy** is separate from the firewall and does apply to dialling. A process
+   started over SSH may use the link while that session lives; after it ends every connect fails
+   at once with "No route to host". A launchd job (`member_agent.py`) depends on no session but
+   needs one grant on the Mac's screen (System Settings, Privacy & Security, Local Network);
+   without it, it fails the same way.
+3. **The route:** the Mac's unscoped route to the rig can be Wi-Fi, so the member scopes its socket
+   to its address's interface (`IP_BOUND_IF`).
 
 ## 11. The CPU mock
 
@@ -370,6 +359,16 @@ services.
 | `mock_client.py` | the client: connects (`--member`) or accepts the member's dial (`--listen`); replays the trace (one row) or synthetic rows (`--rows`) layer by layer, checks every RESULT against its own evaluation; records one JSON |
 | `rung2a.py` | the scenarios, on loopback or the LAN (the Mac through `mac.sh`), and the codec's cost in process |
 | `load_wire.py` | loads `llmvp/inference/split_wire.py` by path (beside the scripts on the Mac) |
+
+**The real member** is the streaming tree's `tools/split-member` (branch `split-member`; its diff
+against 66c7a780f is `split-member.patch` here). Rung 2b's tools beside the mock:
+
+| file | what |
+|---|---|
+| `mock_client.py --reference` | compares a real member's replies, bit for bit, with what its machine's own llama.cpp makes of the same trace (the tree's `split-reference`) |
+| `member_refusals.py` | one connection a case: every handshake refusal by name, every request error by its code, then a good session |
+| `member_agent.py` | runs the member under the Mac user's launchd |
+| `wire_vectors.py`, `wire_vectors.txt` | whole frames from `split_wire.py`, which the C++ codec is held to byte for byte |
 
 **Faults on the member:** `--fault wrong-version | wrong-commit | wrong-fingerprint |
 wrong-placement | not-ready | mute`; `--drop-at N` (close on EVAL N), `--stall-at N` /

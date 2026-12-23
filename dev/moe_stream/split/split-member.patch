@@ -1,0 +1,3327 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 4d95f3f5d..596ccdb22 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -29,6 +29,7 @@ set(LLAMA_CORE_SOURCES
+     llama-kv-cache-dsv4.cpp
+     llama-memory.cpp
+     llama-moe-cache.cpp
++    llama-moe-member.cpp
+     llama-memory-hybrid.cpp
+     llama-memory-hybrid-iswa.cpp
+     llama-memory-hybrid-idx.cpp
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 4e3b7e098..6f56d4d55 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -3064,6 +3064,38 @@ ggml_cgraph * llama_context::graph_reserve(
+     return gf;
+ }
+ 
++std::unique_ptr<llm_graph_result> llama_context::graph_build_member(llama_moe_member * member) {
++    const auto save_n_outputs = this->n_outputs;
++    this->n_outputs = 1;
++
++    llama_batch_allocr balloc(model.hparams.n_pos_per_embd());
++    llama_ubatch ubatch = balloc.ubatch_reserve(1, 1);
++    ubatch_prepare_reserve(ubatch, 1, sampling.samplers, cparams.n_outputs_max_per_seq);
++
++    llama_memory_context_ptr mctx;
++    if (memory) {
++        mctx = memory->init_full();
++    }
++
++    auto res = std::make_unique<llm_graph_result>(graph_max_nodes());
++    res->reset();
++
++    auto gparams   = graph_params(res.get(), ubatch, mctx.get(), ctx_type_to_graph_type(cparams.ctx_type));
++    gparams.member = member;
++    gparams.cb     = [](const llama_ubatch &, ggml_tensor * cur, const char * name, int il) {
++        if (il >= 0) {
++            ggml_format_name(cur, "%s-%d", name, il);
++        } else {
++            ggml_set_name(cur, name);
++        }
++    };
++    model.build_graph(gparams);
++
++    this->n_outputs = save_n_outputs;
++
++    return res;
++}
++
+ llm_graph_params llama_context::graph_params(
+                         llm_graph_result * res,
+                       const llama_ubatch & ubatch,
+@@ -3087,6 +3119,7 @@ llm_graph_params llama_context::graph_params(
+         /*.h_nextn_src   =*/ supports_state_row() ? cparams.ctx_state_src->get_h_nextn_dev() : nullptr,
+         /*.w_scales    =*/ &model.w_scales,
+         /*.mstream     =*/ model.moe_stream(),
++        /*.member      =*/ nullptr,
+         /*.samplers    =*/ sampling.samplers,
+         /*.n_outputs   =*/ n_outputs,
+         /*.cb          =*/ graph_get_cb(),
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 3e3921c7d..d7e0be97c 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -285,6 +285,9 @@ public:
+ 
+     bool set_sampler(llama_seq_id seq_id, llama_sampler * sampler);
+ 
++    // the model's graph for one token, built (not reserved) so that a split's member captures its expert graphs
++    std::unique_ptr<llm_graph_result> graph_build_member(llama_moe_member * member);
++
+ private:
+     llm_graph_result * get_gf_res_prev();
+ 
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index 55b7fcfba..948767cb8 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -7,6 +7,7 @@
+ #include "llama.h"
+ #include "llama-arch.h"
+ 
++#include <atomic>
+ #include <cstdint>
+ #include <map>
+ #include <string>
+@@ -181,3 +182,47 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
+ 
+ // each sequence is paired with an unconditional one at n_seq_max / 2 + seq_id, in a unified KV cache
+ LLAMA_API bool llama_model_classifier_free_guidance(const struct llama_model * model);
++
++//
++// a split's member (rig + Mac split): this machine holds some experts of a streamed MoE model and evaluates them for
++// another machine that runs the rest. See llama-moe-member.h for how the graph is made; tools/split-member serves it
++//
++
++struct llama_moe_member;
++
++// ctx: a context of the model loaded with no_alloc. experts: {layer: the expert ids held}. Allocates the experts'
++// buffers on dev. On failure returns null and says why in err
++LLAMA_API llama_moe_member * llama_moe_member_init(
++        struct llama_context * ctx,
++        ggml_backend_dev_t dev,
++        const std::map<int32_t, std::vector<int32_t>> & experts,
++        std::string & err);
++
++LLAMA_API void llama_moe_member_free(llama_moe_member * m);
++
++// read the experts from the model's files (every part). A raised stop ends it early, with err "stopped"
++LLAMA_API bool llama_moe_member_load(
++        llama_moe_member * m,
++        const std::vector<std::string> & paths,
++        int n_threads,
++        const std::atomic<bool> * stop,
++        std::string & err);
++
++// build and run every layer's graph for one row of 1 .. k_max pairs, so that no request pays for it
++LLAMA_API bool llama_moe_member_warmup(llama_moe_member * m, int32_t k_max, std::string & err);
++
++// y[r] = the sum of weights[r][j] * expert ids[r][j] (x[r]) over the j with ids[r][j] >= 0, added in the order of j.
++// ids and weights are [n_rows][k], x and y [n_rows][n_embd]. The ids asked of a row are distinct and held
++LLAMA_API bool llama_moe_member_eval(
++        llama_moe_member * m,
++        int32_t il,
++        int64_t k,
++        int64_t n_rows,
++        const int32_t * ids,
++        const float * weights,
++        const float * x,
++        float * y,
++        std::string & err);
++
++// bytes of device memory held now
++LLAMA_API size_t llama_moe_member_size(const llama_moe_member * m);
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index 3e25dbc9e..d54b5ba79 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -3,6 +3,7 @@
+ #include "llama-impl.h"
+ #include "llama-model.h"
+ #include "llama-moe-cache.h"
++#include "llama-moe-member.h"
+ #include "llama-moe-stream.h"
+ #include "llama-batch.h"
+ #include "llama-cparams.h"
+@@ -1783,6 +1784,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
+     h_nextn_src      (params.h_nextn_src),
+     w_scales         (params.w_scales),
+     mstream          (params.mstream),
++    member           (params.member),
+     samplers         (params.samplers),
+     cb_func          (params.cb),
+     res              (params.res),
+@@ -2411,6 +2413,26 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+          ggml_tensor * post_exp_norm,
+                float   post_exp_norm_eps) const {
+     const llm_arch arch = model.arch;
++
++    // a split's member (llama-moe-member.h) evaluates only the experts: this layer's graph goes into a graph of its
++    //   own, on the member's inputs (the expert input, the slots and the weights the client sent) in place of the
++    //   trunk's; what the routing below makes of them is never expanded. The trunk goes on from the FFN's input
++    ggml_tensor  * trunk = cur;
++    ggml_cgraph  * gf    = this->gf;
++    const llama_moe_member_graph * mg = nullptr;
++    if (member) {
++        mg = member->capture(ctx0, il, down_exps);
++        if (mg == nullptr) {
++            return trunk; // no expert of this layer is held here
++        }
++        gf                  = mg->gf;
++        cur                 = mg->x;
++        n_expert_used       = mg->k;
++        gate_inp_b          = nullptr;
++        probs_in            = mg->probs;
++        selected_experts_in = mg->slots;
++    }
++
+     const int64_t n_embd   = cur->ne[0];
+     const int64_t n_tokens = cur->ne[1];
+     const bool weight_before_ffn = arch == LLM_ARCH_LLAMA4; // for llama4, we apply the sigmoid-ed weights before the FFN
+@@ -2565,6 +2587,10 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+         cb(weights, "ffn_moe_weights_scaled", il);
+     }
+ 
++    if (mg) {
++        weights = mg->weights; // [1, n_expert_used, n_tokens]
++    }
++
+     //call early so that topk-moe can be used
+     ggml_build_forward_expand(gf, weights);
+ 
+@@ -2985,7 +3011,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+     // Use per-layer n_expert_used to bound the graph even during warmup (avoids
+     // the large-add-nodes issue for uniform arches; for Puzzle the per-layer
+     // value is correct). ref: https://github.com/ggml-org/llama.cpp/pull/14753
+-    const uint32_t n_expert_used_il = hparams.n_expert_used(il);
++    const uint32_t n_expert_used_il = mg ? mg->k : hparams.n_expert_used(il);
+     for (uint32_t i = 0; i < n_expert_used_il; ++i) {
+         cur_experts[i] = ggml_view_2d(ctx0, experts, n_embd, n_tokens, experts->nb[2], i*experts->nb[1]);
+ 
+@@ -3008,6 +3034,11 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+ 
+     cb(moe_out, "ffn_moe_out", il);
+ 
++    if (mg) {
++        member->captured(il, moe_out);
++        return trunk;
++    }
++
+     return moe_out;
+ }
+ 
+diff --git a/src/llama-graph.h b/src/llama-graph.h
+index 389804e33..e57b97dc3 100644
+--- a/src/llama-graph.h
++++ b/src/llama-graph.h
+@@ -26,6 +26,8 @@ struct llama_hadamard;
+ class llama_moe_cache;
+ struct llama_weight_scales;
+ 
++struct llama_moe_member;
++
+ struct llama_memory_context_i;
+ 
+ class llama_kv_cache_context;
+@@ -910,6 +912,9 @@ struct llm_graph_params {
+     // MoE expert SSD streaming state of the model, null when not enabled
+     llama_moe_stream * mstream = nullptr;
+ 
++    // a split's member (llama-moe-member.h): build_moe_ffn() hands it each layer's expert graph, null otherwise
++    llama_moe_member * member = nullptr;
++
+     std::map<llama_seq_id, llama_sampler *> samplers;
+ 
+     static bool samplers_equal(
+@@ -1189,6 +1194,8 @@ struct llm_graph_context {
+ 
+     llama_moe_stream * mstream;
+ 
++    llama_moe_member * member;
++
+     // MoE expert streaming read-ahead (LLAMA_MOE_STREAM_PREFETCH): the next layer's router applied to this layer's
+     // FFN input, re-normed with the next layer's weights, names most of the experts the next layer will choose.
+     // build_moe_stream_hint() sets moe_stream_hint to its top-k (or null when the read-ahead is off) and the
+diff --git a/src/llama-moe-member.cpp b/src/llama-moe-member.cpp
+new file mode 100644
+index 000000000..a2646b8b7
+--- /dev/null
++++ b/src/llama-moe-member.cpp
+@@ -0,0 +1,546 @@
++#include "llama-moe-member.h"
++
++#include "llama-context.h"
++#include "llama-impl.h"
++#include "llama-model.h"
++
++#include "ggml-alloc.h"
++#include "gguf.h"
++
++#include <algorithm>
++#include <cerrno>
++#include <cstring>
++#include <mutex>
++#include <stdexcept>
++#include <thread>
++#include <unordered_map>
++
++#if !defined(_WIN32)
++#include <fcntl.h>
++#include <unistd.h>
++#endif
++
++// the compute buffers that shapes of more than one row may hold together; past it the least recently used go
++static constexpr size_t MOE_MEMBER_SHAPES_MAX = 1024ull*1024*1024;
++
++// A longer request is evaluated this many rows at a time, so that a row's result is the same whatever rows come with
++// it. From 32 rows on, Metal's MUL_MAT_ID takes another kernel (ggml_metal_op_mul_mat_id_use_mm): it rounds the
++// activations to 16 bits, and it exists for some counts of experts a row only (a missing one ends the process)
++static constexpr int64_t MOE_MEMBER_ROWS_MAX = 31;
++
++// blk.<il>.<anything>_exps.<anything>
++static int32_t moe_member_layer_of(const std::string & name) {
++    int32_t il = -1;
++    if (sscanf(name.c_str(), "blk.%d.", &il) != 1 || name.find("_exps.") == std::string::npos) {
++        return -1;
++    }
++    return il;
++}
++
++llama_moe_member::llama_moe_member(llama_context * ctx, ggml_backend_dev_t dev) :
++    ctx(ctx), model(ctx->get_model()), backend(ggml_backend_dev_init(dev, nullptr)) {
++    if (!backend) {
++        throw std::runtime_error(format("failed to initialize %s", ggml_backend_dev_name(dev)));
++    }
++    if (!model.no_alloc()) {
++        throw std::runtime_error("a split member's model is loaded without its weights (no_alloc)");
++    }
++    if (model.hparams.n_expert == 0) {
++        throw std::runtime_error("the model has no experts");
++    }
++    if (!model.hdmd.rot.empty()) {
++        throw std::runtime_error("Hadamard-folded weights read the trunk's rotations, which a member does not hold");
++    }
++    buft     = ggml_backend_dev_buffer_type(dev);
++    n_embd   = model.hparams.n_embd;
++    n_expert = model.hparams.n_expert;
++}
++
++llama_moe_member::~llama_moe_member() = default;
++
++void llama_moe_member::place(const std::map<int32_t, std::vector<int32_t>> & layers) {
++    const size_t n_layer = model.layers.size();
++    experts.assign(n_layer, {});
++    slot_of.assign(n_layer, {});
++
++    for (const auto & [il, ids] : layers) {
++        if (ids.empty()) {
++            continue;
++        }
++        if (il < 0 || (size_t) il >= n_layer) {
++            throw std::runtime_error(format("the placement names layer %d; the model has %zu", il, n_layer));
++        }
++        experts[il] = ids;
++        slot_of[il].assign(n_expert, -1);
++        for (size_t s = 0; s < ids.size(); ++s) {
++            if (ids[s] < 0 || ids[s] >= n_expert || slot_of[il][ids[s]] != -1) {
++                throw std::runtime_error(format("the placement's layer %d: expert %d is out of range or named twice", il, ids[s]));
++            }
++            slot_of[il][ids[s]] = (int32_t) s;
++        }
++    }
++
++    std::map<int32_t, std::vector<ggml_tensor *>> tensors;
++    for (const auto & [name, t] : model.tensors_by_name) {
++        const int32_t il = moe_member_layer_of(name);
++        if (il < 0 || (size_t) il >= n_layer || experts[il].empty()) {
++            continue;
++        }
++        const int last = ggml_n_dims(t) - 1;
++        if (t->ne[last] != n_expert) {
++            throw std::runtime_error(format("%s: its last dimension (%d) is not the %d experts", name.c_str(), (int) t->ne[last], (int) n_expert));
++        }
++        if (t->view_src != nullptr) {
++            throw std::runtime_error(format("%s is a view of another tensor", name.c_str()));
++        }
++        // the slabs of the placed experts only; nothing was allocated for this tensor
++        t->ne[last] = (int64_t) experts[il].size();
++        t->nb[1] = ggml_row_size(t->type, t->ne[0]);
++        t->nb[2] = t->nb[1]*t->ne[1];
++        t->nb[3] = t->nb[2]*t->ne[2];
++        t->buffer = nullptr;
++        t->data   = nullptr;
++        size_experts += ggml_nbytes(t);
++        tensors[il].push_back(t);
++        placed.insert(t);
++    }
++
++    const size_t align = ggml_backend_buft_get_alignment(buft);
++    for (const auto & [il, ids] : layers) {
++        if (ids.empty()) {
++            continue;
++        }
++        const auto it = tensors.find(il);
++        if (it == tensors.end()) {
++            throw std::runtime_error(format("the placement names layer %d, which has no expert tensors", il));
++        }
++        size_t size = 0;
++        for (ggml_tensor * t : it->second) {
++            size += GGML_PAD(ggml_backend_buft_get_alloc_size(buft, t), align);
++        }
++        ggml_backend_buffer_ptr buf { ggml_backend_buft_alloc_buffer(buft, size) };
++        if (!buf) {
++            throw std::runtime_error(format("failed to allocate %.1f MiB for layer %d's experts", size/1048576.0, il));
++        }
++        ggml_backend_buffer_set_usage(buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
++        ggml_tallocr talloc = ggml_tallocr_new(buf.get());
++        for (ggml_tensor * t : it->second) {
++            if (ggml_tallocr_alloc(&talloc, t) != GGML_STATUS_SUCCESS) {
++                throw std::runtime_error(format("failed to place %s", t->name));
++            }
++        }
++        size_bufs += ggml_backend_buffer_get_size(buf.get());
++        bufs.push_back(std::move(buf));
++    }
++}
++
++bool llama_moe_member::load(const std::vector<std::string> & paths, int n_threads, const std::atomic<bool> * stop) {
++#if defined(_WIN32)
++    GGML_UNUSED(paths);
++    GGML_UNUSED(n_threads);
++    GGML_UNUSED(stop);
++    throw std::runtime_error("a split member is not built for Windows");
++#else
++    struct slab {
++        ggml_tensor * t;
++        size_t        dst;
++        size_t        size;
++        int           fd;
++        size_t        offs;
++    };
++    std::vector<slab> slabs;
++
++    std::unordered_map<std::string, ggml_tensor *> want;
++    for (const auto & [name, t] : model.tensors_by_name) {
++        if (placed.count(t)) {
++            want[name] = t;
++        }
++    }
++
++    struct fds_t {
++        std::vector<int> v;
++        ~fds_t() { for (int fd : v) { close(fd); } }
++    } fds;
++
++    size_t size_max = 0;
++    for (const std::string & path : paths) {
++        ggml_context * ctx_meta = nullptr;
++        gguf_context_ptr gguf { gguf_init_from_file(path.c_str(), { /*.no_alloc =*/ true, /*.ctx =*/ &ctx_meta }) };
++        ggml_context_ptr meta { ctx_meta };
++        if (!gguf) {
++            throw std::runtime_error(format("%s: not a GGUF this build reads", path.c_str()));
++        }
++        const int fd = open(path.c_str(), O_RDONLY);
++        if (fd < 0) {
++            throw std::runtime_error(format("%s: %s", path.c_str(), strerror(errno)));
++        }
++        fds.v.push_back(fd);
++#if defined(__APPLE__)
++        // the experts are read once and stay wired: a copy in the page cache would only press on them
++        fcntl(fd, F_NOCACHE, 1);
++#endif
++        for (int64_t i = 0; i < gguf_get_n_tensors(gguf.get()); ++i) {
++            const char * name = gguf_get_tensor_name(gguf.get(), i);
++            const auto it = want.find(name);
++            if (it == want.end()) {
++                continue;
++            }
++            ggml_tensor * t  = it->second;
++            const size_t  nb = gguf_get_tensor_size(gguf.get(), i)/n_expert;
++            const auto  & ids = experts[moe_member_layer_of(name)];
++            if (gguf_get_tensor_type(gguf.get(), i) != t->type || nb*n_expert != gguf_get_tensor_size(gguf.get(), i) ||
++                nb*ids.size() != ggml_nbytes(t)) {
++                throw std::runtime_error(format("%s in %s is not the tensor the model's header names", name, path.c_str()));
++            }
++            const size_t offs = gguf_get_data_offset(gguf.get()) + gguf_get_tensor_offset(gguf.get(), i);
++            for (size_t s = 0; s < ids.size(); ++s) {
++                slabs.push_back({ t, s*nb, nb, fd, offs + ids[s]*nb });
++            }
++            size_max = std::max(size_max, nb);
++            want.erase(it);
++        }
++    }
++    if (!want.empty()) {
++        throw std::runtime_error(format("%s is in none of the model's files", want.begin()->first.c_str()));
++    }
++
++    constexpr size_t page = 16384;
++
++    std::atomic<size_t> next { 0 };
++    std::mutex          err_mtx;
++    std::string         err;
++    std::atomic<bool>   failed { false };
++
++    std::vector<std::thread> workers;
++    for (int w = 0; w < std::max(1, n_threads); ++w) {
++        workers.emplace_back([&]() {
++            void * staging = nullptr;
++            if (posix_memalign(&staging, page, GGML_PAD(size_max, page) + 2*page) != 0) {
++                std::lock_guard<std::mutex> lock(err_mtx);
++                err    = "out of memory for the loader's staging";
++                failed = true;
++                return;
++            }
++            for (size_t i = next++; i < slabs.size() && !failed && !(stop && *stop); i = next++) {
++                const slab & s = slabs[i];
++                const size_t lo   = s.offs & ~(page - 1); // uncached reads want page-aligned offsets
++                const size_t head = s.offs - lo;
++                const size_t need = head + s.size;
++                const size_t len  = GGML_PAD(need, page);
++                size_t got = 0;
++                while (got < need) {
++                    const ssize_t r = pread(s.fd, (char *) staging + got, len - got, lo + got);
++                    if (r < 0 && errno == EINTR) {
++                        continue;
++                    }
++                    if (r <= 0) {
++                        std::lock_guard<std::mutex> lock(err_mtx);
++                        err    = format("reading %s: %s", s.t->name, r == 0 ? "the file ends early" : strerror(errno));
++                        failed = true;
++                        break;
++                    }
++                    got += r;
++                }
++                if (!failed) {
++                    ggml_backend_tensor_set(s.t, (char *) staging + head, s.dst, s.size);
++                }
++            }
++            free(staging);
++        });
++    }
++    for (auto & w : workers) {
++        w.join();
++    }
++    if (failed) {
++        throw std::runtime_error(err);
++    }
++    return !(stop && *stop);
++#endif
++}
++
++const llama_moe_member_graph * llama_moe_member::capture(ggml_context * ctx0, int il, const ggml_tensor * down_exps) {
++    if (cur == nullptr || il < 0 || (size_t) il >= cur->layers.size() || placed.count(down_exps) == 0) {
++        return nullptr;
++    }
++    llama_moe_member_graph & g = cur->layers[il];
++    if (g.gf != nullptr) {
++        throw std::runtime_error(format("layer %d evaluates its experts twice in this architecture: not built", il));
++    }
++    g.k       = cur_k;
++    g.gf      = ggml_new_graph_custom(cur->ctx_gf.get(), 256, false);
++    g.x       = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, cur_rows);
++    g.slots   = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, cur_k, cur_rows);
++    g.weights = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, cur_k, cur_rows);
++    g.probs   = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_expert, cur_rows);
++    for (ggml_tensor * t : { g.x, g.slots, g.weights }) {
++        ggml_set_input(t);
++    }
++    return &g;
++}
++
++void llama_moe_member::captured(int il, ggml_tensor * out) {
++    llama_moe_member_graph & g = cur->layers[il];
++    ggml_set_output(out);
++    ggml_build_forward_expand(g.gf, out);
++    g.out = out;
++}
++
++llama_moe_member::shape & llama_moe_member::get_shape(int64_t k, int64_t n_rows) {
++    const auto key = std::make_pair(k, n_rows);
++    const auto it  = shapes.find(key);
++    if (it != shapes.end()) {
++        it->second.last_use = ++tick;
++        return it->second;
++    }
++
++    shape sh;
++    sh.layers.resize(model.layers.size());
++    sh.ctx_gf.reset(ggml_init({
++        /*.mem_size   =*/ model.layers.size()*(ggml_graph_overhead_custom(256, false) + ggml_tensor_overhead()),
++        /*.mem_buffer =*/ nullptr,
++        /*.no_alloc   =*/ true,
++    }));
++    cur      = &sh;
++    cur_k    = k;
++    cur_rows = n_rows;
++    try {
++        sh.res = ctx->graph_build_member(this);
++    } catch (...) {
++        cur = nullptr;
++        throw;
++    }
++    cur = nullptr;
++
++    // one buffer for the shape: the layers run one at a time, so each lays its tensors out from the buffer's start
++    const size_t align = ggml_backend_buft_get_alignment(buft);
++    const auto for_each_own = [&](llama_moe_member_graph & g, auto && fn) {
++        for (ggml_tensor * t : { g.x, g.slots, g.weights }) {
++            fn(t);
++        }
++        for (int i = 0; i < ggml_graph_n_nodes(g.gf); ++i) {
++            fn(ggml_graph_node(g.gf, i));
++        }
++    };
++
++    size_t size = 0;
++    for (size_t il = 0; il < sh.layers.size(); ++il) {
++        llama_moe_member_graph & g = sh.layers[il];
++        if (experts[il].empty()) {
++            continue;
++        }
++        if (g.out == nullptr) {
++            throw std::runtime_error(format("the model's graph never evaluates layer %zu's experts", il));
++        }
++        if (g.out->type != GGML_TYPE_F32 || g.out->ne[0] != n_embd || g.out->ne[1] != n_rows || !ggml_is_contiguous(g.out)) {
++            throw std::runtime_error(format("layer %zu's expert graph ends in an unexpected shape", il));
++        }
++        std::set<const ggml_tensor *> own;
++        size_t need = 0;
++        for_each_own(g, [&](ggml_tensor * t) {
++            own.insert(t);
++            if (t->view_src == nullptr) {
++                need += GGML_PAD(ggml_backend_buft_get_alloc_size(buft, t), align);
++            }
++        });
++        for (int i = 0; i < ggml_graph_n_nodes(g.gf); ++i) {
++            const ggml_tensor * node = ggml_graph_node(g.gf, i);
++            for (const ggml_tensor * src : node->src) {
++                if (src != nullptr && own.count(src) == 0 && placed.count(src) == 0) {
++                    throw std::runtime_error(format("layer %zu's expert graph reads %s, which a member does not hold", il, src->name));
++                }
++            }
++            if (!ggml_backend_supports_op(backend.get(), node)) {
++                throw std::runtime_error(format("%s cannot run %s of layer %zu's expert graph", ggml_backend_name(backend.get()), ggml_op_name(node->op), il));
++            }
++        }
++        size = std::max(size, need);
++    }
++
++    // make room: a shape of one row is small and stays
++    const auto held = [&]() {
++        size_t n = 0;
++        for (const auto & [key, s] : shapes) {
++            n += key.second > 1 ? ggml_backend_buffer_get_size(s.buf.get()) : 0;
++        }
++        return n;
++    };
++    while (n_rows > 1 && held() + size > MOE_MEMBER_SHAPES_MAX) {
++        auto oldest = shapes.end();
++        for (auto i = shapes.begin(); i != shapes.end(); ++i) {
++            if (i->first.second > 1 && (oldest == shapes.end() || i->second.last_use < oldest->second.last_use)) {
++                oldest = i;
++            }
++        }
++        if (oldest == shapes.end()) {
++            break;
++        }
++        shapes.erase(oldest);
++    }
++
++    sh.buf.reset(ggml_backend_buft_alloc_buffer(buft, size));
++    if (!sh.buf) {
++        throw std::runtime_error(format("failed to allocate %.1f MiB to compute %d rows", size/1048576.0, (int) n_rows));
++    }
++    for (size_t il = 0; il < sh.layers.size(); ++il) {
++        if (sh.layers[il].gf == nullptr) {
++            continue;
++        }
++        ggml_tallocr talloc = ggml_tallocr_new(sh.buf.get());
++        for_each_own(sh.layers[il], [&](ggml_tensor * t) {
++            const ggml_status st = t->view_src != nullptr ? ggml_backend_view_init(t) : ggml_tallocr_alloc(&talloc, t);
++            if (st != GGML_STATUS_SUCCESS) {
++                throw std::runtime_error(format("failed to place %s", t->name));
++            }
++        });
++    }
++    sh.last_use = ++tick;
++    return shapes.emplace(key, std::move(sh)).first->second;
++}
++
++void llama_moe_member::eval(int32_t il, int64_t k, int64_t n_rows, const int32_t * ids, const float * weights, const float * x, float * y) {
++    if (n_rows > MOE_MEMBER_ROWS_MAX) {
++        for (int64_t r = 0; r < n_rows; r += MOE_MEMBER_ROWS_MAX) {
++            eval(il, k, std::min(MOE_MEMBER_ROWS_MAX, n_rows - r), ids + r*k, weights + r*k, x + r*n_embd, y + r*n_embd);
++        }
++        return;
++    }
++
++    // the asked pairs of each row, in the order the client named them; the expert matmuls take no hole, so the
++    // graph is as wide as the row that asks most
++    int64_t k_max = 0;
++    for (int64_t r = 0; r < n_rows; ++r) {
++        int64_t n = 0;
++        for (int64_t j = 0; j < k; ++j) {
++            n += ids[r*k + j] >= 0;
++        }
++        k_max = std::max(k_max, n);
++    }
++    if (k_max == 0) {
++        std::memset(y, 0, n_rows*n_embd*sizeof(float));
++        return;
++    }
++    if (il < 0 || (size_t) il >= experts.size() || k_max > (int64_t) experts[il].size()) {
++        throw std::runtime_error(format("layer %d does not hold %d experts here", il, (int) k_max));
++    }
++
++    buf_slots  .resize(n_rows*k_max);
++    buf_weights.resize(n_rows*k_max);
++    bool all_asked = true;
++    for (int64_t r = 0; r < n_rows; ++r) {
++        int32_t * s = buf_slots  .data() + r*k_max;
++        float   * w = buf_weights.data() + r*k_max;
++        int64_t n = 0;
++        for (int64_t j = 0; j < k; ++j) {
++            const int32_t id = ids[r*k + j];
++            if (id < 0) {
++                continue;
++            }
++            const int32_t slot = id < n_expert ? slot_of[il][id] : -1;
++            if (slot < 0) {
++                throw std::runtime_error(format("layer %d expert %d is not held here", il, id));
++            }
++            s[n] = slot;
++            w[n] = weights[r*k + j];
++            n++;
++        }
++        all_asked = all_asked && n > 0;
++        // a row that asks fewer: other slots at weight 0, each once (Metal's matmul takes a slot once a row)
++        for (int32_t slot = 0; n < k_max; ++slot) {
++            if (std::find(s, s + n, slot) == s + n) {
++                s[n] = slot;
++                w[n] = 0.0f;
++                n++;
++            }
++        }
++    }
++
++    llama_moe_member_graph & g = get_shape(k_max, n_rows).layers[il];
++    ggml_backend_tensor_set(g.x,       x,                  0, ggml_nbytes(g.x));
++    ggml_backend_tensor_set(g.slots,   buf_slots.data(),   0, ggml_nbytes(g.slots));
++    ggml_backend_tensor_set(g.weights, buf_weights.data(), 0, ggml_nbytes(g.weights));
++    if (ggml_backend_graph_compute(backend.get(), g.gf) != GGML_STATUS_SUCCESS) {
++        throw std::runtime_error(format("the backend failed to compute layer %d", il));
++    }
++    ggml_backend_tensor_get(g.out, y, 0, ggml_nbytes(g.out));
++
++    if (!all_asked) {
++        for (int64_t r = 0; r < n_rows; ++r) {
++            if (std::all_of(ids + r*k, ids + (r + 1)*k, [](int32_t id) { return id < 0; })) {
++                std::memset(y + r*n_embd, 0, n_embd*sizeof(float));
++            }
++        }
++    }
++}
++
++//
++// interface (llama-ext.h)
++//
++
++template <typename F>
++static bool moe_member_guard(std::string & err, F && fn) {
++    try {
++        return fn();
++    } catch (const std::exception & e) {
++        err = e.what();
++        return false;
++    }
++}
++
++llama_moe_member * llama_moe_member_init(
++        llama_context * ctx, ggml_backend_dev_t dev, const std::map<int32_t, std::vector<int32_t>> & experts, std::string & err) {
++    std::unique_ptr<llama_moe_member> m;
++    const bool ok = moe_member_guard(err, [&]() {
++        m = std::make_unique<llama_moe_member>(ctx, dev);
++        m->place(experts);
++        return true;
++    });
++    return ok ? m.release() : nullptr;
++}
++
++void llama_moe_member_free(llama_moe_member * m) {
++    delete m;
++}
++
++bool llama_moe_member_load(
++        llama_moe_member * m, const std::vector<std::string> & paths, int n_threads, const std::atomic<bool> * stop, std::string & err) {
++    return moe_member_guard(err, [&]() {
++        if (!m->load(paths, n_threads, stop)) {
++            err = "stopped";
++            return false;
++        }
++        return true;
++    });
++}
++
++bool llama_moe_member_warmup(llama_moe_member * m, int32_t k_max, std::string & err) {
++    return moe_member_guard(err, [&]() {
++        std::vector<float>   x(m->n_embd, 0.0f);
++        std::vector<float>   y(m->n_embd);
++        std::vector<float>   w(k_max, 1.0f);
++        for (int32_t k = 1; k <= k_max; ++k) {
++            for (size_t il = 0; il < m->experts.size(); ++il) {
++                if ((int32_t) m->experts[il].size() >= k) {
++                    m->eval((int32_t) il, k, 1, m->experts[il].data(), w.data(), x.data(), y.data());
++                }
++            }
++        }
++        return true;
++    });
++}
++
++bool llama_moe_member_eval(
++        llama_moe_member * m, int32_t il, int64_t k, int64_t n_rows,
++        const int32_t * ids, const float * weights, const float * x, float * y, std::string & err) {
++    return moe_member_guard(err, [&]() {
++        m->eval(il, k, n_rows, ids, weights, x, y);
++        return true;
++    });
++}
++
++size_t llama_moe_member_size(const llama_moe_member * m) {
++    size_t n = m->size_bufs;
++    for (const auto & [key, s] : m->shapes) {
++        n += ggml_backend_buffer_get_size(s.buf.get());
++    }
++    return n;
++}
+diff --git a/src/llama-moe-member.h b/src/llama-moe-member.h
+new file mode 100644
+index 000000000..03acc3f02
+--- /dev/null
++++ b/src/llama-moe-member.h
+@@ -0,0 +1,101 @@
++#pragma once
++
++#include "llama-ext.h"
++#include "llama-graph.h"
++
++#include "ggml-cpp.h"
++
++#include <atomic>
++#include <map>
++#include <memory>
++#include <set>
++#include <string>
++#include <vector>
++
++// A split's member (rig + Mac split, 2026-12-22): this machine holds a placement's experts of a streamed MoE model
++// and answers, a layer at a time, with the weighted sum of the ones it is asked for. It has no trunk, no cache and
++// no session.
++//
++// THE EXPERT GRAPH IS THE MODEL'S OWN. The model is loaded without its weights (no_alloc) and its architecture's
++// graph builder runs once for a request's shape (k pairs a row, n_rows rows). llm_graph_context::build_moe_ffn()
++// asks capture() for every MoE layer it is called for and builds that layer's experts, with the call's own
++// activation, clamps, biases, scales and precisions, on the member's inputs and into a graph of the layer's own.
++// Everything the builder makes around them is metadata that is never allocated or computed. So a new architecture
++// needs no code here; what it needs is a gate of its own.
++//
++// THE EXPERT TENSORS ARE THE MODEL'S OWN TOO, cut to the placed experts: the last dimension of every
++// blk.<layer>.*_exps.* tensor becomes the number of experts held, in the placement's order (a SLOT), so whatever the
++// builder looks up by a weight's tensor (its precision, its scale) is found.
++
++// one layer's expert graph at one shape
++struct llama_moe_member_graph {
++    int64_t k = 0; // pairs a row
++
++    ggml_cgraph * gf = nullptr;
++
++    // inputs
++    ggml_tensor * x       = nullptr; // F32 [n_embd, n_rows]
++    ggml_tensor * slots   = nullptr; // I32 [k, n_rows]
++    ggml_tensor * weights = nullptr; // F32 [1, k, n_rows]
++
++    ggml_tensor * probs   = nullptr; // F32 [n_expert, n_rows]: stands in for the router's scores, never in the graph
++
++    ggml_tensor * out     = nullptr; // F32 [n_embd, n_rows]
++};
++
++struct llama_moe_member {
++    llama_moe_member(llama_context * ctx, ggml_backend_dev_t dev);
++    ~llama_moe_member();
++
++    // cut the model's expert tensors to the placed ones and allocate them (one buffer a layer)
++    void place(const std::map<int32_t, std::vector<int32_t>> & experts);
++
++    // read the placed experts from the model's files; false when stop was raised
++    bool load(const std::vector<std::string> & paths, int n_threads, const std::atomic<bool> * stop);
++
++    // the graph (and its buffer) of a shape; built on first use, the least recently used wide ones dropped
++    struct shape {
++        ggml_context_ptr                    ctx_gf;
++        std::unique_ptr<llm_graph_result>   res; // owns the graph's tensors
++        std::vector<llama_moe_member_graph> layers;
++        ggml_backend_buffer_ptr             buf;
++        uint64_t                            last_use = 0;
++    };
++    shape & get_shape(int64_t k, int64_t n_rows);
++
++    void eval(int32_t il, int64_t k, int64_t n_rows, const int32_t * ids, const float * weights, const float * x, float * y);
++
++    // called by build_moe_ffn(): the inputs and the graph of layer il, null when no expert of these tensors is held
++    const llama_moe_member_graph * capture(ggml_context * ctx0, int il, const ggml_tensor * down_exps);
++    void captured(int il, ggml_tensor * out);
++
++    llama_context     * ctx;
++    const llama_model & model;
++
++    ggml_backend_ptr           backend;
++    ggml_backend_buffer_type_t buft;
++
++    int64_t n_embd   = 0;
++    int64_t n_expert = 0;
++
++    std::vector<std::vector<int32_t>> experts; // [n_layer][slot] -> expert id
++    std::vector<std::vector<int32_t>> slot_of; // [n_layer][expert] -> slot, -1 = not held; empty: no expert held
++
++    std::set<const ggml_tensor *>        placed;
++    std::vector<ggml_backend_buffer_ptr> bufs;
++
++    size_t size_experts = 0; // bytes of the placed experts' weights
++    size_t size_bufs    = 0; // ... as allocated
++
++    std::map<std::pair<int64_t, int64_t>, shape> shapes;
++    uint64_t tick = 0;
++
++    // the shape being built
++    shape * cur      = nullptr;
++    int64_t cur_rows = 0;
++    int64_t cur_k    = 0;
++
++    // eval's scratch
++    std::vector<int32_t> buf_slots;
++    std::vector<float>   buf_weights;
++};
+diff --git a/tools/CMakeLists.txt b/tools/CMakeLists.txt
+index 57d53df25..03da7ca98 100644
+--- a/tools/CMakeLists.txt
++++ b/tools/CMakeLists.txt
+@@ -46,4 +46,7 @@ else()
+         add_subdirectory(tuning)
+     endif()
+     add_subdirectory(results)
++    if (UNIX)
++        add_subdirectory(split-member)
++    endif()
+ endif()
+diff --git a/tools/split-member/CMakeLists.txt b/tools/split-member/CMakeLists.txt
+new file mode 100644
+index 000000000..94343ac1c
+--- /dev/null
++++ b/tools/split-member/CMakeLists.txt
+@@ -0,0 +1,26 @@
++# a split's member machine (rig + Mac split): POSIX only
++
++set(SPLIT_COMMIT_H ${CMAKE_CURRENT_BINARY_DIR}/split-commit.h)
++add_custom_target(split-commit
++    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${SPLIT_COMMIT_H} -P ${CMAKE_CURRENT_SOURCE_DIR}/split-commit.cmake
++    BYPRODUCTS ${SPLIT_COMMIT_H})
++
++set(TARGET split-member)
++add_executable(${TARGET} split-member.cpp)
++add_dependencies(${TARGET} split-commit)
++target_include_directories(${TARGET} PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/vendor)
++target_link_libraries(${TARGET} PRIVATE llama vendor::hash Threads::Threads)
++target_compile_features(${TARGET} PRIVATE cxx_std_17)
++
++if(LLAMA_TOOLS_INSTALL)
++    install(TARGETS ${TARGET} RUNTIME)
++endif()
++
++# holds split-wire.h to the protocol's Python reference: ouroboros dev/moe_stream/split/wire_vectors.py writes the vectors
++add_executable(test-split-wire test-split-wire.cpp)
++target_compile_features(test-split-wire PRIVATE cxx_std_17)
++
++# the machine's own llama.cpp on a request trace, which a member's replies are compared with
++add_executable(split-reference split-reference.cpp)
++target_link_libraries(split-reference PRIVATE llama)
++target_compile_features(split-reference PRIVATE cxx_std_17)
+diff --git a/tools/split-member/split-commit.cmake b/tools/split-member/split-commit.cmake
+new file mode 100644
+index 000000000..730fee910
+--- /dev/null
++++ b/tools/split-member/split-commit.cmake
+@@ -0,0 +1,13 @@
++# writes split-commit.h: the tree's full commit, which the split's handshake compares, and whether the sources differ
++# from it. Run at every build, so a commit made after cmake's configuration is not missed
++execute_process(COMMAND git rev-parse HEAD          WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE RES)
++execute_process(COMMAND git status --porcelain -uno WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE CHANGES)
++if (NOT RES EQUAL 0)
++    message(FATAL_ERROR "split-member states its tree's commit in the handshake: build it from a git checkout")
++endif()
++if (CHANGES STREQUAL "")
++    set(DIRTY 0)
++else()
++    set(DIRTY 1)
++endif()
++file(CONFIGURE OUTPUT ${OUT} CONTENT "#pragma once\n#define SPLIT_COMMIT \"${COMMIT}\"\n#define SPLIT_DIRTY ${DIRTY}\n" @ONLY)
+diff --git a/tools/split-member/split-member.cpp b/tools/split-member/split-member.cpp
+new file mode 100644
+index 000000000..71e4415bd
+--- /dev/null
++++ b/tools/split-member/split-member.cpp
+@@ -0,0 +1,1320 @@
++// split-member: a split's member machine (rig + Mac split, 2026-12-22)
++//
++// It holds a placement's experts of a streamed MoE model in this machine's memory and answers a rig's EVAL requests,
++// one layer at a time, with the weighted sum of the experts asked for. The wire is split-wire.h (ouroboros
++// dev/moe_stream/split/PROTOCOL.md); the experts are evaluated by llama_moe_member (src/llama-moe-member.h), with the
++// model's own graph.
++//
++//   split-member --model <part 1 of the GGUF> --placement <file> --rig <address>:<port> --address <this machine's>
++//   split-member --model ... --placement ... --check          the checks before a start, and nothing else
++//
++// THE MEMBER DIALS, the rig listens (the operator, 2026-12-22). It connects from its own address, on the interface that
++// has it, and after a connection ends it dials again: a rig's boot makes two connections (the preflight's and the
++// loader's), and a rig restarted after a loss finds the experts still in memory. A lost link parks the rig's engine
++// until an operator restarts it; nothing here resumes a run. It never listens, so no firewall rule is needed for it.
++//
++// It refuses to start (exit 3) when the experts would not fit beside what is wired now, or when a model server
++// answers on this machine (--refuse-if-port). --stay answers handshakes with that reason (NOT_READY) instead.
++//
++// Exit codes: 0 stopped, 1 failed (files that do not fit together included), 2 wrong arguments, 3 refused to start.
++
++#include "split-wire.h"
++#include "split-commit.h"
++
++#include "ggml-backend.h"
++#include "gguf.h"
++#include "ggml-cpp.h"
++#include "llama-ext.h"
++#include "llama.h"
++
++#include <hash/hash.h>
++#include <nlohmann/json.hpp>
++
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <ifaddrs.h>
++#include <net/if.h>
++#include <netdb.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <sys/socket.h>
++#include <sys/uio.h>
++#include <unistd.h>
++
++#if defined(__APPLE__)
++#include <mach/mach.h>
++#include <mach/mach_host.h>
++#include <pthread/qos.h>
++#include <sys/sysctl.h>
++#endif
++
++#include <algorithm>
++#include <atomic>
++#include <cerrno>
++#include <chrono>
++#include <climits>
++#include <cmath>
++#include <csignal>
++#include <cstdarg>
++#include <cstdio>
++#include <cstdlib>
++#include <ctime>
++#include <fstream>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <sstream>
++#include <string>
++#include <thread>
++#include <vector>
++
++using json = nlohmann::ordered_json;
++namespace sw = split_wire;
++
++static std::atomic<bool> g_stop { false };
++
++static void on_signal(int) {
++    g_stop = true;
++}
++
++static int64_t now_us() {
++    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++static void say(const char * fmt, ...) {
++    static std::mutex mtx;
++    std::lock_guard<std::mutex> lock(mtx);
++    char stamp[32];
++    const time_t t = time(nullptr);
++    struct tm tm;
++    localtime_r(&t, &tm);
++    strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S", &tm);
++    printf("%s ", stamp);
++    va_list ap;
++    va_start(ap, fmt);
++    vprintf(fmt, ap);
++    va_end(ap);
++    printf("\n");
++    fflush(stdout);
++}
++
++// a start that is refused: exit 3
++struct refused_start : std::runtime_error {
++    using std::runtime_error::runtime_error;
++};
++
++// ------------------------------------------------------------------------------------------------- arguments
++
++struct options {
++    std::string model;
++    std::string placement;
++    std::string rig;
++    std::string address; // this machine's, on the link to the rig
++    std::string lock;
++    std::string pidfile;
++    std::string commit = SPLIT_COMMIT;
++    std::string device;
++    int      member       = 0;
++    uint32_t max_rows     = 512;
++    int      load_threads = 8;
++    int64_t  margin_mib   = 10240;
++    // A core that sleeps between a decode's requests wakes slowly and answers at a low clock: with a request every 2 ms
++    // or so, a round trip of 1.88 ms (p50) against 1.16 with the receive spinning (2026-12-22, M1 Ultra). A decode's
++    // longest pauses (a slow local load, the end of a token) are tens of ms, so it spins through them; an idle rig
++    // pings once a second, so an idle member spins a tenth of the time
++    int64_t  spin_us      = 100000;
++    std::vector<int> refuse_ports = { 8008 };
++    bool     check = false;
++    bool     stay  = false;
++};
++
++[[noreturn]] static void usage(const std::string & why) {
++    if (!why.empty()) {
++        fprintf(stderr, "split-member: %s\n\n", why.c_str());
++    }
++    fprintf(stderr,
++        "usage: split-member --model GGUF --placement FILE (--rig HOST:PORT --address ADDR | --check)\n"
++        "  --member N          which entry of the placement this machine is (0)\n"
++        "  --rig HOST:PORT     where the rig listens; dialled again whenever a connection has ended\n"
++        "  --address ADDR      this machine's address on the link to the rig: the connection stays on its interface\n"
++        "  --max-rows N        the most rows a request may carry (512)\n"
++        "  --margin-mib N      wired memory to leave free under the limit (10240)\n"
++        "  --refuse-if-port N  refuse to start while something listens on this port here (8008); 0: no such check\n"
++        "  --lock FILE         hold this lock file while running; refuse to start if it exists\n"
++        "  --pidfile FILE      write the process id here\n"
++        "  --stay              when refused, answer handshakes with the reason instead of exiting\n"
++        "  --check             run the checks before a start and exit\n"
++        "  --device NAME       the ggml device (the first GPU, else the CPU)\n"
++        "  --load-threads N    readers of the model's files (8)\n"
++        "  --spin-us N         busy-wait this long for the next request before sleeping (100000)\n"
++        "  --tree-commit HEX   state this streaming-tree commit in the handshake (this build's: %s)\n",
++        SPLIT_COMMIT);
++    exit(why.empty() ? 0 : 2);
++}
++
++static options parse(int argc, char ** argv) {
++    options o;
++    bool ports_given = false;
++    for (int i = 1; i < argc; ++i) {
++        const std::string a = argv[i];
++        const auto value = [&]() -> std::string {
++            if (i + 1 >= argc) {
++                usage(a + " needs a value");
++            }
++            return argv[++i];
++        };
++        const auto number = [&](int64_t lo, int64_t hi) -> int64_t {
++            const std::string v = value();
++            char * end = nullptr;
++            errno = 0;
++            const long long n = strtoll(v.c_str(), &end, 10);
++            if (errno || end == v.c_str() || *end || n < lo || n > hi) {
++                usage(a + ": " + v + " is not a number in " + std::to_string(lo) + ".." + std::to_string(hi));
++            }
++            return n;
++        };
++        if      (a == "--model")          { o.model        = value(); }
++        else if (a == "--placement")      { o.placement    = value(); }
++        else if (a == "--rig")            { o.rig          = value(); }
++        else if (a == "--address")        { o.address      = value(); }
++        else if (a == "--lock")           { o.lock         = value(); }
++        else if (a == "--pidfile")        { o.pidfile      = value(); }
++        else if (a == "--tree-commit")    { o.commit       = value(); }
++        else if (a == "--device")         { o.device       = value(); }
++        else if (a == "--member")         { o.member       = number(0, 65535); }
++        else if (a == "--max-rows")       { o.max_rows     = number(1, 65536); }
++        else if (a == "--load-threads")   { o.load_threads = number(1, 64); }
++        else if (a == "--margin-mib")     { o.margin_mib   = number(0, INT32_MAX); }
++        else if (a == "--spin-us")        { o.spin_us      = number(0, INT32_MAX); }
++        else if (a == "--refuse-if-port") {
++            if (!ports_given) {
++                o.refuse_ports.clear();
++                ports_given = true;
++            }
++            const int p = number(0, 65535);
++            if (p) {
++                o.refuse_ports.push_back(p);
++            }
++        }
++        else if (a == "--check")          { o.check = true; }
++        else if (a == "--stay")           { o.stay  = true; }
++        else if (a == "--help" || a == "-h") { usage(""); }
++        else { usage("unknown argument " + a); }
++    }
++    if (o.model.empty() || o.placement.empty()) {
++        usage("--model and --placement are required");
++    }
++    if (!o.check && (o.rig.empty() || o.address.empty())) {
++        usage("--rig and --address are required (or --check)");
++    }
++    return o;
++}
++
++// ------------------------------------------------------------------------------------------------- the files
++
++template <size_t N>
++static std::array<uint8_t, N> unhex(const std::string & s, const char * what) {
++    std::array<uint8_t, N> out {};
++    if (s.size() != 2*N || s.find_first_not_of("0123456789abcdef") != std::string::npos) {
++        throw std::runtime_error(std::string(what) + " '" + s + "' is not " + std::to_string(2*N) + " lowercase hex digits");
++    }
++    for (size_t i = 0; i < N; ++i) {
++        out[i] = (uint8_t) std::stoi(s.substr(2*i, 2), nullptr, 16);
++    }
++    return out;
++}
++
++static std::array<uint8_t, 32> unhex_sha256(const std::string & s, const char * what) {
++    if (s.rfind("sha256:", 0) != 0) {
++        throw std::runtime_error(std::string(what) + " '" + s + "' is not sha256:<hex>");
++    }
++    return unhex<32>(s.substr(7), what);
++}
++
++struct placement_file {
++    std::string hash;
++    std::string fingerprint;
++    uint32_t    n_embd        = 0;
++    uint32_t    n_expert      = 0;
++    uint32_t    n_expert_used = 0;
++    uint64_t    bytes         = 0; // this member's
++    uint32_t    n_held        = 0;
++    std::map<int32_t, std::vector<int32_t>> layers;
++};
++
++// moe-split-placement/1, as ouroboros dev/moe_stream/split/placement.py defines it: the hash is recomputed here
++static placement_file read_placement(const std::string & path, int member) {
++    std::ifstream f(path);
++    if (!f) {
++        throw std::runtime_error(path + ": " + strerror(errno));
++    }
++    const json p = json::parse(f);
++    const std::string format = p.at("format");
++    if (format != "moe-split-placement/1") {
++        throw std::runtime_error(path + ": format " + format + ", not moe-split-placement/1");
++    }
++    const std::string mode = p.at("mode");
++    if (mode != "activations") {
++        throw std::runtime_error(path + ": mode " + mode + "; a member evaluates experts in mode activations");
++    }
++    placement_file out;
++    out.hash          = p.at("hash");
++    out.fingerprint   = p.at("model").at("fingerprint");
++    out.n_embd        = p.at("model").at("n_embd");
++    out.n_expert      = p.at("model").at("n_expert");
++    out.n_expert_used = p.at("model").at("n_expert_used");
++
++    const json & members = p.at("members");
++    if (member >= (int) members.size()) {
++        throw std::runtime_error(path + " has " + std::to_string(members.size()) + " member(s), no member " + std::to_string(member));
++    }
++    std::ostringstream text;
++    text << format << "\nfingerprint " << out.fingerprint << "\nmode " << mode
++         << "\nbudget_bytes " << p.at("budget").at("bytes").get<uint64_t>() << "\n";
++    for (size_t i = 0; i < members.size(); ++i) {
++        text << "member " << i << "\n";
++        std::map<int32_t, std::vector<int32_t>> layers;
++        for (const auto & [block, ids] : members[i].at("layers").items()) {
++            layers[std::stoi(block)] = ids.get<std::vector<int32_t>>();
++        }
++        for (const auto & [block, ids] : layers) {
++            text << "layer " << block;
++            for (int32_t id : ids) {
++                text << " " << id;
++            }
++            text << "\n";
++        }
++        if ((int) i == member) {
++            out.bytes  = members[i].at("bytes");
++            out.layers = std::move(layers);
++        }
++    }
++    const std::string t = text.str();
++    const std::string got = "sha256:" + hash_sha256_hex(t.data(), t.size());
++    if (got != out.hash) {
++        throw std::runtime_error(path + ": its hash says " + out.hash + ", its contents " + got);
++    }
++    for (const auto & [block, ids] : out.layers) {
++        out.n_held += ids.size();
++    }
++    return out;
++}
++
++// every part of the model whose first part is given, as llama.cpp names them
++static std::vector<std::string> model_parts(const std::string & first) {
++    gguf_context_ptr g { gguf_init_from_file(first.c_str(), { true, nullptr }) };
++    if (!g) {
++        throw std::runtime_error(first + ": not a GGUF this build reads");
++    }
++    const int64_t kid = gguf_find_key(g.get(), "split.count");
++    const int n = kid < 0 ? 1 : gguf_get_val_u16(g.get(), kid);
++    if (n <= 1) {
++        return { first };
++    }
++    char prefix[PATH_MAX];
++    if (llama_split_prefix(prefix, sizeof(prefix), first.c_str(), 0, n) <= 0) {
++        throw std::runtime_error(first + " is not the first of the model's " + std::to_string(n) + " parts");
++    }
++    std::vector<std::string> out;
++    for (int i = 0; i < n; ++i) {
++        char path[PATH_MAX];
++        llama_split_path(path, sizeof(path), prefix, i, n);
++        out.push_back(path);
++    }
++    return out;
++}
++
++// gguf-model-fingerprint/1 (placement.py): the header's tensors and the first 64 KiB of each
++static std::string fingerprint(const std::vector<std::string> & parts) {
++    constexpr size_t sample = 65536;
++    std::map<std::string, std::string> lines;
++    std::string arch;
++    std::vector<uint8_t> head(sample);
++    for (const std::string & path : parts) {
++        ggml_context * ctx_meta = nullptr;
++        gguf_context_ptr g { gguf_init_from_file(path.c_str(), { true, &ctx_meta }) };
++        ggml_context_ptr meta { ctx_meta };
++        if (!g) {
++            throw std::runtime_error(path + ": missing, or not a GGUF this build reads");
++        }
++        if (arch.empty()) {
++            const int64_t kid = gguf_find_key(g.get(), "general.architecture");
++            if (kid < 0) {
++                throw std::runtime_error(path + " names no architecture");
++            }
++            arch = gguf_get_val_str(g.get(), kid);
++        }
++        const int fd = open(path.c_str(), O_RDONLY);
++        if (fd < 0) {
++            throw std::runtime_error(path + ": " + strerror(errno));
++        }
++        for (int64_t i = 0; i < gguf_get_n_tensors(g.get()); ++i) {
++            const char * name = gguf_get_tensor_name(g.get(), i);
++            const ggml_tensor * t = ggml_get_tensor(meta.get(), name);
++            const size_t size = gguf_get_tensor_size(g.get(), i);
++            const size_t n    = std::min(size, sample);
++            const off_t  offs = gguf_get_data_offset(g.get()) + gguf_get_tensor_offset(g.get(), i);
++            if (pread(fd, head.data(), n, offs) != (ssize_t) n) {
++                close(fd);
++                throw std::runtime_error(path + ": cannot read " + name);
++            }
++            std::ostringstream line;
++            line << "tensor " << name << " " << (int) gguf_get_tensor_type(g.get(), i) << " ";
++            for (int d = 0; d < ggml_n_dims(t); ++d) {
++                line << (d ? "," : "") << t->ne[d];
++            }
++            line << " " << size << " " << hash_sha256_hex(head.data(), n) << "\n";
++            lines[name] = line.str();
++        }
++        close(fd);
++    }
++    std::string text = "gguf-model-fingerprint/1\narch " + arch + "\n";
++    for (const auto & [name, line] : lines) {
++        text += line;
++    }
++    return "sha256:" + hash_sha256_hex(text.data(), text.size());
++}
++
++// ------------------------------------------------------------------------------------------------- this machine
++
++struct memory_now {
++    uint64_t wired     = 0; // wired by the whole machine
++    uint64_t limit     = 0; // what the GPU may wire (0: this system has no such limit)
++    uint64_t available = 0; // free, or freed without a write to swap
++    uint64_t footprint = 0; // this process
++};
++
++static memory_now read_memory() {
++    memory_now m;
++#if defined(__APPLE__)
++    vm_statistics64_data_t vm;
++    mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
++    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t) &vm, &n) == KERN_SUCCESS) {
++        const uint64_t page = vm_kernel_page_size;
++        m.wired     = (uint64_t) vm.wire_count*page;
++        m.available = ((uint64_t) vm.free_count + vm.external_page_count + vm.purgeable_count)*page; // free_count has the speculative pages
++    }
++    int64_t mib = 0;
++    size_t  len = sizeof(mib);
++    if (sysctlbyname("iogpu.wired_limit_mb", &mib, &len, nullptr, 0) == 0 && mib > 0) {
++        m.limit = (uint64_t) mib << 20;
++    } else {
++        uint64_t total = 0;
++        len = sizeof(total);
++        sysctlbyname("hw.memsize", &total, &len, nullptr, 0);
++        m.limit = total/4*3; // the system's default
++    }
++    task_vm_info_data_t ti;
++    mach_msg_type_number_t tn = TASK_VM_INFO_COUNT;
++    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t) &ti, &tn) == KERN_SUCCESS) {
++        m.footprint = ti.phys_footprint;
++    }
++#else
++    std::ifstream f("/proc/meminfo");
++    std::string key, unit;
++    uint64_t kib;
++    while (f >> key >> kib && std::getline(f, unit)) {
++        if (key == "MemAvailable:") {
++            m.available = kib*1024;
++        }
++    }
++#endif
++    return m;
++}
++
++static double gib(uint64_t b) {
++    return b/1073741824.0;
++}
++
++// something listens on the port, on any address of this machine
++static bool port_taken(int port) {
++    const int fd = socket(AF_INET, SOCK_STREAM, 0);
++    if (fd < 0) {
++        return false;
++    }
++    sockaddr_in a {};
++    a.sin_family = AF_INET;
++    a.sin_port   = htons(port);
++    // answering on loopback is the usual case; a listener on one other address shows as a bind that fails
++    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    bool taken = connect(fd, (sockaddr *) &a, sizeof(a)) == 0;
++    close(fd);
++    if (!taken) {
++        const int fb = socket(AF_INET, SOCK_STREAM, 0);
++        a.sin_addr.s_addr = htonl(INADDR_ANY);
++        taken = bind(fb, (sockaddr *) &a, sizeof(a)) != 0 && errno == EADDRINUSE;
++        close(fb);
++    }
++    return taken;
++}
++
++// room for the shapes' compute buffers beside the experts (llama-moe-member.cpp keeps the wide ones under 1 GiB)
++static constexpr uint64_t COMPUTE_RESERVE = 1ull << 30;
++
++static void check_start(const options & o, uint64_t need) {
++    for (int port : o.refuse_ports) {
++        if (port_taken(port)) {
++            throw refused_start("a server is up on port " + std::to_string(port) + " of this machine (the website's model server uses 8008): "
++                    "a split run needs the machine to itself");
++        }
++    }
++    const uint64_t want   = need + COMPUTE_RESERVE;
++    const uint64_t margin = (uint64_t) o.margin_mib << 20;
++    // the system takes some seconds to give back what a process that just ended had wired: ask again before refusing
++    for (int left = 15; ; --left) {
++        const memory_now m = read_memory();
++        char why[512] = "";
++        if (m.limit && m.wired + want + margin > m.limit) {
++            snprintf(why, sizeof(why), "the experts do not fit: %.1f GiB wired now + %.1f GiB to hold + %.1f GiB of margin is over the wired limit of %.1f GiB",
++                    gib(m.wired), gib(want), gib(margin), gib(m.limit));
++        } else if (want > m.available) {
++            snprintf(why, sizeof(why), "the experts do not fit: %.1f GiB to hold, %.1f GiB available without swapping", gib(want), gib(m.available));
++        }
++        if (!why[0] || left == 0 || g_stop) {
++            say("MEMORY experts %.2f GiB + %.2f for compute; wired now %.2f, limit %.2f, margin %.2f; available %.2f",
++                    gib(need), gib(COMPUTE_RESERVE), gib(m.wired), gib(m.limit), gib(margin), gib(m.available));
++            if (why[0]) {
++                throw refused_start(why);
++            }
++            return;
++        }
++        sleep(1);
++    }
++}
++
++// a file only one process holds: made with this process's id, removed on the way out. One that a member killed before
++// it could remove it left behind is taken over; anyone else's is theirs
++struct lock_file {
++    std::string path;
++    bool held = false;
++
++    void take(const std::string & p) {
++        int fd = open(p.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0644);
++        if (fd < 0) {
++            if (errno != EEXIST) {
++                throw std::runtime_error(p + ": " + strerror(errno));
++            }
++            std::ifstream f(p);
++            std::string who;
++            std::getline(f, who);
++            int pid = 0;
++            if (sscanf(who.c_str(), "split-member pid %d", &pid) != 1 || pid <= 0 || kill(pid, 0) == 0 || errno != ESRCH) {
++                throw refused_start("the lock " + p + " is held: " + who);
++            }
++            say("LOCK %s was left by a member that is gone (pid %d): taken over", p.c_str(), pid);
++            unlink(p.c_str());
++            fd = open(p.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0644);
++            if (fd < 0) {
++                throw std::runtime_error(p + ": " + strerror(errno));
++            }
++        }
++        path = p;
++        held = true;
++        const std::string text = "split-member pid " + std::to_string(getpid()) + "\n";
++        const bool ok = write(fd, text.data(), text.size()) == (ssize_t) text.size();
++        close(fd);
++        if (!ok) {
++            throw std::runtime_error("cannot write " + p);
++        }
++    }
++
++    ~lock_file() {
++        if (held) {
++            unlink(path.c_str());
++        }
++    }
++};
++
++struct pid_file {
++    std::string path;
++
++    void write(const std::string & p) {
++        if (!p.empty()) {
++            std::ofstream(p) << getpid() << "\n";
++            path = p;
++        }
++    }
++
++    ~pid_file() {
++        if (!path.empty()) {
++            unlink(path.c_str());
++        }
++    }
++};
++
++// ------------------------------------------------------------------------------------------------- counters
++
++// log-spaced buckets 2 % apart: a percentile is within 2 % of the sample's
++struct histogram {
++    static constexpr int N = 1000;
++    std::array<uint64_t, N> count {};
++    uint64_t n    = 0;
++    uint64_t sum  = 0;
++    int64_t  most = 0;
++
++    void add(int64_t us) {
++        const int b = us < 1 ? 0 : std::min(N - 1, (int) std::ceil(std::log((double) us)/std::log(1.02)));
++        count[b]++;
++        n++;
++        sum += us;
++        most = std::max(most, us);
++    }
++    int64_t at(double p) const {
++        const uint64_t rank = std::max<uint64_t>(1, (uint64_t) std::ceil(p/100*n));
++        uint64_t seen = 0;
++        for (int b = 0; b < N; ++b) {
++            seen += count[b];
++            if (seen >= rank) {
++                return std::min<int64_t>(most, (int64_t) std::llround(std::pow(1.02, b)));
++            }
++        }
++        return most;
++    }
++    json to_json() const {
++        if (n == 0) {
++            return { { "n", 0 } };
++        }
++        return { { "n", n }, { "mean", (double) sum/n }, { "p50", at(50) }, { "p99", at(99) }, { "p99_9", at(99.9) }, { "max", most } };
++    }
++};
++
++struct counters {
++    std::mutex mtx;
++    uint64_t connections = 0, ready = 0, requests = 0, rows = 0, pairs = 0, bytes_in = 0, bytes_out = 0, idle_drops = 0;
++    std::map<std::string, uint64_t> refusals, errors;
++    histogram compute;                  // a request, last byte in to first byte out
++    std::map<int, histogram> by_pairs;  // the same for one-row requests, by the pairs they ask
++};
++
++// ------------------------------------------------------------------------------------------------- the connection
++
++struct link_down : std::runtime_error {
++    using std::runtime_error::runtime_error;
++};
++
++struct connection {
++    int         fd;
++    std::string peer;
++    int64_t     spin_us;
++    int64_t     last_us;
++    uint64_t    in  = 0;
++    uint64_t    out = 0;
++
++    connection(int fd, std::string peer, int64_t spin_us) : fd(fd), peer(std::move(peer)), spin_us(spin_us), last_us(now_us()) {
++        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
++        const int one = 1;
++        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++#if defined(SO_NOSIGPIPE)
++        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
++#endif
++    }
++    ~connection() { close(fd); }
++
++    connection(const connection &) = delete;
++    connection & operator=(const connection &) = delete;
++
++    void wait(short events, int64_t deadline_us, const char * what) {
++        const int64_t now = now_us();
++        if (now >= deadline_us) {
++            throw link_down(std::string("no progress ") + what + " by the deadline");
++        }
++        if (now - last_us < spin_us) {
++            return;
++        }
++        pollfd p { fd, events, 0 };
++        poll(&p, 1, (int) std::min<int64_t>(200, (deadline_us - now)/1000 + 1));
++    }
++
++    // the first bytes of the next frame's header; false when stop was raised, or after silence_us with nothing
++    enum class next { FRAME, STOP, SILENCE };
++    next wait_frame(int64_t silence_us) {
++        const int64_t until = now_us() + silence_us;
++        while (true) {
++            if (g_stop) {
++                return next::STOP;
++            }
++            char c;
++            const ssize_t r = recv(fd, &c, 1, MSG_PEEK);
++            if (r > 0) {
++                last_us = now_us();
++                return next::FRAME;
++            }
++            if (r == 0) {
++                throw link_down("the client closed the connection");
++            }
++            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
++                throw link_down(std::string("receive: ") + strerror(errno));
++            }
++            if (now_us() >= until) {
++                return next::SILENCE;
++            }
++            wait(POLLIN, until, "waiting");
++        }
++    }
++
++    void read(void * dst, size_t n, int64_t deadline_us, const char * what) {
++        size_t got = 0;
++        while (got < n) {
++            const ssize_t r = recv(fd, (char *) dst + got, n - got, 0);
++            if (r > 0) {
++                got += r;
++                last_us = now_us();
++            } else if (r == 0) {
++                throw link_down(std::string("closed ") + what + " (" + std::to_string(got) + " of " + std::to_string(n) + " bytes)");
++            } else if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
++                wait(POLLIN, deadline_us, what);
++            } else {
++                throw link_down(std::string(what) + ": " + strerror(errno));
++            }
++        }
++        in += n;
++    }
++
++    void send(uint8_t type, uint32_t seq, const void * a, size_t na, const void * b, size_t nb, int64_t deadline_us) {
++        uint8_t head[sw::HEADER_SIZE];
++        sw::encode_header(head, { type, seq, (uint32_t) (na + nb) });
++        iovec v[3] = { { head, sizeof(head) }, { const_cast<void *>(a), na }, { const_cast<void *>(b), nb } };
++        int i = 0;
++        while (true) {
++            while (i < 3 && v[i].iov_len == 0) {
++                i++;
++            }
++            if (i == 3) {
++                break;
++            }
++            msghdr m {};
++            m.msg_iov    = v + i;
++            m.msg_iovlen = 3 - i;
++#if defined(MSG_NOSIGNAL)
++            ssize_t r = sendmsg(fd, &m, MSG_NOSIGNAL);
++#else
++            ssize_t r = sendmsg(fd, &m, 0);
++#endif
++            if (r < 0) {
++                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
++                    wait(POLLOUT, deadline_us, "sending");
++                    continue;
++                }
++                throw link_down(std::string("send: ") + strerror(errno));
++            }
++            out += r;
++            for (; r > 0; ) {
++                const size_t n = std::min<size_t>(r, v[i].iov_len);
++                v[i].iov_base = (char *) v[i].iov_base + n;
++                v[i].iov_len -= n;
++                r -= n;
++                if (v[i].iov_len == 0) {
++                    i++;
++                }
++            }
++        }
++        last_us = now_us();
++    }
++
++    void send(uint8_t type, uint32_t seq, const sw::bytes & body, int64_t deadline_us) {
++        send(type, seq, body.data(), body.size(), nullptr, 0, deadline_us);
++    }
++};
++
++struct endpoint {
++    sockaddr_storage addr {};
++    socklen_t        len = 0;
++};
++
++static endpoint parse_endpoint(const std::string & text, bool port_needed = true) {
++    std::string host = text, port;
++    if (port_needed) {
++        const size_t c = text.rfind(':');
++        if (c == std::string::npos || c + 1 == text.size()) {
++            usage(text + " is not <IP address>:<port>");
++        }
++        host = text.substr(0, c);
++        port = text.substr(c + 1);
++        if (host.size() > 2 && host.front() == '[' && host.back() == ']') {
++            host = host.substr(1, host.size() - 2);
++        }
++    }
++    addrinfo hints {}, * res = nullptr;
++    hints.ai_flags    = AI_NUMERICHOST | AI_NUMERICSERV;
++    hints.ai_socktype = SOCK_STREAM;
++    if (host.empty() || getaddrinfo(host.c_str(), port.empty() ? nullptr : port.c_str(), &hints, &res) != 0) {
++        usage(text + " is not an IP address" + (port_needed ? " and a port" : ""));
++    }
++    endpoint e;
++    memcpy(&e.addr, res->ai_addr, res->ai_addrlen);
++    e.len = res->ai_addrlen;
++    freeaddrinfo(res);
++    const bool any = e.addr.ss_family == AF_INET ? ((sockaddr_in *) &e.addr)->sin_addr.s_addr == htonl(INADDR_ANY)
++                                                 : IN6_IS_ADDR_UNSPECIFIED(&((sockaddr_in6 *) &e.addr)->sin6_addr);
++    if (any) {
++        usage(text + ": name one address, never every interface");
++    }
++    return e;
++}
++
++// the interface that has this address now, "" when none does (its cable is out)
++static std::string interface_of(const endpoint & e) {
++    ifaddrs * all = nullptr;
++    if (getifaddrs(&all) != 0) {
++        throw std::runtime_error(std::string("getifaddrs: ") + strerror(errno));
++    }
++    std::string name;
++    for (const ifaddrs * i = all; i != nullptr && name.empty(); i = i->ifa_next) {
++        if (i->ifa_addr == nullptr || i->ifa_addr->sa_family != e.addr.ss_family) {
++            continue;
++        }
++        const bool same = e.addr.ss_family == AF_INET
++            ? ((const sockaddr_in *) i->ifa_addr)->sin_addr.s_addr == ((const sockaddr_in *) &e.addr)->sin_addr.s_addr
++            : IN6_ARE_ADDR_EQUAL(&((const sockaddr_in6 *) i->ifa_addr)->sin6_addr, &((const sockaddr_in6 *) &e.addr)->sin6_addr);
++        if (same) {
++            name = i->ifa_name;
++        }
++    }
++    freeifaddrs(all);
++    return name;
++}
++
++// macOS routes by its service order, not by the source address: without this the link's traffic can leave by Wi-Fi
++static bool keep_on_interface(int fd, int family, const std::string & name) {
++#if defined(__APPLE__)
++    const unsigned idx = if_nametoindex(name.c_str());
++    return (family == AF_INET6 ? setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &idx, sizeof(idx))
++                               : setsockopt(fd, IPPROTO_IP,   IP_BOUND_IF,   &idx, sizeof(idx))) == 0;
++#else
++    (void) fd; (void) family; (void) name;
++    return true;
++#endif
++}
++
++// ------------------------------------------------------------------------------------------------- the server
++
++struct server {
++    const options & o;
++
++    std::mutex   id_mtx;
++    sw::identity id;     // not_ready and the sizes change when the experts are in
++
++    llama_moe_member * member = nullptr;                      // set before id says ready
++    std::vector<std::vector<uint8_t>> held;                   // [layer][expert]
++
++    counters     count;
++    const time_t started = time(nullptr);
++    std::vector<uint64_t> body; // of 8-byte words: an EVAL's arrays are aligned in it
++    std::vector<float>    y;
++
++    explicit server(const options & o) : o(o) {}
++
++    sw::identity identity_now() {
++        std::lock_guard<std::mutex> lock(id_mtx);
++        return id;
++    }
++
++    json stats(const connection * c) {
++        std::lock_guard<std::mutex> lock(count.mtx);
++        json by = json::object();
++        for (const auto & [n, h] : count.by_pairs) {
++            by[std::to_string(n)] = h.to_json();
++        }
++        const memory_now m = read_memory();
++        return {
++            { "connections", count.connections },
++            { "ready",       count.ready },
++            { "refusals",    count.refusals },
++            { "requests",    count.requests },
++            { "rows",        count.rows },
++            { "pairs",       count.pairs },
++            { "compute_us",  count.compute.to_json() },
++            { "compute_us_by_pairs", by },
++            { "bytes_in",    count.bytes_in  + (c ? c->in  : 0) },
++            { "bytes_out",   count.bytes_out + (c ? c->out : 0) },
++            { "errors",      count.errors },
++            { "idle_drops",  count.idle_drops },
++            { "member_bytes", member ? llama_moe_member_size(member) : 0 },
++            { "wired_bytes",  m.wired },
++            { "footprint_bytes", m.footprint },
++            { "pid",         (int) getpid() },
++            { "uptime_s",    (int64_t) (time(nullptr) - started) },
++        };
++    }
++
++    static void send_error(connection & c, uint32_t seq, uint16_t code, const std::string & message) {
++        try {
++            c.send(sw::MSG_ERROR, seq, sw::encode(sw::error { code, message }), now_us() + sw::MIN_DEADLINE_MS*1000);
++        } catch (const link_down &) {
++            // the connection ends either way
++        }
++    }
++
++    // HELLO, then READY (true) or REFUSE
++    bool handshake(connection & c, sw::hello & hello) {
++        const int64_t by = now_us() + sw::DEFAULT_DEADLINE_MS*1000;
++        uint8_t head[sw::HEADER_SIZE];
++        std::vector<uint8_t> buf(sw::HANDSHAKE_MAX_BODY);
++        uint32_t seq = 0;
++        sw::refuse no;
++        const sw::identity me = identity_now();
++        try {
++            c.read(head, sizeof(head), by, "reading a HELLO");
++            const sw::header h = sw::decode_header(head, sw::HANDSHAKE_MAX_BODY);
++            seq = h.seq;
++            c.read(buf.data(), h.size, by, "reading a HELLO");
++            if (h.type != sw::MSG_HELLO) {
++                throw sw::violation(sw::ERR_BAD_SEQUENCE, std::string("the first frame must be HELLO, got ") + sw::msg_name(h.type));
++            }
++            const uint16_t version = sw::hello_version(buf.data(), h.size);
++            if (version != me.version) {
++                no = sw::version_refusal(version, me);
++            } else {
++                hello = sw::decode_hello(buf.data(), h.size);
++                no    = sw::check_hello(hello, me, /*busy =*/ "");
++            }
++        } catch (const sw::violation & e) {
++            violated(c, seq, e);
++            return false;
++        }
++        const int64_t reply_by = now_us() + sw::DEFAULT_DEADLINE_MS*1000;
++        if (no.check) {
++            {
++                std::lock_guard<std::mutex> lock(count.mtx);
++                count.refusals[sw::check_name(no.check)]++;
++            }
++            say("REFUSE %s %s (member %s; client %s): %s", c.peer.c_str(), sw::check_name(no.check),
++                    no.expected.empty() ? "-" : no.expected.c_str(), no.got.empty() ? "-" : no.got.c_str(), no.reason.c_str());
++            c.send(sw::MSG_REFUSE, seq, sw::encode(no), reply_by);
++            return false;
++        }
++        sw::ready r;
++        r.version          = me.version;
++        r.n_embd           = me.n_embd;
++        r.experts_resident = me.experts_resident;
++        r.max_rows         = me.max_rows;
++        r.bytes_wired      = me.bytes_wired;
++        r.build_id         = me.build_id;
++        r.device           = me.device;
++        c.send(sw::MSG_READY, seq, sw::encode(r), reply_by);
++        {
++            std::lock_guard<std::mutex> lock(count.mtx);
++            count.ready++;
++        }
++        say("READY %s client='%s' deadline=%ums keepalive=%ums max_rows=%u", c.peer.c_str(), hello.client_id.c_str(),
++                hello.deadline_ms, hello.keepalive_ms, hello.max_rows);
++        return true;
++    }
++
++    void violated(connection & c, uint32_t seq, const sw::violation & e) {
++        {
++            std::lock_guard<std::mutex> lock(count.mtx);
++            count.errors[sw::error_name(e.code)]++;
++        }
++        say("ERROR %s %s: %s", c.peer.c_str(), sw::error_name(e.code), e.what());
++        send_error(c, seq, e.code, e.what());
++    }
++
++    void answer_eval(connection & c, const sw::header & h, const sw::hello & hello, int64_t t0) {
++        const sw::eval_view q = sw::decode_eval((const uint8_t *) body.data(), h.size, hello.n_embd, hello.k_max, hello.max_rows);
++        int pairs = 0;
++        for (uint32_t r = 0; r < q.n_rows; ++r) {
++            const int32_t * ids = q.ids + (size_t) r*q.k;
++            for (int j = 0; j < q.k; ++j) {
++                const int32_t e = ids[j];
++                if (e == -1) {
++                    continue;
++                }
++                if (e < -1) {
++                    throw sw::violation(sw::ERR_BAD_REQUEST, "an id below -1");
++                }
++                if (std::find(ids, ids + j, e) != ids + j) {
++                    throw sw::violation(sw::ERR_BAD_REQUEST, "an id asked twice in one row");
++                }
++                if (q.layer >= held.size() || (size_t) e >= held[q.layer].size() || !held[q.layer][e]) {
++                    throw sw::violation(sw::ERR_NOT_PLACED, "layer " + std::to_string(q.layer) + " expert " + std::to_string(e) + " is not placed here");
++                }
++                pairs++;
++            }
++        }
++        y.resize((size_t) q.n_rows*hello.n_embd);
++        std::string err;
++        if (!llama_moe_member_eval(member, q.layer, q.k, q.n_rows, q.ids, q.weights, q.x, y.data(), err)) {
++            throw sw::violation(sw::ERR_INTERNAL, err);
++        }
++        uint8_t fixed[sw::RESULT_FIXED];
++        const int64_t us = now_us() - t0;
++        sw::encode_result_fixed(fixed, q.layer, q.n_rows, (uint32_t) std::min<int64_t>(us, UINT32_MAX));
++        c.send(sw::MSG_RESULT, h.seq, fixed, sizeof(fixed), y.data(), y.size()*sizeof(float), now_us() + (int64_t) hello.deadline_ms*1000);
++        std::lock_guard<std::mutex> lock(count.mtx);
++        count.requests++;
++        count.rows  += q.n_rows;
++        count.pairs += pairs;
++        count.compute.add(us);
++        if (q.n_rows == 1) {
++            count.by_pairs[pairs].add(us);
++        }
++    }
++
++    void serve(connection & c) {
++        sw::hello hello;
++        uint64_t n_eval = 0;
++        try {
++            if (!handshake(c, hello)) {
++                return;
++            }
++            const int64_t  silence_us = ((int64_t) hello.deadline_ms + 2ll*hello.keepalive_ms)*1000;
++            const uint64_t max_body   = sw::eval_body_size(hello.max_rows, hello.k_max, hello.n_embd);
++            body.resize(max_body/8 + 1);
++            while (true) {
++                const auto what = c.wait_frame(silence_us);
++                if (what == connection::next::STOP) {
++                    send_error(c, 0, sw::ERR_STOPPING, "the member is stopping");
++                    say("STOPPING told %s", c.peer.c_str());
++                    return;
++                }
++                if (what == connection::next::SILENCE) {
++                    {
++                        std::lock_guard<std::mutex> lock(count.mtx);
++                        count.idle_drops++;
++                    }
++                    say("CLOSE %s: silent for %lld ms", c.peer.c_str(), (long long) silence_us/1000);
++                    return;
++                }
++                uint32_t seq = 0;
++                try {
++                    uint8_t head[sw::HEADER_SIZE];
++                    const int64_t by = now_us() + (int64_t) hello.deadline_ms*1000;
++                    c.read(head, sizeof(head), by, "reading a frame");
++                    std::memcpy(&seq, head + 8, 4);
++                    const sw::header h = sw::decode_header(head, (uint32_t) std::min<uint64_t>(max_body, UINT32_MAX));
++                    c.read(body.data(), h.size, by, "reading a frame's body");
++                    const int64_t t0 = now_us();
++                    if ((h.type == sw::MSG_PING || h.type == sw::MSG_STATS || h.type == sw::MSG_BYE) && h.size != 0) {
++                        throw sw::violation(sw::ERR_BAD_FRAME, std::string(sw::msg_name(h.type)) + " carries a body");
++                    }
++                    const int64_t reply_by = t0 + (int64_t) hello.deadline_ms*1000;
++                    switch (h.type) {
++                        case sw::MSG_EVAL:
++                            answer_eval(c, h, hello, t0);
++                            n_eval++;
++                            break;
++                        case sw::MSG_PING:
++                            c.send(sw::MSG_PONG, h.seq, {}, reply_by);
++                            break;
++                        case sw::MSG_STATS:
++                            {
++                                const std::string s = stats(&c).dump();
++                                c.send(sw::MSG_STATS_REPLY, h.seq, s.data(), s.size(), nullptr, 0, reply_by);
++                            } break;
++                        case sw::MSG_BYE:
++                            say("CLOSE %s: BYE after %llu EVALs", c.peer.c_str(), (unsigned long long) n_eval);
++                            return;
++                        default:
++                            throw sw::violation(sw::ERR_BAD_SEQUENCE, std::string(sw::msg_name(h.type)) + " is not a request after READY");
++                    }
++                } catch (const sw::violation & e) {
++                    violated(c, seq, e);
++                    return;
++                }
++            }
++        } catch (const link_down & e) {
++            say("CLOSE %s after %llu EVALs: %s", c.peer.c_str(), (unsigned long long) n_eval, e.what());
++        }
++    }
++
++    void take(int fd, const std::string & peer) {
++        {
++            std::lock_guard<std::mutex> lock(count.mtx);
++            count.connections++;
++        }
++        connection c(fd, peer, o.spin_us);
++        serve(c);
++        std::lock_guard<std::mutex> lock(count.mtx);
++        count.bytes_in  += c.in;
++        count.bytes_out += c.out;
++    }
++
++    static void nap(int ms) {
++        for (int i = 0; i < ms && !g_stop; i += 10) {
++            usleep(10000);
++        }
++    }
++
++    // one connect; an errno on failure
++    static int dial_once(const endpoint & rig, const endpoint & me, int & fd, std::string & ifname) {
++        fd = -1;
++        ifname = interface_of(me);
++        if (ifname.empty()) {
++            return EADDRNOTAVAIL;
++        }
++        fd = socket(rig.addr.ss_family, SOCK_STREAM, 0);
++        if (fd < 0 || !keep_on_interface(fd, rig.addr.ss_family, ifname) || bind(fd, (const sockaddr *) &me.addr, me.len) != 0) {
++            return errno;
++        }
++        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
++        if (connect(fd, (const sockaddr *) &rig.addr, rig.len) == 0) {
++            return 0;
++        }
++        if (errno != EINPROGRESS) {
++            return errno;
++        }
++        pollfd p { fd, POLLOUT, 0 };
++        if (poll(&p, 1, 1000) <= 0) {
++            return ETIMEDOUT;
++        }
++        int err = 0;
++        socklen_t len = sizeof(err);
++        getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
++        return err;
++    }
++
++    void dial() {
++        const endpoint rig = parse_endpoint(o.rig);
++        const endpoint me  = parse_endpoint(o.address, false);
++        if (rig.addr.ss_family != me.addr.ss_family) {
++            usage("--rig and --address are of different IP versions");
++        }
++        say("DIAL %s from %s", o.rig.c_str(), o.address.c_str());
++        int      last_err = 0;
++        uint64_t failed   = 0;
++        while (!g_stop) {
++            int fd = -1;
++            std::string ifname;
++            const int err = dial_once(rig, me, fd, ifname);
++            if (err) {
++                if (fd >= 0) {
++                    close(fd);
++                }
++                failed++;
++                if (err != last_err) {
++                    std::string why = ifname.empty() ? "no interface has " + o.address : strerror(err);
++#if defined(__APPLE__)
++                    if (err == EHOSTUNREACH) {
++                        why += " (the link is down, or macOS keeps this program off the local network: System Settings, "
++                               "Privacy & Security, Local Network)";
++                    }
++#endif
++                    say("DIAL %s: %s; trying again every 100 ms", o.rig.c_str(), why.c_str());
++                    last_err = err;
++                }
++                nap(100);
++                continue;
++            }
++            say("DIALED %s on %s after %llu failed dial(s)", o.rig.c_str(), ifname.c_str(), (unsigned long long) failed);
++            failed   = 0;
++            last_err = 0;
++            take(fd, o.rig);
++            nap(100);
++        }
++    }
++
++    // a request's latency is this thread's: the system must not put it on the efficiency cores
++    static void serving_thread() {
++#if defined(__APPLE__)
++        const int rc = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++        if (rc != 0) {
++            say("QOS not raised: %s", strerror(rc));
++        }
++#endif
++    }
++};
++
++// ------------------------------------------------------------------------------------------------- main
++
++static ggml_backend_dev_t pick_device(const std::string & name) {
++    if (!name.empty()) {
++        ggml_backend_dev_t d = ggml_backend_dev_by_name(name.c_str());
++        if (!d) {
++            throw std::runtime_error("no device " + name);
++        }
++        return d;
++    }
++    ggml_backend_dev_t d = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
++    return d ? d : ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
++}
++
++struct engine {
++    llama_model      * model  = nullptr;
++    llama_context    * ctx    = nullptr;
++    llama_moe_member * member = nullptr;
++
++    void open(const options & o, const placement_file & p) {
++        llama_model_params mp = llama_model_default_params();
++        mp.no_alloc  = true;
++        mp.load_mode = LLAMA_LOAD_MODE_NONE;
++        model = llama_model_load_from_file(o.model.c_str(), mp);
++        if (!model) {
++            throw std::runtime_error("the model's header does not load");
++        }
++        llama_context_params cp = llama_context_default_params();
++        cp.n_ctx = 256;
++        cp.n_batch = cp.n_ubatch = 32;
++        cp.n_seq_max = 1;
++        ctx = llama_init_from_model(model, cp);
++        if (!ctx) {
++            throw std::runtime_error("no context for the model's graph");
++        }
++        std::string err;
++        member = llama_moe_member_init(ctx, pick_device(o.device), p.layers, err);
++        if (!member) {
++            throw std::runtime_error(err);
++        }
++    }
++
++    ~engine() {
++        llama_moe_member_free(member);
++        llama_free(ctx);
++        llama_model_free(model);
++    }
++};
++
++static int run(const options & o) {
++    const placement_file p = read_placement(o.placement, o.member);
++
++    const int64_t t_fp = now_us();
++    const std::vector<std::string> parts = model_parts(o.model);
++    const std::string fp = fingerprint(parts);
++    if (fp != p.fingerprint) {
++        throw std::runtime_error("the placement was made for model " + p.fingerprint + "; " + o.model + " is " + fp);
++    }
++    say("MODEL %s (%zu parts, checked in %.1f s); PLACEMENT %s member %d: %u experts in %zu layers, %.2f GiB",
++            fp.c_str(), parts.size(), (now_us() - t_fp)/1e6, p.hash.c_str(), o.member, p.n_held, p.layers.size(), gib(p.bytes));
++
++    ggml_backend_dev_t dev = pick_device(o.device);
++
++    server s(o);
++    s.id.tree_commit       = unhex<20>(o.commit, "the tree commit");
++    s.id.model_fingerprint = unhex_sha256(p.fingerprint, "the model fingerprint");
++    s.id.placement_hash    = unhex_sha256(p.hash, "the placement hash");
++    s.id.member_index      = o.member;
++    s.id.n_embd            = p.n_embd;
++    s.id.k_max             = p.n_expert_used;
++    s.id.max_rows          = o.max_rows;
++    s.id.build_id          = std::string("split-member ") + SPLIT_COMMIT + (SPLIT_DIRTY ? "-dirty" : "");
++    s.id.device            = std::string(ggml_backend_dev_name(dev)) + " " + ggml_backend_dev_description(dev);
++    s.id.not_ready         = "still loading its experts";
++    if (o.commit != SPLIT_COMMIT || SPLIT_DIRTY) {
++        say("NOTE stating tree commit %s; this build is %s%s", o.commit.c_str(), SPLIT_COMMIT, SPLIT_DIRTY ? " with uncommitted changes" : "");
++    }
++
++    lock_file lock;
++    pid_file  pid;
++    bool refused = false;
++    try {
++        if (!o.lock.empty() && !o.check) {
++            lock.take(o.lock);
++        }
++        check_start(o, p.bytes);
++    } catch (const refused_start & e) {
++        if (!o.stay || o.check) {
++            throw;
++        }
++        say("REFUSED to start: %s; staying to say so", e.what());
++        s.id.not_ready = e.what();
++        refused = true;
++    }
++    if (o.check) {
++        say("CHECK passed");
++        return 0;
++    }
++
++    s.held.clear();
++    for (const auto & [layer, ids] : p.layers) {
++        if ((size_t) layer >= s.held.size()) {
++            s.held.resize(layer + 1);
++        }
++        s.held[layer].assign(p.n_expert, 0);
++        for (int32_t id : ids) {
++            s.held[layer][id] = 1;
++        }
++    }
++
++    pid.write(o.pidfile); // not before: a start that is refused leaves the running member's file alone
++
++    engine e;
++    std::string load_error;
++    std::thread loader;
++    if (!refused) {
++        loader = std::thread([&]() {
++            try {
++                const int64_t t0 = now_us();
++                e.open(o, p);
++                const int64_t t1 = now_us();
++                std::string err;
++                if (!llama_moe_member_load(e.member, parts, o.load_threads, &g_stop, err)) {
++                    throw std::runtime_error(err);
++                }
++                const int64_t t2 = now_us();
++                if (!llama_moe_member_warmup(e.member, p.n_expert_used, err)) {
++                    throw std::runtime_error(err);
++                }
++                const int64_t t3 = now_us();
++                const memory_now m = read_memory();
++                say("LOADED %u experts, %.2f GiB, in %.1f s (%.1f GB/s); header and buffers %.1f s, graphs %.1f s; member holds %.2f GiB, "
++                        "machine wired %.2f of %.2f GiB, footprint %.2f GiB",
++                        p.n_held, gib(p.bytes), (t2 - t1)/1e6, p.bytes/1e3/(t2 - t1), (t1 - t0)/1e6, (t3 - t2)/1e6,
++                        gib(llama_moe_member_size(e.member)), gib(m.wired), gib(m.limit), gib(m.footprint));
++                s.member = e.member;
++                std::lock_guard<std::mutex> g(s.id_mtx);
++                s.id.experts_resident = p.n_held;
++                s.id.bytes_wired      = llama_moe_member_size(e.member);
++                s.id.not_ready.clear();
++            } catch (const std::exception & ex) {
++                if (!g_stop) {
++                    load_error = ex.what();
++                    say("LOAD failed: %s", ex.what());
++                }
++                g_stop = true;
++            }
++        });
++    }
++
++    std::string serve_error;
++    try {
++        server::serving_thread();
++        s.dial();
++    } catch (const std::exception & ex) {
++        serve_error = ex.what();
++        g_stop = true;
++    }
++    if (loader.joinable()) {
++        loader.join();
++    }
++    say("STATS %s", s.stats(nullptr).dump().c_str());
++    if (!load_error.empty() || !serve_error.empty()) {
++        throw std::runtime_error(load_error.empty() ? serve_error : load_error);
++    }
++    say("STOPPED");
++    return 0;
++}
++
++int main(int argc, char ** argv) {
++    const options o = parse(argc, argv);
++
++    struct sigaction sa {};
++    sa.sa_handler = on_signal;
++    sigaction(SIGTERM, &sa, nullptr);
++    sigaction(SIGINT,  &sa, nullptr);
++    signal(SIGPIPE, SIG_IGN);
++
++    // Metal stops asking for its buffers' residency after 3 minutes without work: a member waits longer than that
++    setenv("GGML_METAL_RESIDENCY_KEEP_ALIVE_S", "2000000", 0);
++
++    llama_log_set([](ggml_log_level level, const char * text, void *) {
++        if (level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN) {
++            fputs(text, stderr);
++        }
++    }, nullptr);
++
++    int rc = 1;
++    try {
++        say("START split-member pid %d, tree %s%s", (int) getpid(), SPLIT_COMMIT, SPLIT_DIRTY ? "-dirty" : "");
++        llama_backend_init();
++        rc = run(o);
++    } catch (const refused_start & e) {
++        say("REFUSED to start: %s", e.what());
++        rc = 3;
++    } catch (const std::exception & e) {
++        say("FAILED: %s", e.what());
++        rc = 1;
++    }
++    llama_backend_free();
++    return rc;
++}
+diff --git a/tools/split-member/split-reference.cpp b/tools/split-member/split-reference.cpp
+new file mode 100644
+index 000000000..22d71cbeb
+--- /dev/null
++++ b/tools/split-member/split-reference.cpp
+@@ -0,0 +1,258 @@
++// split-reference: what this machine's own llama.cpp makes of a split's request trace, for a member to be held to
++//
++// It runs the whole streamed model (public API only, so it links to any build: the one that serves the model here),
++// one token a decode, and at every MoE layer puts the trace's record in place of what the run brought there: the
++// layer's expert input; the asked experts, where the router's own choice from that input differs; and the record's
++// weights, which are 0 for the pairs not asked. The run then evaluates the layer's experts and sums them with the
++// kernels and the fusions it always uses, and what it makes (ffn_moe_out) is the record's reference.
++//
++//   split-reference --model GGUF --trace TRACE --out REF [--slots N] [--tokens N] [--weights-name ffn_moe_weights_norm]
++//
++// TRACE: ouroboros dev/moe_stream/split/trace.py's "SPLTRC01". REF, little-endian: 64 bytes of header (char[8]
++// "SPLTREF1", u32 version 1, u32 n_embd, u64 records, zeros), then f32[n_embd] a record in the trace's order, then
++// u8 a record: 0 not run, 1 run with the router's own choice, 2 run with the trace's experts forced over it
++
++#include "ggml-backend.h"
++#include "llama.h"
++
++#include <cerrno>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <map>
++#include <set>
++#include <string>
++#include <vector>
++
++struct trace_header {
++    char     magic[8];
++    uint32_t version, n_embd, k, n_tok;
++    uint64_t records;
++    uint8_t  rest[128 - 32];
++};
++static_assert(sizeof(trace_header) == 128, "the trace's header");
++
++struct ref_header {
++    char     magic[8];
++    uint32_t version, n_embd;
++    uint64_t records;
++    uint8_t  rest[64 - 24];
++};
++static_assert(sizeof(ref_header) == 64, "the reference's header");
++
++struct record {
++    uint32_t seq;
++    int32_t  layer, token, n_tok;
++    std::vector<int32_t> ids;
++    std::vector<float>   weights, x, y;
++    int  flag = 0;
++    bool done = false;
++    int  own  = 0; // asked experts the run's router chose itself, at the same rank
++};
++
++struct state {
++    uint32_t n_embd = 0;
++    uint32_t k      = 0;
++    std::string x_name = "ffn_norm";
++    std::string w_name = "ffn_moe_weights_norm";
++    std::map<int, record> layers; // this token's
++    std::vector<int32_t> ids;
++};
++
++[[noreturn]] static void die(const std::string & why) {
++    fprintf(stderr, "split-reference: %s\n", why.c_str());
++    exit(1);
++}
++
++// name-<layer>
++static bool is_named(const ggml_tensor * t, const std::string & what, int & il) {
++    const char * n = ggml_get_name(t);
++    return strncmp(n, what.c_str(), what.size()) == 0 && sscanf(n + what.size(), "-%d", &il) == 1 &&
++        n[what.size()] == '-' && strspn(n + what.size() + 1, "0123456789") == strlen(n + what.size() + 1);
++}
++
++static bool on_node(ggml_tensor * t, bool ask, void * ud) {
++    state & s = *(state *) ud;
++    int il = -1;
++    const bool is_x        = is_named(t, s.x_name, il);
++    const bool is_topk     = !is_x && is_named(t, "ffn_moe_topk", il);
++    const bool is_weights  = !is_x && !is_topk && is_named(t, s.w_name, il);
++    const bool is_out      = !is_x && !is_topk && !is_weights && is_named(t, "ffn_moe_out", il);
++    if (!(is_x || is_topk || is_weights || is_out)) {
++        return !ask;
++    }
++    const auto it = s.layers.find(il);
++    if (it == s.layers.end()) {
++        return !ask;
++    }
++    if (ask) {
++        return true;
++    }
++    record & r = it->second;
++    const uint32_t k = s.k;
++    if (is_x) {
++        if (ggml_nelements(t) != s.n_embd || t->type != GGML_TYPE_F32) { die("an expert input of another shape"); }
++        ggml_backend_tensor_set(t, r.x.data(), 0, s.n_embd*sizeof(float));
++    } else if (is_topk) {
++        if (ggml_nelements(t) != k || t->type != GGML_TYPE_I32) { die("a routing of another shape"); }
++        s.ids.resize(k);
++        ggml_backend_tensor_get(t, s.ids.data(), 0, k*sizeof(int32_t));
++        std::set<int32_t> used;
++        int n_asked = 0;
++        for (uint32_t j = 0; j < k; ++j) {
++            if (r.ids[j] >= 0) {
++                n_asked++;
++                r.own += r.ids[j] == s.ids[j];
++                used.insert(r.ids[j]);
++            }
++        }
++        r.flag = 1;
++        if (r.own != n_asked) {
++            r.flag = 2;
++            size_t next = 0;
++            int32_t spare = 0;
++            std::vector<int32_t> forced(k);
++            for (uint32_t j = 0; j < k; ++j) {
++                if (r.ids[j] >= 0) {
++                    forced[j] = r.ids[j];
++                    continue;
++                }
++                while (next < k && used.count(s.ids[next])) { next++; }
++                while (next >= k && used.count(spare))      { spare++; }
++                forced[j] = next < k ? s.ids[next] : spare;
++                used.insert(forced[j]);
++            }
++            ggml_backend_tensor_set(t, forced.data(), 0, k*sizeof(int32_t));
++        }
++    } else if (is_weights) {
++        if (ggml_nelements(t) != k || t->type != GGML_TYPE_F32) { die("weights of another shape"); }
++        ggml_backend_tensor_set(t, r.weights.data(), 0, k*sizeof(float));
++    } else {
++        if (ggml_nelements(t) != s.n_embd || t->type != GGML_TYPE_F32) { die("a layer's output of another shape"); }
++        ggml_backend_tensor_get(t, r.y.data(), 0, s.n_embd*sizeof(float));
++        r.done = true;
++    }
++    return true;
++}
++
++int main(int argc, char ** argv) {
++    std::string model_path, trace_path, out_path;
++    state s;
++    int slots = 0, tokens = -1;
++    for (int i = 1; i + 1 < argc; i += 2) {
++        const std::string a = argv[i], v = argv[i + 1];
++        if      (a == "--model")        { model_path = v; }
++        else if (a == "--trace")        { trace_path = v; }
++        else if (a == "--out")          { out_path   = v; }
++        else if (a == "--slots")        { slots      = atoi(v.c_str()); }
++        else if (a == "--tokens")       { tokens     = atoi(v.c_str()); }
++        else if (a == "--weights-name") { s.w_name   = v; }
++        else { die("unknown argument " + a); }
++    }
++    if (model_path.empty() || trace_path.empty() || out_path.empty()) { die("--model, --trace and --out are required"); }
++
++    FILE * tf = fopen(trace_path.c_str(), "rb");
++    trace_header th;
++    if (!tf || fread(&th, sizeof(th), 1, tf) != 1 || memcmp(th.magic, "SPLTRC01", 8) != 0 || th.version != 1 || th.n_tok != 1) {
++        die(trace_path + ": not a request trace this reads");
++    }
++    s.n_embd = th.n_embd;
++    s.k      = th.k;
++
++    llama_model_params mp = llama_model_default_params();
++    mp.n_gpu_layers    = 999;
++    mp.use_extra_bufts = false; // on a CPU: the plain kernels a member uses, not the repacked weights' own
++    if (slots > 0) {
++        mp.moe_stream       = true;
++        mp.moe_stream_slots = slots;
++        mp.load_mode        = LLAMA_LOAD_MODE_NONE;
++    }
++    llama_model * model = llama_model_load_from_file(model_path.c_str(), mp);
++    if (!model) { die("the model does not load"); }
++    if ((uint32_t) llama_model_n_embd(model) != s.n_embd) { die("the trace is another model's"); }
++    llama_context_params cp = llama_context_default_params();
++    cp.n_ctx = 256;
++    cp.n_batch = cp.n_ubatch = 1;
++    cp.n_seq_max = 1;
++    cp.cb_eval = on_node;
++    cp.cb_eval_user_data = &s;
++    llama_context * ctx = llama_init_from_model(model, cp);
++    if (!ctx) { die("no context"); }
++
++    FILE * of = fopen(out_path.c_str(), "wb");
++    if (!of) { die(out_path + ": " + strerror(errno)); }
++    ref_header rh {};
++    memcpy(rh.magic, "SPLTREF1", 8);
++    rh.version = 1;
++    rh.n_embd  = s.n_embd;
++    rh.records = th.records;
++    fwrite(&rh, sizeof(rh), 1, of);
++
++    std::vector<uint8_t> flags(th.records, 0);
++    uint64_t n_run = 0, n_forced = 0, n_asked = 0, n_own = 0;
++    int n_tokens = 0;
++    std::vector<record> pending; // the next token's first record, read while looking for the end of this one
++    uint64_t next = 0;
++
++    const auto read_record = [&](record & r) {
++        r.ids.resize(s.k);
++        r.weights.resize(s.k);
++        r.x.resize(s.n_embd);
++        r.y.assign(s.n_embd, 0.0f);
++        if (fread(&r.seq, 4, 4, tf) != 4 || fread(r.ids.data(), 4, s.k, tf) != s.k || fread(r.weights.data(), 4, s.k, tf) != s.k ||
++            fread(r.x.data(), 4, s.n_embd, tf) != s.n_embd) {
++            die("the trace ends early");
++        }
++        next++;
++    };
++
++    const int64_t t0 = llama_time_us();
++    llama_token tok = 0;
++    while ((next < th.records || !pending.empty()) && (tokens < 0 || n_tokens < tokens)) {
++        s.layers.clear();
++        int token = -1;
++        if (!pending.empty()) {
++            token = pending[0].token;
++            s.layers.emplace(pending[0].layer, std::move(pending[0]));
++            pending.clear();
++        }
++        while (next < th.records) {
++            record r;
++            read_record(r);
++            if (token >= 0 && r.token != token) {
++                pending.push_back(std::move(r));
++                break;
++            }
++            token = r.token;
++            const int layer = r.layer;
++            s.layers.emplace(layer, std::move(r));
++        }
++        llama_memory_clear(llama_get_memory(ctx), true);
++        if (llama_decode(ctx, llama_batch_get_one(&tok, 1)) != 0) { die("the decode failed"); }
++        for (auto & [layer, r] : s.layers) {
++            if (r.flag == 0 || !r.done) { die("layer " + std::to_string(layer) + " never came by: check the tensors' names"); }
++            if (fseeko(of, (off_t) (sizeof(rh) + (uint64_t) r.seq*s.n_embd*sizeof(float)), SEEK_SET) != 0 ||
++                fwrite(r.y.data(), sizeof(float), s.n_embd, of) != s.n_embd) {
++                die("writing the reference");
++            }
++            flags[r.seq] = r.flag;
++            n_run++;
++            n_forced += r.flag == 2;
++            n_own    += r.own;
++            for (int32_t id : r.ids) { n_asked += id >= 0; }
++        }
++        n_tokens++;
++        if (n_tokens % 50 == 0) {
++            printf("token %d, %llu records, %.1f s\n", n_tokens, (unsigned long long) n_run, (llama_time_us() - t0)/1e6);
++            fflush(stdout);
++        }
++    }
++    fseeko(of, (off_t) (sizeof(rh) + th.records*s.n_embd*sizeof(float)), SEEK_SET);
++    fwrite(flags.data(), 1, flags.size(), of);
++    if (fclose(of) != 0) { die("writing the reference"); }
++    printf("done: %d tokens, %llu records (%llu with the trace's experts forced), %llu of %llu asked pairs the router's own, %.1f s\n", n_tokens,
++            (unsigned long long) n_run, (unsigned long long) n_forced, (unsigned long long) n_own, (unsigned long long) n_asked, (llama_time_us() - t0)/1e6);
++    llama_free(ctx);
++    llama_model_free(model);
++    return 0;
++}
+diff --git a/tools/split-member/split-wire-vectors.txt b/tools/split-member/split-wire-vectors.txt
+new file mode 100644
+index 000000000..9d19ab55a
+--- /dev/null
++++ b/tools/split-member/split-wire-vectors.txt
+@@ -0,0 +1,28 @@
++hello 4f53504c01000000010000007400000001000101001800000100080000020000c4090000ee020000000102030405060708090a0b0c0d0e0f10111213202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fc8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7060072696720c3a9
++ready 4f53504c020000000100000025000000010000000018000014140000000200000000e8ff1700000005006275696c6404004d544c30
++refuse 4f53504c03000000010000001900000008000100610100620f00697420646f6573206e6f7420666974
++eval 4f53504c10000000ffffffff58000000450003000200000003000000ffffffff07000000ffffffff000000007f0100000000003f000000000000803e000000000000c0bf95bfd6330000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040
++result 4f53504c11000000070000002c0000004500000002000000d20400000000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040
++ping 4f53504c200000000200000000000000
++pong 4f53504c210000000200000000000000
++stats 4f53504c300000000300000000000000
++bye 4f53504c3f0000000400000000000000
++error 4f53504c3e000000000000000c0000000600080073746f7070696e67
++error-cut 4f53504c3e00000009000000030400000500ff03787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
++!bad-magic 5853504c200000000200000000000000 BAD_FRAME
++!flags 4f53504c200100000200000000000000 BAD_FRAME
++!reserved 4f53504c200001000200000000000000 BAD_FRAME
++!unknown-type 4f53504c400000000200000000000000 BAD_FRAME
++!over-the-bound 4f53504c200000000200000001100000 BAD_FRAME
++!hello-short 4f53504c01000000010000002c00000001000101001800000100080000020000c4090000ee020000000102030405060708090a0b0c0d0e0f10111213 BAD_FRAME
++!hello-trailing 4f53504c01000000010000007500000001000101001800000100080000020000c4090000ee020000000102030405060708090a0b0c0d0e0f10111213202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fc8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7060072696720c3a900 BAD_FRAME
++!hello-text-overrun 4f53504c01000000010000007400000001000101001800000100080000020000c4090000ee020000000102030405060708090a0b0c0d0e0f10111213202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fc8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7840372696720c3a9 BAD_FRAME
++!hello-not-utf8 4f53504c01000000010000007400000001000101001800000100080000020000c4090000ee020000000102030405060708090a0b0c0d0e0f10111213202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fc8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e70600ff696720c3a9 BAD_FRAME
++!hello-deadline 4f53504c0100000001000000740000000100010100180000010008000002000063000000ee020000000102030405060708090a0b0c0d0e0f10111213202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fc8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7060072696720c3a9 BAD_REQUEST
++!hello-no-rows 4f53504c01000000010000007400000001000101001800000100080000000000c4090000ee020000000102030405060708090a0b0c0d0e0f10111213202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fc8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7060072696720c3a9 BAD_REQUEST
++!eval-short 4f53504c10000000ffffffff0400000045000300 BAD_REQUEST
++!eval-k-0 4f53504c10000000ffffffff58000000450000000200000003000000ffffffff07000000ffffffff000000007f0100000000003f000000000000803e000000000000c0bf95bfd6330000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040 BAD_REQUEST
++!eval-k-over 4f53504c10000000ffffffff58000000450009000200000003000000ffffffff07000000ffffffff000000007f0100000000003f000000000000803e000000000000c0bf95bfd6330000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040 BAD_REQUEST
++!eval-rows-0 4f53504c10000000ffffffff58000000450003000000000003000000ffffffff07000000ffffffff000000007f0100000000003f000000000000803e000000000000c0bf95bfd6330000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040 BAD_REQUEST
++!eval-rows-over 4f53504c10000000ffffffff58000000450003000102000003000000ffffffff07000000ffffffff000000007f0100000000003f000000000000803e000000000000c0bf95bfd6330000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040 BAD_REQUEST
++!eval-length 4f53504c10000000ffffffff58000000450003000300000003000000ffffffff07000000ffffffff000000007f0100000000003f000000000000803e000000000000c0bf95bfd6330000803f000000c00000604000000080eee36c009976967ecdcccc3d0000e040 BAD_REQUEST
+diff --git a/tools/split-member/split-wire.h b/tools/split-member/split-wire.h
+new file mode 100644
+index 000000000..5f9cde75c
+--- /dev/null
++++ b/tools/split-member/split-wire.h
+@@ -0,0 +1,536 @@
++#pragma once
++
++// The split protocol, version 1: the wire between a rig and a member machine that evaluates the experts it holds.
++// The specification is ouroboros dev/moe_stream/split/PROTOCOL.md; the reference is its llmvp/inference/split_wire.py,
++// which test-split-wire.cpp holds this file to byte for byte. Only the codec is here: no sockets.
++
++#include <array>
++#include <cstdint>
++#include <cstring>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
++#error "the split protocol sends its arrays in host order, which it states as little-endian"
++#endif
++
++namespace split_wire {
++
++constexpr uint16_t PROTOCOL_VERSION     = 1;
++constexpr size_t   HEADER_SIZE          = 16;
++constexpr uint32_t HANDSHAKE_MAX_BODY   = 4096;
++constexpr size_t   MAX_TEXT             = 1024;
++constexpr uint32_t DEFAULT_DEADLINE_MS  = 2000;
++constexpr uint32_t MIN_DEADLINE_MS      = 100;
++constexpr char     MAGIC[4]             = { 'O', 'S', 'P', 'L' };
++constexpr size_t   HELLO_FIXED          = 108;
++constexpr size_t   EVAL_FIXED           = 8;
++constexpr size_t   RESULT_FIXED         = 12;
++
++enum msg_type : uint8_t {
++    MSG_HELLO       = 0x01,
++    MSG_READY       = 0x02,
++    MSG_REFUSE      = 0x03,
++    MSG_EVAL        = 0x10,
++    MSG_RESULT      = 0x11,
++    MSG_PING        = 0x20,
++    MSG_PONG        = 0x21,
++    MSG_STATS       = 0x30,
++    MSG_STATS_REPLY = 0x31,
++    MSG_ERROR       = 0x3E,
++    MSG_BYE         = 0x3F,
++};
++
++inline const char * msg_name(uint8_t t) {
++    switch (t) {
++        case MSG_HELLO:       return "HELLO";
++        case MSG_READY:       return "READY";
++        case MSG_REFUSE:      return "REFUSE";
++        case MSG_EVAL:        return "EVAL";
++        case MSG_RESULT:      return "RESULT";
++        case MSG_PING:        return "PING";
++        case MSG_PONG:        return "PONG";
++        case MSG_STATS:       return "STATS";
++        case MSG_STATS_REPLY: return "STATS_REPLY";
++        case MSG_ERROR:       return "ERROR";
++        case MSG_BYE:         return "BYE";
++        default:              return nullptr;
++    }
++}
++
++enum check_id : uint16_t {
++    CHECK_MEMBER_ABSENT     = 1, // the client's own, never on the wire
++    CHECK_PROTOCOL_VERSION  = 2,
++    CHECK_MODE              = 3,
++    CHECK_TREE_COMMIT       = 4,
++    CHECK_MODEL_FINGERPRINT = 5,
++    CHECK_PLACEMENT_HASH    = 6,
++    CHECK_MEMBER_INDEX      = 7,
++    CHECK_GEOMETRY          = 8,
++    CHECK_NOT_READY         = 9,
++    CHECK_BUSY              = 10,
++};
++
++inline const char * check_name(uint16_t c) {
++    static const char * const names[] = {
++        "MEMBER_ABSENT", "PROTOCOL_VERSION", "MODE", "TREE_COMMIT", "MODEL_FINGERPRINT", "PLACEMENT_HASH",
++        "MEMBER_INDEX", "GEOMETRY", "NOT_READY", "BUSY",
++    };
++    return c >= 1 && c <= 10 ? names[c - 1] : "?";
++}
++
++enum error_code : uint16_t {
++    ERR_BAD_FRAME    = 1,
++    ERR_BAD_SEQUENCE = 2,
++    ERR_BAD_REQUEST  = 3,
++    ERR_NOT_PLACED   = 4,
++    ERR_INTERNAL     = 5,
++    ERR_STOPPING     = 6,
++};
++
++inline const char * error_name(uint16_t c) {
++    static const char * const names[] = { "BAD_FRAME", "BAD_SEQUENCE", "BAD_REQUEST", "NOT_PLACED", "INTERNAL", "STOPPING" };
++    return c >= 1 && c <= 6 ? names[c - 1] : "?";
++}
++
++// frames that break the protocol; code is what an ERROR reply names
++struct violation : std::runtime_error {
++    error_code code;
++    violation(error_code code, const std::string & what) : std::runtime_error(what), code(code) {}
++};
++
++using bytes = std::vector<uint8_t>;
++
++template <typename T>
++inline void put(bytes & b, T v) {
++    const size_t n = b.size();
++    b.resize(n + sizeof(T));
++    std::memcpy(b.data() + n, &v, sizeof(T));
++}
++
++inline void put_raw(bytes & b, const void * p, size_t n) {
++    const auto * u = (const uint8_t *) p;
++    b.insert(b.end(), u, u + n);
++}
++
++inline void put_text(bytes & b, const std::string & s) {
++    size_t n = s.size();
++    if (n > MAX_TEXT) {
++        n = MAX_TEXT;
++        while (n > 0 && ((uint8_t) s[n] & 0xC0) == 0x80) {
++            n--; // not inside a character
++        }
++    }
++    put<uint16_t>(b, (uint16_t) n);
++    put_raw(b, s.data(), n);
++}
++
++inline bool valid_utf8(const uint8_t * p, size_t n) {
++    for (size_t i = 0; i < n; ) {
++        const uint8_t c = p[i];
++        const int more = c < 0x80 ? 0 : (c >= 0xC2 && c <= 0xDF) ? 1 : (c >= 0xE0 && c <= 0xEF) ? 2 : (c >= 0xF0 && c <= 0xF4) ? 3 : -1;
++        if (more < 0 || i + more >= n + (more == 0)) {
++            return false;
++        }
++        for (int j = 1; j <= more; ++j) {
++            if ((p[i + j] & 0xC0) != 0x80) {
++                return false;
++            }
++        }
++        if ((c == 0xE0 && p[i + 1] < 0xA0) || (c == 0xED && p[i + 1] > 0x9F) || (c == 0xF0 && p[i + 1] < 0x90) || (c == 0xF4 && p[i + 1] > 0x8F)) {
++            return false;
++        }
++        i += 1 + more;
++    }
++    return true;
++}
++
++// reads a body field by field; a body ends exactly at its last field
++struct reader {
++    const uint8_t * p;
++    size_t          n;
++    const char    * name;
++    size_t          off = 0;
++
++    template <typename T>
++    T get() {
++        if (off + sizeof(T) > n) {
++            throw violation(ERR_BAD_FRAME, std::string(name) + ": cut short");
++        }
++        T v;
++        std::memcpy(&v, p + off, sizeof(T));
++        off += sizeof(T);
++        return v;
++    }
++
++    void raw(void * dst, size_t len) {
++        if (off + len > n) {
++            throw violation(ERR_BAD_FRAME, std::string(name) + ": cut short");
++        }
++        std::memcpy(dst, p + off, len);
++        off += len;
++    }
++
++    std::string text() {
++        const uint16_t len = get<uint16_t>();
++        if (len > MAX_TEXT || off + len > n) {
++            throw violation(ERR_BAD_FRAME, std::string(name) + ": a text overruns the body");
++        }
++        if (!valid_utf8(p + off, len)) {
++            throw violation(ERR_BAD_FRAME, std::string(name) + ": a text is not UTF-8");
++        }
++        std::string s((const char *) p + off, len);
++        off += len;
++        return s;
++    }
++
++    void end() const {
++        if (off != n) {
++            throw violation(ERR_BAD_FRAME, std::string(name) + ": " + std::to_string(n - off) + " bytes after the last field");
++        }
++    }
++};
++
++struct header {
++    uint8_t  type = 0;
++    uint32_t seq  = 0;
++    uint32_t size = 0; // the body's bytes
++};
++
++inline void encode_header(uint8_t * out, const header & h) {
++    std::memcpy(out, MAGIC, 4);
++    out[4] = h.type;
++    out[5] = 0;
++    out[6] = 0;
++    out[7] = 0;
++    std::memcpy(out + 8,  &h.seq,  4);
++    std::memcpy(out + 12, &h.size, 4);
++}
++
++inline header decode_header(const uint8_t * in, uint32_t max_body) {
++    if (std::memcmp(in, MAGIC, 4) != 0) {
++        throw violation(ERR_BAD_FRAME, "bad magic");
++    }
++    if (in[5] != 0 || in[6] != 0 || in[7] != 0) {
++        throw violation(ERR_BAD_FRAME, "header flags or reserved bytes are not 0");
++    }
++    header h;
++    h.type = in[4];
++    std::memcpy(&h.seq,  in + 8,  4);
++    std::memcpy(&h.size, in + 12, 4);
++    if (msg_name(h.type) == nullptr) {
++        throw violation(ERR_BAD_FRAME, "unknown frame type " + std::to_string(h.type));
++    }
++    if (h.size > max_body) {
++        throw violation(ERR_BAD_FRAME, std::string(msg_name(h.type)) + " body of " + std::to_string(h.size) + " bytes, over the " +
++                std::to_string(max_body) + " allowed here");
++    }
++    return h;
++}
++
++struct hello {
++    uint16_t version      = PROTOCOL_VERSION;
++    uint8_t  mode         = 1; // activations
++    uint8_t  act_dtype    = 1; // f32
++    uint32_t n_embd       = 0;
++    uint16_t member_index = 0;
++    uint16_t k_max        = 0;
++    uint32_t max_rows     = 0;
++    uint32_t deadline_ms  = DEFAULT_DEADLINE_MS;
++    uint32_t keepalive_ms = 1000;
++    std::array<uint8_t, 20> tree_commit       {};
++    std::array<uint8_t, 32> model_fingerprint {};
++    std::array<uint8_t, 32> placement_hash    {};
++    std::string client_id;
++};
++
++inline bytes encode(const hello & h) {
++    bytes b;
++    put(b, h.version);
++    put(b, h.mode);
++    put(b, h.act_dtype);
++    put(b, h.n_embd);
++    put(b, h.member_index);
++    put(b, h.k_max);
++    put(b, h.max_rows);
++    put(b, h.deadline_ms);
++    put(b, h.keepalive_ms);
++    put_raw(b, h.tree_commit.data(), h.tree_commit.size());
++    put_raw(b, h.model_fingerprint.data(), h.model_fingerprint.size());
++    put_raw(b, h.placement_hash.data(), h.placement_hash.size());
++    put_text(b, h.client_id);
++    return b;
++}
++
++// a HELLO's version: its first field in every version of the protocol
++inline uint16_t hello_version(const uint8_t * p, size_t n) {
++    return reader { p, n, "HELLO" }.get<uint16_t>();
++}
++
++inline hello decode_hello(const uint8_t * p, size_t n) {
++    reader r { p, n, "HELLO" };
++    hello h;
++    h.version      = r.get<uint16_t>();
++    h.mode         = r.get<uint8_t>();
++    h.act_dtype    = r.get<uint8_t>();
++    h.n_embd       = r.get<uint32_t>();
++    h.member_index = r.get<uint16_t>();
++    h.k_max        = r.get<uint16_t>();
++    h.max_rows     = r.get<uint32_t>();
++    h.deadline_ms  = r.get<uint32_t>();
++    h.keepalive_ms = r.get<uint32_t>();
++    r.raw(h.tree_commit.data(), h.tree_commit.size());
++    r.raw(h.model_fingerprint.data(), h.model_fingerprint.size());
++    r.raw(h.placement_hash.data(), h.placement_hash.size());
++    h.client_id = r.text();
++    r.end();
++    if (h.deadline_ms < MIN_DEADLINE_MS || h.keepalive_ms < 1) {
++        throw violation(ERR_BAD_REQUEST, "HELLO deadline " + std::to_string(h.deadline_ms) + " ms or keepalive " +
++                std::to_string(h.keepalive_ms) + " ms out of range");
++    }
++    if (h.n_embd < 1 || h.k_max < 1 || h.max_rows < 1) {
++        throw violation(ERR_BAD_REQUEST, "HELLO geometry: n_embd, k_max and max_rows must each be at least 1");
++    }
++    return h;
++}
++
++struct ready {
++    uint16_t version          = PROTOCOL_VERSION;
++    uint32_t n_embd           = 0;
++    uint32_t experts_resident = 0;
++    uint32_t max_rows         = 0;
++    uint64_t bytes_wired      = 0;
++    std::string build_id;
++    std::string device;
++};
++
++inline bytes encode(const ready & v) {
++    bytes b;
++    put(b, v.version);
++    put<uint16_t>(b, 0);
++    put(b, v.n_embd);
++    put(b, v.experts_resident);
++    put(b, v.max_rows);
++    put(b, v.bytes_wired);
++    put_text(b, v.build_id);
++    put_text(b, v.device);
++    return b;
++}
++
++inline ready decode_ready(const uint8_t * p, size_t n) {
++    reader r { p, n, "READY" };
++    ready v;
++    v.version = r.get<uint16_t>();
++    r.get<uint16_t>();
++    v.n_embd           = r.get<uint32_t>();
++    v.experts_resident = r.get<uint32_t>();
++    v.max_rows         = r.get<uint32_t>();
++    v.bytes_wired      = r.get<uint64_t>();
++    v.build_id         = r.text();
++    v.device           = r.text();
++    r.end();
++    return v;
++}
++
++struct refuse {
++    uint16_t check = 0;
++    std::string expected; // the member's value
++    std::string got;      // the HELLO's
++    std::string reason;
++};
++
++inline bytes encode(const refuse & v) {
++    bytes b;
++    put(b, v.check);
++    put_text(b, v.expected);
++    put_text(b, v.got);
++    put_text(b, v.reason);
++    return b;
++}
++
++inline refuse decode_refuse(const uint8_t * p, size_t n) {
++    reader r { p, n, "REFUSE" };
++    refuse v;
++    v.check    = r.get<uint16_t>();
++    v.expected = r.text();
++    v.got      = r.text();
++    v.reason   = r.text();
++    r.end();
++    return v;
++}
++
++struct error {
++    uint16_t code = 0;
++    std::string message;
++};
++
++inline bytes encode(const error & v) {
++    bytes b;
++    put(b, v.code);
++    put_text(b, v.message);
++    return b;
++}
++
++inline error decode_error(const uint8_t * p, size_t n) {
++    reader r { p, n, "ERROR" };
++    error v;
++    v.code    = r.get<uint16_t>();
++    v.message = r.text();
++    r.end();
++    return v;
++}
++
++inline uint64_t eval_body_size(uint64_t n_rows, uint64_t k, uint64_t n_embd) {
++    return EVAL_FIXED + 8*n_rows*k + 4*n_rows*n_embd;
++}
++
++inline uint64_t result_body_size(uint64_t n_rows, uint64_t n_embd) {
++    return RESULT_FIXED + 4*n_rows*n_embd;
++}
++
++// an EVAL's fields as pointers into the body, which holds them unaligned-safe only if it starts 8-aligned
++struct eval_view {
++    uint16_t layer  = 0;
++    uint16_t k      = 0;
++    uint32_t n_rows = 0;
++    const int32_t * ids     = nullptr; // [n_rows][k]
++    const float   * weights = nullptr; // [n_rows][k]
++    const float   * x       = nullptr; // [n_rows][n_embd]
++};
++
++inline void encode_eval_fixed(uint8_t * out, uint16_t layer, uint16_t k, uint32_t n_rows) {
++    std::memcpy(out,     &layer,  2);
++    std::memcpy(out + 2, &k,      2);
++    std::memcpy(out + 4, &n_rows, 4);
++}
++
++inline eval_view decode_eval(const uint8_t * p, size_t n, uint32_t n_embd, uint32_t k_max, uint32_t max_rows) {
++    if (n < EVAL_FIXED) {
++        throw violation(ERR_BAD_REQUEST, "EVAL shorter than its header");
++    }
++    eval_view v;
++    std::memcpy(&v.layer,  p,     2);
++    std::memcpy(&v.k,      p + 2, 2);
++    std::memcpy(&v.n_rows, p + 4, 4);
++    if (v.k < 1 || v.k > k_max) {
++        throw violation(ERR_BAD_REQUEST, "EVAL k " + std::to_string(v.k) + " outside 1.." + std::to_string(k_max));
++    }
++    if (v.n_rows < 1 || v.n_rows > max_rows) {
++        throw violation(ERR_BAD_REQUEST, "EVAL n_rows " + std::to_string(v.n_rows) + " outside 1.." + std::to_string(max_rows));
++    }
++    if (n != eval_body_size(v.n_rows, v.k, n_embd)) {
++        throw violation(ERR_BAD_REQUEST, "EVAL body of " + std::to_string(n) + " bytes; layer " + std::to_string(v.layer) + ", k " +
++                std::to_string(v.k) + ", n_rows " + std::to_string(v.n_rows) + " at n_embd " + std::to_string(n_embd) + " need " +
++                std::to_string(eval_body_size(v.n_rows, v.k, n_embd)));
++    }
++    const size_t pairs = (size_t) v.n_rows*v.k;
++    v.ids     = (const int32_t *) (p + EVAL_FIXED);
++    v.weights = (const float *)   (p + EVAL_FIXED + 4*pairs);
++    v.x       = (const float *)   (p + EVAL_FIXED + 8*pairs);
++    return v;
++}
++
++inline void encode_result_fixed(uint8_t * out, uint16_t layer, uint32_t n_rows, uint32_t compute_us) {
++    const uint16_t reserved = 0;
++    std::memcpy(out,     &layer,      2);
++    std::memcpy(out + 2, &reserved,   2);
++    std::memcpy(out + 4, &n_rows,     4);
++    std::memcpy(out + 8, &compute_us, 4);
++}
++
++struct result_view {
++    uint16_t layer      = 0;
++    uint32_t n_rows     = 0;
++    uint32_t compute_us = 0;
++    const uint8_t * y   = nullptr; // f32 [n_rows][n_embd]; 4-aligned when the frame is
++};
++
++inline result_view decode_result(const uint8_t * p, size_t n, uint32_t n_embd) {
++    if (n < RESULT_FIXED) {
++        throw violation(ERR_BAD_FRAME, "RESULT shorter than its header");
++    }
++    result_view v;
++    std::memcpy(&v.layer,      p,     2);
++    std::memcpy(&v.n_rows,     p + 4, 4);
++    std::memcpy(&v.compute_us, p + 8, 4);
++    if (n != result_body_size(v.n_rows, n_embd)) {
++        throw violation(ERR_BAD_FRAME, "RESULT body of " + std::to_string(n) + " bytes, not what its n_rows need");
++    }
++    v.y = p + RESULT_FIXED;
++    return v;
++}
++
++// what a member checks a HELLO against, and what its READY states
++struct identity {
++    uint16_t version = PROTOCOL_VERSION;
++    std::array<uint8_t, 20> tree_commit       {};
++    std::array<uint8_t, 32> model_fingerprint {};
++    std::array<uint8_t, 32> placement_hash    {};
++    uint16_t member_index     = 0;
++    uint32_t n_embd           = 0;
++    uint16_t k_max            = 0;
++    uint32_t max_rows         = 0;
++    uint32_t experts_resident = 0;
++    uint64_t bytes_wired      = 0;
++    std::string build_id;
++    std::string device;
++    std::string not_ready; // why, while it is not
++};
++
++inline std::string hex(const uint8_t * p, size_t n) {
++    static const char digits[] = "0123456789abcdef";
++    std::string s;
++    for (size_t i = 0; i < n; ++i) {
++        s += digits[p[i] >> 4];
++        s += digits[p[i] & 15];
++    }
++    return s;
++}
++
++inline refuse version_refusal(uint16_t version, const identity & me) {
++    return { CHECK_PROTOCOL_VERSION, std::to_string(me.version), std::to_string(version),
++             "the member speaks protocol version " + std::to_string(me.version) };
++}
++
++// the member's checks in the protocol's order: the first that fails. check 0: none did
++inline refuse check_hello(const hello & h, const identity & me, const std::string & busy) {
++    if (h.version != me.version) {
++        return version_refusal(h.version, me);
++    }
++    if (h.mode != 1 || h.act_dtype != 1) {
++        return { CHECK_MODE, "mode 1 (activations), act_dtype 1 (f32)",
++                 "mode " + std::to_string(h.mode) + ", act_dtype " + std::to_string(h.act_dtype),
++                 "this member serves activations in f32 only" };
++    }
++    if (h.tree_commit != me.tree_commit) {
++        return { CHECK_TREE_COMMIT, hex(me.tree_commit.data(), 20), hex(h.tree_commit.data(), 20), "the streaming-tree commit differs" };
++    }
++    if (h.model_fingerprint != me.model_fingerprint) {
++        return { CHECK_MODEL_FINGERPRINT, hex(me.model_fingerprint.data(), 32), hex(h.model_fingerprint.data(), 32),
++                 "the model fingerprint differs" };
++    }
++    if (h.placement_hash != me.placement_hash) {
++        return { CHECK_PLACEMENT_HASH, hex(me.placement_hash.data(), 32), hex(h.placement_hash.data(), 32), "the placement hash differs" };
++    }
++    if (h.member_index != me.member_index) {
++        return { CHECK_MEMBER_INDEX, std::to_string(me.member_index), std::to_string(h.member_index),
++                 "this member holds another entry of the placement" };
++    }
++    if (h.n_embd != me.n_embd || h.k_max != me.k_max || h.max_rows > me.max_rows) {
++        const auto geo = [](uint32_t n_embd, uint32_t k_max, const char * le, uint32_t max_rows) {
++            return "n_embd " + std::to_string(n_embd) + ", k_max " + std::to_string(k_max) + ", max_rows " + le + std::to_string(max_rows);
++        };
++        return { CHECK_GEOMETRY, geo(me.n_embd, me.k_max, "<= ", me.max_rows), geo(h.n_embd, h.k_max, "", h.max_rows),
++                 "the request geometry does not fit this member" };
++    }
++    if (!me.not_ready.empty()) {
++        return { CHECK_NOT_READY, "", "", me.not_ready };
++    }
++    if (!busy.empty()) {
++        return { CHECK_BUSY, "", "", busy };
++    }
++    return {};
++}
++
++} // namespace split_wire
+diff --git a/tools/split-member/test-split-wire.cpp b/tools/split-member/test-split-wire.cpp
+new file mode 100644
+index 000000000..837001890
+--- /dev/null
++++ b/tools/split-member/test-split-wire.cpp
+@@ -0,0 +1,185 @@
++// split-wire.h against the protocol's Python reference: the frames below are built from the values that ouroboros
++// dev/moe_stream/split/wire_vectors.py uses, and must equal its bytes (split-wire-vectors.txt, a copy of its output);
++// the frames marked ! must be refused with the code it names.
++//
++//   test-split-wire split-wire-vectors.txt
++
++#include "split-wire.h"
++
++#include <cstdio>
++#include <fstream>
++#include <map>
++#include <sstream>
++
++namespace sw = split_wire;
++
++static int n_failed = 0;
++static int n_checks = 0;
++
++static void check(bool ok, const std::string & what) {
++    n_checks++;
++    if (!ok) {
++        n_failed++;
++        printf("FAIL %s\n", what.c_str());
++    }
++}
++
++static sw::bytes frame(uint8_t type, uint32_t seq, const sw::bytes & body) {
++    sw::bytes f(sw::HEADER_SIZE);
++    sw::encode_header(f.data(), { type, seq, (uint32_t) body.size() });
++    f.insert(f.end(), body.begin(), body.end());
++    return f;
++}
++
++static sw::bytes unhex(const std::string & s) {
++    sw::bytes b;
++    for (size_t i = 0; i + 1 < s.size(); i += 2) {
++        b.push_back((uint8_t) std::stoi(s.substr(i, 2), nullptr, 16));
++    }
++    return b;
++}
++
++static constexpr uint32_t n_embd = 4;
++
++static std::string read_as_member(const sw::bytes & f) {
++    try {
++        const sw::header h = sw::decode_header(f.data(), 4096);
++        const uint8_t * body = f.data() + sw::HEADER_SIZE;
++        if (h.size != f.size() - sw::HEADER_SIZE) {
++            return "length";
++        }
++        if (h.type == sw::MSG_HELLO) {
++            sw::decode_hello(body, h.size);
++        } else {
++            sw::decode_eval(body, h.size, n_embd, 8, 512);
++        }
++    } catch (const sw::violation & e) {
++        return sw::error_name(e.code);
++    }
++    return "read";
++}
++
++int main(int argc, char ** argv) {
++    if (argc != 2) {
++        fprintf(stderr, "usage: %s split-wire-vectors.txt\n", argv[0]);
++        return 2;
++    }
++
++    sw::hello hello;
++    for (int i = 0; i < 20; ++i) { hello.tree_commit[i]       = i; }
++    for (int i = 0; i < 32; ++i) { hello.model_fingerprint[i] = 32 + i; }
++    for (int i = 0; i < 32; ++i) { hello.placement_hash[i]    = 200 + i; }
++    hello.n_embd       = 6144;
++    hello.k_max        = 8;
++    hello.max_rows     = 512;
++    hello.member_index = 1;
++    hello.deadline_ms  = 2500;
++    hello.keepalive_ms = 750;
++    hello.client_id    = "rig \xc3\xa9";
++
++    sw::ready ready;
++    ready.n_embd           = 6144;
++    ready.experts_resident = 5140;
++    ready.max_rows         = 512;
++    ready.bytes_wired      = 103077642240ull;
++    ready.build_id         = "build";
++    ready.device           = "MTL0";
++
++    const sw::refuse refuse { sw::CHECK_GEOMETRY, "a", "b", "it does not fit" };
++
++    const int32_t ids[6]     = { 3, -1, 7, -1, 0, 383 };
++    const float   weights[6] = { 0.5f, 0.0f, 0.25f, 0.0f, -1.5f, 1e-7f };
++    const float   x[8]       = { 1.0f, -2.0f, 3.5f, -0.0f, 1e-38f, 1e38f, 0.1f, 7.0f };
++
++    sw::bytes eval(sw::EVAL_FIXED);
++    sw::encode_eval_fixed(eval.data(), 69, 3, 2);
++    sw::put_raw(eval, ids, sizeof(ids));
++    sw::put_raw(eval, weights, sizeof(weights));
++    sw::put_raw(eval, x, sizeof(x));
++
++    sw::bytes result(sw::RESULT_FIXED);
++    sw::encode_result_fixed(result.data(), 69, 2, 1234);
++    sw::put_raw(result, x, sizeof(x));
++
++    const std::map<std::string, sw::bytes> mine = {
++        { "hello",     frame(sw::MSG_HELLO,  1, sw::encode(hello)) },
++        { "ready",     frame(sw::MSG_READY,  1, sw::encode(ready)) },
++        { "refuse",    frame(sw::MSG_REFUSE, 1, sw::encode(refuse)) },
++        { "eval",      frame(sw::MSG_EVAL,   0xFFFFFFFFu, eval) },
++        { "result",    frame(sw::MSG_RESULT, 7, result) },
++        { "ping",      frame(sw::MSG_PING,   2, {}) },
++        { "pong",      frame(sw::MSG_PONG,   2, {}) },
++        { "stats",     frame(sw::MSG_STATS,  3, {}) },
++        { "bye",       frame(sw::MSG_BYE,    4, {}) },
++        { "error",     frame(sw::MSG_ERROR,  0, sw::encode(sw::error { sw::ERR_STOPPING, "stopping" })) },
++        { "error-cut", frame(sw::MSG_ERROR,  9, sw::encode(sw::error { sw::ERR_INTERNAL, std::string(1023, 'x') + "\xc3\xa9y" })) },
++    };
++
++    std::ifstream f(argv[1]);
++    std::string line;
++    size_t n_good = 0, n_refused = 0;
++    std::map<std::string, sw::bytes> theirs;
++    while (std::getline(f, line)) {
++        std::istringstream in(line);
++        std::string name, hex, code;
++        in >> name >> hex >> code;
++        const sw::bytes b = unhex(hex);
++        if (name[0] == '!') {
++            const std::string got = read_as_member(b);
++            check(got == code, name + ": " + got + ", the reference says " + code);
++            n_refused++;
++            continue;
++        }
++        const auto it = mine.find(name);
++        check(it != mine.end() && it->second == b, name + ": the bytes differ");
++        theirs[name] = b;
++        n_good++;
++    }
++    check(n_good == mine.size(), "the vectors do not cover every frame");
++    check(n_refused > 0, "no refused frame in the vectors");
++
++    // and back
++    const auto body = [&](const char * name) { return std::make_pair(theirs[name].data() + sw::HEADER_SIZE, theirs[name].size() - sw::HEADER_SIZE); };
++    if (n_failed == 0) {
++        const sw::hello h = sw::decode_hello(body("hello").first, body("hello").second);
++        check(sw::encode(h) == sw::encode(hello), "hello read back");
++        const sw::ready r = sw::decode_ready(body("ready").first, body("ready").second);
++        check(sw::encode(r) == sw::encode(ready), "ready read back");
++        const sw::refuse n = sw::decode_refuse(body("refuse").first, body("refuse").second);
++        check(sw::encode(n) == sw::encode(refuse), "refuse read back");
++        const sw::error e = sw::decode_error(body("error").first, body("error").second);
++        check(e.code == sw::ERR_STOPPING && e.message == "stopping", "error read back");
++        const sw::eval_view v = sw::decode_eval(body("eval").first, body("eval").second, n_embd, 8, 512);
++        check(v.layer == 69 && v.k == 3 && v.n_rows == 2 && memcmp(v.ids, ids, sizeof(ids)) == 0 &&
++              memcmp(v.weights, weights, sizeof(weights)) == 0 && memcmp(v.x, x, sizeof(x)) == 0, "eval read back");
++        const sw::result_view y = sw::decode_result(body("result").first, body("result").second, n_embd);
++        check(y.layer == 69 && y.n_rows == 2 && y.compute_us == 1234 && memcmp(y.y, x, sizeof(x)) == 0, "result read back");
++    }
++
++    // the member's checks, in order: each HELLO differs in one more thing than the next
++    sw::identity me;
++    me.tree_commit       = hello.tree_commit;
++    me.model_fingerprint = hello.model_fingerprint;
++    me.placement_hash    = hello.placement_hash;
++    me.member_index      = 1;
++    me.n_embd            = 6144;
++    me.k_max             = 8;
++    me.max_rows          = 512;
++    me.not_ready         = "loading";
++    sw::hello h = hello;
++    h.version = 2; h.mode = 2; h.tree_commit[0] ^= 1; h.model_fingerprint[0] ^= 1; h.placement_hash[0] ^= 1; h.member_index = 0; h.max_rows = 513;
++    const auto refused_by = [&](const char * busy) { return sw::check_hello(h, me, busy).check; };
++    check(refused_by("x") == sw::CHECK_PROTOCOL_VERSION, "version first");   h.version = 1;
++    check(refused_by("x") == sw::CHECK_MODE, "then mode");                   h.mode = 1;
++    check(refused_by("x") == sw::CHECK_TREE_COMMIT, "then commit");          h.tree_commit = me.tree_commit;
++    check(refused_by("x") == sw::CHECK_MODEL_FINGERPRINT, "then model");     h.model_fingerprint = me.model_fingerprint;
++    check(refused_by("x") == sw::CHECK_PLACEMENT_HASH, "then placement");    h.placement_hash = me.placement_hash;
++    check(refused_by("x") == sw::CHECK_MEMBER_INDEX, "then member");         h.member_index = 1;
++    check(refused_by("x") == sw::CHECK_GEOMETRY, "then geometry");           h.max_rows = 512;
++    check(refused_by("x") == sw::CHECK_NOT_READY, "then not ready");         me.not_ready.clear();
++    check(refused_by("x") == sw::CHECK_BUSY, "then busy");
++    check(refused_by("") == 0, "then ready");
++
++    printf("%d checks, %d failed\n", n_checks, n_failed);
++    return n_failed ? 1 : 0;
++}
