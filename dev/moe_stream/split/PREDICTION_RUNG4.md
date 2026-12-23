@@ -51,6 +51,7 @@ The placement is `44f15703`, ranked on fourteen texts; none of this window's tex
 | split.code | the first window's 256-token text: 4.13 then | **4.55** | 4.1 to 5.0 |
 | alone.reference | no split | 2.95 | 2.7 to 3.2 |
 | split.reference | 6.05 then: this text loses its private placement | **4.7** | 4.2 to 5.2 |
+| top8.unseen | the upload ahead taken from the top 8 guesses, not the top 4 | 4.5 | 4.0 to 5.0; against split.unseen -2 to +4 % |
 | noguess.unseen, noguess.reference | read-ahead and upload-ahead off | 4.0, 4.2 | 3.5 to 4.4, 3.7 to 4.7 |
 | bench.reference | 17 slots, 8,192, one token a pass | 5.0 | 4.4 to 5.6 |
 

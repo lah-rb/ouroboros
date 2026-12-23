@@ -322,6 +322,98 @@ first window; "own" is ranked on the text's own group, the ceiling.
 
 **Records:** `~/tmp/rig_mac_split_20261222/rung1d/`.
 
+## Rung 1e: other ways to rank, a set that moves, a scheduler over devices, a trained predictor (2026-12-22, offline; nothing built)
+
+Held out across rung 1d's texts, 12 slots, 96 GiB. Expectations were written first (`~/tmp/rig_mac_split_20261222/rung1e/EXPECTED.md`). Two clocks: `rung1d.py`'s (every load costs the same) and
+`rung1e_devices.py`'s, with separate clocks for the links, the drives and the member, three constants fitted to seven measured figures: speeds within 6 %, one knob of the guessing paths within about 4 points.
+**Differences under about 4 % between policies are not readings.**
+
+### What to rank by: card misses stay
+
+| ranked by | loads saved | tok/s | uses held | gate weight held | output norm held |
+|---|---|---|---|---|---|
+| **misses** | **44.4 %** | **4.64** | 38.3 % | 40.1 % | 37.0 % |
+| uses | 41.9 % | 4.45 | 40.2 % | 41.8 % | 40.4 % |
+| gate weight | 41.5 % | 4.44 | 39.4 % | 43.8 % | 41.1 % |
+| output norm (REAP) | 38.4 % | 4.32 | 36.0 % | 39.5 % | 50.8 % |
+
+Under a favoured lean of 1 the gate weight does keep the most router weight, for +0.66 % of perplexity against +0.71 % by misses (rung 1's curve): the logs agree with the expected order, and the difference is far under what the
+lean stage can see. The output norm was read in the same pass as the routing.
+
+### A member whose set moves
+
+| the member | tok/s | against today | demand loads | asks none | worst text | best text |
+|---|---|---|---|---|---|---|
+| today | 4.46 | +0.0 % | 2.67 | 8.9 % | +0.0 % | +0.0 % |
+| ranked on the text itself (the ceiling of a set that moves) | 5.21 | +16.9 % | 1.91 | 1.5 % | +3.9 % | +31.7 % |
+| the section, 2 and 3 ahead | 4.85 | +8.8 % | 2.14 | 1.7 % | +6.4 % | +11.9 % |
+| the set follows the session | 4.93 | +10.6 % | 2.18 | 2.6 % | +1.3 % | +24.6 % |
+| both | 5.16 | +15.6 % | 1.83 | 0.6 % | +6.0 % | +30.5 % |
+
+- **The session's clock** (rung1e.Session): the rig ranks by the across-texts table plus the running text's own misses and names swaps every 32 tokens. It moves 5 to 6 experts a token, a tenth of what the drive can read, holds 52 % of the uses
+  after 128 to 256 tokens (static 38 %, the text's own ranking 55 %), and stays there. Seeding it from the prompt is no better.
+- **The lookahead's clock**: one expert takes 3.2 ms from the Mac's drive at best and the drive gives 345 a second, so a guess one layer ahead is never in time and two ahead just is. Guesses are right 74 / 63 / 56 % at 1 / 2 / 3 ahead.
+  6 or 12 GiB of swap slots are the same.
+- The working set drifts: the best set of one 256-token stretch covers 40 to 57 % of the next one's misses, 29 to 44 % of those eight stretches on, and another text's 23 to 34 %.
+
+### The lookahead as a scheduler over devices
+
+| policy | tok/s | against today | demand loads | saved | ahead: sent, right | to RAM | section: sent, right | member's experts | asks none | its turn, ms | waited for after the loads, ms | stall, ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| no member, no guesses | 2.62 | -41.3 % | 5.75 | 0 % | 0.00, 0.00 | 0.00 | 0.00, 0.00 | 0.00 | 100.0 % | 0.00 | 0.00 | 4.96 |
+| no member, today's guesses | 2.86 | -35.9 % | 4.97 | 14 % | 0.94, 0.87 | 1.53 | 0.00, 0.00 | 0.00 | 100.0 % | 0.00 | 0.00 | 4.49 |
+| 1. today | 4.46 | +0.0 % | 2.67 | 54 % | 0.75, 0.66 | 0.96 | 0.00, 0.00 | 2.97 | 8.9 % | 1.14 | 0.18 | 2.67 |
+|    no guesses | 4.03 | -9.7 % | 3.27 | 43 % | 0.00, 0.00 | 0.00 | 0.00, 0.00 | 2.97 | 8.9 % | 1.14 | 0.12 | 3.02 |
+| 4. the hottest on the member (by uses), today's guesses | 4.25 | -4.7 % | 2.84 | 51 % | 0.74, 0.65 | 0.99 | 0.00, 0.00 | 3.07 | 9.6 % | 1.13 | 0.20 | 2.83 |
+| 4. the hottest 12 a layer left to the cards by name | 4.20 | -6.0 % | 2.95 | 49 % | 0.77, 0.68 | 1.01 | 0.00, 0.00 | 2.61 | 9.7 % | 1.11 | 0.14 | 2.87 |
+| 2. his tiers: hottest on the member, a guess slot, RAM, 2 and 3 ahead to a section | 4.54 | +1.7 % | 2.29 | 60 % | 0.54, 0.46 | 0.85 | 1.08, 0.68 | 3.95 | 2.0 % | 1.50 | 0.47 | 2.59 |
+| 2. the same, the guess in the cache's slots | 4.56 | +2.1 % | 2.27 | 60 % | 0.53, 0.45 | 0.84 | 1.08, 0.67 | 3.93 | 2.1 % | 1.50 | 0.47 | 2.58 |
+|    today + the section (2 and 3 ahead) | 4.85 | +8.8 % | 2.14 | 63 % | 0.53, 0.45 | 0.82 | 1.01, 0.63 | 3.84 | 1.7 % | 1.43 | 0.40 | 2.39 |
+|    today + the section (1 to 3 ahead) | 4.85 | +8.8 % | 2.14 | 63 % | 0.53, 0.45 | 0.82 | 1.01, 0.63 | 3.84 | 1.7 % | 1.43 | 0.40 | 2.39 |
+| 3. arbiter, rig only | 4.39 | -1.5 % | 2.73 | 53 % | 0.82, 0.61 | 2.26 | 0.00, 0.00 | 2.97 | 8.9 % | 1.14 | 0.18 | 2.72 |
+| 3. arbiter with the section | 4.81 | +7.7 % | 2.13 | 63 % | 0.69, 0.46 | 2.02 | 1.02, 0.63 | 3.85 | 1.6 % | 1.44 | 0.42 | 2.42 |
+
+- **The operator's tiers** (his order: likeliest overall on the member, then the cards, then RAM, two and three ahead to a section of 6 GiB on the member): +2 %. The cards have no spare slot at 12 / 114,688, so "extra slots" is modelled
+  both ways: one of the 12 kept for the guess, and the guess taking the coldest slot (today's). They are level. A wrong upload costs 0.85 ms of the links and a slot's coldest expert.
+- **What costs him the gain is the stable part.** With the hottest on the member (ranked by uses) the cards' slots hold cooler experts and there are more loads: -4.7 % by itself. Its turn is not longer; the
+  share of visits that ask it nothing is about the same, 9 to 10 %.
+- **His section is the gain:** on today's ranking it is worth +9 %, and with it only 1.7 % of visits ask the member nothing.
+- **One arbiter instead of the two quotas is worth nothing on the rig alone** (-1.5 %, inside the error). There is no idle link time to place anything in. That agrees with the knob changes that came out level before.
+- What each needs: the arbiter, rig only, no protocol change. The section: the lookahead 2 and 3 ahead in the graph (two matrix products of 384 x 6,144 a layer; charged here at 0.01 ms a layer each, not measured), a message a layer with the
+  reads asked for, a pool on the member with its own drive threads, `holds` on the rig as of a layer visit, and a rule that an expert asked for counts as held from that visit on, the member waiting for a late read: then the same text gives the same run.
+
+### A trained head that predicts experts: the bound
+
+"Perfect" names every expert; at a lower accuracy that share of the eight is right and the rest are experts drawn by how often the layer uses them, with no sense of which guesses are good. So the lower rows are harsher
+than a real head, which would rank its guesses. Section: 6 GiB. Tok/s held out across texts; today is 4.51 (split) and 2.87 (alone).
+
+| what it feeds | lead, layers | perfect | 90 % | 80 % | 74 % | 63 % | 56 % |
+|---|---|---|---|---|---|---|---|
+| the rig's links, no member | 1 to 69 | +2 % | | | | | |
+| the rig's links | 1 | +6 % | +2 % | -1 % | -2 % | -5 % | -6 % |
+| the rig's links | 3 to 20 | +7 to 8 % | +3 % | 0 % | -2 % | -4 % | -6 % |
+| the rig's links | a whole token | +13 % | +7 % | +2 % | 0 % | -3 % | -5 % |
+| the member's section | 1 | +5 % | +5 % | +4 % | +4 % | +4 % | +4 % |
+| the member's section | 3 to 20 | +16 % | +15 % | +14 % | +13 % | +11 % | +10 % |
+| the member's section | a whole token | +17 % | +15 % | +14 % | +13 % | +11 % | +10 % |
+| both | 3 to 20 | **+31 %** | +25 % | +19 % | +16 % | +10 % | +7 % |
+| both | a whole token | **+47 %** | +35 % | +25 % | +21 % | +13 % | +9 % |
+
+Idle link time, ms a token (computed by the clock, loads at 0.85 ms):
+
+| text | machines | ms a token | the links idle |
+|---|---|---|---|
+| the window's code text | rig alone | 352 | 2 |
+| | split, the first window's placement | 243 | 13 |
+| | split, the new one | 223 | 23 |
+| the reference text | rig alone | 328 | 4 |
+| | split, the first window's placement | 175 | 56 |
+| | split, the new one | 229 | 18 |
+
+- **On one machine a perfect predictor is worth 2 %:** the links are never idle.
+- **For the section the free lookahead is nearly enough:** +9.6 % at two and three ahead against +16 % for a perfect head, because the drive's 345 experts a second are the limit. More lead than three layers buys nothing.
+- **A head is worth building only if it feeds both,** and is right about 80 % of the time three or more layers ahead, where the free lookahead is at 56 %: about +19 % against the section's +9.6 %. A whole token ahead at 74 % would do the same.
+
 ## Rung 3: the tree's rig side, end to end on gate models (2026-12-22, work package P6)
 
 The full record is `~/tmp/rig_mac_split_20261222/rung3/RESULTS.md`; the harness is `rung3.py` with `rung3_driver.cpp` and
