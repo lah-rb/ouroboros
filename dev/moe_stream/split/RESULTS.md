@@ -502,3 +502,78 @@ and the layer 0 check are the pass lines, the plan's literal KLD line is recorde
 - An exchange costs 0.71 ms p50, 1.28 p99 at OLMoE's 8 KB: 0.41 the member's own, 0.31 wire and framing.
 - One member outlived a rig that finished and one that was killed; LLMVP's preflight and then its loader were served by one member on one port.
 - The launchd launch works since the operator granted the Local Network permission.
+
+## Rung 4, the second window and the lean stage (2026-12-23, 00:05 to 04:35)
+
+Placement `44f15703`, bundle `moe-stream-split`, `rung4_night.sh`: all four steps passed the first time. Records: `~/tmp/rig_mac_split_20261222/rung4/window2-*`, `lean/44f1570309fd/`.
+
+### 4c: every arm inside its band
+
+12 slots, 114,688, micro-batches of 512, 256 tokens:
+
+| arm | tok/s | registered | experts a visit, asks none | ms a token waiting for the member after the loads |
+|---|---|---|---|---|
+| alone: unseen, reference | 2.89, 2.88 | 2.9, 2.95 | | |
+| **split, unseen** (twice, bit-identical) | **4.71, 4.79** | 4.45 | 2.67, 7.6 % | 8.7 |
+| split, the code text (4.13 on the old placement) | 4.52 | 4.55 | 3.00, 7.2 % | 8.1 |
+| split, reference (6.05 on its private placement) | 4.64 | 4.7 | 2.50, 12.3 % | 8.2 |
+| upload ahead from the top 8 | 4.76 | 4.5 | | 10.3 |
+| no guesses: unseen, reference | 4.22, 4.18 | 4.0, 4.2 | | 6.3, 6.1 |
+| bench: 17 slots, one token a pass | 5.03 | 5.0 | 2.23, 16.3 % | 8.3 |
+
+- **The split is worth +64 % on a text nobody ranked** (4.75 against 2.89) and +61 % on the reference. The placement ranked on many texts did what the replay said.
+- The two guessing paths are worth 12 % and 11 % in the split. Taking the upload ahead from the top 8 is inside the spread of the two identical runs: nothing.
+
+### The lean, with the member in reach
+
+17 slots, one token a pass, windows of 512. Speeds (tok/s) on code2 / prose2 / reasoning2; the perplexity change is against this machine's exact logits, first as registered (pooled by inverse variance), then the mean of all 22 chunks
+with each chunk the same weight and its error from the spread of the chunks (`lean/chunks.py`).
+
+| arm | tok/s | registered, code2 / prose2 | change, pooled | by text | change, every chunk the same | KLD by text |
+|---|---|---|---|---|---|---|
+| alone, exact | 3.71 / 3.51 / 4.05 | 3.5 / 3.4 | | | | |
+| split, exact | 5.20 / 5.32 / 5.84 | 5.0 / 5.1 | -0.10 ± 0.12 % | -0.37, +0.29, -0.09 | -0.05 ± 0.24 % | .010, .030, .003 |
+| alone, 0.5 | 7.09 / 6.27 / 7.74 | 6.3 / 5.8 | -0.02 ± 0.16 | -0.07, +0.35, -0.02 | +0.09 ± 0.24 | .022, .068, .006 |
+| not favoured, 0.5 | 8.55 / 8.41 / 9.63 | 7.9 / 7.7 | +0.12 ± 0.18 | -0.15, -0.82, +0.21 | -0.30 ± 0.24 | .024, .068, .006 |
+| **favoured, 0.5** | **9.09 / 9.07 / 10.05** | 7.3 / 7.3 | +0.26 ± 0.19 | -0.25, +0.20, +0.33 | +0.07 ± 0.26 | .025, .063, .006 |
+| alone, 1 | 10.30 / 8.75 / 11.08 | 8.8 / 7.7 | +0.39 ± 0.24 | +1.38, +0.32, +0.23 | +0.68 ± 0.45 | .041, .099, .011 |
+| not favoured, 1 | 11.44 / 10.79 / 12.88 | 9.9 / 9.3 | +0.41 ± 0.22 | +1.56, +1.55, +0.21 | +1.18 ± 0.55 | .040, .105, .010 |
+| favoured, 1 | 11.32 / 11.01 / 12.38 | 7.9 / 7.8 | +0.34 ± 0.21 | +0.87, +1.61, +0.23 | +0.96 ± 0.43 | .040, .096, .009 |
+
+**The registered pooling is the wrong summary here.** reasoning2 has a perplexity of 1.15: its tokens are nearly certain, so a lean can hardly change them and its error is small. By inverse variance it carries 88 % of the favoured lean 1
+figure. The pooled +0.4 % is reasoning2's.
+
+**What the data say** (differences paired chunk by chunk, 22 chunks):
+
+| | perplexity, points | KLD |
+|---|---|---|
+| favoured less not favoured, lean 1 | -0.22 ± 0.43 | -0.0037 ± 0.0026 |
+| favoured less alone, lean 1 | +0.28 ± 0.47 | -0.0019 ± 0.0020 |
+| favoured less not favoured, lean 0.5 | +0.37 ± 0.26 | -0.0012 ± 0.0015 |
+| favoured less alone, lean 0.5 | -0.02 ± 0.24 | -0.0009 ± 0.0016 |
+| favoured 0.5 less split exact | +0.12 ± 0.32 | +0.0185 ± 0.0037 |
+| favoured 1 less favoured 0.5 | +0.89 ± 0.46 | +0.0179 ± 0.0030 |
+
+- **The registered answer is wrong:** favouring the member was to win back 1.3 points of lean 1's cost. It wins back 0.2 ± 0.4; 1.3 is 2.5 errors away. A saving of up to about 1 point is still possible, and so is none. Router weight kept, read
+  through a curve of two points, does not predict the cost.
+- **They cannot order the three lean 1 arms, nor the three at 0.5.** By either measure the three are the same within the error.
+- **They can tell lean 1 from lean 0.5** by KLD (6 errors) and hardly by perplexity (1.9).
+- They cannot call any lean "exact": every lean's KLD is above the split's own arithmetic by 5 errors or more. What lean 0.5 has is no perplexity cost that these texts can see (about ±0.5 points at 95 %).
+
+### Why favouring the member is not slower: the member answers faster when it is asked faster
+
+Rung 2b measured two costs for n experts: 0.76 + 0.054 n ms with 2 ms between requests, and **0.30 + 0.044 n back to back** (the Mac's GPU slows down between requests). The lean table was registered with the first. Under a favoured lean the
+requests come every 1.3 ms, and the second is what was read: 0.50 ms for 4.4 experts (0.49 by the formula), against 0.99 registered.
+
+- With round trips of 0.79 ms (p50) in place of 1.30, a favoured lean 1 token loses 35 ms of its registered 127: 11.0 tok/s, against 11.3 read.
+- The other arms, those without the member too, came out 14 to 17 % fast at lean 1. That is a stale calibration (the November speeds the loads were scaled to), not the member.
+- **What it does to the other predictions.** Exact, at 12 slots, a layer takes 3 ms, the slow formula nearly holds (0.74 read, 0.90 by formula) and most of the turn hides under the loads: 8 to 9 ms a token waiting, 12 by the clock. So the
+  prediction for following is low by about 1 to 2 %, the section's by perhaps 3 to 4 % (it was charged 28 ms of waiting). Their order does not change.
+- **Under a lean both were never scored.** A favoured lean already sends the routing to what the member holds, so a set that moves may be worth less in speed there. That needs its own replay and card arm.
+
+### One exchange of 2.4 s that was not a timeout
+
+reasoning2, not favoured, lean 1: `t_remote` max 2,419.9 ms, one reply near the deadline, no timeout, deadline 2,000. The client checks the deadline only when it finds nothing to read. A member that is late is found out at 2,000 ms, because the
+client's `poll` returns then and nothing is there. So here the client thread itself did not run around the 2,000 ms mark, and when it ran again the reply was already waiting, and was taken. **The stall was on the rig, not on the member or the
+link.** What stalled it is not known: the member's log has nothing (its STATS line is not in the saved copy), the system journal has nothing around it, and the split writes no line for a slow reply. A reply that is there is worth taking, so the rule stays;
+the split should log a slow exchange with its time and the member's own share. Owed with the next change to the tree.
