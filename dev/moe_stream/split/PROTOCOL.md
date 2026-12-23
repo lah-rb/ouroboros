@@ -24,8 +24,8 @@ returns their weighted sum.
 - **One request in flight.** The client sends the next request only after the reply to the
   last one. (The sequence number would allow pipelining later without a format change.)
 - **The member's one piece of session state is which experts it holds** (section 5b), and it
-  does not outlive the connection: a member puts the placement's experts back before it dials
-  again. Every other request is self-contained, and every connection starts with a full
+  does not outlive the connection: a member puts the placement's experts back before it says
+  READY again. Every other request is self-contained, and every connection starts with a full
   handshake.
 - **One client at a time.** While a connection is attached, a member answers any other
   HELLO with REFUSE `BUSY` (after the identity checks).
@@ -263,8 +263,9 @@ The client may exchange experts of a layer while a connection lasts (the config'
   still being read can be neither given up nor named again.
 - A SWAP is an exchange like any other: answered inside the deadline, one in flight. The client bounds
   the reads together (120 s) by asking again.
-- **When the connection ends**, however it ends, the member finishes its reads, puts the placement's
-  experts back and only then dials again: READY always means the placement.
+- **When the connection ends**, however it ends, the member closes it and dials again at once, and
+  reads the placement's experts back meanwhile (MiMo: 2,090 experts in 6.2 s after 384 tokens). A HELLO
+  that comes before the last is in is refused NOT_READY: READY always means the placement.
 
 ## 6. Timing: slow is slow, lost is loud
 

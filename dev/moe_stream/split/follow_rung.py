@@ -67,11 +67,11 @@ class Rung:
         ).stdout  # fmt: skip
         self.ids = json.loads(said[said.index("[") :])
 
-    def start_member(self, placement: Path | None = None) -> None:
+    def start_member(self, placement: Path | None = None, *extra: str) -> None:
         log = (self.out / "member.log").open("w")
         self.member = subprocess.Popen(
             [str(self.bin / "split-member"), "--model", str(self.a.model), "--placement", str(placement or self.placement), "--rig", f"127.0.0.1:{PORT}",
-             "--address", "127.0.0.1", "--refuse-if-port", "0", "--margin-mib", "0", "--device", "CPU"],
+             "--address", "127.0.0.1", "--refuse-if-port", "0", "--margin-mib", "0", "--device", "CPU", *extra],
             env=self.env, stdout=log, stderr=subprocess.STDOUT,
         )  # fmt: skip
         self.wait_said("LOADED")
@@ -96,6 +96,7 @@ class Rung:
         args = [str(self.driver), "--model", str(self.a.model), "--turns", str(f), "--out", str(self.out / name),
                 "--slots", str(self.a.slots), "--threads", "8", "--ctx", "8192"]  # fmt: skip
         if split:
+            self.wait_ready()
             args += ["--split", str(placement or self.placement), "--member", f"127.0.0.1:{PORT}"]
             args += ["--follow"] if follow else []
         p = subprocess.Popen(args, env=self.env, stdout=subprocess.PIPE, stderr=(self.out / f"{name}.err").open("w"), text=True)  # fmt: skip
@@ -111,6 +112,18 @@ class Rung:
         row["logits"] = np.fromfile(self.out / f"{name}.logits", np.float32).reshape(-1, n)
         (self.out / f"{name}.logits").unlink()
         return row
+
+    def wait_ready(self) -> None:
+        """As a user who starts a server again after a refusal."""
+        for _ in range(150):
+            try:
+                self.attach(self.placement).close()
+                return
+            except sw.SplitRefused as exc:
+                if exc.check is not sw.Check.NOT_READY:
+                    raise
+                time.sleep(0.2)
+        raise Failed("the member never said READY")
 
     def attach(self, placement: Path):
         doc = json.loads(placement.read_text())
@@ -188,6 +201,46 @@ class Rung:
             s = self.attach(self.placement)
         s.close()
         self.stop_member()
+
+    def leg_back(self) -> None:
+        """A drive so slow that the placement takes seconds to read back, as MiMo's does: a rig that comes meanwhile must be told so,
+        not find nobody (the first card window, 2026-12-23: MEMBER_ABSENT)."""
+        doc = json.loads(self.placement.read_text())
+        held = {int(b): ids for b, ids in doc["members"][0]["layers"].items()}
+        b = min(held)
+        gone = held[b]
+        new = [e for e in range(doc["model"]["n_expert"]) if e not in gone][: len(gone)]
+        self.start_member(None, "--swap-delay-ms", "700")
+        s = self.attach(self.placement)
+        x = np.ones(doc["model"]["n_embd"], np.float32)
+
+        def ask(s):
+            return [bytes(s.eval(b, np.array([e], np.int32), np.ones(1, np.float32), x, k=1, n_rows=1).y) for e in gone]  # fmt: skip
+
+        first = ask(s)
+        s.swap([sw.Swap(b, o, i) for o, i in zip(gone, new)])  # and leave while it still reads them
+        t0 = time.perf_counter()
+        closed = s.close()
+        self.check("a BYE is answered at once", closed and time.perf_counter() - t0 < 0.5, round(time.perf_counter() - t0, 3))  # fmt: skip
+        said, t0 = [], time.perf_counter()
+        while time.perf_counter() - t0 < 30:
+            try:
+                s = self.attach(self.placement)
+                said.append("READY")
+                break
+            except sw.CannotListen:
+                raise
+            except sw.SplitRefused as exc:
+                said.append(exc.check.name)
+                time.sleep(0.2)
+        waited = time.perf_counter() - t0
+        self.check("until the placement is back it says NOT_READY, then READY", set(said[:-1]) == {"NOT_READY"} and said[-1] == "READY" and waited > 5, {"answers": len(said), "kinds": sorted(set(said)), "seconds": round(waited, 1)})  # fmt: skip
+        self.check("and the placement's experts answer as before", ask(s) == first, len(gone))  # fmt: skip
+        s.swap([sw.Swap(b, o, i) for o, i in zip(gone, new)])
+        s.close()
+        t0 = time.perf_counter()
+        self.stop_member()
+        self.check("a member told to stop does not finish the reads first", time.perf_counter() - t0 < 3, round(time.perf_counter() - t0, 1))  # fmt: skip
 
     def legs(self) -> None:
         ids = self.ids[:320]
@@ -270,6 +323,7 @@ def main() -> int:
     rung = Rung(ap.parse_args())
     try:
         rung.prepare()
+        rung.leg_back()
         rung.leg_member()
         rung.start_member()
         rung.legs()

@@ -67,4 +67,6 @@ Inside the split block of the report, only when the field is on:
 
 ## The wire
 
-Protocol version 2: `SWAP` / `SWAPPED`, in `PROTOCOL.md`. A member gives its slots back to the placement when a connection ends, before it dials again, so READY always means the placement's set.
+Protocol version 2: `SWAP` / `SWAPPED`, in `PROTOCOL.md`. A member puts the placement's experts back when a connection ends and dials meanwhile;
+until they are in, a rig is refused NOT_READY, so READY always means the placement's set. **A server started again within some seconds of its stop is therefore refused at boot, by name**: after a long session
+MiMo's member reads for about 6 to 15 s. Start it again.

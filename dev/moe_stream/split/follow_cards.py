@@ -107,7 +107,32 @@ class Cards(R.Window):
         self.check("prep", "the others answer the same while it reads", wrong + wrong2 == 0 and len(busy) > 0, {"asked": len(busy) + len(busy2), "wrong": wrong + wrong2})  # fmt: skip
         q = lambda v: [round(float(np.percentile(v, p)), 2) for p in (50, 99)]  # noqa: E731
         self.reading("prep", "swaps", {"experts": n, "seconds": [round(took, 2), round(back, 2)], "a second": round(2 * n / (took + back)), "round trip p50 / p99 ms, quiet": q(quiet), "while it reads": q(busy + busy2)})  # fmt: skip
+        # leave with the set moved, as every session that followed does, and come back at once
+        s.swap([sw.Swap(b, o, i) for b in blocks for o, i in zip(moved[b], new[b])])
         s.close()
+        said, t0 = [], time.perf_counter()
+        while not said or said[-1] == "NOT_READY":
+            try:
+                sock = sw.accept_from(f"{self.a.rig_addr}:{self.port}", member, wait_ms=2000)  # fmt: skip
+                s = sw.attach_on(sock, member, hello, expected_resident=doc["budget"]["experts"])  # fmt: skip
+                said.append("READY")
+            except sw.SplitRefused as exc:
+                said.append(exc.check.name)
+        same = sum(answer(b, moved[b])[0] == before[b][0] for b in blocks)
+        self.check("prep", "after a session that moved the set it says NOT_READY, then READY with the placement", said[0] == "NOT_READY" and said[-1] == "READY" and same == len(blocks), {"answers": len(said), "last": said[-1], "seconds": round(time.perf_counter() - t0, 1), "layers as before": same})  # fmt: skip
+        s.close()
+
+    def start_member(self) -> None:
+        """Up, and holding the placement: after an arm whose set moved the member reads for some seconds and says NOT_READY."""
+        super().start_member()
+        for _ in range(60):
+            check = self.split_check()
+            if check.returncode == 0:
+                return
+            if "NOT_READY" not in check.stdout + check.stderr:
+                break
+            time.sleep(1)
+        raise R.Stop(f"the member is not ready: {(check.stdout + check.stderr).strip()[-300:]}")
 
     def step_follow(self) -> None:
         self.start_member()
@@ -124,7 +149,7 @@ class Cards(R.Window):
             speeds[name] = self.tps(row) if row["end"] == "complete" else None
             visits = s.get("requests", 0) + s.get("layers_without", 0)
             self.check("follow", name, ok, {
-                "tok/s": speeds[name], "tokens": row["positions"], "experts a layer visit": round(s["pairs"] / visits, 3) if visits else None,
+                "tok/s": speeds[name], "tokens": row.get("positions"), "end": row["end"], "why": row.get("why"), "experts a layer visit": round(s["pairs"] / visits, 3) if visits else None,
                 "follow": f, "member_ms": s.get("t_member_ms"), "guessing": [ln.split(" = ", 1)[1] for ln in self.stat_lines(f"follow.{name}.0") if ln.startswith(("read-ahead", "upload-ahead"))],
             })  # fmt: skip
             if not ok:

@@ -577,3 +577,23 @@ reasoning2, not favoured, lean 1: `t_remote` max 2,419.9 ms, one reply near the 
 client's `poll` returns then and nothing is there. So here the client thread itself did not run around the 2,000 ms mark, and when it ran again the reply was already waiting, and was taken. **The stall was on the rig, not on the member or the
 link.** What stalled it is not known: the member's log has nothing (its STATS line is not in the saved copy), the system journal has nothing around it, and the split writes no line for a slow reply. A reply that is there is worth taking, so the rule stays;
 the split should log a slow exchange with its time and the member's own share. Owed with the next change to the tree.
+
+### The member's drive reading beside it (`drive_beside.py`, 2026-12-23)
+
+| reads asked a second | tok/s | a read, ms p50 / p99 |
+|---|---|---|
+| quiet, before and after | 4.62, 4.65 | |
+| 5 | 4.66 | 6.1 / 6.9 |
+| 50 | 4.69 | 4.6 / 7.3 |
+| 300 | 4.68 | 4.2 / 12.4 |
+
+The member's own p50 stayed at 0.74 to 0.77 ms. **Reading does not slow it.** (Registered: 1 to 4 % slower at 300. Wrong, and in our favour.) But a read beside the working member takes 4 to 6 ms, not the 3.2 of the quiet machine: at 3 ms a layer a guess two
+layers ahead is on the edge, and the section has to be scored again with 4.5 ms before anyone builds it.
+
+### Following, the first card window (2026-12-23, cut short)
+
+The river text, 384 tokens: **fixed 4.91 tok/s, following 5.39: +9.8 %** (registered +10 %). 2.68 experts a layer visit became 3.88; 3,721 swaps in 23 commits, 2,032 of 5,140 experts moved at the end; the decode waited 4.4 ms for reads in all.
+
+The third arm found no member. It had not crashed: it was reading 2,090 experts back, for 6.2 s, and dialled only after that, while a rig waits 2 s for a dial. The CPU rung had not seen it because OLMoE's few dozen moved experts are read back in
+a tenth of a second. The rung now has a member with a slow drive, which failed on the old member with the card's own refusal; the member now dials at once and says NOT_READY until the placement is back (tree `e7cbc0d27`).
+On the Mac with MiMo's experts: NOT_READY for 1.9 s after 276 swaps, then READY, and all 69 layers answer as before.
