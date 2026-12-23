@@ -29,7 +29,7 @@ Configs: `mimo-v2.6-pro-split` (exact, following), `-split-fixed` (the set fixed
 
 - **The error on a speed is about 2 %** (the same arm in two windows or twice in one differs by 0.6 to 1.7 %), so both leaned gains are real and their mean, +6.4 %, is of two texts of one prompt. An earlier +11.8 % compared two different texts and is not used.
 - **Following is not further from exact than the fixed set, on what was measured, and may be a little closer:** both texts together -0.0023 ± 0.0012, 1.9 errors. That is not established, and in the windows of 512 there is no sign of it.
-- **What it costs to run:** a session that comes right after a long one waits for the Mac to read the placement back, up to 5.8 s, unless its prompt takes longer than that to read. A server restarted at once waits likewise (up to 30 s, then refused by name).
+- **What it costs to run:** a session that comes right after a long one waits for the Mac to read the placement back, unless its prompt takes longer than that to read: 0.85 s through LLMVP after a turn of 402 tokens, up to 5.8 s in windows with no prompt at all. A server restarted at once waits likewise (up to 30 s, then refused by name).
 
 **Not built, and why**
 
@@ -44,7 +44,7 @@ Configs: `mimo-v2.6-pro-split` (exact, following), `-split-fixed` (the set fixed
 **Not measured yet**
 
 - **Following beyond 2,048 tokens.** Of the tokens MiMo generated in its recorded tier arms, 82 % came later than that in their session.
-- Any of it through LLMVP beyond a boot and one short answer, and any whole Ouroboros run.
+- A whole Ouroboros run. Through LLMVP: five turns in three sessions (below), a long turn at 7.54 tok/s.
 - **One reply of 2.4 s** (once in 2.9 million, in the lean stage). The receiving thread on the rig did not run for that long; why is not known. The tree now logs such a reply.
 - The rig alone at lean 0.5 on the same text and in the same window as the split.
 
@@ -787,3 +787,22 @@ Over all 22 chunks, each the same weight, paired: following costs +0.22 ± 0.31 
 - Speeds were registered at 9.4 / 9.4 / 10.4 and read lower: I had left out the read-back, 25 to 38 s a text, which the stage's restart at every window causes.
 - **The arm does not repeat to the last digit**, as registered.
 - The stage says nothing past the 512th token of a session; `paired1` above goes to 2,048.
+
+### The merged build's card gate, and the split through LLMVP (2026-12-23, passed at 09:02)
+
+`split_gate.sh` on tree `7edb408ad`: all four parts passed on the third attempt. The first two were killed by the out-of-memory killer, because other CPU work overlapped the window's 96 GiB cache.
+
+`mimo-v2.6-pro-split-lean05` served by LLMVP (boot 106 s), health read after each turn, every counter as expected:
+
+| turn | tokens | seconds | starts, switches, rewinds | the decode waited for the Mac's reads |
+|---|---|---|---|---|
+| a long coding turn, a new session | 1,748 | 231.8 (**7.54 tok/s**) | +1, 0, 0 | 22 ms in all |
+| its second turn: the set is kept (1,852 experts moved, then 1,818) | 82 | 16.6 | 0, 0, 0 | 1 ms |
+| that turn taken back and sent again | 82 | 26.3 | 0, 0, +1 | 1 ms |
+| a second session, which waited for the first to end; a prompt of 546 tokens | 402 | 57.0 | +1, +1, 0 | 6 ms: hidden under the prompt |
+| a third right after it, a prompt of 14 | 134 | 23.1 | +1, +1, 0 | **850 ms** |
+
+**The long turn read 7.54 tok/s, under the 7.8 to 9.0 registered.**
+
+- **About 3 % of it is the prompt.** LLMVP's time for a turn holds the prompt's last micro-batch: the two short turns, 82 and 134 tokens, fit 7.7 s a turn plus 0.11 s a token. Without that the long turn is about 7.8 tok/s, the band's lower edge. I had registered the card driver's figure, which leaves the prompt out.
+- **The rest, 5 to 10 % under the 8.32 and 8.64 of the paired runs, is not explained.** It is another text, and two texts of one prompt differed by 6 % on the same set. It also runs behind a persona of 1,867 tokens and through LLMVP's sampling, neither of which the card driver has. Nothing here separates the three.

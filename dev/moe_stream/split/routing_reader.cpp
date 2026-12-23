@@ -17,8 +17,8 @@
 // sweeps the drive once however many tokens it holds, so reading is several times faster. The choices are read off the graph
 // (the tensors "ffn_moe_topk-<layer>") by an evaluation callback: the tree needs no change.
 
-// --dump B1,B2,... writes DIR/<name>.input, float16 [tokens][blocks named, ascending][n_embd]: the router's input there, what a trained
-// predictor would read. --saliency 0 leaves the .saliency file out.
+// --dump B1,B2,... (or all: every block of --router's file) writes DIR/<name>.input, float16 [tokens][blocks named, ascending][n_embd]: the
+// router's input there, what a trained predictor would read; straight to the file, a pass at a time, since all of MiMo's are 0.85 MB a token. --saliency 0 leaves the .saliency file out.
 
 #include "ggml-backend.h"
 #include "llama.h"
@@ -32,11 +32,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 constexpr int DEPTHS = 3, GUESSES = 12;
@@ -51,7 +53,9 @@ struct reader {
     int64_t n_embd = 0;
     std::map<int, std::vector<int16_t>> guesses; // block -> [tokens so far][DEPTHS][GUESSES]
     bool keep_logits = false, keep_saliency = true;
-    std::map<int, std::vector<ggml_fp16_t>> input; // block to dump -> [tokens so far][n_embd]
+    std::map<int, int> input; // block to dump -> its place in a token's row
+    int                input_fd = -1;
+    size_t             input_rows = 0; // written of this text
     std::map<int, std::vector<float>> logits; // block -> [tokens so far][n_expert]
     std::vector<uint8_t> buf;
 };
@@ -122,9 +126,14 @@ static bool on_eval(ggml_tensor * t, bool ask, void * data) {
         }
     } else if (x >= 0 || dump) { // [n_embd, tokens]
         if (dump) {
-            auto & out = r->input[in];
-            out.resize((r->at + t->ne[1])*(size_t) t->ne[0]);
-            ggml_fp32_to_fp16_row((const float *) r->buf.data(), out.data() + r->at*(size_t) t->ne[0], ggml_nelements(t));
+            const size_t nb = (size_t) t->ne[0]*sizeof(ggml_fp16_t);
+            std::vector<ggml_fp16_t> half((size_t) ggml_nelements(t));
+            ggml_fp32_to_fp16_row((const float *) r->buf.data(), half.data(), ggml_nelements(t));
+            for (int64_t i = 0; i < t->ne[1]; i++) {
+                const off_t at = (off_t) (((r->at + i)*r->input.size() + r->input[in])*nb);
+                if (pwrite(r->input_fd, half.data() + i*t->ne[0], nb, at) != (ssize_t) nb) { perror("the router's inputs"); _Exit(1); }
+            }
+            r->input_rows += (size_t) t->ne[1];
         }
         if (x < 0) { return true; }
         guess(*r, x, (const float *) r->buf.data(), t->ne[1]);
@@ -178,7 +187,6 @@ int main(int argc, char ** argv) {
     reader r;
     r.keep_logits = num("--logits", 0) != 0;
     r.keep_saliency = num("--saliency", 1) != 0;
-    { std::stringstream blocks(o["--dump"]); for (std::string b; std::getline(blocks, b, ','); ) { r.input[atoi(b.c_str())]; } }
     if (llama_model_meta_val_str(model, (std::string(arch) + ".expert_count").c_str(), meta, sizeof(meta)) > 0) { r.n_expert = atoi(meta); }
 
     if (o.count("--router")) { // int32 [3]: layers, n_expert, n_embd; int32 [layers]: the blocks; a layer: norm, bias, gate times norm (float32)
@@ -198,6 +206,13 @@ int main(int argc, char ** argv) {
         fclose(f);
         if (!ok) { fprintf(stderr, "--router: cut short\n"); return 1; }
     }
+    if (o["--dump"] == "all") {
+        for (const auto & kv : r.index) { r.input[kv.first]; }
+    } else {
+        std::stringstream blocks(o["--dump"]);
+        for (std::string b; std::getline(blocks, b, ','); ) { r.input[atoi(b.c_str())]; }
+    }
+    { int at = 0; for (auto & kv : r.input) { kv.second = at++; } }
 
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx             = num("--ctx", 16384);
@@ -225,7 +240,11 @@ int main(int argc, char ** argv) {
         r.norm.clear();
         r.logits.clear();
         r.guesses.clear();
-        for (auto & kv : r.input) { kv.second.clear(); }
+        r.input_rows = 0;
+        if (!r.input.empty()) {
+            r.input_fd = open((o["--out"] + "/" + name + ".input").c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0644);
+            if (r.input_fd < 0) { perror("the router's inputs"); return 1; }
+        }
         llama_memory_clear(llama_get_memory(ctx), true);
         const auto t0 = std::chrono::steady_clock::now();
         llama_batch b = llama_batch_init(cp.n_batch, 0, 1);
@@ -267,15 +286,8 @@ int main(int argc, char ** argv) {
         fclose(w);
         }
         if (!r.input.empty()) {
-            w = fopen((o["--out"] + "/" + name + ".input").c_str(), "wb");
-            for (size_t t = 0; t < ids.size(); t++) {
-                for (const auto & kv : r.input) {
-                    const size_t n = kv.second.size()/ids.size();
-                    if (n == 0 || kv.second.size() != n*ids.size()) { fprintf(stderr, "%s: layer %d: no input for every token\n", name.c_str(), kv.first); _Exit(1); }
-                    fwrite(kv.second.data() + t*n, 2, n, w);
-                }
-            }
-            fclose(w);
+            if (r.input_rows != ids.size()*r.input.size()) { fprintf(stderr, "%s: %zu rows of the router's inputs, not %zu a token\n", name.c_str(), r.input_rows, r.input.size()); _Exit(1); }
+            close(r.input_fd);
         }
         if (!r.router_gate.empty()) {
             w = fopen((o["--out"] + "/" + name + ".guesses").c_str(), "wb");
