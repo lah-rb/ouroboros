@@ -87,6 +87,9 @@ SplitMode = Literal["activations", "weights"]
 #: The modes a loader is built for. weights waits for the loader's remote
 #: chunk source; until then a config stating it is refused by name.
 SPLIT_MODES_BUILT = ("activations",)
+#: The mode whose member's set can follow the session
+#: (model.moe_stream_split_follow): the member must evaluate what it holds.
+SPLIT_FOLLOW_MODE = "activations"
 #: Where the primary listens for its members ("<its own IP address>:<port>").
 #: Every reader and message takes the field's name from here.
 SPLIT_LISTEN = "moe_stream_split_listen"
@@ -98,6 +101,7 @@ SPLIT_FIELDS = (
     "moe_stream_split_member_models",
     "moe_stream_split_placement",
     "moe_stream_split_deadline_ms",
+    "moe_stream_split_follow",
 )
 SPLIT_REQUIRED = SPLIT_FIELDS[:4]
 #: Member machines a split may name: more than one is not built.
@@ -201,6 +205,7 @@ class Split:
     members: Tuple[SplitMember, ...]
     placement: Path  # absolute: a relative path is under the LLMVP directory (BASE_DIR)
     deadline_ms: int
+    follow: bool = False  # the member's set follows the session's text
 
     @property
     def listen(self) -> str:
@@ -491,6 +496,16 @@ class ModelConfig(_StrictSection):
     # member (the request fails, the engine parks): a liveness bound, not a
     # speed one. None = SPLIT_DEADLINE_MS.
     moe_stream_split_deadline_ms: Optional[int] = None
+    # THE MEMBER'S SET FOLLOWS THE SESSION (2026-12-22,
+    # dev/moe_stream/split/FOLLOW.md): every 16 tokens the primary swaps a few
+    # of the member's experts for ones the running sequence uses. Added because
+    # the fixed set fits text it was not ranked on poorly (RESULTS.md, rung
+    # 1e: by replay +7 % tok/s on MiMo's own turns, +17 % on other text). A
+    # switch of its own: on, it needs moe_stream_split: activations, one stream
+    # (Config._validate_the_split), a placement file with a follow table
+    # (catalog R5, and the boot) and a bundle with the capability
+    # moe_split_follow (the boot). None or false = the placement's set, fixed.
+    moe_stream_split_follow: Optional[bool] = None
     # Environment for the bundle's loader, set in this process before the model
     # loads (the streaming patches read LLAMA_MOE_STREAM_* / GGML_* knobs at
     # load). Ouro only: the knobs belong to a bundle, and one bundle per process.
@@ -932,6 +947,7 @@ class ModelConfig(_StrictSection):
             members=members,
             placement=placement,
             deadline_ms=SPLIT_DEADLINE_MS if deadline is None else deadline,
+            follow=bool(self.moe_stream_split_follow),
         )
 
     @model_validator(mode="after")
@@ -1913,6 +1929,13 @@ class Config(_StrictSection):
                 f"{switch} needs {', '.join(missing)}: required once the switch "
                 "is set"
             )
+        follow = "model.moe_stream_split_follow: true"
+        if m.moe_stream_split_follow and m.moe_stream_split != SPLIT_FOLLOW_MODE:
+            raise ValueError(
+                f"{follow} needs model.moe_stream_split: {SPLIT_FOLLOW_MODE}, not "
+                f"{m.moe_stream_split!r}: it moves the set of experts the member "
+                "evaluates"
+            )
         if not m.ouro_bundle:
             raise ValueError(
                 f"{switch} needs model.ouro_bundle: the bundle with the split "
@@ -1921,6 +1944,13 @@ class Config(_StrictSection):
         streams = self.resources.max_concurrent_requests
         if streams != 1:
             unset = " (unset: 128 seats)" if streams is None else ""
+            if m.moe_stream_split_follow:
+                raise ValueError(
+                    f"{follow} needs resources.max_concurrent_requests: 1, not "
+                    f"{streams!r}{unset}: the member's set is one sequence's, and "
+                    "two streams would take turns at it, waiting for the member's "
+                    "reads at every token"
+                )
             raise ValueError(
                 f"{switch} needs resources.max_concurrent_requests: 1, not "
                 f"{streams!r}{unset}: a split serves one stream (more through a "

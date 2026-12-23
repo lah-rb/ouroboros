@@ -3531,7 +3531,7 @@ class LlamaCppBackend:
             seat, engine = inst, self._engine
             async with self.generation_guard():
                 await asyncio.wrap_future(
-                    engine.control(lambda: engine.prepare_seat(seat, persona_key))
+                    engine.control(lambda: engine.issue_seat(seat, persona_key))
                 )
             self._reaper_reclaimed.discard(id(seat))
             seat._leased_at = time.monotonic()

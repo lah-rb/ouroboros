@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from core.config import Config, Split, SplitMember
-from inference import split_placement, split_wire
+from inference import gguf_sizes, split_placement, split_wire
 from inference.split_wire import Check
 
 log = logging.getLogger("llm-mvp")
@@ -66,22 +66,34 @@ class MemberAnswer:
 
 
 def bundle_with_the_split(model: Any) -> Any:
-    """The process's bundle, which must have the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT). Any other
-    is refused naming the capability, so a split config never runs unsplit."""
+    """The process's bundle, which must have the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT), and, for
+    a config whose member's set follows the session, that too (moe_split_follow, OURO_CAP_MOE_SPLIT_FOLLOW). Any other
+    is refused naming the capability, so a split config never runs unsplit, nor on a fixed set it did not ask for.
+    """
     from inference.llama_compat import ouro_module
     from ouro_llama import UnsupportedOption
 
     bundle = ouro_module().loaded()
-    if bundle.has("moe_split"):
-        return bundle
     man = getattr(bundle, "manifest", None) or {}
+    lacks = (
+        f"this process's bundle {getattr(getattr(bundle, 'path', None), 'name', '?')} "
+        f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does not have it"
+    )
+    if bundle.has("moe_split"):
+        if model.split.follow and not bundle.has("moe_split_follow"):
+            raise UnsupportedOption(
+                f"{model.name}: model.moe_stream_split_follow: true needs a bundle "
+                "whose split can move the member's set (capability "
+                "moe_split_follow, the shim's OURO_CAP_MOE_SPLIT_FOLLOW), and "
+                f"{lacks}. Name a bundle built with it (model.ouro_bundle), or "
+                "serve the split config without the field: its set is fixed"
+            )
+        return bundle
     raise UnsupportedOption(
         f"{model.name}: model.moe_stream_split {model.moe_stream_split!r} needs a "
         "bundle with the split (capability moe_split, the shim's "
-        f"OURO_CAP_MOE_SPLIT), and this process's bundle "
-        f"{getattr(getattr(bundle, 'path', None), 'name', '?')} "
-        f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does "
-        "not have it. A split config never runs unsplit: name a bundle "
+        f"OURO_CAP_MOE_SPLIT), and {lacks}. "
+        "A split config never runs unsplit: name a bundle "
         "built with the split (model.ouro_bundle), or serve the base this "
         "config extends"
     )
@@ -155,6 +167,8 @@ def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello,
             f"{model.path} is {mine}",
             Check.MODEL_FINGERPRINT,
         )
+    if split.follow:
+        _follow_prior(config, split)
     hello = split_wire.Hello(
         tree_commit=bytes.fromhex(commit),
         model_fingerprint=fingerprint,
@@ -166,6 +180,22 @@ def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello,
         client_id=f"llmvp preflight pid {os.getpid()}",
     )
     return hello, placement.member_experts[0]
+
+
+def _follow_prior(config: Config, split: Split) -> None:
+    """model.moe_stream_split_follow's table in the placement file, held to the expert count of the model's own header
+    (the file's own count is outside its hash). Raises SplitBootRefused."""
+    model = config.model
+    needs = f"model.moe_stream_split_follow: true and the placement {split.placement}"
+    n_expert = gguf_sizes.header(str(model.path))["expert_count"]
+    if not n_expert:
+        raise SplitBootRefused(
+            model.name, f"{needs}: the model {model.path} states no expert count"
+        )
+    try:
+        split_placement.read_follow_prior(split.placement, int(n_expert))
+    except split_placement.FollowPriorInvalid as exc:
+        raise SplitBootRefused(model.name, f"{needs}: {exc}") from exc
 
 
 def preflight(config: Config, bundle: Any) -> MemberAnswer:
@@ -214,9 +244,28 @@ def preflight(config: Config, bundle: Any) -> MemberAnswer:
     return answer
 
 
+#: The report's ``follow`` block as health shows it (dev/moe_stream/split/FOLLOW.md, Health), in its order.
+FOLLOW_HEALTH = (
+    "every",
+    "prior_sha256",
+    "sequence",
+    "tokens",
+    "moved_now",
+    "swaps",
+    "commits",
+    "starts",
+    "switches",
+    "rewinds",
+    "wait_ms_total",
+    "wait_ms_max",
+    "member_read_ms",
+)
+
+
 class SplitWatch:
-    """The live split of a loaded model, for the engine (``lost``, ``why``) and health (``health``), from any thread.
-    ``detach`` before the model is freed: after it nothing here touches the model."""
+    """The live split of a loaded model, for the engine (``lost``, ``why``, ``follow_start``) and health (``health``), from any
+    thread. ``detach`` before the model is freed: after it nothing here touches the model.
+    """
 
     def __init__(self, model: Any, split: Split) -> None:
         self._model = model  # ouro_llama's Model
@@ -230,6 +279,16 @@ class SplitWatch:
     def lost(self) -> bool:
         with self._lock:
             return self._model is not None and self._model.split_lost()
+
+    def follow_start(self, seq: int) -> None:
+        """Sequence ``seq`` has a new owner (BatchedEngine.issue_seat): a member's set that follows the session starts
+        from the placement again. Nothing for a fixed set, whose bundle may have no such call.
+        """
+        if not self._split.follow:
+            return
+        with self._lock:
+            if self._model is not None:
+                self._model.split_follow_start(seq)
 
     def _report(self) -> dict:
         with self._lock:
@@ -245,7 +304,11 @@ class SplitWatch:
         r = self._report()
         round_trip = r.get("t_remote_ms") or {}
         (member,) = self._split.members
+        follow = None
+        if self._split.follow and r:  # nothing is reported once detached
+            follow = {key: r["follow"][key] for key in FOLLOW_HEALTH}
         return {
+            "follow": follow,
             "mode": self._split.mode,
             "listen": self._split.listen,
             "deadline_ms": self._split.deadline_ms,

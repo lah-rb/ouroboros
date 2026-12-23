@@ -1308,10 +1308,31 @@ model:
   #                                          #     this, or a broken connection, is a LOST member: a
   #                                          #     liveness bound, not a speed one (a reply takes the round
   #                                          #     trip and the member's compute, a few ms).
+  # moe_stream_split_follow: false           # [O] bool; null = false. true: THE MEMBER'S SET FOLLOWS THE
+  #                                          #     SESSION. Every 16 tokens the primary swaps a few of the
+  #                                          #     member's experts, inside a layer, for ones the running
+  #                                          #     sequence uses. Added 2026-12-22 because the placement's
+  #                                          #     fixed set fits text it was not ranked on poorly; by
+  #                                          #     replay it is worth about 7 % in tok/s on MiMo's own turns
+  #                                          #     and 17 % on other text (dev/moe_stream/split/RESULTS.md,
+  #                                          #     rung 1e; not yet measured on the cards). Every session
+  #                                          #     starts from the placement and its set is a function of
+  #                                          #     the tokens it decodes, so a fresh one repeats; routing
+  #                                          #     stays exact. A KV rewind does not rewind the set: after
+  #                                          #     one the sums may round otherwise (health counts them,
+  #                                          #     split.follow.rewinds). A switch of its own; on, it needs
+  #                                          #     moe_stream_split: activations,
+  #                                          #     resources.max_concurrent_requests: 1, a placement file
+  #                                          #     with a `follow` table (a number an expert a layer; it is
+  #                                          #     outside the file's hash) and a bundle with the capability
+  #                                          #     moe_split_follow (the shim's OURO_CAP_MOE_SPLIT_FOLLOW),
+  #                                          #     each refused by name. Contract:
+  #                                          #     dev/moe_stream/split/FOLLOW.md.
   # `llmvp.py --check-configs` (R5 in core/catalog_rules.py) holds a split config to this checklist:
   #   its chain holds a streamed base without the switch, what the switch-off gate and the exact
   #   reference run on · the placement file exists, parses, names as many members as the config and the
-  #   same mode · the listen address and every member address is private or link-local, never public ·
+  #   same mode · with moe_stream_split_follow: true, the placement file has a follow table, one number an
+  #   expert for every layer a member holds experts of · the listen address and every member address is private or link-local, never public ·
   #   weights only under configs/experiments/
 
   # ── Thinking / reasoning ────────────────────────────────────────────────

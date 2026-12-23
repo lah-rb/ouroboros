@@ -101,6 +101,35 @@ class SplitMemberHealth:
 
 
 @strawberry.type
+class SplitFollowHealth:
+    """The member's set following the session (model.moe_stream_split_follow;
+    dev/moe_stream/split/FOLLOW.md, Health)."""
+
+    # one-token passes between two rounds of swaps
+    every: int
+    # the placement's follow table as the loader read it (it is outside
+    # placementHash)
+    prior_sha256: str
+    # the sequence that ran last and its one-token passes
+    sequence: int
+    tokens: int
+    # experts the member holds for it that the placement does not give
+    moved_now: int
+    # experts exchanged, and the rounds that named any
+    swaps: int
+    commits: int
+    # sequences begun from the placement; turns that moved the member to
+    # another sequence's set; KV rewinds seen (the set is not rewound)
+    starts: int
+    switches: int
+    rewinds: int
+    # the decode waiting for the member's reads, and the member's time on them
+    wait_ms_total: float
+    wait_ms_max: float
+    member_read_ms: float
+
+
+@strawberry.type
 class SplitHealth:
     """A model split across machines (model.moe_stream_split)."""
 
@@ -110,6 +139,8 @@ class SplitHealth:
     deadline_ms: int
     placement_hash: str
     members: List[SplitMemberHealth]
+    # null while the member's set is fixed
+    follow: Optional[SplitFollowHealth] = None
 
 
 def _split_health(status: dict) -> Optional[SplitHealth]:
@@ -119,7 +150,8 @@ def _split_health(status: dict) -> Optional[SplitHealth]:
     if block is None:
         return None
     members = [SplitMemberHealth(**m) for m in block["members"]]
-    return SplitHealth(**{**block, "members": members})
+    follow = block["follow"] and SplitFollowHealth(**block["follow"])
+    return SplitHealth(**{**block, "members": members, "follow": follow})
 
 
 @strawberry.type

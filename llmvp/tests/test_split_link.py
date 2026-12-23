@@ -400,6 +400,89 @@ def test_a_file_that_is_no_placement_is_refused(boot, nobody_listens, text):
     assert f"split placement {boot.placement}" in str(boot.refused())
 
 
+# ── the member's set follows the session: the placement's follow table ───────
+
+#: the boot fixture's model: 8 experts a layer (_gguf), the member holding some of layer 0's
+ROW = [0.5, 0, 0.125, 1.0, 0.0, 0.25, 2, 0.000001]
+
+
+def _following(boot, follow, **model) -> Boot:
+    """``boot`` with the feature on and ``follow`` as its placement's table (None: no table)."""
+    if follow is not None:
+        _edit(boot, lambda d: d.update(follow=follow))
+    return _with(boot, moe_stream_split_follow=True, **model)
+
+
+def test_a_set_that_follows_boots_on_a_placement_with_its_table(boot):
+    """The table is outside the placement's hash: the member, which does not read it, still matches."""
+    # a layer the member holds nothing of may have a list too
+    boot = _following(boot, {"misses": {"0": ROW, "3": ROW}})
+    with DiallingMember(boot.listen, boot.identity) as member:
+        boot.run()
+    assert isinstance(member.answers[0], sw.Hello)
+
+
+@pytest.mark.parametrize(
+    "follow, says",
+    [
+        (None, "it has no follow table"),
+        ([], "has no misses, a list a layer"),
+        ({}, "has no misses, a list a layer"),
+        ({"misses": [ROW]}, "has no misses, a list a layer"),
+        ({"misses": {}}, "has no list for layer(s) 0, of which a member holds"),
+        ({"misses": {"1": ROW}}, "has no list for layer(s) 0, of which a member holds"),
+        ({"misses": {"0": ROW[:7]}}, "has 7 numbers for layer 0: the model has 8"),
+        # every list is held to the count, not the member's layers only
+        ({"misses": {"0": ROW, "1": ROW + [0]}}, "has 9 numbers for layer 1"),
+        ({"misses": {"0": 8}}, "has no list for layer 0"),
+        ({"misses": {"0": ROW, "blk.1": ROW}}, "names 'blk.1', which is not a layer"),
+        ({"misses": {"0": ROW, "00": ROW}}, "names '00', which is not a layer"),
+        ({"misses": {"0": ROW[:7] + [-1]}}, "has -1 for layer 0, expert 7"),
+        ({"misses": {"0": [float("nan")] + ROW[1:]}}, "has nan for layer 0, expert 0"),
+        ({"misses": {"0": [float("inf")] + ROW[1:]}}, "has inf for layer 0, expert 0"),
+        ({"misses": {"0": ["1"] + ROW[1:]}}, "has '1' for layer 0, expert 0"),
+        ({"misses": {"0": [True] + ROW[1:]}}, "has True for layer 0, expert 0"),
+    ],
+)
+def test_a_follow_table_that_does_not_fit_is_refused(
+    boot, nobody_listens, follow, says
+):
+    boot = _following(boot, follow)
+    exc = boot.refused()
+    assert exc.check is None
+    assert (
+        f"model.moe_stream_split_follow: true and the placement {boot.placement}: "
+        in str(exc)
+    )
+    assert says in str(exc)
+
+
+def test_the_follow_table_is_held_to_the_models_own_expert_count(boot, nobody_listens):
+    """The count the placement states is outside its hash as the table is: a file wrong in both is still refused."""
+    _edit(boot, lambda d: d["model"].update(n_expert=7))
+    boot = _following(boot, {"misses": {"0": ROW[:7]}})
+    assert "has 7 numbers for layer 0: the model has 8 experts" in str(boot.refused())
+
+
+def test_a_model_without_an_expert_count_has_no_set_to_follow(
+    boot, nobody_listens, monkeypatch
+):
+    boot = _following(boot, {"misses": {"0": ROW}})
+    monkeypatch.setattr(
+        split_link.gguf_sizes, "header", lambda path: {"expert_count": None}
+    )
+    assert "states no expert count" in str(boot.refused())
+
+
+@pytest.mark.parametrize("follow", ["no table", {"misses": {"0": [1]}}])
+def test_a_fixed_set_does_not_read_the_follow_table(boot, follow):
+    _edit(boot, lambda d: d.update(follow=follow))
+    before = boot.placement.read_bytes()
+    with DiallingMember(boot.listen, boot.identity):
+        boot.run()
+    assert boot.placement.read_bytes() == before
+
+
 def test_a_model_that_is_not_there_is_refused(boot, nobody_listens, tmp_path):
     boot = _with(boot, path=tmp_path / "gone.gguf")
     assert "cannot fingerprint" in str(boot.refused())
@@ -493,6 +576,15 @@ def test_split_check_names_a_bundle_without_the_split(boot, split_check, capsys)
     boot.bundle.caps = set()
     assert split_check() == 1
     assert "needs a bundle with the split" in capsys.readouterr().out
+
+
+def test_split_check_names_a_bundle_that_cannot_move_the_set(boot, split_check, capsys):
+    split_check.configs["follows"] = _following(boot, {"misses": {"0": ROW}}).config
+    assert split_check("follows") == 1
+    assert "(capability moe_split_follow" in capsys.readouterr().out
+    boot.bundle.caps = {"moe_split", "moe_split_follow"}
+    with DiallingMember(boot.listen, boot.identity):
+        assert split_check("follows") == 0
 
 
 def test_split_check_of_a_config_without_a_split(split_check, capsys):

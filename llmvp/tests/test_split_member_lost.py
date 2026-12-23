@@ -268,7 +268,9 @@ def backend():
 
 _QUERY = """{ health { status split { mode listen deadlineMs placementHash members {
     address state failure roundTripP50Ms roundTripP99Ms requests timeouts
-    nearDeadline experts build device } } } }"""
+    nearDeadline experts build device }
+    follow { every priorSha256 sequence tokens movedNow swaps commits starts
+    switches rewinds waitMsTotal waitMsMax memberReadMs } } } }"""
 
 
 def _query(monkeypatch, backend) -> dict:
@@ -302,6 +304,7 @@ def test_health_shows_the_split_and_then_the_loss(monkeypatch, backend):
         "deadlineMs": 2000,
         "placementHash": "sha256:" + "22" * 32,
         "members": [member],
+        "follow": None,
     }
     backend.split_model.lose()
     backend._engine._on_fatal(_minus_four())

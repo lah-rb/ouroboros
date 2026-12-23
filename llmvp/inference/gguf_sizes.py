@@ -36,6 +36,7 @@ def _facts(get: Callable[[str], Any]) -> dict:
         "embedding_length": a("embedding_length"),
         "sliding_window": a("attention.sliding_window"),
         "split_count": get("split.count"),
+        "expert_count": a("expert_count"),
         # llama.cpp's n_layer() is block_count less these (llama-hparams.cpp)
         "nextn_predict_layers": a("nextn_predict_layers"),
     }
@@ -43,7 +44,7 @@ def _facts(get: Callable[[str], Any]) -> dict:
 
 def header(path: str) -> dict:
     """The facts LLMVP sizes ``path`` from (architecture, block_count, context_length, head_count, head_count_kv,
-    key_length, value_length, embedding_length, sliding_window, split_count; None where the header has no such key),
+    key_length, value_length, embedding_length, sliding_window, split_count, expert_count; None where the header has no such key),
     read with gguf's GGUFReader once per file (kept while the file's size and mtime stay). Raises what the reader
     raises."""
     st = os.stat(path)

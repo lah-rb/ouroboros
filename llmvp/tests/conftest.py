@@ -1077,6 +1077,8 @@ class SeatEngine:
         seat.n_tokens = 0
         seat.input_ids = []
 
+    issue_seat = prepare_seat
+
     def clear_seat(self, seat):
         self.cleared.append(seat.seq)
         seat.pinned = False
@@ -1865,6 +1867,31 @@ class FakeSplitModel:
         }
         self._lost = False
         self.polls = 0
+        self.follow_starts: list[int] = []
+
+    def follow(self) -> dict:
+        """The member's set follows the session from here: the report's block,
+        as dev/moe_stream/split/FOLLOW.md states it. Returned."""
+        block = {
+            "every": 16,
+            "prior_sha256": "sha256:" + "33" * 32,
+            "sequence": 2,
+            "tokens": 640,
+            "moved_now": 31,
+            "swaps": 120,
+            "commits": 38,
+            "starts": 3,
+            "switches": 1,
+            "rewinds": 2,
+            "wait_ms_total": 41.5,
+            "wait_ms_max": 6.25,
+            "member_read_ms": 910.75,
+        }
+        self._report["follow"] = block
+        return block
+
+    def split_follow_start(self, seq_id: int) -> None:
+        self.follow_starts.append(seq_id)
 
     def lose(self, state: str = "lost") -> None:
         self._report["state"] = state

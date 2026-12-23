@@ -50,6 +50,7 @@ CAPS = {
     "seq_cp_applied": 1 << 14,
     "seq_cp_tail": 1 << 15,
     "moe_split": 1 << 16,
+    "moe_split_follow": 1 << 17,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
@@ -311,6 +312,9 @@ CAP_SIGNATURES: dict[str, dict[str, tuple]] = {
         "ouro_split_report": (c_char_p, [c_void_p]),
         "ouro_split_tree_commit": (c_char_p, []),
         "ouro_split_tree_dirty": (c_bool, []),
+    },
+    "moe_split_follow": {
+        "ouro_split_follow_start": (None, [c_void_p, c_int32]),
     },
 }
 

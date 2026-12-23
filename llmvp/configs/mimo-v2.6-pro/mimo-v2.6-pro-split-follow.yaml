@@ -1,0 +1,13 @@
+# MiMo-V2.6-Pro split across the rig and the Mac, the member's set following the session (2026-12-22, being built;
+# dev/moe_stream/split/FOLLOW.md). mimo-v2.6-pro-split in everything else: the same weights, link, member and placement,
+# which is the set every session starts from. Every 16 tokens the rig swaps a few of the Mac's experts for ones the
+# running sequence uses, because the fixed set fits text it was not ranked on poorly. Exact routing.
+# Not a tier config, and not yet run on the cards. By replay (RESULTS.md, rung 1e) about 7 % more tok/s than the fixed
+# set on MiMo's own turns in Ouroboros and 17 % on other text.
+#
+# It needs what its base needs, and a bundle (and the member built from the same commit) with the capability
+# moe_split_follow: any other is refused at boot, by name.
+extends: mimo-v2.6-pro-split
+model:
+  name: "mimo-v2.6-pro-split-follow"
+  moe_stream_split_follow: true
