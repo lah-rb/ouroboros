@@ -243,19 +243,63 @@ class TraceFile:
             path, dtype=dtype, mode="r", offset=TRACE_HEADER, shape=(int(records),)
         )
 
-    def requests(self, tokens: int):
-        """(token, layer, request or None) in trace order, for tokens < tokens."""
-        for rec in self.records:
-            token = int(rec["token"])
+    def requests(self, tokens: int, rows: int = 1):
+        """(token, layer, request or None, record indices) in trace order, for
+        tokens < tokens. With ``rows`` > 1 a request carries one layer of that
+        many consecutive tokens (what a micro-batch or a prompt wave asks), in
+        place of a token's own; tokens short of a full batch are left out."""
+        layers = self.records["layer"]
+        wanted = self.records["token"]
+        if rows == 1:
+            order = ([i] for i in range(len(self.records)))
+        else:
+            order = self._batches(np.array(wanted), np.array(layers), tokens, rows)
+        for index in order:
+            token = int(wanted[index[0]])
             if token >= tokens:
                 return
-            ids = np.array(rec["ids"], dtype=np.int32).reshape(1, self.k)
+            layer = int(layers[index[0]])
+            rec = self.records[index]
+            ids = np.array(rec["ids"], dtype=np.int32)
             if not (ids >= 0).any():
-                yield token, int(rec["layer"]), None
+                yield token, layer, None, index
                 continue
-            weights = np.array(rec["weights"], dtype=np.float32).reshape(1, self.k)
-            x = np.array(rec["x"], dtype=np.float32).reshape(1, self.n_embd)
-            yield token, int(rec["layer"]), (ids, weights, x)
+            weights = np.array(rec["weights"], dtype=np.float32)
+            x = np.array(rec["x"], dtype=np.float32)
+            yield token, layer, (ids, weights, x), index
+
+    @staticmethod
+    def _batches(token: np.ndarray, layer: np.ndarray, tokens: int, rows: int):
+        at = {(int(t), int(b)): i for i, (t, b) in enumerate(zip(token, layer))}
+        for first in range(0, min(tokens, int(token.max()) + 1) - rows + 1, rows):
+            for b in np.unique(layer):
+                index = [at.get((t, int(b))) for t in range(first, first + rows)]
+                if None not in index:
+                    yield index
+
+
+class ReferenceFile:
+    """What the member's machine makes of the trace with its own llama.cpp (the
+    streaming tree's tools/split-member/split-reference.cpp, "SPLTREF1"): the
+    expected RESULT of every record it ran."""
+
+    HEADER = 64
+
+    def __init__(self, path: Path, n_embd: int, records: int) -> None:
+        with open(path, "rb") as f:
+            head = f.read(self.HEADER)
+        version, width = np.frombuffer(head, "<u4", 2, 8)
+        (n,) = np.frombuffer(head, "<u8", 1, 16)
+        if head[:8] != b"SPLTREF1" or version != 1 or (width, n) != (n_embd, records):
+            raise ValueError(f"{path}: not a reference for this trace")
+        self.y = np.memmap(
+            path, "<f4", "r", offset=self.HEADER, shape=(records, n_embd)
+        )
+        self.flags = np.fromfile(
+            path, np.uint8, offset=self.HEADER + 4 * records * n_embd
+        )
+        if len(self.flags) != records:
+            raise ValueError(f"{path}: cut short")
 
 
 class SyntheticRequests:
@@ -278,7 +322,7 @@ class SyntheticRequests:
                 rng = np.random.default_rng([self.seed, 3, token, layer])
                 counts = rng.binomial(k, self.q, size=self.rows)
                 if not counts.any():
-                    yield token, layer, None
+                    yield token, layer, None, None
                     continue
                 ids = np.full((self.rows, k), -1, dtype=np.int32)
                 w = np.exp(rng.standard_normal((self.rows, k)).astype(np.float32))
@@ -289,4 +333,4 @@ class SyntheticRequests:
                         pos = rng.choice(k, size=int(c), replace=False)
                         ids[r, pos] = rng.choice(held, size=int(c), replace=False)
                 x = rng.standard_normal((self.rows, self.p.n_embd), dtype=np.float32)
-                yield token, layer, (ids, weights, x)
+                yield token, layer, (ids, weights, x), None

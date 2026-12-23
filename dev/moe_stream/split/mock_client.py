@@ -6,11 +6,18 @@ order) and checks every RESULT against its own evaluation.
   mock_client.py --member HOST:PORT --placement placement.json --trace trace.bin
                  [--tokens N] [--handshake-only] --out record.json
   mock_client.py ... --rows R --remote-mean M      (R > 1: synthetic rows)
+  mock_client.py ... --rows R --trace trace.bin    (R > 1: a layer of R tokens a request)
+  mock_client.py ... --trace trace.bin --reference ref.bin
 
 One row a request replays rung 1c's trace (P1's trace.bin: the real asks, weights
 and layer inputs of a 1,112-token MiMo routing log). Several rows (a micro-batch
-of streams, a prompt wave) have no trace yet, so they are synthetic, drawn from
-the placement's experts.
+of streams, a prompt wave) are synthetic, drawn from the placement's experts, or
+with --trace the same layer of R consecutive tokens.
+
+With --reference the member is a real one (the streaming tree's split-member): its
+replies are compared, bit for bit, with what its machine's own llama.cpp made of
+the same records (split-reference), not with the mock's experts. --samples keeps
+every exchange's times.
 
 With --listen HOST:PORT it accepts the member's connection instead of opening
 one (the member dials the rig; see mock_member.py --dial); no dial within
@@ -77,6 +84,14 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--tree-commit", default="66c7a780f" + "0" * 31)
     ap.add_argument("--tokens", type=int, default=1112)
     ap.add_argument("--trace", default="", help="rung 1c's trace.bin (one row)")
+    ap.add_argument("--reference", default="", help="split-reference's file")
+    ap.add_argument(
+        "--reference-rel",
+        type=float,
+        default=0.0,
+        help="accept a reply this far off (of the row's largest value); 0: bit for bit",
+    )
+    ap.add_argument("--samples", default="", help="write every exchange's times (.npz)")
     ap.add_argument("--rows", type=int, default=1)
     ap.add_argument("--remote-mean", type=float, default=4.55)
     ap.add_argument("--trace-seed", type=int, default=7)
@@ -96,6 +111,8 @@ def parse_args() -> argparse.Namespace:
         ap.error("either --member (connect) or --listen (accept the member's dial)")
     if args.rows == 1 and not args.trace:
         ap.error("one row a request replays the trace: give --trace")
+    if args.reference and not args.trace:
+        ap.error("--reference is of a trace: give --trace")
     return args
 
 
@@ -115,12 +132,17 @@ class Run:
         self.args = args
         self.placement = p = mm.load_placement(Path(args.placement))
         self.model = None
-        if not (args.no_check or args.handshake_only):
+        if not (args.no_check or args.handshake_only or args.reference):
             self.model = mm.SyntheticModel(
                 seed=args.model_seed, n_embd=p.n_embd, n_ff=args.n_ff, pool=args.pool
             )
-        if args.rows == 1:
+        self.reference = None
+        if args.trace:
             self.source = mm.TraceFile(Path(args.trace), p)
+            if args.reference:
+                self.reference = mm.ReferenceFile(
+                    Path(args.reference), p.n_embd, len(self.source.records)
+                )
         else:
             self.source = mm.SyntheticRequests(
                 seed=args.trace_seed,
@@ -162,6 +184,8 @@ class Run:
         self.t_remote_us: list[float] = []
         self.compute_us: list[float] = []
         self.overhead_us: list[float] = []
+        self.asked: list[int] = []
+        self.layer: list[int] = []
         self.ping_us: list[float] = []
         self.check = {
             "compared": 0,
@@ -256,11 +280,17 @@ class Run:
             sock, member, self.hello, expected_resident=self.expected_resident
         )
 
-    def verify(self, layer: int, ids, weights, x, y_bytes) -> None:
+    def verify(self, layer: int, ids, weights, x, index, y_bytes) -> None:
         np = self.np
         y = np.frombuffer(y_bytes, dtype=np.float32).reshape(self.args.rows, -1)
-        ref = self.model.weighted_sum(layer, ids, weights, x)
         c = self.check
+        if self.reference is not None:
+            if not self.reference.flags[index].all():
+                c["not_in_reference"] = c.get("not_in_reference", 0) + 1
+                return
+            self.compare_reference(layer, ids, index, y)
+            return
+        ref = self.model.weighted_sum(layer, ids, weights, x)
         c["compared"] += 1
         if np.array_equal(y, ref):
             c["bit_identical"] += 1
@@ -274,6 +304,27 @@ class Run:
             if len(c["first_failures"]) < 5:
                 c["first_failures"].append(
                     {"layer": layer, "max_abs": diff, "max_ref": scale}
+                )
+
+    def compare_reference(self, layer: int, ids, index, y) -> None:
+        np = self.np
+        c = self.check
+        ref = np.array(self.reference.y[index])
+        ref[~(ids >= 0).any(axis=1)] = 0.0  # the run has -0.0 where nothing is asked
+        c["compared"] += 1
+        if y.tobytes() == ref.tobytes():
+            c["bit_identical"] += 1
+            return
+        diff = np.max(np.abs(y - ref), axis=1)
+        rel = float(np.max(diff / np.maximum(np.max(np.abs(ref), axis=1), 1e-30)))
+        c["max_abs"] = max(c["max_abs"], float(np.max(diff)))
+        c["max_rel"] = max(c["max_rel"], rel)
+        # not (<=): a NaN fails
+        if not (self.args.reference_rel > 0 and rel <= self.args.reference_rel):
+            c["failures"] += 1
+            if len(c["first_failures"]) < 5:
+                c["first_failures"].append(
+                    {"layer": layer, "first_record": int(index[0]), "rel": rel}
                 )
 
     def idle(self, session: sw.MemberSession) -> None:
@@ -306,7 +357,12 @@ class Run:
         bytes_per = sw.eval_body_size(a.rows, p.k, p.n_embd) + sw.HEADER_SIZE
         down_per = sw.result_body_size(a.rows, p.n_embd) + sw.HEADER_SIZE
         current = None
-        for token, layer, req in self.source.requests(a.tokens):
+        if a.trace:
+            requests = self.source.requests(a.tokens, a.rows)
+        else:
+            requests = self.source.requests(a.tokens)
+        checks = self.model is not None or self.reference is not None
+        for token, layer, req, index in requests:
             if token != current:
                 if current is not None:
                     self.token_done(session)
@@ -319,17 +375,23 @@ class Run:
             res = session.eval(layer, ids, weights, x, k=p.k, n_rows=a.rows)
             self.counts["exchanges"] += 1
             self.counts["rows"] += a.rows
-            self.counts["pairs"] += int(np.count_nonzero(ids >= 0))
+            asked = int(np.count_nonzero(ids >= 0))
+            self.counts["pairs"] += asked
+            self.asked.append(asked)
+            self.layer.append(layer)
             self.counts["bytes_up"] += bytes_per
             self.counts["bytes_down"] += down_per
             t_us = res.t_remote_ns / 1e3
             self.t_remote_us.append(t_us)
             self.compute_us.append(float(res.compute_us))
             self.overhead_us.append(t_us - res.compute_us)
-            if self.model is not None:
-                self.verify(layer, ids, weights, x, res.y)
+            if checks:
+                self.verify(layer, ids, weights, x, index, res.y)
             if a.gap_us:
-                time.sleep(a.gap_us / 1e6)
+                # busy, as the rig's decode is: a sleeping core would answer slower
+                end = time.perf_counter_ns() + int(a.gap_us * 1e3)
+                while time.perf_counter_ns() < end:
+                    pass
         if current is not None:
             self.token_done(session)
 
@@ -406,9 +468,31 @@ class Run:
             }
         return {"refused": False}
 
+    def by_pairs(self) -> dict:
+        """One-row exchanges by how many experts they asked."""
+        np = self.np
+        asked = np.array(self.asked)
+        out = {}
+        for n in np.unique(asked).tolist() if self.args.rows == 1 else []:
+            sel = np.flatnonzero(asked == n)
+            out[str(n)] = {
+                "t_remote_us": summary([self.t_remote_us[i] for i in sel]),
+                "member_compute_us": summary([self.compute_us[i] for i in sel]),
+            }
+        return out
+
     def run_record(self, wall_s: float, session: sw.MemberSession) -> dict:
+        if self.args.samples:
+            self.np.savez_compressed(
+                self.args.samples,
+                t_remote_us=self.np.array(self.t_remote_us, "f4"),
+                compute_us=self.np.array(self.compute_us, "f4"),
+                asked=self.np.array(self.asked, "i4"),
+                layer=self.np.array(self.layer, "i4"),
+            )
         return {
             **self.counts,
+            "by_pairs": self.by_pairs(),
             "wall_s": wall_s,
             "session": {
                 "requests": session.requests,
