@@ -88,9 +88,7 @@ SplitMode = Literal["activations", "weights"]
 #: chunk source; until then a config stating it is refused by name.
 SPLIT_MODES_BUILT = ("activations",)
 #: Where the primary listens for its members ("<its own IP address>:<port>").
-#: THE FIELD'S NAME AWAITS THE OPERATOR'S WORD (2026-12-22): every reader and
-#: message takes it from here, so in the code a rename is this line and the
-#: field's declaration in ModelConfig.
+#: Every reader and message takes the field's name from here.
 SPLIT_LISTEN = "moe_stream_split_listen"
 #: The fields the switch turns on, each refused without it; the first four
 #: are required with it (Config._validate_the_split).

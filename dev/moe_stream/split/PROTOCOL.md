@@ -339,8 +339,8 @@ the interface that has that address. There is no other direction in the member s
   starts, closes a connection from any address but the member's configured one and waits on, and
   closes the listener once the member is in. The handshake has a deadline of its own, from the
   accept.
-- **Two config fields name the link's two ends** (the first one's name awaits the operator's
-  word): `moe_stream_split_listen`, `<address>:<port>`, is where the rig listens and what the
+- **Two config fields name the link's two ends** (the shape approved by the operator,
+  2026-12-22): `moe_stream_split_listen`, `<address>:<port>`, is where the rig listens and what the
   member dials; a `moe_stream_split_members` entry is the address a member connects FROM, without
   a port. The tree's own option is the older `<member's address>:<port listened on here>`, which
   LLMVP writes from the two. The tree binds the rig's address on the way to the member (the
