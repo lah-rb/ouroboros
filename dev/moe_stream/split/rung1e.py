@@ -265,6 +265,7 @@ class Session:
         self.counts = np.zeros(prior.size)
         self.waiting: list = []
         self.ms, self.mark, self.swaps = 0.0, 0.0, 0
+        self.moves: dict = {}  # token -> the swaps in force from it
         self.li = np.searchsorted(log.layers, log.layer)
 
     def see(self, t0: int, t1: int) -> None:
@@ -298,6 +299,7 @@ class Session:
         if li or t == 0 or t % self.every:
             return
         self.apply(self.waiting, state.held)
+        self.moves[t] = self.waiting
         self.see(self.first + t - self.every, self.first + t)
         self.waiting = self.pick(int(self.rate * (self.ms - self.mark) / 1000))
         self.mark = self.ms
@@ -339,7 +341,7 @@ def session_one(job) -> dict:
             "tok/s": 1000 / (D.WINDOW["t0_ms"] + n_l * float(D.layer_ms(rep.loads[half:], rep.remote[half:]).mean())),
         },
         "share by 128 tokens": [float(per[i : i + bins].mean()) for i in range(0, log.n_tokens, bins)],
-        "swaps a token": (s.swaps / log.n_tokens) if s else 0.0, "prompt": first,
+        "moves": s.moves if s else {}, "swaps a token": (s.swaps / log.n_tokens) if s else 0.0, "prompt": first,
     }  # fmt: skip
 
 
@@ -351,6 +353,9 @@ SPECS = {
     "half-life 2048": {"every": 32, "half": 2048, "prior": 256, "prompt": True},
     "prior 64": {"every": 32, "half": 512, "prior": 64, "prompt": True},
     "prior 1024": {"every": 32, "half": 512, "prior": 1024, "prompt": True},
+    "prior 64, half-life 2048": {"every": 32, "half": 2048, "prior": 64, "prompt": True},
+    "prior 16, half-life 2048": {"every": 32, "half": 2048, "prior": 16, "prompt": True},
+    "prior 64, no prompt": {"every": 32, "half": 512, "prior": 64, "prompt": False},
 }  # fmt: skip
 
 
@@ -376,7 +381,7 @@ def cmd_session(a) -> None:
         m = {f: group_mean({n: got[(n, arm)][f] for n in tables}) for f in ("share", "tok/s", "swaps a token")}  # fmt: skip
         h = {f: group_mean({n: got[(n, arm)]["second half"][f] for n in tables}) for f in ("share", "tok/s")}  # fmt: skip
         print(f"| {arm} | {100 * m['share']:.1f} % | {100 * h['share']:.1f} % | {m['tok/s']:.2f} | {h['tok/s']:.2f} | {m['swaps a token']:.1f} |")  # fmt: skip
-    a.out.write_text(json.dumps([{"text": k[0], "arm": k[1], **g} for k, g in got.items()], indent=1) + "\n")  # fmt: skip
+    a.out.write_text(json.dumps([{"text": k[0], "arm": k[1], **{f: v for f, v in g.items() if f != "moves"}} for k, g in got.items()], indent=1) + "\n")  # fmt: skip
 
 
 def deep_guesses(model, log: P.RoutingLog, depths) -> dict:

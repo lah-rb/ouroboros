@@ -13,13 +13,14 @@ Run with llmvp's venv, from the checkout whose config is served. Everything is r
     step              GPU minutes (expected / budget)   what
     4a                  1 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces
     4b                  4 / 15   MiMo on the split bundle, the switch off: the stream gate against moe-stream-ds41
-    4c                 17 / 28   MiMo split, exact routing, the real member: ARMS_4C
+    4c                 19 / 32   MiMo split, exact routing, the real member: ARMS_4C
     4g                  3 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's block, stop
     lean-code2         91 / 125  what a lean costs with the member in reach, one text a step: LEAN_ARMS
     lean-prose2        91 / 125
     lean-reasoning2    70 / 95
 
-A lean step already recorded for this placement is not run again; the pooled table is printed after each.
+A lean step already recorded for this placement is not run again, and one that was stopped goes on after its last finished
+arm; the pooled table is printed after each. rung4_night.sh runs window 2 and the lean steps one after another.
 
 WHAT IT CHECKS BEFORE A CARD IS TOUCHED, and again before every step: no other window of this script (its lock file), both
 cards under FREE_MIB, nothing answering on port 8008. It never stops a server: the caller pauses the arm and stops
@@ -79,6 +80,7 @@ ARMS_4C = (
     ("split.code", "code", 256, True, {}),
     ("alone.reference", "reference", 256, False, {}),
     ("split.reference", "reference", 256, True, {}),
+    ("top8.unseen", "unseen", 256, True, {"env": {"LLAMA_MOE_STREAM_UPLOAD_AHEAD_TOP": "8"}}),
     ("noguess.unseen", "unseen", 256, True, {"env": NO_GUESSES}),
     ("noguess.reference", "reference", 256, True, {"env": NO_GUESSES}),
     ("bench.reference", "reference", 256, True, {"slots": 17, "ctx": 8192, "ub": 1}),
@@ -91,6 +93,7 @@ EXPECTED = {
     "split.code": (4.55, 4.1, 5.0),
     "alone.reference": (2.95, 2.7, 3.2),
     "split.reference": (4.7, 4.2, 5.2),
+    "top8.unseen": (4.5, 4.0, 5.0),
     "noguess.unseen": (4.0, 3.5, 4.4),
     "noguess.reference": (4.2, 3.7, 4.7),
     "bench.reference": (5.0, 4.4, 5.6),
@@ -112,7 +115,7 @@ LEAN_TEXTS = {"lean-code2": ("code2", 8), "lean-prose2": ("prose2", 8), "lean-re
 #: 17 slots with one token a pass: the lean record's settings. 17 fit only so (PREDICTION_RUNG4.md, "The slots")
 LEAN_SLOTS = 17
 STEPS = {
-    "4a": (1, 10), "4b": (4, 15), "4c": (17, 28), "4g": (3, 10),
+    "4a": (1, 10), "4b": (4, 15), "4c": (19, 32), "4g": (3, 10),
     "lean-code2": (91, 125), "lean-prose2": (91, 125), "lean-reasoning2": (70, 95),
 }  # fmt: skip
 NEXT = "4c,lean-code2"
@@ -268,7 +271,10 @@ class Window(r3r.RealRung):
     def start_member(self) -> None:
         """MiMo's 96 GiB on the Mac. Its first seconds (still loading) must answer NOT_READY."""
         if self.held_member is not None:
-            return
+            if self.held_member.alive():
+                return
+            print("the member is gone: it is started again", flush=True)
+            self.held_member.stop()
         m = self.held_member = AgentMember(self.a, self.port)
         while "DIAL" not in m.said():
             if not m.alive():
@@ -431,12 +437,16 @@ class Window(r3r.RealRung):
         self.arms_4c(ARMS_4C, m.n_ctx, m.moe_stream_io_threads, self.env, mock=False)
 
     def arms_4c(self, arms, n_ctx: int, io: int, env: dict, mock: bool) -> None:
-        """Every arm a fresh process. All must complete, a split one with no timeout; speeds are readings."""
+        """Every arm a fresh process. All must complete, a split one with no timeout; speeds are readings. An arm that
+        fails does not keep the others from running: the step stops after the last."""
+        lost = []
         args = ("--io-threads", str(io), "--direct", "--special")
         keep = self.a.slots
         for name, text, tokens, split, over in arms:
             path = self.text(f"4c.text.{text}", TEMPLATE.format(TEXTS[text]))
             ctx = str(over.get("ctx", n_ctx))
+            if split and not mock:
+                self.start_member()
             self.a.slots = over.get("slots", keep)
             try:
                 row = self.cuda(
@@ -446,7 +456,12 @@ class Window(r3r.RealRung):
             finally:
                 self.a.slots = keep
             ok = self.whole(row) if split else row["end"] == "complete"
-            self.must("4c", name, ok, self.speed(name, row, over.get("ub") == 1))
+            self.check("4c", name, ok, self.speed(name, row, over.get("ub") == 1))
+            if not ok:
+                lost.append(name)
+            self.save()
+        if lost:
+            raise Stop(f"4c: {', '.join(lost)}")
         one, two = (self.logits(f"4c.{n}.0") for n in ("split.unseen", "split.unseen.again"))  # fmt: skip
         same = one.tobytes() == two.tobytes()
         self.must("4c", "two runs identical", same, {"bit-identical": same})
@@ -659,8 +674,14 @@ class Window(r3r.RealRung):
         if done.exists():
             print(f"lean: {name} is recorded already", flush=True)
             return
-        rows = []
+        partial = out / "partial.json"  # the arms a stopped step finished; the next run goes on from there
+        rows = json.loads(partial.read_text()) if partial.exists() and base.exists() else []  # fmt: skip
         for arm, lean, extra in LEAN_ARMS:
+            if any(row["arm"] == arm for row in rows):
+                print(f"lean: {name}: {arm} is recorded already", flush=True)
+                continue
+            if extra and self.cards:
+                self.start_member()
             env_arm = {**env, **(split if extra else {}), **(extra or {})}
             row = lq.run(
                 lean, path, base, chunks, out, compare=arm != "alone exact", extra_env=env_arm,
@@ -670,15 +691,15 @@ class Window(r3r.RealRung):
             row["tok/s"] = eval_speed(row["prompt_eval"])
             logs = sorted(out.glob("*.log"), key=lambda p: p.stat().st_mtime)
             row["split"] = split_line(logs[-1].read_text(errors="replace"))
-            rows.append(row)
-            (out / "partial.json").write_text(json.dumps(rows, indent=1))
             print(f"lean: {name}: {arm}: {row['tok/s']} tok/s, PPL ratio {row['ppl_ratio']}, KLD {row['mean_kld']}, {row['split'] or ''}", flush=True)  # fmt: skip
             measured = row["ppl"] if arm == "alone exact" else row["ppl_ratio"]
             asked = re.match(r"[1-9]", row["split"] or "")  # requests above 0
             if row["exit"] != 0 or not measured or bool(extra) != bool(asked):
                 raise Stop(f"lean: {name}: {arm} failed: {logs[-1]}")
+            rows.append(row)
+            partial.write_text(json.dumps(rows, indent=1))
         base.unlink()  # a GB a text; the comparisons are made
-        (out / "partial.json").rename(done)
+        partial.rename(done)
 
     def lean_report(self) -> None:
         """Pooled over the texts recorded so far by inverse variance, as lean_knee.py pools."""

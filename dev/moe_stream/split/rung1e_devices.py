@@ -3,6 +3,7 @@
 
     rung1e_devices.py calibrate --logs DIR --model GGUF --log LOG --placement OLD --out F.json
     rung1e_devices.py policies  --logs DIR --model GGUF --costs F.json --rate R --latency MS --out F.json
+    rung1e_devices.py moving    --logs DIR --model GGUF --costs F.json --rate R --latency MS --out F.json
     rung1e_devices.py oracle    --logs DIR --model GGUF --log LOG --placement OLD --costs F.json --rate R --latency MS --out F.json
 
 The replay of placement.py counts loads. Which device should take a guess is a question of time, so this one keeps a clock for each
@@ -45,7 +46,7 @@ class Policy:
     devices it may use are the links and RAM, and the member's section if there is one. ``guess_slot``: the uploads ahead have one of the
     layer's slots to themselves, and the cache one fewer. ``lead``: a predictor instead of the lookahead (``run``'s ``known``), which knows the experts of
     the layers up to ``lead`` further on in this token (a whole token's layers: the next token's as well); its loads go into every
-    moment the links are idle (``to_links``), nearest layer first, and to the member's section if there is one."""
+    moment the links are idle (``to_links``), nearest layer first, and to the member's section if there is one. Without ``to_links`` the rig's own quotas go on as today."""
 
     ahead: int = 1
     ahead_top: int = 4
@@ -71,9 +72,10 @@ class Costs:
     depth_ms: float = 0.01  # the cards' cost of one more lookahead a layer
 
 
-def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: int = 0, known=None) -> dict:  # fmt: skip
+def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: int = 0, known=None, moves=None) -> dict:  # fmt: skip
     """ids [visits, used], guesses [visits, 3, 12] of the visit's own layer's input; static: a set a layer, or None. known
-    [visits, used]: what a predictor says each visit's experts will be."""
+    [visits, used]: what a predictor says each visit's experts will be. moves {token: [(new, old)]}: rung1e.Session's swaps
+    of the member's set, as layer x 384 + expert, in force from that token."""
     w = D.WINDOW
     n, k = ids.shape
     rows, li_of = ids.tolist(), layer_index.tolist()
@@ -113,6 +115,10 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
 
     for r in range(n):
         li, row = li_of[r], rows[r]
+        if moves and li == 0:
+            for new, old in moves.get(r // n_l, ()):
+                static[new // 384].add(new % 384)
+                static[old // 384].discard(old % 384)
         count = r >= first
         if r == first:
             start_ms = now
@@ -237,9 +243,10 @@ def run(ids, layer_index, guesses, n_l, static, pol: Policy, c: Costs, first: in
                         break
                     v += 1
                 frontier["swap"] = v
-            now += compute
-            pace += 0.02 * (now - routed - pace)
-            continue
+            if pol.to_links:
+                now += compute
+                pace += 0.02 * (now - routed - pace)
+                continue
         # --- the guesses, made from this layer's input
         sent_up = sent_reads = 0
         for d in range(1, DEPTHS + 1):
@@ -395,6 +402,46 @@ def cmd_calibrate(a) -> None:
     a.out.write_text(json.dumps({"upload": c.upload, "drive": c.drive, "begin": c.begin, "rms": err, "speeds": got, "gains": gains, "ms at 17": ms}, indent=1) + "\n")  # fmt: skip
 
 
+def one_moving(job) -> dict:
+    path, held, prior, pol, costs = job
+    moves = E.session_one((path, held, prior, E.SPECS["every 32, half-life 512, prior 256"], costs.rate))["moves"]  # fmt: skip
+    return run(*text_of(path), sets(held), pol, costs, moves=moves)
+
+
+def cmd_moving(a) -> None:
+    """The session's clock under this clock model, alone and with the section."""
+    cost = P.read_model(a.model).expert_bytes()
+    fit = json.loads(a.costs.read_text())
+    c = Costs(rate=a.rate, latency=a.latency, **{f: fit[f] for f in ("upload", "drive", "begin")})  # fmt: skip
+    less = replace(c, rate=a.rate - 35)  # the session's own reads: about 7 a token at 5 tokens a second
+    section = Policy(swap_gib=a.swap_gib, depths=(2, 3))
+    with ProcessPoolExecutor(a.workers) as pool:
+        tables = {n: t["misses"] for n, t in E.load_tables(pool, a.logs).items()}
+        got = {}
+        for n in tables:
+            path = a.logs / f"{n}.routing"
+            if not path.with_suffix(".guesses").exists():
+                continue
+            others = E.others_of(tables, n)
+            prior = E.table_matrix(D.pooled(tables, others, cost)) / len({D.GROUPS[m] for m in others})  # fmt: skip
+            full = D.rank(tables, others, cost)
+            small = D.rank(tables, others, cost, budget=D.BUDGET - int(a.swap_gib * (1 << 30)))  # fmt: skip
+            got[(n, "today")] = pool.submit(one, (path, full, Policy(), c))
+            got[(n, "ranked on the text itself (the ceiling of a set that moves)")] = pool.submit(one, (path, D.rank(tables, [n], cost), Policy(), c))  # fmt: skip
+            got[(n, "the section, 2 and 3 ahead")] = pool.submit(one, (path, small, section, c))  # fmt: skip
+            got[(n, "the set follows the session")] = pool.submit(one_moving, (path, full, prior, Policy(), c))  # fmt: skip
+            got[(n, "both")] = pool.submit(one_moving, (path, small, prior, section, less))  # fmt: skip
+        got = {k: f.result() for k, f in got.items()}
+    texts = list(dict.fromkeys(k[0] for k in got))
+    base = E.group_mean({n: got[(n, "today")]["ms"] for n in texts})
+    print("| the member | tok/s | against today | demand loads | asks none | worst text | best text |\n|---|---|---|---|---|---|---|")  # fmt: skip
+    for arm in dict.fromkeys(k[1] for k in got):
+        m = {f: E.group_mean({n: got[(n, arm)][f] for n in texts}) for f in ("ms", "loads", "none")}  # fmt: skip
+        each = [100 * (got[(n, "today")]["ms"] / got[(n, arm)]["ms"] - 1) for n in texts]
+        print(f"| {arm} | {1000 / m['ms']:.2f} | {100 * (base / m['ms'] - 1):+.1f} % | {m['loads']:.2f} | {100 * m['none']:.1f} % | {min(each):+.1f} % | {max(each):+.1f} % |")  # fmt: skip
+    a.out.write_text(json.dumps([{"text": k[0], "arm": k[1], **g} for k, g in got.items()], indent=1) + "\n")  # fmt: skip
+
+
 def cmd_policies(a) -> None:
     cost = P.read_model(a.model).expert_bytes()
     fit = json.loads(a.costs.read_text())
@@ -491,8 +538,7 @@ def cmd_oracle(a) -> None:
             arms += [("alone", None, lead, 1.0, "links") for lead in LEADS]
             for lead in LEADS:
                 for acc in (1.0, 0.9, 0.8, 0.74, 0.63, 0.56):
-                    arms += [("split", held, lead, acc, "links"), ("split", less, lead, acc, "section")]  # fmt: skip
-                arms.append(("split", less, lead, 1.0, "both"))
+                    arms += [("split", held, lead, acc, "links"), ("split", less, lead, acc, "section"), ("split", less, lead, acc, "both")]  # fmt: skip
             for who, h, lead, acc, where in arms:
                 keys.append((n, who, lead, acc, where))
                 jobs.append((text, h, lead, acc, where, gib, c, first, a.tokens))
@@ -518,7 +564,7 @@ def cmd_oracle(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    what = {"calibrate": cmd_calibrate, "policies": cmd_policies, "oracle": cmd_oracle}
+    what = {"calibrate": cmd_calibrate, "policies": cmd_policies, "oracle": cmd_oracle, "moving": cmd_moving}
     ap.add_argument("what", choices=what)
     ap.add_argument("--logs", type=Path, required=True)
     ap.add_argument("--model", type=Path, required=True)
