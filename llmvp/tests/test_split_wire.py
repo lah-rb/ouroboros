@@ -587,3 +587,21 @@ def test_a_live_member_answers_the_keepalive(pair):
     assert session.pings == 1 and session.failure is None
     assert session.close() is True
     member.join()
+
+
+def test_a_member_stopping_while_idle_is_stopped_not_a_violation(pair):
+    """Its ERROR STOPPING comes in place of a PONG, whose own body is empty."""
+    a, b = pair
+
+    def stopping(conn: sw.Conn) -> None:
+        conn.recv(deadline_ns=soon(), max_body=0)
+        sw.send_error(conn, 0, sw.ErrorCode.STOPPING, "member stopping")
+
+    member = FakeMember(b, make_identity(), after_ready=stopping)
+    session = attach(a, make_hello(keepalive_ms=10))
+    time.sleep(0.02)
+    with pytest.raises(sw.MemberLost) as info:
+        session.tick()
+    assert info.value.kind is sw.LostKind.STOPPED
+    assert info.value.during.startswith("PING")
+    member.join()

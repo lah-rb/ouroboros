@@ -12,6 +12,9 @@ hidden size (n_ff, default 128) drawn from a pool of a few dozen matrices, plus
 an output bias of its own, so every (layer, expert) computes something different
 and a wrong id is caught. The member and the client build it from the same seed,
 and the client checks every RESULT against its own evaluation.
+
+For rung 3 the member holds a gate model's real experts instead (RealExperts, from
+mock_experts.py's file), and the client is the streaming tree's own.
 """
 
 from __future__ import annotations
@@ -97,6 +100,19 @@ def perturb(p: Placement) -> Placement:
     return replace(p, held=held, hash=hashlib.sha256(p.hash + b"perturbed").digest())
 
 
+def _weighted_sum(
+    model, layer: int, ids: np.ndarray, weights: np.ndarray, x: np.ndarray
+) -> np.ndarray:
+    """Per row, the sum of weight x expert(x) over its asked pairs (id >= 0),
+    experts taken in ascending id; a row with none asked is zero."""
+    y = np.zeros((ids.shape[0], model.n_embd), dtype=np.float32)
+    for e in np.unique(ids[ids >= 0]):
+        rows, cols = np.nonzero(ids == e)
+        out = model.expert(layer, int(e), x[rows])
+        y[rows] += weights[rows, cols][:, None] * out
+    return y
+
+
 class SyntheticModel:
     """Experts as SwiGLU FFNs over a shared pool, each with its own bias."""
 
@@ -136,14 +152,60 @@ class SyntheticModel:
     def weighted_sum(
         self, layer: int, ids: np.ndarray, weights: np.ndarray, x: np.ndarray
     ) -> np.ndarray:
-        """Per row, the sum of weight x expert(x) over its asked pairs (id >= 0),
-        experts taken in ascending id; a row with none asked is zero."""
-        y = np.zeros((ids.shape[0], self.n_embd), dtype=np.float32)
-        for e in np.unique(ids[ids >= 0]):
-            rows, cols = np.nonzero(ids == e)
-            out = self.expert(layer, int(e), x[rows])
-            y[rows] += weights[rows, cols][:, None] * out
-        return y
+        return _weighted_sum(self, layer, ids, weights, x)
+
+
+class RealExperts:
+    """A gate model's own experts, float32 (mock_experts.py's file): the FFN each computes is the model's. ``swap``
+    maps (layer, expert) to the expert evaluated in its place: the fault a correctness gate must catch.
+    """
+
+    def __init__(self, path: Path, placement: Placement) -> None:
+        with np.load(path) as z:
+            meta = json.loads(str(z["meta"]))
+            arrays = {k: z[k] for k in z.files if k != "meta"}
+        if _digest(meta["fingerprint"]) != placement.fingerprint:
+            raise ValueError(f"{path}: made from another model than the placement's")
+        self.activation = meta["activation"]
+        self.n_embd = placement.n_embd
+        self.nbytes = sum(a.nbytes for a in arrays.values())
+        self.swap: dict[tuple[int, int], int] = {}
+        self.layers: dict[int, dict[str, np.ndarray]] = {}
+        self.index: dict[tuple[int, int], int] = {}
+        for layer, ids in placement.held.items():
+            if not len(ids):
+                continue
+            if not np.array_equal(arrays[f"{layer}.ids"], ids):
+                raise ValueError(f"{path}: layer {layer} is not the placement's")
+            self.layers[layer] = {
+                k: arrays[f"{layer}.{k}"]
+                for k in ("gate", "up", "down", "gate_b", "up_b", "down_b")
+                if f"{layer}.{k}" in arrays
+            }
+            for i, e in enumerate(ids):
+                self.index[(layer, int(e))] = i
+
+    def _linear(self, layer: int, part: str, i: int, x: np.ndarray) -> np.ndarray:
+        a = self.layers[layer]
+        y = x @ a[part][i].T
+        return y + a[f"{part}_b"][i] if f"{part}_b" in a else y
+
+    def expert(self, layer: int, expert: int, x_rows: np.ndarray) -> np.ndarray:
+        i = self.index[(layer, self.swap.get((layer, expert), expert))]
+        g = self._linear(layer, "gate", i, x_rows)
+        u = self._linear(layer, "up", i, x_rows)
+        if self.activation == "swiglu_oai":  # ggml_swiglu_oai, alpha 1.702, limit 7
+            g = np.minimum(g, np.float32(7.0))
+            gated = g / (np.float32(1.0) + np.exp(np.float32(-1.702) * g))
+            h = gated * (np.clip(u, np.float32(-7.0), np.float32(7.0)) + np.float32(1))
+        else:
+            h = g / (np.float32(1.0) + np.exp(-g)) * u
+        return self._linear(layer, "down", i, h)
+
+    def weighted_sum(
+        self, layer: int, ids: np.ndarray, weights: np.ndarray, x: np.ndarray
+    ) -> np.ndarray:
+        return _weighted_sum(self, layer, ids, weights, x)
 
 
 class TraceFile:

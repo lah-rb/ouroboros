@@ -10,7 +10,9 @@ It binds only to the address it is given, never to every interface. With
 --dial HOST:PORT it opens the connection to the rig instead (from --host), serves
 that one connection and exits: on the Mac an inbound connection to an unlisted
 binary waits on a firewall prompt (rung 0), and who opens the TCP connection does
-not change the protocol, in which the client always speaks first. With
+not change the protocol, in which the client always speaks first; --redial dials
+again after each connection ends. --experts gives it a gate model's real experts
+(rung 3) in place of the synthetic ones. With
 --detach it forks before numpy loads, the parent printing the child's pid as JSON
 once the child listens; the pidfile holds that pid, and the member removes it on
 SIGTERM. --max-life ends it regardless.
@@ -21,8 +23,11 @@ Faults (for rung 2a; N counts EVALs on a connection, from 1):
   --stall-at N         sleep --stall-ms before replying to EVAL N (repeatable)
   --stall-every K      the same for every K-th EVAL
   --truncate-at N      send half of RESULT N, then close
+  --hang-at N          send half of RESULT N, then nothing, the connection open
+                       (a cable pulled in the middle of a reply)
   --corrupt-at N       send RESULT N with a bad magic
   --error-at N         answer EVAL N with ERROR INTERNAL, then close
+  --swap LAYER:A:B     evaluate expert B where A is asked: a wrong answer, no error
 SIGSTOP stands in for a pulled cable: the socket stays open and nothing answers.
 """
 
@@ -125,7 +130,13 @@ class Member:
         self.k = placement.k
         self.model = None
         wired = 0
-        if args.compute == "numpy":
+        if args.compute == "numpy" and args.experts:
+            self.model = mm.RealExperts(Path(args.experts), placement)
+            for spec in args.swap:
+                layer, a, b = (int(v) for v in spec.split(":"))
+                self.model.swap[(layer, a)] = b
+            wired = self.model.nbytes
+        elif args.compute == "numpy":
             self.model = mm.SyntheticModel(
                 seed=args.model_seed, n_embd=self.n_embd, n_ff=args.n_ff, pool=args.pool
             )
@@ -395,7 +406,7 @@ class Member:
         parts = sw.result_parts(
             req.layer, req.n_rows, compute_us, y, n_embd=self.n_embd
         )
-        if n == a.truncate_at or n == a.corrupt_at:
+        if n in (a.truncate_at, a.hang_at, a.corrupt_at):
             whole = bytearray(sw.frame_bytes(sw.MsgType.RESULT, frame.seq, parts))
             conn.sock.setblocking(True)
             if n == a.truncate_at:
@@ -403,6 +414,12 @@ class Member:
                     f"truncate RESULT {n}: {len(whole) // 2} of {len(whole)} bytes"
                 )
                 conn.sock.sendall(whole[: len(whole) // 2])
+                return False
+            if n == a.hang_at:
+                self.fault(f"hang after {len(whole) // 2} of {len(whole)} bytes")
+                conn.sock.sendall(whole[: len(whole) // 2])
+                while not self.stop.wait(0.2):
+                    pass
                 return False
             self.fault(f"corrupt magic of RESULT {n}")
             whole[:4] = b"XXXX"
@@ -414,7 +431,15 @@ class Member:
 
     # ------------------------------------------------------------ dial mode
 
-    def dial_and_serve(self) -> None:
+    def dial_loop(self) -> None:
+        life = time.time() + self.args.max_life
+        while self.dial_and_serve() and self.args.redial and not self.stop.is_set():
+            if time.time() >= life:
+                log("max life reached")
+                return
+
+    def dial_and_serve(self) -> bool:
+        """Dial until a connection opens, serve it to its end; False when none opened."""
         host, port = sw.parse_endpoint(self.args.dial)
         end = time.time() + self.args.dial_wait_s
         dials = 0
@@ -436,16 +461,17 @@ class Member:
                 sock.close()
                 if time.time() >= end:
                     log(f"DIAL {self.args.dial} failed {dials} times; last: {exc!r}")
-                    return
+                    return False
                 time.sleep(0.1)
         else:
-            return
+            return False
         sock.settimeout(None)
         self.count("connections")
         log(f"DIALED {self.args.dial} from {sock.getsockname()} after {dials} dial(s)")
         self.active_peer = self.args.dial
         self.serve_client(sock, self.args.dial)
         log(f"STATS {json.dumps(self.stats(), sort_keys=True)}")
+        return True
 
     # ------------------------------------------------------------ accept loop
 
@@ -491,12 +517,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--dial", default="", help="host:port of the rig: dial it instead")
     ap.add_argument("--dial-wait-s", type=float, default=60.0)
     ap.add_argument(
+        "--redial", action="store_true", help="dial again after each connection ends"
+    )
+    ap.add_argument(
         "--bound-if", default="", help="macOS: scope the sockets to this interface"
     )
     ap.add_argument("--placement", required=True)
     ap.add_argument("--model-seed", type=int, default=1)
     ap.add_argument("--n-ff", type=int, default=128)
     ap.add_argument("--pool", type=int, default=32)
+    ap.add_argument(
+        "--experts", default="", help="a gate model's real experts (mock_experts.py)"
+    )
     ap.add_argument("--max-rows", type=int, default=512)
     ap.add_argument("--tree-commit", default="66c7a780f" + "0" * 31)
     ap.add_argument("--compute", choices=("numpy", "none"), default="numpy")
@@ -506,8 +538,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--stall-every", type=int, default=0)
     ap.add_argument("--stall-ms", type=float, default=0.0)
     ap.add_argument("--truncate-at", type=int, default=0)
+    ap.add_argument("--hang-at", type=int, default=0)
     ap.add_argument("--corrupt-at", type=int, default=0)
     ap.add_argument("--error-at", type=int, default=0)
+    ap.add_argument(
+        "--swap",
+        action="append",
+        default=[],
+        metavar="LAYER:A:B",
+        help="with --experts: evaluate expert B where A is asked (both held)",
+    )
     ap.add_argument("--max-life", type=float, default=3600.0)
     ap.add_argument("--detach", action="store_true")
     ap.add_argument("--pidfile", default="")
@@ -572,7 +612,7 @@ def main() -> None:
         os.close(report)
     try:
         if ls is None:
-            member.dial_and_serve()
+            member.dial_loop()
         else:
             member.serve(ls)
     finally:

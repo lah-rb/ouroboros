@@ -27,8 +27,7 @@ returns their weighted sum.
 - **One client at a time.** While a connection is attached, a member answers any other
   HELLO with REFUSE `BUSY` (after the identity checks).
 - **Who opens the TCP connection does not change the protocol**: once the connection
-  exists, the client sends HELLO. Section 10 says why the real design should have the
-  member dial the rig.
+  exists, the client sends HELLO. The member dials the rig (section 10).
 - **Every member holds its own copy of the weights.** Nothing large crosses the wire;
   the handshake proves both sides hold the same model and placement.
 
@@ -53,7 +52,8 @@ Every frame is a 16-byte header and a body:
   to 1. A reply carries the seq of the request it answers. **Seq 0** marks a frame that
   answers nothing: an ERROR the member sends between requests (it is stopping).
 - **Length bounds.** A receiver knows the largest body it may get next and refuses a larger
-  header before reading the body: 4,096 bytes for HELLO, READY and REFUSE; for EVAL and
+  header before reading the body: 4,096 bytes for HELLO, READY, REFUSE and ERROR (which may come
+  in place of any reply, a PONG included); for EVAL and
   RESULT, the sizes of section 5 at the `max_rows` agreed in the handshake; 0 for PING,
   PONG, STATS and BYE. A bad magic, nonzero flags or reserved, an unknown type or a length
   over the bound is a protocol violation; the connection ends.
@@ -203,7 +203,7 @@ in a REFUSE.
 - **Arithmetic order** is the member build's, fixed for a build, so two runs are identical;
   rung 2b gates it bit for bit against the member's own llama.cpp run.
 - **Where it joins** on the rig: one add to the layer's MoE output after the layer's own
-  sum (PLAN.md 5.B); not the protocol's concern.
+  sum (`build_moe_ffn`, `ffn_moe_out_split`); not the protocol's concern.
 
 **Sizes for MiMo-V2.6-Pro** (n_embd **6,144**, k 8; frame = header + body). The plan's
 "16 KB a token (4,096 floats)" is low: rung 1's placement and trace give n_embd 6,144, so a
@@ -263,7 +263,7 @@ costs only time.
 | failure | where | Python (`split_wire`) | the tree (P6) | ouro_llama | the engine (P7) | health |
 |---|---|---|---|---|---|---|
 | a refusal | boot preflight, and the loader's own handshake at load | `SplitRefused`, `.check` naming it, `.expected`, `.got`, `.reason` | the model load fails with the check's name | a load error | boot refused, naming the member and the check, before the model loads | no server |
-| a lost member | in a run | `MemberLost`, `.kind` (`timeout` / `closed` / `stopped`), `.during`, `.elapsed_ms` | marks the member lost and fails the graph compute; `llama_decode` rolls the batch back and returns a new negative code (P6 picks it; upstream uses −1 … −3) | `DecodeError` with that code | every stream in flight fails `RetriableEngineError` (code RETRIABLE); the engine **parks** without rebuilding; new requests are refused RETRIABLE at once | `serving: false`; `engine_fatal` naming the member, kind and detail |
+| a lost member | in a run | `MemberLost`, `.kind` (`timeout` / `closed` / `stopped`), `.during`, `.elapsed_ms` | marks the member lost and fails the graph compute; `llama_decode` rolls the batch back and returns −4, `LLAMA_DECODE_MEMBER_LOST`, as does every later call | `DecodeError` with that code | every stream in flight fails `RetriableEngineError` (code RETRIABLE); the engine **parks** without rebuilding; new requests are refused RETRIABLE at once | `serving: false`; `engine_fatal` naming the member, kind and detail |
 | a protocol violation | in a run | `ProtocolViolation`, `.code`, `.from_member` | the same path as a lost member | the same | the same | the same, with the violation |
 
 - **A note for P7.** `_on_fatal` (`inference/batched_engine.py`) today REBUILDS the context
@@ -340,23 +340,20 @@ service order), so the member's socket must be scoped to the link's interface
 (`IP_BOUND_IF`: `en0` on the LAN, `bridge0` on Thunderbolt) unless the operator reorders the
 services.
 
-**What the real design should do (my recommendation, for the operator's word):**
+**The design (the operator, 2026-12-22: "The secondary side dials seems like a good fit"): the
+member dials the rig; the rig listens.** There is no other direction in the tree's client.
 
-- **The member dials the rig; the rig listens** on the link's address, the same arrangement
-  rung 0 and this rung ran on the LAN.
-  - It needs no firewall entry on the Mac (the firewall filters inbound connections only),
-    so no dialog can stall an unattended run.
-  - It fits "boot is the one place membership is established": the rig listens while it
-    boots and serves, and a member that has no connection keeps dialling. After an operator
-    restart the member is back within one dial interval, with nothing to restart on the Mac.
-  - The protocol is unchanged; MEMBER_ABSENT becomes "no member dialled in within the
-    deadline". The config's member address would name where the rig listens for that
-    member (and the member's source address to accept), which changes the meaning of the
-    field the operator accepted in section 7: his call, with P3 and P7.
-- **The alternative** keeps the plan's direction (the rig connects to the member): the
-  member's binary must then be on the firewall's allow list, which is an operator action on
-  the Mac each time that binary changes (a new bundle, a new Python).
-- **Either way the member needs a launch context that keeps Local Network access:** an SSH
+- It needs no firewall entry on the Mac (the firewall filters inbound connections only), so no
+  dialog can stall an unattended run.
+- Boot is the one place membership is established: the rig listens while it loads, up to one
+  deadline, and a member that has no connection keeps dialling. MEMBER_ABSENT is then "the member
+  did not dial within the deadline". The handshake has a deadline of its own, from the accept.
+- **A `moe_stream_split_members` entry, `<address>:<port>`, is the address the member connects
+  FROM and the port the rig listens on.** The rig binds its own address on the way to the member
+  (the routing table's answer), never every interface; a connection from another address is closed
+  and the wait goes on. The listener closes once the member is in.
+- The member must be told the rig's address: no config field carries it yet (P3, P7).
+- **The member needs a launch context that keeps Local Network access:** an SSH
   session held open for the length of the run (what the mock does: detached in its own
   process group with a pid file, and the session waits on that pid), or a LaunchAgent in
   the operator's login session, granted Local Network access once.
@@ -369,11 +366,14 @@ services.
 | `mock_member.py` | the member: listens (`--port`) or dials the rig (`--dial`); computes with numpy, or answers zeros (`--compute none`); detaches with a pid file; fault switches below |
 | `mock_client.py` | the client: connects (`--member`) or accepts the member's dial (`--listen`); replays the trace (one row) or synthetic rows (`--rows`) layer by layer, checks every RESULT against its own evaluation; records one JSON |
 | `rung2a.py` | the scenarios, on loopback or the LAN (the Mac through `mac.sh`), and the codec's cost in process |
+| `mock_experts.py` | a gate model's real experts for the member (`mock_member.py --experts`): the placement's, dequantised to float32 |
+| `rung3.py`, `rung3_driver.cpp` | rung 3: the streaming tree's own client against the mock, end to end on a gate model |
 | `load_wire.py` | loads `llmvp/inference/split_wire.py` by path (beside the scripts on the Mac) |
 
 **Faults on the member:** `--fault wrong-version | wrong-commit | wrong-fingerprint |
 wrong-placement | not-ready | mute`; `--drop-at N` (close on EVAL N), `--stall-at N` /
 `--stall-every K` with `--stall-ms S`, `--truncate-at N` (half of RESULT N, then close),
+`--hang-at N` (half of RESULT N, then nothing, the connection open),
 `--corrupt-at N` (bad magic), `--error-at N` (ERROR INTERNAL). SIGSTOP stands in for a pulled
 cable, SIGKILL for a crash, SIGTERM for a stop.
 

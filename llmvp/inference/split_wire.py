@@ -46,7 +46,7 @@ PROTOCOL_VERSION = 1
 #: magic, type, flags, reserved, seq, body length (PROTOCOL.md, "Framing").
 HEADER = struct.Struct("<4sBBHII")
 HEADER_SIZE = HEADER.size
-#: A HELLO, READY or REFUSE body is at most this long, in every version.
+#: A HELLO, READY, REFUSE or ERROR body is at most this long, in every version.
 HANDSHAKE_MAX_BODY = 4096
 #: A text field (a reason, a build id) is at most this many UTF-8 bytes.
 MAX_TEXT = 1024
@@ -690,10 +690,12 @@ class Conn:
             raise ProtocolViolation(
                 f"unknown frame type {raw_type:#04x} from {self.peer}"
             ) from exc
-        if body_len > max_body:
+        # An ERROR may come in place of any reply, a PONG's empty one included.
+        bound = HANDSHAKE_MAX_BODY if ftype is MsgType.ERROR else max_body
+        if body_len > bound:
             raise ProtocolViolation(
                 f"{ftype.name} body of {body_len} bytes from {self.peer}, over the "
-                f"{max_body} this exchange allows"
+                f"{bound} this exchange allows"
             )
         if body_len > len(self._body):
             self._body = bytearray(body_len)

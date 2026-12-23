@@ -1,0 +1,2125 @@
+diff --git a/cmake/tree-commit.cmake b/cmake/tree-commit.cmake
+new file mode 100644
+index 000000000..7b8a39063
+--- /dev/null
++++ b/cmake/tree-commit.cmake
+@@ -0,0 +1,20 @@
++# Writes OUT: this checkout's full commit and whether it has uncommitted changes. Run at every build (src/CMakeLists.txt),
++# rewritten only when it changes. The split's handshake compares the commit on both machines (llama-moe-split.cpp), and
++# LLAMA_BUILD_COMMIT is the abbreviated one, taken when cmake was configured
++execute_process(COMMAND git -C ${SRC} rev-parse HEAD OUTPUT_VARIABLE COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE RC)
++if (NOT RC EQUAL 0)
++    set(COMMIT "")
++endif()
++execute_process(COMMAND git -C ${SRC} status --porcelain --untracked-files=no OUTPUT_VARIABLE CHANGES ERROR_QUIET)
++set(DIRTY 0)
++if (CHANGES)
++    set(DIRTY 1)
++endif()
++set(TEXT "#pragma once\n#define LLAMA_TREE_COMMIT \"${COMMIT}\"\n#define LLAMA_TREE_DIRTY ${DIRTY}\n")
++set(OLD "")
++if (EXISTS ${OUT})
++    file(READ ${OUT} OLD)
++endif()
++if (NOT OLD STREQUAL TEXT)
++    file(WRITE ${OUT} ${TEXT})
++endif()
+diff --git a/common/arg.cpp b/common/arg.cpp
+index b29f2152c..e98b7957a 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -2804,6 +2804,34 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.moe_stream_direct = true;
+         }
+     ).set_env("LLAMA_ARG_MOE_STREAM_DIRECT"));
++    add_opt(common_arg(
++        {"--moe-stream-split"}, "MODE",
++        "split a --moe-stream model over two machines: 'activations' = a member evaluates the experts --moe-stream-split-placement gives it",
++        [](common_params & params, const std::string & value) {
++            params.moe_stream_split = value;
++        }
++    ).set_env("LLAMA_ARG_MOE_STREAM_SPLIT"));
++    add_opt(common_arg(
++        {"--moe-stream-split-members"}, "HOST:PORT",
++        "the split's member: the address it connects from, and the port this machine listens on for it",
++        [](common_params & params, const std::string & value) {
++            params.moe_stream_split_members = value;
++        }
++    ).set_env("LLAMA_ARG_MOE_STREAM_SPLIT_MEMBERS"));
++    add_opt(common_arg(
++        {"--moe-stream-split-placement"}, "FILE",
++        "the split's placement file: which experts the member holds",
++        [](common_params & params, const std::string & value) {
++            params.moe_stream_split_placement = value;
++        }
++    ).set_env("LLAMA_ARG_MOE_STREAM_SPLIT_PLACEMENT"));
++    add_opt(common_arg(
++        {"--moe-stream-split-deadline-ms"}, "N",
++        "a member's reply later than this is a lost member (default: 2000)",
++        [](common_params & params, int value) {
++            params.moe_stream_split_deadline_ms = value;
++        }
++    ).set_env("LLAMA_ARG_MOE_STREAM_SPLIT_DEADLINE_MS"));
+     add_opt(common_arg(
+         {"--moe-cache-mib"}, "N",
+         "GPU cache size in MiB for the MoE experts kept in the CPU. with multiple GPUs, it is split among them like the layers (--tensor-split) (default: 0, disabled)",
+diff --git a/common/common.cpp b/common/common.cpp
+index ff7a18c91..bcb8bf9c2 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -1717,6 +1717,12 @@ struct llama_model_params common_model_params_to_llama(common_params & params) {
+     mparams.moe_stream_budget     = params.moe_stream_budget;
+     mparams.moe_stream_io_threads = params.moe_stream_io_threads;
+     mparams.moe_stream_direct     = params.moe_stream_direct;
++    if (!params.moe_stream_split.empty()) {
++        mparams.moe_stream_split             = params.moe_stream_split.c_str();
++        mparams.moe_stream_split_members     = params.moe_stream_split_members.c_str();
++        mparams.moe_stream_split_placement   = params.moe_stream_split_placement.c_str();
++        mparams.moe_stream_split_deadline_ms = params.moe_stream_split_deadline_ms;
++    }
+ 
+     if (params.kv_overrides.empty()) {
+         mparams.kv_overrides = NULL;
+diff --git a/common/common.h b/common/common.h
+index f22a70546..182e73835 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -617,6 +617,10 @@ struct common_params {
+     uint64_t moe_stream_budget     = 0;     // total expert cache byte budget, used when slots == 0 (0 = auto)
+     int32_t  moe_stream_io_threads = 0;     // expert load I/O threads (<= 0 = default)
+     bool     moe_stream_direct     = false; // use O_DIRECT for expert reads (bypass page cache)
++    std::string moe_stream_split;             // a streamed model split over two machines: "activations", empty = one machine
++    std::string moe_stream_split_members;     // host:port: the address the member dials from, the port it dials here
++    std::string moe_stream_split_placement;   // the placement file
++    int32_t     moe_stream_split_deadline_ms = 0; // a later reply is a lost member (0 = default)
+ 
+     bool single_turn       = false; // single turn chat conversation
+ 
+diff --git a/ggml/src/ggml-rpc/ggml-rpc.cpp b/ggml/src/ggml-rpc/ggml-rpc.cpp
+index b02425459..617bf0eb5 100644
+--- a/ggml/src/ggml-rpc/ggml-rpc.cpp
++++ b/ggml/src/ggml-rpc/ggml-rpc.cpp
+@@ -2818,7 +2818,10 @@ static ggml_backend_buffer_type_t ggml_backend_rpc_device_get_buffer_type(ggml_b
+ 
+ static bool ggml_backend_rpc_device_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
+     GGML_UNUSED(dev);
+-    GGML_UNUSED(op);
++    // a custom op is a function of this process: the server would jump to its address there. On the host, as with a card
++    if (op->op == GGML_OP_MAP_CUSTOM1 || op->op == GGML_OP_MAP_CUSTOM2 || op->op == GGML_OP_MAP_CUSTOM3 || op->op == GGML_OP_CUSTOM) {
++        return false;
++    }
+     //TODO: call the remote backend and cache the results
+     return true;
+ }
+diff --git a/include/llama.h b/include/llama.h
+index 7dcf63f40..819440142 100644
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -365,6 +365,14 @@ extern "C" {
+         int32_t  moe_stream_io_threads; // expert load I/O threads (<= 0 = default)
+         bool     moe_stream_direct;     // use O_DIRECT for expert reads (bypass page cache); falls back if unsupported
+ 
++        // a streamed model split over two machines: a member evaluates the experts a placement file gives it, one
++        // exchange a layer in every one-token pass. moe_stream_split is the switch (NULL: one machine, and nothing
++        // below is read); the load is refused unless the member is attached and matches, see llama_moe_split_load_error
++        const char * moe_stream_split;             // NULL or "activations"
++        const char * moe_stream_split_members;     // "host:port": the address the member connects from, and the port this machine listens on for it
++        const char * moe_stream_split_placement;   // path of the placement file
++        int32_t      moe_stream_split_deadline_ms; // a later reply is a lost member (0 = 2000, at least 100)
++
+         // Keep the booleans together to avoid misalignment during copy-by-value.
+         bool vocab_only;      // only load the vocabulary, no weights
+         bool check_tensors;   // validate model tensor data
+@@ -1019,6 +1027,9 @@ extern "C" {
+     //    2 - aborted     (processed ubatches will remain in the context's memory)
+     //   -1 - invalid input batch
+     // < -1 - fatal error (processed ubatches will remain in the context's memory)
++    //   -4 - LLAMA_DECODE_MEMBER_LOST: the model is split over two machines and the member is lost. Terminal for the
++    //        model: every later call returns it at once (llama_moe_split_report in llama-ext.h says why)
++    #define LLAMA_DECODE_MEMBER_LOST (-4)
+     DEPRECATED(LLAMA_API int32_t llama_decode(
+             struct llama_context * ctx,
+               struct llama_batch   batch),
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 4d95f3f5d..537ea0951 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -37,6 +37,7 @@ set(LLAMA_CORE_SOURCES
+     llama-model-loader.cpp
+     llama-model-saver.cpp
+     llama-model.cpp
++    llama-moe-split.cpp
+     llama-moe-stream.cpp
+     llama-quant.cpp
+     llama-sampler.cpp
+@@ -73,6 +74,16 @@ target_compile_features   (llama PRIVATE cxx_std_17) # don't bump
+ find_package(Threads REQUIRED)
+ target_link_libraries(llama PUBLIC ggml PRIVATE Threads::Threads)
+ 
++# a streamed MoE model split over two machines (llama-moe-split.cpp): the placement file and its hashes, and the full
++# commit of this tree, which its handshake compares, looked up at every build
++target_link_libraries(llama PRIVATE $<BUILD_INTERFACE:vendor::nlohmann> $<BUILD_INTERFACE:vendor::hash>)
++add_custom_target(llama-tree-commit
++    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/llama-tree-commit.h
++            -P ${PROJECT_SOURCE_DIR}/cmake/tree-commit.cmake
++    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/llama-tree-commit.h
++    COMMENT "llama: this tree's commit")
++add_dependencies(llama llama-tree-commit)
++
+ # MoE expert streaming through io_uring (dev/moe_stream/patch_uring.py): headers from an unpacked liburing-dev
+ set(LLAMA_MOE_STREAM_URING_ROOT "" CACHE PATH "root of an unpacked liburing-dev package (usr/include/liburing.h)")
+ if (LLAMA_MOE_STREAM_URING_ROOT)
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 4e3b7e098..44e467929 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -10,6 +10,7 @@
+ #include "llama-memory.h"
+ #include "llama-mmap.h"
+ #include "llama-model.h"
++#include "llama-moe-split.h"
+ #include "llama-moe-stream.h"
+ #include "llama-moe-cache.h"
+ #include "llama-ext.h"
+@@ -1386,18 +1387,34 @@ void llama_context::set_n_threads(int32_t n_threads, int32_t n_threads_batch) {
+     cparams.n_threads_batch = n_threads_batch;
+ }
+ 
++bool llama_context::moe_split_lost() const {
++    return model.moe_stream() != nullptr && model.moe_stream()->split && model.moe_stream()->split->lost();
++}
++
+ void llama_context::set_abort_callback(bool (*abort_callback)(void * data), void * abort_callback_data) {
+     LLAMA_LOG_DEBUG("%s: call\n", __func__);
+ 
+     this->abort_callback      = abort_callback;
+     this->abort_callback_data = abort_callback_data;
+ 
++    // a model split over two machines: a lost member ends the graph compute the way the caller's own callback does. The
++    // CPU backend asks after every node, so the graph stops at the split op that found it (decode() then tells the two apart)
++    ggml_abort_callback cb      = this->abort_callback;
++    void *              cb_data = this->abort_callback_data;
++    if (model.moe_stream() != nullptr && model.moe_stream()->split) {
++        cb = [](void * data) {
++            const auto * lctx = static_cast<const llama_context *>(data);
++            return lctx->moe_split_lost() || (lctx->abort_callback != nullptr && lctx->abort_callback(lctx->abort_callback_data));
++        };
++        cb_data = this;
++    }
++
+     for (auto & backend : backends) {
+         auto * reg = ggml_backend_dev_backend_reg(ggml_backend_get_device(backend.get()));
+         if (reg) {
+             auto * set_abort_callback_fn = (ggml_backend_set_abort_callback_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_set_abort_callback");
+             if (set_abort_callback_fn) {
+-                set_abort_callback_fn(backend.get(), this->abort_callback, this->abort_callback_data);
++                set_abort_callback_fn(backend.get(), cb, cb_data);
+             }
+         }
+     }
+@@ -2141,6 +2158,12 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         return encode(batch_inp);
+     }
+ 
++    if (moe_split_lost()) {
++        // parked: refused before anything changes, whatever the batch (nothing runs without the member)
++        LLAMA_LOG_ERROR("%s: %s\n", __func__, model.moe_stream()->split->failure_text().c_str());
++        return LLAMA_DECODE_MEMBER_LOST;
++    }
++
+     if (batch_inp.tokens.empty()) {
+         LLAMA_LOG_ERROR("%s: n_tokens == 0\n", __func__);
+         return -1;
+@@ -2388,7 +2411,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+             }
+ 
+             switch (status) {
+-                case GGML_STATUS_ABORTED:      return  2;
++                case GGML_STATUS_ABORTED:      return moe_split_lost() ? LLAMA_DECODE_MEMBER_LOST : 2;
+                 case GGML_STATUS_ALLOC_FAILED: return -2;
+                 case GGML_STATUS_FAILED:       return -3;
+                 case GGML_STATUS_SUCCESS:      GGML_ABORT("should not happen");
+@@ -2928,6 +2951,9 @@ uint32_t llama_context::graph_max_nodes() const {
+         const uint32_t n_touch_max = std::min<uint32_t>(model.hparams.n_expert, cparams.n_ubatch*n_eu);
+         const uint32_t n_waves = (n_touch_max + cap - 1)/cap;
+         res += 24u*n_waves*(uint32_t) mstream->layers.size();
++        if (mstream->split) {
++            res += 8u*(uint32_t) mstream->layers.size(); // a split layer's host ops and its join
++        }
+     }
+ 
+     if (cparams.training) {
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 3e3921c7d..cb9f7ff17 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -120,6 +120,9 @@ struct llama_context {
+ 
+     void set_abort_callback(bool (*abort_callback)(void * data), void * abort_callback_data);
+ 
++    // the model is split over two machines and the member is lost (llama-moe-split.h)
++    bool moe_split_lost() const;
++
+     void set_embeddings (bool value);
+     void set_embeddings_nextn(bool value, bool masked);
+     void set_embeddings_layer_inp(uint32_t lid, bool enable);
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index 55b7fcfba..dcbb4c289 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -181,3 +181,23 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
+ 
+ // each sequence is paired with an unconditional one at n_seq_max / 2 + seq_id, in a unified KV cache
+ LLAMA_API bool llama_model_classifier_free_guidance(const struct llama_model * model);
++
++//
++// a streamed MoE model split over two machines (llama_model_params.moe_stream_split, src/llama-moe-split.h)
++//
++
++// whether the model has a split, and whether its member is lost (a cheap atomic read: an idle server can poll it, the
++// loader pings an idle member every second). A lost member is terminal: llama_decode returns LLAMA_DECODE_MEMBER_LOST
++LLAMA_API bool llama_moe_split_active(const struct llama_model * model);
++LLAMA_API bool llama_moe_split_lost  (const struct llama_model * model);
++
++// the split's state, failure and counters as a JSON object ("{}" without a split)
++LLAMA_API std::string llama_moe_split_report(const struct llama_model * model);
++
++// why the last model load on this thread was refused by its split ("" when it was not): the check by name
++LLAMA_API const char * llama_moe_split_load_error();
++
++// this build's streaming-tree commit (40 hex digits, "" outside a git checkout), which both machines of a split must
++// share, and whether the build had uncommitted changes on it
++LLAMA_API const char * llama_tree_commit();
++LLAMA_API bool         llama_tree_dirty();
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index 3e25dbc9e..4848d88d3 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -3,6 +3,7 @@
+ #include "llama-impl.h"
+ #include "llama-model.h"
+ #include "llama-moe-cache.h"
++#include "llama-moe-split.h"
+ #include "llama-moe-stream.h"
+ #include "llama-batch.h"
+ #include "llama-cparams.h"
+@@ -269,12 +270,11 @@ bool llm_graph_input_batch_idxs::can_reuse(const llm_graph_params & params) {
+ }
+ 
+ void llm_graph_input_moe_lean::set_input(const llama_ubatch * ubatch) {
+-    GGML_UNUSED(ubatch);
+     if (lean == nullptr || ms == nullptr || lean->buffer == nullptr) {
+         return; // no layer of this graph took the lean
+     }
+     std::vector<float> data((size_t) ggml_nelements(lean));
+-    ms->fill_route_lean(data.data(), lean->ne[0], lean->ne[1]);
++    ms->fill_route_lean(data.data(), lean->ne[0], lean->ne[1], /*split_pass =*/ ubatch->n_tokens == 1);
+     ggml_backend_tensor_set(lean, data.data(), 0, ggml_nbytes(lean));
+ }
+ 
+@@ -2642,7 +2642,35 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+     }
+ 
+     ggml_tensor * ids_gemm = selected_experts;
+-    if (msl && n_stream_waves == 1) {
++    // a split model (llama-moe-split.h): in a pass of one token a second machine evaluates the experts it holds. The
++    //   micro-batch decides, not this layer's rows: the last layer of a prompt read has one row too, and stays local
++    ggml_tensor * split_sum = nullptr; // the member's weighted sum [n_embd, 1]
++    if (msl && n_stream_waves == 1 && msl->mgr->split && msl->mgr->split->has_layer(msl->il) && ubatch.n_tokens == 1 && n_tokens == 1) {
++        if (weight_before_ffn) {
++            throw std::runtime_error("a split model's experts take the layer's input as it is: this architecture weights it first");
++        }
++        const bool    one_copy = moe_stream_hint != nullptr && msl->mgr->hint_onecopy;
++        ggml_tensor * ids      = one_copy ? ggml_concat(ctx0, selected_experts, moe_stream_hint, 0) : ggml_cont(ctx0, selected_experts);
++        ggml_tensor * args[4]  = { ids, ggml_is_contiguous(weights) ? weights : ggml_cont(ctx0, weights),
++                                   ggml_is_contiguous(cur) ? cur : ggml_cont(ctx0, cur), one_copy ? nullptr : moe_stream_hint };
++        ggml_tensor * out = ggml_custom_4d(ctx0, GGML_TYPE_I32, ids->ne[0], ids->ne[1], 1, 1,
++                args, args[3] != nullptr ? 4 : 3, llama_moe_stream_split_ids, 1, msl);
++        ids_gemm = one_copy ? ggml_view_2d(ctx0, out, selected_experts->ne[0], selected_experts->ne[1], out->nb[1], 0) : out;
++        cb(ids_gemm, "ffn_moe_topk_stream", il);
++        split_sum = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, n_tokens, 1, 1, &out, 1, llama_moe_stream_split_sum, 1, msl);
++        cb(split_sum, "ffn_moe_split_sum", il);
++        // next to each other in the graph, so that they are one visit to the host
++        ggml_build_forward_expand(gf, out);
++        ggml_build_forward_expand(gf, split_sum);
++        if (down_exps_b != nullptr || post_exp_norm != nullptr) {
++            // the tail adds to every expert's row after the down GEMM, a skipped (zero) one too: its weight is zero here
++            ggml_tensor * wargs[2] = { out, args[1] };
++            weights = ggml_custom_4d(ctx0, GGML_TYPE_F32, weights->ne[0], weights->ne[1], weights->ne[2], 1,
++                    wargs, 2, llama_moe_stream_split_weights, 1, msl);
++            cb(weights, "ffn_moe_weights_local", il);
++            ggml_build_forward_expand(gf, weights);
++        }
++    } else if (msl && n_stream_waves == 1) {
+         ggml_tensor * ids_cont = ggml_cont(ctx0, selected_experts); // top_k output is a view
+         if (msl->mgr->route_log != nullptr) {
+             // LLAMA_MOE_STREAM_LOG_ROUTING: the remap also takes the router's input, to log it
+@@ -2834,6 +2862,28 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+         return experts;
+     };
+ 
++    // flag the expert GEMMs that lead to e_w and read ids_w (1: ids may be -1; 2 on the output GEMM: and zero its output
++    //   first): a pair with id -1 is skipped, its output row zero. The walk stops at `input` (the experts' input), the
++    //   ids, the router's ids (a biased model's ADD_ID reads them, and the walk would spend its budget in the router
++    //   graph before reaching the gate/up GEMMs) and leaves
++    auto flag_skipped = [&](ggml_tensor * e_w, const ggml_tensor * input, const ggml_tensor * ids_w, const ggml_tensor * ids_cont) {
++        std::vector<ggml_tensor *> stack = { e_w };
++        for (int guard = 0; !stack.empty() && guard < 256; guard++) {
++            ggml_tensor * t = stack.back();
++            stack.pop_back();
++            if (t == nullptr || t == input || t == ids_w || t == ids_cont || t == selected_experts || t->op == GGML_OP_NONE) {
++                continue;
++            }
++            if (t->op == GGML_OP_MUL_MAT_ID && t->src[2] == ids_w) {
++                // read by ggml-cuda's MUL_MAT_ID; upstream keeps its precisions in op_params[0] and [3]
++                t->op_params[GGML_MOE_SKIP_WAVES_PARAM] = t == e_w ? 2 : 1;
++            }
++            for (int s = 0; s < GGML_MAX_SRC; s++) {
++                stack.push_back(t->src[s]);
++            }
++        }
++    };
++
+     // MoE expert streaming: the expert GEMMs read the slot tensors at the remapped ids (mm_ids, not from upstream's
+     //   host MoE cache), once normally or once per wave under multi-pass prefill; biases keep the original ids
+     ggml_tensor * experts      = nullptr;
+@@ -2876,29 +2926,13 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+             ggml_tensor * e_w = build_experts(cur, selected_experts, ids_w, false);
+ 
+             if (msl->mgr->skip_waves) {
+-                // SKIP_WAVES (step 39): flag this wave's expert GEMMs (1: ids may be -1; 2 on the output GEMM: and
+-                //   zero its output first) and add the wave's output without a mask: skipped pairs' rows are zero
++                // SKIP_WAVES (step 39): flag this wave's expert GEMMs and add the wave's output without a mask:
++                //   skipped pairs' rows are zero
+                 if (e_w->op != GGML_OP_MUL_MAT_ID) {
+                     GGML_ABORT("MoE expert streaming: LLAMA_MOE_STREAM_SKIP_WAVES needs the expert GEMMs to end in a MUL_MAT_ID "
+                                "(this model's end in %s); unset it", ggml_op_name(e_w->op));
+                 }
+-                std::vector<ggml_tensor *> stack = { e_w };
+-                for (int guard = 0; !stack.empty() && guard < 256; guard++) {
+-                    ggml_tensor * t = stack.back();
+-                    stack.pop_back();
+-                    // stop at the wave's input, its ids, the router's ids (a biased model's ADD_ID reads them, and the
+-                    //   walk would spend its budget in the router graph before reaching the gate/up GEMMs) and leaves
+-                    if (t == nullptr || t == cur || t == ids_w || t == ids_cont || t == selected_experts || t->op == GGML_OP_NONE) {
+-                        continue;
+-                    }
+-                    if (t->op == GGML_OP_MUL_MAT_ID && t->src[2] == ids_w) {
+-                        // read by ggml-cuda's MUL_MAT_ID; upstream keeps its precisions in op_params[0] and [3]
+-                        t->op_params[GGML_MOE_SKIP_WAVES_PARAM] = t == e_w ? 2 : 1;
+-                    }
+-                    for (int s = 0; s < GGML_MAX_SRC; s++) {
+-                        stack.push_back(t->src[s]);
+-                    }
+-                }
++                flag_skipped(e_w, cur, ids_w, ids_cont);
+                 if (wave_sumk) {
+                     // WAVE_SUMK (step 41): the MoE tail the two-card backend knows (weights, a view per expert, the
+                     //   chain of adds), so it all-reduces [n_embd, n_tokens] instead of the wave's whole output; the
+@@ -2944,6 +2978,13 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+         }
+     } else if (msl) {
+         experts = build_experts(cur, selected_experts, ids_gemm, false);
++        if (split_sum != nullptr) {
++            if (experts->op != GGML_OP_MUL_MAT_ID) {
++                throw std::runtime_error(format("a split model's expert GEMMs must end in a MUL_MAT_ID, whose skipped rows are zero (this one's end in %s)",
++                        ggml_op_name(experts->op)));
++            }
++            flag_skipped(experts, cur, ids_gemm, nullptr);
++        }
+     } else {
+         experts = cache.slots == nullptr ?
+             build_experts(cur, selected_experts, nullptr, true) :
+@@ -3008,6 +3049,17 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+ 
+     cb(moe_out, "ffn_moe_out", il);
+ 
++    if (split_sum != nullptr) {
++        // the member's sum joins here, after the layer's own. Under tensor split the down GEMM and the tail above are
++        //   partial sums on each card, and the two-card backend recognises that tail by its shape and all-reduces it
++        //   once, at its last add ([n_embd]), before this add. split_sum is a host tensor, whole on every card, and is
++        //   added to a total that is whole too: it counts once. Inside the tail it would break the shape, and the
++        //   backend would all-reduce every expert's row instead ([n_embd, n_expert_used])
++        moe_out = ggml_add(ctx0, moe_out, split_sum);
++        cb(moe_out, "ffn_moe_out_split", il);
++        ggml_build_forward_expand(gf, moe_out);
++    }
++
+     return moe_out;
+ }
+ 
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index eb74066f6..4dff0a80e 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -7,6 +7,7 @@
+ #include "llama-mmap.h"
+ #include "llama-cparams.h"
+ #include "llama-model-loader.h"
++#include "llama-moe-split.h"
+ #include "llama-moe-stream.h"
+ 
+ #include "llama-kv-cache.h"
+@@ -2077,6 +2078,18 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+                     __func__, n_slots, hparams.n_expert, pimpl->moe_stream->n_io_threads);
+         }
+     }
++    if (params.moe_stream_split != nullptr) {
++        // the split's member is attached before any weight is read: a refusal costs seconds, not a model load
++        if (!pimpl->moe_stream) {
++            llama_moe_split_set_load_error("moe_stream_split needs MoE expert streaming (moe_stream, with fewer slots than the model has experts)");
++            throw std::runtime_error(llama_moe_split_get_load_error());
++        }
++        pimpl->moe_stream->split = std::make_unique<llama_moe_split>(params, hparams, ml);
++        pimpl->moe_stream->split->spin_us = pimpl->moe_stream->spin_us;
++        if (pimpl->moe_stream->route_mb != nullptr) {
++            LLAMA_LOG_WARN("%s: the split's layers route on the host in a one-token pass: LLAMA_MOE_STREAM_GPU_ROUTE's mailbox does not carry a layer's input\n", __func__);
++        }
++    }
+ 
+     const auto TENSOR_NOT_REQUIRED = llama_model_loader::TENSOR_NOT_REQUIRED;
+ 
+@@ -2239,6 +2252,14 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+     }
+ 
+     if (pimpl->moe_stream) {
++        if (pimpl->moe_stream->split) {
++            for (const auto & kv : pimpl->moe_stream->split->layers()) {
++                if (pimpl->moe_stream->layer(kv.first) == nullptr) {
++                    llama_moe_split_set_load_error(format("the split's placement names layer %d, which has no streamed experts", kv.first));
++                    throw std::runtime_error(llama_moe_split_get_load_error());
++                }
++            }
++        }
+         if (pimpl->moe_stream->ctxs.empty()) {
+             LLAMA_LOG_WARN("%s: no streamable expert tensors found -- MoE expert streaming disabled\n", __func__);
+             pimpl->moe_stream.reset();
+@@ -3129,6 +3150,28 @@ llama_moe_stream * llama_model::moe_stream() const {
+     return pimpl->moe_stream.get();
+ }
+ 
++static const llama_moe_split * llama_model_moe_split(const llama_model * model) {
++    return model != nullptr && model->moe_stream() != nullptr ? model->moe_stream()->split.get() : nullptr;
++}
++
++bool llama_moe_split_active(const llama_model * model) {
++    return llama_model_moe_split(model) != nullptr;
++}
++
++bool llama_moe_split_lost(const llama_model * model) {
++    const auto * split = llama_model_moe_split(model);
++    return split != nullptr && split->lost();
++}
++
++std::string llama_moe_split_report(const llama_model * model) {
++    const auto * split = llama_model_moe_split(model);
++    return split != nullptr ? split->report() : "{}";
++}
++
++const char * llama_moe_split_load_error() {
++    return llama_moe_split_get_load_error();
++}
++
+ void llama_moe_stream_print_stats(const llama_model * model) {
+     if (model && model->moe_stream()) {
+         model->moe_stream()->print_stats();
+@@ -3893,6 +3936,10 @@ llama_model_params llama_model_default_params() {
+         /*.moe_stream_budget           =*/ 0,
+         /*.moe_stream_io_threads       =*/ 0,
+         /*.moe_stream_direct           =*/ false,
++        /*.moe_stream_split            =*/ nullptr,
++        /*.moe_stream_split_members    =*/ nullptr,
++        /*.moe_stream_split_placement  =*/ nullptr,
++        /*.moe_stream_split_deadline_ms =*/ 0,
+         /*.vocab_only                  =*/ false,
+         /*.check_tensors               =*/ false,
+         /*.use_extra_bufts             =*/ true,
+diff --git a/src/llama-moe-split.cpp b/src/llama-moe-split.cpp
+new file mode 100644
+index 000000000..be4b8e78e
+--- /dev/null
++++ b/src/llama-moe-split.cpp
+@@ -0,0 +1,1129 @@
++#include "llama-moe-split.h"
++
++#include "llama-ext.h"
++#include "llama-hparams.h"
++#include "llama-impl.h"
++#include "llama-model-loader.h"
++#include "llama-tree-commit.h" // generated by cmake/tree-commit.cmake at every build
++
++#include <hash/hash.h>
++#include <nlohmann/json.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <cinttypes>
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <stdexcept>
++
++#ifndef _WIN32
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <netdb.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <sys/socket.h>
++#include <sys/uio.h>
++#include <unistd.h>
++#endif
++
++#if defined(__x86_64__) || defined(_M_X64)
++#include <immintrin.h>
++static inline void split_cpu_relax() { _mm_pause(); }
++#else
++static inline void split_cpu_relax() { std::this_thread::yield(); }
++#endif
++
++// ---- the wire (PROTOCOL.md version 1) -------------------------------------------------------------------------------
++
++static_assert(sizeof(float) == 4, "the split protocol sends binary32");
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
++#error "the split protocol sends its arrays in the host's byte order, which it states as little-endian"
++#endif
++
++static const uint16_t SPLIT_PROTOCOL_VERSION = 1;
++static const size_t   SPLIT_HEADER           = 16;
++static const size_t   SPLIT_HANDSHAKE_MAX    = 4096; // a HELLO, READY, REFUSE or ERROR body
++static const size_t   SPLIT_MAX_TEXT         = 1024;
++static const size_t   SPLIT_RESULT_HEAD      = 12;
++static const uint32_t SPLIT_DEADLINE_MS      = 2000;
++static const uint32_t SPLIT_DEADLINE_MS_MIN  = 100;
++static const uint32_t SPLIT_KEEPALIVE_MS     = 1000;
++static const int64_t  SPLIT_RECV_SPIN_US     = 20000; // a receive busy-polls this long, then sleeps in poll()
++
++enum split_msg : uint8_t {
++    SPLIT_HELLO  = 0x01, SPLIT_READY  = 0x02, SPLIT_REFUSE = 0x03,
++    SPLIT_EVAL   = 0x10, SPLIT_RESULT = 0x11,
++    SPLIT_PING   = 0x20, SPLIT_PONG   = 0x21,
++    SPLIT_STATS  = 0x30, SPLIT_STATS_REPLY = 0x31,
++    SPLIT_ERROR  = 0x3E, SPLIT_BYE    = 0x3F,
++};
++
++static const char * split_msg_name(uint8_t t) {
++    switch (t) {
++        case SPLIT_HELLO:       return "HELLO";
++        case SPLIT_READY:       return "READY";
++        case SPLIT_REFUSE:      return "REFUSE";
++        case SPLIT_EVAL:        return "EVAL";
++        case SPLIT_RESULT:      return "RESULT";
++        case SPLIT_PING:        return "PING";
++        case SPLIT_PONG:        return "PONG";
++        case SPLIT_STATS:       return "STATS";
++        case SPLIT_STATS_REPLY: return "STATS_REPLY";
++        case SPLIT_ERROR:       return "ERROR";
++        case SPLIT_BYE:         return "BYE";
++        default:                return nullptr;
++    }
++}
++
++static const char * split_check_name(uint16_t c) {
++    static const char * const names[] = { nullptr, "MEMBER_ABSENT", "PROTOCOL_VERSION", "MODE", "TREE_COMMIT", "MODEL_FINGERPRINT",
++        "PLACEMENT_HASH", "MEMBER_INDEX", "GEOMETRY", "NOT_READY", "BUSY" };
++    return c < sizeof(names)/sizeof(names[0]) ? names[c] : nullptr;
++}
++
++static const uint16_t SPLIT_ERR_STOPPING = 6;
++
++static const char * split_error_name(uint16_t c) {
++    static const char * const names[] = { nullptr, "BAD_FRAME", "BAD_SEQUENCE", "BAD_REQUEST", "NOT_PLACED", "INTERNAL", "STOPPING" };
++    return c < sizeof(names)/sizeof(names[0]) ? names[c] : nullptr;
++}
++
++static const char * split_failure_name(llama_moe_split_failure k) {
++    switch (k) {
++        case LLAMA_MOE_SPLIT_OK:           return "";
++        case LLAMA_MOE_SPLIT_LOST_TIMEOUT: return "timeout";
++        case LLAMA_MOE_SPLIT_LOST_CLOSED:  return "closed";
++        case LLAMA_MOE_SPLIT_LOST_STOPPED: return "stopped";
++        case LLAMA_MOE_SPLIT_VIOLATION:    return "violation";
++    }
++    return "";
++}
++
++// ---- refusals at load -----------------------------------------------------------------------------------------------
++
++static thread_local std::string g_split_load_error;
++
++void llama_moe_split_set_load_error(const std::string & msg) { g_split_load_error = msg; }
++const char * llama_moe_split_get_load_error() { return g_split_load_error.c_str(); }
++
++[[noreturn]] static void split_refuse(const std::string & msg) {
++    g_split_load_error = msg;
++    throw std::runtime_error(msg);
++}
++
++// the text split_wire.SplitRefused gives the same refusal
++[[noreturn]] static void split_refuse(const std::string & member, const char * check, const std::string & expected,
++        const std::string & got, const std::string & reason) {
++    std::string s = "split member " + member + " refused: " + check;
++    if (!expected.empty() || !got.empty()) {
++        s += " (member: " + (expected.empty() ? "-" : expected) + "; this side: " + (got.empty() ? "-" : got) + ")";
++    }
++    if (!reason.empty()) {
++        s += ": " + reason;
++    }
++    split_refuse(s);
++}
++
++// ---- times ----------------------------------------------------------------------------------------------------------
++
++void llama_moe_split_hist::add(double us) {
++    static const double log_ratio = std::log(RATIO);
++    const int b = us <= 1.0 ? 0 : std::min(N - 1, (int) (std::log(us)/log_ratio));
++    count[b]++;
++    n++;
++    max_us = std::max(max_us, us);
++}
++
++double llama_moe_split_hist::percentile(double p) const {
++    if (n == 0) {
++        return 0.0;
++    }
++    const uint64_t rank = std::min<uint64_t>(n, std::max<uint64_t>(1, (uint64_t) std::ceil(p/100.0*(double) n)));
++    uint64_t c = 0;
++    for (int b = 0; b < N; b++) {
++        c += count[b];
++        if (c >= rank) {
++            return std::min(max_us, std::pow(RATIO, b + 0.5)); // the bucket's middle
++        }
++    }
++    return max_us;
++}
++
++// ---- framed I/O -----------------------------------------------------------------------------------------------------
++
++namespace {
++
++struct split_io_error {
++    llama_moe_split_failure kind = LLAMA_MOE_SPLIT_OK;
++    std::string detail;
++};
++
++struct split_frame_head {
++    uint8_t  type = 0;
++    uint32_t seq  = 0;
++    uint32_t len  = 0;
++};
++
++template <typename T> void put(std::vector<uint8_t> & b, T v) {
++    const size_t n = b.size();
++    b.resize(n + sizeof(T));
++    std::memcpy(b.data() + n, &v, sizeof(T));
++}
++
++template <typename T> T get(const uint8_t * p) {
++    T v;
++    std::memcpy(&v, p, sizeof(T));
++    return v;
++}
++
++void put_text(std::vector<uint8_t> & b, const std::string & s) {
++    const size_t n = std::min(s.size(), SPLIT_MAX_TEXT); // ours are ASCII
++    put<uint16_t>(b, (uint16_t) n);
++    b.insert(b.end(), s.begin(), s.begin() + n);
++}
++
++bool get_text(const std::vector<uint8_t> & b, size_t & off, std::string & out) {
++    if (off + 2 > b.size()) {
++        return false;
++    }
++    const size_t n = get<uint16_t>(b.data() + off);
++    off += 2;
++    if (n > SPLIT_MAX_TEXT || off + n > b.size()) {
++        return false;
++    }
++    out.assign((const char *) b.data() + off, n);
++    off += n;
++    return true;
++}
++
++void put_head(uint8_t * h, uint8_t type, uint32_t seq, uint32_t len) {
++    std::memcpy(h, "OSPL", 4);
++    h[4] = type;
++    h[5] = h[6] = h[7] = 0;
++    std::memcpy(h + 8,  &seq, 4);
++    std::memcpy(h + 12, &len, 4);
++}
++
++std::vector<uint8_t> from_hex(const std::string & s) {
++    auto nib = [](char c) -> int {
++        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
++    };
++    std::vector<uint8_t> out;
++    for (size_t i = 0; i + 1 < s.size(); i += 2) {
++        const int a = nib(s[i]);
++        const int b = nib(s[i + 1]);
++        if (a < 0 || b < 0) {
++            return {};
++        }
++        out.push_back((uint8_t) (a*16 + b));
++    }
++    return s.size() % 2 == 0 ? out : std::vector<uint8_t>{};
++}
++
++std::string to_hex(const uint8_t * p, size_t n) {
++    static const char * d = "0123456789abcdef";
++    std::string s;
++    for (size_t i = 0; i < n; i++) {
++        s += d[p[i] >> 4];
++        s += d[p[i] & 15];
++    }
++    return s;
++}
++
++// "sha256:<64 hex>" -> 32 bytes, or empty
++std::vector<uint8_t> digest(const std::string & s) {
++    return s.size() == 71 && s.compare(0, 7, "sha256:") == 0 ? from_hex(s.substr(7)) : std::vector<uint8_t>{};
++}
++
++#ifndef _WIN32
++// waits for fd to be readable (or writable), at most until the deadline; false once it has passed
++bool wait_fd(int fd, short events, int64_t deadline_us) {
++    const int64_t left = deadline_us - ggml_time_us();
++    if (left <= 0) {
++        return false;
++    }
++    struct pollfd p = { fd, events, 0 };
++    (void) poll(&p, 1, (int) std::min<int64_t>((left + 999)/1000, 60000));
++    return true;
++}
++
++bool send_parts(int fd, struct iovec * iov, int n_iov, int64_t deadline_us, split_io_error & err) {
++    size_t total = 0;
++    for (int i = 0; i < n_iov; i++) {
++        total += iov[i].iov_len;
++    }
++    size_t sent = 0;
++    int    i    = 0;
++    while (sent < total) {
++        struct msghdr m;
++        std::memset(&m, 0, sizeof(m));
++        m.msg_iov    = iov + i;
++        m.msg_iovlen = n_iov - i;
++#ifdef MSG_NOSIGNAL
++        const ssize_t r = sendmsg(fd, &m, MSG_NOSIGNAL);
++#else
++        const ssize_t r = sendmsg(fd, &m, 0); // SO_NOSIGPIPE is set (macOS)
++#endif
++        if (r < 0) {
++            if (errno == EINTR) {
++                continue;
++            }
++            if (errno == EAGAIN || errno == EWOULDBLOCK) {
++                if (!wait_fd(fd, POLLOUT, deadline_us)) {
++                    err = { LLAMA_MOE_SPLIT_LOST_TIMEOUT, format("no progress sending (%zu of %zu bytes) by the deadline", sent, total) };
++                    return false;
++                }
++                continue;
++            }
++            err = { LLAMA_MOE_SPLIT_LOST_CLOSED, format("send failed after %zu of %zu bytes: %s", sent, total, strerror(errno)) };
++            return false;
++        }
++        sent += (size_t) r;
++        size_t left = (size_t) r;
++        while (left > 0) {
++            if (left >= iov[i].iov_len) {
++                left -= iov[i].iov_len;
++                i++;
++            } else {
++                iov[i].iov_base = (char *) iov[i].iov_base + left;
++                iov[i].iov_len -= left;
++                left = 0;
++            }
++        }
++    }
++    return true;
++}
++
++bool send_frame(int fd, uint8_t type, uint32_t seq, const std::vector<uint8_t> & body, int64_t deadline_us, split_io_error & err) {
++    uint8_t head[SPLIT_HEADER];
++    put_head(head, type, seq, (uint32_t) body.size());
++    struct iovec iov[2] = { { head, sizeof(head) }, { const_cast<uint8_t *>(body.data()), body.size() } };
++    return send_parts(fd, iov, body.empty() ? 1 : 2, deadline_us, err);
++}
++
++bool recv_bytes(int fd, uint8_t * dst, size_t n, int64_t deadline_us, const std::string & what, split_io_error & err) {
++    size_t        got = 0;
++    const int64_t t0  = ggml_time_us();
++    while (got < n) {
++        const ssize_t r = recv(fd, dst + got, n - got, 0);
++        if (r > 0) {
++            got += (size_t) r;
++            continue;
++        }
++        if (r == 0) {
++            err = { LLAMA_MOE_SPLIT_LOST_CLOSED, format("connection closed %s (%zu of %zu bytes)", what.c_str(), got, n) };
++            return false;
++        }
++        if (errno == EINTR) {
++            continue;
++        }
++        if (errno != EAGAIN && errno != EWOULDBLOCK) {
++            err = { LLAMA_MOE_SPLIT_LOST_CLOSED, format("connection failed %s (%zu of %zu bytes): %s", what.c_str(), got, n, strerror(errno)) };
++            return false;
++        }
++        const int64_t now = ggml_time_us();
++        if (now >= deadline_us) {
++            err = { LLAMA_MOE_SPLIT_LOST_TIMEOUT, format("no progress %s (%zu of %zu bytes) by the deadline", what.c_str(), got, n) };
++            return false;
++        }
++        if (now - t0 < SPLIT_RECV_SPIN_US) {
++            split_cpu_relax();
++        } else {
++            (void) wait_fd(fd, POLLIN, deadline_us);
++        }
++    }
++    return true;
++}
++
++// one frame; an ERROR may come in place of any reply, so its body has the handshake's bound whatever max_body is
++bool recv_frame(int fd, split_frame_head & h, std::vector<uint8_t> & body, size_t max_body, int64_t deadline_us, split_io_error & err) {
++    uint8_t raw[SPLIT_HEADER];
++    if (!recv_bytes(fd, raw, sizeof(raw), deadline_us, "reading a frame header", err)) {
++        return false;
++    }
++    if (std::memcmp(raw, "OSPL", 4) != 0) {
++        err = { LLAMA_MOE_SPLIT_VIOLATION, "bad magic 0x" + to_hex(raw, 4) };
++        return false;
++    }
++    h.type = raw[4];
++    h.seq  = get<uint32_t>(raw + 8);
++    h.len  = get<uint32_t>(raw + 12);
++    if (raw[5] != 0 || raw[6] != 0 || raw[7] != 0) {
++        err = { LLAMA_MOE_SPLIT_VIOLATION, format("header flags %u / reserved %u: both are 0", raw[5], get<uint16_t>(raw + 6)) };
++        return false;
++    }
++    if (split_msg_name(h.type) == nullptr) {
++        err = { LLAMA_MOE_SPLIT_VIOLATION, format("unknown frame type 0x%02x", h.type) };
++        return false;
++    }
++    const size_t bound = h.type == SPLIT_ERROR ? SPLIT_HANDSHAKE_MAX : max_body;
++    if (h.len > bound) {
++        err = { LLAMA_MOE_SPLIT_VIOLATION, format("%s body of %u bytes, over the %zu this exchange allows", split_msg_name(h.type), h.len, bound) };
++        return false;
++    }
++    body.resize(h.len);
++    return h.len == 0 || recv_bytes(fd, body.data(), h.len, deadline_us, format("reading a %s body", split_msg_name(h.type)), err);
++}
++
++bool parse_error(const std::vector<uint8_t> & body, uint16_t & code, std::string & message) {
++    size_t off = 2;
++    if (body.size() < 2 || !get_text(body, off, message) || off != body.size()) {
++        return false;
++    }
++    code = get<uint16_t>(body.data());
++    return split_error_name(code) != nullptr;
++}
++
++void set_socket(int fd) {
++    const int one = 1;
++    (void) setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++#ifdef SO_NOSIGPIPE
++    (void) setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
++#endif
++    (void) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
++    (void) fcntl(fd, F_SETFD, FD_CLOEXEC);
++}
++
++struct addrinfo * resolve(const std::string & member) {
++    const size_t c = member.rfind(':');
++    std::string  host = c == std::string::npos ? "" : member.substr(0, c);
++    std::string  port = c == std::string::npos ? "" : member.substr(c + 1);
++    if (host.size() > 2 && host.front() == '[' && host.back() == ']') {
++        host = host.substr(1, host.size() - 2);
++    }
++    if (host.empty() || port.empty() || port.find_first_not_of("0123456789") != std::string::npos) {
++        split_refuse("a split member endpoint is host:port, got '" + member + "'");
++    }
++    struct addrinfo hints;
++    std::memset(&hints, 0, sizeof(hints));
++    hints.ai_family   = AF_UNSPEC;
++    hints.ai_socktype = SOCK_STREAM;
++    hints.ai_flags    = AI_NUMERICHOST | AI_NUMERICSERV; // an address names the link, a name may resolve to another
++    struct addrinfo * res = nullptr;
++    const int rc = getaddrinfo(host.c_str(), port.c_str(), &hints, &res);
++    if (rc != 0 || res == nullptr) {
++        split_refuse("split member endpoint '" + member + "' is not an address: " + gai_strerror(rc));
++    }
++    return res;
++}
++
++std::string address_text(const struct sockaddr * a, socklen_t n) {
++    char host[NI_MAXHOST] = "?";
++    (void) getnameinfo(a, n, host, sizeof(host), nullptr, 0, NI_NUMERICHOST);
++    return host;
++}
++
++bool same_address(const struct sockaddr * a, const struct sockaddr * b) {
++    if (a->sa_family != b->sa_family) {
++        return false;
++    }
++    if (a->sa_family == AF_INET) {
++        return ((const struct sockaddr_in *) a)->sin_addr.s_addr == ((const struct sockaddr_in *) b)->sin_addr.s_addr;
++    }
++    return a->sa_family == AF_INET6 &&
++        std::memcmp(&((const struct sockaddr_in6 *) a)->sin6_addr, &((const struct sockaddr_in6 *) b)->sin6_addr, 16) == 0;
++}
++
++// the member dials, this machine listens (the operator, 2026-12-22). `member` is the address the member connects FROM
++// and the port listened on HERE. The listener is bound to this machine's own address on the way to the member, never to
++// every interface, and a connection from any other address is closed. Returns the member's connection, or -1 when none
++// came inside the deadline. The listener is closed at once, so whoever dials later is refused by the kernel
++int accept_member(const std::string & member, uint32_t deadline_ms, std::string & why) {
++    struct addrinfo * ai = resolve(member);
++    struct sockaddr_storage from, local;
++    std::memset(&from, 0, sizeof(from));
++    std::memcpy(&from, ai->ai_addr, ai->ai_addrlen);
++    const socklen_t n_addr = ai->ai_addrlen;
++    const int       family = ai->ai_family;
++    freeaddrinfo(ai);
++
++    // a UDP connect sends nothing: it asks the routing table which of this machine's addresses faces the member
++    socklen_t n_local = sizeof(local);
++    const int probe   = socket(family, SOCK_DGRAM, 0);
++    const bool routed = probe >= 0 && connect(probe, (const struct sockaddr *) &from, n_addr) == 0 &&
++        getsockname(probe, (struct sockaddr *) &local, &n_local) == 0;
++    const std::string probe_error = strerror(errno);
++    if (probe >= 0) {
++        close(probe);
++    }
++    if (!routed) {
++        split_refuse("no route to the split member " + member + ": " + probe_error);
++    }
++    if (family == AF_INET) {
++        ((struct sockaddr_in *) &local)->sin_port = ((struct sockaddr_in *) &from)->sin_port;
++    } else {
++        ((struct sockaddr_in6 *) &local)->sin6_port = ((struct sockaddr_in6 *) &from)->sin6_port;
++    }
++    const std::string here = address_text((struct sockaddr *) &local, n_local) + " port " + member.substr(member.rfind(':') + 1);
++
++    const int ls  = socket(family, SOCK_STREAM, 0);
++    const int one = 1;
++    if (ls < 0 || setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) != 0 ||
++            bind(ls, (const struct sockaddr *) &local, n_local) != 0 || listen(ls, 4) != 0) {
++        const std::string e = strerror(errno);
++        if (ls >= 0) {
++            close(ls);
++        }
++        split_refuse("cannot listen for the split member on " + here + ": " + e);
++    }
++    (void) fcntl(ls, F_SETFL, fcntl(ls, F_GETFL, 0) | O_NONBLOCK);
++    (void) fcntl(ls, F_SETFD, FD_CLOEXEC);
++    LLAMA_LOG_INFO("%s: listening on %s for the split member %s, up to %u ms\n", __func__, here.c_str(), member.c_str(), deadline_ms);
++
++    const int64_t deadline = ggml_time_us() + (int64_t) deadline_ms*1000;
++    std::string   others;
++    int           fd = -1;
++    while (fd < 0 && wait_fd(ls, POLLIN, deadline)) {
++        struct sockaddr_storage peer;
++        socklen_t n_peer = sizeof(peer);
++        fd = accept(ls, (struct sockaddr *) &peer, &n_peer);
++        if (fd >= 0 && !same_address((struct sockaddr *) &peer, (struct sockaddr *) &from)) {
++            others = address_text((struct sockaddr *) &peer, n_peer);
++            LLAMA_LOG_WARN("%s: closed a connection from %s: the split member is %s\n", __func__, others.c_str(), member.c_str());
++            close(fd);
++            fd = -1;
++        }
++    }
++    close(ls);
++    if (fd < 0) {
++        why = format("the member did not dial %s within %u ms", here.c_str(), deadline_ms);
++        if (!others.empty()) {
++            why += " (a connection from " + others + " was closed: not the member's address)";
++        }
++    }
++    return fd;
++}
++#endif // _WIN32
++
++// the model's fingerprint, "gguf-model-fingerprint/1" (dev/moe_stream/split/placement.py): the architecture, and every
++// tensor's name, type, shape, size and the sha256 of its first 64 KiB
++std::string model_fingerprint(const llama_model_loader & ml) {
++    std::vector<std::string> names;
++    for (const auto & kv : ml.weights_map) {
++        names.push_back(kv.first);
++    }
++    std::sort(names.begin(), names.end());
++
++    std::vector<std::ifstream> files;
++    for (const auto & p : ml.file_paths) {
++        files.emplace_back(p, std::ios::binary);
++        if (p.empty() || !files.back()) {
++            split_refuse("the split needs the model's files by path to fingerprint them; cannot open '" + p + "'");
++        }
++    }
++    std::string       text = "gguf-model-fingerprint/1\narch " + ml.get_arch_name() + "\n";
++    std::vector<char> head(65536);
++    for (const auto & name : names) {
++        const auto &        w = ml.weights_map.at(name);
++        const ggml_tensor * t = w.tensor;
++        const size_t nb = ggml_nbytes(t);
++        const size_t n  = std::min(nb, head.size());
++        auto & f = files.at(w.idx);
++        f.seekg((std::streamoff) w.offs);
++        if (!f.read(head.data(), (std::streamsize) n)) {
++            split_refuse("the split cannot read tensor " + name + " to fingerprint the model");
++        }
++        std::string dims;
++        for (int d = 0; d < ggml_n_dims(t); d++) {
++            dims += (d > 0 ? "," : "") + std::to_string(t->ne[d]);
++        }
++        text += "tensor " + name + " " + std::to_string((int) t->type) + " " + dims + " " + std::to_string(nb) + " " +
++            hash_sha256_hex(head.data(), n) + "\n";
++    }
++    return "sha256:" + hash_sha256_hex(text.data(), text.size());
++}
++
++} // namespace
++
++// ---- the placement --------------------------------------------------------------------------------------------------
++
++void llama_moe_split::load_placement(const llama_hparams & hparams) {
++    using json = nlohmann::json;
++
++    std::ifstream f(placement_path);
++    if (!f) {
++        split_refuse("split placement " + placement_path + ": cannot open it");
++    }
++    std::string file_fp;
++    std::string mode;
++    int64_t     budget = 0;
++    std::vector<std::map<int32_t, std::vector<int32_t>>> members;
++    int64_t n_expert = 0, n_used = 0, n_embd_file = 0;
++    try {
++        const json j = json::parse(f);
++        if (j.at("format").get<std::string>() != "moe-split-placement/1") {
++            split_refuse("split placement " + placement_path + ": format '" + j.at("format").get<std::string>() + "' is not moe-split-placement/1");
++        }
++        placement_hash = j.at("hash").get<std::string>();
++        mode           = j.at("mode").get<std::string>();
++        budget         = j.at("budget").at("bytes").get<int64_t>();
++        const json & m = j.at("model");
++        file_fp        = m.at("fingerprint").get<std::string>();
++        n_expert       = m.at("n_expert").get<int64_t>();
++        n_used         = m.at("n_expert_used").get<int64_t>();
++        n_embd_file    = m.at("n_embd").get<int64_t>();
++        for (const auto & mem : j.at("members")) {
++            if (mem.at("member").get<size_t>() != members.size()) {
++                split_refuse("split placement " + placement_path + ": its members are not in order");
++            }
++            members.emplace_back();
++            for (const auto & [layer, ids] : mem.at("layers").items()) {
++                auto v = ids.get<std::vector<int32_t>>();
++                std::sort(v.begin(), v.end());
++                members.back()[std::stoi(layer)] = std::move(v);
++            }
++        }
++    } catch (const json::exception & e) {
++        split_refuse("split placement " + placement_path + ": " + e.what());
++    } catch (const std::logic_error & e) { // std::stoi
++        split_refuse("split placement " + placement_path + ": a layer that is not a number");
++    }
++
++    // the hash is of the content (placement.py canonical_text), so an edited file is caught here, by name
++    std::string text = "moe-split-placement/1\nfingerprint " + file_fp + "\nmode " + mode + "\nbudget_bytes " + std::to_string(budget) + "\n";
++    for (size_t i = 0; i < members.size(); i++) {
++        text += "member " + std::to_string(i) + "\n";
++        for (const auto & [layer, ids] : members[i]) {
++            text += "layer " + std::to_string(layer);
++            for (const int32_t e : ids) {
++                text += " " + std::to_string(e);
++            }
++            text += "\n";
++        }
++    }
++    const std::string h = "sha256:" + hash_sha256_hex(text.data(), text.size());
++    if (h != placement_hash) {
++        split_refuse("split placement " + placement_path + " refused: PLACEMENT_HASH: it states " + placement_hash + " and its content is " + h);
++    }
++    if (mode != "activations") {
++        split_refuse("split placement " + placement_path + ": mode '" + mode + "', this split is 'activations'");
++    }
++    if (members.size() != 1) {
++        split_refuse("split placement " + placement_path + ": " + std::to_string(members.size()) + " members; one is what is built");
++    }
++    if (file_fp != fingerprint) {
++        split_refuse("split placement " + placement_path + " refused: MODEL_FINGERPRINT: it is for " + file_fp + " and this machine's model is " + fingerprint);
++    }
++    if (n_expert != hparams.n_expert || n_used != (int64_t) k_max || n_embd_file != (int64_t) n_embd) {
++        split_refuse(format("split placement %s: experts / used / n_embd %" PRId64 " / %" PRId64 " / %" PRId64 " are not the model's %u / %u / %u",
++                placement_path.c_str(), n_expert, n_used, n_embd_file, hparams.n_expert, k_max, n_embd));
++    }
++    for (const auto & [layer, ids] : members[0]) {
++        if (ids.empty()) {
++            continue;
++        }
++        auto & v = held[layer];
++        v.assign(hparams.n_expert, 0);
++        for (const int32_t e : ids) {
++            if (e < 0 || e >= (int32_t) hparams.n_expert || v[e] != 0) {
++                split_refuse(format("split placement %s: layer %d, expert %d is repeated or out of range", placement_path.c_str(), layer, e));
++            }
++            v[e] = 1;
++            n_resident++;
++        }
++    }
++    if (n_resident == 0) {
++        split_refuse("split placement " + placement_path + ": it gives the member no expert");
++    }
++}
++
++// ---- attach ---------------------------------------------------------------------------------------------------------
++
++llama_moe_split::llama_moe_split(const llama_model_params & params, const llama_hparams & hparams, llama_model_loader & ml) {
++#ifdef _WIN32
++    split_refuse("a split model (moe_stream_split) is not built for Windows");
++#endif
++    const std::string mode = params.moe_stream_split;
++    if (mode != "activations") {
++        split_refuse("moe_stream_split '" + mode + "' is not built; 'activations' is");
++    }
++    member         = params.moe_stream_split_members   != nullptr ? params.moe_stream_split_members   : "";
++    placement_path = params.moe_stream_split_placement != nullptr ? params.moe_stream_split_placement : "";
++    if (member.empty() || placement_path.empty()) {
++        split_refuse("moe_stream_split needs moe_stream_split_members and moe_stream_split_placement");
++    }
++    if (member.find(',') != std::string::npos) {
++        split_refuse("moe_stream_split_members names more than one member: one is what is built");
++    }
++    if (params.moe_stream_split_deadline_ms != 0 && params.moe_stream_split_deadline_ms < (int32_t) SPLIT_DEADLINE_MS_MIN) {
++        split_refuse(format("moe_stream_split_deadline_ms %d is below %u", params.moe_stream_split_deadline_ms, SPLIT_DEADLINE_MS_MIN));
++    }
++    deadline_ms  = params.moe_stream_split_deadline_ms != 0 ? (uint32_t) params.moe_stream_split_deadline_ms : SPLIT_DEADLINE_MS;
++    keepalive_ms = SPLIT_KEEPALIVE_MS;
++    n_embd       = hparams.n_embd;
++    k_max        = hparams.n_expert_used_max();
++
++    const char * sl = std::getenv("LLAMA_MOE_STREAM_SPLIT_LEAN");
++    lean = sl != nullptr && std::atoi(sl) != 0;
++
++    fingerprint = model_fingerprint(ml);
++    load_placement(hparams);
++    LLAMA_LOG_INFO("%s: split placement %s: %u experts over %zu layers on the member (%s)\n", __func__,
++            placement_path.c_str(), n_resident, held.size(), placement_hash.c_str());
++
++    if (ml.no_alloc) {
++        LLAMA_LOG_INFO("%s: a load without weights: the split member is not attached\n", __func__);
++        return;
++    }
++    attach();
++}
++
++#ifndef _WIN32
++
++void llama_moe_split::attach() {
++    if (std::strlen(LLAMA_TREE_COMMIT) != 40) {
++        split_refuse("this build does not know its streaming tree's commit (built outside a git checkout), which the split's handshake compares");
++    }
++    if (LLAMA_TREE_DIRTY) {
++        split_refuse("this build was made from uncommitted changes on " LLAMA_TREE_COMMIT ", so that commit does not name it: commit and rebuild");
++    }
++    std::string why;
++    fd = accept_member(member, deadline_ms, why);
++    if (fd < 0) {
++        split_refuse(member, "MEMBER_ABSENT", "", "", why);
++    }
++    const int64_t t_start = ggml_time_us(); // the handshake has its own deadline, from the accept
++    set_socket(fd);
++    try {
++        handshake(t_start);
++    } catch (...) {
++        close(fd);
++        fd = -1;
++        throw;
++    }
++    last_us = ggml_time_us();
++    LLAMA_LOG_INFO("%s: split member %s READY in %.1f ms: %u experts resident, %.1f GiB, build '%s', device '%s'\n", __func__,
++            member.c_str(), (last_us - t_start)/1000.0, n_resident, member_bytes/1024.0/1024.0/1024.0, member_build.c_str(), member_device.c_str());
++    client = std::thread([this] { client_loop(); });
++}
++
++void llama_moe_split::handshake(int64_t t_start_us) {
++    const int64_t deadline = t_start_us + (int64_t) deadline_ms*1000;
++
++    std::vector<uint8_t> h;
++    put<uint16_t>(h, SPLIT_PROTOCOL_VERSION);
++    put<uint8_t> (h, 1); // mode: activations
++    put<uint8_t> (h, 1); // act_dtype: f32
++    put<uint32_t>(h, n_embd);
++    put<uint16_t>(h, 0); // member_index
++    put<uint16_t>(h, (uint16_t) k_max);
++    put<uint32_t>(h, 1); // max_rows
++    put<uint32_t>(h, deadline_ms);
++    put<uint32_t>(h, keepalive_ms);
++    for (const auto & raw : { from_hex(LLAMA_TREE_COMMIT), digest(fingerprint), digest(placement_hash) }) {
++        h.insert(h.end(), raw.begin(), raw.end());
++    }
++    GGML_ASSERT(h.size() == 108);
++    put_text(h, format("llama-moe-split pid %d", (int) getpid()));
++
++    split_io_error   err;
++    split_frame_head fh;
++    seq = 1;
++    if (!send_frame(fd, SPLIT_HELLO, seq, h, deadline, err) || !recv_frame(fd, fh, body, SPLIT_HANDSHAKE_MAX, deadline, err)) {
++        if (err.kind == LLAMA_MOE_SPLIT_VIOLATION) {
++            split_refuse("split member " + member + ": protocol violation answering HELLO: " + err.detail);
++        }
++        split_refuse(member, "MEMBER_ABSENT", "", "", std::string("no answer to HELLO (") + split_failure_name(err.kind) + "): " + err.detail);
++    }
++    auto violation = [&](const std::string & d) {
++        split_refuse("split member " + member + ": protocol violation answering HELLO: " + d);
++    };
++    if (fh.seq != seq) {
++        violation(format("reply seq %u, HELLO was %u", fh.seq, seq));
++    }
++    if (fh.type == SPLIT_REFUSE) {
++        std::string expected, got, reason;
++        size_t off = 2;
++        const char * check = body.size() >= 2 ? split_check_name(get<uint16_t>(body.data())) : nullptr;
++        if (check == nullptr || !get_text(body, off, expected) || !get_text(body, off, got) || !get_text(body, off, reason) || off != body.size()) {
++            violation("a REFUSE that does not parse");
++        }
++        split_refuse(member, check, expected, got, reason);
++    }
++    if (fh.type == SPLIT_ERROR) {
++        uint16_t code = 0;
++        std::string msg;
++        violation(parse_error(body, code, msg) ? std::string("the member reported ") + split_error_name(code) + ": " + msg : "an ERROR that does not parse");
++    }
++    if (fh.type != SPLIT_READY) {
++        violation(std::string("answered with ") + split_msg_name(fh.type));
++    }
++    size_t off = 24;
++    if (body.size() < off || !get_text(body, off, member_build) || !get_text(body, off, member_device) || off != body.size()) {
++        violation("a READY that does not parse");
++    }
++    const uint16_t r_version  = get<uint16_t>(body.data());
++    const uint32_t r_embd     = get<uint32_t>(body.data() + 4);
++    const uint32_t r_resident = get<uint32_t>(body.data() + 8);
++    const uint32_t r_rows     = get<uint32_t>(body.data() + 12);
++    member_bytes              = get<uint64_t>(body.data() + 16);
++    if (r_version != SPLIT_PROTOCOL_VERSION || r_embd != n_embd || r_rows < 1) {
++        violation(format("READY (version %u, n_embd %u, max_rows %u) contradicts the HELLO it answers (version %u, n_embd %u, max_rows 1)",
++                r_version, r_embd, r_rows, SPLIT_PROTOCOL_VERSION, n_embd));
++    }
++    if (r_resident != n_resident) {
++        split_refuse(member, "NOT_READY", std::to_string(r_resident), std::to_string(n_resident),
++                "READY counts other experts resident than the placement gives this member");
++    }
++}
++
++llama_moe_split::~llama_moe_split() {
++    if (client.joinable()) {
++        {
++            std::lock_guard<std::mutex> lk(mtx);
++            stopping = true;
++        }
++        cv.notify_all();
++        client.join();
++    }
++    if (fd >= 0) {
++        if (!lost()) {
++            // BYE; the member's close is the answer
++            split_io_error   err;
++            split_frame_head fh;
++            const int64_t deadline = ggml_time_us() + (int64_t) deadline_ms*1000;
++            seq = seq == UINT32_MAX ? 1 : seq + 1;
++            if (send_frame(fd, SPLIT_BYE, seq, {}, deadline, err)) {
++                (void) recv_frame(fd, fh, body, 0, deadline, err);
++            }
++        }
++        close(fd);
++    }
++}
++
++// ---- a run ----------------------------------------------------------------------------------------------------------
++
++void llama_moe_split::fail(const failure_info & f) {
++    {
++        std::lock_guard<std::mutex> lk(mtx);
++        if (is_lost.load(std::memory_order_relaxed)) {
++            return;
++        }
++        failure = f;
++        state   = IDLE;
++        stats.timeouts += f.kind == LLAMA_MOE_SPLIT_LOST_TIMEOUT ? 1 : 0;
++        is_lost.store(true, std::memory_order_release);
++        n_done.fetch_add(1, std::memory_order_release);
++    }
++    cv.notify_all();
++    LLAMA_LOG_ERROR("%s: %s\n", __func__, failure_text().c_str());
++}
++
++std::string llama_moe_split::failure_text() const {
++    std::lock_guard<std::mutex> lk(mtx);
++    switch (failure.kind) {
++        case LLAMA_MOE_SPLIT_OK:
++            return "";
++        case LLAMA_MOE_SPLIT_VIOLATION:
++            return "split member " + member + ": protocol violation during " + failure.during + ": " + failure.detail;
++        default:
++            return format("split member %s lost (%s) during %s, %.1f ms after it was sent: %s", member.c_str(),
++                    split_failure_name(failure.kind), failure.during.c_str(), failure.elapsed_ms, failure.detail.c_str());
++    }
++}
++
++void llama_moe_split::begin(int32_t il, const int32_t * ids, const float * weights, const float * x, int32_t k) {
++    uint32_t s = 0;
++    int32_t  n_pairs = 0;
++    for (int32_t i = 0; i < k; i++) {
++        n_pairs += ids[i] >= 0 ? 1 : 0;
++    }
++    const int64_t t_in = ggml_time_us();
++    {
++        std::unique_lock<std::mutex> lk(mtx);
++        // one request in flight: a keepalive's PONG, or the reply to a graph that was aborted between the two ops
++        cv.wait(lk, [&] { return state == IDLE || lost(); });
++        asked_il = il;
++        if (lost()) {
++            return;
++        }
++        GGML_ASSERT(fd >= 0); // a load without weights never computes
++        state     = SENDING;
++        cur_ready = false;
++        cur_il    = il;
++        cur_pairs = n_pairs;
++        cur_seq   = s = seq = seq == UINT32_MAX ? 1 : seq + 1;
++        cur_start = ggml_time_us();
++    }
++    const size_t nb_k = (size_t) k*4;
++    const size_t nb_x = (size_t) n_embd*4;
++    uint8_t head[SPLIT_HEADER + 8];
++    put_head(head, SPLIT_EVAL, s, (uint32_t) (8 + 2*nb_k + nb_x));
++    const uint16_t h_il = (uint16_t) il;
++    const uint16_t h_k  = (uint16_t) k;
++    const uint32_t h_n  = 1;
++    std::memcpy(head + SPLIT_HEADER,     &h_il, 2);
++    std::memcpy(head + SPLIT_HEADER + 2, &h_k,  2);
++    std::memcpy(head + SPLIT_HEADER + 4, &h_n,  4);
++    struct iovec iov[4] = {
++        { head, sizeof(head) }, { const_cast<int32_t *>(ids), nb_k }, { const_cast<float *>(weights), nb_k }, { const_cast<float *>(x), nb_x },
++    };
++    split_io_error err;
++    if (!send_parts(fd, iov, 4, cur_start + (int64_t) deadline_ms*1000, err)) {
++        fail({ err.kind, format("EVAL seq %u layer %d", s, il), err.detail, (ggml_time_us() - cur_start)/1000.0 });
++        return;
++    }
++    {
++        std::lock_guard<std::mutex> lk(mtx);
++        state = IN_FLIGHT;
++        stats.bytes_up   += (int64_t) (sizeof(head) + 2*nb_k + nb_x);
++        stats.t_begin_us += (double) (ggml_time_us() - t_in);
++        n_posted.fetch_add(1, std::memory_order_release);
++    }
++    cv.notify_all();
++}
++
++void llama_moe_split::finish(int32_t il, float * y) {
++    const int64_t t0 = ggml_time_us();
++    std::unique_lock<std::mutex> lk(mtx);
++    if (asked_il != il) {
++        std::memset(y, 0, (size_t) n_embd*4);
++        stats.layers_without++;
++        return;
++    }
++    asked_il = -1;
++    auto ended = [&] { return cur_ready || lost(); };
++    while (!ended() && ggml_time_us() - t0 < spin_us) {
++        const uint32_t seen = n_done.load(std::memory_order_acquire);
++        lk.unlock();
++        while (n_done.load(std::memory_order_acquire) == seen && ggml_time_us() - t0 < spin_us) {
++            for (int i = 0; i < 16; i++) {
++                split_cpu_relax();
++            }
++        }
++        lk.lock();
++    }
++    cv.wait(lk, ended);
++    if (lost()) {
++        std::memset(y, 0, (size_t) n_embd*4);
++        return;
++    }
++    std::memcpy(y, body.data() + SPLIT_RESULT_HEAD, (size_t) n_embd*4);
++    cur_ready = false;
++    stats.t_wait_us += (double) (ggml_time_us() - t0);
++}
++
++// the reply to a request of type and seq s, or a failure: what split_wire's MemberSession._exchange decides
++bool llama_moe_split::expect(uint8_t type, uint32_t s, std::vector<uint8_t> & b, size_t max_body, int64_t deadline_us, const std::string & during, failure_info & f) {
++    split_io_error   err;
++    split_frame_head fh;
++    f.during = during;
++    if (!recv_frame(fd, fh, b, max_body, deadline_us, err)) {
++        f.kind   = err.kind;
++        f.detail = err.detail;
++        return false;
++    }
++    if (fh.type == SPLIT_ERROR && (fh.seq == s || fh.seq == 0)) {
++        uint16_t    code = 0;
++        std::string msg;
++        if (!parse_error(b, code, msg)) {
++            f.kind   = LLAMA_MOE_SPLIT_VIOLATION;
++            f.detail = "an ERROR that does not parse";
++        } else if (code == SPLIT_ERR_STOPPING) {
++            f.kind   = LLAMA_MOE_SPLIT_LOST_STOPPED;
++            f.detail = msg;
++        } else {
++            f.kind   = LLAMA_MOE_SPLIT_VIOLATION;
++            f.detail = std::string("the member reported ") + split_error_name(code) + ": " + msg;
++        }
++        return false;
++    }
++    if (fh.type != type || fh.seq != s) {
++        f.kind   = LLAMA_MOE_SPLIT_VIOLATION;
++        f.detail = format("expected %s seq %u, got %s seq %u", split_msg_name(type), s, split_msg_name(fh.type), fh.seq);
++        return false;
++    }
++    return true;
++}
++
++bool llama_moe_split::receive_result(int32_t il, uint32_t s, int64_t start, failure_info & f) {
++    const size_t want = SPLIT_RESULT_HEAD + (size_t) n_embd*4;
++    if (!expect(SPLIT_RESULT, s, body, want, start + (int64_t) deadline_ms*1000, format("EVAL seq %u layer %d", s, il), f)) {
++        return false;
++    }
++    if (body.size() != want || get<uint16_t>(body.data()) != (uint16_t) il || get<uint32_t>(body.data() + 4) != 1) {
++        f.kind   = LLAMA_MOE_SPLIT_VIOLATION;
++        f.detail = format("a RESULT of %zu bytes that does not answer an EVAL for layer %d x 1 row", body.size(), il);
++        return false;
++    }
++    return true;
++}
++
++bool llama_moe_split::ping(failure_info & f) {
++    split_io_error err;
++    const int64_t  start    = ggml_time_us();
++    const int64_t  deadline = start + (int64_t) deadline_ms*1000;
++    seq = seq == UINT32_MAX ? 1 : seq + 1;
++    const std::string during = format("PING seq %u", seq);
++    bool ok = send_frame(fd, SPLIT_PING, seq, {}, deadline, err);
++    if (!ok) {
++        f.kind   = err.kind;
++        f.during = during;
++        f.detail = err.detail;
++    } else {
++        std::vector<uint8_t> b; // not body: a RESULT may still be waiting there for finish()
++        ok = expect(SPLIT_PONG, seq, b, 0, deadline, during, f);
++    }
++    f.elapsed_ms = (ggml_time_us() - start)/1000.0;
++    return ok;
++}
++
++// receives every RESULT, from the moment its EVAL has been sent, and keeps an idle member under watch. begin() and
++// this thread share the socket by the state: SENDING is the decode thread's, IN_FLIGHT and PINGING are this one's
++void llama_moe_split::client_loop() {
++    uint32_t seen = 0;
++    std::unique_lock<std::mutex> lk(mtx);
++    while (!stopping && !lost()) {
++        auto posted = [&] { return n_posted.load(std::memory_order_acquire) != seen; };
++        if (!posted() && spin_us > 0 && ggml_time_us() - last_us < spin_us) {
++            // the next layer's EVAL follows within a few ms: asleep, this thread's CPU would be slow to take it
++            const int64_t until = last_us + spin_us;
++            lk.unlock();
++            while (!posted() && ggml_time_us() < until) {
++                split_cpu_relax();
++            }
++            lk.lock();
++        }
++        if (!posted() && !stopping) {
++            const int64_t left = last_us + (int64_t) keepalive_ms*1000 - ggml_time_us();
++            if (state != IDLE) { // the decode thread is sending
++                cv.wait(lk, [&] { return posted() || stopping || lost(); });
++            } else if (left > 0) {
++                cv.wait_for(lk, std::chrono::microseconds(left), [&] { return posted() || stopping || lost(); });
++            }
++        }
++        if (stopping || lost()) {
++            break;
++        }
++        if (posted()) {
++            seen = n_posted.load(std::memory_order_acquire);
++            const int32_t  il    = cur_il;
++            const uint32_t s     = cur_seq;
++            const int64_t  start = cur_start;
++            lk.unlock();
++            failure_info f;
++            const bool    ok  = receive_result(il, s, start, f);
++            const int64_t end = ggml_time_us();
++            if (!ok) {
++                f.elapsed_ms = (end - start)/1000.0;
++                fail(f);
++                lk.lock();
++                break;
++            }
++            lk.lock();
++            const double t_remote = (double) (end - start);
++            const double t_member = (double) get<uint32_t>(body.data() + 8);
++            stats.requests++;
++            stats.pairs         += cur_pairs;
++            stats.bytes_down    += (int64_t) (SPLIT_HEADER + body.size());
++            stats.near_deadline += 2*t_remote > deadline_ms*1000.0 ? 1 : 0;
++            stats.t_remote.add(t_remote);
++            stats.t_member.add(t_member);
++            stats.t_rest  .add(std::max(0.0, t_remote - t_member));
++            cur_ready = true;
++            state     = IDLE;
++            last_us   = end;
++            n_done.fetch_add(1, std::memory_order_release);
++            cv.notify_all();
++        } else if (state == IDLE && ggml_time_us() - last_us >= (int64_t) keepalive_ms*1000) {
++            state = PINGING;
++            lk.unlock();
++            failure_info f;
++            const bool ok = ping(f);
++            if (!ok) {
++                fail(f);
++                lk.lock();
++                break;
++            }
++            lk.lock();
++            stats.pings++;
++            state   = IDLE;
++            last_us = ggml_time_us();
++            n_done.fetch_add(1, std::memory_order_release);
++            cv.notify_all();
++        }
++    }
++}
++
++#else // _WIN32: the constructor refuses
++
++void llama_moe_split::attach() {}
++void llama_moe_split::handshake(int64_t) {}
++llama_moe_split::~llama_moe_split() {}
++void llama_moe_split::fail(const failure_info &) {}
++std::string llama_moe_split::failure_text() const { return ""; }
++void llama_moe_split::begin(int32_t, const int32_t *, const float *, const float *, int32_t) {}
++void llama_moe_split::finish(int32_t, float *) {}
++
++#endif
++
++// ---- counters and state ---------------------------------------------------------------------------------------------
++
++void llama_moe_split::print_stats() const {
++    std::lock_guard<std::mutex> lk(mtx);
++    const double n = stats.requests > 0 ? (double) stats.requests : 1.0;
++    LLAMA_LOG_INFO("%s: moe stream: split = %" PRId64 " requests, %" PRId64 " experts served remotely (%.2f a request), %" PRId64 " layer visits asked none, "
++            "t_remote p50 %.3f / p99 %.3f / p99.9 %.3f / max %.3f ms, timeouts = %" PRId64 ", near the deadline = %" PRId64 "\n",
++            __func__, stats.requests, stats.pairs, stats.pairs/n, stats.layers_without,
++            stats.t_remote.percentile(50)/1000.0, stats.t_remote.percentile(99)/1000.0, stats.t_remote.percentile(99.9)/1000.0, stats.t_remote.max_us/1000.0,
++            stats.timeouts, stats.near_deadline);
++    LLAMA_LOG_INFO("%s: moe stream: split exchange = member p50 %.3f / p99 %.3f ms, wire and framing p50 %.3f / p99 %.3f ms; decode thread %.3f ms sending, "
++            "%.3f ms waiting after the local loads (per request); %.1f MB up, %.1f MB down, %" PRId64 " pings\n",
++            __func__, stats.t_member.percentile(50)/1000.0, stats.t_member.percentile(99)/1000.0,
++            stats.t_rest.percentile(50)/1000.0, stats.t_rest.percentile(99)/1000.0,
++            stats.t_begin_us/1000.0/n, stats.t_wait_us/1000.0/n, stats.bytes_up/1e6, stats.bytes_down/1e6, stats.pings);
++}
++
++std::string llama_moe_split::report() const {
++    using json = nlohmann::json;
++    const std::string text = failure_text();
++    std::lock_guard<std::mutex> lk(mtx);
++    auto times = [](const llama_moe_split_hist & h) {
++        return json {
++            {"p50", h.percentile(50)/1000.0}, {"p99", h.percentile(99)/1000.0}, {"p99_9", h.percentile(99.9)/1000.0}, {"max", h.max_us/1000.0},
++        };
++    };
++    json j = {
++        {"mode", "activations"},
++        {"member", member},
++        {"state", fd < 0 ? "not attached" : failure.kind == LLAMA_MOE_SPLIT_OK ? "ready" : failure.kind == LLAMA_MOE_SPLIT_VIOLATION ? "violation" : "lost"},
++        {"placement", placement_path},
++        {"placement_hash", placement_hash},
++        {"model_fingerprint", fingerprint},
++        {"tree_commit", LLAMA_TREE_COMMIT},
++        {"deadline_ms", deadline_ms},
++        {"keepalive_ms", keepalive_ms},
++        {"experts_resident", n_resident},
++        {"member_build", member_build},
++        {"member_device", member_device},
++        {"member_bytes", member_bytes},
++        {"lean_favours_member", lean},
++        {"requests", stats.requests},
++        {"pairs", stats.pairs},
++        {"layers_without", stats.layers_without},
++        {"bytes_up", stats.bytes_up},
++        {"bytes_down", stats.bytes_down},
++        {"near_deadline", stats.near_deadline},
++        {"timeouts", stats.timeouts},
++        {"pings", stats.pings},
++        {"t_remote_ms", times(stats.t_remote)},
++        {"t_member_ms", times(stats.t_member)},
++        {"t_wire_ms", times(stats.t_rest)},
++        {"decode_send_ms", stats.requests > 0 ? stats.t_begin_us/1000.0/(double) stats.requests : 0.0},
++        {"decode_wait_ms", stats.requests > 0 ? stats.t_wait_us /1000.0/(double) stats.requests : 0.0},
++    };
++    if (failure.kind != LLAMA_MOE_SPLIT_OK) {
++        j["failure"] = {
++            {"kind", split_failure_name(failure.kind)}, {"during", failure.during}, {"elapsed_ms", failure.elapsed_ms},
++            {"detail", failure.detail}, {"text", text},
++        };
++    }
++    return j.dump(-1, ' ', false, json::error_handler_t::replace);
++}
++
++const char * llama_tree_commit() { return LLAMA_TREE_COMMIT; }
++bool         llama_tree_dirty()  { return LLAMA_TREE_DIRTY != 0; }
+diff --git a/src/llama-moe-split.h b/src/llama-moe-split.h
+new file mode 100644
+index 000000000..84b8561fa
+--- /dev/null
++++ b/src/llama-moe-split.h
+@@ -0,0 +1,169 @@
++#pragma once
++
++#include <atomic>
++#include <condition_variable>
++#include <cstddef>
++#include <cstdint>
++#include <map>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++// A streamed MoE model split over two machines (rig + Mac split, package P6, 2026-12-22), the rig's side.
++//
++// A second machine, the MEMBER, holds a fixed set of each layer's experts (the placement file) and evaluates them.
++// Once a layer the rig sends it the layer's input with the ids and weights of the chosen experts it holds (EVAL) and
++// gets back their weighted sum (RESULT). The rest of the layer runs here: llama_moe_stream_split_ids
++// (llama-moe-stream.cpp) marks the member's experts -1, which the expert GEMMs skip, and
++// llama_moe_stream_split_sum hands the member's sum to the graph.
++//
++// The wire is dev/moe_stream/split/PROTOCOL.md version 1 of the Ouroboros repo (its reference implementation is
++// llmvp/inference/split_wire.py). The rules:
++//   - membership is required: a model with a split loads only with its member attached and matching, and an expert the
++//     placement gives the member is never evaluated here in a generation pass;
++//   - a member that does not answer inside the deadline, or whose connection breaks, is LOST: the graph compute is
++//     aborted, llama_decode returns LLAMA_DECODE_MEMBER_LOST and so does every later one. Nothing reconnects.
++//
++// Version 1 limits: one member, one row an EVAL. A generation pass is a micro-batch of ONE token; larger ones (prompt
++// reading) run wholly on this machine.
++
++struct llama_model_loader;
++struct llama_hparams;
++struct llama_model_params;
++
++// what a member's failure in a run is; the names are the protocol's (PROTOCOL.md section 7)
++enum llama_moe_split_failure {
++    LLAMA_MOE_SPLIT_OK = 0,
++    LLAMA_MOE_SPLIT_LOST_TIMEOUT, // no reply inside the deadline
++    LLAMA_MOE_SPLIT_LOST_CLOSED,  // the connection closed or reset
++    LLAMA_MOE_SPLIT_LOST_STOPPED, // the member said it is stopping
++    LLAMA_MOE_SPLIT_VIOLATION,    // frames that break the protocol, or an ERROR from the member
++};
++
++// a fixed histogram of times in us, log-spaced: a percentile reads within 2 %
++struct llama_moe_split_hist {
++    static constexpr int    N     = 512;
++    static constexpr double RATIO = 1.04;
++
++    uint64_t count[N] = {};
++    uint64_t n        = 0;
++    double   max_us   = 0.0;
++
++    void   add(double us);
++    double percentile(double p) const; // nearest rank, us
++};
++
++struct llama_moe_split {
++    // reads and checks the placement against the model, then attaches the member (not when ml.no_alloc: a load that
++    // only measures). Throws std::runtime_error naming the check that refused
++    llama_moe_split(const llama_model_params & params, const llama_hparams & hparams, llama_model_loader & ml);
++    ~llama_moe_split();
++
++    llama_moe_split(const llama_moe_split &) = delete;
++    llama_moe_split & operator=(const llama_moe_split &) = delete;
++
++    // whether the member holds any expert of the layer / this expert
++    bool has_layer(int32_t il) const { return held.find(il) != held.end(); }
++    bool holds(int32_t il, int32_t expert) const {
++        const auto it = held.find(il);
++        return it != held.end() && expert >= 0 && (size_t) expert < it->second.size() && it->second[expert] != 0;
++    }
++    const std::map<int32_t, std::vector<uint8_t>> & layers() const { return held; }
++
++    // one layer's exchange, on the decode thread. begin() sends the EVAL (ids: -1 = not asked) and returns; finish()
++    // waits for the RESULT and writes the member's sum: zeros when begin() was not called for this layer, or when the
++    // member is lost (the graph is then aborted before anything reads them)
++    void begin(int32_t il, const int32_t * ids, const float * weights, const float * x, int32_t k);
++    void finish(int32_t il, float * y);
++
++    // the member is lost (or broke the protocol): terminal
++    bool        lost() const { return is_lost.load(std::memory_order_acquire); }
++    std::string failure_text() const;
++
++    void        print_stats() const;
++    std::string report() const; // JSON, for the server's health
++
++    bool    lean    = false; // LLAMA_MOE_STREAM_SPLIT_LEAN=1: a routing lean favours the member's experts too
++    int64_t spin_us = 0;     // how long finish() and the client thread spin before they sleep (the loader's own setting)
++
++private:
++    // ---- what the handshake states
++    std::string member;         // as configured: the address the member dials from, and the port it dials here
++    std::string placement_path;
++    std::string placement_hash; // "sha256:<hex>"
++    std::string fingerprint;    // "sha256:<hex>", computed from this machine's model
++    uint32_t    n_embd       = 0;
++    uint32_t    k_max        = 0;
++    uint32_t    n_resident   = 0; // experts the placement gives the member
++    uint32_t    deadline_ms  = 0;
++    uint32_t    keepalive_ms = 0;
++    std::map<int32_t, std::vector<uint8_t>> held; // layer -> [n_expert] 1 = the member's
++
++    // ---- what READY answered
++    std::string member_build;
++    std::string member_device;
++    uint64_t    member_bytes = 0;
++
++    // ---- the connection
++    int      fd  = -1;
++    uint32_t seq = 0;              // the last one used
++    std::vector<uint8_t> body;     // the last handshake frame or RESULT received
++
++    struct failure_info {
++        llama_moe_split_failure kind = LLAMA_MOE_SPLIT_OK;
++        std::string during;
++        std::string detail;
++        double      elapsed_ms = 0.0;
++    };
++
++    void load_placement(const llama_hparams & hparams);
++    void attach();
++    void handshake(int64_t t_start_us);
++
++    enum exchange_state { IDLE, SENDING, IN_FLIGHT, DONE, PINGING };
++
++    mutable std::mutex      mtx;     // everything below, but for the atomics
++    std::condition_variable cv;
++    exchange_state          state = IDLE;
++    int32_t                 asked_il   = -1;    // the layer begin() was last called for; finish() takes it
++    bool                    cur_ready  = false; // its RESULT is in body, not read yet
++    int32_t                 cur_il     = -1;    // the EVAL in flight: its layer, seq and
++    uint32_t                cur_seq    = 0;
++    int64_t                 cur_start  = 0;     // when its first byte was sent (us)
++    int64_t                 last_us    = 0; // when the last exchange ended, for the keepalive
++    bool                    stopping   = false;
++    failure_info            failure;
++    std::atomic<bool>       is_lost{false};
++    std::atomic<uint32_t>   n_posted{0}; // bumped when an EVAL has been sent: the client thread's cue
++    std::atomic<uint32_t>   n_done{0};   // bumped when an exchange has ended: finish()'s cue
++    std::thread             client;
++
++    void client_loop();
++    void fail(const failure_info & f);                  // takes mtx
++    bool receive_result(int32_t il, uint32_t s, int64_t start, failure_info & f);
++    bool ping(failure_info & f);
++    bool expect(uint8_t type, uint32_t s, std::vector<uint8_t> & b, size_t max_body, int64_t deadline_us, const std::string & during, failure_info & f);
++
++    // ---- counters (mtx)
++    struct {
++        int64_t requests       = 0; // EVALs answered
++        int64_t pairs          = 0; // experts served remotely
++        int64_t layers_without = 0; // layer visits that asked the member nothing
++        int64_t bytes_up       = 0;
++        int64_t bytes_down     = 0;
++        int64_t near_deadline  = 0;
++        int64_t pings          = 0;
++        int64_t timeouts       = 0;
++        double  t_begin_us     = 0; // summed: begin() on the decode thread (the send)
++        double  t_wait_us      = 0; // summed: finish() waiting, after this layer's local loads
++        llama_moe_split_hist t_remote;  // first byte sent to the reply's last byte received
++        llama_moe_split_hist t_member;  // the member's own time (RESULT's compute_us)
++        llama_moe_split_hist t_rest;    // t_remote - t_member: the wire and both ends' framing
++    } stats;
++    int32_t cur_pairs = 0; // experts the EVAL in flight asks for
++};
++
++// the last model load on this thread that a split refused: its message, "" if none did (cleared by every load)
++void         llama_moe_split_set_load_error(const std::string & msg);
++const char * llama_moe_split_get_load_error();
+diff --git a/src/llama-moe-stream.cpp b/src/llama-moe-stream.cpp
+index 3fba0bde5..a66403933 100644
+--- a/src/llama-moe-stream.cpp
++++ b/src/llama-moe-stream.cpp
+@@ -1,6 +1,7 @@
+ #include "llama-moe-stream.h"
+ 
+ #include "llama-impl.h"
++#include "llama-moe-split.h"
+ 
+ #include "ggml-backend.h"
+ 
+@@ -1841,7 +1842,8 @@ size_t llama_moe_stream::size_bufs() const {
+ }
+ 
+ // LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN: out[il*n_expert + e] = 1 for every expert in layer il's slots, 0 for the rest
+-void llama_moe_stream::fill_route_lean(float * out, int64_t n_expert, int64_t n_layer) {
++// (in a split pass the member's experts are 1 only if the split's lean switch says so, wherever a prompt read left them)
++void llama_moe_stream::fill_route_lean(float * out, int64_t n_expert, int64_t n_layer, bool split_pass) {
+     std::lock_guard<std::mutex> lock(mtx);
+     std::fill(out, out + n_expert*n_layer, 0.0f);
+     for (int64_t il = 0; il < n_layer && il < (int64_t) layers.size(); il++) {
+@@ -1855,6 +1857,15 @@ void llama_moe_stream::fill_route_lean(float * out, int64_t n_expert, int64_t n_
+             }
+         }
+     }
++    if (split && split_pass) {
++        for (const auto & [il, held] : split->layers()) {
++            for (int64_t e = 0; il < n_layer && e < n_expert && e < (int64_t) held.size(); e++) {
++                if (held[e] != 0) {
++                    out[il*n_expert + e] = split->lean ? 1.0f : 0.0f;
++                }
++            }
++        }
++    }
+ }
+ 
+ void llama_moe_stream::print_stats() const {
+@@ -1895,6 +1906,9 @@ void llama_moe_stream::print_stats() const {
+     if (route_lean != 0.0f) {
+         LLAMA_LOG_INFO("%s: moe stream: route lean = %.3f logits towards loaded experts (not exact)\n", __func__, (double) route_lean);
+     }
++    if (split) {
++        split->print_stats();
++    }
+     if (lookahead_lean != 0.0f) {
+         LLAMA_LOG_INFO("%s: moe stream: lookahead lean = %.3f logits towards loaded experts\n", __func__, (double) lookahead_lean);
+     }
+@@ -1953,6 +1967,9 @@ void llama_moe_stream_remap(ggml_tensor * dst, const ggml_tensor * a, int ith, i
+     sl->uniq.clear();
+     for (int64_t i = 0; i < n; i++) {
+         const int32_t e = ids[i];
++        if (e == -1 && mgr->split) {
++            continue; // the member's (split_ids)
++        }
+         GGML_ASSERT(e >= 0 && (uint32_t) e < sl->n_expert);
+         if (!sl->touched[e]) {
+             sl->touched[e] = 1;
+@@ -2098,6 +2115,10 @@ void llama_moe_stream_remap(ggml_tensor * dst, const ggml_tensor * a, int ith, i
+     }
+ 
+     for (int64_t i = 0; i < n; i++) {
++        if (ids[i] < 0) {
++            out[i] = -1;
++            continue;
++        }
+         const int32_t s = sl->expert_slot.at(ids[i]);
+         sl->slot_last_use[s] = ++sl->use_counter;
+         out[i] = s;
+@@ -2106,11 +2127,7 @@ void llama_moe_stream_remap(ggml_tensor * dst, const ggml_tensor * a, int ith, i
+ 
+ // LLAMA_MOE_STREAM_LOG_ROUTING: one record a remap call, written before the call changes anything (the layout is
+ // in dev/moe_stream/patch_log_routing.py), then the remap itself
+-void llama_moe_stream_remap_log(ggml_tensor * dst, const ggml_tensor * a, const ggml_tensor * b, int ith, int nth, void * userdata) {
+-    if (ith != 0) {
+-        return;
+-    }
+-    auto * sl  = (llama_moe_stream_layer *) userdata;
++static void llama_moe_stream_log_call(llama_moe_stream_layer * sl, const ggml_tensor * a, const ggml_tensor * b) {
+     auto * mgr = sl->mgr;
+     if (mgr->route_log != nullptr) {
+         GGML_ASSERT(a->type == GGML_TYPE_I32 && ggml_is_contiguous(a));
+@@ -2144,6 +2161,13 @@ void llama_moe_stream_remap_log(ggml_tensor * dst, const ggml_tensor * a, const
+         std::fwrite(in_ram.data(), 1, in_ram.size(), mgr->route_log);
+         std::fwrite(b->data, sizeof(float), (size_t) ggml_nelements(b), mgr->route_log);
+     }
++}
++
++void llama_moe_stream_remap_log(ggml_tensor * dst, const ggml_tensor * a, const ggml_tensor * b, int ith, int nth, void * userdata) {
++    if (ith != 0) {
++        return;
++    }
++    llama_moe_stream_log_call((llama_moe_stream_layer *) userdata, a, b);
+     llama_moe_stream_remap(dst, a, ith, nth, userdata);
+ }
+ 
+@@ -2157,6 +2181,8 @@ void llama_moe_stream_remap_hint(ggml_tensor * dst, const ggml_tensor * a, const
+     auto * sl  = (llama_moe_stream_layer *) userdata;
+     auto * mgr = sl->mgr;
+     llama_moe_stream_layer * nx = sl->il + 1 < (int32_t) mgr->layers.size() ? mgr->layers[sl->il + 1].get() : nullptr;
++    // a guess the member will evaluate is not worth a load (a split pass is one token)
++    auto remote = [&](int32_t e) { return mgr->split && a->ne[1] == 1 && mgr->split->holds(nx->il, e); };
+     if (mgr->prefetch_max > 0 && nx != nullptr && !mgr->ram_slots.empty() && b->type == GGML_TYPE_I32 && ggml_is_contiguous(b)) {
+         const int32_t * h   = (const int32_t *) b->data;
+         const int64_t   n_h = ggml_nelements(b);
+@@ -2166,8 +2192,8 @@ void llama_moe_stream_remap_hint(ggml_tensor * dst, const ggml_tensor * a, const
+         int32_t n = 0;
+         for (int64_t i = 0; i < n_h && n < mgr->prefetch_max; i++) {
+             const int32_t e = h[i];
+-            if (e < 0 || (uint32_t) e >= nx->n_expert || nx->expert_slot.find(e) != nx->expert_slot.end() || mgr->ram_held(nx->il, e)) {
+-                continue; // on the cards, in the RAM cache, or being read already
++            if (e < 0 || (uint32_t) e >= nx->n_expert || nx->expert_slot.find(e) != nx->expert_slot.end() || mgr->ram_held(nx->il, e) || remote(e)) {
++                continue; // on the cards, in the RAM cache, being read already, or the member's
+             }
+             bool dup = false;
+             for (const auto & q : mgr->q_prefetch) {
+@@ -2204,7 +2230,7 @@ void llama_moe_stream_remap_hint(ggml_tensor * dst, const ggml_tensor * a, const
+             int32_t n = 0;
+             for (int64_t i = 0; i < n_h && i < mgr->upload_ahead_top && n < mgr->upload_ahead; i++) {
+                 const int32_t e = h[i];
+-                if (e < 0 || (uint32_t) e >= nx->n_expert || nx->expert_slot.find(e) != nx->expert_slot.end()) {
++                if (e < 0 || (uint32_t) e >= nx->n_expert || nx->expert_slot.find(e) != nx->expert_slot.end() || remote(e)) {
+                     continue;
+                 }
+                 int32_t v;
+@@ -2278,6 +2304,76 @@ void llama_moe_stream_remap_fused(ggml_tensor * dst, const ggml_tensor * a, int
+     }
+ }
+ 
++// a split layer in a one-token pass (llama-moe-split.h): the member is sent its experts first, so that it computes while
++// this layer's loads run, then the rest is remapped by whichever op would have run without the split
++void llama_moe_stream_split_ids(ggml_tensor * dst, int ith, int nth, void * userdata) {
++    if (ith != 0) {
++        return;
++    }
++    auto * sl    = (llama_moe_stream_layer *) userdata;
++    auto * split = sl->mgr->split.get();
++    const ggml_tensor * a = dst->src[0];
++    const ggml_tensor * w = dst->src[1];
++    const ggml_tensor * x = dst->src[2];
++    const ggml_tensor * h = dst->src[3];
++    const int64_t k = ggml_nelements(w);
++    GGML_ASSERT(a->type == GGML_TYPE_I32 && ggml_is_contiguous(a) && ggml_nrows(a) == 1 && a->ne[0] >= k);
++    GGML_ASSERT(w->type == GGML_TYPE_F32 && ggml_is_contiguous(w));
++    GGML_ASSERT(x->type == GGML_TYPE_F32 && ggml_is_contiguous(x) && ggml_nrows(x) == 1);
++
++    const int32_t * ids = (const int32_t *) a->data;
++    thread_local std::vector<int32_t> asked, mine;
++    asked.assign((size_t) k, -1);
++    mine.assign(ids, ids + a->ne[0]);
++    bool any = false;
++    for (int64_t i = 0; i < k; i++) {
++        if (split->holds(sl->il, ids[i])) {
++            asked[i] = ids[i];
++            mine[i]  = -1;
++            any      = true;
++        }
++    }
++    if (any) {
++        split->begin(sl->il, asked.data(), (const float *) w->data, (const float *) x->data, (int32_t) k);
++    }
++    if (sl->mgr->route_log != nullptr) {
++        llama_moe_stream_log_call(sl, a, x);
++    }
++    ggml_tensor am = *a;
++    am.data = mine.data();
++    if (a->ne[0] > k) {
++        llama_moe_stream_remap_fused(dst, &am, ith, nth, userdata);
++    } else if (h != nullptr) {
++        llama_moe_stream_remap_hint(dst, &am, h, ith, nth, userdata);
++    } else {
++        llama_moe_stream_remap(dst, &am, ith, nth, userdata);
++    }
++}
++
++void llama_moe_stream_split_sum(ggml_tensor * dst, int ith, int nth, void * userdata) {
++    GGML_UNUSED(nth);
++    if (ith != 0) {
++        return;
++    }
++    auto * sl = (llama_moe_stream_layer *) userdata;
++    GGML_ASSERT(dst->type == GGML_TYPE_F32 && ggml_is_contiguous(dst) && ggml_nrows(dst) == 1);
++    sl->mgr->split->finish(sl->il, (float *) dst->data);
++}
++
++void llama_moe_stream_split_weights(ggml_tensor * dst, int ith, int nth, void * userdata) {
++    GGML_UNUSED(nth);
++    GGML_UNUSED(userdata);
++    if (ith != 0) {
++        return;
++    }
++    const int32_t * slots = (const int32_t *) dst->src[0]->data; // the routing comes first, guesses after it
++    const float   * w     = (const float   *) dst->src[1]->data;
++    float         * out   = (float         *) dst->data;
++    for (int64_t i = 0; i < ggml_nelements(dst); i++) {
++        out[i] = slots[i] < 0 ? 0.0f : w[i];
++    }
++}
++
+ // stable per-wave userdata; grows lazily and records the per-wave expert capacity (set at build)
+ llama_moe_stream_wave * llama_moe_stream_layer::wave_userdata(int32_t wave, uint32_t capacity) {
+     GGML_ASSERT(capacity >= 1 && capacity <= n_slots);
+diff --git a/src/llama-moe-stream.h b/src/llama-moe-stream.h
+index 9526fd8b6..d8b53fac3 100644
+--- a/src/llama-moe-stream.h
++++ b/src/llama-moe-stream.h
+@@ -34,6 +34,7 @@
+ // one context can evict slots referenced by the other's in-flight graph.
+ 
+ struct llama_moe_stream;
++struct llama_moe_split;
+ 
+ enum llama_moe_stream_slot_state : uint8_t {
+     LLAMA_MOE_STREAM_SLOT_EMPTY    = 0,
+@@ -226,7 +227,12 @@ struct llama_moe_stream {
+     // (layer, expert) in a slot and 0 for the rest; each user scales it by its own lean
+     float route_lean     = 0.0f;
+     float lookahead_lean = 0.0f;
+-    void  fill_route_lean(float * out, int64_t n_expert, int64_t n_layer);
++    void  fill_route_lean(float * out, int64_t n_expert, int64_t n_layer, bool split_pass);
++
++    // a second machine evaluates some experts (llama-moe-split.h), null without a split. In a SPLIT PASS (a micro-batch
++    // of one token) those experts are the member's, always: not loaded, not guessed ahead, and to a lean they are
++    // neither in a slot nor out of one but what LLAMA_MOE_STREAM_SPLIT_LEAN says
++    std::unique_ptr<llama_moe_split> split;
+ 
+     // chunked reads (LLAMA_MOE_STREAM_READ_CHUNK_KB > 0, buffered I/O only): a load's weights are read as
+     // chunks by a separate reader pool, so one expert is read by many threads at once
+@@ -439,6 +445,17 @@ void llama_moe_stream_remap_hint(ggml_tensor * dst, const ggml_tensor * a, const
+ // the same with both in one tensor (LLAMA_MOE_STREAM_HINT_ONECOPY): each token's routing, then its guesses
+ void llama_moe_stream_remap_fused(ggml_tensor * dst, const ggml_tensor * a, int ith, int nth, void * userdata);
+ 
++// a split layer's two ops in a one-token pass (llama-moe-split.h), back to back on the host:
++//   split_ids: src[0] the ids (with HINT_ONECOPY each token's routing then its guesses), src[1] the weights the chosen
++//              experts are mixed by, src[2] the layer's input, src[3] the lookahead's guesses or null. Sends the member
++//              its experts, then remaps the rest as the ops above do; the member's come out as -1
++//   split_sum: src[0] split_ids' output. Waits for the member's weighted sum and writes it
++//   split_weights: src[0] split_ids' output, src[1] the weights: 0 for the member's experts, for a model whose tail
++//              adds something to an expert's output after the down GEMM
++void llama_moe_stream_split_ids    (ggml_tensor * dst, int ith, int nth, void * userdata);
++void llama_moe_stream_split_sum    (ggml_tensor * dst, int ith, int nth, void * userdata);
++void llama_moe_stream_split_weights(ggml_tensor * dst, int ith, int nth, void * userdata);
++
+ // callbacks of the multi-pass prefill custom ops inserted by build_moe_ffn when a ubatch touches
+ // more experts than the cache holds; each src[0] is the contiguous selected ids
+ //   wave_ids:  makes wave w's expert slice resident and emits slot ids (masked pairs park on a pool)
+diff --git a/src/llama.cpp b/src/llama.cpp
+index 1cf5fca3a..37cfbb62f 100644
+--- a/src/llama.cpp
++++ b/src/llama.cpp
+@@ -10,6 +10,8 @@
+ #include "llama-model-loader.h"
+ #include "llama-model-saver.h"
+ #include "llama-model.h"
++#include "llama-moe-split.h"
++#include "llama-moe-stream.h"
+ 
+ #include "ggml.h"
+ #include "ggml-cpp.h"
+@@ -383,6 +385,11 @@ static std::pair<int, llama_model *> llama_model_load(struct gguf_context * meta
+         if (!model->load_tensors(ml)) {
+             return {-2, nullptr};
+         }
++        if (model->moe_stream() != nullptr && model->moe_stream()->split && model->moe_stream()->split->lost()) {
++            // pinged through the load, which can take minutes
++            llama_moe_split_set_load_error(model->moe_stream()->split->failure_text());
++            throw std::runtime_error(llama_moe_split_get_load_error());
++        }
+ 
+         return {0, model_ptr.release()};
+     } catch (const std::exception & err) {
+@@ -418,6 +425,7 @@ static struct llama_model * llama_model_load_from_file_impl(
+     // TODO: remove
+     ggml_time_init();
+ 
++    llama_moe_split_set_load_error("");
+     if (!params.vocab_only && ggml_backend_reg_count() == 0) {
+         LLAMA_LOG_ERROR("%s: no backends are loaded. hint: use ggml_backend_load() or ggml_backend_load_all() to load a backend before calling this function\n", __func__);
+         return nullptr;

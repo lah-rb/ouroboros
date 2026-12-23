@@ -268,3 +268,20 @@ From the worktree, with `.venv/bin/python`, at most 8 threads:
         --norm-weights yes --out $O/trace/mimo-v2.6-pro.split-96g.trace.bin
 
 `inputs/rung0_lan_run1.json` is a copy of rung 0's `results/lan_run1.json` (2026-12-22 14:23 to 14:26), taken so that later rung-0 runs cannot move this prediction.
+
+## Rung 3: the tree's rig side, end to end on gate models (2026-12-22, work package P6)
+
+The full record is `~/tmp/rig_mac_split_20261222/rung3/RESULTS.md`; the harness is `rung3.py` with `rung3_driver.cpp` and
+`mock_experts.py`. CPU only. The tree is branch `split-rig` (`70439c8d9`), kept here as `stream_split_66c7a780f.patch` against the streaming
+tree's `66c7a780f`; when the branch is merged there, `../ds41_port/stream_e5cd6e34b.patch` is regenerated and this file goes.
+
+| line | result |
+|---|---|
+| switch off | logits bit-identical to the unpatched tree |
+| refusals | 10 ways by name, before the weights load |
+| correctness, 1,024 forced positions | inside the control (the same model with F32 experts) and an injected fault caught, in both environments. The plan's literal line (KLD 0.007, no clear flip) is missed narrowly, as the control misses it: 0.0030 with one flip at a margin of 0.75; 0.0080 with none |
+| layer 0 in one arithmetic | the joined output equals the local one to 2.6e-7 |
+| lost member | 13 faults: `llama_decode` returns -4, the process stays up, the context holds the completed tokens |
+| two runs | bit-identical, with a lean too |
+| the join under tensor split (gpt-oss-20b, two CPU RPC devices) | two devices equal one to 1.0e-7; the same 305 all-reduces with the member as without |
+| the rig's cost an exchange | under 0.05 ms above the member's own time on loopback, 7 us of it on the decode thread |
