@@ -154,7 +154,8 @@ class TestTheBackendStopsTheProcess:
         2026-08-25 over-admission); and a seat sized at the pool's n_ctx
         rather than the per-stream ceiling lets one stream grow past the
         model's trained range; without the backend's served name a secondary's
-        engine publishes its capacity as the primary's (2026-12-21)."""
+        engine publishes its capacity as the primary's (2026-12-21); without
+        the split watch a member lost while idle goes unseen (2026-12-22)."""
         from conftest import make_config
         from inference.backends.llama_cpp_backend import LlamaCppBackend
         from inference.batched_engine import PersonaHead
@@ -168,11 +169,13 @@ class TestTheBackendStopsTheProcess:
         )
         head = PersonaHead(name="default", seq=2, tokens=[1, 2])
         monkeypatch.setattr(b, "_pin_batched_heads", lambda: ({"default": head}, {}))
+        b._split_watch = SimpleNamespace(lost=lambda: False)
         b._warm_batched()
         eng = b._engine
         try:
             assert eng._rebuild_fn == b._rebuild_batched_context
             assert eng.options.on_unservable == b._declare_unservable
+            assert eng.options.split is b._split_watch
             assert eng.options.extra_occupancy == b._batched_band_occupancy
             assert eng.options.extra_occupancy_by_key == b._batched_band_by_key
             assert eng._seats == b._engine_seats and len(eng._seats) == 2

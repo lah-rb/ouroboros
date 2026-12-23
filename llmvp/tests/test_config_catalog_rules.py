@@ -544,6 +544,12 @@ def _members(*members):
     return change
 
 
+def _listen(endpoint):
+    return lambda root, llmvp, monkeypatch: _edit(
+        root / SPLIT, _set("model", C.SPLIT_LISTEN, value=endpoint)
+    )
+
+
 def _weights_outside_experiments(root, llmvp, monkeypatch):
     """weights is declared and not built (the schema refuses it until its loader is); built, R5 holds it to
     configs/experiments/."""
@@ -581,15 +587,20 @@ R5_MUTANTS = [
         "names 2 member(s), model.moe_stream_split_members 1",
     ),
     (
-        "member_addresses",
-        _members("1.1.1.1:9900"),
-        "names 1.1.1.1:9900, neither private nor link-local",
+        "addresses",
+        _members("1.1.1.1"),
+        "model.moe_stream_split_members names 1.1.1.1, neither private nor link-local",
+    ),
+    (
+        "addresses",
+        _listen("1.1.1.1:9900"),
+        f"model.{C.SPLIT_LISTEN} names 1.1.1.1, neither private nor link-local",
     ),
     # the shared address space (RFC 6598) is no private network either
     (
-        "member_addresses",
-        _members("100.64.0.1:9900"),
-        "names 100.64.0.1:9900, neither private nor link-local",
+        "addresses",
+        _members("100.64.0.1"),
+        "names 100.64.0.1, neither private nor link-local",
     ),
     (
         "weights_mode",
@@ -654,7 +665,8 @@ def test_r5_catches_a_split_over_a_base_that_is_not_streamed(tmp_path):
                 "ouro_bundle": "moe-stream-ds41",
                 "moe_stream": True,
                 "moe_stream_split": "activations",
-                "moe_stream_split_members": ["192.0.2.20:9900"],
+                C.SPLIT_LISTEN: "192.0.2.10:9900",
+                "moe_stream_split_members": ["192.0.2.20"],
                 "moe_stream_split_member_models": ["/models/fam.gguf"],
                 "moe_stream_split_placement": str(tmp_path / "placement.json"),
             },
@@ -670,9 +682,7 @@ def test_r5_catches_a_split_over_a_base_that_is_not_streamed(tmp_path):
     )
 
 
-@pytest.mark.parametrize(
-    "member", ["169.254.10.2:9900", "[fe80::2]:9900", "[2001:db8::20]:9900"]
-)
+@pytest.mark.parametrize("member", ["169.254.10.2", "fe80::2", "2001:db8::20"])
 def test_r5_takes_a_link_local_or_private_member(tmp_path, monkeypatch, member):
     root = _split_catalog(tmp_path, monkeypatch)
     _members(member)(root, tmp_path / "llmvp", monkeypatch)

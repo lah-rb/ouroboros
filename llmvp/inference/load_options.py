@@ -24,7 +24,7 @@ from __future__ import annotations
 import multiprocessing
 from typing import Any, Mapping, Optional
 
-from core.config import ModelConfig
+from core.config import ModelConfig, endpoint_text
 
 #: What a gate-table mapping may state that no config does: the cell layout llama-perplexity's reference run is
 #: built with (a served context is always unified).
@@ -87,7 +87,11 @@ def _split_options(model: Any) -> dict:
     split = model.split
     return {
         "moe_stream_split": split.mode,
-        "moe_stream_split_members": ",".join(m.endpoint for m in split.members),
+        # the tree's "<address>:<port>" a member: what it connects FROM and the port listened on HERE. The tree
+        # binds its own address on the way to the member, which the preflight holds to split.listen_address
+        "moe_stream_split_members": ",".join(
+            endpoint_text(m.address, split.listen_port) for m in split.members
+        ),
         "moe_stream_split_placement": str(split.placement),
         "moe_stream_split_deadline_ms": split.deadline_ms,
     }

@@ -1,0 +1,304 @@
+"""A split streamed model's members, seen from the machine that serves it (model.moe_stream_split; core/config.py THE
+SPLIT): the boot's preflight, and the live view the engine and health read afterwards.
+
+THE MEMBER DIALS, THIS MACHINE LISTENS (the operator, 2026-12-22). The preflight listens on model.moe_stream_split_listen,
+takes a connection from the member's configured address only, and runs the protocol's handshake on it
+(inference/split_wire.py) before the model loads, so a member that is absent or does not match costs seconds and not a
+model load. A refusal names the check.
+
+THE HANDOVER TO THE LOADER. The streaming tree listens and shakes hands again on a connection of its own, which it
+keeps for the run. So the preflight ends its session with BYE and waits for the member to close, and its listener is
+gone before the loader binds the same address and port. A member with no connection keeps dialling: refused by the
+kernel until the loader listens, then taken. A member that does not close after BYE would answer the loader BUSY or not
+dial at all, so that too refuses the boot. Nothing is passed from one connection to the other: a member holds no
+session state, and the loader checks everything again.
+
+`llmvp.py --split-check --config <config>` runs the preflight alone.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from core.config import Config, Split, SplitMember
+from inference import split_placement, split_wire
+from inference.split_wire import Check
+
+log = logging.getLogger("llm-mvp")
+
+#: The most rows an EVAL carries: the tree's version 1 sends one token's row.
+MAX_ROWS = 1
+
+
+class SplitBootRefused(RuntimeError):
+    """A split model does not boot. ``check`` is the handshake check that failed, by the protocol's name, whichever
+    machine found it; None for what is no check of the protocol's (this machine cannot listen, a placement file that
+    does not read, a member that broke the protocol)."""
+
+    def __init__(self, model: str, detail: str, check: Optional[Check] = None) -> None:
+        self.check = check
+        super().__init__(f"{model}: split boot refused: {detail}")
+
+
+@dataclass(frozen=True)
+class MemberAnswer:
+    """One member's READY to the preflight."""
+
+    member: SplitMember
+    ready: split_wire.Ready
+    dialled_ms: float  # how long this machine listened before the member's dial
+    handshake_ms: float
+
+    def line(self) -> str:
+        r = self.ready
+        return (
+            f"split member {self.member.address} READY: {r.experts_resident} experts "
+            f"resident, {r.bytes_wired / 2**30:.1f} GiB, build {r.build_id!r}, device "
+            f"{r.device!r} (dialled in after {self.dialled_ms:.0f} ms, handshake "
+            f"{self.handshake_ms:.1f} ms)"
+        )
+
+
+def bundle_with_the_split(model: Any) -> Any:
+    """The process's bundle, which must have the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT). Any other
+    is refused naming the capability, so a split config never runs unsplit."""
+    from inference.llama_compat import ouro_module
+    from ouro_llama import UnsupportedOption
+
+    bundle = ouro_module().loaded()
+    if bundle.has("moe_split"):
+        return bundle
+    man = getattr(bundle, "manifest", None) or {}
+    raise UnsupportedOption(
+        f"{model.name}: model.moe_stream_split {model.moe_stream_split!r} needs a "
+        "bundle with the split (capability moe_split, the shim's "
+        f"OURO_CAP_MOE_SPLIT), and this process's bundle "
+        f"{getattr(getattr(bundle, 'path', None), 'name', '?')} "
+        f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does "
+        "not have it. A split config never runs unsplit: name a bundle "
+        "built with the split (model.ouro_bundle), or serve the base this "
+        "config extends"
+    )
+
+
+def _raw(name: str, digest: str) -> bytes:
+    kind, _, digits = digest.partition(":")
+    try:
+        raw = bytes.fromhex(digits)
+    except ValueError:
+        raw = b""
+    if kind != "sha256" or len(raw) != 32:
+        raise split_placement.PlacementUnreadable(
+            f"the split placement's {name} {digest!r} is not sha256:<64 hex digits>"
+        )
+    return raw
+
+
+def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello, int]:
+    """What this machine states about itself, each part checked here first, and the experts the placement gives the
+    member. Raises SplitBootRefused."""
+    model = config.model
+    commit, dirty = bundle.split_tree_commit()
+    if len(commit) != 40 or dirty:
+        why = (
+            f"was built from uncommitted changes on {commit}"
+            if commit
+            else "does not know its streaming tree's commit"
+        )
+        raise SplitBootRefused(
+            model.name,
+            f"{Check.TREE_COMMIT.name}: this machine's bundle {why}, so no commit "
+            "names it for a member to match: commit the tree and rebuild the bundle",
+            Check.TREE_COMMIT,
+        )
+    try:
+        placement = split_placement.read_placement(split.placement)
+        placement_hash = _raw("hash", placement.hash)
+        fingerprint = _raw("model fingerprint", placement.model_fingerprint)
+    except split_placement.PlacementHashWrong as exc:
+        raise SplitBootRefused(
+            model.name, f"{Check.PLACEMENT_HASH.name}: {exc}", Check.PLACEMENT_HASH
+        ) from exc
+    except split_placement.PlacementUnreadable as exc:
+        raise SplitBootRefused(model.name, str(exc)) from exc
+    if placement.mode != split.mode:
+        raise SplitBootRefused(
+            model.name,
+            f"{Check.MODE.name}: the split placement {split.placement} was made for "
+            f"{placement.mode!r} and model.moe_stream_split is {split.mode!r}",
+            Check.MODE,
+        )
+    if len(placement.member_experts) != len(split.members):
+        raise SplitBootRefused(
+            model.name,
+            f"the split placement {split.placement} names "
+            f"{len(placement.member_experts)} member(s) and "
+            f"model.moe_stream_split_members {len(split.members)}",
+        )
+    try:
+        mine = split_placement.model_fingerprint(model.path)
+    except Exception as exc:  # the reader raises what a damaged file makes it raise
+        raise SplitBootRefused(
+            model.name, f"cannot fingerprint {model.path}: {exc}"
+        ) from exc
+    if mine != placement.model_fingerprint:
+        raise SplitBootRefused(
+            model.name,
+            f"{Check.MODEL_FINGERPRINT.name}: the split placement {split.placement} is "
+            f"for {placement.model_fingerprint} and this machine's model "
+            f"{model.path} is {mine}",
+            Check.MODEL_FINGERPRINT,
+        )
+    hello = split_wire.Hello(
+        tree_commit=bytes.fromhex(commit),
+        model_fingerprint=fingerprint,
+        placement_hash=placement_hash,
+        n_embd=placement.n_embd,
+        k_max=placement.n_expert_used,
+        max_rows=MAX_ROWS,
+        deadline_ms=split.deadline_ms,
+        client_id=f"llmvp preflight pid {os.getpid()}",
+    )
+    return hello, placement.member_experts[0]
+
+
+def preflight(config: Config, bundle: Any) -> MemberAnswer:
+    """Every member of ``config``'s split present and matching, or SplitBootRefused naming what is not (the module
+    docstring). A member has the deadline to dial, then the deadline to answer."""
+    split = config.model.split
+    # one member is what is built (core.config.SPLIT_MEMBERS_BUILT)
+    (member,) = split.members
+    hello, experts = _hello(config, split, bundle)
+    name = config.model.name
+    address = str(member.address)
+    try:
+        here = split_wire.address_towards(address)
+        if here != str(split.listen_address):
+            # the loader binds the routing table's answer, the member dials the config's
+            raise split_wire.CannotListen(
+                f"cannot listen on {split.listen} for the split member {address}: "
+                f"this machine reaches it from {here}, so the listen address must be "
+                f"{here}"
+            )
+        started = time.perf_counter()
+        sock = split_wire.accept_from(split.listen, address, wait_ms=split.deadline_ms)
+        dialled = time.perf_counter()
+        session = split_wire.attach_on(
+            sock, address, hello, expected_resident=experts, spin=False
+        )
+    except split_wire.SplitRefused as exc:
+        raise SplitBootRefused(name, str(exc), exc.check) from exc
+    except split_wire.ProtocolViolation as exc:
+        raise SplitBootRefused(name, f"split member {address}: {exc}") from exc
+    except split_wire.CannotListen as exc:
+        raise SplitBootRefused(name, str(exc)) from exc
+    answer = MemberAnswer(
+        member,
+        session.ready,
+        (dialled - started) * 1e3,
+        (time.perf_counter() - dialled) * 1e3,
+    )
+    if not session.close():
+        raise SplitBootRefused(
+            name,
+            f"split member {address} answered READY and did not close the preflight's "
+            f"connection within {split.deadline_ms} ms of BYE, so it would not dial "
+            "the loader",
+        )
+    return answer
+
+
+class SplitWatch:
+    """The live split of a loaded model, for the engine (``lost``, ``why``) and health (``health``), from any thread.
+    ``detach`` before the model is freed: after it nothing here touches the model."""
+
+    def __init__(self, model: Any, split: Split) -> None:
+        self._model = model  # ouro_llama's Model
+        self._split = split
+        self._lock = threading.Lock()
+
+    def detach(self) -> None:
+        with self._lock:
+            self._model = None
+
+    def lost(self) -> bool:
+        with self._lock:
+            return self._model is not None and self._model.split_lost()
+
+    def _report(self) -> dict:
+        with self._lock:
+            return self._model.split_report() if self._model is not None else {}
+
+    def why(self) -> str:
+        """The loss in the tree's words: the member, the kind, during what, after how long."""
+        failure = self._report().get("failure") or {}
+        return failure.get("text") or "a split member was lost (no reason reported)"
+
+    def health(self) -> dict:
+        """The split block of the health status. One member is what is built, so the tree's counters are its."""
+        r = self._report()
+        round_trip = r.get("t_remote_ms") or {}
+        (member,) = self._split.members
+        return {
+            "mode": self._split.mode,
+            "listen": self._split.listen,
+            "deadline_ms": self._split.deadline_ms,
+            "placement_hash": r.get("placement_hash", ""),
+            "members": [
+                {
+                    "address": str(member.address),
+                    "state": r.get("state", "detached"),
+                    "failure": (r.get("failure") or {}).get("text"),
+                    "round_trip_p50_ms": round_trip.get("p50"),
+                    "round_trip_p99_ms": round_trip.get("p99"),
+                    "requests": int(r.get("requests", 0)),
+                    "timeouts": int(r.get("timeouts", 0)),
+                    "near_deadline": int(r.get("near_deadline", 0)),
+                    "experts": int(r.get("experts_resident", 0)),
+                    "build": r.get("member_build", ""),
+                    "device": r.get("member_device", ""),
+                }
+            ],
+        }
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """``--split-check``: 0 when every member is present and matches, 1 with the refusal, 2 for a config without a
+    split."""
+    ap = argparse.ArgumentParser(
+        description=(
+            "Run a split config's boot preflight alone: listen for its member, shake hands, and say what it "
+            "answered. Loads the config's bundle and no model. Not while the split is being served: the "
+            "server holds the member. Exits 1 when the boot would be refused."
+        )
+    )
+    ap.add_argument("--config", required=True, help="a split config (a configs/ name)")
+    args = ap.parse_args(argv)
+    from core.config import load_named_config, set_config
+
+    config = load_named_config(args.config)
+    split = config.model.split
+    if split is None:
+        print(f"{args.config} is no split config: model.moe_stream_split is unset")
+        return 2
+    set_config(config)  # the process's bundle is its model.ouro_bundle
+    from ouro_llama import OuroError
+
+    try:
+        answer = preflight(config, bundle_with_the_split(config.model))
+    except (SplitBootRefused, OuroError) as exc:
+        print(exc)
+        return 1
+    print(answer.line())
+    print(f"split check passed: {split.mode}, placement {split.placement}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

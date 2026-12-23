@@ -5,18 +5,17 @@ the config. Design wise, I don't want to see a departure from normal LLMvp handl
 on the logic in python and flip other fields to required when on. The config knows what the user wants, python
 know how to make it happen."
 
-So ``model.moe_stream_split`` is the switch: unset, none of its fields may be stated; set, members, member models
-and placement are required, and every value is checked when the config loads (Config._validate_the_split), each
-refusal naming its field. ``ModelConfig.split`` is the one reader of the five fields: the loader's options
+So ``model.moe_stream_split`` is the switch: unset, none of its fields may be stated; set, the listen address,
+members, member models and placement are required, and every value is checked when the config loads (Config._validate_the_split), each
+refusal naming its field. ``ModelConfig.split`` is the one reader of the fields: the loader's options
 (inference/load_options.py), a member finding its own entry in the config every machine reads
 (``Split.member_here``), and the catalog (R5, tests/test_config_catalog_rules.py). The backend refuses a split
-config on a bundle without the split (capability moe_split) before the model loads: no bundle has it yet, so the
-test runs against the suite's fake bundle. The example config is tests/fixtures/mimo-v2.6-pro-split.yaml.
+config on a bundle without the split (capability moe_split) before the model loads, here on the suite's fake
+bundle; with the capability it asks every member first (tests/test_split_link.py). The example config is tests/fixtures/mimo-v2.6-pro-split.yaml.
 """
 
 from __future__ import annotations
 
-import copy
 import ipaddress
 import logging
 import shutil
@@ -27,52 +26,13 @@ import yaml
 from pydantic import ValidationError
 
 import core.config as C
+from conftest import SPLIT_LISTEN_AT as LISTEN
+from conftest import SPLIT_MEMBER as MEMBER
+from conftest import SPLIT_MEMBER_MODEL as MEMBER_MODEL
+from conftest import split_raw as _raw
 from core.config import Config
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mimo-v2.6-pro-split.yaml"
-
-MEMBER = "192.0.2.20:9900"  # a documentation address (RFC 5737)
-MEMBER_MODEL = "/models/mimo/MiMo-00001-of-00007.gguf"
-SPLIT = {
-    "moe_stream_split": "activations",
-    "moe_stream_split_members": [MEMBER],
-    "moe_stream_split_member_models": [MEMBER_MODEL],
-    "moe_stream_split_placement": "./data/mimo.split-96g.json",
-}
-
-#: a streamed model as the split needs it (a named bundle, one stream), without the switch
-_STREAMED = {
-    "cache_strategy": "windowed_batched",
-    "model": {
-        "name": "t",
-        "family": "chatml",
-        "path": "/tmp/t.gguf",
-        "n_ctx": 4096,
-        "n_gpu_layers": -1,
-        "seed": -1,
-        "verbose": False,
-        "swa_full": False,
-        "ouro_bundle": "moe-stream-ds41",
-        "moe_stream": True,
-        "moe_stream_slots": 12,
-    },
-    "prompt": {},
-    "generation": {},
-    "knowledge": {"tokens_bin": "./data/t.tokens.bin", "token_limit": 1024},
-    "resources": {"cpu_threads": 2, "max_concurrent_requests": 1},
-    "logging": {"enabled": False},
-}
-
-
-def _raw(drop=(), resources=None, **model) -> dict:
-    """The streamed config with the split's fields (SPLIT) less the keys in ``drop``, and ``model`` over them."""
-    raw = copy.deepcopy(_STREAMED)
-    raw["model"].update(SPLIT)
-    for key in drop:
-        raw["model"].pop(key, None)
-    raw["model"].update(model)
-    raw["resources"].update(resources or {})
-    return raw
 
 
 def _refused(raw) -> str:
@@ -87,10 +47,11 @@ def _refused(raw) -> str:
 def test_a_split_config_loads_and_reads_as_one_split():
     split = Config(**_raw()).model.split
     assert split.mode == "activations"
-    assert [(m.index, str(m.address), m.port, m.model) for m in split.members] == [
-        (0, "192.0.2.20", 9900, Path(MEMBER_MODEL))
+    assert [(m.index, str(m.address), m.model) for m in split.members] == [
+        (0, MEMBER, Path(MEMBER_MODEL))
     ]
-    assert split.members[0].endpoint == MEMBER
+    assert (str(split.listen_address), split.listen_port) == ("192.0.2.10", 9900)
+    assert split.listen == LISTEN
     # relative to the LLMVP directory, as both machines' checkouts hold it
     assert split.placement == C.BASE_DIR / "data" / "mimo.split-96g.json"
     assert split.deadline_ms == C.SPLIT_DEADLINE_MS == 2000
@@ -107,10 +68,24 @@ def test_the_stated_deadline_and_an_absolute_placement_are_read_as_stated():
     assert split.placement == Path("/srv/placements/mimo.json")
 
 
-def test_an_ipv6_member_is_written_in_brackets():
-    split = Config(**_raw(moe_stream_split_members=["[2001:db8::20]:9900"])).model.split
-    assert split.members[0].address == ipaddress.ip_address("2001:db8::20")
-    assert split.members[0].endpoint == "[2001:db8::20]:9900"
+def test_an_ipv6_split_keeps_its_brackets_where_a_port_follows():
+    from inference.load_options import model_options
+
+    model = Config(
+        **_raw(
+            moe_stream_split_members=["2001:db8::20"],
+            **{C.SPLIT_LISTEN: "[2001:db8::10]:9900"},
+        )
+    ).model
+    assert model.split.members[0].address == ipaddress.ip_address("2001:db8::20")
+    assert model.split.listen == "[2001:db8::10]:9900"
+    assert model_options(model)["moe_stream_split_members"] == "[2001:db8::20]:9900"
+
+
+def test_the_listen_fields_name_is_a_field_of_the_schema():
+    """Every reader takes the name from SPLIT_LISTEN; the declaration must follow a rename."""
+    assert C.SPLIT_LISTEN in C.ModelConfig.model_fields
+    assert C.SPLIT_LISTEN in C.SPLIT_REQUIRED
 
 
 def test_without_the_switch_there_is_no_split():
@@ -127,6 +102,7 @@ def test_without_the_switch_there_is_no_split():
 @pytest.mark.parametrize(
     "field, value",
     [
+        (C.SPLIT_LISTEN, LISTEN),
         ("moe_stream_split_members", [MEMBER]),
         ("moe_stream_split_member_models", [MEMBER_MODEL]),
         ("moe_stream_split_placement", "./data/mimo.split-96g.json"),
@@ -145,7 +121,7 @@ def test_a_split_field_without_the_switch_is_refused_naming_it(field, value):
 def test_every_split_field_without_the_switch_is_named_at_once():
     said = _refused(_raw(drop=("moe_stream_split",), moe_stream_split_deadline_ms=2000))
     assert (
-        "model.moe_stream_split_members, model.moe_stream_split_member_models, "
+        f"model.{C.SPLIT_LISTEN}, model.moe_stream_split_members, model.moe_stream_split_member_models, "
         "model.moe_stream_split_placement, model.moe_stream_split_deadline_ms need model.moe_stream_split"
     ) in said
     assert "or remove them" in said
@@ -195,7 +171,7 @@ def test_the_switch_without_a_required_field_is_refused_naming_it(field):
 def test_the_switch_without_its_fields_names_each():
     said = _refused(_raw(drop=C.SPLIT_REQUIRED))
     assert (
-        "needs model.moe_stream_split_members, model.moe_stream_split_member_models, "
+        f"needs model.{C.SPLIT_LISTEN}, model.moe_stream_split_members, model.moe_stream_split_member_models, "
         "model.moe_stream_split_placement: required once the switch is set"
     ) in said
 
@@ -232,7 +208,28 @@ def test_an_empty_member_list_is_refused():
 @pytest.mark.parametrize(
     "member, says",
     [
-        ("mac.local:9900", "names 'mac.local', which is not an IP address"),
+        ("mac.local", "is not an IP address"),
+        # the shape before the ruling that the member dials: the port is the primary's
+        ("192.0.2.20:9900", "is not an IP address"),
+        ("[2001:db8::20]", "is not an IP address"),
+        ("0.0.0.0", "is the wildcard address: a member connects from one address"),
+        ("::", "is the wildcard address"),
+    ],
+)
+def test_a_member_that_is_not_an_address_is_refused_naming_it(member, says):
+    said = _refused(_raw(moe_stream_split_members=[member]))
+    assert f"model.moe_stream_split_members[0]: {member!r} {says}" in said
+    if ":9900" in member:
+        assert (
+            f"the port is the one the primary listens on, model.{C.SPLIT_LISTEN}"
+            in said
+        )
+
+
+@pytest.mark.parametrize(
+    "listen, says",
+    [
+        ("rig.local:9900", "names 'rig.local', which is not an IP address"),
         ("192.0.2.20", "is not <IP address>:<port>"),
         (":9900", "is not <IP address>:<port>"),
         ("192.0.2.20:0", "has port '0': a port is 1-65535"),
@@ -244,21 +241,21 @@ def test_an_empty_member_list_is_refused():
         ("[::]:9900", "is the wildcard address"),
     ],
 )
-def test_a_member_that_is_not_an_address_and_port_is_refused_naming_it(member, says):
-    said = _refused(_raw(moe_stream_split_members=[member]))
-    assert f"model.moe_stream_split_members[0]: {member!r} {says}" in said
+def test_a_listen_address_that_is_not_one_is_refused_naming_it(listen, says):
+    said = _refused(_raw(**{C.SPLIT_LISTEN: listen}))
+    assert f"model.{C.SPLIT_LISTEN}: {listen!r} {says}" in said
 
 
 def test_an_address_named_twice_is_refused():
     """A member finds its entry by its address: two entries with one address could not be told apart."""
     said = _refused(
         _raw(
-            moe_stream_split_members=[MEMBER, "192.0.2.20:9901"],
+            moe_stream_split_members=[MEMBER, MEMBER],
             moe_stream_split_member_models=[MEMBER_MODEL, MEMBER_MODEL],
         )
     )
     assert (
-        "model.moe_stream_split_members names 192.0.2.20 twice ('192.0.2.20:9900', '192.0.2.20:9901')"
+        "model.moe_stream_split_members names 192.0.2.20 twice ('192.0.2.20', '192.0.2.20')"
         in said
     )
 
@@ -266,7 +263,7 @@ def test_an_address_named_twice_is_refused():
 def test_more_than_one_member_is_refused_as_not_built():
     said = _refused(
         _raw(
-            moe_stream_split_members=[MEMBER, "192.0.2.21:9900"],
+            moe_stream_split_members=[MEMBER, "192.0.2.21"],
             moe_stream_split_member_models=[MEMBER_MODEL, MEMBER_MODEL],
         )
     )
@@ -313,7 +310,7 @@ def test_a_machine_that_holds_no_members_address_is_refused():
     split = Config(**_raw()).model.split
     with pytest.raises(
         C.SplitMembershipError,
-        match=r"this machine is no member of the split: .*192\.0\.2\.20:9900",
+        match=r"this machine is no member of the split: .*192\.0\.2\.20",
     ):
         split.member_here(["127.0.0.1", "198.51.100.7"])
 
@@ -323,11 +320,11 @@ def test_a_machine_that_holds_two_members_addresses_is_refused():
     one = Config(**_raw()).model.split
     two = C.Split(
         one.mode,
+        one.listen_address,
+        one.listen_port,
         (
             one.members[0],
-            C.SplitMember(
-                1, ipaddress.ip_address("192.0.2.21"), 9900, Path(MEMBER_MODEL)
-            ),
+            C.SplitMember(1, ipaddress.ip_address("192.0.2.21"), Path(MEMBER_MODEL)),
         ),
         one.placement,
         one.deadline_ms,
@@ -345,7 +342,8 @@ def test_the_split_reaches_the_model_options():
     mo = model_options(Config(**_raw(moe_stream_split_deadline_ms=500)).model)
     assert {k: v for k, v in mo.items() if k.startswith("moe_stream_split")} == {
         "moe_stream_split": "activations",
-        "moe_stream_split_members": MEMBER,
+        # the tree's form: the address the member connects from, the port listened on here
+        "moe_stream_split_members": "192.0.2.20:9900",
         "moe_stream_split_placement": str(C.BASE_DIR / "data" / "mimo.split-96g.json"),
         "moe_stream_split_deadline_ms": 500,
     }
@@ -409,18 +407,16 @@ def _load(monkeypatch, raw) -> dict:
 def test_a_split_config_is_refused_on_a_bundle_without_the_split(
     monkeypatch, ouro_test_binding
 ):
-    """No bundle has the split yet (2026-12-22), so this is every split config's boot today: refused before the
-    model loads, naming the capability, and never served unsplit."""
+    """A bundle built before the split: refused before the model loads and before any member is asked, naming the
+    capability, and never served unsplit."""
     from ouro_llama import UnsupportedOption
 
-    asked: list = []
-    ouro_test_binding.bundle.has = lambda cap: asked.append(cap) or False
     monkeypatch.delenv("LLAMA_TEST_KNOB", raising=False)
     raw = _raw(ouro_env={"LLAMA_TEST_KNOB": "7"})
     with pytest.raises(UnsupportedOption) as err:
         _load(monkeypatch, raw)
     said = str(err.value)
-    assert asked == ["moe_split"]
+    assert ouro_test_binding.bundle.asked == ["moe_split"]
     assert said.startswith(
         "t: model.moe_stream_split 'activations' needs a bundle with the split (capability moe_split, the shim's "
         "OURO_CAP_MOE_SPLIT), and this process's bundle test-binding (test-binding @ -) does not have it."
@@ -432,28 +428,40 @@ def test_a_split_config_is_refused_on_a_bundle_without_the_split(
     assert "LLAMA_TEST_KNOB" not in os.environ
 
 
-def test_a_split_config_loads_with_its_options_on_a_bundle_with_the_split(
+def test_a_split_config_loads_with_its_options_once_the_members_answered(
     monkeypatch, ouro_test_binding
 ):
-    ouro_test_binding.bundle.has = lambda cap: cap == "moe_split"
+    from inference import split_link
+
+    asked: list = []
+    answer = split_link.MemberAnswer(
+        Config(**_raw()).model.split.members[0],
+        split_link.split_wire.Ready(1, 8, 7, 1, 1 << 30, "a build", "a device"),
+        1.0,
+        1.0,
+    )
+    monkeypatch.setattr(
+        split_link, "preflight", lambda cfg, bundle: asked.append(bundle) or answer
+    )
+    ouro_test_binding.bundle.caps = {"moe_split"}
     seen = _load(monkeypatch, _raw())
+    assert asked == [ouro_test_binding.bundle]
     assert seen["path"] == "/tmp/t.gguf"
     assert seen["model_options"]["moe_stream_split"] == "activations"
-    assert seen["model_options"]["moe_stream_split_members"] == MEMBER
 
 
 def test_a_config_without_the_switch_never_asks_for_the_split(
     monkeypatch, ouro_test_binding
 ):
-    """The fake bundle answers no capability: a config without the switch boots without asking."""
-    assert not hasattr(ouro_test_binding.bundle, "has")
     seen = _load(monkeypatch, _raw(drop=C.SPLIT_FIELDS + ("moe_stream_split",)))
     assert seen["model_options"]["moe_stream"] is True
+    assert ouro_test_binding.bundle.asked == []
 
 
 def test_the_split_capability_is_a_bit_of_the_shims():
-    """The capability is the shim's (ouro_llama.h, beside OURO_CAP_MOE_STREAM): reserved, set by no shim yet;
-    tests/test_ouro_llama.py holds the Python table to the header."""
+    """The capability is the shim's (ouro_llama.h, beside OURO_CAP_MOE_STREAM), set where the tree has both the
+    options and the functions; tests/test_ouro_llama.py holds the Python table to the header.
+    """
     from ouro_llama._lib import CAPS
 
     assert CAPS["moe_split"] == 1 << 16
@@ -461,8 +469,11 @@ def test_the_split_capability_is_a_bit_of_the_shims():
     assert "#define OURO_CAP_MOE_SPLIT      (1ull << 16)" in header
     shim = (C.BASE_DIR / "ouro_llama" / "shim" / "ouro_llama.cpp").read_text()
     assert (
-        "OURO_CAP_MOE_SPLIT" not in shim
-    ), "a shim that sets it serves the split: these tests move with it"
+        "#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report\n"
+        "    if constexpr (has_moe_stream_split<llama_model_params>) c |= OURO_CAP_MOE_SPLIT;"
+    ) in shim
+    cmake = (C.BASE_DIR / "ouro_llama" / "shim" / "CMakeLists.txt").read_text()
+    assert "llama_moe_split_report" in cmake, "the function check the #if reads"
 
 
 # ── the example config ───────────────────────────────────────────────────────
@@ -477,7 +488,8 @@ def test_the_example_loads_through_the_real_loader_beside_its_base(tmp_path):
     shutil.copy(FIXTURE, root / "mimo-v2.6-pro" / FIXTURE.name)
     cfg = C.load_named_config("mimo-v2.6-pro-split", root=root)
     base = C.load_named_config("mimo-v2.6-pro", root=root)
-    assert cfg.model.split.members[0].endpoint == MEMBER
+    assert str(cfg.model.split.members[0].address) == MEMBER
+    assert cfg.model.split.listen == LISTEN
     assert (
         cfg.model.split.placement
         == C.BASE_DIR / "data" / "mimo-v2.6-pro.split-96g.json"
@@ -500,5 +512,5 @@ def test_the_example_loads_through_the_real_loader_beside_its_base(tmp_path):
 
 
 def test_no_shipped_config_is_the_example():
-    """The example is a fixture: no bundle serves a split, so no config with the switch is in the catalog."""
+    """The example is a fixture: no bundle built so far serves a split, so no config with the switch is in the catalog."""
     assert not list(C.CONFIGS_DIR.rglob(FIXTURE.name))

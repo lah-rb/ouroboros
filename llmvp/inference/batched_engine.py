@@ -177,6 +177,7 @@ from core.errors import PromptTooLarge, RetryShortly
 from inference import chaos
 from inference.capacity import PRIMARY
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
+from ouro_llama.core import DECODE_MEMBER_LOST
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
     TokenPipeline,
     Verdict,
@@ -417,6 +418,10 @@ class RetriableEngineError(RetryShortly):
     """A shared-context failure killed this stream through no fault of its
     own (latch rebuild, KV-pressure eviction). Safe to retry once the
     engine reports healthy (code RETRIABLE, core/errors.py)."""
+
+
+class SplitMemberLost(RuntimeError):
+    """Why a split model's engine is parked (BatchedEngine._park_member_lost)."""
 
 
 def shutdown_error(model_name: str) -> BaseException:
@@ -939,6 +944,9 @@ _FIT_LOG_EVERY_S = 60.0
 # 4,096-cell pool queued 1.5 h with a core busy and the GPU idle).
 _STALL_GRACE_S = 30.0
 _STALL_POLL_S = 0.5
+#: How often an idle engine of a split model asks whether its member is lost (an
+#: atomic read; the loader itself pings an idle member every second).
+_SPLIT_POLL_S = 1.0
 # End reason for a stream ended early by KV pressure. Callers MUST be able to
 # tell this from a natural stop: the response carries real content and stops
 # BELOW max_tokens, so the derived "tokens_generated >= max_tokens" truncation
@@ -1054,7 +1062,9 @@ class EngineOptions:
     streams write (model.speculative_max_streams; None = at any load).
     ``draft_scheme``: the initial block by load (set_draft_scheme).
     ``on_unservable``: called with the unhealed count when it reaches
-    UNHEALED_LIMIT. ``extra_occupancy`` / ``extra_occupancy_by_key``: cells
+    UNHEALED_LIMIT. ``split``: the live split of a model split across
+    machines (inference/split_link.SplitWatch: ``lost()``, ``why()``), None
+    for a model that runs here alone. ``extra_occupancy`` / ``extra_occupancy_by_key``: cells
     held on the backend's snapshot band, in all and per pin key (cached ints
     only: they run on the decode thread)."""
 
@@ -1066,6 +1076,7 @@ class EngineOptions:
     spec_max_streams: Optional[int] = None
     draft_scheme: Optional[Sequence[int]] = None
     on_unservable: Optional[Callable[[int], None]] = None
+    split: Any = None
     extra_occupancy: Optional[Callable[[], int]] = None
     extra_occupancy_by_key: Optional[Callable[[], Dict[str, dict]]] = None
 
@@ -1428,7 +1439,10 @@ class BatchedEngine:
                     if self._waiting:
                         self._wake.wait(timeout=_STALL_POLL_S)
                         break
-                    self._wake.wait()
+                    split = self.options.split is not None
+                    self._wake.wait(timeout=_SPLIT_POLL_S if split else None)
+                    if self._member_lost():
+                        break  # lost while idle: parked below
                 # A pool with nothing live is the one moment the ladder is
                 # certainly stale: whatever caused the pressure is gone.
                 # Reset here so a transient does not tax the next request's
@@ -1461,7 +1475,13 @@ class BatchedEngine:
                     try:
                         fut.set_result(fn())
                     except BaseException as exc:  # surfaced via the Future
+                        if getattr(exc, "rc", None) == DECODE_MEMBER_LOST:
+                            # a head read, an image: the same answer a stream gets
+                            exc = RetriableEngineError(str(exc))
                         fut.set_exception(exc)
+            if self._member_lost():
+                self._park_member_lost(joiners)
+                continue
             for req in joiners:
                 self._admit(req)
             self._sweep_closed_bridges()
@@ -2756,6 +2776,51 @@ class BatchedEngine:
             )
         return keep
 
+    def _member_lost(self) -> bool:
+        """Whether a split model's member is lost and the engine has not parked
+        on it yet."""
+        split = self.options.split
+        return split is not None and self._fatal is None and split.lost()
+
+    def _park_member_lost(
+        self, joiners: Sequence[StreamRequest] = (), exc: Any = None
+    ) -> None:
+        """A split model's member is lost: PARK until an operator restart (the
+        operator, 2026-12-22: "Start simple with the park"). Found by a decode
+        (``exc``, rc DECODE_MEMBER_LOST) or by the idle poll. The context is
+        sound and every later decode would fail the same way, so nothing is
+        rebuilt, and the loss is no unhealed failure: that count stops the
+        process, and a configuration that cannot decode is not what this is.
+        Everything waiting on the engine, ``joiners`` (taken from the inbox,
+        not admitted) included, fails RETRIABLE; boot is where membership is
+        established again."""
+        split = self.options.split
+        why = split.why() if split is not None and split.lost() else str(exc)
+        fatal = SplitMemberLost(
+            f"{why}; engine parked: restart LLMVP once the member is back"
+        )
+        for seat in self._seats:
+            # As on any park: a session is torn down at its next turn.
+            seat._needs_context_refresh = True
+            seat.cells_lost = None
+        with self._wake:
+            # submit() reads _fatal under this lock: nothing joins after it
+            self._fatal = fatal
+            waiting = [*joiners, *self._join_inbox, *self._waiting]
+            self._join_inbox = []
+            self._waiting = []
+        logger.error(
+            "🔗 %s (%d stream(s) and %d waiting request(s) failed RETRIABLE)",
+            fatal,
+            len(self._streams),
+            len(waiting),
+        )
+        error = RetriableEngineError(str(fatal))
+        self._fail_all(error)
+        for req in waiting:
+            req.out.finish(error)
+        self._publish_capacity()
+
     def _on_fatal(self, exc: BaseException) -> None:
         """A fatal decode on the shared context (Metal error latch): every
         stream dies by design (single-context blast radius, accepted), then
@@ -2766,8 +2831,12 @@ class BatchedEngine:
         lives on: its next turn replays (core/session_manager.py). Parked
         instead (unservable, no rebuild hook, or a rebuild that failed), the
         seats stay flagged (_needs_context_refresh), unmarked, and a session
-        is torn down."""
+        is torn down. A lost split member is none of this
+        (_park_member_lost)."""
         self.h_decode_failures += 1
+        if getattr(exc, "rc", None) == DECODE_MEMBER_LOST or self._member_lost():
+            self._park_member_lost(exc=exc)
+            return
         # Already rebuilt since the last failure, nothing decoded since, and
         # failing again? Then the rebuild is not the cure.
         if self._healed_since_failure:

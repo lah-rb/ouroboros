@@ -10,7 +10,8 @@ returns their weighted sum.
   implementation (the codec, framed I/O with deadlines, the client's handshake and session,
   the member's handshake checks), pinned by `llmvp/tests/test_split_wire.py`. The streaming
   tree's client (work package P6) and the Metal member (P5) implement this document in C++;
-  the boot preflight and `--split-check` (P7) use the Python module.
+  the boot preflight and `--split-check` (`llmvp/inference/split_link.py`, P7) use the
+  Python module.
 - **The CPU mock** (this folder) speaks it on both ends; its results are rung 2a's, in
   `/home/lah-rb/tmp/rig_mac_split_20261222/rung2a/`.
 
@@ -267,11 +268,10 @@ costs only time.
 | a lost member | in a run | `MemberLost`, `.kind` (`timeout` / `closed` / `stopped`), `.during`, `.elapsed_ms` | marks the member lost and fails the graph compute; `llama_decode` rolls the batch back and returns −4, `LLAMA_DECODE_MEMBER_LOST`, as does every later call | `DecodeError` with that code | every stream in flight fails `RetriableEngineError` (code RETRIABLE); the engine **parks** without rebuilding; new requests are refused RETRIABLE at once | `serving: false`; `engine_fatal` naming the member, kind and detail |
 | a protocol violation | in a run | `ProtocolViolation`, `.code`, `.from_member` | the same path as a lost member | the same | the same | the same, with the violation |
 
-- **A note for P7.** `_on_fatal` (`inference/batched_engine.py`) today REBUILDS the context
-  in place whenever a rebuild hook exists, and parks only when there is none, when the
-  rebuild fails, or after repeated unhealed failures. A split loss must park at once,
-  without the rebuild (the context is not what failed): the split code needs its own
-  branch there.
+- **The park has its own branch** in the engine (`_park_member_lost`,
+  `inference/batched_engine.py`): nothing is rebuilt (the context is not what failed), and the
+  loss does not count toward the unhealed failures that stop the process. An idle engine asks
+  the loader once a second whether the member is lost.
 - **No new error code reaches clients:** RETRIABLE already means "the server could not serve
   the request now", and health carries why.
 
@@ -335,12 +335,23 @@ the interface that has that address. There is no other direction in the member s
   This is not a re-attach: a lost link parks the rig's engine until an operator restarts it.
 - **MEMBER_ABSENT is "no member dialled in within the deadline".** A member that is still loading
   dials too, and answers NOT_READY.
-- **What the rig does** (`llama-moe-split.cpp`): it listens before its deadline starts, closes a
-  connection from any address but the member's configured one and waits on, and closes the
-  listener once the member is in. The handshake has a deadline of its own, from the accept.
-- **A `moe_stream_split_members` entry, `<address>:<port>`, is the address the member connects
-  FROM and the port the rig listens on.** The rig binds its own address on the way to the member
-  (the routing table's answer), never every interface.
+- **What the rig does** (`llama-moe-split.cpp`, `split_link.py`): it listens before its deadline
+  starts, closes a connection from any address but the member's configured one and waits on, and
+  closes the listener once the member is in. The handshake has a deadline of its own, from the
+  accept.
+- **Two config fields name the link's two ends** (the first one's name awaits the operator's
+  word): `moe_stream_split_listen`, `<address>:<port>`, is where the rig listens and what the
+  member dials; a `moe_stream_split_members` entry is the address a member connects FROM, without
+  a port. The tree's own option is the older `<member's address>:<port listened on here>`, which
+  LLMVP writes from the two. The tree binds the rig's address on the way to the member (the
+  routing table's answer), never every interface, so the preflight refuses a listen address that
+  is not that one.
+- **A boot takes the member twice: the preflight, then the loader.** The preflight ends its
+  session with BYE and waits for the member's close; its listener is gone by then. The loader
+  then listens on the same address and port and shakes hands again. **So a member without a
+  connection must dial again, for as long as it runs, and at least a few times a deadline**
+  (between the two the kernel refuses it at once; the loader waits one deadline). A member that
+  exits after BYE, or backs off past the deadline, is MEMBER_ABSENT to the loader.
 
 What rung 0 and rung 2b met on the Mac:
 

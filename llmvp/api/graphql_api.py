@@ -78,6 +78,51 @@ class Machine:
 
 
 @strawberry.type
+class SplitMemberHealth:
+    """One member machine of a split model, as the loader's client sees it."""
+
+    # the address it connects from (model.moe_stream_split_members)
+    address: str
+    # ready; lost or violation (terminal until a restart: the engine is parked)
+    state: str
+    # the loss in words: the kind, during what, after how long
+    failure: Optional[str] = None
+    # one layer's exchange, from its first byte sent to the reply's last
+    round_trip_p50_ms: Optional[float] = None
+    round_trip_p99_ms: Optional[float] = None
+    requests: int = 0
+    timeouts: int = 0
+    # replies that took more than half the deadline
+    near_deadline: int = 0
+    # experts resident there
+    experts: int = 0
+    build: str = ""
+    device: str = ""
+
+
+@strawberry.type
+class SplitHealth:
+    """A model split across machines (model.moe_stream_split)."""
+
+    mode: str
+    # where this machine listens for its members
+    listen: str
+    deadline_ms: int
+    placement_hash: str
+    members: List[SplitMemberHealth]
+
+
+def _split_health(status: dict) -> Optional[SplitHealth]:
+    """The health dict's split block (inference/split_link.SplitWatch.health);
+    None for a model that runs on this machine alone."""
+    block = status.get("split")
+    if block is None:
+        return None
+    members = [SplitMemberHealth(**m) for m in block["members"]]
+    return SplitHealth(**{**block, "members": members})
+
+
+@strawberry.type
 class HealthStatus:
     """Health check response type."""
 
@@ -197,6 +242,10 @@ class HealthStatus:
     decode_failures: int = 0
     unhealed_decode_failures: int = 0
     unservable: bool = False
+    # A model split across machines: its members and their link. Null without a
+    # split. A lost member parks the engine: status "error", capacity.serving
+    # false, capacity.engineFatal naming the member and the reason.
+    split: Optional[SplitHealth] = None
     # Seat integrity (2026-10-10): clears the engine refused because a live
     # stream held the seat, and releases dropped for that reason. A
     # doubly-issued seat shows as both climbing while status stays "ok".
@@ -1288,6 +1337,7 @@ class Query:
             decode_failures=status.get("decode_failures", 0),
             unhealed_decode_failures=status.get("unhealed_decode_failures", 0),
             unservable=bool(status.get("unservable", False)),
+            split=_split_health(status),
             request_id=tracker_status.get("request_id", "") or "",
             thinking_complete=tracker_status.get("thinking_complete"),
             mem_process_rss_mb=status.get("mem_process_rss_mb"),

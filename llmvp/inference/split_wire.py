@@ -5,7 +5,7 @@ dev/moe_stream/split/PROTOCOL.md is the specification; this module is its Python
 implementation: the codec, framed I/O with deadlines, the client's handshake and
 session, and the member's handshake. It imports only the standard library, so the
 CPU mock (dev/moe_stream/split/) loads this file on its own, on the rig and on a
-member machine. The boot preflight and ``--split-check`` (work package P7) are to
+member machine. The boot preflight and ``--split-check`` (inference/split_link.py)
 use it from here; the streaming tree's client and the Metal member implement the
 same document in C++.
 
@@ -24,6 +24,7 @@ session state, so a re-attach needs nothing new on the wire.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import select
 import socket
@@ -193,6 +194,11 @@ class ProtocolViolation(SplitError):
         self.from_member = from_member
         who = "the member reported " if from_member else ""
         super().__init__(f"split protocol violation ({who}{code.name}): {detail}")
+
+
+class CannotListen(SplitError):
+    """This machine cannot listen for its member: the address is not its own,
+    the port is taken, or no route leads to the member."""
 
 
 class LinkDown(SplitError):
@@ -967,6 +973,74 @@ def attach_on(
         conn.close()
         raise
     return MemberSession(conn, member, hello, ready, seq=seq + 1)
+
+
+def _numeric(host: str, port: int) -> tuple[int, tuple]:
+    """(address family, sockaddr) of a numeric address; an address names the
+    link, so a name is never looked up."""
+    family, _type, _proto, _canon, sockaddr = socket.getaddrinfo(
+        host, port, type=socket.SOCK_STREAM, flags=socket.AI_NUMERICHOST
+    )[0]
+    return family, sockaddr
+
+
+def _bare(host: str) -> str:
+    """An address without its IPv6 scope, in its canonical spelling."""
+    return str(ipaddress.ip_address(host.partition("%")[0]))
+
+
+def address_towards(member: str) -> str:
+    """This machine's own address on the way to ``member``, as the routing table
+    has it (a UDP connect sends nothing). The streaming tree listens on it."""
+    try:
+        family, sockaddr = _numeric(member, 9)
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.connect(sockaddr)
+            return _bare(probe.getsockname()[0])
+    except OSError as exc:
+        raise CannotListen(f"no route to the split member {member}: {exc}") from exc
+
+
+def accept_from(listen: str, member: str, *, wait_ms: int) -> socket.socket:
+    """Listen on ``listen`` (host:port, this machine's own address) until
+    ``member`` dials from its address, at most ``wait_ms``: SplitRefused
+    MEMBER_ABSENT past it. A connection from any other address is closed and
+    the wait goes on. The listener is closed on the way out, whatever came."""
+    host, port = parse_endpoint(listen)
+    deadline = time.perf_counter() + wait_ms / 1000
+    others: set[str] = set()
+    try:
+        family, sockaddr = _numeric(host, port)
+        listener = socket.socket(family, socket.SOCK_STREAM)
+    except OSError as exc:
+        raise CannotListen(f"cannot listen on {listen}: {exc}") from exc
+    with listener:
+        try:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(sockaddr)
+            listener.listen(4)
+        except OSError as exc:
+            raise CannotListen(
+                f"cannot listen on {listen} for the split member {member}: "
+                f"{exc.strerror}"
+            ) from exc
+        while (remaining := deadline - time.perf_counter()) > 0:
+            listener.settimeout(remaining)
+            try:
+                sock, peer = listener.accept()
+            except TimeoutError:
+                break
+            if _bare(peer[0]) == _bare(member):
+                return sock
+            others.add(_bare(peer[0]))
+            sock.close()
+    reason = f"the member did not dial {listen} within {wait_ms} ms"
+    if others:
+        reason += (
+            f" (closed a connection from {', '.join(sorted(others))}: not the "
+            "member's address)"
+        )
+    raise SplitRefused(member, Check.MEMBER_ABSENT, reason=reason)
 
 
 def attach(

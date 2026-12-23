@@ -6,6 +6,7 @@ call sites move over without changing behaviour; options are typed key/value set
 from __future__ import annotations
 
 import ctypes
+import json
 from ctypes import c_bool, c_double, c_float, c_int32, c_uint8
 from typing import Callable, Mapping, Sequence
 
@@ -15,6 +16,7 @@ from ._lib import (
     ERR_UNKNOWN_KEY,
     ERR_UNSUPPORTED,
     OuroError,
+    SplitLoadRefused,
     UnknownOption,
     UnsupportedOption,
     loaded,
@@ -35,10 +37,15 @@ class DecodeError(RuntimeError):
         self.rc = rc
 
 
+#: DecodeError.rc when a split model's member is lost (the tree's LLAMA_DECODE_MEMBER_LOST; capability moe_split):
+#: terminal for the model, every later decode returns it. The context is sound; Model.split_report() says why.
+DECODE_MEMBER_LOST = -4
+
 _DECODE_ERRORS = {
     -1: "Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)",
     -2: "Could not allocate space for the compute graph (VRAM exhausted)",
     -3: "Graph computation failed internally",
+    DECODE_MEMBER_LOST: "A split member did not answer; it is lost for the life of this model",
 }
 
 
@@ -141,6 +148,13 @@ class Model:
         finally:
             p.close()
         if not self.h:
+            why = (
+                (self.lib.ouro_split_load_error() or b"").decode(errors="replace")
+                if self.b.has("moe_split")
+                else ""
+            )
+            if why:
+                raise SplitLoadRefused(why)
             raise OuroError(self.b.last_error() or f"failed to load {path}")
         self.n_vocab = self.int("n_vocab")
 
@@ -168,6 +182,16 @@ class Model:
 
     def flag(self, key: str) -> bool:
         return bool(self.lib.ouro_model_flag(self.h, _b(key)))
+
+    # ---- a model split across machines (OURO_CAP_MOE_SPLIT; only on a bundle that has it) -------------------------
+
+    def split_lost(self) -> bool:
+        """Whether the model's split member is lost: an atomic read. False for a model without a split."""
+        return bool(self.lib.ouro_split_lost(self.h))
+
+    def split_report(self) -> dict:
+        """The split's state, failure and counters (the tree's llama_moe_split::report); {} without a split."""
+        return json.loads(self.lib.ouro_split_report(self.h).decode())
 
     def special(self, name: str) -> int:
         return int(self.lib.ouro_vocab_special(self.h, _b(name)))

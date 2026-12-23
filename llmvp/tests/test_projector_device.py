@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import schema_config
 from core import resident_models
 from inference import llama_compat
 from inference.backends import llama_cpp_backend as lcb
@@ -149,7 +150,7 @@ def test_the_encoder_on_an_old_bundle_refuses_rather_than_lands_elsewhere(
 
 def _backend(device, *, mmproj="/m/mmproj.gguf", on_gpu=True) -> LlamaCppBackend:
     be = LlamaCppBackend.__new__(LlamaCppBackend)  # no __init__: no model load
-    be.config = SimpleNamespace(
+    be.config = schema_config(
         model=SimpleNamespace(
             name="muse-glimmer-30b-cuda",
             mmproj_path=mmproj,
