@@ -13,6 +13,8 @@ A name that changes is changed here first.
 - **Every 16 one-token passes** the rig (a) waits for the member's word that it has read the last swaps, (b) starts to ask for those experts, (c) names the next swaps and stops asking for the experts they replace. The member reads each new
   expert into the slot of the one it replaces, so it needs no spare memory.
 - **Another sequence's turn** first puts the member's slots to what that sequence holds, waiting for the reads. That is exact and slow, which is why a config with more than one stream at a time is refused.
+- **A sequence that is read again from position 0 starts again from the placement,** whoever reads it: a session whose seat has to re-read an unpinned head loses its set, with no call from the engine. That is intended: the set stays a
+  function of what the sequence decoded. It counts under `starts`.
 - **A rewind of the KV cache does not rewind the set.** The routing stays exact; the sums may round otherwise than in the first run, so bit-identity is not promised after one. Rewinds are counted.
 - A prompt read in micro-batches of more than one token runs on the rig alone, as without this, and does not move the set.
 - The prompt does not warm the set: in the replay that gained nothing over commits every 16 tokens.
@@ -35,7 +37,7 @@ A name that changes is changed here first.
     "follow": {"misses": {"<layer>": [n_expert numbers]}}
 
 one number an expert, its card misses a token averaged over the ranked texts, six decimals; every layer the member holds experts of has its list. The rig reports a sha256 of the table in health.
-`placement.py` and `rung1d.py` write it.
+`placement.py` and `rung1d.py` write it. A missing table, a missing layer or a list of another length is refused by name, by the tree and by the preflight.
 
 ## The shim (0.7.0)
 

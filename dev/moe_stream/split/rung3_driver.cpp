@@ -5,6 +5,7 @@
 //                [--slots S] [--ub U] [--threads T] [--read-one] [--rpc host:port,host:port] [--tensor-split]
 //                [--split PLACEMENT --member HOST:PORT [--deadline-ms D]] [--pause-at T --pause-ms MS]
 //                [--cards] [--ctx N] [--io-threads N] [--direct]   (rung 4: both cards, tensor split 1:1, flash attention)
+//                [--follow]   (with --split: the member's set follows the text)
 //                [--special]   (the text's special tokens are parsed: a chat template already written out)
 //                [--dump TENSOR]   (its values in every one-token pass after the prompt: PREFIX.dump, float32)
 //
@@ -97,7 +98,7 @@ int main(int argc, char ** argv) {
     std::map<std::string, std::string> o;
     for (int i = 1; i < argc; i++) {
         const std::string k = argv[i];
-        const bool flag = k == "--read-one" || k == "--tensor-split" || k == "--cards" || k == "--direct" || k == "--special";
+        const bool flag = k == "--read-one" || k == "--tensor-split" || k == "--cards" || k == "--direct" || k == "--special" || k == "--follow";
         if (!flag && i + 1 >= argc) { fprintf(stderr, "%s needs a value\n", k.c_str()); return 1; }
         o[k] = flag ? "1" : argv[++i];
     }
@@ -146,6 +147,7 @@ int main(int argc, char ** argv) {
         mp.moe_stream_split_placement   = o["--split"].c_str();
         mp.moe_stream_split_members     = o["--member"].c_str();
         mp.moe_stream_split_deadline_ms = num("--deadline-ms", 0);
+        mp.moe_stream_split_follow      = o.count("--follow") > 0;
     }
 #endif
     const double t_load = now_ms();

@@ -10,4 +10,5 @@
 extends: mimo-v2.6-pro-split
 model:
   name: "mimo-v2.6-pro-split-follow"
+  ouro_bundle: moe-stream-split-follow
   moe_stream_split_follow: true

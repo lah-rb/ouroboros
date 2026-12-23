@@ -239,6 +239,11 @@ class Rung:
         said = self.run("bare", text, placement=bare)
         self.check("a placement without the table is refused", "follow table" in said.get("refused", ""), said)  # fmt: skip
 
+        doc["follow"] = {"misses": {b: [0.0] * 3 for b in doc["model"]["expert_bytes"]}}
+        bare.write_text(json.dumps(doc))
+        said = self.run("short", text, placement=bare)
+        self.check("a table of another length is refused", "its follow table has no" in said.get("refused", ""), said)  # fmt: skip
+
         def kill(p):
             while (self.out / "lost.logits").exists() is False or (self.out / "lost.logits").stat().st_size < 90 * 4 * alone["n_vocab"]:  # fmt: skip
                 time.sleep(0.01)
