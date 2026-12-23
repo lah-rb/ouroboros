@@ -9,6 +9,7 @@ LLMVP stopped, the Mac's lock) and stops what it started. Its files are under ~/
 
     step      GPU minutes (expected / budget)
     follow     18 / 32     each text with the fixed set and with the set that follows, 384 tokens; the first text twice, bit for bit
+    leaned     14 / 25     a long turn (2,048 tokens) as the split would serve it: a lean of 0.5 that favours the member, fixed and following
     4g          3 / 10     LLMVP boots the config, one completion, health's block, stop
 
 Registered 2026-12-22, before it ran (tok/s over 384 tokens; the gain is of a pair in one window):
@@ -18,6 +19,7 @@ Registered 2026-12-22, before it ran (tok/s over 384 tokens; the gain is of a pa
     code (the first window's)                   4.55    4.9       +7 %  (+1 to +14)
     turn (a coding request, as Ouroboros's)     4.6     4.8       +5 %  (-1 to +10)
 
+    The step leaned, registered 2026-12-23 05:30: fixed 7.8 tok/s (7.0 to 8.8), following +2 % (-2 to +6 %).
     The two runs of follow.unseen are bit-identical; no timeout; 4 to 9 swaps a token; the decode waits under 1 ms a token for them.
 """
 
@@ -51,6 +53,9 @@ ARMS = (
     ("follow.turn", "turn", True),
 )
 TOKENS = 384
+LONG = 2048
+#: a lean of 0.5 on the routing and on the guesses, the member's experts favoured: the lean stage's fastest arm at that cost
+LEAN = {"LLAMA_MOE_STREAM_ROUTE_LEAN": "0.5", "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "0.5", "LLAMA_MOE_STREAM_SPLIT_LEAN": "1"}  # fmt: skip
 
 
 class Cards(R.Window):
@@ -166,11 +171,36 @@ class Cards(R.Window):
         self.must("follow", "two runs that follow are identical", same, {"bit-identical": same})  # fmt: skip
 
 
+    def step_leaned(self) -> None:
+        m = self.config.model
+        path = self.text("lean.text.turn", R.TEMPLATE.format(TURN))
+        got = {}
+        for name, follow in (("fixed", False), ("follow", True)):
+            self.start_member()
+            row = self.cuda(
+                f"lean.{name}.turn.0", "--io-threads", str(m.moe_stream_io_threads), "--direct", "--special", "--ctx", str(m.n_ctx), "--ub", "512",
+                "--predict", str(LONG), "--text", str(path), *(["--follow"] if follow else []), env={**self.env, **LEAN}, split=True,
+            )  # fmt: skip
+            s = row.get("split") or {}
+            ok = self.whole(row) and s.get("lean_favours_member") is True and bool(s.get("follow")) == follow  # fmt: skip
+            got[name] = self.tps(row) if ok else None
+            visits = s.get("requests", 0) + s.get("layers_without", 0)
+            self.check("leaned", f"{name}.turn", ok, {
+                "tok/s": got[name], "tokens": row.get("positions"), "end": row["end"], "why": row.get("why"), "follow": s.get("follow"),
+                "experts a layer visit": round(s["pairs"] / visits, 3) if visits else None, "member_ms": s.get("t_member_ms"), "wait_ms": s.get("decode_wait_ms"),
+            })  # fmt: skip
+            self.save()
+        if None in got.values():
+            raise R.Stop(f"leaned: {[k for k, v in got.items() if v is None]}")
+        self.reading("leaned", "following, on a long turn under the lean", f"{100 * (got['follow'] / got['fixed'] - 1):+.1f} % ({got['fixed']} to {got['follow']} tok/s)")  # fmt: skip
+
+
 def main() -> int:
     R.Window = Cards
     R.CONFIG = "mimo-v2.6-pro-split-follow"
     R.TEXTS["turn"] = TURN
     R.STEPS["follow"] = (18, 32)
+    R.STEPS["leaned"] = (14, 25)
     R.NEXT = "follow,4g"
     for k, v in (
         ("--out", str(Path.home() / "tmp/rig_mac_split_20261222/split_follow/cards")),

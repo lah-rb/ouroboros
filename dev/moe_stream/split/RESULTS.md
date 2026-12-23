@@ -451,29 +451,29 @@ Idle link time, ms a token (computed by the clock, loads at 0.85 ms):
 - **For the section the free lookahead is nearly enough:** +9.6 % at two and three ahead against +16 % for a perfect head, because the drive's 345 experts a second are the limit. More lead than three layers buys nothing.
 - **A head is worth building only if it feeds both,** and is right about 80 % of the time three or more layers ahead, where the free lookahead is at 56 %: about +19 % against the section's +9.6 %. A whole token ahead at 74 % would do the same.
 
-**What a trained head reaches: linear probes** (`rung1e_probe.py`, first fit: 12 texts, 26,075 tokens; six source layers' router inputs; ridge on 1,024 directions; held out across texts). "Free" is the lookahead, "both" gives the probe the
+**What a trained head reaches: linear probes** (`rung1e_probe.py`: 16 texts, 40,688 tokens, 11 groups; six source layers' router inputs; ridge on 1,024 directions; held out across texts). "Free" is the lookahead, "both" gives the probe the
 free scores too. The share of the eight experts named, mean over the source layers (4, 16, 32, 48, 60, and 69 for the next token):
 
 | ahead | source layers | free | probe | both | free, first guess | both, first guess |
 |---|---|---|---|---|---|---|
-| 1 | 5 | 74 % | 52 % | 72 % | 94 % | 97 % |
-| 2 | 5 | 67 % | 50 % | 67 % | 92 % | 95 % |
-| 3 | 5 | 51 % | 45 % | 61 % | 79 % | 93 % |
-| 5 | 5 | 43 % | 42 % | 53 % | 68 % | 86 % |
-| 8 | 5 | 34 % | 41 % | 47 % | 52 % | 79 % |
-| 12 | 4 | 27 % | 37 % | 41 % | 50 % | 68 % |
-| 20 | 4 | 12 % | 28 % | 28 % | 22 % | 54 % |
-| next token, layer 1 | 1 | 2 % | 26 % | 26 % | 2 % | 36 % |
-| next token, layer 2 | 1 | 2 % | 28 % | 27 % | 2 % | 37 % |
-| next token, layer 3 | 1 | 2 % | 28 % | 27 % | 2 % | 38 % |
-| next token, layer 5 | 1 | 2 % | 28 % | 28 % | 2 % | 39 % |
-| next token, layer 9 | 1 | 2 % | 28 % | 27 % | 2 % | 38 % |
+| 1 | 5 | 74 % | 54 % | 73 % | 94 % | 97 % |
+| 2 | 5 | 67 % | 53 % | 69 % | 92 % | 96 % |
+| 3 | 5 | 50 % | 48 % | 62 % | 79 % | 94 % |
+| 5 | 5 | 43 % | 45 % | 55 % | 68 % | 88 % |
+| 8 | 5 | 34 % | 44 % | 50 % | 52 % | 81 % |
+| 12 | 4 | 27 % | 39 % | 43 % | 49 % | 71 % |
+| 20 | 4 | 12 % | 31 % | 32 % | 22 % | 59 % |
+| next token, layer 1 | 1 | 2 % | 29 % | 29 % | 2 % | 39 % |
+| next token, layer 2 | 1 | 2 % | 30 % | 30 % | 2 % | 42 % |
+| next token, layer 3 | 1 | 2 % | 30 % | 30 % | 2 % | 42 % |
+| next token, layer 5 | 1 | 2 % | 31 % | 31 % | 2 % | 43 % |
+| next token, layer 9 | 1 | 2 % | 30 % | 30 % | 2 % | 41 % |
 
-- **No linear head comes near 80 % three layers ahead:** 61 % against the free lookahead's 51 %. By the bound above that is worth nothing for the section, which the drive limits, and about nothing for both. One token ahead is
-  28 %; how much of that is only each layer's most-used experts was not measured.
+- **No linear head comes near 80 % three layers ahead:** 62 % against the free lookahead's 50 %. With 12 texts it was 61, so another 14,600 tokens bought one point. By the bound above that is worth nothing for the section, which the drive limits, and about nothing for both. One token ahead is
+  30 %; how much of that is only each layer's most-used experts was not measured.
 - The mean hides where it helps: from layer 16 the free lookahead names 44 / 31 / 16 % at 1 / 2 / 3 ahead and the probe with it 76 / 75 / 55 %; from layer 32 on it adds nothing up to three ahead. The free lookahead is weak where the layers' inputs still
   change a lot.
-- A larger or non-linear head, or more text, was not tried. The full fit (every dumped text) is owed.
+- A larger or non-linear head was not tried.
 
 ## Rung 3: the tree's rig side, end to end on gate models (2026-12-22, work package P6)
 
@@ -621,3 +621,51 @@ On the Mac with MiMo's experts: NOT_READY for 1.9 s after 276 swaps, then READY,
 - **384 tokens is short:** the first 128 are worth nothing (the set has just started to move) and they are a third of the run. The +5 % registered was the figure for whole texts: my error, the replay of 384 tokens says +3.9 %.
 - **Real turns are long.** Of the 300,000 tokens MiMo generated in the recorded tier arms (69 turns, median 621 tokens, mean 4,347), 82 % came after the 2,048th of their session. Weighted by where the tokens are, the replay gives **about +8.6 %** exact on that work. It
   has no text beyond 3,000 generated tokens, so four fifths of that figure rests on the last column.
+
+## Following and the section under a favoured lean of 0.5, and with a drive read of 4.5 ms (2026-12-23, offline)
+
+`rung1e_devices.py leaned`: 16 texts, up to 3,000 tokens, held out, 12 slots; the member's time by how soon it is asked again (rung 2b's two formulas); each visit's experts chosen again from the logged logits by the lean. Expectations were written first. **The clock against the lean stage**
+(17 slots):
+
+| lean | arm | code2: replay (read) | prose2 |
+|---|---|---|---|
+| 0.0 | alone | 3.22 (3.71) | 3.15 (3.51) |
+| 0.0 | not favoured | 5.07 (5.2) | 4.99 (5.32) |
+| 0.5 | alone | 5.75 (7.09) | 5.48 (6.27) |
+| 0.5 | not favoured | 8.19 (8.55) | 7.90 (8.41) |
+| 0.5 | favoured | 9.13 (9.09) | 8.84 (9.07) |
+| 1.0 | alone | 7.96 (10.3) | 7.45 (8.75) |
+| 1.0 | not favoured | 10.41 (11.44) | 10.04 (10.79) |
+| 1.0 | favoured | 11.04 (11.32) | 10.78 (11.01) |
+
+The arms with the member come out within 11 %, on the low side but for one, the arms without it 10 to 23 % low. So the gains below are to be read, not the speeds, and gains under 4 % are not readings.
+
+| text | lean | the member | tok/s | against its fixed set | demand loads a visit | member's experts | router weight kept | swaps a token |
+|---|---|---|---|---|---|---|---|---|
+| MiMo's own turns | exact | alone | 2.79 | -40.9 % | 5.12 | 0.00 | 100.00 % | 0.0 |
+| MiMo's own turns | exact | fixed set | 4.72 | +0.0 % | 2.48 | 3.50 | 100.00 % | 0.0 |
+| MiMo's own turns | exact | follows | 5.04 | +6.8 % | 2.19 | 4.26 | 100.00 % | 6.0 |
+| MiMo's own turns | exact | section | 5.02 | +6.4 % | 2.07 | 4.18 | 100.00 % | 0.0 |
+| MiMo's own turns | exact | both | 5.26 | +11.5 % | 1.87 | 4.82 | 100.00 % | 5.8 |
+| MiMo's own turns | 0.5 | alone | 4.45 | -41.2 % | 2.79 | 0.00 | 96.53 % | 0.0 |
+| MiMo's own turns | 0.5 | fixed set | 7.57 | +0.0 % | 0.71 | 4.99 | 98.58 % | 0.0 |
+| MiMo's own turns | 0.5 | follows | 7.74 | +2.3 % | 0.59 | 5.73 | 98.63 % | 2.5 |
+| MiMo's own turns | 0.5 | section | 7.79 | +2.9 % | 0.55 | 5.39 | 98.70 % | 0.0 |
+| MiMo's own turns | 0.5 | both | 7.85 | +3.8 % | 0.48 | 6.06 | 98.74 % | 2.8 |
+| other text | exact | alone | 2.95 | -31.5 % | 4.79 | 0.00 | 100.00 % | 0.0 |
+| other text | exact | fixed set | 4.31 | +0.0 % | 2.90 | 2.33 | 100.00 % | 0.0 |
+| other text | exact | follows | 5.07 | +17.6 % | 2.20 | 3.83 | 100.00 % | 7.2 |
+| other text | exact | section | 4.72 | +9.4 % | 2.35 | 3.25 | 100.00 % | 0.0 |
+| other text | exact | both | 5.31 | +23.0 % | 1.85 | 4.46 | 100.00 % | 7.0 |
+| other text | 0.5 | alone | 4.83 | -31.7 % | 2.50 | 0.00 | 96.86 % | 0.0 |
+| other text | 0.5 | fixed set | 7.07 | +0.0 % | 0.99 | 3.77 | 98.65 % | 0.0 |
+| other text | 0.5 | follows | 7.70 | +8.9 % | 0.65 | 5.16 | 98.89 % | 3.4 |
+| other text | 0.5 | section | 7.50 | +6.0 % | 0.72 | 4.43 | 98.81 % | 0.0 |
+| other text | 0.5 | both | 7.87 | +11.2 % | 0.50 | 5.63 | 99.04 % | 3.7 |
+
+- **On Ouroboros's own turns, served with the lean, following is worth +2.3 %, the section +2.9 %, both +3.8 %.** Exact they were +6.8, +6.4 and +11.5 %. The lean already sends the routing to what the member holds: demand loads fall from 2.5 to 0.7 a visit, and what is left to save is little.
+- It does not buy quality either: the router weight kept rises by 0.05 (following) to 0.16 points (both), against 1.4 lost.
+- On other text following is still worth +8.9 % under the lean, because the fixed set fits it badly.
+- With 4.5 ms a read the section is worth +6.4 / +9.4 % exact, not +7.6 / +10.3 %.
+
+**So the section is not worth building for a split that runs with a lean, and a trained head less so.** Following is built; it is worth having where the text is not Ouroboros's, or the serving is exact.
