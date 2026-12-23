@@ -1,0 +1,907 @@
+#!/usr/bin/env python3
+"""Which routed experts a member machine holds when a streamed MoE model is split across machines, and the
+placement file both machines read (rig + Mac split, rung 1, 2026-12-22; PLAN.md sections 3a, 6 and 11 M2).
+
+    python dev/moe_stream/split/placement.py --model <the GGUF, any part, or its directory> \\
+        --log <routing log> [--log <another text's log> ...] --budget-mib 98304 --slots 12 \\
+        [--policy misses|uses] [--allocation even|uneven] [--rank-tokens A:B] --out <placement.json>
+    python dev/moe_stream/split/placement.py --verify <placement.json> [--model <the GGUF>]
+
+THE RULE (PLAN.md 3a as corrected on 12-22). What the split saves is a LOAD: the PCIe upload, which a RAM-cache
+hit pays as much as a drive read does. So the member holds the most-used experts that are NOT in card slots: each
+layer's experts are ranked by their card misses, counted by replaying the routing logs through the loader's own
+slot rule (``simulate``: the use counter halved every 64 tokens, ties by least recently used, an empty slot first;
+llama-moe-stream.cpp ``pick_victim_locked``) at the config's slot count. ``--policy uses`` ranks by plain uses, for
+comparison. ``--allocation even`` gives every layer the same count (the remainder to the layers whose next expert
+has the most misses); ``uneven`` takes the budget's worth of (layer, expert) pairs with the most misses across all
+layers.
+
+NOTHING HERE IS ONE MODEL'S. The experts' count, the layers that have them and the bytes of one expert (every
+``blk.N.*_exps.*`` tensor, divided by the expert count) come from the GGUF's header; the routing from the logs,
+whose header carries its own geometry. Several logs (one a text) are ranked together, each by its misses a token,
+so a longer text does not outweigh a shorter one.
+
+THE PLACEMENT FILE (JSON, keys sorted, written the same way every time: the same inputs give the same bytes)::
+
+    format      "moe-split-placement/1"
+    hash        "sha256:<hex>" of canonical_text(), below
+    mode        "activations" (the member evaluates its experts) or "weights" (it serves their bytes)
+    model       architecture, name, fingerprint (below), n_expert, n_expert_used, n_embd, expert_layers,
+                expert_bytes (one expert's bytes in each layer)
+    budget      bytes (the member's budget), bytes_used, experts
+    members     one entry a member: member (its index), experts, bytes, layers {"<block>": [expert ids, ascending]}
+    provenance  how it was made (tool, policy, allocation, slots, the logs with their sha256, the tokens ranked
+                on, the in-sample share of card misses); NOT hashed, so a log moved on disk changes nothing
+
+THE HASH is what the split's handshake compares (PLAN.md section 6, HELLO's "placement hash"). It is the sha256 of
+this text, one line each, ``\\n`` after every line, ASCII::
+
+    moe-split-placement/1
+    fingerprint sha256:<the model's fingerprint>
+    mode activations
+    budget_bytes <integer>
+    member 0
+    layer <block> <expert id> <expert id> ...        every expert layer, ascending; ids ascending
+    member 1 ...
+
+so a C++ member can recompute it without a JSON library.
+
+THE MODEL FINGERPRINT (HELLO's "model fingerprint") names the weights, not the files: a copy split into other
+parts, or with other metadata, has the same one. It is the sha256 of::
+
+    gguf-model-fingerprint/1
+    arch <general.architecture>
+    tensor <name> <ggml type id> <ne0>,<ne1>,... <bytes> <sha256 hex of the tensor's first min(bytes, 65536) bytes>
+
+one tensor line a tensor of every part, sorted by name; ``\\n`` after every line. It reads the header and 64 KiB
+a tensor (about 44 MB for a 700-tensor model), never the whole of the weights: the member's copy is verified once,
+in full, when it is made (PLAN.md M1); the fingerprint says, at every boot, that both machines hold that model.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+FORMAT = "moe-split-placement/1"
+FINGERPRINT_METHOD = "gguf-model-fingerprint/1"
+FINGERPRINT_SAMPLE = 65536
+MODES = ("activations", "weights")
+#: the loader halves its use counters every this many tokens (llama-moe-stream.cpp MOE_STREAM_HOT_DECAY_TOKENS)
+DECAY_TOKENS = 64
+LOG_MAGIC = 0x524F5554  # dev/moe_stream/patch_log_routing.py's record header
+
+# ggml type id -> (elements a block, bytes a block); gguf-py's GGML_QUANT_SIZES at the streaming tree 66c7a780f
+GGML_BLOCKS = {
+    0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20), 6: (32, 22), 7: (32, 24), 8: (32, 34), 9: (32, 36),
+    10: (256, 84), 11: (256, 110), 12: (256, 144), 13: (256, 176), 14: (256, 210), 15: (256, 292),
+    16: (256, 66), 17: (256, 74), 18: (256, 98), 19: (256, 50), 20: (32, 18), 21: (256, 110), 22: (256, 82),
+    23: (256, 136), 24: (1, 1), 25: (1, 2), 26: (1, 4), 27: (1, 8), 28: (1, 8), 29: (256, 56), 30: (1, 2),
+    34: (256, 54), 35: (256, 66), 39: (32, 17), 40: (64, 36), 41: (128, 18), 42: (64, 18), 43: (1, 1),
+}  # fmt: skip
+GATING = {
+    1: "softmax",
+    2: "sigmoid",
+}  # llama.cpp's expert_gating_func values this tool can replay a lean for
+_SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
+_EXPERT_TENSOR = re.compile(r"^blk\.(\d+)\.\w*_exps\.\w+$")
+
+
+# ---------------------------------------------------------------------------------------------- the GGUF's header
+
+
+@dataclass(frozen=True)
+class Tensor:
+    name: str
+    ggml_type: int
+    dims: tuple  # ggml's order, ne0 first
+    part: Path
+    offset: int  # from the start of its part
+    n_bytes: int
+
+
+@dataclass
+class Model:
+    """A GGUF set's keys (the first part's) and the tensors of every part."""
+
+    parts: list
+    kv: dict
+    tensors: dict = field(default_factory=dict)
+
+    @property
+    def arch(self) -> str:
+        return str(self.kv["general.architecture"])
+
+    def key(self, name: str, default=None):
+        return self.kv.get(f"{self.arch}.{name}", default)
+
+    @property
+    def n_expert(self) -> int:
+        return int(self.key("expert_count"))
+
+    @property
+    def n_expert_used(self) -> int:
+        return int(self.key("expert_used_count"))
+
+    @property
+    def n_embd(self) -> int:
+        return int(self.key("embedding_length"))
+
+    def expert_tensors(self) -> dict:
+        """{block: [the tensors that carry the expert dimension]}: every ``blk.N.*_exps.*`` tensor."""
+        out: dict = {}
+        for t in self.tensors.values():
+            m = _EXPERT_TENSOR.match(t.name)
+            if m:
+                out.setdefault(int(m.group(1)), []).append(t)
+        return {b: sorted(ts, key=lambda t: t.name) for b, ts in sorted(out.items())}
+
+    def expert_bytes(self) -> dict:
+        """{block: the bytes of one expert}: its share of every expert tensor of the layer."""
+        out = {}
+        for block, ts in self.expert_tensors().items():
+            total = 0
+            for t in ts:
+                if t.dims[-1] != self.n_expert or t.n_bytes % self.n_expert:
+                    raise ValueError(
+                        f"{t.name}: last dimension {t.dims[-1]} is not the {self.n_expert} experts"
+                    )
+                total += t.n_bytes // self.n_expert
+            out[block] = total
+        return out
+
+
+def parts_of(path: Path) -> list:
+    """Every part of the model ``path`` names: a directory's ``*.gguf`` (projectors excluded), or a part's set."""
+    path = Path(path)
+    if path.is_dir():
+        parts = sorted(
+            p for p in path.glob("*.gguf") if not p.name.startswith("mmproj")
+        )
+    else:
+        m = _SHARD.search(path.name)
+        if m is None:
+            return [path]
+        stem = path.name[: m.start()]
+        parts = [
+            path.parent / f"{stem}-{i:05d}-of-{m.group(2)}.gguf"
+            for i in range(1, int(m.group(2)) + 1)
+        ]
+    missing = [p for p in parts if not p.exists()]
+    if not parts or missing:
+        raise FileNotFoundError(
+            f"{path}: model parts missing: {missing or 'no .gguf files'}"
+        )
+    return parts
+
+
+def _read_value(f, t: int):
+    fixed = {
+        0: "<B",
+        1: "<b",
+        2: "<H",
+        3: "<h",
+        4: "<I",
+        5: "<i",
+        6: "<f",
+        7: "<?",
+        10: "<Q",
+        11: "<q",
+        12: "<d",
+    }
+    if t in fixed:
+        fmt = fixed[t]
+        return struct.unpack(fmt, f.read(struct.calcsize(fmt)))[0]
+    if t == 8:
+        (n,) = struct.unpack("<Q", f.read(8))
+        return f.read(n).decode("utf-8", "replace")
+    if t == 9:
+        et, n = struct.unpack("<IQ", f.read(12))
+        return [_read_value(f, et) for _ in range(n)]
+    raise ValueError(f"unknown GGUF value type {t}")
+
+
+def _read_part(path: Path, model: Model, keep_kv: bool) -> None:
+    with path.open("rb") as f:
+        if f.read(4) != b"GGUF":
+            raise ValueError(f"{path}: not a GGUF")
+        _version, n_tensors, n_kv = struct.unpack("<IQQ", f.read(20))
+        kv = {}
+        for _ in range(n_kv):
+            (n,) = struct.unpack("<Q", f.read(8))
+            k = f.read(n).decode("utf-8")
+            (t,) = struct.unpack("<I", f.read(4))
+            kv[k] = _read_value(f, t)
+        infos = []
+        for _ in range(n_tensors):
+            (n,) = struct.unpack("<Q", f.read(8))
+            name = f.read(n).decode("utf-8")
+            (nd,) = struct.unpack("<I", f.read(4))
+            dims = struct.unpack(f"<{nd}Q", f.read(8 * nd))
+            ttype, off = struct.unpack("<IQ", f.read(12))
+            infos.append((name, ttype, dims, off))
+        align = int(kv.get("general.alignment", 32))
+        start = (f.tell() + align - 1) // align * align
+    if keep_kv:
+        model.kv = kv
+    for name, ttype, dims, off in infos:
+        if ttype not in GGML_BLOCKS:
+            raise ValueError(
+                f"{path}: tensor {name} has ggml type {ttype}, not in this tool's table"
+            )
+        per, nb = GGML_BLOCKS[ttype]
+        n = 1
+        for d in dims:
+            n *= d
+        if n % per:
+            raise ValueError(
+                f"{path}: tensor {name}: {n} elements is not whole blocks of {per}"
+            )
+        if name in model.tensors:
+            raise ValueError(f"tensor {name} is in two parts")
+        model.tensors[name] = Tensor(
+            name, ttype, tuple(int(d) for d in dims), path, start + off, n // per * nb
+        )
+
+
+def read_model(path: Path) -> Model:
+    parts = parts_of(path)
+    model = Model(parts=parts, kv={})
+    for i, p in enumerate(parts):
+        _read_part(p, model, keep_kv=i == 0)
+    return model
+
+
+def fingerprint(model: Model) -> str:
+    """The model's fingerprint (the module docstring says how it is made)."""
+    lines = [FINGERPRINT_METHOD, f"arch {model.arch}"]
+    for name in sorted(model.tensors):
+        t = model.tensors[name]
+        with t.part.open("rb") as f:
+            f.seek(t.offset)
+            head = f.read(min(t.n_bytes, FINGERPRINT_SAMPLE))
+        dims = ",".join(str(d) for d in t.dims)
+        lines.append(
+            f"tensor {name} {t.ggml_type} {dims} {t.n_bytes} {hashlib.sha256(head).hexdigest()}"
+        )
+    return (
+        "sha256:"
+        + hashlib.sha256(("\n".join(lines) + "\n").encode("ascii")).hexdigest()
+    )
+
+
+def read_matrix(model: Model, name: str) -> np.ndarray:
+    """An F32 / F16 tensor as float32, numpy's order (last ggml dimension first)."""
+    t = model.tensors[name]
+    dtype = {0: np.float32, 1: np.float16}.get(t.ggml_type)
+    if dtype is None:
+        raise ValueError(f"{name}: ggml type {t.ggml_type}, only F32 / F16 are read")
+    n = t.n_bytes // np.dtype(dtype).itemsize
+    a = np.fromfile(t.part, dtype=dtype, count=n, offset=t.offset)
+    return a.reshape(tuple(reversed(t.dims))).astype(np.float32)
+
+
+@dataclass
+class Router:
+    """Each expert layer's router (the matrix, and the selection bias if the model has one) and its gating."""
+
+    gate: dict  # block -> [n_expert, n_embd]
+    bias: dict  # block -> [n_expert] (absent when the model has none)
+    gating: str
+
+    def probs(self, logits: np.ndarray) -> np.ndarray:
+        if self.gating == "sigmoid":
+            return 1.0 / (1.0 + np.exp(-logits))
+        z = np.exp(logits - logits.max(-1, keepdims=True))
+        return z / z.sum(-1, keepdims=True)
+
+
+def read_router(model: Model, blocks) -> Router:
+    func = int(model.key("expert_gating_func", 1))
+    if func not in GATING:
+        raise ValueError(f"expert_gating_func {func}: this tool replays only {GATING}")
+    if int(model.key("expert_group_count", 1) or 1) > 1:
+        raise ValueError(
+            "expert groups: the group selection is not replayed by this tool"
+        )
+    gate, bias = {}, {}
+    for b in blocks:
+        gate[b] = read_matrix(model, f"blk.{b}.ffn_gate_inp.weight")
+        if f"blk.{b}.exp_probs_b.bias" in model.tensors:
+            bias[b] = read_matrix(model, f"blk.{b}.exp_probs_b.bias")
+    return Router(gate=gate, bias=bias, gating=GATING[func])
+
+
+# --------------------------------------------------------------------------------------------------- routing logs
+
+
+@dataclass
+class RoutingLog:
+    """A routing log of one-token calls (patch_log_routing.py's records): for each record, in the order the run
+    made them, the layer (block), the token it belongs to, the chosen experts and where each one was (0 a card slot,
+    1 the RAM cache, 2 a drive). The router's inputs stay on disk (``x``)."""
+
+    path: Path
+    n_used: int
+    n_expert: int
+    n_embd: int
+    layer: np.ndarray
+    token: np.ndarray
+    ids: np.ndarray
+    where: np.ndarray
+
+    @property
+    def record_bytes(self) -> int:
+        return record_bytes(self.n_used, self.n_expert, self.n_embd)
+
+    @property
+    def layers(self) -> list:
+        return sorted(int(v) for v in np.unique(self.layer))
+
+    @property
+    def n_tokens(self) -> int:
+        return int(self.token[-1]) + 1 if len(self.token) else 0
+
+    def x(self, rows) -> np.ndarray:
+        """The router's input (the layer's expert input) of the records ``rows``: [len(rows), n_embd] float32."""
+        dt = np.dtype(
+            {
+                "names": ["x"],
+                "formats": [(np.float32, self.n_embd)],
+                "offsets": [24 + 5 * self.n_used + 2 * self.n_expert],
+                "itemsize": self.record_bytes,
+            }
+        )
+        m = np.memmap(self.path, dtype=dt, mode="r", shape=(len(self.layer),))
+        return np.array(m["x"][np.asarray(rows, dtype=np.int64)], dtype=np.float32)
+
+
+def record_bytes(n_used: int, n_expert: int, n_embd: int) -> int:
+    return 24 + 4 * n_used + n_used + 2 * n_expert + 4 * n_embd
+
+
+def read_log(path: Path) -> RoutingLog:
+    """Reads a routing log; refuses one that is not every record one token of the same geometry."""
+    path = Path(path)
+    head = np.fromfile(path, dtype=np.int32, count=6)
+    if head.size < 6 or int(head[0]) != LOG_MAGIC:
+        raise ValueError(f"{path}: not a routing log")
+    _, _, n_ids, n_expert, n_embd, n_tok = (int(v) for v in head)
+    if n_tok != 1:
+        raise ValueError(
+            f"{path}: the first record has {n_tok} tokens; only logs of one-token calls are read"
+        )
+    rec = record_bytes(n_ids, n_expert, n_embd)
+    size = path.stat().st_size
+    if size % rec:
+        raise ValueError(
+            f"{path}: {size} bytes is not whole records of {rec}: mixed record sizes or a torn end"
+        )
+    dt = np.dtype(
+        {
+            "names": ["head", "ids", "where"],
+            "formats": [(np.int32, 6), (np.int32, n_ids), (np.uint8, n_ids)],
+            "offsets": [0, 24, 24 + 4 * n_ids],
+            "itemsize": rec,
+        }
+    )
+    m = np.memmap(path, dtype=dt, mode="r", shape=(size // rec,))
+    heads = np.array(m["head"])
+    same = (heads[:, [0, 2, 3, 4, 5]] == [LOG_MAGIC, n_ids, n_expert, n_embd, 1]).all(1)
+    if not same.all():
+        raise ValueError(
+            f"{path}: record {int(np.argmin(same))} differs in magic or geometry"
+        )
+    layer = heads[:, 1].astype(np.int32)
+    new_token = np.r_[
+        True, np.diff(layer) <= 0
+    ]  # a token starts where the layer does not climb
+    token = (np.cumsum(new_token) - 1).astype(np.int32)
+    return RoutingLog(
+        path,
+        n_ids,
+        n_expert,
+        n_embd,
+        layer,
+        token,
+        np.array(m["ids"]),
+        np.array(m["where"]),
+    )
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# ------------------------------------------------------------------------------- the loader's caches, replayed
+
+
+@dataclass
+class Replay:
+    """Per record of the log: loads (card misses), how many of them the RAM cache served, slot hits, the experts
+    the member evaluated; under a lean also the experts that differ from the router's own choice and the router
+    weight kept. ``misses``: [layer index, expert] card misses counted in the tally's tokens.
+    """
+
+    loads: np.ndarray
+    ram_hits: np.ndarray
+    slot_hits: np.ndarray
+    remote: np.ndarray
+    swapped: np.ndarray | None = None
+    kept: np.ndarray | None = None
+    own: np.ndarray | None = None
+    chosen: np.ndarray | None = None
+    misses: np.ndarray | None = None
+    uses: np.ndarray | None = None
+
+
+def simulate(
+    log: RoutingLog,
+    slots: int,
+    *,
+    remote: dict | None = None,
+    ram_slots: int = 0,
+    lean: float = 0.0,
+    favour_remote: bool = True,
+    logits: np.ndarray | None = None,
+    router: Router | None = None,
+    tally: tuple | None = None,
+    keep_chosen: bool = False,
+    decay_tokens: int = DECAY_TOKENS,
+) -> Replay:
+    """Replays the log through each layer's card slots under the loader's rule and, with ``ram_slots``, the RAM cache
+    as one least-recently-used pool of that many experts across all layers (ram_acquire). ``remote`` {block: expert
+    ids the member holds}: those are evaluated by the member, never loaded, and take no slot. ``lean`` (in logits)
+    re-chooses each record's experts from ``logits`` [records, n_expert] as the loader's routing lean does: the
+    bonus on every expert in the layer's slots (and, with ``favour_remote``, the member's) for the choice only.
+    Open loop: the logged inputs are those of the exact run. ``tally`` (first token, end token): count card misses
+    and uses per expert over those tokens."""
+    layers = log.layers
+    li_of = np.full(max(layers) + 1, -1, dtype=np.int64)
+    li_of[layers] = np.arange(len(layers))
+    n_l, n_e, k = len(layers), log.n_expert, log.n_used
+    rem = [np.zeros(n_e, dtype=bool) for _ in range(n_l)]
+    for b, ids in (remote or {}).items():
+        if b in layers:
+            rem[li_of[b]][np.asarray(ids, dtype=np.int64)] = True
+    rem_sets = [set(np.flatnonzero(r).tolist()) for r in rem]
+    if lean:
+        if logits is None or router is None:
+            raise ValueError("a lean needs the router's logits and the router")
+        slotmask = [np.zeros(n_e, dtype=np.float32) for _ in range(n_l)]
+        favour = [
+            r.astype(np.float32) if favour_remote else np.zeros(n_e, np.float32)
+            for r in rem
+        ]
+        bias = [router.bias.get(b, np.zeros(n_e, np.float32)) for b in layers]
+    n = len(log.layer)
+    loads = np.zeros(n, np.uint8)
+    ram_hits = np.zeros(n, np.uint8)
+    slot_hits = np.zeros(n, np.uint8)
+    n_remote = np.zeros(n, np.uint8)
+    swapped = np.zeros(n, np.uint8) if lean else None
+    kept = np.zeros(n, np.float64) if lean else None
+    own_w = np.zeros(n, np.float64) if lean else None
+    chosen_all = np.zeros((n, k), np.int32) if keep_chosen else None
+    misses = np.zeros((n_l, n_e), np.int64) if tally else None
+    uses = np.zeros((n_l, n_e), np.int64) if tally else None
+    slot_expert = [[-1] * slots for _ in range(n_l)]
+    slot_last = [[0] * slots for _ in range(n_l)]
+    slot_of: list = [{} for _ in range(n_l)]
+    hot = [[0] * n_e for _ in range(n_l)]
+    use_ctr = [0] * n_l
+    ram: OrderedDict = OrderedDict()
+    decay_every = decay_tokens * n_l
+    lidx = li_of[log.layer].tolist()
+    ids_rows = log.ids.tolist()
+    tok = log.token.tolist()
+    t0, t1 = tally if tally else (0, -1)
+    for r in range(n):
+        li = lidx[r]
+        row = ids_rows[r]
+        if lean:
+            lg = logits[r]
+            sel = router.probs(lg + lean * (slotmask[li] + favour[li])) + bias[li]
+            row = np.argsort(-sel, kind="stable")[:k].tolist()
+            p = router.probs(lg.astype(np.float64))
+            own = ids_rows[r]
+            kept[r] = p[row].sum()
+            own_w[r] = p[own].sum()
+            swapped[r] = len(set(row) - set(own))
+        if keep_chosen:
+            chosen_all[r] = row
+        uniq = list(dict.fromkeys(row))
+        h = hot[li]
+        for e in uniq:
+            h[e] += 1
+        if (
+            r + 1
+        ) % decay_every == 0:  # the loader's call counter: every 64 tokens' worth of calls
+            for hh in hot:
+                for e in range(n_e):
+                    hh[e] >>= 1
+        rs = rem_sets[li]
+        local = [e for e in uniq if e not in rs]
+        n_remote[r] = len(uniq) - len(local)
+        se, sl, so = slot_expert[li], slot_last[li], slot_of[li]
+        counting = t0 <= tok[r] < t1
+        if counting:
+            for e in uniq:
+                uses[li, e] += 1
+        keep: set = set()
+        n_load = n_ram = 0
+        for e in local:
+            s = so.get(e)
+            if s is not None:
+                keep.add(s)
+                continue
+            v = -1
+            for s2 in range(slots):
+                if s2 in keep:
+                    continue
+                if se[s2] < 0:
+                    v = s2
+                    break
+                if v < 0 or (h[se[s2]], sl[s2]) < (h[se[v]], sl[v]):
+                    v = s2
+            if v < 0:
+                raise ValueError(
+                    f"layer {layers[li]}: {len(local)} experts in one token and {slots} slots"
+                )
+            old = se[v]
+            if old >= 0:
+                del so[old]
+                if lean:
+                    slotmask[li][old] = 0.0
+            se[v] = e
+            so[e] = v
+            keep.add(v)
+            if lean:
+                slotmask[li][e] = 1.0
+            n_load += 1
+            if counting:
+                misses[li, e] += 1
+            if ram_slots:
+                key = li * n_e + e
+                if key in ram:
+                    ram.move_to_end(key)
+                    n_ram += 1
+                else:
+                    ram[key] = None
+                    if len(ram) > ram_slots:
+                        ram.popitem(last=False)
+        for e in row:
+            s = so.get(e)
+            if s is not None:
+                use_ctr[li] += 1
+                sl[s] = use_ctr[li]
+        loads[r] = n_load
+        ram_hits[r] = n_ram
+        slot_hits[r] = len(local) - n_load
+    return Replay(
+        loads,
+        ram_hits,
+        slot_hits,
+        n_remote,
+        swapped,
+        kept,
+        own_w,
+        chosen_all,
+        misses,
+        uses,
+    )
+
+
+# ------------------------------------------------------------------------------------------------------- placement
+
+
+def token_range(spec: str | None, n_tokens: int) -> tuple:
+    if not spec:
+        return (0, n_tokens)
+    a, _, b = spec.partition(":")
+    lo = int(a) if a else 0
+    hi = int(b) if b else n_tokens
+    if not 0 <= lo < hi <= n_tokens:
+        raise ValueError(f"token range {spec!r} is not inside 0:{n_tokens}")
+    return (lo, hi)
+
+
+def rank_counts(logs: list, slots: int, policy: str, ranges: list) -> dict:
+    """{block: per-expert score}: each log's card misses (or uses) a token over its range, summed over the logs."""
+    out: dict = {}
+    for log, rng in zip(logs, ranges):
+        rep = simulate(log, slots, tally=rng)
+        counts = rep.misses if policy == "misses" else rep.uses
+        n_tok = rng[1] - rng[0]
+        for i, b in enumerate(log.layers):
+            out[b] = out.get(b, 0) + counts[i] / n_tok
+    return out
+
+
+def choose(counts: dict, cost: dict, budget_bytes: int, allocation: str) -> dict:
+    """{block: sorted expert ids} within the budget. Each layer's experts in order of score (ties: the lower id);
+    ``even``: the same count a layer, the remainder to the layers whose next expert scores most; ``uneven``: the
+    pairs of highest score over all layers. Layers whose experts cost differently are filled by score per byte.
+    """
+    order = {
+        b: np.lexsort((np.arange(len(c)), -np.asarray(c))) for b, c in counts.items()
+    }
+    blocks = sorted(counts)
+    take = dict.fromkeys(blocks, 0)
+    left = budget_bytes
+
+    def nxt(
+        b,
+    ):  # the score per byte of the layer's next expert, or None when the layer is full or unaffordable
+        if take[b] >= len(order[b]) or cost[b] > left:
+            return None
+        return counts[b][order[b][take[b]]] / cost[b]
+
+    if allocation not in ("even", "uneven"):
+        raise ValueError(f"allocation {allocation!r}: even or uneven")
+    if allocation == "even":  # whole rounds of one expert a layer while a round fits
+        while True:
+            open_ = [b for b in blocks if take[b] < len(order[b])]
+            if not open_ or sum(cost[b] for b in open_) > left:
+                break
+            for b in open_:
+                take[b] += 1
+                left -= cost[b]
+    done: set = set()  # even: the remainder, one more for a layer at most, best first
+    while True:
+        cands = [
+            (v, -b, b) for b in blocks if b not in done and (v := nxt(b)) is not None
+        ]
+        if not cands:
+            break
+        _, _, b = max(cands)
+        take[b] += 1
+        left -= cost[b]
+        if allocation == "even":
+            done.add(b)
+    return {b: sorted(int(e) for e in order[b][: take[b]]) for b in blocks}
+
+
+def canonical_text(fp: str, mode: str, budget_bytes: int, members: list) -> str:
+    lines = [
+        FORMAT,
+        f"fingerprint {fp}",
+        f"mode {mode}",
+        f"budget_bytes {int(budget_bytes)}",
+    ]
+    for i, layers in enumerate(members):
+        lines.append(f"member {i}")
+        for b in sorted(layers, key=int):
+            lines.append(
+                " ".join(
+                    ["layer", str(int(b))] + [str(int(e)) for e in sorted(layers[b])]
+                )
+            )
+    return "\n".join(lines) + "\n"
+
+
+def placement_hash(fp: str, mode: str, budget_bytes: int, members: list) -> str:
+    text = canonical_text(fp, mode, budget_bytes, members)
+    return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def build(
+    model: Model,
+    fp: str,
+    logs: list,
+    *,
+    budget_bytes: int,
+    slots: int,
+    policy: str = "misses",
+    allocation: str = "even",
+    ranges: list | None = None,
+    mode: str = "activations",
+    log_meta: list | None = None,
+) -> dict:
+    """The placement (a dict, as written) for one member."""
+    if mode not in MODES:
+        raise ValueError(f"mode {mode!r}: one of {MODES}")
+    if policy not in ("misses", "uses"):
+        raise ValueError(f"policy {policy!r}: misses or uses")
+    cost = model.expert_bytes()
+    if not cost:
+        raise ValueError("the model has no routed-expert tensors")
+    for log in logs:
+        if (log.n_expert, log.n_used, log.n_embd) != (
+            model.n_expert,
+            model.n_expert_used,
+            model.n_embd,
+        ):
+            raise ValueError(
+                f"{log.path}: experts / used / n_embd {log.n_expert} / {log.n_used} / {log.n_embd} are not the "
+                f"model's {model.n_expert} / {model.n_expert_used} / {model.n_embd}"
+            )
+        if set(log.layers) != set(cost):
+            raise ValueError(
+                f"{log.path}: its layers are not the model's expert layers {sorted(cost)}"
+            )
+    ranges = ranges or [(0, log.n_tokens) for log in logs]
+    counts = rank_counts(logs, slots, policy, ranges)
+    chosen = choose(counts, cost, budget_bytes, allocation)
+    n = sum(len(v) for v in chosen.values())
+    used = sum(cost[b] * len(v) for b, v in chosen.items())
+    layers = {str(b): v for b, v in chosen.items()}
+    in_sample = sum(counts[b][v].sum() for b, v in chosen.items() if v) / sum(
+        c.sum() for c in counts.values()
+    )
+    return {
+        "format": FORMAT,
+        "hash": placement_hash(fp, mode, budget_bytes, [layers]),
+        "mode": mode,
+        "model": {
+            "architecture": model.arch,
+            "name": str(model.kv.get("general.name", "")),
+            "fingerprint": fp,
+            "fingerprint_method": FINGERPRINT_METHOD,
+            "n_expert": model.n_expert,
+            "n_expert_used": model.n_expert_used,
+            "n_embd": model.n_embd,
+            "expert_layers": sorted(cost),
+            "expert_bytes": {str(b): c for b, c in cost.items()},
+        },
+        "budget": {"bytes": int(budget_bytes), "bytes_used": int(used), "experts": n},
+        "members": [{"member": 0, "experts": n, "bytes": int(used), "layers": layers}],
+        "provenance": {
+            "tool": "dev/moe_stream/split/placement.py",
+            "policy": policy,
+            "allocation": allocation,
+            "slots": slots,
+            "evict_rule": f"the loader's (use counter halved every {DECAY_TOKENS} tokens, ties least recent)",
+            "logs": log_meta or [{"path": str(log.path)} for log in logs],
+            "rank_tokens": [list(r) for r in ranges],
+            "in_sample_share": float(in_sample),
+        },
+    }
+
+
+def dumps(placement: dict) -> str:
+    return json.dumps(placement, indent=1, sort_keys=True) + "\n"
+
+
+def verify(placement: dict, model: Model | None = None, fp: str | None = None) -> list:
+    """What is wrong with a placement (an empty list when nothing is): its hash, its budget, and against a model its
+    fingerprint, layers and expert ids."""
+    errs = []
+    members = [m["layers"] for m in placement["members"]]
+    h = placement_hash(
+        placement["model"]["fingerprint"],
+        placement["mode"],
+        placement["budget"]["bytes"],
+        members,
+    )
+    if h != placement["hash"]:
+        errs.append(f"hash {placement['hash']} is not the content's {h}")
+    cost = {int(b): c for b, c in placement["model"]["expert_bytes"].items()}
+    for m in placement["members"]:
+        used = sum(cost[int(b)] * len(v) for b, v in m["layers"].items())
+        if used > placement["budget"]["bytes"]:
+            errs.append(
+                f"member {m['member']}: {used} bytes over the budget of {placement['budget']['bytes']}"
+            )
+        for b, v in m["layers"].items():
+            if len(set(v)) != len(v) or any(
+                not 0 <= e < placement["model"]["n_expert"] for e in v
+            ):
+                errs.append(
+                    f"member {m['member']}, layer {b}: ids repeated or out of range"
+                )
+    if model is not None:
+        fp = fp or fingerprint(model)
+        if fp != placement["model"]["fingerprint"]:
+            errs.append(
+                f"model fingerprint {fp} is not the placement's {placement['model']['fingerprint']}"
+            )
+        if {str(b): c for b, c in model.expert_bytes().items()} != placement["model"][
+            "expert_bytes"
+        ]:
+            errs.append("the model's expert layers or bytes are not the placement's")
+    return errs
+
+
+def main(argv: list | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument(
+        "--model", type=Path, help="the GGUF (any part, or the directory of its parts)"
+    )
+    ap.add_argument(
+        "--log",
+        type=Path,
+        action="append",
+        default=[],
+        help="a routing log; repeat for more texts",
+    )
+    ap.add_argument(
+        "--budget-mib", type=float, help="the member's budget for expert weights, MiB"
+    )
+    ap.add_argument("--budget-bytes", type=int)
+    ap.add_argument(
+        "--slots",
+        type=int,
+        help="the config's card slots a layer (the card misses are counted there)",
+    )
+    ap.add_argument("--policy", choices=("misses", "uses"), default="misses")
+    ap.add_argument("--allocation", choices=("even", "uneven"), default="even")
+    ap.add_argument(
+        "--rank-tokens",
+        action="append",
+        default=[],
+        help="A:B, one a log (default: all its tokens)",
+    )
+    ap.add_argument("--mode", choices=MODES, default="activations")
+    ap.add_argument("--out", type=Path)
+    ap.add_argument(
+        "--verify",
+        type=Path,
+        help="check a placement file (and, with --model, against the model)",
+    )
+    a = ap.parse_args(argv)
+    if a.verify:
+        placement = json.loads(a.verify.read_text())
+        errs = verify(placement, read_model(a.model) if a.model else None)
+        for e in errs:
+            print(f"FAIL: {e}")
+        if not errs:
+            print(f"ok: {placement['hash']}, {placement['budget']['experts']} experts")
+        return 1 if errs else 0
+    if not (a.model and a.log and a.slots and a.out) or (a.budget_mib is None) == (
+        a.budget_bytes is None
+    ):
+        ap.error(
+            "--model, --log, --slots, --out and one of --budget-mib / --budget-bytes are needed"
+        )
+    budget = (
+        a.budget_bytes
+        if a.budget_bytes is not None
+        else int(round(a.budget_mib * 1024 * 1024))
+    )
+    model = read_model(a.model)
+    logs = [read_log(p) for p in a.log]
+    if a.rank_tokens and len(a.rank_tokens) != len(logs):
+        ap.error("--rank-tokens: one a log, in the logs' order")
+    ranges = [
+        token_range(s, lg.n_tokens)
+        for s, lg in zip(a.rank_tokens or [None] * len(logs), logs)
+    ]
+    meta = [
+        {"path": str(lg.path), "bytes": lg.path.stat().st_size, "sha256": file_sha256(lg.path), "records": len(lg.layer),
+         "tokens": lg.n_tokens}
+        for lg in logs
+    ]  # fmt: skip
+    fp = fingerprint(model)
+    placement = build(
+        model, fp, logs, budget_bytes=budget, slots=a.slots, policy=a.policy, allocation=a.allocation,
+        ranges=ranges, mode=a.mode, log_meta=meta,
+    )  # fmt: skip
+    tmp = a.out.with_name(a.out.name + ".tmp")
+    tmp.write_text(dumps(placement))
+    os.replace(tmp, a.out)
+    per = [len(v) for v in placement["members"][0]["layers"].values()]
+    print(
+        f"wrote {a.out}\n  hash {placement['hash']}\n  model {model.arch} {fp}\n  {placement['budget']['experts']} "
+        f"experts, {placement['budget']['bytes_used']} of {budget} bytes; a layer {min(per)}-{max(per)}\n"
+        f"  in-sample share of the ranked {a.policy}: {placement['provenance']['in_sample_share']:.3f}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
