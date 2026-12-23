@@ -4,6 +4,8 @@
 
 MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated by the Mac over the direct link. Unless said otherwise: measured on the cards at the served settings (12 slots, a window of 114,688).
 
+Configs: `mimo-v2.6-pro-split` (exact, following), `-split-fixed` (the set fixed, for baselines), `-split-lean05` (lean 0.5, following: the served one).
+
 **What the split is worth**
 
 | | rig alone | split, the Mac's set fixed | |
@@ -17,7 +19,7 @@ MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated
 - Exact runs of the split repeat bit for bit, with the set fixed or following. **Leaned runs do not:** the same text twice (following, reasoning2) gave 10.01 and 10.00 tok/s, perplexity -0.03 and -0.06 %, and 164,599 and 164,349 misses. A guess still in flight changes what a lean sees; the fixed set was not
   run twice under the lean.
 
-**What following adds** (every 16 tokens the rig swaps some of the Mac's experts for ones the running session uses; built, off by default)
+**What following adds** (every 16 tokens the rig swaps some of the Mac's experts for ones the running session uses; on by default since the operator's ruling of 2026-12-23)
 
 | | speed against the fixed set | distance from exact, against the fixed set's |
 |---|---|---|

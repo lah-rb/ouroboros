@@ -38,6 +38,7 @@ A step that fails ends the window: what follows would measure a build already kn
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -505,32 +506,45 @@ class Window(r3r.RealRung):
 
     # ---------------------------------------------------------------- 4g-lite
 
-    def step_4g(self) -> None:
-        from onboarding._gate import worker_env
-
-        self.start_member()
+    @contextlib.contextmanager
+    def served(self, config: str, env: dict, log_name: str):
+        """LLMVP on ``config`` (a configs/ name, or a file) on this script's own port; yields the seconds the boot took."""
         if answers(PORT):
             raise Stop(f"port {PORT} is taken")
         serve = (
             "import sys; sys.path.insert(0, '.')\n"
+            "from pathlib import Path\n"
             "from core import config as C\n"
-            f"cfg = C.load_config(C.resolve_config_path({CONFIG!r}))\n"
+            f"cfg = C.load_config(Path({config!r}) if {config!r}.endswith('.yaml') else C.resolve_config_path({config!r}))\n"
             "from api.main import run_server\n"
             f"run_server('127.0.0.1', {PORT}, cfg.app.log_level)\n"
         )
-        log = (self.runs / "4g.server.log").open("w")
-        server = subprocess.Popen(
-            [sys.executable, "-c", serve], cwd=LLMVP, stdout=log, stderr=log,
-            env=worker_env(), start_new_session=True,
-        )  # fmt: skip
-        try:
-            t0 = time.time()
-            while not answers(PORT):
-                late = time.time() - t0 > min(self.left(), 360)
-                if late or server.poll() is not None:
-                    raise Stop(f"4g: LLMVP did not come up: {self.runs}/4g.server.log")
-                time.sleep(1)
-            boot_s = round(time.time() - t0, 1)
+        path = self.runs / log_name
+        with path.open("w") as log:
+            self.server = subprocess.Popen(
+                [sys.executable, "-c", serve], cwd=LLMVP, stdout=log, stderr=log, env=env, start_new_session=True
+            )  # fmt: skip
+            try:
+                t0 = time.time()
+                while not answers(PORT):
+                    late = time.time() - t0 > min(self.left(), 360)
+                    if late or self.server.poll() is not None:
+                        raise Stop(f"LLMVP did not come up on {config}: {path}")
+                    time.sleep(1)
+                yield round(time.time() - t0, 1)
+            finally:
+                self.server.send_signal(signal.SIGTERM)
+                try:
+                    self.server.wait(timeout=60)
+                except subprocess.TimeoutExpired:
+                    self.server.kill()
+                    self.server.wait()
+
+    def step_4g(self) -> None:
+        from onboarding._gate import worker_env
+
+        self.start_member()
+        with self.served(CONFIG, worker_env(), "4g.server.log") as boot_s:
             done = self.graphql(
                 "mutation($r: CompletionRequest!) { createCompletion(request: $r) { text tokensGenerated } }",
                 {"r": {"prompt": "Name three carbonate minerals and one property of each.", "maxTokens": 96, "temperature": 0.0, "effort": 0}},
@@ -539,14 +553,6 @@ class Window(r3r.RealRung):
                 "{ health { status split { mode listen placementHash members { address state failure requests timeouts experts"
                 " roundTripP50Ms roundTripP99Ms build device } } } }"
             )  # fmt: skip
-        finally:
-            server.send_signal(signal.SIGTERM)
-            try:
-                server.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait()
-            log.close()
         answer = (done.get("data") or {}).get("createCompletion") or {}
         split = ((health.get("data") or {}).get("health") or {}).get("split") or {}
         member = (split.get("members") or [{}])[0]
@@ -556,7 +562,7 @@ class Window(r3r.RealRung):
             bool((answer.get("text") or "").strip()) and member.get("state") == "ready"
             and member["requests"] > 0 and member["timeouts"] == 0 and handshakes >= 1,
             {"boot_s": boot_s, "answer": answer or done, "health": split or health, "preflights the member saw": handshakes,
-             "server exit": server.returncode},
+             "server exit": self.server.returncode},
         )  # fmt: skip
 
     def graphql(self, query: str, variables: dict | None = None) -> dict:

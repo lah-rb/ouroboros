@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """The member's set following the text, on the rig's cards with the real member (FOLLOW.md; what is expected is below).
 
-    follow_cards.py --mac-sh SH prep                    no card: the Mac's member (the split-follow build) and --split-check
+    follow_cards.py --mac-sh SH prep                    no card: the Mac's member and --split-check
     follow_cards.py --mac-sh SH window --tag NAME [--steps follow,4g]
 
-rung4.py's window with the config mimo-v2.6-pro-split-follow, its bundle and its own member: it runs the same guards (the cards free,
+rung4.py's window on mimo-v2.6-pro-split (an arm says itself whether its set follows): it runs the same guards (the cards free,
 LLMVP stopped, the Mac's lock) and stops what it started. Its files are under ~/tmp/rig_mac_split_20261222/split_follow/cards.
 
     step      GPU minutes (expected / budget)
     follow     18 / 32     each text with the fixed set and with the set that follows, 384 tokens; the first text twice, bit for bit
+    short       6 / 14     the turn alone, 256 tokens: fixed, following twice, bit for bit
     leaned     14 / 25     a long turn (2,048 tokens) as the split would serve it: a lean of 0.5 that favours the member, fixed and following
     cost-code2, cost-prose2, cost-reasoning2   28 / 40, 29 / 42, 26 / 38
                            what following costs in perplexity under that lean: rung 4's lean stage with one more arm. The exact logits the
@@ -147,12 +148,15 @@ class Cards(R.Window):
             time.sleep(1)
         raise R.Stop(f"the member is not ready: {(check.stdout + check.stderr).strip()[-300:]}")
 
-    def step_follow(self) -> None:
+    def step_short(self) -> None:
+        self.step_follow([("fixed.turn", "turn", False), ("follow.turn", "turn", True), ("follow.turn.again", "turn", True)], 256)  # fmt: skip
+
+    def step_follow(self, arms=ARMS, tokens: int = TOKENS) -> None:
         self.start_member()
         m = self.config.model
-        args = ("--io-threads", str(m.moe_stream_io_threads), "--direct", "--special", "--ctx", str(m.n_ctx), "--ub", "512", "--predict", str(TOKENS))  # fmt: skip
+        args = ("--io-threads", str(m.moe_stream_io_threads), "--direct", "--special", "--ctx", str(m.n_ctx), "--ub", "512", "--predict", str(tokens))  # fmt: skip
         speeds, lost = {}, []
-        for name, text, follow in ARMS:
+        for name, text, follow in arms:
             self.start_member()  # again, if it is gone
             path = self.text(f"follow.text.{text}", R.TEMPLATE.format(R.TEXTS[text]))
             row = self.cuda(f"follow.{name}.0", *args, "--text", str(path), *(["--follow"] if follow else []), env=self.env, split=True)  # fmt: skip
@@ -168,13 +172,14 @@ class Cards(R.Window):
             if not ok:
                 lost.append(name)
             self.save()
-        for text in ("unseen", "code", "turn"):
+        for text in dict.fromkeys(t for _, t, _ in arms):
             a, b = speeds[f"fixed.{text}"], speeds[f"follow.{text}"]
             if a and b:
                 self.reading("follow", f"gain on {text}", f"{100 * (b / a - 1):+.1f} % ({a} to {b} tok/s)")  # fmt: skip
         if lost:
             raise R.Stop(f"follow: {', '.join(lost)}")
-        one, two = (self.logits(f"follow.{n}.0") for n in ("follow.unseen", "follow.unseen.again"))  # fmt: skip
+        twice = next(n for n, _, _ in arms if n.endswith(".again"))
+        one, two = (self.logits(f"follow.{n}.0") for n in (twice.removesuffix(".again"), twice))  # fmt: skip
         same = one.tobytes() == two.tobytes()
         self.must("follow", "two runs that follow are identical", same, {"bit-identical": same})  # fmt: skip
 
@@ -275,16 +280,15 @@ def chunk_table(log: str) -> list:
 
 def main() -> int:
     R.Window = Cards
-    R.CONFIG = "mimo-v2.6-pro-split-follow"
     R.TEXTS["turn"] = TURN
     R.STEPS["follow"] = (18, 32)
+    R.STEPS["short"] = (6, 14)
     R.STEPS["leaned"] = (14, 25)
     R.STEPS |= {"cost-code2": (28, 40), "cost-prose2": (29, 42), "cost-reasoning2": (26, 38)}
     R.NEXT = "follow,4g"
     for k, v in (
         ("--out", str(Path.home() / "tmp/rig_mac_split_20261222/split_follow/cards")),
         ("--mac-dir", "~/tmp/rig_mac_split_20261222/p6f"),
-        ("--mac-bin", "~/build/ouro_trees/split-follow/build-split/bin/split-member"),
     ):
         if k not in sys.argv:
             sys.argv += [k, v]
