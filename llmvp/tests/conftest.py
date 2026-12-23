@@ -19,6 +19,7 @@ bundle runs it in a subprocess (test_ouro_llama.py, ``OURO_LLAMA_TEST_BUNDLE``).
 from __future__ import annotations
 
 import asyncio
+import copy
 import re
 import sys
 from pathlib import Path
@@ -32,7 +33,7 @@ import pytest
 # patched core.config.CONFIGS_DIR (the hot-load path imports the registry lazily) and the
 # registry then keeps that test's temporary folder for the rest of the run.
 from core import model_registry  # noqa: F401
-from core.config import Config, get_config, set_config
+from core.config import SPLIT_LISTEN, Config, get_config, set_config
 from inference import llama_compat
 
 #: What cache_strategy batched (the full profile) needs on the model
@@ -111,6 +112,54 @@ def schema_config(sections: Any = None, **given: Any) -> Config:
             value = cls.model_construct(**value)
         built[name] = value
     return Config.model_construct(**built)
+
+
+# a split streamed model's raw config (test_config_split.py, test_split_link.py,
+# test_split_member_lost.py)
+SPLIT_LISTEN_AT = "192.0.2.10:9900"  # documentation addresses (RFC 5737)
+SPLIT_MEMBER = "192.0.2.20"
+SPLIT_MEMBER_MODEL = "/models/mimo/MiMo-00001-of-00007.gguf"
+SPLIT = {
+    "moe_stream_split": "activations",
+    SPLIT_LISTEN: SPLIT_LISTEN_AT,
+    "moe_stream_split_members": [SPLIT_MEMBER],
+    "moe_stream_split_member_models": [SPLIT_MEMBER_MODEL],
+    "moe_stream_split_placement": "./data/mimo.split-96g.json",
+}
+
+#: a streamed model as the split needs it (a named bundle, one stream), without the switch
+SPLIT_BASE = {
+    "cache_strategy": "windowed_batched",
+    "model": {
+        "name": "t",
+        "family": "chatml",
+        "path": "/tmp/t.gguf",
+        "n_ctx": 4096,
+        "n_gpu_layers": -1,
+        "seed": -1,
+        "verbose": False,
+        "swa_full": False,
+        "ouro_bundle": "moe-stream-ds41",
+        "moe_stream": True,
+        "moe_stream_slots": 12,
+    },
+    "prompt": {},
+    "generation": {},
+    "knowledge": {"tokens_bin": "./data/t.tokens.bin", "token_limit": 1024},
+    "resources": {"cpu_threads": 2, "max_concurrent_requests": 1},
+    "logging": {"enabled": False},
+}
+
+
+def split_raw(drop=(), resources=None, **model) -> dict:
+    """The streamed config with the split's fields (SPLIT) less the keys in ``drop``, and ``model`` over them."""
+    raw = copy.deepcopy(SPLIT_BASE)
+    raw["model"].update(SPLIT)
+    for key in drop:
+        raw["model"].pop(key, None)
+    raw["model"].update(model)
+    raw["resources"].update(resources or {})
+    return raw
 
 
 class FakeTok:
@@ -1764,16 +1813,70 @@ class FakeBatch:
 
 
 class FakeBundle:
-    """The loaded bundle as LLMVP reads it: its name, manifest and log hook."""
+    """The loaded bundle as LLMVP reads it: its name, manifest, log hook and
+    capabilities (none unless a test puts one in ``caps``; ``asked`` records
+    every question), and the split's tree commit (``commit``, ``dirty``)."""
 
     path = Path("test-binding")
     manifest = {"tree": "test-binding", "commit": "-", "built": "-"}
 
     def __init__(self) -> None:
         self.log = None
+        self.caps: set[str] = set()
+        self.asked: list[str] = []
+        self.commit = "ab" * 20
+        self.dirty = False
 
     def set_log(self, fn) -> None:
         self.log = fn
+
+    def has(self, cap: str) -> bool:
+        self.asked.append(cap)
+        return cap in self.caps
+
+    def split_tree_commit(self) -> tuple[str, bool]:
+        return self.commit, self.dirty
+
+
+class FakeSplitModel:
+    """ouro's Model of a split model, its member present until ``lose()``: the
+    tree's report as src/llama-moe-split.cpp writes it, with the keys health
+    reads."""
+
+    LOSS = (
+        "split member 192.0.2.20:9900 lost (closed) during PING seq 5, 0.3 ms "
+        "after it was sent: connection closed reading a frame header (0 of 16 bytes)"
+    )
+
+    def __init__(self) -> None:
+        self._report: dict = {
+            "mode": "activations",
+            "member": "192.0.2.20:9900",
+            "state": "ready",
+            "placement_hash": "sha256:" + "22" * 32,
+            "deadline_ms": 2000,
+            "experts_resident": 7,
+            "member_build": "a build",
+            "member_device": "a device",
+            "requests": 4140,
+            "near_deadline": 2,
+            "timeouts": 0,
+            "t_remote_ms": {"p50": 0.5, "p99": 1.25, "p99_9": 2.0, "max": 3.0},
+        }
+        self._lost = False
+        self.polls = 0
+
+    def lose(self, state: str = "lost") -> None:
+        self._report["state"] = state
+        self._report["failure"] = {"kind": "closed", "text": self.LOSS}
+        self._lost = True
+
+    def split_lost(self) -> bool:
+        self.polls += 1
+        return self._lost
+
+    def split_report(self) -> dict:
+        return dict(self._report)
 
 
 class NoModelLlama:

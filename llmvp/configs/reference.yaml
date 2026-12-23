@@ -1262,12 +1262,18 @@ model:
   # fields after it required (the operator, 2026-12-22: "if a config defines a multiple machines, we need
   # to make all members be present to run the config. ... An optional config field turns on the logic in
   # python and flip other fields to required when on."). No fallback: a member absent at boot refuses the
-  # boot, and one lost mid-run fails the request. ONE CONFIG FOR EVERY MACHINE: the primary serves it and
-  # each member is started from it; a member's entry is the one whose address is its own. model.path is
+  # boot, and one lost mid-run fails the requests in flight (RETRIABLE) and parks the engine: health
+  # says which member and why, and an operator restart re-establishes the split. ONE CONFIG FOR EVERY
+  # MACHINE: the primary serves it and each member is started from it; a member's entry is the one whose
+  # address is its own. model.path is
   # the primary's weights, member_models each member's. A split config is a variant (`extends:` the
   # streamed base, then the switch and its fields), and its lean extends it with moe_stream_lean, as on
-  # the base. Until a bundle has the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT) a config
-  # with the switch is refused at boot, naming the capability: it never runs unsplit. The steps for
+  # the base. On a bundle without the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT; the
+  # builds of 2026-12-22 and before) a config with the switch is refused at boot, naming the capability: it
+  # never runs unsplit. THE MEMBER DIALS, THE PRIMARY LISTENS (the operator, 2026-12-22): start the member
+  # first; it keeps dialling. A boot takes its connection twice, once for the preflight's handshake before
+  # the model loads and once for the loader's own, and refuses naming the check that failed.
+  # `llmvp.py --split-check --config <config>` runs the preflight alone. The steps for
   # onboarding a split model (M1–M8) are written with its gates, after the streamed-model steps above.
   # moe_stream_split: null                   # [O] null | activations | weights. null: this machine alone,
   #                                          #     and no moe_stream_split_* key may be stated.
@@ -1278,13 +1284,18 @@ model:
   #                                          #     measurement; refused until its loader is built). Needs
   #                                          #     moe_stream: true, ouro_bundle named and
   #                                          #     resources.max_concurrent_requests: 1.
-  # moe_stream_split_members: ["192.0.2.20:9900"]  # [O] list; required with the switch.
-  #                                          #     "<IP address>:<port>" a member machine; one (more
-  #                                          #     is not built). An ADDRESS, never a host name: the
-  #                                          #     member binds exactly it and the primary connects to
-  #                                          #     exactly it, so it names the link (a name can resolve
-  #                                          #     to the LAN). IPv6 in brackets; no wildcard address;
-  #                                          #     no address twice.
+  # moe_stream_split_listen: "192.0.2.10:9900"  # [O] str; required with the switch.
+  #                                          #     "<IP address>:<port>": the PRIMARY's own address on the
+  #                                          #     link to its members, and the port it listens on there.
+  #                                          #     Each member reads it here and dials it. An ADDRESS,
+  #                                          #     never a host name (a name can resolve to another
+  #                                          #     link). IPv6 in brackets; no wildcard address. The boot
+  #                                          #     refuses an address that is not this machine's own.
+  # moe_stream_split_members: ["192.0.2.20"]  # [O] list; required with the switch.
+  #                                          #     "<IP address>" a member machine, the address it
+  #                                          #     connects FROM, no port; one (more is not built). The
+  #                                          #     primary closes a connection from any other address.
+  #                                          #     No host name; no wildcard address; no address twice.
   # moe_stream_split_member_models: ["/models/<model>/<part 1>.gguf"]  # [O] list; required with the
   #                                          #     switch. Each member's own copy of the weights: an
   #                                          #     absolute path on THAT machine, in the members' order.
@@ -1300,8 +1311,8 @@ model:
   # `llmvp.py --check-configs` (R5 in core/catalog_rules.py) holds a split config to this checklist:
   #   its chain holds a streamed base without the switch, what the switch-off gate and the exact
   #   reference run on · the placement file exists, parses, names as many members as the config and the
-  #   same mode · every member address is private or link-local, never public · weights only under
-  #   configs/experiments/
+  #   same mode · the listen address and every member address is private or link-local, never public ·
+  #   weights only under configs/experiments/
 
   # ── Thinking / reasoning ────────────────────────────────────────────────
   # Reasoning is requested as ONE integer, `effort`, 0–100 (step 3d;

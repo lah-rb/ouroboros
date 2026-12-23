@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.5.0"
+#define OURO_SHIM_VERSION "0.6.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -64,6 +64,7 @@ OURO_FIELD(use_mmap) OURO_FIELD(use_mlock) OURO_FIELD(use_direct_io) OURO_FIELD(
 OURO_FIELD(use_extra_bufts) OURO_FIELD(no_host) OURO_FIELD(no_alloc) OURO_FIELD(load_mtp)
 OURO_FIELD(moe_stream) OURO_FIELD(moe_stream_slots) OURO_FIELD(moe_stream_budget) OURO_FIELD(moe_stream_io_threads)
 OURO_FIELD(moe_stream_direct)
+OURO_FIELD(moe_stream_split) OURO_FIELD(moe_stream_split_deadline_ms)
 OURO_FIELD(n_ctx) OURO_FIELD(n_batch) OURO_FIELD(n_ubatch) OURO_FIELD(n_seq_max) OURO_FIELD(n_rs_seq)
 OURO_FIELD(n_outputs_max) OURO_FIELD(n_outputs_max_per_seq) OURO_FIELD(n_threads) OURO_FIELD(n_threads_batch)
 OURO_FIELD(rope_scaling_type) OURO_FIELD(pooling_type) OURO_FIELD(attention_type) OURO_FIELD(flash_attn_type)
@@ -110,6 +111,9 @@ uint64_t ouro_caps(void) {
 #endif
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_memory_seq_cp_tail_ok
     c |= OURO_CAP_SEQ_CP_TAIL;
+#endif
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report
+    if constexpr (has_moe_stream_split<llama_model_params>) c |= OURO_CAP_MOE_SPLIT;
 #endif
     return c;
 }
@@ -167,6 +171,8 @@ struct ouro_params {
 #endif
     std::vector<float> tensor_split;
     std::vector<llama_model_kv_override> kv;
+    // llama_model_params only points at these: the options own them, and ouro_model_load passes them through the load
+    std::string split_mode_name, split_members, split_placement;
 };
 
 struct Val {
@@ -207,6 +213,9 @@ static int ggml_type_by_name(const char * name, int * out) {
     X("no_alloc", has_no_alloc<P>) X("load_mtp", has_load_mtp<P>) X("moe_stream", has_moe_stream<P>) \
     X("moe_stream_slots", has_moe_stream_slots<P>) X("moe_stream_budget", has_moe_stream_budget<P>) \
     X("moe_stream_io_threads", has_moe_stream_io_threads<P>) X("moe_stream_direct", has_moe_stream_direct<P>) \
+    X("moe_stream_split", has_moe_stream_split<P>) X("moe_stream_split_members", has_moe_stream_split<P>) \
+    X("moe_stream_split_placement", has_moe_stream_split<P>) \
+    X("moe_stream_split_deadline_ms", has_moe_stream_split_deadline_ms<P>) \
     X("tensor_split", true)
 #define CONTEXT_KEYS(X, P) \
     X("n_ctx", has_n_ctx<P>) X("n_batch", has_n_batch<P>) X("n_ubatch", has_n_ubatch<P>) X("n_seq_max", has_n_seq_max<P>) \
@@ -231,6 +240,7 @@ static int set_model(P & p, const char * key, const Val & v) {
     F_BOOL("no_alloc", no_alloc) F_BOOL("load_mtp", load_mtp) F_BOOL("moe_stream", moe_stream)
     F_INT("moe_stream_slots", moe_stream_slots) F_INT("moe_stream_budget", moe_stream_budget)
     F_INT("moe_stream_io_threads", moe_stream_io_threads) F_BOOL("moe_stream_direct", moe_stream_direct)
+    F_INT("moe_stream_split_deadline_ms", moe_stream_split_deadline_ms)
     if (!strcmp(key, "split_mode")) {
         if (v.type != 's') return OURO_ERR_BAD_VALUE;
         if (eq(v.s, "none"))  { p.split_mode = LLAMA_SPLIT_MODE_NONE;  return OURO_OK; }
@@ -424,6 +434,29 @@ ouro_params * ouro_params_new(int32_t kind) {
 
 void ouro_params_free(ouro_params * p) { delete p; }
 
+// the split's string options (OURO_CAP_MOE_SPLIT), kept in the ouro_params
+template <typename P>
+static int set_split_text(ouro_params * p, const char * key, const Val & v) {
+    std::string * dst = !strcmp(key, "moe_stream_split")           ? &p->split_mode_name
+                      : !strcmp(key, "moe_stream_split_members")   ? &p->split_members
+                      : !strcmp(key, "moe_stream_split_placement") ? &p->split_placement : nullptr;
+    if (dst == nullptr) return OURO_ERR_UNKNOWN_KEY;
+    if (v.type != 's' || v.s == nullptr) return OURO_ERR_BAD_VALUE;
+    if constexpr (!has_moe_stream_split<P>) return OURO_ERR_UNSUPPORTED;
+    *dst = v.s;
+    return OURO_OK;
+}
+
+template <typename P>
+static void pass_split(P & mp, const ouro_params * p) {
+    if constexpr (has_moe_stream_split<P>) {
+        if (p->split_mode_name.empty()) return; // the switch: without it the tree reads none of them
+        mp.moe_stream_split           = p->split_mode_name.c_str();
+        mp.moe_stream_split_members   = p->split_members.c_str();
+        mp.moe_stream_split_placement = p->split_placement.c_str();
+    }
+}
+
 static int32_t params_set(ouro_params * p, const char * key, const Val & v) {
     if (p == nullptr || key == nullptr) {
         set_err("params: NULL argument");
@@ -431,7 +464,8 @@ static int32_t params_set(ouro_params * p, const char * key, const Val & v) {
     }
     int rc = OURO_ERR_UNKNOWN_KEY;
     if (p->kind == OURO_PARAMS_MODEL) {
-        rc = set_model(p->mp, key, v);
+        rc = set_split_text<llama_model_params>(p, key, v);
+        if (rc == OURO_ERR_UNKNOWN_KEY) rc = set_model(p->mp, key, v);
     } else if (p->kind == OURO_PARAMS_CONTEXT) {
         rc = set_context(p->cp, key, v);
     } else {
@@ -544,6 +578,7 @@ ouro_model * ouro_model_load(const char * path, const ouro_params * p) {
         kv.push_back(end);
         mp.kv_overrides = kv.data();
     }
+    pass_split(mp, p);
     llama_model * m = llama_model_load_from_file(path, mp);
     if (m == nullptr) {
         set_err("failed to load model %s", path);
@@ -649,6 +684,20 @@ int32_t ouro_model_target_layer_ids(const ouro_model * m, int32_t * out, int32_t
     return OURO_ERR_UNSUPPORTED;
 #endif
 }
+
+// ---- a model split across machines (OURO_CAP_MOE_SPLIT) -----------------------------------------------------------
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report
+const char * ouro_split_load_error(void) { return llama_moe_split_load_error(); }
+bool ouro_split_lost(const ouro_model * m) { return m != nullptr && llama_moe_split_lost(m->m); }
+const char * ouro_split_report(const ouro_model * m) {
+    static thread_local std::string s;
+    s = m != nullptr ? llama_moe_split_report(m->m) : "{}";
+    return s.c_str();
+}
+const char * ouro_split_tree_commit(void) { return llama_tree_commit(); }
+bool ouro_split_tree_dirty(void) { return llama_tree_dirty(); }
+#endif
 
 // ---- vocab --------------------------------------------------------------------------------------------------------
 

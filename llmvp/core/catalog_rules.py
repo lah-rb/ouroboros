@@ -494,8 +494,9 @@ def _r4_packs(streamed: list[tuple[str, C.Config]]) -> list[Finding]:
 # ── R5: the split-model checklist ────────────────────────────────────────────
 #
 # The items reference.yaml lists at model.moe_stream_split that one config's schema cannot see (its own
-# refusals are Config._validate_the_split's): the base the split extends, the placement file on disk, how far a
-# member's address reaches, and the folder a measurement's mode belongs in. Each quotes its line, as R4's do.
+# refusals are Config._validate_the_split's): the base the split extends, the placement file on disk, how far its
+# addresses reach (whether the listen address is this machine's own is the boot's: the catalog is checked on every
+# machine), and the folder a measurement's mode belongs in. Each quotes its line, as R4's do.
 # The placement file is read for its mode and its members only (dev/moe_stream/split/placement.py writes it);
 # its hash and the model's fingerprint are compared by the boot's handshake, where both machines answer.
 
@@ -568,16 +569,17 @@ def _split_addresses(
 ) -> Optional[str]:
     # ipaddress's private ranges: the RFC 1918 networks, loopback, unique-local IPv6 and the reserved ranges that
     # route nowhere (the documentation networks among them)
-    public = [
-        m.endpoint
-        for m in cfg.model.split.members
-        if not (m.address.is_private or m.address.is_link_local)
-    ]
-    if public:
-        return (
-            f"model.moe_stream_split_members names {', '.join(public)}, neither private nor link-local: a member's "
-            "port has no authentication, and answers whatever reaches it"
-        )
+    split = cfg.model.split
+    for name, addresses in (
+        (C.SPLIT_LISTEN, [split.listen_address]),
+        ("moe_stream_split_members", [m.address for m in split.members]),
+    ):
+        public = [str(a) for a in addresses if not (a.is_private or a.is_link_local)]
+        if public:
+            return (
+                f"model.{name} names {', '.join(public)}, neither private nor link-local: the split's connection "
+                "has no authentication beyond the member's address"
+            )
     return None
 
 
@@ -608,9 +610,9 @@ SPLIT_CHECKLIST: tuple[SplitItem, ...] = (
         _split_placement,
     ),
     SplitItem(
-        "member_addresses",
-        "every member address is private or link-local, never public",
-        ("model.moe_stream_split_members",),
+        "addresses",
+        "the listen address and every member address is private or link-local, never public",
+        (f"model.{C.SPLIT_LISTEN}", "model.moe_stream_split_members"),
         _split_addresses,
     ),
     SplitItem(

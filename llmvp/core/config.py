@@ -87,15 +87,21 @@ SplitMode = Literal["activations", "weights"]
 #: The modes a loader is built for. weights waits for the loader's remote
 #: chunk source; until then a config stating it is refused by name.
 SPLIT_MODES_BUILT = ("activations",)
-#: The fields the switch turns on, each refused without it; the first three
+#: Where the primary listens for its members ("<its own IP address>:<port>").
+#: THE FIELD'S NAME AWAITS THE OPERATOR'S WORD (2026-12-22): every reader and
+#: message takes it from here, so in the code a rename is this line and the
+#: field's declaration in ModelConfig.
+SPLIT_LISTEN = "moe_stream_split_listen"
+#: The fields the switch turns on, each refused without it; the first four
 #: are required with it (Config._validate_the_split).
 SPLIT_FIELDS = (
+    SPLIT_LISTEN,
     "moe_stream_split_members",
     "moe_stream_split_member_models",
     "moe_stream_split_placement",
     "moe_stream_split_deadline_ms",
 )
-SPLIT_REQUIRED = SPLIT_FIELDS[:3]
+SPLIT_REQUIRED = SPLIT_FIELDS[:4]
 #: Member machines a split may name: more than one is not built.
 SPLIT_MEMBERS_BUILT = 1
 #: model.moe_stream_split_deadline_ms unstated, and the least it may state.
@@ -105,14 +111,37 @@ SPLIT_DEADLINE_MS_FLOOR = 100
 IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 
 
+def split_member_address(text: str) -> IPAddress:
+    """A member's ``"<IP address>"``, the address it connects FROM (the member
+    dials, the primary listens: the operator, 2026-12-22); ValueError saying
+    what is wrong. An ADDRESS, never a host name: the primary takes a
+    connection from exactly it, so it names the link (a name can resolve to
+    another interface), and the catalog can read whether it is private (R5).
+    No port: the one port of a split is the primary's (SPLIT_LISTEN)."""
+    text = str(text)
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        raise ValueError(
+            f"{text!r} is not an IP address: a member is named by the address it "
+            "connects from, without a port (the port is the one the primary "
+            f"listens on, model.{SPLIT_LISTEN}) and never by a host name (it can "
+            "resolve to another link)"
+        ) from None
+    if address.is_unspecified:
+        raise ValueError(
+            f"{text!r} is the wildcard address: a member connects from one address"
+        )
+    return address
+
+
 def split_endpoint(text: str) -> Tuple[IPAddress, int]:
-    """A member's ``"<IP address>:<port>"`` as (address, port); ValueError
-    saying what is wrong. An ADDRESS, never a host name: the member binds
-    exactly it and the primary connects to exactly it, so it names the link (a
-    name can resolve to another interface, the LAN where the Thunderbolt link
-    was meant), and the catalog can read whether it is private (R5). An IPv6
-    address is written in brackets. The wildcard address is refused: a member
-    binds the one address it is named by, never every interface."""
+    """The primary's ``"<IP address>:<port>"`` (SPLIT_LISTEN) as (address,
+    port); ValueError saying what is wrong. An ADDRESS, never a host name, as
+    a member's: the primary binds exactly it and the members dial exactly it.
+    An IPv6 address is written in brackets. The wildcard address is refused:
+    the primary listens on the link to its members, never on every
+    interface."""
     text = str(text)
     host, sep, port = text.rpartition(":")
     if not sep or not host:
@@ -128,9 +157,9 @@ def split_endpoint(text: str) -> Tuple[IPAddress, int]:
         address = ipaddress.ip_address(host)
     except ValueError:
         raise ValueError(
-            f"{text!r} names {host!r}, which is not an IP address: a member is "
-            "named by the address it binds and the primary connects to (a host "
-            "name can resolve to another link)"
+            f"{text!r} names {host!r}, which is not an IP address: the "
+            "primary binds it and the members dial it (a host name can resolve "
+            "to another link)"
         ) from None
     if bracketed and address.version != 6:
         raise ValueError(f"{text!r} puts an IPv4 address in brackets")
@@ -138,10 +167,16 @@ def split_endpoint(text: str) -> Tuple[IPAddress, int]:
         raise ValueError(f"{text!r} has port {port!r}: a port is 1-65535")
     if address.is_unspecified:
         raise ValueError(
-            f"{text!r} is the wildcard address: a member binds the one address "
-            "it is named by, never every interface"
+            f"{text!r} is the wildcard address: the primary listens on the link "
+            "to its members, never on every interface"
         )
     return address, int(port)
+
+
+def endpoint_text(address: IPAddress, port: int) -> str:
+    """``<address>:<port>``, an IPv6 address in brackets."""
+    host = f"[{address}]" if address.version == 6 else str(address)
+    return f"{host}:{port}"
 
 
 @dataclass(frozen=True)
@@ -149,14 +184,8 @@ class SplitMember:
     """One member machine, as the config names it."""
 
     index: int  # its place in moe_stream_split_members, member_models and the placement file's members
-    address: IPAddress
-    port: int
+    address: IPAddress  # what it connects from
     model: Path  # its own copy of the weights, a path on that machine
-
-    @property
-    def endpoint(self) -> str:
-        host = f"[{self.address}]" if self.address.version == 6 else str(self.address)
-        return f"{host}:{self.port}"
 
 
 class SplitMembershipError(ValueError):
@@ -169,22 +198,28 @@ class Split:
     """A split streamed model as its config states it (ModelConfig.split)."""
 
     mode: SplitMode
+    listen_address: IPAddress  # the primary's own: what it binds, what a member dials
+    listen_port: int
     members: Tuple[SplitMember, ...]
     placement: Path  # absolute: a relative path is under the LLMVP directory (BASE_DIR)
     deadline_ms: int
 
+    @property
+    def listen(self) -> str:
+        return endpoint_text(self.listen_address, self.listen_port)
+
     def member_here(self, own_addresses: Iterable[str]) -> SplitMember:
         """The member this machine is, given its own interface addresses.
         Every machine of a split reads the SAME config: the primary serves it,
-        and each member is started from it. A member binds only the address
-        its entry names, so that address is its identity: its entry is the one
+        and each member is started from it. A member connects only from the
+        address its entry names, so that address is its identity: its entry is the one
         whose address is this machine's. The primary is in no entry (its
         weights are model.path, the members' are member_models)."""
         own = {ipaddress.ip_address(str(a)) for a in own_addresses}
         mine = [m for m in self.members if m.address in own]
         if len(mine) == 1:
             return mine[0]
-        named = ", ".join(m.endpoint for m in self.members)
+        named = ", ".join(str(m.address) for m in self.members)
         if not mine:
             raise SplitMembershipError(
                 f"this machine is no member of the split: none of its addresses "
@@ -192,7 +227,7 @@ class Split:
             )
         raise SplitMembershipError(
             "this machine holds the addresses of "
-            f"{', '.join(m.endpoint for m in mine)}: a member is one machine"
+            f"{', '.join(str(m.address) for m in mine)}: a member is one machine"
         )
 
 
@@ -429,15 +464,22 @@ class ModelConfig(_StrictSection):
     # THE SPLIT (2026-12-22, being built; see the block above SplitMode): a
     # second machine evaluates a fixed set of this streamed model's experts.
     # moe_stream_split is THE SWITCH: unset, the model runs here alone and no
-    # moe_stream_split_* field may be stated; set, members, member_models and
-    # placement are required (Config._validate_the_split). The operator: "if a
+    # moe_stream_split_* field may be stated; set, listen, members, member_models
+    # and placement are required (Config._validate_the_split). The operator: "if a
     # config defines a multiple machines, we need to make all members be
     # present to run the config. ... An optional config field turns on the
     # logic in python and flip other fields to required when on." So no
     # fallback: a member absent at boot refuses the boot. Flat fields, as the
     # lean's, because `extends` replaces a nested map whole.
     moe_stream_split: Optional[SplitMode] = None
-    # "<IP address>:<port>" a member machine, in order (split_endpoint).
+    # "<IP address>:<port>": the primary's own address and port, where it
+    # listens and its members dial (split_endpoint). The members dial because a
+    # Mac takes no inbound connection without its firewall's word (the operator,
+    # 2026-12-22: "The secondary side dials seems like a good fit"). Its name is
+    # SPLIT_LISTEN's.
+    moe_stream_split_listen: Optional[str] = None
+    # "<IP address>" a member machine, in order: what it connects from
+    # (split_member_address).
     moe_stream_split_members: Optional[List[str]] = None
     # Each member's own copy of the weights (its GGUF's first part), an
     # absolute path on THAT machine, in the members' order. model.path is the
@@ -867,11 +909,11 @@ class ModelConfig(_StrictSection):
     def split(self) -> Optional[Split]:
         """The split this model is served as (moe_stream_split and its fields,
         Config._validate_the_split checks them at load), or None when the
-        switch is unset. The one reader of the five fields."""
+        switch is unset. The one reader of its fields."""
         if self.moe_stream_split is None:
             return None
         members = tuple(
-            SplitMember(i, *split_endpoint(text), Path(model))
+            SplitMember(i, split_member_address(text), Path(model))
             for i, (text, model) in enumerate(
                 zip(
                     self.moe_stream_split_members,
@@ -884,8 +926,11 @@ class ModelConfig(_StrictSection):
         if not placement.is_absolute():
             placement = BASE_DIR / placement
         deadline = self.moe_stream_split_deadline_ms
+        listen_address, listen_port = split_endpoint(getattr(self, SPLIT_LISTEN))
         return Split(
             mode=self.moe_stream_split,
+            listen_address=listen_address,
+            listen_port=listen_port,
             members=members,
             placement=placement,
             deadline_ms=SPLIT_DEADLINE_MS if deadline is None else deadline,
@@ -1883,6 +1928,10 @@ class Config(_StrictSection):
                 f"{streams!r}{unset}: a split serves one stream (more through a "
                 "member is not built)"
             )
+        try:
+            split_endpoint(getattr(m, SPLIT_LISTEN))
+        except ValueError as exc:
+            raise ValueError(f"model.{SPLIT_LISTEN}: {exc}") from None
         members = m.moe_stream_split_members
         if not members:
             raise ValueError(
@@ -1891,7 +1940,7 @@ class Config(_StrictSection):
         seen: Dict[Any, str] = {}
         for i, text in enumerate(members):
             try:
-                address, _port = split_endpoint(text)
+                address = split_member_address(text)
             except ValueError as exc:
                 raise ValueError(
                     f"model.moe_stream_split_members[{i}]: {exc}"

@@ -305,6 +305,13 @@ CAP_SIGNATURES: dict[str, dict[str, tuple]] = {
     "seq_cp_tail": {
         "ouro_memory_seq_cp_tail_ok": (c_bool, [c_void_p, c_int32, c_int32, c_int32]),
     },
+    "moe_split": {
+        "ouro_split_load_error": (c_char_p, []),
+        "ouro_split_lost": (c_bool, [c_void_p]),
+        "ouro_split_report": (c_char_p, [c_void_p]),
+        "ouro_split_tree_commit": (c_char_p, []),
+        "ouro_split_tree_dirty": (c_bool, []),
+    },
 }
 
 #: libggml's device enumeration (ggml-backend.h), called through the tree's libllama, which links libggml. Not
@@ -333,6 +340,12 @@ class UnknownOption(OuroError, KeyError):
 
 class UnsupportedOption(OuroError):
     """An option this llama.cpp tree does not have."""
+
+
+class SplitLoadRefused(OuroError):
+    """A split model's load was refused by its split (capability moe_split): a member absent or not matching, or a
+    placement that is not this model's. The message is the tree's, naming the check; ``str(exc)`` alone says why.
+    """
 
 
 def backends_root() -> Path:
@@ -444,6 +457,16 @@ class Bundle:
                 }
             )
         return out
+
+    def split_tree_commit(self) -> tuple[str, bool]:
+        """(the streaming tree's commit as built into the bundle, 40 hex digits or "", and whether the build had
+        uncommitted changes): what a split's handshake compares on both machines (capability moe_split).
+        """
+        lib = self.lib
+        return (
+            (lib.ouro_split_tree_commit() or b"").decode(),
+            bool(lib.ouro_split_tree_dirty()),
+        )
 
     def caps(self) -> list[str]:
         return [k for k, bit in CAPS.items() if self.caps_bits & bit]

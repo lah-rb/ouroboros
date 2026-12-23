@@ -323,6 +323,93 @@ def test_a_function_exported_with_a_capability_is_bound_only_with_it():
     assert ctx.memory_seq_cp_tail_ok(0, 2, 1897) is True and asked == [(0, 2, 1897)]
 
 
+class _SplitLib:
+    """The shim's functions a model load calls, on a bundle with or without the split."""
+
+    def __init__(self, handle=None, load_error=b"", report=b"{}", lost=False):
+        self.handle, self.load_error = handle, load_error
+        self.report, self.lost = report, lost
+        self.set = []
+
+    def __getattr__(self, name):
+        if name.startswith("ouro_params_set_"):
+            return lambda h, key, v: self.set.append((key.decode(), v)) or 0
+        return {
+            "ouro_params_new": lambda kind: 1,
+            "ouro_params_free": lambda h: None,
+            "ouro_model_free": lambda h: None,
+            "ouro_model_load": lambda path, p: self.handle,
+            "ouro_model_int": self._n_vocab,
+            "ouro_split_load_error": lambda: self.load_error,
+            "ouro_split_lost": lambda h: self.lost,
+            "ouro_split_report": lambda h: self.report,
+        }[name]
+
+    @staticmethod
+    def _n_vocab(h, key, ok):
+        ok._obj.value = True
+        return 8
+
+
+def _on_lib(monkeypatch, lib, caps=("moe_split",)):
+    from types import SimpleNamespace
+
+    from ouro_llama import core
+
+    bundle = SimpleNamespace(
+        lib=lib, has=lambda cap: cap in caps, last_error=lambda: "failed to load model"
+    )
+    monkeypatch.setattr(core, "loaded", lambda: bundle)
+    return core
+
+
+def test_a_split_that_refused_the_load_says_why(monkeypatch):
+    """The shim's own error only says the load failed; the split's names the check. A bundle without the split has no
+    such function, and a load the split did not refuse keeps the shim's error."""
+    from ouro_llama import OuroError, SplitLoadRefused
+
+    why = "split member 192.0.2.20:9900 refused: MEMBER_ABSENT: the member did not dial"
+    core = _on_lib(monkeypatch, _SplitLib(load_error=why.encode()))
+    with pytest.raises(SplitLoadRefused) as err:
+        core.Model("/m.gguf")
+    assert str(err.value) == why
+    for lib, caps in (
+        (_SplitLib(load_error=b""), ("moe_split",)),
+        (_SplitLib(load_error=why.encode()), ()),
+    ):
+        core = _on_lib(monkeypatch, lib, caps)
+        with pytest.raises(OuroError, match="^failed to load model$") as err:
+            core.Model("/m.gguf")
+        assert not isinstance(err.value, SplitLoadRefused)
+
+
+def test_a_model_reports_its_split(monkeypatch):
+    lib = _SplitLib(handle=7, report=b'{"state": "lost"}', lost=True)
+    model = _on_lib(monkeypatch, lib).Model(
+        "/m.gguf",
+        {"moe_stream_split": "activations", "moe_stream_split_deadline_ms": 500},
+    )
+    assert model.split_lost() is True
+    assert model.split_report() == {"state": "lost"}
+    assert lib.set == [
+        ("moe_stream_split", b"activations"),
+        ("moe_stream_split_deadline_ms", 500),
+    ]
+
+
+def test_a_lost_member_is_a_decode_error_of_its_own_code():
+    from types import SimpleNamespace
+
+    from ouro_llama.core import DECODE_MEMBER_LOST, Context, DecodeError
+
+    ctx = Context.__new__(Context)
+    ctx.h, ctx.lib = object(), SimpleNamespace(ouro_decode=lambda c, b: -4)
+    with pytest.raises(DecodeError, match="split member") as err:
+        ctx.decode(SimpleNamespace(h=object()))
+    assert err.value.rc == DECODE_MEMBER_LOST == -4
+    ctx.h = None
+
+
 def test_a_second_bundle_in_one_process_is_refused(tmp_path, monkeypatch):
     """Two libggml copies in one process would collide: once a bundle is
     loaded, naming another is an error, naming the same one (or none) is the

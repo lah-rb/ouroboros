@@ -304,6 +304,8 @@ class LlamaCppBackend:
         # request waiting for a seat ends at once (_wait_for_seat).
         self._shut_down = asyncio.Event()
         self._primary_instance: Any = None  # Owns the model weights
+        # the live split of a split model (inference/split_link.SplitWatch)
+        self._split_watch: Any = None
         # The idle seats (SeqSlot), handed out by acquire_instance. None until
         # initialize() has warmed the engine, and again after shutdown().
         self._pool_queue: Optional[asyncio.Queue] = None
@@ -763,39 +765,23 @@ class LlamaCppBackend:
             n_rs_seq=self._rs_ring(),
         )
 
-    def _refuse_a_split_this_bundle_cannot_serve(self) -> None:
+    def _split_preflight(self) -> None:
         """A split config (model.moe_stream_split) loads only on a bundle that
-        has the split: capability moe_split, the shim's OURO_CAP_MOE_SPLIT.
-        Any other is refused before the model loads, naming the capability, so
-        a split config never runs unsplit. No bundle has it yet (2026-12-22:
-        the tree's split and the shim's options for it come after the config),
-        so every split config is refused here until one does."""
-        m = self.config.model
-        if m.moe_stream_split is None:
+        has the split and with every member present and matching
+        (inference/split_link.py), checked here before the model loads. Any
+        failure refuses the boot, by name: a split config never runs unsplit."""
+        if self.config.model.split is None:
             return
-        from inference.llama_compat import ouro_module
-        from ouro_llama import UnsupportedOption
+        from inference.split_link import bundle_with_the_split, preflight
 
-        bundle = ouro_module().loaded()
-        if bundle.has("moe_split"):
-            return
-        man = getattr(bundle, "manifest", None) or {}
-        raise UnsupportedOption(
-            f"{m.name}: model.moe_stream_split {m.moe_stream_split!r} needs a "
-            "bundle with the split (capability moe_split, the shim's "
-            f"OURO_CAP_MOE_SPLIT), and this process's bundle "
-            f"{getattr(getattr(bundle, 'path', None), 'name', '?')} "
-            f"({man.get('tree', '?')} @ {str(man.get('commit', '?'))[:12]}) does "
-            "not have it. A split config never runs unsplit: name a bundle "
-            "built with the split (model.ouro_bundle), or serve the base this "
-            "config extends"
-        )
+        answer = preflight(self.config, bundle_with_the_split(self.config.model))
+        log.info("🔗 %s", answer.line())
 
     def _create_primary_instance(self) -> Any:
         """Create the primary Llama instance that owns the model weights."""
         from inference.llama_compat import llama_class
 
-        self._refuse_a_split_this_bundle_cannot_serve()
+        self._split_preflight()
         Llama = llama_class()
         self._apply_bundle_env()
 
@@ -1758,6 +1744,7 @@ class LlamaCppBackend:
                 spec_max_streams=self.config.model.speculative_max_streams,
                 draft_scheme=scheme,
                 on_unservable=self._declare_unservable,
+                split=self._split_watch,
                 # Cells the engine cannot see: the snapshot band lives in the
                 # backend's registry, and under kv_unified those pins are free
                 # until their source seat is cleared -- then they are not.
@@ -2053,6 +2040,10 @@ class LlamaCppBackend:
         """
         if self._primary_instance is None:
             return {"refreshed": 0, "reason": reason, "status": "not_initialized"}
+        if self._split_member_lost():
+            # Parked for a restart: the context is sound and a new one could
+            # not decode its heads without the member.
+            return {"refreshed": 0, "reason": reason, "status": "split_member_lost"}
         started = time.perf_counter()
         # One rebuild at a time (_rebuild_lock): a recovery refresh and the
         # proactive loop must not rebuild the shared context under each other.
@@ -2170,6 +2161,9 @@ class LlamaCppBackend:
                 log.exception("💥 proactive refresh attempt failed — loop continues")
                 await asyncio.sleep(self._refresh_backoff_s)
 
+    def _split_member_lost(self) -> bool:
+        return self._split_watch is not None and self._split_watch.lost()
+
     def _refresh_decision(self) -> Optional[str]:
         """Should the proactive refresh fire now? None = no.
 
@@ -2186,6 +2180,8 @@ class LlamaCppBackend:
             # is not counted below, so "idle" would be a lie. Re-check next
             # tick rather than queue a second rebuild behind it.
             return None
+        if self._split_member_lost():
+            return None  # parked until a restart (refresh_context)
         idle = self._checked_out == 0 and self._active_generations == 0
         since = self._h_requests_since_refresh
         now = time.monotonic()
@@ -3378,6 +3374,11 @@ class LlamaCppBackend:
 
         # Create the primary instance (loads model weights once).
         self._primary_instance = self._create_primary_instance()
+        split = self.config.model.split
+        if split is not None:
+            from inference.split_link import SplitWatch
+
+            self._split_watch = SplitWatch(self._primary_instance._model, split)
         self._check_projector_device()
         self._settle_session_strategy()
         await run_in_threadpool(self._warm_batched)
@@ -3453,7 +3454,11 @@ class LlamaCppBackend:
         self._vision_encoder_pool = None
         self._head_encoder = None
 
-        # Free the primary instance (model + context).
+        # Free the primary instance (model + context). Health may be reading the
+        # split's report from another thread: from here it no longer can.
+        if self._split_watch is not None:
+            self._split_watch.detach()
+            self._split_watch = None
         if self._primary_instance is not None:
             try:
                 self._primary_instance.close()
@@ -4998,6 +5003,11 @@ class LlamaCppBackend:
             info["kv_pool_tokens"] = engine_health.get("kv_pool_tokens")
             if engine_health.get("engine_fatal"):
                 info["status"] = "error"
+            if self._split_watch is not None:
+                try:
+                    info["split"] = self._split_watch.health()
+                except Exception:  # noqa: BLE001 — health must never fail on telemetry
+                    log.warning("health: the split is unreadable", exc_info=True)
             # SEAT INTEGRITY (2026-10-10): a doubly-issued seat ran 5.5 h
             # with health "ok". Refused clears and dropped stale releases
             # are its fingerprints -- both stay near zero on a sound pool.

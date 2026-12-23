@@ -79,6 +79,7 @@ def run_tests():
 # Each flag hands every OTHER argument to its module's own parser, so
 # `llmvp.py --slot-sweep --help` lists the tool's options. Each value is the tool's module,
 # imported from llmvp/.
+# 2026-12-22: --split-check runs a split config's boot preflight alone (inference/split_link.py).
 TOOL_FLAGS = {
     "--pack-experts": "onboarding.expert_pack",
     "--stream-gate": "onboarding.stream_gate",
@@ -92,6 +93,7 @@ TOOL_FLAGS = {
     "--collect-training": "training.collect",
     "--benchmark": "benchmarks.streaming",
     "--check-configs": "core.catalog_rules",
+    "--split-check": "inference.split_link",
 }
 
 

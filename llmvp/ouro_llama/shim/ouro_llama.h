@@ -63,7 +63,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_MTMD_DEVICE    (1ull << 13) // the mtmd "device" option: the projector on a named ggml device
 #define OURO_CAP_SEQ_CP_APPLIED (1ull << 14) // ouro_memory_seq_cp is complete when it returns (llama_memory_update)
 #define OURO_CAP_SEQ_CP_TAIL    (1ull << 15) // ouro_memory_seq_cp_tail_ok is exported: a tail copy between two streams
-#define OURO_CAP_MOE_SPLIT      (1ull << 16) // moe_stream_split_* options: a model split across machines (no shim sets it yet)
+#define OURO_CAP_MOE_SPLIT      (1ull << 16) // moe_stream_split_* options and ouro_split_*: a streamed model split across machines
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -119,6 +119,19 @@ OURO_API const char * ouro_model_chat_template(const ouro_model * m, const char 
 // DFlash / MTP targets (OURO_CAP_LLAMA_EXT): the layer ids a drafter reads; returns the count, copies up to n
 OURO_API int32_t      ouro_model_target_layer_ids(const ouro_model * m, int32_t * out, int32_t n);
 
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report
+// OURO_CAP_MOE_SPLIT (exported only with it): a streamed model split across machines (the model options
+// moe_stream_split, moe_stream_split_members, moe_stream_split_placement and moe_stream_split_deadline_ms; the tree's
+// src/llama-moe-split.h). The load is refused unless the member dials in and matches; a member lost later is terminal
+// for the model, and ouro_decode then returns -4 (LLAMA_DECODE_MEMBER_LOST) every time.
+// Returned strings are the calling thread's, valid until its next call of the same function.
+OURO_API const char * ouro_split_load_error(void);              // why this thread's last model load was refused by its split ("" if it was not)
+OURO_API bool         ouro_split_lost(const ouro_model * m);    // a cheap read, for an idle server to poll; false without a split
+OURO_API const char * ouro_split_report(const ouro_model * m);  // JSON: the split's state, failure and counters ("{}" without a split)
+OURO_API const char * ouro_split_tree_commit(void);             // the tree's commit as built (40 hex, "" outside a checkout): both machines' must match
+OURO_API bool         ouro_split_tree_dirty(void);              // the build had uncommitted changes, so that commit does not name it
+#endif
+
 // ---- vocab --------------------------------------------------------------------------------------------------------
 // special tokens by name: bos, eos, eot, sep, nl, pad, mask, fim_pre, fim_suf, fim_mid, fim_pad, fim_rep, fim_sep
 // (-1 if the vocab has none)
@@ -146,7 +159,8 @@ OURO_API void           ouro_set_embeddings(ouro_context * c, bool v);
 OURO_API void           ouro_set_n_threads(ouro_context * c, int32_t n_threads, int32_t n_threads_batch);
 OURO_API void           ouro_synchronize(ouro_context * c);
 
-// llama_decode / llama_encode's status as returned (0 ok, 1 no KV slot, 2 aborted, < 0 fatal)
+// llama_decode / llama_encode's status as returned (0 ok, 1 no KV slot, 2 aborted, < 0 fatal; -4 a split's member is
+// lost, OURO_CAP_MOE_SPLIT)
 OURO_API int32_t        ouro_decode(ouro_context * c, ouro_batch * b);
 OURO_API int32_t        ouro_encode(ouro_context * c, ouro_batch * b);
 OURO_API float *        ouro_get_logits(ouro_context * c);
