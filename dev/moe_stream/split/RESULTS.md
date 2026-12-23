@@ -668,4 +668,29 @@ The arms with the member come out within 11 %, on the low side but for one, the 
 - On other text following is still worth +8.9 % under the lean, because the fixed set fits it badly.
 - With 4.5 ms a read the section is worth +6.4 / +9.4 % exact, not +7.6 / +10.3 %.
 
-**So the section is not worth building for a split that runs with a lean, and a trained head less so.** Following is built; it is worth having where the text is not Ouroboros's, or the serving is exact.
+**Withdrawn on 2026-12-23, 05:50, after the card window below: the two lines under a lean.** +2.3 % for following read +11.8 % on the cards, so neither it nor the section's +2.9 % is a measured result, and "do not build the section" does not follow from this table. The
+case against the section on cost and risk is made apart, below.
+
+### A long turn under the favoured lean (`lean1`, 2026-12-23, 05:28 to 05:39), and what the replay missed
+
+12 slots, 114,688, favoured lean 0.5, 2,048 tokens of a coding turn:
+
+| | tok/s | experts a layer visit | misses a visit | stall a visit, ms |
+|---|---|---|---|---|
+| fixed set | **7.72** (registered 7.8) | 4.85 | 1.33 | 0.92 |
+| following | **8.64** (registered +2 %, -2 to +6) | 6.05 | 0.90 | 0.65 |
+
++11.8 %, outside the band. 4,385 swaps, 25.9 ms of waiting in all.
+
+- **The two arms did not write the same text.** A lean's routing depends on what is held, so they part at token 88, and each is one text of its own. The +11.8 % is therefore between two texts. Exact arms do not have this problem.
+- **The registered +2 % was a mean over texts that hid their spread.** By text the replay gives -0.3 to +10.2 % on MiMo's turns (thinking -0.3 to +3.6, code +10.2) and +1.4 to +14.7 % elsewhere. The band I put on one run was too narrow for that. The card's text is nearly all thinking, though, where the replay
+  is lowest, so the spread alone does not explain it.
+- **The clock is not the cause:** the loads really fell, by 0.43 a visit, where the replay's mean turn lost 0.12.
+- **The feedback is a real gap, of unknown size.** The replay chooses each visit's experts again by the lean and lets the set follow those choices, but from the logits of the exact run: it never sees that a leaned layer changes the next layers' inputs, nor the text. For a fixed set that costs little: the member's share on the
+  lean stage's texts replays as 4.06 and 4.03 experts a visit against 3.61 and 4.22 on the cards. With a set that follows nothing has checked it.
+- **What the replay can judge under a lean:** a fixed set's share and, roughly, speed. **What it cannot:** any gain from a set that moves, following and the section alike.
+
+`follow_paired.py` settles which it is: each of the two texts forced on the other set, and on the exact split.
+
+**The section, argued without that number.** It would cost a message a layer, a lookahead two and three layers deep in the graph and a read in every layer's time. A read beside the working member takes 4 to 6 ms, two layers under the lean take about 3.5, so its guesses would have to come from three or four layers ahead, where they are right half
+the time. And following already takes the member's share to 6 of 8 experts. That is a reason to wait for the paired result, not a measurement.
