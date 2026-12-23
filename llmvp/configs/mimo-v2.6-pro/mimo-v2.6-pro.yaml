@@ -26,7 +26,10 @@ cache_strategy: windowed_batched
 model:
   name: "mimo-v2.6-pro"
   family: "mimo2"
-  path: /mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  # On the first drive since 2026-12-22: the stripe's second copy of the GGUF was deleted that day after a
+  # byte-for-byte compare of all seven parts, so the stripe holds only this model's pack (PACKED, below);
+  # /mnt/stream/mimo-v2.6-pro-rl is now a symlink to this directory.
+  path: /mnt/rockolmo/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
   # 32k, not the measured 8k: Ouroboros reserves 8,192 tokens for a turn's output, so at 8k it had no
   # room for any prompt (its first tier arm, 2026-12-01: "0 used + 8192 reserve + 0 static of a 8192
   # window", a 12.5k research prompt refused). The full-attention KV (10 layers) costs ~51 KB a token,

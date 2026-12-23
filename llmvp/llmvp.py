@@ -76,12 +76,14 @@ def run_tests():
 # streaming benchmark against a running server (benchmarks/streaming.py).
 # 2026-12-20 (operator: a catalog-rules test plus a flag): --check-configs runs the catalog rules
 # (core/catalog_rules.py) over every live config, the same function tests/test_config_catalog_rules.py runs.
+# 2026-12-22: --single-copy (onboarding/single_copy.py) packs a model's experts and keeps no second copy of them.
 # Each flag hands every OTHER argument to its module's own parser, so
 # `llmvp.py --slot-sweep --help` lists the tool's options. Each value is the tool's module,
 # imported from llmvp/.
 # 2026-12-22: --split-check runs a split config's boot preflight alone (inference/split_link.py).
 TOOL_FLAGS = {
     "--pack-experts": "onboarding.expert_pack",
+    "--single-copy": "onboarding.single_copy",
     "--stream-gate": "onboarding.stream_gate",
     "--ppl-gate": "onboarding.ppl_gate",
     "--parity": "onboarding.parity",

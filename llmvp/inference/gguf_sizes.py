@@ -11,10 +11,14 @@ from __future__ import annotations
 import glob
 import os
 import re
+import struct
 from typing import Any, Callable, Mapping
 
 #: a part of a split model: ``<stem>-NNNNN-of-MMMMM.gguf``
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
+
+#: the key of a TRUNK, a GGUF whose routed experts are in their pack only (onboarding/single_copy.py): their names
+ELIDED_NAMES = "moe_pack.elided.name"
 
 _HEADERS: dict = {}
 
@@ -196,3 +200,15 @@ def streamed_expert_bytes(path: str, split_count: Any = None) -> int:
         return total
     except Exception:  # noqa: BLE001 — sizing must never block a load
         return 0
+
+
+def trunk_part(path: str) -> str | None:
+    """The first part of ``path`` that is a trunk's (its experts are in their pack only: ELIDED_NAMES); None for an
+    ordinary model, and for a file this header reader cannot read, which the loader then refuses itself.
+    """
+    from onboarding.gguf_geometry import read_kv
+
+    try:
+        return next((p for p in split_parts(path) if ELIDED_NAMES in read_kv(p)), None)
+    except (OSError, ValueError, struct.error):
+        return None

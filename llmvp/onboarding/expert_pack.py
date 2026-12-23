@@ -36,31 +36,144 @@ HERE = Path(__file__).resolve().parent
 BUILD = Path.home() / "tmp/moe_stripe/moe_pack"
 
 
-def tensors(model: Path) -> dict:
-    """{layer: [(tensor name, part, data offset, bytes an expert, n_expert, split axis, bytes a column), ...] in name order}.
+#: what the tensor split cuts a feed-forward width in multiples of (llama-model.cpp, get_split_granularity: the lcm of
+#: 128 and the type's block of 32)
+CARD_CUT = 128
 
-    The tensor split (llama-model.cpp) cuts ffn_down_exps on axis 0 and the gate and up weights on axis 1.
+
+def layer_entry(name: str, part: str, offset: int, ne: tuple, n_bytes: int) -> tuple:
+    """(tensor name, part, data offset, bytes an expert, n_expert, split axis, bytes a column): one expert weight as
+    the encoder takes it. The tensor split (llama-model.cpp) cuts ffn_down_exps on axis 0, the gate and up on axis 1.
+    Exits, naming the tensor, on a width that split does not halve: it follows from the model alone, not from the slots.
     """
+    n = int(ne[2])
+    axis = 0 if "ffn_down_exps" in name else 1
+    width = int(ne[axis])
+    if width % (2 * CARD_CUT):
+        first = width // 2 // CARD_CUT * CARD_CUT
+        sys.exit(
+            f"{name}: a feed-forward width of {width} is not cut in halves by two cards (they take whole {CARD_CUT}s: "
+            f"{first} and {width - first}), and a pack holds an expert as two halves: no pack of this model can be "
+            f"decoded on the cards"
+        )
+    col = int(ne[0]) // 32 * 17  # MXFP4: 17 bytes for 32 weights
+    return name, part, int(offset), int(n_bytes) // n, n, axis, col
+
+
+def tensors(model: Path) -> dict:
+    """{layer: [layer_entry, ...] in name order}."""
     out: dict = {}
     parts = sorted(model.glob("*.gguf")) if model.is_dir() else [model]
     for part in parts:
         for t in GGUFReader(part).tensors:
             if "_exps." in t.name and t.tensor_type.name == "MXFP4":
-                n = int(t.shape[-1])
-                axis = 0 if "ffn_down_exps" in t.name else 1
-                col = int(t.shape[0]) // 32 * 17  # MXFP4: 17 bytes for 32 weights
                 out.setdefault(int(t.name.split(".")[1]), []).append(
-                    (
-                        t.name,
-                        str(part),
-                        int(t.data_offset),
-                        int(t.n_bytes) // n,
-                        n,
-                        axis,
-                        col,
-                    )
+                    layer_entry(t.name, str(part), t.data_offset, t.shape, t.n_bytes)
                 )
     return {layer: sorted(v) for layer, v in sorted(out.items())}
+
+
+def build_encoder() -> Path:
+    """moe_pack.cpp, compiled into BUILD."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    exe = BUILD / "moe_pack"
+    subprocess.run(
+        [
+            "g++",
+            "-O3",
+            "-march=native",
+            "-std=c++17",
+            "-o",
+            str(exe),
+            str(HERE / "moe_pack.cpp"),
+            "-lpthread",
+        ],
+        check=True,
+    )
+    return exe
+
+
+def _encoder(
+    exe: Path,
+    mode: list,
+    dest: Path,
+    layer: int,
+    ts: list,
+    sample_step: int,
+    threads: int,
+    fmt: int,
+) -> dict:
+    cmd = [str(exe), *mode, str(dest), str(layer), str(ts[0][4]), str(ts[0][3])]
+    cmd += [str(sample_step), str(threads), str(fmt)]
+    for _, part, off, _, _, axis, col in ts:
+        cmd += [part, str(off), str(axis), str(col)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(
+            f"layer {layer}: moe_pack{' --verify' if mode else ''} refused {dest} (exit {r.returncode}): "
+            f"{r.stderr.strip()[-600:]}"
+        )
+    return json.loads(r.stdout)
+
+
+def pack_layer(
+    exe: Path,
+    out: Path,
+    layer: int,
+    ts: list,
+    sample_step: int,
+    threads: int,
+    fmt: int,
+) -> dict:
+    """Write out/blk.<layer>.pack (under a .tmp name until it is whole) and return its manifest record."""
+    if len({t[3] for t in ts}) != 1 or len({t[4] for t in ts}) != 1:
+        sys.exit(f"layer {layer}: its expert tensors differ in size")
+    dest = out / f"blk.{layer}.pack"
+    tmp = Path(f"{dest}.tmp")
+    t0 = time.time()
+    r = _encoder(exe, [], tmp, layer, ts, sample_step, threads, fmt)
+    tmp.rename(dest)
+    r.update(
+        seconds=round(time.time() - t0, 1),
+        weights=[
+            {
+                "name": t[0],
+                "part": Path(t[1]).name,
+                "offset": t[2],
+                "axis": t[5],
+                "col_bytes": t[6],
+            }
+            for t in ts
+        ],
+    )
+    return r
+
+
+def verify_layer(
+    exe: Path, out: Path, layer: int, ts: list, threads: int, fmt: int
+) -> dict:
+    """Decode out/blk.<layer>.pack as it is on disk and compare every byte with the GGUF; exits when one differs."""
+    dest = out / f"blk.{layer}.pack"
+    return _encoder(exe, ["--verify"], dest, layer, ts, 1, threads, fmt)
+
+
+def write_manifest(path: Path, manifest: dict) -> None:
+    """The manifest, replaced whole and on the disk when this returns: an interruption leaves the old or the new one."""
+    tmp = Path(f"{path}.tmp")
+    with open(tmp, "w") as f:
+        f.write(json.dumps(manifest, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    fsync_dir(path.parent)
+
+
+def fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def main() -> None:
@@ -93,70 +206,29 @@ def main() -> None:
             f".gguf parts (every part is read), or one file that holds the experts itself; a split's first part "
             f"alone holds none."
         )
-    BUILD.mkdir(parents=True, exist_ok=True)
-    exe = BUILD / "moe_pack"
-    subprocess.run(
-        [
-            "g++",
-            "-O3",
-            "-march=native",
-            "-std=c++17",
-            "-o",
-            str(exe),
-            str(HERE / "moe_pack.cpp"),
-            "-lpthread",
-        ],
-        check=True,
-    )
-    a.out.mkdir(parents=True, exist_ok=True)
-    want = [int(x) for x in a.layers.split(",")] if a.layers else list(table)
     manifest = a.out / "manifest.json"
     done = (
         json.loads(manifest.read_text())
         if manifest.exists()
         else {"model": str(a.model), "format": a.format, "layers": {}}
     )
+    if "single_copy" in done:
+        sys.exit(
+            f"{a.out}: this pack is (or is becoming) the only copy of its experts (llmvp.py --single-copy); "
+            f"it is not packed over"
+        )
+    exe = build_encoder()
+    a.out.mkdir(parents=True, exist_ok=True)
+    want = [int(x) for x in a.layers.split(",")] if a.layers else list(table)
     assert (
         done.get("format", 1) == a.format
     ), f"{a.out} holds format {done.get('format', 1)} files"
     for layer in want:
-        ts = table[layer]
-        assert (
-            len({t[3] for t in ts}) == 1 and len({t[4] for t in ts}) == 1
-        ), f"layer {layer}: its expert tensors differ in size"
-        dest = a.out / f"blk.{layer}.pack"
-        cmd = [
-            str(exe),
-            str(dest) + ".tmp",
-            str(layer),
-            str(ts[0][4]),
-            str(ts[0][3]),
-            str(a.sample_step),
-            str(a.threads),
-            str(a.format),
-        ]
-        for _, part, off, _, _, axis, col in ts:
-            cmd += [part, str(off), str(axis), str(col)]
-        t0 = time.time()
-        r = json.loads(
-            subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
-        )
-        (Path(str(dest) + ".tmp")).rename(dest)
-        r.update(
-            seconds=round(time.time() - t0, 1),
-            weights=[
-                {
-                    "name": t[0],
-                    "part": Path(t[1]).name,
-                    "offset": t[2],
-                    "axis": t[5],
-                    "col_bytes": t[6],
-                }
-                for t in ts
-            ],
+        r = pack_layer(
+            exe, a.out, layer, table[layer], a.sample_step, a.threads, a.format
         )
         done["layers"][str(layer)] = r
-        manifest.write_text(json.dumps(done, indent=1))
+        write_manifest(manifest, done)
         print(
             f"{time.strftime('%H:%M:%S')} layer {layer}: packed / raw {r['packed'] / r['raw']:.4f}, file {r['file'] / 1e9:.2f} GB, {r['seconds']} s",
             flush=True,

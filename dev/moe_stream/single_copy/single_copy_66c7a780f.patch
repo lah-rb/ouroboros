@@ -1,0 +1,601 @@
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index 99ed60ed2..5e7c61ae9 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -534,6 +534,65 @@ namespace GGUFMeta {
+     template bool llama_model_loader::get_key_or_arr<std::array<float,    512>>(enum llm_kv kid, std::array<float,    512> & result, uint32_t n, bool required);
+ 
+ 
++void llama_model_loader::add_elided(const struct gguf_context * gguf_ctx, const std::string & path) {
++    auto arr = [&](const char * key, enum gguf_type type) -> int64_t {
++        const int64_t kid = gguf_find_key(gguf_ctx, key);
++        if (kid < 0 || gguf_get_kv_type(gguf_ctx, kid) != GGUF_TYPE_ARRAY || gguf_get_arr_type(gguf_ctx, kid) != type) {
++            throw std::runtime_error(format("%s: a trunk without a valid %s", path.c_str(), key));
++        }
++        return kid;
++    };
++    if (gguf_find_key(gguf_ctx, "moe_pack.elided.name") < 0) {
++        return;
++    }
++    const int64_t k_name = arr("moe_pack.elided.name",      GGUF_TYPE_STRING);
++    const int64_t k_type = arr("moe_pack.elided.type",      GGUF_TYPE_UINT32);
++    const int64_t k_ne   = arr("moe_pack.elided.ne",        GGUF_TYPE_UINT64); // four a tensor
++    const int64_t k_offs = arr("moe_pack.elided.offset",    GGUF_TYPE_UINT64);
++    const int64_t k_head = arr("moe_pack.elided.pack_head", GGUF_TYPE_UINT64);
++    const size_t n = gguf_get_arr_n(gguf_ctx, k_name);
++    if (gguf_get_arr_n(gguf_ctx, k_type) != n || gguf_get_arr_n(gguf_ctx, k_ne) != 4*n ||
++        gguf_get_arr_n(gguf_ctx, k_offs) != n || gguf_get_arr_n(gguf_ctx, k_head) != n) {
++        throw std::runtime_error(format("%s: a trunk whose moe_pack.elided.* lists differ in length", path.c_str()));
++    }
++    const auto * type = (const uint32_t *) gguf_get_arr_data(gguf_ctx, k_type);
++    const auto * ne   = (const uint64_t *) gguf_get_arr_data(gguf_ctx, k_ne);
++    const auto * offs = (const uint64_t *) gguf_get_arr_data(gguf_ctx, k_offs);
++    const auto * head = (const uint64_t *) gguf_get_arr_data(gguf_ctx, k_head);
++
++    ggml_init_params params = {
++        /*.mem_size   =*/ ggml_tensor_overhead()*(n + 1),
++        /*.mem_buffer =*/ NULL,
++        /*.no_alloc   =*/ true,
++    };
++    ggml_context * ctx = ggml_init(params);
++    if (ctx == nullptr) {
++        throw std::runtime_error(format("%s: failed to create ggml context", __func__));
++    }
++    contexts.emplace_back(ctx);
++    for (size_t i = 0; i < n; i++) {
++        const std::string name = gguf_get_arr_str(gguf_ctx, k_name, i);
++        if (type[i] >= GGML_TYPE_COUNT || ggml_blck_size((ggml_type) type[i]) == 0 || name.size() >= GGML_MAX_NAME ||
++            weights_map.find(name) != weights_map.end()) {
++            throw std::runtime_error(format("%s: a trunk that names tensor '%s' twice or with an unknown type", path.c_str(), name.c_str()));
++        }
++        const int64_t dims[4] = { (int64_t) ne[4*i], (int64_t) ne[4*i + 1], (int64_t) ne[4*i + 2], (int64_t) ne[4*i + 3] };
++        ggml_tensor * t = ggml_new_tensor(ctx, (ggml_type) type[i], 4, dims);
++        ggml_set_name(t, name.c_str());
++        n_elements += ggml_nelements(t);
++        n_bytes    += ggml_nbytes(t);
++        weights_map.emplace(name, llama_tensor_weight((size_t) offs[i], head[i], t));
++    }
++}
++
++void llama_model_loader::require_bytes(const llama_tensor_weight & w) {
++    if (w.elided) {
++        throw std::runtime_error(format(
++            "tensor '%s' has no bytes in this GGUF: it is a trunk, whose experts are in their pack only. Load it with MoE expert "
++            "streaming (fewer slots than experts) and LLAMA_MOE_STREAM_PACKED naming that pack", ggml_get_name(w.tensor)));
++    }
++}
++
+ llama_model_loader::llama_model_loader(
+         struct gguf_context * meta,
+         llama_model_set_tensor_data_t set_tensor_data,
+@@ -598,6 +657,7 @@ llama_model_loader::llama_model_loader(
+             n_bytes    += ggml_nbytes(cur);
+             weights_map.emplace(tensor_name, llama_tensor_weight(files.back().get(), 0, metadata, cur));
+         }
++        add_elided(metadata, fname);
+         auto paths = splits;
+         uint16_t n_split = 0;
+         size_t n_backbone = 1;
+@@ -738,6 +798,7 @@ llama_model_loader::llama_model_loader(
+                 n_bytes    += ggml_nbytes(cur);
+                 weights_map.emplace(tensor_name, llama_tensor_weight(files.back().get(), file_idx, ctx_gguf.get(), cur));
+             }
++            add_elided(ctx_gguf.get(), fname_split);
+         }
+ 
+         if (n_skipped > 0) {
+@@ -799,6 +860,7 @@ llama_model_loader::llama_model_loader(
+             n_bytes    += ggml_nbytes(cur);
+             weights_map.emplace(tensor_name, llama_tensor_weight(files.back().get(), 0, metadata, cur));
+         }
++        add_elided(metadata, "(file*)");
+     } else {
+         get_key(llm_kv(LLM_KV_GENERAL_ARCHITECTURE), arch_name, false);
+         llm_kv = LLM_KV(llm_arch_from_string(arch_name));
+@@ -807,6 +869,11 @@ llama_model_loader::llama_model_loader(
+     n_kv      = gguf_get_n_kv(metadata);
+     n_tensors = weights_map.size();
+ 
++    const auto n_elided = std::count_if(weights_map.begin(), weights_map.end(), [](const auto & it) { return it.second.elided; });
++    if (n_elided > 0) {
++        LLAMA_LOG_INFO("%s: this GGUF is a trunk: %d of its %d tensors are in their expert pack only\n", __func__, (int) n_elided, n_tensors);
++    }
++
+     fver = (enum llama_fver) gguf_get_version(metadata);
+ 
+     LLAMA_LOG_INFO("%s: loaded meta data with %d key-value pairs and %d tensors from %s (version %s)\n",
+@@ -1505,6 +1572,10 @@ struct ggml_tensor * llama_model_loader::create_tensor(
+         return NULL;
+     }
+ 
++    if (!(flags & (TENSOR_STREAMED | TENSOR_SKIP))) {
++        require_bytes(require_weight(tn.str().c_str()));
++    }
++
+     if (flags & TENSOR_READ_LAZY) {
+         // the decision must not depend on the load mode, or the memory-fit pass (no_alloc, no mmap)
+         is_lazy = lazy.add(tn.str(), cur, no_alloc ? nullptr : &require_weight(tn.str().c_str()));
+@@ -1712,12 +1783,13 @@ std::vector<llama_model_loader::mapping_range> llama_model_loader::get_mapping_r
+ }
+ 
+ void llama_model_loader::unmap_weight(const llama_tensor_weight & w) const {
+-    if (!use_mmap) { return; }
++    if (!use_mmap || w.elided) { return; }
+     mappings.at(w.idx)->unmap_fragment(w.offs, w.offs + ggml_nbytes(w.tensor));
+ }
+ 
+ const void * llama_model_loader::load_data_range(const llama_tensor_weight & w, size_t offs, size_t size, void * buf) const {
+     GGML_ASSERT(offs + size <= ggml_nbytes(w.tensor));
++    require_bytes(w);
+ 
+     const void * data = buf;
+ 
+@@ -1878,6 +1950,7 @@ bool llama_model_loader::load_all_data(
+             // this can happen with split experts models
+             continue;
+         }
++        require_bytes(*weight);
+ 
+         if (progress_callback) {
+             if (!progress_callback((float) size_done / size_data, progress_callback_user_data)) {
+diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
+index 3e8dbce95..3434ae351 100644
+--- a/src/llama-model-loader.h
++++ b/src/llama-model-loader.h
+@@ -41,6 +41,15 @@ struct llama_model_loader {
+ 
+         ggml_tensor * tensor;
+ 
++        // a trunk (add_elided): this tensor's bytes are in the expert pack only. No file holds them, so idx names
++        // none, offs is where they were in the source GGUF (the pack knows its weights by it) and pack_head is the
++        // FNV-1a 64 of the head of the layer's pack file, the one pack this trunk was made with
++        bool     elided    = false;
++        uint64_t pack_head = 0;
++
++        llama_tensor_weight(size_t source_offs, uint64_t pack_head, ggml_tensor * tensor)
++            : idx(UINT16_MAX), offs(source_offs), tensor(tensor), elided(true), pack_head(pack_head) {}
++
+         llama_tensor_weight(const llama_file * file, uint16_t idx, const struct gguf_context * gguf_ctx, ggml_tensor * tensor) : idx(idx), tensor(tensor) {
+             const int tensor_idx = gguf_find_tensor(gguf_ctx,  ggml_get_name(tensor));
+             if (tensor_idx < 0) {
+@@ -140,6 +149,12 @@ struct llama_model_loader {
+     void * set_tensor_data_ud;
+     std::vector<ggml_context_ptr> contexts;
+ 
++    // register the tensors a trunk's file names but does not hold (moe_pack.elided.*, llmvp/onboarding/single_copy.py)
++    void add_elided(const struct gguf_context * gguf_ctx, const std::string & path);
++
++    // every read of a tensor's bytes passes here: an elided tensor has none in any file
++    static void require_bytes(const llama_tensor_weight & w);
++
+     std::string arch_name;
+     LLM_KV      llm_kv    = LLM_KV(LLM_ARCH_UNKNOWN);
+ 
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index eb74066f6..ec6cffb83 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -2686,7 +2686,7 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
+                 throw std::runtime_error(format("failed to find a buffer type for streamed tensor %s", name.c_str()));
+             }
+ 
+-            ggml_tensor * cache = pimpl->moe_stream->create_cache_tensor(tn.bid, buft, w->tensor, w->idx, w->offs);
++            ggml_tensor * cache = pimpl->moe_stream->create_cache_tensor(tn.bid, buft, w->tensor, w->idx, w->offs, w->elided, w->pack_head);
+ 
+             // a weight type with a separate scale (NVFP4, F8_E4M3): the GGUF holds one value per expert and the expert
+             //   GEMM reads it with the ids, which streaming remaps to slots, so the cache carries a per-slot scale
+diff --git a/src/llama-moe-stream.cpp b/src/llama-moe-stream.cpp
+index 3fba0bde5..d58d49f5e 100644
+--- a/src/llama-moe-stream.cpp
++++ b/src/llama-moe-stream.cpp
+@@ -407,7 +407,7 @@ llama_moe_stream::~llama_moe_stream() {
+ 
+ ggml_tensor * llama_moe_stream::create_cache_tensor(
+         int32_t il, ggml_backend_buffer_type_t buft, const ggml_tensor * meta,
+-        uint16_t file_idx, size_t offs) {
++        uint16_t file_idx, size_t offs, bool elided, uint64_t pack_head) {
+     GGML_ASSERT(il >= 0 && (size_t) il < layers.size());
+     GGML_ASSERT(ggml_is_contiguous(meta));
+     GGML_ASSERT(meta->ne[2] > 0 && meta->ne[3] == 1);
+@@ -462,7 +462,7 @@ ggml_tensor * llama_moe_stream::create_cache_tensor(
+     }
+     GGML_ASSERT(sl->n_expert == n_expert);
+ 
+-    sl->weights.push_back({ cache, file_idx, offs, nb_expert });
++    sl->weights.push_back({ cache, file_idx, offs, nb_expert, elided, pack_head });
+ 
+     max_nb_expert = std::max(max_nb_expert, nb_expert);
+     size_t nb_load = 0;
+@@ -1025,22 +1025,80 @@ static bool moe_pack_lut(const uint8_t * len, uint16_t * lut) {
+     return true;
+ }
+ 
+-// open every streamed layer's pack file and check it against the layer; any mismatch leaves the GGUF path in use
++// FNV-1a 64 of a pack file's head (its tables and every piece's place and size): how a trunk names its pack
++static uint64_t moe_pack_head_hash(const uint8_t * p, size_t n) {
++    uint64_t h = 0xcbf29ce484222325ull;
++    for (size_t i = 0; i < n; i++) {
++        h = (h ^ p[i])*0x100000001b3ull;
++    }
++    return h;
++}
++
++// a pack that cannot serve leaves the GGUF path in use, unless the GGUF is a trunk: then the pack is the only copy of
++// the experts, and the load is refused by name
+ void llama_moe_stream::open_packs() {
++    const char * trunk = nullptr;
++    for (const auto & sl : layers) {
++        for (size_t iw = 0; trunk == nullptr && sl != nullptr && iw < sl->weights.size(); iw++) {
++            trunk = sl->weights[iw].elided ? sl->weights[iw].cache->name : nullptr;
++        }
++    }
++    std::string why;
+     if (packed_dir.empty()) {
++        why = "LLAMA_MOE_STREAM_PACKED is not set";
++    } else if (trunk != nullptr && pack_verify) {
++        why = "LLAMA_MOE_STREAM_PACKED_VERIFY compares with the GGUF's experts, which it does not hold";
++    } else if (open_packs_from_dir(why)) {
+         return;
+     }
+-    if (read_chunk == 0 || pk_unpack_table == nullptr || pk_unpack == nullptr || pk_slot_tensor == nullptr ||
+-        pk_defer_sync == nullptr || pk_defer_flush == nullptr) {
+-        LLAMA_LOG_WARN("%s: LLAMA_MOE_STREAM_PACKED needs the chunked reader pool and a CUDA build with the unpack kernel; reading the GGUF instead\n", __func__);
+-        return;
++    if (trunk != nullptr) {
++        throw std::runtime_error(format("MoE expert streaming: this GGUF is a trunk, its experts (%s, ...) are in their pack only, and the pack cannot be used: %s",
++                    trunk, why.c_str()));
+     }
+-    const size_t head_size = 65536;
+-    std::vector<uint8_t> head(head_size);
++    if (!packed_dir.empty()) {
++        LLAMA_LOG_WARN("%s: %s; reading the GGUF instead\n", __func__, why.c_str());
++    }
++}
++
++// open every streamed layer's pack file and check it against the layer
++bool llama_moe_stream::open_packs_from_dir(std::string & why) {
++    if (read_chunk == 0) {
++        why = "LLAMA_MOE_STREAM_PACKED needs the chunked reader pool (LLAMA_MOE_STREAM_READ_CHUNK_KB; with direct reads, LLAMA_MOE_STREAM_DIRECT_CHUNKED=1)";
++        return false;
++    }
++    // the cards decode when the expert cache is split over two of them, as the pieces are; else the I/O workers do
++    const bool has_kernel = pk_unpack_table != nullptr && pk_unpack != nullptr && pk_slot_tensor != nullptr &&
++                            pk_defer_sync != nullptr && pk_defer_flush != nullptr;
++    bool on_cards = has_kernel;
++    for (const auto & sl : layers) {
++        for (size_t iw = 0; on_cards && sl != nullptr && iw < sl->weights.size(); iw++) {
++            size_t n_dev = 0, nb_slot = 0;
++            int    axis  = -1;
++            on_cards = pk_slot_tensor(sl->weights[iw].cache, 0, &n_dev, &nb_slot, &axis) != nullptr && n_dev == 2;
++        }
++    }
++    pack_host = !on_cards;
++    // the cards write a piece as it lies in the file: each must hold exactly half of every expert, on the file's axis
++    auto halves = [&](const llama_moe_stream_weight & w, int32_t file_axis) -> std::string {
++        if (!on_cards) {
++            return "";
++        }
++        for (size_t j = 0; j < 2; j++) {
++            size_t n_dev = 0, nb_slot = 0;
++            int    axis  = -1;
++            const ggml_tensor * t = pk_slot_tensor(w.cache, j, &n_dev, &nb_slot, &axis);
++            if (t == nullptr || nb_slot*2 != w.nb_expert || axis != file_axis) {
++                return format("the cards do not split %s in the halves a pack holds (card %zu has %zu of an expert's %zu bytes on axis %d, the pack half on axis %d): "
++                        "the tensor split must be 1,1 and the feed-forward width a multiple of 256", w.cache->name, j, nb_slot, w.nb_expert, axis, file_axis);
++            }
++        }
++        return "";
++    };
++    std::vector<uint8_t> head;
+     std::vector<pack_layer> out(layers.size());
+     size_t n_layers = 0, max_record = 0;
+-    auto fail = [&](size_t il, const char * why) {
+-        LLAMA_LOG_WARN("%s: %s/blk.%zu.pack: %s; reading the GGUF instead\n", __func__, packed_dir.c_str(), il, why);
++    auto fail = [&](size_t il, const char * what) {
++        why = format("%s/blk.%zu.pack: %s", packed_dir.c_str(), il, what);
+         for (auto & pk : out) {
+             if (pk.fd >= 0) {
+                 close(pk.fd);
+@@ -1053,6 +1111,10 @@ void llama_moe_stream::open_packs() {
+             continue;
+         }
+         const std::string path = packed_dir + "/blk." + std::to_string(il) + ".pack";
++        // the head: the tables, then the index, padded to 4 KiB and at least 64 KiB (moe_pack.cpp's data_start)
++        const size_t index_end = 8192 + (size_t) sl->n_expert*sl->weights.size()*2*sizeof(pack_piece);
++        const size_t head_size = std::max<size_t>(65536, (index_end + MOE_STREAM_DIRECT_ALIGN - 1)/MOE_STREAM_DIRECT_ALIGN*MOE_STREAM_DIRECT_ALIGN);
++        head.assign(head_size, 0);
+         const int fdb = open(path.c_str(), O_RDONLY);
+         bool got = fdb >= 0;
+         for (size_t n = 0; got && n < head_size; ) {
+@@ -1067,7 +1129,7 @@ void llama_moe_stream::open_packs() {
+                                     : memcmp(head.data(), "MOEPACK3", 8) == 0 ? 3 : 0;
+         if (format == 0 || (pack_format != 0 && format != pack_format)) {
+             fail(il, format == 0 ? "missing or not a pack file" : "of another format than the layers before it");
+-            return;
++            return false;
+         }
+         pack_format = format;
+         uint32_t h[7];
+@@ -1079,14 +1141,26 @@ void llama_moe_stream::open_packs() {
+         pk.n_w      = h[2];
+         pk.n_pieces = h[3];
+         bool ok = h[0] == (uint32_t) il && h[1] == sl->n_expert && pk.n_w == sl->weights.size() && pk.n_pieces == 2 &&
+-                  h[4] == 17 && h[5] == (pack_format >= 2 ? 8u : 32u) && h[6] == 12 && pk.n_w*pk.n_pieces <= 8 &&
+-                  8192 + (size_t) sl->n_expert*pk.n_w*pk.n_pieces*sizeof(pack_piece) <= head_size;
++                  h[4] == 17 && h[5] == (pack_format >= 2 ? 8u : 32u) && h[6] == 12 && pk.n_w*pk.n_pieces <= 8;
++        for (const auto & w : sl->weights) {
++            if (w.elided && w.pack_head != moe_pack_head_hash(head.data(), head_size)) {
++                fail(il, "is not the pack this trunk was made with");
++                return false;
++            }
++        }
++        if (pack_host && pack_format != 3) {
++            fail(il, "only format 3 is decoded without two cards");
++            return false;
++        }
+         for (uint32_t k = 0; ok && k < pk.n_w; k++) {
+             uint64_t src = 0;
+-            uint32_t ax  = 0;
++            uint32_t ax  = 0, col = 0;
+             memcpy(&src, head.data() + 56 + 16*k, 8);
+             memcpy(&ax, head.data() + 64 + 16*k, 4);
++            memcpy(&col, head.data() + 68 + 16*k, 4);
+             pk.axis.push_back((int32_t) ax);
++            pk.col.push_back(col);
++            ok = ax == 1 || (ax == 0 && col >= 34 && col % 34 == 0 && nb_expert % col == 0);
+             int32_t found = -1;
+             for (size_t iw = 0; iw < sl->weights.size(); iw++) {
+                 if (sl->weights[iw].offs == src && sl->weights[iw].nb_expert == nb_expert) {
+@@ -1098,7 +1172,7 @@ void llama_moe_stream::open_packs() {
+                 // the exponent's table, the three code tables, then the class of each exponent (256 bytes)
+                 const uint8_t * t = head.data() + 4096 + 1280*k;
+                 lut.assign(4*4096 + 128, 0);
+-                ok = found >= 0;
++                ok = ok && found >= 0;
+                 for (int j = 0; j < 4 && ok; j++) {
+                     ok = moe_pack_lut(t + 256*j, lut.data() + 4096*j);
+                 }
+@@ -1110,33 +1184,122 @@ void llama_moe_stream::open_packs() {
+                 }
+             } else {
+                 lut.assign(2*4096, 0);
+-                ok = found >= 0 && moe_pack_lut(head.data() + 4096 + 512*k, lut.data()) && moe_pack_lut(head.data() + 4096 + 512*k + 256, lut.data() + 4096);
++                ok = ok && found >= 0 && moe_pack_lut(head.data() + 4096 + 512*k, lut.data()) && moe_pack_lut(head.data() + 4096 + 512*k + 256, lut.data() + 4096);
+             }
+             pk.weight_of.push_back(found);
+-            pk.table_id.push_back(ok ? pk_unpack_table(lut.data(), lut.size(), pack_format) : -1);
++            if (pack_host) {
++                pk.luts.push_back(std::move(lut));
++            } else {
++                pk.table_id.push_back(ok ? pk_unpack_table(lut.data(), lut.size(), pack_format) : -1);
++            }
+         }
+         if (!ok) {
+             fail(il, "does not match the layer (experts, weights, sizes or tables)");
+-            return;
++            return false;
++        }
++        for (uint32_t k = 0; k < pk.n_w; k++) {
++            const std::string bad = halves(sl->weights[pk.weight_of[k]], pk.axis[k]);
++            if (!bad.empty()) {
++                fail(il, bad.c_str());
++                return false;
++            }
+         }
+         pk.index.resize((size_t) sl->n_expert*pk.n_w*pk.n_pieces);
+         memcpy(pk.index.data(), head.data() + 8192, pk.index.size()*sizeof(pack_piece));
+         pk.fd = open(path.c_str(), O_RDONLY | (use_direct_io ? MOE_STREAM_O_DIRECT : 0));
+         if (pk.fd < 0) {
+             fail(il, "cannot be opened for streaming reads");
+-            return;
++            return false;
+         }
+         max_record = std::max<size_t>(max_record, (size_t) rec);
+         n_layers++;
+     }
+     if (n_layers == 0) {
+-        return;
++        why = "no layer is streamed";
++        return false;
+     }
+     packs           = std::move(out);
+     pack_max_record = max_record;
+     packed          = true;
+-    LLAMA_LOG_INFO("%s: MoE expert streaming takes %zu layers' experts packed (format %d) from %s (largest record %.2f MiB), decoded on the cards%s\n",
+-            __func__, n_layers, pack_format, packed_dir.c_str(), max_record/1024.0/1024.0, pack_verify ? "; every decoded slot is read back and compared" : "");
++    LLAMA_LOG_INFO("%s: MoE expert streaming takes %zu layers' experts packed (format %d) from %s (largest record %.2f MiB), decoded %s%s\n",
++            __func__, n_layers, pack_format, packed_dir.c_str(), max_record/1024.0/1024.0,
++            pack_host ? "by the I/O workers (the expert cache is not split over two cards)" : "on the cards", pack_verify ? "; every decoded slot is read back and compared" : "");
++    return true;
++}
++
++// what the cards' kernel does, for one format 3 piece: decoded into its place in the expert's slab (moe_pack.cpp has the
++// layout). false: the piece's own numbers point outside it
++bool llama_moe_stream::unpack_host(const pack_layer & pk, size_t k, const uint8_t * piece, size_t size, size_t nb_expert, uint8_t * slab) const {
++    const size_t iw = k/pk.n_pieces, j = k % pk.n_pieces;
++    const uint16_t * lut = pk.luts[iw].data();
++    const uint8_t  * cls = (const uint8_t *) (lut + 4*4096);
++    const size_t nb_piece = nb_expert/pk.n_pieces, n_blocks = nb_piece/17;
++    const size_t n_chunks = (n_blocks + 7)/8, n_groups = (n_chunks + 31)/32;
++    uint32_t W = 0;
++    if (size < 12) {
++        return false;
++    }
++    memcpy(&W, piece, 4);
++    const size_t data = 4 + 8*n_groups + 4*(size_t) W*n_groups;
++    if (W < 1 || W > 16 || data + 8 > size) {
++        return false;
++    }
++    thread_local std::vector<uint8_t> part;
++    uint8_t * dst = slab + j*nb_piece; // axis 1: the piece is a contiguous half of the slab
++    if (pk.axis[iw] == 0) {
++        part.resize(nb_piece);         // axis 0: half of every column, one after the other
++        dst = part.data();
++    }
++    for (size_t c = 0; c < n_chunks; c++) {
++        const size_t g = c/32;
++        uint32_t base = 0, mn = 0;
++        memcpy(&base, piece + 4 + 8*g, 4);
++        memcpy(&mn,   piece + 8 + 8*g, 4);
++        const uint8_t * words = piece + 4 + 8*n_groups + 4*(size_t) W*g;
++        uint64_t start = base;
++        for (size_t i = 0; i < c % 32; i++) {
++            const size_t bit = i*W;
++            uint64_t v = 0;
++            memcpy(&v, words + 4*(bit/32), bit/32 + 1 < W ? 8 : 4);
++            start += mn + ((v >> (bit % 32)) & ((1u << W) - 1));
++        }
++        const uint8_t * p   = piece + data + start/8;
++        const uint8_t * end = piece + size;
++        if (start/8 > size - data) {
++            return false;
++        }
++        uint64_t buf   = 0;
++        int      nbits = 0;
++        auto refill = [&]() {
++            while (nbits <= 56) {
++                buf |= (uint64_t) (p < end ? *p : 0) << (56 - nbits);
++                p++;
++                nbits += 8;
++            }
++        };
++        refill();
++        buf <<= start % 8;
++        nbits -= (int) (start % 8);
++        for (size_t b = c*8; b < std::min(n_blocks, (c + 1)*8); b++) {
++            uint8_t * out = dst + b*17;
++            for (int i = 0; i < 17; i++) {
++                if (nbits < 12) {
++                    refill();
++                }
++                const uint16_t e = lut[(i == 0 ? 0 : 1 + cls[out[0]])*4096 + (buf >> 52)];
++                out[i] = (uint8_t) (e >> 4);
++                buf <<= e & 15;
++                nbits -= e & 15;
++            }
++        }
++    }
++    if (pk.axis[iw] == 0) {
++        const size_t col = pk.col[iw], h = col/pk.n_pieces;
++        for (size_t c = 0; c < nb_expert/col; c++) {
++            memcpy(slab + c*col + j*h, part.data() + c*h, h);
++        }
++    }
++    return true;
+ }
+ 
+ // one load from a pack file: the expert's record into its RAM cache slot (or the worker's staging), each piece
+@@ -1185,7 +1348,10 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
+     };
+     bool ok      = true;
+     bool up_open = false;
+-    pk_defer_sync(true);
++    if (!pack_host) {
++        pk_defer_sync(true);
++    }
++    std::unique_ptr<uint8_t, void (*)(void *)> slab(pack_host ? (uint8_t *) moe_aligned_alloc(max_nb_expert) : nullptr, moe_aligned_free);
+     for (size_t k = 0; k < n_k && ok; k++) {
+         const int64_t tw = ggml_time_us();
+         ok = wait_batch(batches[k]);
+@@ -1195,6 +1361,21 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
+             break;
+         }
+         const auto & wt = sl.weights[pk.weight_of[k/pk.n_pieces]];
++        if (pack_host) {
++            // decoded here, and the weight copied into its slot once both of its pieces are
++            ok = slab != nullptr && unpack_host(pk, k, base + (size_t) (px[k].off - px[0].off), px[k].size, wt.nb_expert, slab.get());
++            if (!ok) {
++                LLAMA_LOG_ERROR("%s: layer %d expert %d weight %zu: the packed piece does not decode\n", __func__, sl.il, expert, k/pk.n_pieces);
++                break;
++            }
++            if (k % pk.n_pieces == pk.n_pieces - 1) {
++                ggml_backend_tensor_set(wt.cache, slab.get(), (size_t) slot*wt.nb_expert, wt.nb_expert);
++            }
++            n_pk_bytes += px[k].size;
++            n_pk_raw   += (int64_t) (wt.nb_expert/pk.n_pieces);
++            t_upload += ggml_time_us() - tu;
++            continue;
++        }
+         size_t n_dev = 0, nb_slot = 0;
+         int    axis  = -1;
+         ggml_tensor * mine = pk_slot_tensor(wt.cache, k % pk.n_pieces, &n_dev, &nb_slot, &axis);
+@@ -1221,8 +1402,10 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
+     }
+     {
+         const int64_t tf = ggml_time_us();
+-        pk_defer_flush();
+-        pk_defer_sync(false);
++        if (!pack_host) {
++            pk_defer_flush();
++            pk_defer_sync(false);
++        }
+         if (up_open) {
+         std::lock_guard<std::mutex> ul(up_mtx);
+         const int64_t te = ggml_time_us();
+@@ -1301,7 +1484,7 @@ void llama_moe_stream::worker_loop() {
+     GGML_ASSERT(staging != nullptr);
+     if (route_mb != nullptr) {
+         // ROUTE_PREPARE (step 45): this thread's decode resources on every card, before any kernel waits on the host
+-        if (packed && pk_prepare != nullptr) {
++        if (packed && !pack_host && pk_prepare != nullptr) {
+             pk_prepare();
+         }
+         std::lock_guard<std::mutex> lk(mtx);
+diff --git a/src/llama-moe-stream.h b/src/llama-moe-stream.h
+index 9526fd8b6..6d7856e6d 100644
+--- a/src/llama-moe-stream.h
++++ b/src/llama-moe-stream.h
+@@ -49,6 +49,10 @@ struct llama_moe_stream_weight {
+     size_t   offs      = 0; // file offset of the full exps tensor data
+     size_t   nb_expert = 0; // bytes per expert slab
+ 
++    // a trunk's weight: no GGUF holds its bytes, only the pack whose head hashes to pack_head (llama-model-loader.h)
++    bool     elided    = false;
++    uint64_t pack_head = 0;
++
+     // a weight type with a separate scale (NVFP4, F8_E4M3; one value per expert): the slot carries its expert's
+     ggml_tensor * scale = nullptr; // {n_slots} F32, read by the expert GEMM with the slot ids
+ 
+@@ -173,7 +177,7 @@ struct llama_moe_stream {
+     // registers a streamed weight of layer il and returns its cache tensor
+     ggml_tensor * create_cache_tensor(
+             int32_t il, ggml_backend_buffer_type_t buft, const ggml_tensor * meta,
+-            uint16_t file_idx, size_t offs);
++            uint16_t file_idx, size_t offs, bool elided, uint64_t pack_head);
+ 
+     // registers the per-expert scale of a streamed weight (its values at offs of file file_idx) and returns the
+     // cache tensor's per-slot scale, which lives in the cache tensor's buffer
+@@ -279,7 +283,8 @@ struct llama_moe_stream {
+     void (*defer_flush)(void)  = nullptr;
+ 
+     // packed expert weights (LLAMA_MOE_STREAM_PACKED=<dir>, patch_packed.py): every streamed layer's experts come
+-    // from <dir>/blk.<layer>.pack, each weight as the cards' two pieces, decoded on the cards
++    // from <dir>/blk.<layer>.pack, each weight as the cards' two pieces, decoded on the cards, or by the I/O workers
++    // where the expert cache is not split over two cards (pack_host: a CPU or a Metal build, one card)
+     struct pack_piece {
+         uint64_t off;  // in the layer's file, on a 4 KiB boundary
+         uint32_t size; // packed bytes
+@@ -293,11 +298,14 @@ struct llama_moe_stream {
+         std::vector<int32_t>    weight_of; // the file's weight k -> the layer's weights[]
+         std::vector<int32_t>    table_id;  // the file's weight k -> its decode tables on the cards
+         std::vector<int32_t>    axis;      // the file's weight k -> the split axis its pieces were cut for
++        std::vector<size_t>     col;       // the file's weight k -> its bytes a column (axis 0: what a piece holds half of)
++        std::vector<std::vector<uint16_t>> luts; // pack_host: the file's weight k -> its decode tables
+     };
+     std::string             packed_dir;
+     std::vector<pack_layer> packs;      // [n_layer], empty when not packed
+     size_t pack_max_record = 0;         // the largest expert record of any layer
+     bool   packed          = false;
++    bool   pack_host       = false;     // the I/O workers decode, not the cards
+     bool   pack_verify     = false;     // LLAMA_MOE_STREAM_PACKED_VERIFY: read every decoded slot back and compare
+     int  (*pk_unpack_table)(const uint16_t *, size_t, int) = nullptr;
+     int    pack_format = 0;                  // 1 or 2, the same for every layer
+@@ -311,6 +319,8 @@ struct llama_moe_stream {
+     void (*pk_defer_flush)(void) = nullptr;
+     std::atomic<int64_t> n_pk_loads{0}, n_pk_bytes{0}, n_pk_raw{0}, n_pk_verified{0};
+     void open_packs();
++    bool open_packs_from_dir(std::string & why); // false: the packs cannot serve this model, and why
++    bool unpack_host(const pack_layer & pk, size_t k, const uint8_t * piece, size_t size, size_t nb_expert, uint8_t * slab) const;
+     bool load_packed(llama_moe_stream_layer & sl, int32_t expert, int32_t slot, uint8_t * staging,
+                      int64_t & t_read, int64_t & t_upload, int64_t & t_load, bool & ram_hit, int32_t & ram_slot_i);
+ 
