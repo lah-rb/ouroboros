@@ -791,11 +791,35 @@ class LlamaCppBackend:
             "config extends"
         )
 
+    def _refuse_a_trunk_without_its_pack(self) -> None:
+        """A trunk (llmvp.py --single-copy) holds no expert: they are in its
+        pack only. A config that does not stream them from a pack is refused
+        here, naming the field; the loader refuses a pack that is not this
+        trunk's."""
+        m = self.config.model
+        lacks = [
+            what
+            for what, stated in (
+                ("model.moe_stream: true", m.moe_stream),
+                (
+                    "model.ouro_env.LLAMA_MOE_STREAM_PACKED",
+                    m.ouro_env.get("LLAMA_MOE_STREAM_PACKED"),
+                ),
+            )
+            if not stated
+        ]
+        if lacks and (part := gguf_sizes.trunk_part(str(m.path))):
+            raise ValueError(
+                f"{m.name}: {part} is a trunk, its experts are in their pack "
+                f"only, and the config lacks {' and '.join(lacks)}"
+            )
+
     def _create_primary_instance(self) -> Any:
         """Create the primary Llama instance that owns the model weights."""
         from inference.llama_compat import llama_class
 
         self._refuse_a_split_this_bundle_cannot_serve()
+        self._refuse_a_trunk_without_its_pack()
         Llama = llama_class()
         self._apply_bundle_env()
 
