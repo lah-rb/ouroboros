@@ -51,6 +51,9 @@ model:
     LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
     GGML_META_PARALLEL_SET: "1"
     LLAMA_MOE_STREAM_RAM_CACHE_GB: "96"
+    # Parked 2026-12-22: this pack was moved to /mnt/rockolmo2/stream_parked/ to clear the stripe for the
+    # rig + Mac split work, and the stripe path below is a symlink to it. Until it is moved back (the
+    # operator's call) expert loads do not come from the stripe: expect them slower than the figures above.
     LLAMA_MOE_STREAM_PACKED: "/mnt/stream/mimo-v2.6-flash-rl-pack3"
     LLAMA_MOE_STREAM_PREFETCH: "2"
     LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
