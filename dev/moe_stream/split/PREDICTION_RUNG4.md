@@ -1,4 +1,4 @@
-# Rung 4's first window: what is expected, registered before it runs (2026-12-22)
+# Rung 4's windows: what is expected, registered before each runs (2026-12-22)
 
 `rung4.py` runs it. Nothing below has run on a card. "Registered" repeats rung 1's `PREDICTION.md`; "with the member's timings" is rung 1's
 predictor fed with rung 2b's measured ones (computed). The commit that adds this file is the registration.
@@ -35,6 +35,28 @@ The stream gate reads IDENTICAL over 64 tokens: `moe-stream-split`'s ouro_llama 
 - t_remote, at a pace of a few ms between layers: p50 1.3, p99 1.7 ms (rung 2b, 2 ms pace: 1.31 / 1.65).
 - What I would doubt first: the copies this side adds a layer (the layer's input and the weights to the host, the member's sum back to both cards), which no
   measurement covers. At 0.1 ms a layer they cost 7 ms a token: 5.44 becomes 5.24.
+
+**Read on 2026-12-22, 20:08 to 20:18** (placement `866e37bb`, ranked on the reference text alone): base 2.80; split 4.13 and 4.12, bit-identical, under the band; reference 6.05; bench
+ran out of memory ("The slots" below). Why the split missed on other text, and what was done, is in `RESULTS.md`, rung 1d.
+
+## 4c again, the second window (registered 2026-12-22, before it runs)
+
+The placement is `44f15703`, ranked on fourteen texts; none of this window's texts is one of them. Predicted by `rung1d.py predict` and, for the arms without guesses and the
+17 slots, by `rung1e_devices.py`'s clock; the two agree within 4 % on the served settings. All at 256 tokens.
+
+| arm | what differs from the served settings (12 slots, 114,688, micro-batches of 512) | predicted tok/s | band (about 80 %) |
+|---|---|---|---|
+| alone.unseen | no split; the river text, on which nothing was ever measured | 2.9 | 2.6 to 3.3 |
+| split.unseen, twice | | **4.45** | 4.0 to 4.9 |
+| split.code | the first window's 256-token text: 4.13 then | **4.55** | 4.1 to 5.0 |
+| alone.reference | no split | 2.95 | 2.7 to 3.2 |
+| split.reference | 6.05 then: this text loses its private placement | **4.7** | 4.2 to 5.2 |
+| noguess.unseen, noguess.reference | read-ahead and upload-ahead off | 4.0, 4.2 | 3.5 to 4.4, 3.7 to 4.7 |
+| bench.reference | 17 slots, 8,192, one token a pass | 5.0 | 4.4 to 5.6 |
+
+- The two runs of split.unseen are bit-identical, and every arm completes with no timeout.
+- The member evaluates 2.2 to 2.8 experts a layer visit on the unseen text and 2.5 on the reference, and is asked nothing by 8 to 15 % of the visits.
+- `split.reference` being slower than in the first window is the prediction, not a fault. If `split.code` reads under 4.1, the gain across texts is not real.
 
 ## 4g-lite. LLMVP on `mimo-v2.6-pro-split`
 
@@ -76,6 +98,23 @@ there for the member to win back.
 **How I predict the perplexity:** by the router weight an arm keeps (rung 1's open-loop replay at 12 slots). One machine loses 1.76 % of the weight at lean 0.5 for 0.13 %, and 5.79 % at
 lean 1 for 1.61 %, a power of about 2.1; the other arms are read off that curve. Computed, from two points, one of them inside its own error.
 
+**Registered again for the placement `44f15703`** (2026-12-22, before any lean arm ran). The curve is the same; the weight kept is now measured on two of the stage's own texts (code2 and prose2's
+first 2,048 tokens) at its own 17 slots, and neither text was ranked on. The member holds fewer of an unseen text's experts, so favouring it wins back less.
+
+| arm | router weight kept, code2 / prose2 | perplexity change | tok/s, code2 / prose2 |
+|---|---|---|---|
+| alone, exact | 100 % | 0 (the base) | 3.5 / 3.4 |
+| split, exact | 100 % | 0 ± 0.5 | 5.0 / 5.1 |
+| alone, lean 0.5 | 98.16 / 98.29 % | +0.1 | 6.3 / 5.8 |
+| not favoured, lean 0.5 | 98.04 / 98.17 % | +0.15 | 7.9 / 7.7 |
+| favoured, lean 0.5 | 98.72 / 98.91 % | +0.05 | 7.3 / 7.3 |
+| alone, lean 1 | 94.01 / 94.16 % | **+1.7** | 8.8 / 7.7 |
+| not favoured, lean 1 | 93.59 / 93.77 % | **+1.9** | 9.9 / 9.3 |
+| favoured, lean 1 | 96.04 / 96.43 % | **+0.65** | 7.9 / 7.8 |
+
+The gap to see at lean 1, favoured against not, is 1.3 points. If favoured at lean 1 reads above +1.4 %, the
+weight-kept curve is wrong. **The table below is the one this replaces**, for the placement ranked on one text:
+
 | arm | router weight kept | perplexity change | tok/s today | tok/s registered (rung 1) | tok/s with the member's timings |
 |---|---|---|---|---|---|
 | alone, exact | 100 % | 0 (the base) | 3.45 | | |
@@ -87,13 +126,12 @@ lean 1 for 1.61 %, a power of about 2.1; the other arms are read off that curve.
 | not favoured, lean 1 | 94.01 % | **+1.7** | | 9.57 | **9.90** |
 | favoured, lean 1 | 97.68 % | **+0.25** | | 6.31 | **7.85** |
 
-**So I expect:** in reach but not favoured, the member changes the speed and not the cost. Favoured, it takes most of lean 1's cost away and
-is slower than not favouring it at both leans; at lean 1 it is a little slower than this machine alone. The choice it offers is lean 1's cost at about a sixth for about lean 1's
-speed today.
+**So I expect:** in reach but not favoured, the member changes the speed and not the cost. Favoured, it takes about three fifths of lean 1's cost away (five sixths on the text it was ranked on)
+and is slower than not favouring it at both leans; at lean 1 it runs at about this machine's own speed there.
 
 **What the stage can tell apart.** A lean's perplexity change moves by 1 to 2 points between repeats on 2,048 scored tokens (step 35), more than its paired error. On the long texts I expect a pooled
-error of about 0.4 points, so lean 1's 1.4-point gap between favoured and not is about 2.5 errors; on the short set, about 1.5. **The short set cannot settle the question**, and neither set
-can see a difference at lean 0.5. If favoured at lean 1 reads above +1.0 % on the long texts, the weight-kept curve is wrong.
+error of about 0.4 points, so lean 1's 1.3-point gap between favoured and not is about 2.5 errors; on the short set, about 1.5. **The short set cannot settle the question**, and neither set
+can see a difference at lean 0.5.
 
 **GPU minutes:** 250 expected and 330 at most on the long texts, 100 and 140 on the short (computed from the speeds above, about 50 s a load; eight arms a text). It runs text by text and skips a text already
 recorded, so it can be spread over windows of about 90 minutes (code2, prose2) and 70 (reasoning2).

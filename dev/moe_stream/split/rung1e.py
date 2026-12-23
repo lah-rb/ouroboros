@@ -2,6 +2,7 @@
 """Rung 1e: two ideas about what the member holds, scored offline on rung 1d's texts. Nothing here is built.
 
     rung1e.py offsets  --model GGUF --at DIR --out FILE       expert_read_bench's input, for a member that keeps the model in DIR
+    rung1e.py router   --model GGUF --out FILE                routing_reader's --router file
     rung1e.py rank     --logs DIR --model GGUF --out F.json   idea 1: four scores to rank by, held out across texts, exact
     rung1e.py lean     --logs DIR --model GGUF --out F.json   idea 1 under the leans (the texts with .logits)
     rung1e.py shared   --logs DIR --out F.json                how much of one text's working set another text shares
@@ -104,6 +105,20 @@ def cmd_offsets(a) -> None:
             lines.append(" ".join(part))
     a.out.write_text("\n".join(lines) + "\n")
     print(f"{len(lines)} experts")
+
+
+def cmd_router(a) -> None:
+    """routing_reader's --router file: what its lookahead needs of every layer's router."""
+    model = P.read_model(a.model)
+    blocks = sorted(model.expert_bytes())
+    router = P.read_router(model, blocks)
+    with a.out.open("wb") as f:
+        np.array([len(blocks), model.n_expert, model.n_embd, *blocks], np.int32).tofile(f)
+        for b in blocks:
+            norm = P.read_matrix(model, f"blk.{b}.ffn_norm.weight")
+            norm.tofile(f)
+            np.asarray(router.bias.get(b, np.zeros(model.n_expert)), np.float32).tofile(f)
+            (router.gate[b] * norm).astype(np.float32).tofile(f)
 
 
 def cmd_rank(a) -> None:
@@ -476,7 +491,7 @@ def cmd_lookahead(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    what = {"offsets": cmd_offsets, "rank": cmd_rank, "lean": cmd_lean, "shared": cmd_shared, "session": cmd_session, "lookahead": cmd_lookahead}  # fmt: skip
+    what = {"offsets": cmd_offsets, "router": cmd_router, "rank": cmd_rank, "lean": cmd_lean, "shared": cmd_shared, "session": cmd_session, "lookahead": cmd_lookahead}  # fmt: skip
     ap.add_argument("what", choices=what)
     ap.add_argument("--logs", type=Path)
     ap.add_argument("--model", type=Path)

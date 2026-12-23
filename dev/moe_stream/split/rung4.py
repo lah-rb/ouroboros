@@ -13,7 +13,7 @@ Run with llmvp's venv, from the checkout whose config is served. Everything is r
     step              GPU minutes (expected / budget)   what
     4a                  1 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces
     4b                  4 / 15   MiMo on the split bundle, the switch off: the stream gate against moe-stream-ds41
-    4c                 15 / 28   MiMo split, exact routing, the real member: ARMS_4C
+    4c                 17 / 28   MiMo split, exact routing, the real member: ARMS_4C
     4g                  3 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's block, stop
     lean-code2         91 / 125  what a lean costs with the member in reach, one text a step: LEAN_ARMS
     lean-prose2        91 / 125
@@ -83,8 +83,18 @@ ARMS_4C = (
     ("noguess.reference", "reference", 256, True, {"env": NO_GUESSES}),
     ("bench.reference", "reference", 256, True, {"slots": 17, "ctx": 8192, "ub": 1}),
 )
-#: arm -> (tok/s predicted, its band), PREDICTION_RUNG4.md
-EXPECTED: dict = {}
+#: arm -> (tok/s predicted, its band of about 80 %), PREDICTION_RUNG4.md
+EXPECTED = {
+    "alone.unseen": (2.9, 2.6, 3.3),
+    "split.unseen": (4.45, 4.0, 4.9),
+    "split.unseen.again": (4.45, 4.0, 4.9),
+    "split.code": (4.55, 4.1, 5.0),
+    "alone.reference": (2.95, 2.7, 3.2),
+    "split.reference": (4.7, 4.2, 5.2),
+    "noguess.unseen": (4.0, 3.5, 4.4),
+    "noguess.reference": (4.2, 3.7, 4.7),
+    "bench.reference": (5.0, 4.4, 5.6),
+}
 #: the lean stage: (arm, lean, None on this machine alone, else the split's further environment)
 NOT_FAVOURED, FAVOURED = {"LLAMA_MOE_STREAM_SPLIT_LEAN": "0"}, {"LLAMA_MOE_STREAM_SPLIT_LEAN": "1"}  # fmt: skip
 LEAN_ARMS = (
@@ -102,7 +112,7 @@ LEAN_TEXTS = {"lean-code2": ("code2", 8), "lean-prose2": ("prose2", 8), "lean-re
 #: 17 slots with one token a pass: the lean record's settings. 17 fit only so (PREDICTION_RUNG4.md, "The slots")
 LEAN_SLOTS = 17
 STEPS = {
-    "4a": (1, 10), "4b": (4, 15), "4c": (15, 28), "4g": (3, 10),
+    "4a": (1, 10), "4b": (4, 15), "4c": (17, 28), "4g": (3, 10),
     "lean-code2": (91, 125), "lean-prose2": (91, 125), "lean-reasoning2": (70, 95),
 }  # fmt: skip
 NEXT = "4c,lean-code2"

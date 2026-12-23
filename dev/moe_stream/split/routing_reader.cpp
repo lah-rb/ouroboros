@@ -9,6 +9,9 @@
 // and DIR/<name>.saliency, float32 [2][tokens][layers][experts a token]: the gate weight of each use as the router gives it, and
 // the L2 norm of what the use adds to the layer's output (its mixing weight times the expert's output): REAP's score of a use.
 // --logits 1 also writes DIR/<name>.logits, float16 [tokens][layers][n_expert]: the router's logits, which a lean's replay needs.
+// --router FILE (rung1e.py router writes it) also writes DIR/<name>.guesses, int16 [tokens][layers][3][12]: from each layer's router
+// input, the twelve experts it makes likeliest 1, 2 and 3 layers further on, best first (-1 past the last layer): the loader's
+// lookahead, and the same thing deeper.
 // The loader's own routing log (LLAMA_MOE_STREAM_LOG_ROUTING) covers one-token passes only, at the speed of generating.
 // A model's routing on its own text does not depend on how the text is cut into passes but for rounding, and a pass
 // sweeps the drive once however many tokens it holds, so reading is several times faster. The choices are read off the graph
@@ -16,6 +19,8 @@
 
 #include "ggml-backend.h"
 #include "llama.h"
+
+#include <Accelerate/Accelerate.h>
 
 #include <algorithm>
 #include <chrono>
@@ -30,11 +35,17 @@
 #include <thread>
 #include <vector>
 
+constexpr int DEPTHS = 3, GUESSES = 12;
+
 struct reader {
     int64_t k = 0, n_expert = 0;
     size_t  at = 0; // the micro-batch's first token
     std::map<int, std::vector<int16_t>> chosen; // block -> [tokens so far][k]
     std::map<int, std::vector<float>> weight, norm; // the same shape
+    std::vector<std::vector<float>> router_norm, router_bias, router_gate; // by layer index; the gate is times the norm
+    std::map<int, int> index; // block -> layer index
+    int64_t n_embd = 0;
+    std::map<int, std::vector<int16_t>> guesses; // block -> [tokens so far][DEPTHS][GUESSES]
     bool keep_logits = false;
     std::map<int, std::vector<float>> logits; // block -> [tokens so far][n_expert]
     std::vector<uint8_t> buf;
@@ -48,11 +59,41 @@ static int block_of(const char * name, const char * prefix) {
     return end != nullptr && *end == 0 ? (int) il : -1;
 }
 
+static void guess(reader & r, int block, const float * x, int64_t tokens) {
+    const int at = r.index.at(block);
+    const int64_t n = r.n_embd, ne = r.n_expert;
+    std::vector<float> u((size_t) (tokens*n)), score((size_t) (tokens*ne));
+    for (int64_t t = 0; t < tokens; t++) {
+        const float * in = x + t*n;
+        float * out = u.data() + t*n;
+        float s = 0.0f;
+        for (int64_t i = 0; i < n; i++) { out[i] = in[i]/r.router_norm[at][i]; s += out[i]*out[i]; }
+        s = 1.0f/std::sqrt(s/n);
+        for (int64_t i = 0; i < n; i++) { out[i] *= s; }
+    }
+    auto & all = r.guesses[block];
+    all.resize((r.at + tokens)*DEPTHS*GUESSES);
+    int16_t * to = all.data() + r.at*DEPTHS*GUESSES;
+    std::fill(to, to + tokens*DEPTHS*GUESSES, (int16_t) -1);
+    std::vector<int> order((size_t) ne);
+    for (int d = 1; d <= DEPTHS && at + d < (int) r.router_gate.size(); d++) {
+        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, (int) tokens, (int) ne, (int) n, 1.0f, u.data(), (int) n, r.router_gate[at + d].data(), (int) n, 0.0f, score.data(), (int) ne);
+        for (int64_t t = 0; t < tokens; t++) {
+            float * p = score.data() + t*ne;
+            for (int64_t e = 0; e < ne; e++) { p[e] = 1.0f/(1.0f + std::exp(-p[e])) + r.router_bias[at + d][e]; order[e] = (int) e; }
+            std::partial_sort(order.begin(), order.begin() + GUESSES, order.end(), [&](int a, int b) { return p[a] > p[b]; });
+            for (int g = 0; g < GUESSES; g++) { to[(t*DEPTHS + d - 1)*GUESSES + g] = (int16_t) order[g]; }
+        }
+    }
+}
+
 static bool on_eval(ggml_tensor * t, bool ask, void * data) {
     auto * r = (reader *) data;
     const int ids = block_of(t->name, "ffn_moe_topk-"), w = block_of(t->name, "ffn_moe_weights-"), y = block_of(t->name, "ffn_moe_weighted-");
     const int g = r->keep_logits ? block_of(t->name, "ffn_moe_logits-") : -1;
-    if (ids < 0 && w < 0 && y < 0 && g < 0) {
+    int x = r->router_gate.empty() ? -1 : block_of(t->name, "ffn_norm-");
+    x = r->index.count(x) ? x : -1; // a dense layer's is not a router's input
+    if (ids < 0 && w < 0 && y < 0 && g < 0 && x < 0) {
         return !ask;
     }
     if (ask) {
@@ -72,6 +113,8 @@ static bool on_eval(ggml_tensor * t, bool ask, void * data) {
             const int32_t * row = (const int32_t *) (r->buf.data() + i*t->nb[1]);
             for (int64_t j = 0; j < t->ne[0]; j++) { out.push_back((int16_t) row[j]); }
         }
+    } else if (x >= 0) { // [n_embd, tokens]
+        guess(*r, x, (const float *) r->buf.data(), t->ne[1]);
     } else if (g >= 0) { // [n_expert, tokens]
         auto & out = r->logits[g];
         const float * v = (const float *) r->buf.data();
@@ -123,6 +166,24 @@ int main(int argc, char ** argv) {
     r.keep_logits = num("--logits", 0) != 0;
     if (llama_model_meta_val_str(model, (std::string(arch) + ".expert_count").c_str(), meta, sizeof(meta)) > 0) { r.n_expert = atoi(meta); }
 
+    if (o.count("--router")) { // int32 [3]: layers, n_expert, n_embd; int32 [layers]: the blocks; a layer: norm, bias, gate times norm (float32)
+        FILE * f = fopen(o["--router"].c_str(), "rb");
+        int32_t h[3];
+        if (f == nullptr || fread(h, sizeof(h), 1, f) != 1 || h[1] != r.n_expert) { fprintf(stderr, "--router: not this model's\n"); return 1; }
+        r.n_embd = h[2];
+        std::vector<int32_t> blocks((size_t) h[0]);
+        bool ok = fread(blocks.data(), 4, blocks.size(), f) == blocks.size();
+        for (int i = 0; i < h[0]; i++) {
+            r.index[blocks[i]] = i;
+            for (auto * part : { &r.router_norm, &r.router_bias, &r.router_gate }) {
+                part->emplace_back(part == &r.router_norm ? h[2] : part == &r.router_bias ? h[1] : (size_t) h[1]*h[2]);
+                ok = ok && fread(part->back().data(), 4, part->back().size(), f) == part->back().size();
+            }
+        }
+        fclose(f);
+        if (!ok) { fprintf(stderr, "--router: cut short\n"); return 1; }
+    }
+
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx             = num("--ctx", 16384);
     cp.n_batch           = num("--ub", 2048);
@@ -148,6 +209,7 @@ int main(int argc, char ** argv) {
         r.weight.clear();
         r.norm.clear();
         r.logits.clear();
+        r.guesses.clear();
         llama_memory_clear(llama_get_memory(ctx), true);
         const auto t0 = std::chrono::steady_clock::now();
         llama_batch b = llama_batch_init(cp.n_batch, 0, 1);
@@ -186,6 +248,18 @@ int main(int argc, char ** argv) {
             }
         }
         fclose(w);
+        if (!r.router_gate.empty()) {
+            w = fopen((o["--out"] + "/" + name + ".guesses").c_str(), "wb");
+            const size_t row = DEPTHS*GUESSES;
+            for (size_t t = 0; t < ids.size(); t++) {
+                for (const auto & kv : r.chosen) {
+                    const auto & g = r.guesses[kv.first];
+                    if (g.size() != ids.size()*row) { fprintf(stderr, "%s: layer %d: no guesses for every token\n", name.c_str(), kv.first); _Exit(1); }
+                    fwrite(g.data() + t*row, 2, row, w);
+                }
+            }
+            fclose(w);
+        }
         if (r.keep_logits) {
             w = fopen((o["--out"] + "/" + name + ".logits").c_str(), "wb");
             std::vector<ggml_fp16_t> half((size_t) r.n_expert);

@@ -202,9 +202,9 @@ The member's set is 96 GiB, misses, even, ranked on A. Scores are on half B.
 - The member's pairs are 56.8 % of the pairs and 57.4 % of the router weight.
 - The trace is the placement file's own, so it is in-sample.
 
-### 1d. Routing logs on other texts: NOT DONE
+### 1d. Routing logs on other texts
 
-Out of P1's scope: it needs about 15 min of Mac GPU a text. Until it runs, every held-out figure here is one text's second half.
+Done on 2026-12-22 after the first card window; see "Rung 1d" below.
 
 ### 1e. The rig CPU's time per expert, with ggml's MXFP4 kernel (for the record)
 
@@ -268,6 +268,59 @@ From the worktree, with `.venv/bin/python`, at most 8 threads:
         --norm-weights yes --out $O/trace/mimo-v2.6-pro.split-96g.trace.bin
 
 `inputs/rung0_lan_run1.json` is a copy of rung 0's `results/lan_run1.json` (2026-12-22 14:23 to 14:26), taken so that later rung-0 runs cannot move this prediction.
+
+## Rung 1d: a placement for texts it has not seen (2026-12-22)
+
+**Why.** The first card window ran 6.05 tok/s on the text the placement was ranked on and 4.13 on another (registered: 5.09). On the other text the member took 29 % of the expert uses, not 57 %, and
+the loads fell by 35 %, not 59 %. The replay gives the rig's own counts on both texts (experts a visit 2.327 against 2.33 counted, 4.590 against 4.597; tok/s 4.20 against 4.13, 5.87 against 6.05), so the
+cause is the ranking and nothing in the split.
+
+**The texts.** Twenty, 57,000 tokens, 39,000 of them generated text that counts: MiMo's own recorded turns in Ouroboros's tier arms (planning, code, design, goals, critique), documentation, repository code, an
+encyclopaedia article, the two texts of the window. `routing_reader.cpp` reads them on the Mac in passes of 2,048 tokens, at 10 to 12 tokens a second; no card was needed.
+
+**Held out across texts.** A group is one topic or one run of the arms. Each text is scored by a placement ranked on the other groups only (every group the same weight, 96 GiB, 12 slots). "Old" is the placement of the
+first window; "own" is ranked on the text's own group, the ceiling.
+
+| text | group | tokens | loads a visit, alone | saved: old | held out | held out, even | turns only | own | tok/s: alone | old | held out | own |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| window_mineral | mineral | 1024 | 5.55 | 64.9 % | 36.6 % | 36.4 % | 36.1 % | 60.8 % | 2.99 | 5.87 | 4.47 | 5.64 |
+| mineral_long | mineral | 2047 | 5.65 | 39.2 % | 35.8 % | 35.4 % | 34.7 % | 56.9 % | 2.95 | 4.54 | 4.38 | 5.41 |
+| window_code | window code | 256 | 5.96 | 35.2 % | 44.2 % | 43.8 % | 44.0 % | 64.5 % | 2.81 | 4.20 | 4.60 | 5.67 |
+| build_a_think | build A | 3000 | 6.15 | 31.8 % | 52.5 % | 52.6 % | 53.5 % | 55.6 % | 2.73 | 3.95 | 4.95 | 5.11 |
+| build_a_code | build A | 3000 | 6.14 | 26.6 % | 42.4 % | 42.5 % | 43.0 % | 44.4 % | 2.74 | 3.74 | 4.42 | 4.53 |
+| build_b_think | build B | 3000 | 6.04 | 30.8 % | 47.4 % | 47.3 % | 47.9 % | 51.4 % | 2.78 | 3.97 | 4.72 | 4.93 |
+| build_b_code | build B | 3000 | 5.93 | 23.7 % | 35.5 % | 35.5 % | 35.8 % | 54.3 % | 2.82 | 3.73 | 4.22 | 5.14 |
+| design_x | design X | 3000 | 6.10 | 31.8 % | 51.4 % | 51.4 % | 52.7 % | 57.4 % | 2.75 | 3.97 | 4.89 | 5.18 |
+| design_h | design H | 3000 | 6.11 | 33.1 % | 54.0 % | 54.0 % | 55.3 % | 58.9 % | 2.75 | 4.03 | 5.03 | 5.25 |
+| design_b | design B | 3000 | 6.19 | 33.2 % | 53.1 % | 53.2 % | 54.4 % | 57.7 % | 2.72 | 3.99 | 4.94 | 5.16 |
+| critique_a | build A | 1886 | 6.28 | 32.5 % | 53.6 % | 53.5 % | 54.6 % | 57.3 % | 2.68 | 3.91 | 4.92 | 5.10 |
+| setup_b | setup B | 3000 | 6.21 | 32.0 % | 46.6 % | 46.6 % | 47.3 % | 55.8 % | 2.71 | 3.93 | 4.59 | 5.04 |
+| goals_x | goals | 1039 | 5.68 | 33.7 % | 47.1 % | 46.7 % | 46.5 % | 58.4 % | 2.93 | 4.29 | 4.91 | 5.41 |
+| goals_h | goals | 899 | 5.89 | 31.3 % | 49.0 % | 48.8 % | 49.2 % | 61.1 % | 2.84 | 4.07 | 4.87 | 5.50 |
+| session_b | steps B | 458 | 6.15 | 33.0 % | 50.3 % | 50.1 % | 50.2 % | 62.0 % | 2.73 | 4.00 | 4.80 | 5.44 |
+| docs | docs | 2047 | 5.93 | 35.7 % | 39.1 % | 39.0 % | 37.9 % | 56.1 % | 2.82 | 4.22 | 4.37 | 5.18 |
+| lean_prose2 | docs | 2047 | 5.95 | 35.4 % | 39.7 % | 39.4 % | 38.5 % | 55.2 % | 2.82 | 4.20 | 4.39 | 5.12 |
+| repo_code | repo code | 2047 | 5.95 | 27.6 % | 33.1 % | 32.9 % | 33.0 % | 51.1 % | 2.82 | 3.88 | 4.10 | 4.96 |
+| lean_code2 | repo code | 2047 | 5.76 | 31.4 % | 34.0 % | 33.7 % | 32.9 % | 53.3 % | 2.90 | 4.14 | 4.23 | 5.17 |
+| wiki | wiki | 2047 | 5.20 | 28.7 % | 29.0 % | 28.2 % | 27.9 % | 59.0 % | 3.17 | 4.34 | 4.36 | 5.77 |
+
+| mean over the groups | alone | old | held out | own |
+|---|---|---|---|---|
+| loads saved, all | | 33.4 % | **44.4 %** | 57.5 % |
+| loads saved, MiMo's own turns | | 31.6 % | **49.3 %** | 57.1 % |
+| tok/s, all | 2.82 | 4.14 | **4.64** | 5.28 |
+| tok/s, MiMo's own turns | 2.76 | 3.98 | **4.80** | 5.18 |
+| the member's share of the uses, all | | 27 % | **38 %** | 54 % |
+
+- **For what the server is for, MiMo's turns in Ouroboros, the new ranking is worth +21 %** over the old one (4.80 against 3.98). On other prose and code it is level with the old one on average: up on the window's code text (4.60 against
+  4.20), down on the mineral texts, which the old one was ranked on.
+- Ranking on the turns alone is no better for the turns (44.5 % against 44.4 % over all), and the same count a layer is 0.2 points worse than the uneven one. So: every group, uneven.
+- Every text's own ranking still saves 13 points more. What it would take to get some of that is rung 1e.
+
+**The placement.** `llmvp/data/mimo-v2.6-pro.split-96g.json`: hash `sha256:44f1570309fd3191e5676f0724eb58cce88593dac5c492a0c4cc54e509e7665f`, 5,140 experts, 51 to 115 a layer, 2,114 of them also in the old one (`866e37bb`, kept in
+`~/tmp/rig_mac_split_20261222/rung1/`). Ranked on the fourteen texts that no window uses; a rerun gives the same bytes. The member must be started again with it: the handshake compares the hash.
+
+**Records:** `~/tmp/rig_mac_split_20261222/rung1d/`.
 
 ## Rung 3: the tree's rig side, end to end on gate models (2026-12-22, work package P6)
 

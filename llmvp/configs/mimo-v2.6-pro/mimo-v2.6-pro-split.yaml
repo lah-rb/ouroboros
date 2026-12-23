@@ -1,8 +1,9 @@
 # MiMo-V2.6-Pro split across the rig and the Mac (2026-12-22, being measured; dev/moe_stream/split/). The rig serves
 # this config and keeps the trunk, the routing and the slots of the base it extends; the Mac holds the placement's
 # 5,140 experts (96 GiB) and evaluates them, one exchange a layer in every generated token. Exact routing.
-# Not a tier config: no window has run on it. What is predicted for production exact: 5.09 tok/s as registered
-# before any split run, 5.44 with the member's measured timings, against 2.87 on the rig alone.
+# Not a tier config. Measured once (2026-12-22, 12 slots): 4.13 tok/s on a new text and 6.05 on the text the placement
+# was then ranked on, against 2.80 on the rig alone. The placement has since been ranked on fourteen texts; predicted, not
+# yet run: about 4.8 on MiMo's own turns in Ouroboros and 4.5 on other text.
 #
 # BOTH MACHINES ARE NEEDED: the boot is refused, by name, unless the member dials in and matches, and a member lost in
 # a run parks the server until a restart (reference.yaml, model.moe_stream_split). `llmvp.py --split-check --config
