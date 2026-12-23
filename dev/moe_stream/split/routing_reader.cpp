@@ -1,6 +1,6 @@
 // Which experts a streamed MoE model routes to on given texts, read in large micro-batches (rig + Mac split, rung 1d).
 //
-//   routing_reader --model M --list texts.txt --out DIR [--slots S] [--ub U] [--ctx C] [--io-threads N]
+//   routing_reader --model M --list texts.txt --out DIR [--slots S] [--ub U] [--ctx C] [--io-threads N] [--chunk N]
 //
 // texts.txt names one text a line: "<name> <file of token ids> <first>", <first> the first token that counts (the
 // ones before it are the prompt, which the rig reads without the member). For each, DIR/<name>.routing is
@@ -19,6 +19,8 @@
 
 // --dump B1,B2,... (or all: every block of --router's file) writes DIR/<name>.input, float16 [tokens][blocks named, ascending][n_embd]: the
 // router's input there, what a trained predictor would read; straight to the file, a pass at a time, since all of MiMo's are 0.85 MB a token. --saliency 0 leaves the .saliency file out.
+// --chunk N reads a text as llama-imatrix does: every N tokens a sequence of its own, from position 0 (N divides --ub). It also writes
+// DIR/<name>.nll, float32 [tokens]: the negative log-likelihood of each token's successor in its chunk (0 for a chunk's last).
 
 #include "ggml-backend.h"
 #include "llama.h"
@@ -215,16 +217,19 @@ int main(int argc, char ** argv) {
     { int at = 0; for (auto & kv : r.input) { kv.second = at++; } }
 
     llama_context_params cp = llama_context_default_params();
+    const int chunk = num("--chunk", 0);
     cp.n_ctx             = num("--ctx", 16384);
     cp.n_batch           = num("--ub", 2048);
     cp.n_ubatch          = cp.n_batch;
-    cp.n_seq_max         = 1;
+    cp.n_seq_max         = chunk > 0 ? cp.n_batch/chunk : 1;
+    cp.kv_unified        = true;
     cp.swa_full          = false;
     cp.flash_attn_type   = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     cp.cb_eval           = on_eval;
     cp.cb_eval_user_data = &r;
     llama_context * ctx = llama_init_from_model(model, cp);
     if (ctx == nullptr) { return 1; }
+    const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(model));
 
     std::ifstream list(o["--list"]);
     std::string name, path;
@@ -248,17 +253,27 @@ int main(int argc, char ** argv) {
         llama_memory_clear(llama_get_memory(ctx), true);
         const auto t0 = std::chrono::steady_clock::now();
         llama_batch b = llama_batch_init(cp.n_batch, 0, 1);
+        std::vector<float> nll(ids.size(), 0.0f);
         for (size_t at = 0; at < ids.size(); at += cp.n_batch) {
             r.at = at;
+            if (chunk > 0) { llama_memory_clear(llama_get_memory(ctx), true); }
             b.n_tokens = (int) std::min(ids.size() - at, (size_t) cp.n_batch);
             for (int i = 0; i < b.n_tokens; i++) {
                 b.token[i]     = ids[at + i];
-                b.pos[i]       = (int) (at + i);
+                b.pos[i]       = chunk > 0 ? i % chunk : (int) (at + i);
                 b.n_seq_id[i]  = 1;
-                b.seq_id[i][0] = 0;
+                b.seq_id[i][0] = chunk > 0 ? i/chunk : 0;
                 b.logits[i]    = 1; // every row reaches the last layer
             }
             if (llama_decode(ctx, b) != 0) { fprintf(stderr, "%s: decode failed at %zu\n", name.c_str(), at); return 1; }
+            for (int i = 0; chunk > 0 && i + 1 < b.n_tokens; i++) {
+                if ((i + 1) % chunk == 0) { continue; }
+                const float * v = llama_get_logits_ith(ctx, i);
+                const float top = *std::max_element(v, v + n_vocab);
+                double sum = 0.0;
+                for (int j = 0; j < n_vocab; j++) { sum += std::exp((double) (v[j] - top)); }
+                nll[at + i] = (float) (std::log(sum) - (v[b.token[i + 1]] - top));
+            }
         }
         llama_batch_free(b);
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -273,6 +288,11 @@ int main(int argc, char ** argv) {
             for (const auto & kv : r.chosen) { fwrite(kv.second.data() + t*(size_t) r.k, 2, (size_t) r.k, w); }
         }
         fclose(w);
+        if (chunk > 0) {
+            w = fopen((o["--out"] + "/" + name + ".nll").c_str(), "wb");
+            fwrite(nll.data(), 4, nll.size(), w);
+            fclose(w);
+        }
         if (r.keep_saliency) {
         w = fopen((o["--out"] + "/" + name + ".saliency").c_str(), "wb");
         for (auto * part : { &r.weight, &r.norm }) {

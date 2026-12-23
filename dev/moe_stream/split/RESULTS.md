@@ -806,3 +806,41 @@ Over all 22 chunks, each the same weight, paired: following costs +0.22 ± 0.31 
 
 - **About 3 % of it is the prompt.** LLMVP's time for a turn holds the prompt's last micro-batch: the two short turns, 82 and 134 tokens, fit 7.7 s a turn plus 0.11 s a token. Without that the long turn is about 7.8 tok/s, the band's lower edge. I had registered the card driver's figure, which leaves the prompt out.
 - **The rest, 5 to 10 % under the 8.32 and 8.64 of the paired runs, is not explained.** It is another text, and two texts of one prompt differed by 6 % on the same set. It also runs behind a persona of 1,867 tokens and through LLMVP's sampling, neither of which the card driver has. Nothing here separates the three.
+
+## Rung 1h: a first placement from a stock calibration pass (2026-12-23, offline)
+
+`rung1h.py`; outputs in `~/tmp/rig_mac_split_20261222/rung1h/`. For a model with no routing logger: rank by the use counts llama-imatrix writes (`.experts.tsv`), nothing else. Two counts: the placement's own fifteen texts
+(98,816 tokens) and a public calibration file (49,152 tokens, held out everywhere). Replay, exact routing, a fixed set unless said; every text group the same.
+
+| ranked by | loads saved, 20 texts | tok/s | MiMo's turns, tok/s | other text, tok/s | the set follows, 20 texts, tok/s |
+|---|---|---|---|---|---|
+| no member | 0 | 2.97 | 2.90 | 3.08 | |
+| chance (one draw) | 23.5 % | 3.72 | 3.64 | 3.85 | |
+| **public counts** | 29.6 % | 3.94 | 3.79 | 4.20 | 4.72 (4.80 with a prior of 64 tokens) |
+| our uses, held out | 41.9 % | 4.45 | 4.57 | 4.25 | |
+| our misses, held out (the shipped rule) | 44.4 % | 4.64 | 4.80 | 4.38 | 5.07 |
+
+The fifteen texts' counts can be scored only on the five texts they do not hold (saved, tok/s):
+
+| ranked by | window_code, wiki | mineral_long, lean_prose2, lean_code2 (each shares a group with a ranked text) |
+|---|---|---|
+| calibration counts | 34.6 %, 4.36 | 34.9 %, 4.25 |
+| our uses, the same fifteen | 34.2 %, 4.32 | 36.8 %, 4.31 |
+| our misses, the same fifteen | 36.6 %, 4.48 | 38.3 %, 4.42 |
+| public counts | 34.5 %, 4.34 | 31.3 %, 4.09 |
+
+- **Usable, yes; which text matters more than which count.** On text of the workload's kind, counts give what our uses rule gives, 0.1 to 0.2 tok/s under misses. The public file gives little over chance on MiMo's own turns (27.6 against 23.3 % saved).
+- **Following makes up most of a poor start:** from the public counts it ends 5 to 7 % under the shipped start, where the fixed sets are 15 % apart. The first 256 tokens stay behind (4.29 to 4.38 against 5.08).
+- **It settles early.** The saves labelled 48, 96, 144, 192 chunks hold 40, 88, 136, 184 (the counter saves before the pass in hand is added). Their sets share 80, 88, 94, 99 % with the last one's; the loads saved stay within 1.0 point of its from the first save on, 20,480 tokens. The text is dealt out so that any prefix holds every text; a file in order would not settle so.
+
+**The counts are right.** `routing_reader --chunk 512` read the same tokens in the same chunks on the Mac (one device, no tensor split, no slots): 98.4 % of the uses agree on the last nine chunks (micro-batch 4,096), 97.7 % on the first six (micro-batch 512), no layer under 96.1 %, no layer shifted.
+That is agreement of counts, in which opposite errors cancel. The rest looks like rounding between two machines, spread over all layers; not proved.
+Over the fifteen texts the correlation with our own counts is only 0.93 a layer: we read half of the tokens, in longer contexts, and two halves of our own texts correlate at 0.85.
+
+**The perplexity of 3,520 is the text, not a fault.** The Mac reads 3,565 on the same six chunks; micro-batch 4,096 printed 3,708 there. They are the openings of user turns (`<|im_start|>user`, then an Ouroboros prompt), two different ones, three times each: 1,328 and 9,571 on the Mac. MiMo gives such text almost no probability.
+The run's last nine chunks read 4.1 on the Mac and 4.0 there. So a perplexity over a calibration file with prompts in it says little, and those six chunks are 1,024 different tokens, not 3,072.
+
+### `--dump` and 4a (`dump_check.py`, 2026-12-23)
+
+An eval callback cuts the graph after the tensor it asks for; under tensor split a cut after a partial sum is not all-reduced. On two CPU devices, gpt-oss-20b, 96 forced tokens: with 4a's `l_out-0` the logits are those of a run without a callback, bit for bit, and so is the number of all-reduces (4,560).
+The control, `ffn_moe_out-0`, is a partial sum: 95 all-reduces fewer, one a pass, and other logits (KLD 0.13). So what 4a and rung 3's tensor leg recorded stands; no other card run used a callback. The same check on the cards is owed: `dump_check.py cards`.
