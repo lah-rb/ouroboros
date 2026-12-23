@@ -375,6 +375,8 @@ What rung 0 and rung 2b met on the Mac:
 | `rung2a.py` | the scenarios, on loopback or the LAN (the Mac through `mac.sh`), and the codec's cost in process |
 | `mock_experts.py` | a gate model's real experts for the member (`mock_member.py --experts`): the placement's, dequantised to float32 |
 | `rung3.py`, `rung3_driver.cpp` | rung 3: the streaming tree's own client against the mock, end to end on a gate model |
+| `rung3_real.py`, `fault_models.py` | rung 3 with the real member; a member's model file with a fault in it |
+| `rung4.py`, `PREDICTION_RUNG4.md` | the first window on the rig's cards, and the lean stage |
 | `load_wire.py` | loads `llmvp/inference/split_wire.py` by path (beside the scripts on the Mac) |
 
 **The real member** is the streaming tree's `tools/split-member` (both sides are one

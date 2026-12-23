@@ -388,6 +388,9 @@ class Member:
             y = self.model.weighted_sum(req.layer, ids, weights, x)
         else:
             y = np.zeros((req.n_rows, self.n_embd), dtype=np.float32)
+        if a.log_replies and req.layer == a.log_layer:
+            with open(a.log_replies, "ab") as f:
+                f.write(y.tobytes())
         if n == a.error_at:
             self.fault(f"ERROR INTERNAL at EVAL {n}")
             sw.send_error(
@@ -548,6 +551,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="LAYER:A:B",
         help="with --experts: evaluate expert B where A is asked (both held)",
     )
+    ap.add_argument(
+        "--log-replies", default="", help="append every reply's y for --log-layer here"
+    )
+    ap.add_argument("--log-layer", type=int, default=0)
     ap.add_argument("--max-life", type=float, default=3600.0)
     ap.add_argument("--detach", action="store_true")
     ap.add_argument("--pidfile", default="")

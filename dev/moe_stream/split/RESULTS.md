@@ -272,8 +272,9 @@ From the worktree, with `.venv/bin/python`, at most 8 threads:
 ## Rung 3: the tree's rig side, end to end on gate models (2026-12-22, work package P6)
 
 The full record is `~/tmp/rig_mac_split_20261222/rung3/RESULTS.md`; the harness is `rung3.py` with `rung3_driver.cpp` and
-`mock_experts.py`. CPU only. The tree is branch `split-rig` (`70439c8d9`), kept here as `stream_split_66c7a780f.patch` against the streaming
-tree's `66c7a780f`; when the branch is merged there, `../ds41_port/stream_e5cd6e34b.patch` is regenerated and this file goes.
+`mock_experts.py`. CPU only. The tree was branch `split-rig` (`70439c8d9`). Both machines' tree is now branch `split`
+(`ae7870dee`), kept here as `stream_split_66c7a780f.patch` against the streaming tree's `66c7a780f`; when it is merged there,
+`../ds41_port/stream_e5cd6e34b.patch` is regenerated and this file goes.
 
 | line | result |
 |---|---|
@@ -285,3 +286,13 @@ tree's `66c7a780f`; when the branch is merged there, `../ds41_port/stream_e5cd6e
 | two runs | bit-identical, with a lean too |
 | the join under tensor split (gpt-oss-20b, two CPU RPC devices) | two devices equal one to 1.0e-7; the same 305 all-reduces with the member as without |
 | the rig's cost an exchange | under 0.05 ms above the member's own time on loopback, 7 us of it on the decode thread |
+
+### With the real member (`rung3_real.py`; the record is `~/tmp/rig_mac_split_20261222/rung3_real/RESULTS.md`)
+
+The rig on its CPU, `split-member` on the Mac's GPU, OLMoE on both, over the direct link, one tree commit. Every line passes, judged as the operator ruled (2026-12-22): the control rule
+and the layer 0 check are the pass lines, the plan's literal KLD line is recorded.
+
+- **Layer 0 with the real member equals layer 0 with the mock to 3.2e-7; two experts exchanged in the member's file read 0.59.** The model's fingerprint cannot see that exchange.
+- An exchange costs 0.71 ms p50, 1.28 p99 at OLMoE's 8 KB: 0.41 the member's own, 0.31 wire and framing.
+- One member outlived a rig that finished and one that was killed; LLMVP's preflight and then its loader were served by one member on one port.
+- The launchd launch works since the operator granted the Local Network permission.

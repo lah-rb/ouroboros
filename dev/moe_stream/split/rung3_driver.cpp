@@ -4,7 +4,12 @@
 //   rung3_driver --model M --text prompt.txt --out PREFIX [--predict N | --forced ids.txt]
 //                [--slots S] [--ub U] [--threads T] [--read-one] [--rpc host:port,host:port] [--tensor-split]
 //                [--split PLACEMENT --member HOST:PORT [--deadline-ms D]] [--pause-at T --pause-ms MS]
+//                [--cards] [--ctx N] [--io-threads N] [--direct]   (rung 4: both cards, tensor split 1:1, flash attention)
+//                [--special]   (the text's special tokens are parsed: a chat template already written out)
 //                [--dump TENSOR]   (its values in every one-token pass after the prompt: PREFIX.dump, float32)
+//
+// Under --tensor-split and --cards it counts the all-reduces the two-card backend asks for in the passes after the prompt
+// (the backend's own all-reduce, wrapped where the backend looks it up).
 //
 // Built against the unpatched tree too (without RUNG3_SPLIT), for the inert check. PREFIX.logits is float32
 // [positions, n_vocab], PREFIX.ids the token taken at each position. One JSON line on stdout says how it ended.
@@ -13,6 +18,7 @@
 
 #include "ggml.h"
 #include "ggml-backend.h"
+#include "../src/ggml-backend-impl.h"
 #include "llama.h"
 #ifdef RUNG3_SPLIT
 #include "llama-ext.h"
@@ -46,6 +52,27 @@ static bool on_eval(ggml_tensor * t, bool ask, void * data) {
     return ask ? mine : true;
 }
 
+// ---- counting all-reduces: the meta backend looks the function up through the registry of the first device's backend
+static ggml_backend_comm_allreduce_tensor_t g_allreduce = nullptr;
+static void * (*g_get_proc)(ggml_backend_reg_t, const char *) = nullptr;
+static long long g_ar_calls = 0;
+static long long g_ar_bytes = 0;
+
+static bool counted_allreduce(void * ctx, ggml_tensor ** tensors) {
+    g_ar_calls++;
+    g_ar_bytes += (long long) ggml_nbytes(tensors[0]);
+    return g_allreduce(ctx, tensors);
+}
+
+static void * counting_get_proc(ggml_backend_reg_t reg, const char * name) {
+    void * f = g_get_proc(reg, name);
+    if (f != nullptr && strcmp(name, "ggml_backend_comm_allreduce_tensor") == 0) {
+        g_allreduce = (ggml_backend_comm_allreduce_tensor_t) f;
+        return (void *) counted_allreduce;
+    }
+    return f;
+}
+
 static double now_ms() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -70,7 +97,7 @@ int main(int argc, char ** argv) {
     std::map<std::string, std::string> o;
     for (int i = 1; i < argc; i++) {
         const std::string k = argv[i];
-        const bool flag = k == "--read-one" || k == "--tensor-split";
+        const bool flag = k == "--read-one" || k == "--tensor-split" || k == "--cards" || k == "--direct" || k == "--special";
         if (!flag && i + 1 >= argc) { fprintf(stderr, "%s needs a value\n", k.c_str()); return 1; }
         o[k] = flag ? "1" : argv[++i];
     }
@@ -95,7 +122,21 @@ int main(int argc, char ** argv) {
     llama_model_params mp = llama_model_default_params();
     mp.devices          = devs.data(); // none, or the RPC ones: never a card
     mp.n_gpu_layers     = n_devs > 0 ? 99 : 0;
-    mp.split_mode       = o.count("--tensor-split") ? LLAMA_SPLIT_MODE_TENSOR : LLAMA_SPLIT_MODE_LAYER;
+    const float even[128] = { 1.0f, 1.0f };
+    if (o.count("--cards")) {
+        mp.devices      = nullptr;
+        mp.n_gpu_layers = 99;
+        mp.tensor_split = even;
+    }
+    if (o.count("--cards") || o.count("--rpc")) {
+        ggml_backend_reg_t reg = ggml_backend_reg_by_name(o.count("--cards") ? "CUDA" : "RPC");
+        if (reg == nullptr) { fprintf(stderr, "no such backend in this build\n"); return 1; }
+        g_get_proc = reg->iface.get_proc_address;
+        reg->iface.get_proc_address = counting_get_proc;
+    }
+    mp.moe_stream_io_threads = num("--io-threads", 0);
+    mp.moe_stream_direct     = o.count("--direct") > 0;
+    mp.split_mode       = o.count("--tensor-split") || o.count("--cards") ? LLAMA_SPLIT_MODE_TENSOR : LLAMA_SPLIT_MODE_LAYER;
     mp.moe_stream       = num("--slots", 0) > 0;
     mp.moe_stream_slots = num("--slots", 0);
     mp.use_extra_bufts  = false; // the same kernels with streaming and without
@@ -119,8 +160,10 @@ int main(int argc, char ** argv) {
     }
     const double load_ms = now_ms() - t_load;
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx           = 2048;
+    cp.n_ctx           = num("--ctx", 2048);
     cp.n_batch         = 2048;
+    cp.swa_full        = false;
+    if (o.count("--cards")) { cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED; }
     cp.n_ubatch        = num("--ub", 512);
     cp.n_seq_max       = 1;
     cp.n_threads       = num("--threads", 8);
@@ -140,7 +183,7 @@ int main(int argc, char ** argv) {
         std::ifstream f(o["--text"]);
         const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         prompt.resize(text.size() + 8);
-        prompt.resize(std::max(0, llama_tokenize(llama_model_get_vocab(model), text.data(), (int) text.size(), prompt.data(), (int) prompt.size(), true, false)));
+        prompt.resize(std::max(0, llama_tokenize(llama_model_get_vocab(model), text.data(), (int) text.size(), prompt.data(), (int) prompt.size(), true, o.count("--special") > 0)));
     }
     std::vector<llama_token> forced = o.count("--forced") ? read_ids(o["--forced"]) : std::vector<llama_token>{};
     const int n_predict = o.count("--forced") ? (int) forced.size() : num("--predict", 64);
@@ -167,6 +210,7 @@ int main(int argc, char ** argv) {
     }
     const double prompt_ms = now_ms() - t_prompt;
     const double t_gen     = now_ms();
+    g_ar_calls = g_ar_bytes = 0;
     int  done = 0;
     double idle_found_ms = -1.0;
     while (ok && done < n_predict) {
@@ -215,8 +259,8 @@ int main(int argc, char ** argv) {
     report = llama_moe_split_report(model);
 #endif
     printf("{\"end\": \"%s\", \"rc\": %d, \"failed_decode_ms\": %.3f, \"again_rc\": %d, \"again_ms\": %.3f, \"positions\": %d, "
-           "\"prompt\": %zu, \"pos_max\": %d, \"load_ms\": %.1f, \"prompt_ms\": %.1f, \"gen_ms\": %.1f, \"idle_found_ms\": %.1f, \"split\": %s}\n",
-           ok ? "complete" : "decode failed", first_rc, first_ms, again, again_ms, done, prompt.size(), pos_max, load_ms, prompt_ms, gen_ms,
+           "\"allreduces\": %lld, \"allreduce_bytes\": %lld, \"prompt\": %zu, \"pos_max\": %d, \"load_ms\": %.1f, \"prompt_ms\": %.1f, \"gen_ms\": %.1f, \"idle_found_ms\": %.1f, \"split\": %s}\n",
+           ok ? "complete" : "decode failed", first_rc, first_ms, again, again_ms, done, g_ar_calls, g_ar_bytes, prompt.size(), pos_max, load_ms, prompt_ms, gen_ms,
            idle_found_ms, report.c_str());
     fflush(stdout);
     llama_perf_context_print(ctx);

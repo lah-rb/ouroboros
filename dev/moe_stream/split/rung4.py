@@ -1,0 +1,815 @@
+#!/usr/bin/env python3
+"""Rung 4's first window on the rig's cards (PLAN.md section 10; what is expected is in PREDICTION_RUNG4.md).
+
+    rung4.py --mac-sh SH prep                     no card: files, the Mac's member at its full budget, --split-check
+    rung4.py --mac-sh SH window [--steps 4a,4b,4c,4g] [--budget-scale 1]
+    rung4.py --mac-sh SH lean [--texts long|short]  a window of its own: what a lean costs with the member in reach
+    rung4.py rehearse --rpc-server ... --olmoe ... no card: 4a's and the lean stage's whole paths on the CPU
+    rung4.py plan                                 the steps, their GPU minutes and commands; runs nothing
+
+Run with llmvp's venv, from the checkout whose config is served. Everything is read from the config
+(mimo-v2.6-pro-split): the addresses, the placement, the bundle, the model.
+
+    step   GPU minutes (expected / budget)   what
+    4a       5 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces, divergence
+    4b       6 / 15   MiMo on the split bundle, the switch off: the stream gate against moe-stream-ds41
+    4c      12 / 25   MiMo split, exact routing, the real member: two identical runs, speed against the predictions
+    4g       5 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's split block, stop
+            28 / 60
+    lean   250 / 330 on the long texts (the default), 100 / 140 on the short ones; done text by text, and a text whose
+           arms are all recorded is not run again, so it can be spread over windows
+
+WHAT IT CHECKS BEFORE A CARD IS TOUCHED, and again before every step: no other window of this script (its lock file), both
+cards under FREE_MIB, nothing answering on port 8008. It never stops a server: the caller pauses the arm and stops
+LLMVP first, and restores both after. It writes under --out only, reads the arm's files never, and stops only
+processes it started, by their pids. A step over its budget is stopped and the window ends.
+
+THE MAC'S MEMBER runs under the Mac user's launchd (member_agent.py), so no SSH session has to live as long as it does; it is started before the first card is touched and held to the end. It refuses to start (and this script then
+stops, saying why) when a model server answers on the Mac's port 8008 or the 96 GiB do not fit. Nothing here
+stops that server.
+
+A step that fails ends the window: what follows would measure a build already known to be wrong. 4a's divergence line and
+4c's speeds are readings, not pass lines (PREDICTION_RUNG4.md says why).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+import rung3 as r3
+import rung3_real as r3r
+
+HERE = Path(__file__).resolve().parent
+LLMVP = HERE.parents[2] / "llmvp"
+if str(LLMVP) not in sys.path:
+    sys.path.insert(0, str(LLMVP))
+
+CONFIG = "mimo-v2.6-pro-split"
+BASE = "mimo-v2.6-pro"
+LIVE_BUNDLE = "moe-stream-ds41"
+LIVE_BIN = Path.home() / "build/moe_stream_ds41/llama.cpp/build/bin"
+GPT_OSS = Path("/mnt/rockolmo/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf")
+#: a card is free under this much in use (the desktop holds about 1 GB of card 0: stripe_window.py's figure)
+FREE_MIB = 2000
+PORT = 8018  # 4g's server; never 8008
+MOCK_PORT = 47660
+#: the figures of PREDICTION_RUNG4.md: (registered, with the member's timings, band)
+EXPECTED = {
+    "base": (None, None, (2.6, 3.1)),
+    "split": (5.09, 5.44, (4.5, 5.9)),
+    "reference": (5.31, None, (4.6, 6.2)),
+    "bench": (5.67, 6.05, (5.0, 6.6)),
+}
+#: the lean stage: (arm, lean, None on this machine alone, else the split's further environment)
+NOT_FAVOURED, FAVOURED = {"LLAMA_MOE_STREAM_SPLIT_LEAN": "0"}, {"LLAMA_MOE_STREAM_SPLIT_LEAN": "1"}  # fmt: skip
+LEAN_ARMS = (
+    ("alone exact", 0.0, None),
+    ("split exact", 0.0, NOT_FAVOURED),
+    ("alone lean 0.5", 0.5, None),
+    ("not favoured lean 0.5", 0.5, NOT_FAVOURED),
+    ("favoured lean 0.5", 0.5, FAVOURED),
+    ("alone lean 1", 1.0, None),
+    ("not favoured lean 1", 1.0, NOT_FAVOURED),
+    ("favoured lean 1", 1.0, FAVOURED),
+)
+#: (text of results/lean_quality_texts_20261129, chunks of 512 tokens, half of each scored)
+LEAN_TEXTS = {
+    "long": (("code2", 8), ("prose2", 8), ("reasoning2", 6)),
+    "short": (("code", 3), ("prose", 3), ("reasoning", 2)),
+}
+LEAN_MINUTES = {"long": (250, 330), "short": (100, 140)}
+STEPS = {"4a": (5, 10), "4b": (6, 15), "4c": (12, 25), "4g": (5, 10)}
+#: the text of the routing log the placement was ranked on (measure_mimo.py's prompt in MiMo's template, 88 tokens)
+REFERENCE = (
+    "You are a mineralogist. A Raman spectrum of an unknown white mineral shows strong bands at 1086, 712, "
+    "282 and 155 cm-1, and the sample effervesces in dilute HCl. Identify the mineral, explain which band "
+    "belongs to which vibrational mode, and say how you would distinguish it from aragonite."
+)
+OTHER = (
+    "Write a Python function that parses a CSV file of mineral analyses, groups the rows by locality, and returns the "
+    "mean and standard deviation of every oxide. Explain each step, then show how you would test it."
+)
+TEMPLATE = "<|im_start|>user\n{}<|im_end|><|im_start|>assistant\n"
+
+
+class Stop(RuntimeError):
+    """The window ends here; the message says why."""
+
+
+def used_mib() -> list:
+    out = subprocess.run(
+        ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    return [int(v) for v in out.split()]
+
+
+def answers(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(2)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+class Window(r3r.RealRung):
+    """rung3.py's runner and comparisons, on the CUDA build and MiMo's config."""
+
+    def __init__(self, a: argparse.Namespace) -> None:
+        from core.config import load_named_config
+
+        self.config = load_named_config(CONFIG)
+        self.base = load_named_config(BASE)
+        m = self.config.model
+        split = m.split
+        a.model, a.placement = Path(m.path), split.placement
+        a.member_addr, a.rig_addr = (
+            str(split.members[0].address),
+            str(split.listen_address),
+        )
+        a.port, a.slots, a.threads = split.listen_port, m.moe_stream_slots, 16
+        a.bin = a.out / "bin"
+        a.mac_model = str(split.members[0].model)
+        a.python, a.float_model, a.routing_log = sys.executable, None, None
+        from ouro_llama._lib import resolve_bundle
+
+        self.bundle = resolve_bundle(m.ouro_bundle)
+        a.commit = json.loads((self.bundle / "manifest.json").read_text())["commit"]
+        super().__init__(a)
+        self.env = dict(m.ouro_env)
+        self.held_member = None
+        self.cards = not a.what == "rehearse"
+
+    # ---------------------------------------------------------------- guards
+
+    def guard(self) -> None:
+        if not self.cards:
+            return
+        used = used_mib()
+        if any(v > FREE_MIB for v in used):
+            raise Stop(
+                f"the cards are in use ({used} MiB): pause the arm and stop LLMVP first"
+            )
+        if answers(8008):
+            raise Stop(
+                "a server answers on port 8008: this script stops no server; stop it first"
+            )
+
+    def must(self, leg: str, name: str, ok: bool, detail) -> None:
+        self.check(leg, name, ok, detail)
+        if not ok:
+            raise Stop(f"{leg}: {name}")
+
+    def cuda(self, name: str, *args, env=None, split=False, mock=False, **kw) -> dict:
+        """One run of the driver on the cards (or, rehearsing, on two CPU devices)."""
+        where = ("--cards",) if self.cards else (*self.rehearsal, "--tensor-split")
+        keep = self.a.member_addr, self.port
+        if mock:
+            self.a.member_addr, self.port = "127.0.0.1", MOCK_PORT
+        if self.cards:
+            from onboarding._gate import worker_env
+
+            env = {
+                **(env or {}),
+                "CUDA_VISIBLE_DEVICES": "0,1",
+                "LD_LIBRARY_PATH": worker_env()["LD_LIBRARY_PATH"],
+            }
+        try:
+            return self.driver(
+                name, *where, *args, env=env, split=split,
+                build="cuda" if self.cards else "cpu", **kw,
+            )  # fmt: skip
+        finally:
+            self.a.member_addr, self.port = keep
+
+    def tps(self, row: dict) -> float:
+        return round((row["positions"] - 1) / (row["gen_ms"] / 1000), 3)
+
+    # ---------------------------------------------------------------- prep: no card
+
+    def prep(self) -> None:
+        from inference.split_placement import model_fingerprint, read_placement
+
+        placement = read_placement(self.a.placement)
+        mine = model_fingerprint(self.a.model)
+        self.must(
+            "prep", "the placement is this model's", mine == placement.model_fingerprint,
+            {"model": str(self.a.model), "hash": placement.hash},
+        )  # fmt: skip
+        pack = Path(self.env["LLAMA_MOE_STREAM_PACKED"])
+        tokens = LLMVP / "data" / f"{BASE}.tokens.bin"
+        needed = [
+            self.a.bin / "driver-cuda", self.a.bin / "driver-cpu", self.a.experts, self.a.gpt_oss_placement,
+            GPT_OSS, pack, tokens, LIVE_BIN / "llama-completion",
+        ]  # fmt: skip
+        missing = [str(p) for p in needed if not p.exists()]
+        self.must("prep", "every file is there", not missing, missing or len(needed))
+        self.start_member()
+        check = self.split_check()
+        self.must(
+            "prep", "--split-check against the real member", check.returncode == 0,
+            check.stdout.strip().splitlines()[-3:],
+        )  # fmt: skip
+
+    def split_check(self) -> subprocess.CompletedProcess:
+        done = subprocess.run(
+            [sys.executable, "llmvp.py", "--split-check", "--config", CONFIG],
+            cwd=LLMVP, capture_output=True, text=True, timeout=120, check=False,
+            env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
+        )  # fmt: skip
+        (self.runs / "split_check.txt").write_text(done.stdout + done.stderr)
+        return done
+
+    def start_member(self) -> None:
+        """MiMo's 96 GiB on the Mac. Its first seconds (still loading) must answer NOT_READY."""
+        if self.held_member is not None:
+            return
+        m = self.held_member = AgentMember(self.a, self.port)
+        while "DIAL" not in m.said():
+            if not m.alive():
+                raise Stop(f"the Mac's member did not start: {m.said()[-600:]}")
+            time.sleep(0.5)
+        early = self.split_check()
+        if "LOADED" not in m.said():
+            self.check(
+                "prep", "a member still loading answers NOT_READY",
+                early.returncode == 1 and "NOT_READY" in early.stdout,
+                early.stdout.strip().splitlines()[-1:],
+            )  # fmt: skip
+        end = time.time() + r3r.MEMBER_WAIT_S
+        while "LOADED" not in m.said():
+            if not m.alive() or time.time() > end:
+                raise Stop(f"the Mac's member did not load: {m.said()[-600:]}")
+            time.sleep(1)
+        loaded = [ln for ln in m.said().splitlines() if "LOADED" in ln][0]
+        self.check(
+            "prep", "the member holds its experts", True, loaded.split("LOADED ")[1]
+        )
+
+    # ---------------------------------------------------------------- 4a
+
+    def step_4a(self) -> None:
+        keep = self.a.model, self.a.placement, self.a.threads
+        self.a.model, self.a.placement, self.a.threads = GPT_OSS, self.a.gpt_oss_placement, 8  # fmt: skip
+        replies = self.runs / "4a.replies.bin"
+        replies.unlink(missing_ok=True)
+        try:
+            common = ("--text", str(self.text("other", OTHER)), "--dump", "l_out-0")
+            local = self.cuda("4a.local.0", *common, "--predict", "96")
+            if local["end"] != "complete":
+                raise Stop(f"4a: the run without a split: {local}")
+            forced = (*common, "--forced", str(self.runs / "4a.local.0.ids"))
+            self.cuda("4a.floor.0", *forced, env={"GGML_CUDA_AR_BF16_THRESHOLD": "0"})
+            rows = {}
+            for name, extra in (
+                ("split", ("--log-replies", str(replies))),
+                ("again", ()),
+                ("zero", ("--compute", "none")),
+            ):
+                m = self.mock(f"4a.{name}", *extra)
+                try:
+                    rows[name] = self.cuda(
+                        f"4a.{name}.0", *forced, split=True, mock=True
+                    )
+                finally:
+                    m.stop()
+            self.must(
+                "4a", "the runs complete", all(r["end"] == "complete" for r in rows.values()),
+                {k: r["end"] for k, r in rows.items()} | {"experts served remotely": rows["split"]["split"]["pairs"]},
+            )  # fmt: skip
+            self.join_is_the_sum(replies)
+            ar = {
+                k: (r["allreduces"], r["allreduce_bytes"])
+                for k, r in (("without", local), ("with", rows["split"]))
+            }
+            self.must(
+                "4a", "no new all-reduce", ar["with"] == ar["without"] and ar["with"][0] > 0,
+                {k: {"calls": v[0], "bytes": v[1]} for k, v in ar.items()},
+            )  # fmt: skip
+            same = self.logits("4a.split.0").tobytes() == self.logits("4a.again.0").tobytes()  # fmt: skip
+            self.must("4a", "two runs identical", same, {"bit-identical": same})
+            mr = r3.margin_rule()
+            got = {k: self.agreement("4a.local", f"4a.{k}") for k in ("floor", "split")}
+            v = mr.against_control(got["split"], got["floor"], eps=mr.NEAR_TIE_EPS)
+            self.reading(
+                "4a", "divergence, against this machine with its sums sent as F32",
+                {"breach": v["breach"], "split": r3.brief(got["split"]), "F32 sums": r3.brief(got["floor"])},
+            )  # fmt: skip
+        finally:
+            self.a.model, self.a.placement, self.a.threads = keep
+
+    def mock(self, name: str, *extra: str):
+        """The CPU mock on this machine, with gpt-oss's own experts."""
+        keep = self.a.member_addr, self.a.rig_addr, self.port
+        self.a.member_addr = self.a.rig_addr = "127.0.0.1"
+        self.port = MOCK_PORT
+        try:
+            return r3.Rung.member(self, name, *extra)
+        finally:
+            self.a.member_addr, self.a.rig_addr, self.port = keep
+
+    def join_is_the_sum(self, replies: Path) -> None:
+        """Layer 0's input depends on the tokens alone, so with a member that answers zeros its output lacks the member's sum and
+        nothing else: the difference must be what the mock sent, once."""
+        n = len(self.ids("4a.split.0")) - 1
+        a, b = (
+            np.fromfile(self.runs / f"4a.{k}.0.dump", dtype=np.float32).reshape(n, -1)
+            for k in ("split", "zero")
+        )
+        sent = np.fromfile(replies, dtype=np.float32).reshape(-1, a.shape[1])
+        delta = a - b
+        asked = np.flatnonzero(np.abs(delta).max(axis=1) > 0)
+        whole = np.linalg.norm(a, axis=1)[asked]
+        ok = len(asked) == len(sent) and len(sent) > 0
+        off = twice = np.array([np.inf])
+        if ok:
+            off = np.linalg.norm(delta[asked] - sent, axis=1) / whole
+            twice = np.linalg.norm(delta[asked] - 2 * sent, axis=1) / whole
+        self.must(
+            "4a", "THE JOIN: the member's sum is in layer 0's output once", ok and off.max() < 1e-5 and twice.min() > 1e-4,
+            {"positions that asked": len(asked), "sums sent": len(sent), "off by, of the layer's output (max)": float(off.max()),
+             "counted twice it would be off by (min)": float(twice.min())},
+        )  # fmt: skip
+
+    def text(self, name: str, text: str) -> Path:
+        path = self.runs / f"{name}.txt"
+        path.write_text(text)
+        return path
+
+    # ---------------------------------------------------------------- 4b
+
+    def step_4b(self) -> None:
+        from onboarding._gate import worker_env
+
+        out = {}
+        for name, args in (
+            ("split", ("--which", "both", "--bundle", self.config.model.ouro_bundle, "--bin-dir", str(LIVE_BIN))),
+            ("live", ("--which", "ouro", "--bundle", LIVE_BUNDLE)),
+        ):  # fmt: skip
+            path = self.runs / f"4b.{name}.json"
+            done = subprocess.run(
+                [sys.executable, "llmvp.py", "--stream-gate", "--model", str(self.a.model), "--n", "64",
+                 "--out", str(path), *args],
+                cwd=LLMVP, capture_output=True, text=True, env=worker_env(), timeout=self.left(), check=False,
+            )  # fmt: skip
+            (self.runs / f"4b.{name}.log").write_text(done.stdout + done.stderr)
+            out[name] = done
+        texts = {
+            "the live tree's tool": self.gate_text("split", "ref"),
+            "ouro_llama on the split bundle": self.gate_text("split", "ouro"),
+            f"ouro_llama on {LIVE_BUNDLE}": self.gate_text("live", "ouro"),
+        }
+        same = len(set(texts.values())) == 1 and bool(texts["the live tree's tool"])
+        self.must(
+            "4b", "the switch off: IDENTICAL", same and out["split"].returncode == 0,
+            {"gate": out["split"].stdout.strip().splitlines()[-2:], "texts": texts if not same else "one text, three ways"},
+        )  # fmt: skip
+
+    def gate_text(self, run: str, side: str) -> str | None:
+        """One side's text: from the gate's record, or (``--which ouro``, which only prints) from its output."""
+        path = self.runs / f"4b.{run}.json"
+        if path.exists():
+            got = json.loads(path.read_text()).get(side)
+        else:
+            got = None
+            for line in (self.runs / f"4b.{run}.log").read_text().splitlines():
+                at = line.find('{"text"')
+                if at >= 0:
+                    got = json.loads(line[at:])
+        return got["text"].strip() if got else None
+
+    # ---------------------------------------------------------------- 4c
+
+    def step_4c(self) -> None:
+        self.start_member()
+        m = self.config.model
+        prod = ("--ctx", str(m.n_ctx), "--io-threads", str(m.moe_stream_io_threads), "--direct", "--special")  # fmt: skip
+        other = ("--text", str(self.text("4c.other", TEMPLATE.format(OTHER))))
+        reference = ("--text", str(self.text("4c.reference", TEMPLATE.format(REFERENCE))))  # fmt: skip
+        base = self.cuda("4c.base.0", *prod, *other, "--predict", "256", env=self.env)
+        self.must("4c", "the base completes", base["end"] == "complete", self.speed("base", base))  # fmt: skip
+        rows = [
+            self.cuda(f"4c.split{i}.0", *prod, *other, "--predict", "256", env=self.env, split=True)
+            for i in (1, 2)
+        ]  # fmt: skip
+        for i, row in enumerate(rows, 1):
+            self.must("4c", f"split run {i} completes", self.whole(row), self.speed("split", row))  # fmt: skip
+        same = self.logits("4c.split1.0").tobytes() == self.logits("4c.split2.0").tobytes()  # fmt: skip
+        self.must("4c", "two runs identical", same, {"bit-identical": same})
+        parts = self.partings("4c.base", "4c.split1")
+        self.reading("4c", "where the split's text parts from the base's", parts)
+        row = self.cuda("4c.reference.0", *prod, *reference, "--predict", "1024", env=self.env, split=True)  # fmt: skip
+        self.must("4c", "1,024 tokens of the reference text", self.whole(row), self.speed("reference", row))  # fmt: skip
+        keep, self.a.slots = self.a.slots, 17
+        try:
+            bench = ("--ctx", "8192", *prod[2:])
+            row = self.cuda("4c.bench.0", *bench, *reference, "--predict", "256", env=self.env, split=True)  # fmt: skip
+        finally:
+            self.a.slots = keep
+        self.must("4c", "the bench settings", self.whole(row), self.speed("bench", row))
+
+    @staticmethod
+    def whole(row: dict) -> bool:
+        s = row.get("split") or {}
+        return (
+            row["end"] == "complete" and s.get("requests", 0) > 0 and s["timeouts"] == 0
+        )
+
+    def speed(self, arm: str, row: dict) -> dict:
+        """tok/s beside what was registered, and the split's counters. A reading: the plan passes on completion."""
+        registered, timed, band = EXPECTED[arm]
+        if row["end"] != "complete":
+            return row
+        got = self.tps(row)
+        out = {
+            "tok/s": got, "registered": registered, "with the member's timings": timed,
+            "band": band, "in the band": band[0] <= got <= band[1], "tokens": row["positions"], "load_s": round(row["load_ms"] / 1000, 1),
+        }  # fmt: skip
+        s = row.get("split") or {}
+        if s.get("requests"):
+            visits = s["requests"] + s["layers_without"]
+            out |= {
+                "experts a layer visit": round(s["pairs"] / visits, 3),
+                "visits asking none": round(s["layers_without"] / visits, 4),
+                **{k: s[k] for k in ("t_remote_ms", "t_member_ms", "t_wire_ms", "decode_send_ms", "decode_wait_ms")},
+            }  # fmt: skip
+        return out
+
+    # ---------------------------------------------------------------- 4g-lite
+
+    def step_4g(self) -> None:
+        from onboarding._gate import worker_env
+
+        self.start_member()
+        if answers(PORT):
+            raise Stop(f"port {PORT} is taken")
+        serve = (
+            "import sys; sys.path.insert(0, '.')\n"
+            "from core import config as C\n"
+            f"cfg = C.load_config(C.resolve_config_path({CONFIG!r}))\n"
+            "from api.main import run_server\n"
+            f"run_server('127.0.0.1', {PORT}, cfg.app.log_level)\n"
+        )
+        log = (self.runs / "4g.server.log").open("w")
+        server = subprocess.Popen(
+            [sys.executable, "-c", serve], cwd=LLMVP, stdout=log, stderr=log,
+            env=worker_env(), start_new_session=True,
+        )  # fmt: skip
+        try:
+            t0 = time.time()
+            while not answers(PORT):
+                late = time.time() - t0 > min(self.left(), 360)
+                if late or server.poll() is not None:
+                    raise Stop(f"4g: LLMVP did not come up: {self.runs}/4g.server.log")
+                time.sleep(1)
+            boot_s = round(time.time() - t0, 1)
+            done = self.graphql(
+                "mutation($r: CompletionRequest!) { createCompletion(request: $r) { text tokensGenerated } }",
+                {"r": {"prompt": "Name three carbonate minerals and one property of each.", "maxTokens": 96, "temperature": 0.0, "effort": 0}},
+            )  # fmt: skip
+            health = self.graphql(
+                "{ health { status split { mode listen placementHash members { address state failure requests timeouts experts"
+                " roundTripP50Ms roundTripP99Ms build device } } } }"
+            )  # fmt: skip
+        finally:
+            server.send_signal(signal.SIGTERM)
+            try:
+                server.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+            log.close()
+        answer = (done.get("data") or {}).get("createCompletion") or {}
+        split = ((health.get("data") or {}).get("health") or {}).get("split") or {}
+        member = (split.get("members") or [{}])[0]
+        handshakes = self.held_member.said().count("client='llmvp preflight")
+        self.must(
+            "4g", "LLMVP serves the split",
+            bool((answer.get("text") or "").strip()) and member.get("state") == "ready"
+            and member["requests"] > 0 and member["timeouts"] == 0 and handshakes >= 1,
+            {"boot_s": boot_s, "answer": answer or done, "health": split or health, "preflights the member saw": handshakes,
+             "server exit": server.returncode},
+        )  # fmt: skip
+
+    def graphql(self, query: str, variables: dict | None = None) -> dict:
+        body = json.dumps({"query": query, "variables": variables or {}}).encode()
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{PORT}/graphql", data=body, headers={"content-type": "application/json"}
+        )  # fmt: skip
+        with urllib.request.urlopen(req, timeout=max(30, self.left())) as r:
+            return json.loads(r.read())
+
+    # ---------------------------------------------------------------- the window
+
+    def left(self) -> float:
+        return max(1.0, self.deadline - time.time())
+
+    def window(self, steps: list) -> None:
+        self.guard()
+        self.prep()
+        for step in steps:
+            self.guard()
+            expected, budget = STEPS[step]
+            t0 = time.time()
+            self.deadline = t0 + budget * 60 * self.a.budget_scale
+            print(f"== {step}: {expected} GPU minutes expected, {budget} at most", flush=True)  # fmt: skip
+            try:
+                getattr(self, f"step_{step}")()
+            finally:
+                spent = (time.time() - t0) / 60
+                self.results.setdefault("minutes", {})[step] = round(spent, 2)
+                self.save()
+            print(f"== {step} took {spent:.1f} minutes", flush=True)
+            self.settle()
+
+    def settle(self) -> None:
+        """Wait for the last run's memory to leave the cards."""
+        end = time.time() + 60
+        while self.cards and any(v > FREE_MIB for v in used_mib()):
+            if time.time() > end:
+                raise Stop(f"the cards did not come free: {used_mib()} MiB")
+            time.sleep(1)
+
+    def driver(self, *args, **kw) -> dict:
+        """rung3.py's, ended when the step's budget is."""
+        return super().driver(*args, timeout=self.left(), **kw)
+
+    def save(self) -> None:
+        path = self.out / f"{self.a.what}.json"
+        path.write_text(json.dumps(self.results, indent=1, default=float) + "\n")
+
+    def rehearse(self) -> None:
+        """4a on two CPU servers of the CPU build, through the same code."""
+        servers = []
+        ends = []
+        for port in (MOCK_PORT + 1, MOCK_PORT + 2):
+            ends.append(f"127.0.0.1:{port}")
+            servers.append(
+                subprocess.Popen(
+                    [str(self.a.rpc_server), "-H", "127.0.0.1", "-p", str(port), "-d", "CPU", "-t", "4"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
+                )
+            )  # fmt: skip
+        self.rehearsal = ("--rpc", ",".join(ends))
+        self.deadline = time.time() + 1500
+        time.sleep(2)
+        try:
+            self.step_4a()
+            self.rehearse_lean()
+        finally:
+            for s in servers:
+                s.terminate()
+                s.wait(timeout=10)
+            self.save()
+
+    # ---------------------------------------------------------------- the lean, with the member in reach
+
+    def lean(self) -> None:
+        """Perplexity and speed at lean 0.5 and 1 (the routing's and the read-ahead's, as the lean configs serve): this
+        machine alone, the member's experts not favoured, and favoured; each against this machine's exact logits of
+        the same text, taken in the same window. lean_quality.py's run and reading: 17 slots, one token a pass.
+        """
+        texts = LEAN_TEXTS[self.a.texts]
+        self.guard()
+        self.prep()
+        self.deadline = time.time() + LEAN_MINUTES[self.a.texts][1] * 60 * self.a.budget_scale  # fmt: skip
+        m = self.config.model
+        env = {k: v for k, v in self.env.items() if k.startswith(("LLAMA_", "GGML_"))}
+        split = {
+            "LLAMA_ARG_MOE_STREAM_SPLIT": "activations",
+            "LLAMA_ARG_MOE_STREAM_SPLIT_MEMBERS": f"{self.a.member_addr}:{self.port}",
+            "LLAMA_ARG_MOE_STREAM_SPLIT_PLACEMENT": str(self.a.placement),
+        }
+        tree = json.loads((self.bundle / "manifest.json").read_text())["tree"]
+        for text, chunks in texts:
+            self.guard()
+            self.lean_text(
+                HERE.parent / "results/lean_quality_texts_20261129" / f"text_{text}.txt",
+                text, chunks, env, split, Path(tree) / "build/bin", Path(m.path), 17, "tensor",
+            )  # fmt: skip
+        self.lean_report([t for t, _ in texts])
+
+    def lean_text(
+        self, path, name, chunks, env, split, bin_dir, model, slots, sm
+    ) -> None:
+        sys.path.insert(0, str(HERE.parent))
+        import lean_quality as lq
+
+        lq.CFG.update(model=model, slots=slots, bin=bin_dir, split=sm)
+        out = self.out / "lean" / name
+        out.mkdir(parents=True, exist_ok=True)
+        base = out / "exact_logits.bin"
+        done = out / "summary.json"
+        if done.exists():
+            print(f"lean: {name} is recorded already", flush=True)
+            return
+        rows = []
+        for arm, lean, extra in LEAN_ARMS:
+            env_arm = {**env, **(split if extra else {}), **(extra or {})}
+            row = lq.run(
+                lean, path, base, chunks, out, compare=arm != "alone exact", extra_env=env_arm,
+                lookahead=lean, tag=f"_{arm.replace(' ', '_')}", timeout=self.left(),
+            )  # fmt: skip
+            row["arm"] = arm
+            row["tok/s"] = eval_speed(row["prompt_eval"])
+            logs = sorted(out.glob("*.log"), key=lambda p: p.stat().st_mtime)
+            row["split"] = split_line(logs[-1].read_text(errors="replace"))
+            rows.append(row)
+            (out / "partial.json").write_text(json.dumps(rows, indent=1))
+            print(f"lean: {name}: {arm}: {row['tok/s']} tok/s, PPL ratio {row['ppl_ratio']}, KLD {row['mean_kld']}, {row['split'] or ''}", flush=True)  # fmt: skip
+            measured = row["ppl"] if arm == "alone exact" else row["ppl_ratio"]
+            asked = re.match(r"[1-9]", row["split"] or "")  # requests above 0
+            if row["exit"] != 0 or not measured or bool(extra) != bool(asked):
+                raise Stop(f"lean: {name}: {arm} failed: {logs[-1]}")
+        base.unlink()  # a GB a text; the comparisons are made
+        (out / "partial.json").rename(done)
+
+    def lean_report(self, names: list) -> None:
+        """Pooled over the texts by inverse variance, as lean_knee.py pools."""
+        import lean_knee as lk
+
+        texts = {n: json.loads((self.out / "lean" / n / "summary.json").read_text()) for n in names}  # fmt: skip
+        table = []
+        for i, (arm, _lean, _extra) in enumerate(LEAN_ARMS):
+            got = [
+                (100 * (v[0] - 1), 100 * v[1])
+                for n in names
+                if (v := lk.num(texts[n][i]["ppl_ratio"])) is not None
+            ]
+            w = sum(1 / e**2 for _, e in got if e > 0)
+            table.append({
+                "arm": arm,
+                "perplexity change %": round(sum(x / e**2 for x, e in got if e > 0) / w, 2) if w else None,
+                "error": round(w**-0.5, 2) if w else None,
+                "by text": [round(x, 2) for x, _ in got],
+                "tok/s": [texts[n][i]["tok/s"] for n in names],
+                "KLD": [texts[n][i]["mean_kld"] for n in names],
+            })  # fmt: skip
+            self.reading("lean", arm, table[-1])
+        (self.out / "lean" / "pooled.json").write_text(json.dumps(table, indent=1))
+
+    def close(self) -> None:
+        if self.held_member is not None:
+            self.held_member.stop()
+
+    def rehearse_lean(self) -> None:
+        """The lean stage's own code on OLMoE, two chunks of a text, the mock as member."""
+        inputs = self.a.olmoe
+        keep = self.a.placement, self.a.experts
+        self.a.placement = inputs / "olmoe.split-1000m.json"
+        self.a.experts = inputs / "olmoe.experts.npz"
+        shutil.rmtree(self.out / "lean" / "rehearsal", ignore_errors=True)
+        m = self.mock("lean.rehearsal", "--redial")
+        try:
+            self.lean_text(
+                HERE.parent / "results/lean_quality_texts_20261129/text_code.txt",
+                "rehearsal", 2, {}, {
+                    "LLAMA_ARG_MOE_STREAM_SPLIT": "activations",
+                    "LLAMA_ARG_MOE_STREAM_SPLIT_MEMBERS": f"127.0.0.1:{MOCK_PORT}",
+                    "LLAMA_ARG_MOE_STREAM_SPLIT_PLACEMENT": str(self.a.placement),
+                    "CUDA_VISIBLE_DEVICES": "",
+                },
+                self.a.rpc_server.parent, self.a.olmoe_model, 24, "layer",
+            )  # fmt: skip
+        finally:
+            m.stop()
+            self.a.placement, self.a.experts = keep
+        self.lean_report(["rehearsal"])
+
+
+def eval_speed(line: str | None) -> float | None:
+    """tok/s from llama.cpp's "prompt eval time" line: every token of these runs is one pass."""
+    got = re.search(r"([\d.]+) tokens per second", line or "")
+    return float(got.group(1)) if got else None
+
+
+def split_line(log: str) -> str | None:
+    got = re.search(r"moe stream: split = (.*)", log)
+    return got.group(1) if got else None
+
+
+class AgentMember:
+    """split-member under the Mac's launchd, with MiMo's placement. It refuses to start beside the Mac's model server."""
+
+    def __init__(self, a: argparse.Namespace, port: int) -> None:
+        self.sh, self.dir = str(a.mac_sh), a.mac_dir
+        self.log = a.out / "runs" / "member.log"
+        placement = a.placement.read_text()
+        agent = (HERE / "member_agent.py").read_text()
+        self.run(f"mkdir -p {self.dir}/agent && rm -f {self.dir}/agent/member.log")
+        self.run(f"cat > {self.dir}/agent/placement.json <<'EOF'\n{placement}\nEOF")
+        self.run(f"cat > {self.dir}/agent/member_agent.py <<'EOF'\n{agent}\nEOF")
+        # launchd starts it without a shell: every path is written out
+        said = self.run(
+            f"cd {self.dir}/agent && /usr/bin/python3 member_agent.py start --run-dir $PWD -- {a.mac_bin}"
+            f" --model {a.mac_model} --placement $PWD/placement.json --rig {a.rig_addr}:{port} --address {a.member_addr}"
+            f" --lock {a.mac_lock} --pidfile $PWD/member.pid"
+        )  # fmt: skip
+        if "started" not in said:
+            raise Stop(f"launchd did not start the Mac's member: {said}")
+
+    def run(self, script: str) -> str:
+        done = subprocess.run(
+            [self.sh, "bash -s"], input=script + "\n", text=True, capture_output=True, timeout=90, check=False
+        )  # fmt: skip
+        return done.stdout + done.stderr
+
+    def said(self) -> str:
+        text = self.run(f"cat {self.dir}/agent/member.log 2>/dev/null")
+        self.log.write_text(text)
+        return text
+
+    def alive(self) -> bool:
+        return "state = running" in self.run(
+            f"/usr/bin/python3 {self.dir}/agent/member_agent.py status"
+        )
+
+    def stop(self) -> None:
+        self.said()
+        print(self.run(f"/usr/bin/python3 {self.dir}/agent/member_agent.py stop").strip())  # fmt: skip
+
+
+class Lock:
+    """One window at a time: a file holding this pid. One left by a process that is gone is taken over."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def __enter__(self) -> "Lock":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():
+            pid = self.path.read_text().strip()
+            if pid.isdigit() and Path(f"/proc/{pid}").exists():
+                raise Stop(f"{self.path} is held by pid {pid}")
+            self.path.unlink()
+        fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.path.unlink(missing_ok=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    out = Path.home() / "tmp/rig_mac_split_20261222/rung4"
+    ap.add_argument("what", choices=("plan", "prep", "window", "lean", "rehearse"))
+    ap.add_argument("--out", type=Path, default=out)
+    ap.add_argument("--mac-sh", type=Path, help="the ssh wrapper to the Mac")
+    ap.add_argument("--mac-dir", default="~/tmp/rig_mac_split_20261222/p6r")
+    ap.add_argument("--mac-bin", default="~/build/ouro_trees/split/build-split/bin/split-member")  # fmt: skip
+    ap.add_argument("--mac-lock", default="~/tmp/GPU_LOCK")
+    ap.add_argument("--steps", default=",".join(STEPS))
+    ap.add_argument("--budget-scale", type=float, default=1.0)
+    ap.add_argument("--texts", choices=tuple(LEAN_TEXTS), default="long", help="the lean stage's")  # fmt: skip
+    ap.add_argument("--olmoe", type=Path, help="rung 3's inputs folder: OLMoE's placement and experts (rehearse)")  # fmt: skip
+    ap.add_argument("--olmoe-model", type=Path, help="OLMoE's GGUF (rehearse)")
+    ap.add_argument("--rpc-server", type=Path, help="the CPU build's ggml-rpc-server (rehearse)")  # fmt: skip
+    a = ap.parse_args()
+    a.experts = a.out / "inputs" / "gptoss.experts.npz"
+    a.gpt_oss_placement = a.out / "inputs" / "gptoss.split-900m.json"
+    a.prompt = []
+    steps = a.steps.split(",")
+    if a.what == "plan":
+        for step in steps:
+            print(f"{step}: {STEPS[step][0]} GPU minutes expected, {STEPS[step][1]} at most")  # fmt: skip
+        print(f"in all {sum(STEPS[s][0] for s in steps)} expected, {sum(STEPS[s][1] for s in steps)} at most")  # fmt: skip
+        for name, (expected, most) in LEAN_MINUTES.items():
+            print(f"the lean stage, {name} texts: {expected} expected, {most} at most")
+        return 0
+    if a.what in ("prep", "window", "lean") and a.mac_sh is None:
+        ap.error("--mac-sh is needed to reach the member")
+    try:
+        with Lock(a.out / "window.lock"):
+            w = Window(a)
+            try:
+                if a.what == "window":
+                    w.window(steps)
+                else:
+                    getattr(w, a.what)()
+            finally:
+                w.close()
+                w.save()
+    except Stop as exc:
+        print(f"STOPPED: {exc}", flush=True)
+        return 1
+    print("FAILED: " + "; ".join(w.failed) if w.failed else "all passed")
+    return 1 if w.failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

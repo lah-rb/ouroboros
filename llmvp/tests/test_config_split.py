@@ -521,7 +521,7 @@ def test_the_shipped_split_config_names_its_committed_placement():
     assert base.model.split is None
     assert cfg.model.ouro_bundle != base.model.ouro_bundle
     assert cfg.model.ouro_env == base.model.ouro_env
-    assert cfg.model.path == base.model.path
+    assert Path(cfg.model.path).name == Path(base.model.path).name  # one model, wherever its copy is
     assert cfg.resources.max_concurrent_requests == 1
     placement = read_placement(cfg.model.split.placement)
     assert placement.mode == cfg.model.split.mode

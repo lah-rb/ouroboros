@@ -1,0 +1,80 @@
+# Rung 4's first window: what is expected, registered before it runs (2026-12-22)
+
+`rung4.py` runs it. Nothing below has run on a card. "Registered" repeats rung 1's `PREDICTION.md`; "with the member's timings" is rung 1's
+predictor fed with rung 2b's measured ones (computed). The commit that adds this file is the registration.
+
+## 4a. gpt-oss-20b, tensor split over the two cards, the CPU mock member
+
+| line | expected | a fault would read |
+|---|---|---|
+| THE JOIN: layer 0's output with the member, less its output with a member that answers zeros, is the sum the mock sent | equal within 1e-5 of the layer's output, at every position | counted twice or lost: off by the sum itself, about the size of the layer's own MoE output's share |
+| no new all-reduce | the same number of calls and of bytes a pass as without the split | more calls, or bytes up by a factor of 4 (every expert's row) |
+| two runs | bit-identical | |
+| reordering-level divergence | inside the control by `margin_rule.against_control`; the control is this machine with its sums sent as F32 (`GGML_CUDA_AR_BF16_THRESHOLD=0`), which only changes rounding | |
+
+The last line may breach with nothing wrong: the member's arithmetic differs from the cards' by more than a rounding (activations in 8-bit blocks against
+floats), and PLAN.md section 9 rejected reorder-only controls for that reason. So a breach there with the first three clean is recorded as a
+reading, and does not stop the window. The first three do.
+
+## 4b. MiMo, the split bundle, the switch off
+
+The stream gate reads IDENTICAL over 64 tokens: `moe-stream-split`'s ouro_llama against the live tree's llama-completion, and against
+`moe-stream-ds41`'s ouro_llama. Anything else stops the window.
+
+## 4c. MiMo split, exact routing, the real 96 GiB member
+
+| arm | settings | today | registered | with the member's timings | band (about 80 %) |
+|---|---|---|---|---|---|
+| base | production: 12 slots, 114,688; a text the placement was not ranked on; 256 tokens; no split | 2.87 tok/s | | | 2.6 to 3.1 |
+| split, twice | the same | | **5.09** | **5.44** | 4.5 to 5.9 |
+| split, reference text | the same settings, the text the placement was ranked on, 1,024 tokens | 2.87 | 5.31 | | 4.6 to 6.2 |
+| split, bench | 17 slots, 8,192; the reference text; 256 tokens | 3.45 | 5.67 | 6.05 (on other text) | 5.0 to 6.6 |
+
+- The two split runs are bit-identical (logits), and complete with no timeout.
+- The member evaluates 4.60 experts a layer on the reference text at 17 slots, and about 4.2 on other text; about 1.4 % of layer visits ask it nothing.
+- t_remote, at a pace of a few ms between layers: p50 1.3, p99 1.7 ms (rung 2b, 2 ms pace: 1.31 / 1.65).
+- What I would doubt first: the copies this side adds a layer (the layer's input and the weights to the host, the member's sum back to both cards), which no
+  measurement covers. At 0.1 ms a layer they cost 7 ms a token: 5.44 becomes 5.24.
+
+## 4g-lite. LLMVP on `mimo-v2.6-pro-split`
+
+The boot passes the preflight and the loader's own handshake (two connections from one member), one completion returns text, and health's split block reads
+`state: ready`, requests above 0, timeouts 0, the placement's hash. Speed there is a reading: one short completion.
+
+## The lean stage (`rung4.py lean`), a window of its own
+
+**The question** (the operator, 2026-12-22): "We should also plan on retesting the lean perplexity to see if it changes with additional experts avaliable
+on the second machine." Does having the member's experts in reach lower what a lean costs in perplexity, at the same lean, and what does it do to speed?
+
+**The method** is `lean_quality.py`'s: 17 slots, one token a pass, a text cut into chunks of 512 tokens with the second half of each scored, every arm compared
+with this machine's exact logits of the same text, taken in the same window. The lean is the routing's and the read-ahead's together, as the lean configs
+serve it. Changes are pooled over the texts by inverse variance, as `lean_knee.py` pools them. Texts: code2 and prose2 (8 chunks each) and
+reasoning2 (6), 5,632 scored tokens; or the short set (code 3, prose 3, reasoning 2: 2,048 scored).
+
+**What one machine is known to cost** (step 33, pooled): **+0.13 ± 0.47 % at lean 0.5, +1.61 % at lean 1.** Lean 0.5 is already level with harmless reordering, so there is next to nothing
+there for the member to win back.
+
+**How I predict the perplexity:** by the router weight an arm keeps (rung 1's open-loop replay at 12 slots). One machine loses 1.76 % of the weight at lean 0.5 for 0.13 %, and 5.79 % at
+lean 1 for 1.61 %, a power of about 2.1; the other arms are read off that curve. Computed, from two points, one of them inside its own error.
+
+| arm | router weight kept | perplexity change | tok/s today | tok/s registered (rung 1) | tok/s with the member's timings |
+|---|---|---|---|---|---|
+| alone, exact | 100 % | 0 (the base) | 3.45 | | |
+| split, exact | 100 % | 0 ± 0.5 (other arithmetic only) | | 5.66 | 6.05 |
+| alone, lean 0.5 | 98.24 % | +0.1 | 6.03 | | |
+| not favoured, lean 0.5 | 98.39 % | +0.1 | | 8.10 | 8.57 |
+| favoured, lean 0.5 | 99.19 % | 0.0 | | 6.34 | 7.67 |
+| alone, lean 1 | 94.21 % | **+1.6** | 8.22 | | |
+| not favoured, lean 1 | 94.01 % | **+1.7** | | 9.57 | **9.90** |
+| favoured, lean 1 | 97.68 % | **+0.25** | | 6.31 | **7.85** |
+
+**So I expect:** in reach but not favoured, the member changes the speed and not the cost. Favoured, it takes most of lean 1's cost away and
+is slower than not favouring it at both leans; at lean 1 it is a little slower than this machine alone. The choice it offers is lean 1's cost at about a sixth for about lean 1's
+speed today.
+
+**What the stage can tell apart.** A lean's perplexity change moves by 1 to 2 points between repeats on 2,048 scored tokens (step 35), more than its paired error. On the long texts I expect a pooled
+error of about 0.4 points, so lean 1's 1.4-point gap between favoured and not is about 2.5 errors; on the short set, about 1.5. **The short set cannot settle the question**, and neither set
+can see a difference at lean 0.5. If favoured at lean 1 reads above +1.0 % on the long texts, the weight-kept curve is wrong.
+
+**GPU minutes:** 250 expected and 330 at most on the long texts, 100 and 140 on the short (computed from the speeds above, about 50 s a load; eight arms a text). It runs text by text and skips a text already
+recorded, so it can be spread over windows of about 90 minutes (code2, prose2) and 70 (reasoning2).

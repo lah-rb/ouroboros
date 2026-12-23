@@ -16,8 +16,10 @@ the CPU, with the Python mock member holding the model's real experts (mock_expe
   lost     a member killed, frozen, stopped or misbehaving, in a decode and while idle: LLAMA_DECODE_MEMBER_LOST, the
            process up, the context at the last completed token, and the next decode refused at once
   same     two split runs, bit for bit, in both environments; and the split under a lean
-  link     (with --mac-sh) the pass lines again with the member on the other machine, and an exchange's cost there
   cost     what an exchange costs this side (a member that answers zeros)
+
+THE STANDARD (the operator, 2026-12-22): the control rule and the layer 0 output check (leg arith; rung3_real.py's
+layer0) are the pass lines; the plan's literal KLD line is recorded.
 
 THE CONTROL. The member multiplies float weights by float activations; the rig's kernels quantise the activations
 first. The control is the single machine doing all of its expert work in the member's arithmetic: the same model with
@@ -36,6 +38,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -139,9 +142,12 @@ class Rung:
             self.failed.append(f"{leg}: {name}")
         print(f"[{'ok' if ok else 'FAIL'}] {leg}: {name}: {detail}", flush=True)
 
+    def reading(self, leg: str, name: str, detail) -> None:
+        """Recorded and printed; no pass or fail."""
+        self.results.setdefault(leg, []).append({"reading": name, "detail": detail})
+        print(f"[reading] {leg}: {name}: {detail}", flush=True)
+
     def member(self, name: str, *extra: str, commit: str = "", experts: bool = True):
-        if self.a.mac_sh:
-            return RemoteMember(self, name, extra, commit or self.commit, experts)
         log = self.runs / f"{name}.member.log"
         pidfile = self.runs / f"{name}.member.pid"
         log.unlink(missing_ok=True)
@@ -159,7 +165,18 @@ class Rung:
             raise RuntimeError(f"member did not start: {said}")
         return Member(int(said["member_pid"]), pidfile, log)
 
-    def driver(self, name: str, *args: str, build: str = "build", env: dict | None = None, split: bool = False, model: Path | None = None, on_token=None,) -> dict:  # fmt: skip
+    def driver(
+        self,
+        name: str,
+        *args: str,
+        build: str = "build",
+        env: dict | None = None,
+        split: bool = False,
+        model: Path | None = None,
+        on_token=None,
+        timeout: float = 600.0,
+    ) -> dict:
+        """One run; killed, and reported as died, past ``timeout`` seconds."""
         cmd = [
             "systemd-run", "--user", "--scope", "-q",
             str(self.a.bin / f"driver-{build}"), "--model", str(model or self.a.model),
@@ -175,19 +192,22 @@ class Rung:
         full = {
             k: v for k, v in os.environ.items() if not k.startswith("LLAMA_MOE_STREAM")
         }
-        full.update(env or {}, CUDA_VISIBLE_DEVICES="")
+        full.update({"CUDA_VISIBLE_DEVICES": "", **(env or {})})
         last = ""
         with (self.runs / f"{name}.err").open("w") as err:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=err, text=True, env=full
             )
+            killer = threading.Timer(timeout, proc.kill)
+            killer.start()
             for line in proc.stdout:
                 if line.startswith("token "):
                     if on_token:
                         on_token(int(line.split()[1]))
                 elif line.strip():
                     last = line
-            code = proc.wait(timeout=600)
+            code = proc.wait()
+            killer.cancel()
         try:
             row = json.loads(last)
         except json.JSONDecodeError:
@@ -405,18 +425,15 @@ class Rung:
                     default=float,
                 )
             )
-            self.check(
+            self.reading(
                 "correct",
-                f"{env_name}: KLD at or under the reordering level (0.007), no clear flip",
-                got["split"]["kld_mean"] <= 0.007
-                and not got["split"]["flips"]
-                and served > 0,
+                f"{env_name}: the plan's literal line (KLD 0.007, no clear flip)",
                 {"split": short["split"], "experts served remotely": served},
             )
             self.check(
                 "correct",
                 f"{env_name}: the split held to the control",
-                verdict["split"]["breach"] is None,
+                verdict["split"]["breach"] is None and served > 0,
                 {
                     "breach": verdict["split"]["breach"],
                     "spread": verdict["split"]["spread"],
@@ -588,53 +605,6 @@ class Rung:
         self.check("tensor", "two runs identical", same, {"bit-identical": same})
         self.lost_check("under tensor split", "closed", lost, leg="tensor")
 
-    def leg_link(self) -> None:
-        """Across the link: the member on the other machine's CPU (--mac-sh), a short pass over every pass line."""
-        for fault, want in (
-            ("wrong-placement", "PLACEMENT_HASH"),
-            ("wrong-fingerprint", "MODEL_FINGERPRINT"),
-        ):
-            self.refusal(
-                fault, want, member=(("--fault", fault, "--compute", "none"), {})
-            )
-        dump = ("--dump", "ffn_moe_out-0")
-        self.driver("link.local.0", "--predict", "128", *dump)
-        forced = (*dump, "--forced", str(self.runs / "link.local.0.ids"))
-        rows = [self.split_run(f"link.split{i}.0", *forced) for i in (1, 2)]
-        off = self.dump_error("link.local.0", "link.split1.0")
-        got = self.agreement("link.local", "link.split1")
-        same = self.logits("link.split1.0").tobytes() == self.logits(
-            "link.split2.0"
-        ).tobytes()  # fmt: skip
-        self.check(
-            "link", "KLD at or under the reordering level (0.007), no clear flip",
-            got["kld_mean"] <= 0.007 and not got["flips"] and rows[0]["split"]["pairs"] > 0,
-            {**brief(got), "layer 0 relative error, max": float(off.max()),
-             "experts served remotely": rows[0]["split"]["pairs"]},
-        )  # fmt: skip
-        self.check("link", "two runs identical", same, {"bit-identical": same})
-        for name, sig, kind, rig in (
-            ("killed", "KILL", "closed", ()),
-            ("frozen", "STOP", "timeout", ("--deadline-ms", "1000")),
-        ):
-            row = self.split_run(
-                f"link.{name}", "--predict", "400", *rig,
-                on_token=lambda t, m, sig=sig: m.signal(sig) if t == 20 else None,
-            )  # fmt: skip
-            self.lost_check(name, kind, row, leg="link")
-        for name, env in ENVS.items():
-            row = self.split_run(
-                f"link.cost.{name}", "--predict", "256", env=env, member=("--compute", "none")
-            )  # fmt: skip
-            s = row["split"]
-            keys = ("requests", "t_remote_ms", "t_member_ms", "t_wire_ms", "decode_send_ms", "decode_wait_ms")  # fmt: skip
-            self.check(
-                "link",
-                f"cost, {name}",
-                row["end"] == "complete",
-                {k: s[k] for k in keys},
-            )
-
     def leg_lost(self) -> None:
         at = 20
 
@@ -781,52 +751,6 @@ class Member:
         self.pidfile.unlink(missing_ok=True)
 
 
-class RemoteMember:
-    """A member on the other machine, dialling in from it. Its SSH session is held open until its pid exits (a
-    process whose session has ended loses the link there: PROTOCOL.md section 10), and it is signalled by that pid.
-    """
-
-    def __init__(self, rung: Rung, name: str, extra, commit: str, experts: bool):
-        a = rung.a
-        self.sh = str(a.mac_sh)
-        tag = "".join(c if c.isalnum() else "_" for c in name)
-        self.pidfile = f"run/{tag}.pid"
-        args = [
-            "--host", a.member_addr, "--dial", f"{a.rig_addr}:{rung.port}", "--bound-if", a.bound_if,
-            "--placement", a.placement.name, "--tree-commit", commit, "--max-life", "600",
-            "--detach", "--pidfile", self.pidfile, "--log", f"run/{tag}.log", *extra,
-        ]  # fmt: skip
-        if experts:
-            args += ["--experts", a.experts.name]
-        self.dir = a.mac_dir
-        script = f"""cd {self.dir} && mkdir -p run && {a.mac_python} mock_member.py {' '.join(args)} || exit 1
-p=$(cat {self.pidfile}); while kill -0 $p 2>/dev/null; do sleep 0.1; done
-"""
-        self.session = subprocess.Popen(
-            [self.sh, "bash -s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-        )  # fmt: skip
-        self.session.stdin.write(script)
-        self.session.stdin.close()
-        said = json.loads(self.session.stdout.readline() or "{}")
-        if "member_pid" not in said:
-            raise RuntimeError(f"member did not start: {said}")
-        self.pid = int(said["member_pid"])
-
-    def _run(self, script: str) -> None:
-        subprocess.run([self.sh, "bash -s"], input=script, text=True, check=False)
-
-    def signal(self, sig: str) -> None:
-        self._run(f"kill -{sig} {self.pid}\n")
-
-    def stop(self) -> None:
-        if self.session.poll() is None:
-            try:
-                self.session.wait(timeout=3)  # its connection has ended: it exits
-            except subprocess.TimeoutExpired:
-                self._run(f"kill -CONT {self.pid}; kill -TERM {self.pid}\n")
-                self.session.wait(timeout=20)
-
-
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True)
@@ -841,10 +765,6 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--rpc-server", type=Path, help="ggml-rpc-server, for the tensor leg")  # fmt: skip
     ap.add_argument("--member-addr", default="127.0.0.1")
-    ap.add_argument("--mac-sh", type=Path, help="run the member on the other machine through this ssh wrapper")  # fmt: skip
-    ap.add_argument("--mac-dir", default="", help="the mock, the wire module, the placement and the experts are there")  # fmt: skip
-    ap.add_argument("--mac-python", default="python3")
-    ap.add_argument("--bound-if", default="", help="the member's interface on the link")
     ap.add_argument("--rig-addr", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=47640)
     ap.add_argument("--slots", type=int, default=24)

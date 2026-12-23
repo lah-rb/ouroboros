@@ -4,7 +4,7 @@ over the link. The checks are rung3.py's; what differs is the member and three t
 it outlives a rig, that its experts equal the mock's on one input, and what an exchange costs with its arithmetic.
 
     rung3_real.py <rung3.py's options> --mac-sh SH --mac-dir DIR --mac-bin split-member --mac-model GGUF
-                  --member-addr A --rig-addr B [--legs inert,refuse,correct,layer0,lost,same,restart,cost]
+                  --member-addr A --rig-addr B [--legs inert,refuse,correct,layer0,lost,same,boot,restart,cost]
 
 ``--mac-dir`` on the Mac holds placement.py, fault_models.py and the placement files. The member runs in an SSH session
 this process holds open, under the Mac's GPU lock, and is signalled by the pid in its pid file.
@@ -33,6 +33,7 @@ import numpy as np
 import rung3 as r3
 
 MEMBER_WAIT_S = 90
+LLMVP = Path(__file__).resolve().parents[3] / "llmvp"
 
 
 class RealMember:
@@ -227,15 +228,14 @@ class RealRung(r3.Rung):
         dump = ("--dump", "ffn_moe_out-0")
         self.driver("layer0.local.0", "--predict", "128", *dump)
         forced = (*dump, "--forced", str(self.runs / "layer0.local.0.ids"))
-        keep = self.a.member_addr, self.a.rig_addr, self.a.mac_sh
+        keep = self.a.member_addr, self.a.rig_addr
         self.a.member_addr = self.a.rig_addr = "127.0.0.1"  # the mock runs here
-        self.a.mac_sh = None
         mock = r3.Rung.member(self, "layer0.mock.0")
         try:
             self.driver("layer0.mock.0", *forced, split=True)
         finally:
             mock.stop()
-            self.a.member_addr, self.a.rig_addr, self.a.mac_sh = keep
+            self.a.member_addr, self.a.rig_addr = keep
         self.real("layer0.real.0", *forced)
         self.real("layer0.swapped.0", *forced, model="swapped0.gguf")
         off = {
@@ -286,6 +286,61 @@ class RealRung(r3.Rung):
             {"logits": "bit-identical" if same else "DIFFER", "positions": len(y)},
         )  # fmt: skip
 
+    def leg_boot(self) -> None:
+        """LLMVP's own boot, short of the server: its preflight (inference/split_link.py) and then its loader through
+        ouro_llama, one after the other on one address and port, against one member that has to dial twice. The
+        bundle is the served one, its cards hidden."""
+        m = self.member("boot")
+        code = f"""
+import json, sys
+sys.path.insert(0, {str(LLMVP)!r})
+from core.config import load_named_config, set_config
+from inference import split_link
+from inference.load_options import model_options
+from ouro_llama.core import Batch, Context, Model
+cfg = load_named_config("mimo-v2.6-pro-split")
+fields = dict(name="olmoe-split", path={str(self.a.model)!r}, n_gpu_layers=0, split_mode="none", tensor_split=None,
+              moe_stream_slots={self.a.slots}, moe_stream_split_listen="{self.a.rig_addr}:{self.port}",
+              moe_stream_split_members=["{self.a.member_addr}"], moe_stream_split_placement={str(self.a.placement)!r})
+cfg = cfg.model_copy(update=dict(model=cfg.model.model_copy(update=fields)))
+set_config(cfg)
+bundle = split_link.bundle_with_the_split(cfg.model)
+answer = split_link.preflight(cfg, bundle)
+model = Model({str(self.a.model)!r}, model_options(cfg.model))
+ctx = Context(model, dict(n_ctx=512, n_batch=64, n_ubatch=64, n_seq_max=1))
+batch = Batch(64, 0, 1)
+tok = model.tokenize(b"The mineral calcite is", add_special=True, parse_special=False)
+out, pos = [], 0
+while len(out) < 16:
+    batch.reset()
+    for i, t in enumerate(tok):
+        batch.add_token(t, pos + i, [0], i == len(tok) - 1)
+    pos += len(tok)
+    assert ctx.decode(batch) == 0
+    tok = [int(ctx.logits_ith(-1).argmax())]
+    out += tok
+watch = split_link.SplitWatch(model, cfg.model.split)
+print("BOOT " + json.dumps(dict(preflight=answer.line(), text=model.detokenize(out).decode(), health=watch.health())))
+"""
+        done = subprocess.run(
+            [sys.executable, "-c", code], cwd=LLMVP, capture_output=True, text=True, timeout=120, check=False,
+            env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
+        )  # fmt: skip
+        time.sleep(0.5)
+        said = m.said()
+        m.stop()
+        (self.runs / "boot.log").write_text(done.stdout + done.stderr)
+        got = [ln[5:] for ln in done.stdout.splitlines() if ln.startswith("BOOT ")]
+        row = json.loads(got[0]) if got else {}
+        member = (row.get("health", {}).get("members") or [{}])[0]
+        clients = ["preflight" if "llmvp preflight" in ln else "loader" for ln in said.splitlines() if " READY " in ln]  # fmt: skip
+        self.check(
+            "boot", "LLMVP's preflight, then its loader, on one member",
+            clients == ["preflight", "loader"] and said.count("BYE after 0 EVALs") == 1
+            and member.get("state") == "ready" and member.get("requests", 0) > 0,
+            row or done.stderr[-600:],
+        )  # fmt: skip
+
     def leg_restart(self) -> None:
         """One member through a rig that finishes, one that is killed in mid run, and a third."""
         m = self.member("restart")
@@ -330,7 +385,10 @@ class RealRung(r3.Rung):
 
 def main() -> int:
     ap = r3.parser()
-    ap.set_defaults(legs="inert,refuse,correct,layer0,lost,same,restart,cost")
+    ap.set_defaults(legs="inert,refuse,correct,layer0,lost,same,boot,restart,cost")
+    ap.add_argument("--mac-sh", type=Path, required=True, help="the ssh wrapper")
+    ap.add_argument("--mac-dir", required=True, help="the member's working folder")
+    ap.add_argument("--mac-python", default="python3", help="one with numpy")
     ap.add_argument("--mac-bin", required=True, help="split-member, on the Mac")
     ap.add_argument("--mac-model", required=True, help="the member's copy of --model")
     ap.add_argument("--mac-lock", default="~/tmp/GPU_LOCK")

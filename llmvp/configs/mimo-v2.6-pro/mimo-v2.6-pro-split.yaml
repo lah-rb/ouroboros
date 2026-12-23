@@ -11,6 +11,9 @@
 extends: mimo-v2.6-pro
 model:
   name: "mimo-v2.6-pro-split"
+  # the original parts, on the second 4 TB drive: the stripe keeps only the packed experts (the operator, 2026-12-22:
+  # "move all the models off of the stream drive except for the packed Mimo pro"). Read at load, for the dense weights
+  path: /mnt/rockolmo/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
   ouro_bundle: moe-stream-split
   moe_stream_split: activations
   # the direct 10G link's two ends: self-assigned addresses, read again after a cable or a reboot

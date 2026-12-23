@@ -51,7 +51,7 @@ def text_file(n_chars: int) -> Path:
 
 
 def run(lean: float, text: Path, base: Path, chunks: int, out: Path, compare: bool | None = None, bin_dir: Path | None = None,
-        tag: str = "", extra_env: dict | None = None, lookahead: float = 0.0) -> dict:
+        tag: str = "", extra_env: dict | None = None, lookahead: float = 0.0, timeout: float | None = None) -> dict:
     compare = bool(lean or lookahead) if compare is None else compare
     if lookahead:
         tag += f"_la{lookahead}"
@@ -66,7 +66,7 @@ def run(lean: float, text: Path, base: Path, chunks: int, out: Path, compare: bo
     t0 = time.time()
     with log.open("w") as fh:
         code = subprocess.run(args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                              env=dict(os.environ, LD_LIBRARY_PATH=str(bin_dir), LLAMA_MOE_STREAM_ROUTE_LEAN=str(lean), **ENV, **(extra_env or {}))).returncode  # fmt: skip
+                              env=dict(os.environ, LD_LIBRARY_PATH=str(bin_dir), LLAMA_MOE_STREAM_ROUTE_LEAN=str(lean), **{**ENV, **(extra_env or {})}), timeout=timeout).returncode  # fmt: skip
     s = log.read_text(errors="replace")
     grab = lambda pat: (m.group(1).strip() if (m := re.search(pat, s)) else None)  # noqa: E731
     return {"lean": lean, "lookahead": lookahead, "build": bin_dir.parent.name, "exit": code, "wall_s": round(time.time() - t0),
