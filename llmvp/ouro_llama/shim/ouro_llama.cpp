@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.6.0"
+#define OURO_SHIM_VERSION "0.7.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -64,7 +64,7 @@ OURO_FIELD(use_mmap) OURO_FIELD(use_mlock) OURO_FIELD(use_direct_io) OURO_FIELD(
 OURO_FIELD(use_extra_bufts) OURO_FIELD(no_host) OURO_FIELD(no_alloc) OURO_FIELD(load_mtp)
 OURO_FIELD(moe_stream) OURO_FIELD(moe_stream_slots) OURO_FIELD(moe_stream_budget) OURO_FIELD(moe_stream_io_threads)
 OURO_FIELD(moe_stream_direct)
-OURO_FIELD(moe_stream_split) OURO_FIELD(moe_stream_split_deadline_ms)
+OURO_FIELD(moe_stream_split) OURO_FIELD(moe_stream_split_deadline_ms) OURO_FIELD(moe_stream_split_follow)
 OURO_FIELD(n_ctx) OURO_FIELD(n_batch) OURO_FIELD(n_ubatch) OURO_FIELD(n_seq_max) OURO_FIELD(n_rs_seq)
 OURO_FIELD(n_outputs_max) OURO_FIELD(n_outputs_max_per_seq) OURO_FIELD(n_threads) OURO_FIELD(n_threads_batch)
 OURO_FIELD(rope_scaling_type) OURO_FIELD(pooling_type) OURO_FIELD(attention_type) OURO_FIELD(flash_attn_type)
@@ -114,6 +114,9 @@ uint64_t ouro_caps(void) {
 #endif
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report
     if constexpr (has_moe_stream_split<llama_model_params>) c |= OURO_CAP_MOE_SPLIT;
+#endif
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_follow_start
+    if constexpr (has_moe_stream_split_follow<llama_model_params>) c |= OURO_CAP_MOE_SPLIT_FOLLOW;
 #endif
     return c;
 }
@@ -216,6 +219,7 @@ static int ggml_type_by_name(const char * name, int * out) {
     X("moe_stream_split", has_moe_stream_split<P>) X("moe_stream_split_members", has_moe_stream_split<P>) \
     X("moe_stream_split_placement", has_moe_stream_split<P>) \
     X("moe_stream_split_deadline_ms", has_moe_stream_split_deadline_ms<P>) \
+    X("moe_stream_split_follow", has_moe_stream_split_follow<P>) \
     X("tensor_split", true)
 #define CONTEXT_KEYS(X, P) \
     X("n_ctx", has_n_ctx<P>) X("n_batch", has_n_batch<P>) X("n_ubatch", has_n_ubatch<P>) X("n_seq_max", has_n_seq_max<P>) \
@@ -240,7 +244,7 @@ static int set_model(P & p, const char * key, const Val & v) {
     F_BOOL("no_alloc", no_alloc) F_BOOL("load_mtp", load_mtp) F_BOOL("moe_stream", moe_stream)
     F_INT("moe_stream_slots", moe_stream_slots) F_INT("moe_stream_budget", moe_stream_budget)
     F_INT("moe_stream_io_threads", moe_stream_io_threads) F_BOOL("moe_stream_direct", moe_stream_direct)
-    F_INT("moe_stream_split_deadline_ms", moe_stream_split_deadline_ms)
+    F_INT("moe_stream_split_deadline_ms", moe_stream_split_deadline_ms) F_BOOL("moe_stream_split_follow", moe_stream_split_follow)
     if (!strcmp(key, "split_mode")) {
         if (v.type != 's') return OURO_ERR_BAD_VALUE;
         if (eq(v.s, "none"))  { p.split_mode = LLAMA_SPLIT_MODE_NONE;  return OURO_OK; }
@@ -697,6 +701,12 @@ const char * ouro_split_report(const ouro_model * m) {
 }
 const char * ouro_split_tree_commit(void) { return llama_tree_commit(); }
 bool ouro_split_tree_dirty(void) { return llama_tree_dirty(); }
+#endif
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_follow_start
+void ouro_split_follow_start(const ouro_model * m, int32_t seq_id) {
+    if (m != nullptr) llama_moe_split_follow_start(m->m, seq_id);
+}
 #endif
 
 // ---- vocab --------------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-# The split protocol, version 1 (shape B: a member evaluates the experts it holds)
+# The split protocol, version 2 (shape B: a member evaluates the experts it holds)
 
 The wire between the rig and a member machine for the split streamed model of
 `/home/lah-rb/tmp/rig_mac_split_20261222/PLAN.md` (sections 1, 5.B, 6, 7 and the
@@ -23,8 +23,10 @@ returns their weighted sum.
   (HELLO); every later request is the client's, and the member only answers.
 - **One request in flight.** The client sends the next request only after the reply to the
   last one. (The sequence number would allow pipelining later without a format change.)
-- **The member holds no session state.** Every request is self-contained, and every
-  connection starts with a full handshake. Nothing the member knows outlives the connection.
+- **The member's one piece of session state is which experts it holds** (section 5b), and it
+  does not outlive the connection: a member puts the placement's experts back before it dials
+  again. Every other request is self-contained, and every connection starts with a full
+  handshake.
 - **One client at a time.** While a connection is attached, a member answers any other
   HELLO with REFUSE `BUSY` (after the identity checks).
 - **Who opens the TCP connection does not change the protocol**: once the connection
@@ -65,7 +67,7 @@ Every frame is a 16-byte header and a body:
   version, a u16 at body offset 0) and the whole REFUSE body. So a member of any version
   reads a HELLO's version, and refuses another version by name in a REFUSE the client can
   read.
-- **Versions.** This is version 1. Any change to a layout, a type, a code or a rule here is
+- **Versions.** This is version 2 (version 1 had no SWAP, section 5b). Any change to a layout, a type, a code or a rule here is
   a new version; there is no negotiation and no compatibility code. Both ends must state
   the same version (the operator's rule).
 
@@ -78,6 +80,8 @@ Every frame is a 16-byte header and a body:
 | `0x03` | REFUSE | member | section 4; the member then closes | |
 | `0x10` | EVAL | client | section 5 | RESULT (or ERROR) |
 | `0x11` | RESULT | member | section 5 | |
+| `0x12` | SWAP | client | section 5b | SWAPPED (or ERROR) |
+| `0x13` | SWAPPED | member | section 5b | |
 | `0x20` | PING | client | empty | PONG |
 | `0x21` | PONG | member | empty | |
 | `0x30` | STATS | client | empty | STATS_REPLY |
@@ -86,7 +90,7 @@ Every frame is a 16-byte header and a body:
 | `0x3F` | BYE | client | empty; the member closes (that close is the answer) | |
 
 Types `0x40`–`0x4F` are kept for shape A (the member as a byte source, `mode` 2) and are
-not defined in version 1.
+not defined in version 2.
 
 **ERROR codes.** Every ERROR ends the connection.
 
@@ -94,8 +98,8 @@ not defined in version 1.
 |---|---|---|
 | 1 | BAD_FRAME | a header or body the protocol does not allow |
 | 2 | BAD_SEQUENCE | a frame out of order: a request before HELLO, a second HELLO |
-| 3 | BAD_REQUEST | an EVAL out of bounds: layer, k, n_rows, a body length that does not match them, an id below −1 or asked twice in a row |
-| 4 | NOT_PLACED | an EVAL asks for an expert this member does not hold |
+| 3 | BAD_REQUEST | an EVAL out of bounds: layer, k, n_rows, a body length that does not match them, an id below −1 or asked twice in a row; a SWAP out of bounds |
+| 4 | NOT_PLACED | an EVAL asks for an expert this member does not hold; a SWAP gives up one it does not hold, or names one it does |
 | 5 | INTERNAL | the member's own computation failed |
 | 6 | STOPPING | the member is shutting down (sent with the seq of the request it answers, or 0) |
 
@@ -108,7 +112,7 @@ resident, or REFUSE naming the first check that failed.
 
 | offset | type | field |
 |---|---|---|
-| 0 | u16 | protocol version (1) |
+| 0 | u16 | protocol version (2) |
 | 2 | u8 | mode: 1 = activations |
 | 3 | u8 | act_dtype: 1 = f32 |
 | 4 | u32 | n_embd |
@@ -227,6 +231,41 @@ Alignment: the header is 16 bytes, so in the frame `ids` start at offset 24, `x`
 `24 + 8·n_rows·k` (8-aligned) and `y` at 28 (4-aligned). A receiver that needs wider
 alignment receives the body into a buffer placed for it.
 
+## 5b. SWAP and SWAPPED: the member's experts change
+
+The client may exchange experts of a layer while a connection lasts (the config's
+`moe_stream_split_follow`; `FOLLOW.md`). Which ones, and when, is the client's business.
+
+**SWAP** (8 bytes, then 8 bytes an expert):
+
+| body offset | type | field |
+|---|---|---|
+| 0 | u32 | n: 0 … 4,096. 0 only asks what is still to be read |
+| 4 | u32 | wait_ms: the member answers when nothing is left to read, or after so long; at most half the deadline |
+| 8 + 8i | u16 | layer |
+| | u16 | out: an expert the member holds in it |
+| | u16 | in: one it does not |
+| | u16 | 0 |
+
+**SWAPPED** (16 bytes):
+
+| body offset | type | field |
+|---|---|---|
+| 0 | u32 | pending: experts named and not read yet |
+| 4 | u32 | reserved, 0 |
+| 8 | u64 | read_us: the member's reading on this connection |
+
+- **`out` may not be asked for from the SWAP on, `in` only after a SWAPPED that says 0 pending.** An
+  EVAL that asks earlier is NOT_PLACED, so a client that lost count fails loudly.
+- The member reads `in` into the memory of `out`: it needs none to spare, and a layer's count
+  never changes. Evaluations go on while it reads, and what they answer does not change.
+- Every swap of a frame is checked before the first is made. An expert named by an earlier SWAP and
+  still being read can be neither given up nor named again.
+- A SWAP is an exchange like any other: answered inside the deadline, one in flight. The client bounds
+  the reads together (120 s) by asking again.
+- **When the connection ends**, however it ends, the member finishes its reads, puts the placement's
+  experts back and only then dials again: READY always means the placement.
+
 ## 6. Timing: slow is slow, lost is loud
 
 **The deadline** (`moe_stream_split_deadline_ms`, default 2,000, at least 100; stated in
@@ -255,8 +294,8 @@ costs only time.
 - **After a loss the client is parked** (the operator, 2026-12-22: "Start simple with the
   park"). The session refuses every later call at once with the same failure; it does not
   reconnect, retry, resend or evaluate anything locally in the member's place.
-- **Re-attaching is kept apart from the wire.** The member holds no session state and every
-  connection starts with HELLO, so an automatic re-attach later needs nothing new on the
+- **Re-attaching is kept apart from the wire.** Every connection starts with HELLO on the
+  placement's experts, so an automatic re-attach later needs nothing new on the
   wire: only a caller that calls `attach()` again at an idle boundary. In
   `split_wire.py` the parked session is terminal and `attach()` is the only way back.
 

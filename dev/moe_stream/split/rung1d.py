@@ -187,7 +187,9 @@ def cmd_place(a) -> None:
     names = [n for n in available(a.logs) if n not in TESTS]
     with ProcessPoolExecutor(a.workers) as pool:
         tables = dict(zip(names, pool.map(misses, [a.logs / f"{n}.routing" for n in names])))  # fmt: skip
-    chosen = rank(tables, names, cost, a.allocation)
+    counts = pooled(tables, names, cost)
+    groups = len({GROUPS[n] for n in names})
+    chosen = P.choose(counts, cost, BUDGET, a.allocation)
     doc = P.document(
         model, fp, chosen, cost, BUDGET,
         {
@@ -196,6 +198,7 @@ def cmd_place(a) -> None:
             "weights": "every group the same, every text of a group the same",
             "logs": [{"text": n, "group": GROUPS[n], "sha256": P.file_sha256(a.logs / f"{n}.routing")} for n in names],
         },
+        {b: c / groups for b, c in counts.items()},
     )  # fmt: skip
     a.out.write_text(P.dumps(doc))
     print(f"{a.out}: {doc['hash']}, {doc['budget']['experts']} experts")
