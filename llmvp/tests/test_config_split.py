@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 import shutil
 from pathlib import Path
 
@@ -205,10 +206,8 @@ def test_the_members_set_follows_only_when_stated(stated, on):
 
     model = Config(**_raw(moe_stream_split_follow=stated)).model
     assert model.split.follow is on
-    # off, no option at all: a bundle with the split may not know it. On, the integer the shim takes
-    options = model_options(model)
-    assert options.get("moe_stream_split_follow") == (1 if on else None)
-    assert type(options.get("moe_stream_split_follow", 1)) is int
+    # off, no option at all: a bundle with the split may not know it
+    assert model_options(model).get("moe_stream_split_follow") is (True if on else None)
 
 
 def test_a_set_that_follows_needs_the_member_to_evaluate(monkeypatch):
@@ -610,3 +609,15 @@ def test_the_shipped_split_that_follows_is_the_split_and_the_field():
     for key in ("name", "moe_stream_split_follow"):
         follows["model"][key] = fixed["model"][key]
     assert follows == fixed
+
+
+def test_the_follow_option_is_of_the_type_the_shim_takes():
+    """The shim refuses an option set through another type's function (OURO_ERR_BAD_VALUE), and the binding picks the
+    function by the Python value's type: a mismatch is a boot that fails on the real bundle only.
+    """
+    from inference.load_options import model_options
+
+    shim = (C.BASE_DIR / "ouro_llama" / "shim" / "ouro_llama.cpp").read_text()
+    declared = re.findall(r'F_(\w+)\("moe_stream_split_follow"', shim)
+    sent = model_options(Config(**_raw(moe_stream_split_follow=True)).model)
+    assert declared == [type(sent["moe_stream_split_follow"]).__name__.upper()]

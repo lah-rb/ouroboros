@@ -98,7 +98,7 @@ def _split_options(model: Any) -> dict:
     if split.follow:
         # only when on: a bundle with the split and without capability moe_split_follow has no such option, and
         # serves a fixed set as before
-        options["moe_stream_split_follow"] = 1
+        options["moe_stream_split_follow"] = True
     return options
 
 

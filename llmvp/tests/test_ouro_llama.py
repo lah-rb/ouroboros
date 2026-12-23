@@ -402,13 +402,11 @@ def test_a_model_reports_its_split(monkeypatch):
 def test_a_sequence_starts_the_members_set_again(monkeypatch):
     lib = _SplitLib(handle=7)
     model = _on_lib(monkeypatch, lib, ("moe_split", "moe_split_follow")).Model(
-        "/m.gguf", {"moe_stream_split_follow": 1}
+        "/m.gguf", {"moe_stream_split_follow": True}
     )
     assert model.split_follow_start(3) is None
     assert lib.started == [(7, 3)]
-    # through ouro_params_set_int, as the contract states the option
-    assert lib.set == [("moe_stream_split_follow", 1)]
-    assert type(lib.set[0][1]) is int
+    assert lib.set == [("moe_stream_split_follow", True)]
 
 
 def test_a_lost_member_is_a_decode_error_of_its_own_code():
