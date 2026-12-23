@@ -10,6 +10,10 @@ LLMVP stopped, the Mac's lock) and stops what it started. Its files are under ~/
     step      GPU minutes (expected / budget)
     follow     18 / 32     each text with the fixed set and with the set that follows, 384 tokens; the first text twice, bit for bit
     leaned     14 / 25     a long turn (2,048 tokens) as the split would serve it: a lean of 0.5 that favours the member, fixed and following
+    cost-code2, cost-prose2, cost-reasoning2   28 / 40, 29 / 42, 26 / 38
+                           what following costs in perplexity under that lean: rung 4's lean stage with one more arm. The exact logits the
+                           others were compared with were not kept, so each text takes them again (and keeps them now), and is held to the recorded ones
+                           chunk by chunk before the recorded arms are put beside it; reasoning2 runs the arm twice
     4g          3 / 10     LLMVP boots the config, one completion, health's block, stop
 
 Registered 2026-12-22, before it ran (tok/s over 384 tokens; the gain is of a pair in one window):
@@ -20,12 +24,16 @@ Registered 2026-12-22, before it ran (tok/s over 384 tokens; the gain is of a pa
     turn (a coding request, as Ouroboros's)     4.6     4.8       +5 %  (-1 to +10)
 
     The step leaned, registered 2026-12-23 05:30: fixed 7.8 tok/s (7.0 to 8.8), following +2 % (-2 to +6 %).
+    The cost steps, registered 2026-12-23 05:50, before they ran: perplexity change inside what the fixed set showed (-0.25 / +0.20 / +0.33 % by text;
+    within 0.5 of it on each, all 22 chunks +0.1 +- 0.3), KLD the same or a little lower (0.024 / 0.061 / 0.0062, against 0.025 / 0.063 / 0.0064);
+    tok/s 9.4 / 9.4 / 10.4 (the set starts again at every window of 512 tokens). The arm does NOT repeat bit for bit.
     The two runs of follow.unseen are bit-identical; no timeout; 4 to 9 swaps a token; the decode waits under 1 ms a token for them.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -195,12 +203,83 @@ class Cards(R.Window):
         self.reading("leaned", "following, on a long turn under the lean", f"{100 * (got['follow'] / got['fixed'] - 1):+.1f} % ({got['fixed']} to {got['follow']} tok/s)")  # fmt: skip
 
 
+    def cost(self, step: str) -> None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import lean_quality as lq
+
+        text, chunks = R.LEAN_TEXTS[step.replace("cost", "lean")]
+        tree = Path(json.loads((self.bundle / "manifest.json").read_text())["tree"])
+        lq.CFG.update(model=self.a.model, slots=R.LEAN_SLOTS, bin=tree / "build/bin", split="tensor")  # fmt: skip
+        path = Path(lq.HERE) / "results/lean_quality_texts_20261129" / f"text_{text}.txt"
+        out = self.out / "lean" / text
+        out.mkdir(parents=True, exist_ok=True)
+        base, ready = out / "exact_logits.bin", out / "exact.json"
+        env = {k: v for k, v in self.env.items() if k.startswith(("LLAMA_", "GGML_"))}
+        if not (base.exists() and ready.exists()):
+            row = lq.run(0.0, path, base, chunks, out, compare=False, extra_env=env, tag="_alone_exact", timeout=self.left())  # fmt: skip
+            if row["exit"] != 0 or not row["ppl"]:
+                raise R.Stop(f"{step}: the exact run failed: {out}")
+            ready.write_text(json.dumps(row))
+        split = {
+            "LLAMA_ARG_MOE_STREAM_SPLIT": "activations", "LLAMA_ARG_MOE_STREAM_SPLIT_FOLLOW": "1", "LLAMA_MOE_STREAM_SPLIT_LEAN": "1",
+            "LLAMA_ARG_MOE_STREAM_SPLIT_MEMBERS": f"{self.a.member_addr}:{self.port}", "LLAMA_ARG_MOE_STREAM_SPLIT_PLACEMENT": str(self.a.placement),
+        }  # fmt: skip
+        tables = []
+        for i in range(2 if text == "reasoning2" else 1):
+            self.start_member()
+            tag = f"_following_favoured_{i}"
+            row = lq.run(0.5, path, base, chunks, out, extra_env={**env, **split}, lookahead=0.5, tag=tag, timeout=self.left())  # fmt: skip
+            log = (out / f"lean_0.5{tag}_la0.5.log").read_text(errors="replace")
+            moved = [ln.split("split follow = ")[1] for ln in log.splitlines() if "split follow = " in ln]  # fmt: skip
+            tables.append(chunk_table(log))
+            ok = row["exit"] == 0 and bool(row["ppl_ratio"]) and bool(moved) and len(tables[-1]) == chunks  # fmt: skip
+            self.check(step, f"following, favoured lean 0.5 ({i + 1})", ok, {
+                "tok/s": R.eval_speed(row["prompt_eval"]), "PPL ratio": row["ppl_ratio"], "KLD": row["mean_kld"], "misses": row["misses"], "follow": moved,
+            })  # fmt: skip
+            if not ok:
+                raise R.Stop(f"{step}: the arm failed: {out}")
+        if len(tables) == 2:
+            self.reading(step, "the arm repeats", "bit for bit, by its chunks" if tables[0] == tables[1] else "not to the last digit")  # fmt: skip
+        self.beside(step, text, tables[0])
+
+    def beside(self, step: str, text: str, mine: list) -> None:
+        """The recorded arms of the same text, if they were compared with the same exact logits."""
+        old = Path.home() / "tmp/rig_mac_split_20261222/rung4/lean/44f1570309fd" / text
+        arms = {
+            "alone lean 0.5": "lean_0.5_alone_lean_0.5_la0.5", "fixed set, favoured 0.5": "lean_0.5_favoured_lean_0.5_la0.5",
+            "split exact": "lean_0.0_control_split_exact",
+        }  # fmt: skip
+        got = {a: chunk_table((old / f"{f}.log").read_text(errors="replace")) for a, f in arms.items()}  # fmt: skip
+        # ln PPL of the exact run, chunk by chunk, from each table: the arm's own less its ratio
+        ours = [np.log(p) - x for p, x, _ in mine]
+        theirs = [np.log(p) - x for p, x, _ in got["fixed set, favoured 0.5"]]
+        apart = max(abs(a - b) for a, b in zip(ours, theirs))
+        self.check(step, "the exact logits are the recorded ones", apart < 2e-4, f"ln PPL apart by at most {apart:.1e}")  # fmt: skip
+        got["following, favoured 0.5"] = mine
+        for arm, t in got.items():
+            self.reading(step, arm, f"PPL {100 * (np.exp(t[-1][1]) - 1):+.2f} %, KLD {t[-1][2]:.5f}")  # fmt: skip
+
+    def __getattr__(self, name: str):
+        if name.startswith("step_cost-"):
+            return lambda: self.cost(name[len("step_") :])
+        raise AttributeError(name)
+
+
+ROW = re.compile(r"^\s*(\d+)\s+([\d.]+) ±\s+\S+\s+(-?[\d.]+) ±\s+\S+\s+(-?[\d.]+) ±")
+
+
+def chunk_table(log: str) -> list:
+    """(PPL, ln of the ratio to the exact run's, KLD) after each chunk, as llama-perplexity prints them (running means)."""
+    return [(float(m[2]), float(m[3]), float(m[4])) for ln in log.splitlines() if (m := ROW.match(ln))]  # fmt: skip
+
+
 def main() -> int:
     R.Window = Cards
     R.CONFIG = "mimo-v2.6-pro-split-follow"
     R.TEXTS["turn"] = TURN
     R.STEPS["follow"] = (18, 32)
     R.STEPS["leaned"] = (14, 25)
+    R.STEPS |= {"cost-code2": (28, 40), "cost-prose2": (29, 42), "cost-reasoning2": (26, 38)}
     R.NEXT = "follow,4g"
     for k, v in (
         ("--out", str(Path.home() / "tmp/rig_mac_split_20261222/split_follow/cards")),
