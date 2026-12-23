@@ -1,6 +1,6 @@
 # Rig + Mac split: results
 
-## Where it stands (2026-12-23, 06:45): one page
+## Where it stands (2026-12-23, 07:50): one page
 
 MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated by the Mac over the direct link. Unless said otherwise: measured on the cards at the served settings (12 slots, a window of 114,688).
 
@@ -14,7 +14,8 @@ MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated
 | the same lean on three texts, 17 slots, a window of 512 | 7.09 / 6.27 / 7.74 | 9.09 / 9.07 / 10.05 | +28 / +45 / +30 % |
 
 - **What that lean costs:** no change in perplexity that the three texts can show, +0.07 ± 0.26 % against exact. The rig alone at lean 0.5 reads the same (+0.09 ± 0.24 %). It is not exact: KLD tells every lean from the split's own rounding.
-- Exact runs of the split repeat bit for bit.
+- Exact runs of the split repeat bit for bit, with the set fixed or following. **Leaned runs do not:** the same text twice (following, reasoning2) gave 10.01 and 10.00 tok/s, perplexity -0.03 and -0.06 %, and 164,599 and 164,349 misses. A guess still in flight changes what a lean sees; the fixed set was not
+  run twice under the lean.
 
 **What following adds** (every 16 tokens the rig swaps some of the Mac's experts for ones the running session uses; built, off by default)
 
@@ -22,10 +23,10 @@ MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated
 |---|---|---|
 | exact, 384 tokens | river text +9.7 %, code question +11.9 %, Ouroboros turn +3.0 % | none: the routing is exact |
 | lean 0.5, the same 2,048-token text on both sets | **+7.7 % and +5.1 %** on two texts | KLD -12 % (-0.0034 ± 0.0016) and -3 % (-0.0011 ± 0.0018) |
-| lean 0.5, code2, windows of 512 | 9.01 against 9.09, with 38 s of read-back at the windows' starts in it | perplexity +0.04 ± 0.53 % (fixed -0.25 ± 0.56); KLD 0.0246 (fixed 0.0253) |
+| lean 0.5, three texts, 17 slots, windows of 512 | 9.01 / 8.80 / 10.01 against 9.09 / 9.07 / 10.05, with 25 to 38 s of read-back at the windows' starts in each; without it 4 to 9 % faster (computed) | perplexity +0.15 ± 0.37 points; KLD -0.0004 ± 0.0013 |
 
 - **The error on a speed is about 2 %** (the same arm in two windows or twice in one differs by 0.6 to 1.7 %), so both leaned gains are real and their mean, +6.4 %, is of two texts of one prompt. An earlier +11.8 % compared two different texts and is not used.
-- **Following is not further from exact than the fixed set, on what was measured, and may be a little closer:** both texts together -0.0023 ± 0.0012, 1.9 errors. That is not established.
+- **Following is not further from exact than the fixed set, on what was measured, and may be a little closer:** both texts together -0.0023 ± 0.0012, 1.9 errors. That is not established, and in the windows of 512 there is no sign of it.
 - **What it costs to run:** a session that comes right after a long one waits for the Mac to read the placement back, up to 5.8 s, unless its prompt takes longer than that to read. A server restarted at once waits likewise (up to 30 s, then refused by name).
 
 **Not built, and why**
@@ -40,7 +41,6 @@ MiMo-V2.6-Pro on the rig, with 96 GiB of its experts (5,140 of 26,496) evaluated
 
 **Not measured yet**
 
-- **Whether a leaned run repeats.** It is not expected to: a guess still in flight changes what a lean sees. A repeat is in the window that runs now, with following's perplexity on prose2 and reasoning2.
 - **Following beyond 2,048 tokens.** Of the tokens MiMo generated in its recorded tier arms, 82 % came later than that in their session.
 - Any of it through LLMVP beyond a boot and one short answer, and any whole Ouroboros run.
 - **One reply of 2.4 s** (once in 2.9 million, in the lean stage). The receiving thread on the rig did not run for that long; why is not known. The tree now logs such a reply.
@@ -763,14 +763,25 @@ Favoured lean 0.5, 2,048 tokens, served settings. Text 1 was written by the fixe
 - So of `lean1`'s +11.8 % about half was the set and the rest the texts: text 2 is faster on either set (8.217 against 7.724 on the fixed one), which is 6.4 % by itself.
 - **And the replay was still wrong:** +5 to +8 % on two thinking texts where it gives thinking -0.3 to +3.6 %. What a leaned layer does to the next ones, which it cannot see, is the likely rest. That was not isolated.
 
-### What following costs in perplexity, first text (`cost-code2`, 2026-12-23)
+### What following costs in perplexity (`cost1`, `cost2`, 2026-12-23)
 
-| code2, 17 slots, windows of 512 | tok/s | perplexity change | KLD |
+The lean stage with one more arm: 17 slots, windows of 512, favoured lean 0.5, against the same exact logits (taken again; on code2 they are the recorded ones to 4e-5 in ln PPL, and the check passed on the other two).
+
+| | code2 | prose2 | reasoning2 (run twice) |
 |---|---|---|---|
-| following, favoured 0.5 | 9.01 | +0.04 ± 0.53 % | 0.02461 |
-| fixed set, favoured 0.5 | 9.09 | -0.25 ± 0.56 % | 0.02525 |
-| alone, 0.5 | 7.09 | -0.07 ± 0.49 % | 0.02241 |
-| split, exact | 5.20 | -0.37 ± 0.37 % | 0.00977 |
+| following: tok/s | 9.01 | 8.80 | 10.01, 10.00 |
+| fixed set | 9.09 | 9.07 | 10.05 |
+| following without the read-back between windows (computed) | 9.8 | 9.5 | 10.9 |
+| following: perplexity change | +0.04 ± 0.53 % | +0.58 ± 0.88 % | -0.03 ± 0.19, -0.06 ± 0.19 % |
+| fixed set | -0.25 | +0.20 | +0.33 |
+| alone, 0.5 | -0.07 | +0.35 | -0.02 |
+| split, exact | -0.37 | +0.29 | -0.08 |
+| following: KLD | 0.02461 | 0.06243 | 0.00665, 0.00652 |
+| fixed set / alone / split exact | 0.02525 / 0.02241 / 0.00977 | 0.06313 / 0.06849 / 0.03040 | 0.00640 / 0.00626 / 0.00271 |
 
-The exact logits, taken again, are the recorded ones (ln PPL apart by at most 4e-5). As registered: perplexity within 0.5 points of the fixed set's, KLD 0.024. The speed was registered at 9.4: the stage starts the set again at every window, and 38 s of the run are the read-back between windows; without them
-it is 9.8 tok/s (computed), 8 % over the fixed set. prose2 and reasoning2 are running.
+Over all 22 chunks, each the same weight, paired: following costs +0.22 ± 0.31 % against exact; against the fixed set +0.15 ± 0.37 points and KLD -0.0004 ± 0.0013; against the rig alone at the same lean +0.12 ± 0.36 and -0.0013 ± 0.0015. **No difference that these texts can show.**
+
+- As registered: perplexity within 0.5 points of the fixed set's on every text. KLD was registered the same or a little lower: it is on code2 and prose2, a little higher on reasoning2, and nowhere outside the error.
+- Speeds were registered at 9.4 / 9.4 / 10.4 and read lower: I had left out the read-back, 25 to 38 s a text, which the stage's restart at every window causes.
+- **The arm does not repeat to the last digit**, as registered.
+- The stage says nothing past the 512th token of a session; `paired1` above goes to 2,048.
