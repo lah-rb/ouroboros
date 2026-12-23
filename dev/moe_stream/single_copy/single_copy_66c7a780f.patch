@@ -185,7 +185,7 @@ index eb74066f6..ec6cffb83 100644
              // a weight type with a separate scale (NVFP4, F8_E4M3): the GGUF holds one value per expert and the expert
              //   GEMM reads it with the ids, which streaming remaps to slots, so the cache carries a per-slot scale
 diff --git a/src/llama-moe-stream.cpp b/src/llama-moe-stream.cpp
-index 3fba0bde5..13b1db8fb 100644
+index 3fba0bde5..d58d49f5e 100644
 --- a/src/llama-moe-stream.cpp
 +++ b/src/llama-moe-stream.cpp
 @@ -407,7 +407,7 @@ llama_moe_stream::~llama_moe_stream() {
@@ -206,7 +206,7 @@ index 3fba0bde5..13b1db8fb 100644
  
      max_nb_expert = std::max(max_nb_expert, nb_expert);
      size_t nb_load = 0;
-@@ -1025,22 +1025,64 @@ static bool moe_pack_lut(const uint8_t * len, uint16_t * lut) {
+@@ -1025,22 +1025,80 @@ static bool moe_pack_lut(const uint8_t * len, uint16_t * lut) {
      return true;
  }
  
@@ -244,7 +244,9 @@ index 3fba0bde5..13b1db8fb 100644
 +    if (trunk != nullptr) {
 +        throw std::runtime_error(format("MoE expert streaming: this GGUF is a trunk, its experts (%s, ...) are in their pack only, and the pack cannot be used: %s",
 +                    trunk, why.c_str()));
-+    }
+     }
+-    const size_t head_size = 65536;
+-    std::vector<uint8_t> head(head_size);
 +    if (!packed_dir.empty()) {
 +        LLAMA_LOG_WARN("%s: %s; reading the GGUF instead\n", __func__, why.c_str());
 +    }
@@ -255,9 +257,7 @@ index 3fba0bde5..13b1db8fb 100644
 +    if (read_chunk == 0) {
 +        why = "LLAMA_MOE_STREAM_PACKED needs the chunked reader pool (LLAMA_MOE_STREAM_READ_CHUNK_KB; with direct reads, LLAMA_MOE_STREAM_DIRECT_CHUNKED=1)";
 +        return false;
-     }
--    const size_t head_size = 65536;
--    std::vector<uint8_t> head(head_size);
++    }
 +    // the cards decode when the expert cache is split over two of them, as the pieces are; else the I/O workers do
 +    const bool has_kernel = pk_unpack_table != nullptr && pk_unpack != nullptr && pk_slot_tensor != nullptr &&
 +                            pk_defer_sync != nullptr && pk_defer_flush != nullptr;
@@ -270,6 +270,22 @@ index 3fba0bde5..13b1db8fb 100644
 +        }
 +    }
 +    pack_host = !on_cards;
++    // the cards write a piece as it lies in the file: each must hold exactly half of every expert, on the file's axis
++    auto halves = [&](const llama_moe_stream_weight & w, int32_t file_axis) -> std::string {
++        if (!on_cards) {
++            return "";
++        }
++        for (size_t j = 0; j < 2; j++) {
++            size_t n_dev = 0, nb_slot = 0;
++            int    axis  = -1;
++            const ggml_tensor * t = pk_slot_tensor(w.cache, j, &n_dev, &nb_slot, &axis);
++            if (t == nullptr || nb_slot*2 != w.nb_expert || axis != file_axis) {
++                return format("the cards do not split %s in the halves a pack holds (card %zu has %zu of an expert's %zu bytes on axis %d, the pack half on axis %d): "
++                        "the tensor split must be 1,1 and the feed-forward width a multiple of 256", w.cache->name, j, nb_slot, w.nb_expert, axis, file_axis);
++            }
++        }
++        return "";
++    };
 +    std::vector<uint8_t> head;
      std::vector<pack_layer> out(layers.size());
      size_t n_layers = 0, max_record = 0;
@@ -280,7 +296,7 @@ index 3fba0bde5..13b1db8fb 100644
          for (auto & pk : out) {
              if (pk.fd >= 0) {
                  close(pk.fd);
-@@ -1053,6 +1095,10 @@ void llama_moe_stream::open_packs() {
+@@ -1053,6 +1111,10 @@ void llama_moe_stream::open_packs() {
              continue;
          }
          const std::string path = packed_dir + "/blk." + std::to_string(il) + ".pack";
@@ -291,7 +307,7 @@ index 3fba0bde5..13b1db8fb 100644
          const int fdb = open(path.c_str(), O_RDONLY);
          bool got = fdb >= 0;
          for (size_t n = 0; got && n < head_size; ) {
-@@ -1067,7 +1113,7 @@ void llama_moe_stream::open_packs() {
+@@ -1067,7 +1129,7 @@ void llama_moe_stream::open_packs() {
                                      : memcmp(head.data(), "MOEPACK3", 8) == 0 ? 3 : 0;
          if (format == 0 || (pack_format != 0 && format != pack_format)) {
              fail(il, format == 0 ? "missing or not a pack file" : "of another format than the layers before it");
@@ -300,7 +316,7 @@ index 3fba0bde5..13b1db8fb 100644
          }
          pack_format = format;
          uint32_t h[7];
-@@ -1079,14 +1125,26 @@ void llama_moe_stream::open_packs() {
+@@ -1079,14 +1141,26 @@ void llama_moe_stream::open_packs() {
          pk.n_w      = h[2];
          pk.n_pieces = h[3];
          bool ok = h[0] == (uint32_t) il && h[1] == sl->n_expert && pk.n_w == sl->weights.size() && pk.n_pieces == 2 &&
@@ -330,7 +346,7 @@ index 3fba0bde5..13b1db8fb 100644
              int32_t found = -1;
              for (size_t iw = 0; iw < sl->weights.size(); iw++) {
                  if (sl->weights[iw].offs == src && sl->weights[iw].nb_expert == nb_expert) {
-@@ -1098,7 +1156,7 @@ void llama_moe_stream::open_packs() {
+@@ -1098,7 +1172,7 @@ void llama_moe_stream::open_packs() {
                  // the exponent's table, the three code tables, then the class of each exponent (256 bytes)
                  const uint8_t * t = head.data() + 4096 + 1280*k;
                  lut.assign(4*4096 + 128, 0);
@@ -339,7 +355,7 @@ index 3fba0bde5..13b1db8fb 100644
                  for (int j = 0; j < 4 && ok; j++) {
                      ok = moe_pack_lut(t + 256*j, lut.data() + 4096*j);
                  }
-@@ -1110,33 +1168,115 @@ void llama_moe_stream::open_packs() {
+@@ -1110,33 +1184,122 @@ void llama_moe_stream::open_packs() {
                  }
              } else {
                  lut.assign(2*4096, 0);
@@ -358,6 +374,13 @@ index 3fba0bde5..13b1db8fb 100644
              fail(il, "does not match the layer (experts, weights, sizes or tables)");
 -            return;
 +            return false;
++        }
++        for (uint32_t k = 0; k < pk.n_w; k++) {
++            const std::string bad = halves(sl->weights[pk.weight_of[k]], pk.axis[k]);
++            if (!bad.empty()) {
++                fail(il, bad.c_str());
++                return false;
++            }
          }
          pk.index.resize((size_t) sl->n_expert*pk.n_w*pk.n_pieces);
          memcpy(pk.index.data(), head.data() + 8192, pk.index.size()*sizeof(pack_piece));
@@ -462,7 +485,7 @@ index 3fba0bde5..13b1db8fb 100644
  }
  
  // one load from a pack file: the expert's record into its RAM cache slot (or the worker's staging), each piece
-@@ -1185,7 +1325,10 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
+@@ -1185,7 +1348,10 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
      };
      bool ok      = true;
      bool up_open = false;
@@ -474,7 +497,7 @@ index 3fba0bde5..13b1db8fb 100644
      for (size_t k = 0; k < n_k && ok; k++) {
          const int64_t tw = ggml_time_us();
          ok = wait_batch(batches[k]);
-@@ -1195,6 +1338,21 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
+@@ -1195,6 +1361,21 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
              break;
          }
          const auto & wt = sl.weights[pk.weight_of[k/pk.n_pieces]];
@@ -496,7 +519,7 @@ index 3fba0bde5..13b1db8fb 100644
          size_t n_dev = 0, nb_slot = 0;
          int    axis  = -1;
          ggml_tensor * mine = pk_slot_tensor(wt.cache, k % pk.n_pieces, &n_dev, &nb_slot, &axis);
-@@ -1221,8 +1379,10 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
+@@ -1221,8 +1402,10 @@ bool llama_moe_stream::load_packed(llama_moe_stream_layer & sl, int32_t expert,
      }
      {
          const int64_t tf = ggml_time_us();
@@ -509,7 +532,7 @@ index 3fba0bde5..13b1db8fb 100644
          if (up_open) {
          std::lock_guard<std::mutex> ul(up_mtx);
          const int64_t te = ggml_time_us();
-@@ -1301,7 +1461,7 @@ void llama_moe_stream::worker_loop() {
+@@ -1301,7 +1484,7 @@ void llama_moe_stream::worker_loop() {
      GGML_ASSERT(staging != nullptr);
      if (route_mb != nullptr) {
          // ROUTE_PREPARE (step 45): this thread's decode resources on every card, before any kernel waits on the host

@@ -55,12 +55,14 @@ def _gguf(path: Path, kvs: list[bytes], tensors: list[tuple]) -> None:
     path.write_bytes(head + b"\0" * (-len(head) % 32) + data)
 
 
-def _exps(rng: random.Random, layer: int, which: str, kind: int = MXFP4) -> tuple:
-    # 64 x 4 weights an expert: 8 blocks of 17 bytes, and a down column of 34 bytes, one block a card
-    ne = (64, 4, N_EXPERT)
+def _exps(
+    rng: random.Random, layer: int, which: str, kind: int = MXFP4, n_ff: int = 256
+) -> tuple:
+    # n_ff x 32 weights an expert, the feed-forward width where each weight has it: down's rows, gate's and up's columns
+    ne = (n_ff, 32, N_EXPERT) if which == "down" else (32, n_ff, N_EXPERT)
     body = b"".join(
         bytes([rng.choice((120, 121, 122))]) + rng.randbytes(16)
-        for _ in range(8 * N_EXPERT)
+        for _ in range(n_ff * N_EXPERT)
     )
     return f"blk.{layer}.ffn_{which}_exps.weight", kind, ne, body
 
@@ -69,11 +71,11 @@ def _dense(rng: random.Random, name: str, n: int) -> tuple:
     return name, F32, (n,), rng.randbytes(4 * n)
 
 
-def make_model(root: Path, kind: int = MXFP4) -> Path:
+def make_model(root: Path, kind: int = MXFP4, n_ff: int = 256) -> Path:
     """Three shards; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3."""
     rng = random.Random(5)
     root.mkdir(parents=True)
-    e = lambda layer, which: _exps(rng, layer, which, kind)  # noqa: E731
+    e = lambda layer, which: _exps(rng, layer, which, kind, n_ff)  # noqa: E731
     shards = [
         [
             _dense(rng, "token_embd.weight", 50),
@@ -311,7 +313,7 @@ def test_a_pack_that_differs_on_the_disk_keeps_its_shard(box, monkeypatch):
         r = real(exe, out, layer, *rest)
         path = out / f"blk.{layer}.pack"
         b = bytearray(path.read_bytes())
-        b[65536 + 30] ^= 0x10
+        b[65536 + 200] ^= 0x10  # in the first piece's code bits
         path.write_bytes(b)
         return r
 
@@ -394,6 +396,28 @@ def test_experts_the_packer_cannot_take_are_refused_by_name(box, monkeypatch):
     make_model(box.src, kind=8)
     with pytest.raises(Refused, match=r"not MXFP4 \(blk\.0\.ffn_down_exps\.weight"):
         _call(monkeypatch, *_pack_args(box))
+
+
+@pytest.mark.parametrize("args", [_pack_args, _convert_args])
+def test_experts_two_cards_would_not_halve_are_refused(box, monkeypatch, args):
+    """gpt-oss-20b, 2026-12-23: 2,880 feed-forward rows are 1,408 and 1,472 on the cards, which cut on whole 128s, and
+    a pack holds 1,440 and 1,440. The pack was made, verified and the shards deleted, and no card could decode it.
+    """
+    shutil.rmtree(box.src)
+    make_model(box.src, n_ff=320)
+    before = _digests(box.src)
+    more = []
+    if args is _convert_args:  # a pack that --pack-experts made before it refused this
+        more = ["--free"]
+        box.pack.mkdir()
+        for n in range(4):
+            (box.pack / f"blk.{n}.pack").write_bytes(b"MOEPACK3")
+        m = {"model": str(box.src), "format": 3, "layers": {str(n): {} for n in range(4)}}  # fmt: skip
+        expert_pack.write_manifest(box.pack / "manifest.json", m)
+    with pytest.raises(SystemExit, match=r"blk\.0\.ffn_down_exps\.weight.* 320 "):
+        _call(monkeypatch, *args(box, *more))
+    assert _digests(box.src) == before
+    assert not list(box.root.glob("trunk/*"))
 
 
 def test_the_spool_is_never_the_models_own_directory(box, monkeypatch):

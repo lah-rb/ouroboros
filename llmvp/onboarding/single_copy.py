@@ -336,6 +336,8 @@ class Plan:
             )
         if not self.layers:
             raise Refused("no MXFP4 expert tensor in these shards: nothing to pack")
+        for layer in self.layers:  # what the packer refuses, it refuses before a shard is fetched or given up
+            self.entries(layer, Path())
 
     def parts(self, layer: int) -> set[str]:
         return {shard for shard, _ in self.layers[layer]}

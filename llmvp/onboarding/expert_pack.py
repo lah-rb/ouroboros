@@ -36,12 +36,26 @@ HERE = Path(__file__).resolve().parent
 BUILD = Path.home() / "tmp/moe_stripe/moe_pack"
 
 
+#: what the tensor split cuts a feed-forward width in multiples of (llama-model.cpp, get_split_granularity: the lcm of
+#: 128 and the type's block of 32)
+CARD_CUT = 128
+
+
 def layer_entry(name: str, part: str, offset: int, ne: tuple, n_bytes: int) -> tuple:
     """(tensor name, part, data offset, bytes an expert, n_expert, split axis, bytes a column): one expert weight as
     the encoder takes it. The tensor split (llama-model.cpp) cuts ffn_down_exps on axis 0, the gate and up on axis 1.
+    Exits, naming the tensor, on a width that split does not halve: it follows from the model alone, not from the slots.
     """
     n = int(ne[2])
     axis = 0 if "ffn_down_exps" in name else 1
+    width = int(ne[axis])
+    if width % (2 * CARD_CUT):
+        first = width // 2 // CARD_CUT * CARD_CUT
+        sys.exit(
+            f"{name}: a feed-forward width of {width} is not cut in halves by two cards (they take whole {CARD_CUT}s: "
+            f"{first} and {width - first}), and a pack holds an expert as two halves: no pack of this model can be "
+            f"decoded on the cards"
+        )
     col = int(ne[0]) // 32 * 17  # MXFP4: 17 bytes for 32 weights
     return name, part, int(offset), int(n_bytes) // n, n, axis, col
 
