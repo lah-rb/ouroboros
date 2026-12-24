@@ -1,0 +1,20 @@
+# THE SPLIT ON THE PUBLISHED (Q8_0) ALWAYS-ON PART, WITH THE ROUTING LEAN AT 1: everything as mimo-v2.6-pro-split-lean05
+# but the lean, and the wait for the member that an arm needs. NOT exact. A lean on a split always favours the member.
+#
+# WHY IT EXISTS (the operator, 2026-12-24): the arm tier_20261223-223111 on the 4-bit always-on part had its
+# single-session build turn cut at lean 0.5 (97,848 tokens of reasoning before 1 file of 12) and was on the same course at
+# lean 1 (still reasoning at 72,649 tokens, the files drafted inside the reasoning). "To isolate if this is a 4-bit issue
+# we should run the Q8 model on the same build turn and monitor for character differences. It might simply be that this
+# particular build direction does not fit in the context and it is not quant related." This config serves that leg: the
+# same arm rewound to before its build turn, the same prompt, split, following and lean as mimo-v2.6-pro-split-iq4xs-lean1,
+# and only the always-on part (and the 12 slots that fit beside it, against 19) different.
+#
+# NOT MEASURED when this was written: this config's speed. Lean 1 on this part under the split, 17 slots, three long
+# texts (2026-12-22): 11.3 / 11.0 / 12.4 tok/s with the member favoured, perplexity +0.96 ± 0.43 %.
+extends: mimo-v2.6-pro-split
+model:
+  name: "mimo-v2.6-pro-split-lean1"
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess
+  # 10 s, not the split's 2 s, as on mimo-v2.6-pro-split-iq4xs-lean05: an arm makes tens of millions of exchanges in one
+  # server run and a member counted lost stops the server for good.
+  moe_stream_split_deadline_ms: 10000
