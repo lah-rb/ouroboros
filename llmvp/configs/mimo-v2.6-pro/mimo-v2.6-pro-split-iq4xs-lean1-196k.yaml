@@ -1,0 +1,25 @@
+# THE SPLIT ON THE 4-BIT ALWAYS-ON PART AT LEAN 1, WITH A WINDOW OF 196,608 AND 15 SLOTS: mimo-v2.6-pro-split-iq4xs-lean1
+# with four slots given up for 81,920 more tokens of context. NOT exact.
+#
+# WHY IT EXISTS (the operator, 2026-12-24): the arm tier_20261223-223111's single-session build turn (12 files, a
+# 10,447-token prompt) did not fit 114,688 three times: on this part at lean 0.5 (97,848 tokens of reasoning, cut after
+# 1 file), on it at lean 1 (stopped at 72,649, drafting the code inside its reasoning) and on the published Q8_0 part at
+# lean 1 (stopped at 72,778, the same). "It might simply be that this particular build direction does not fit in the
+# context and it is not quant related. If this is the case I suggest increasing the context at a speed cost."
+#
+# THE SIZE: the model reasons about 70,000 tokens, drafts the files inside its reasoning (about 35,000 more), then writes
+# them (about 35,000): some 140,000 to 150,000 generated on top of the prompt, so about 160,000 in all; 196,608 leaves
+# room for a turn a fifth longer than that. Context costs about 25.8 MiB per 1,000 tokens a card (S6), so 81,920 more
+# tokens are about 2,113 MiB a card, and a slot is about 570 MiB on card 0 and 660 on card 1: four slots (2,280 MiB on
+# card 0), 19 to 15.
+#
+# NOT MEASURED when this was written: that it boots (the boot-only sweep comes first), its speed (the Q8_0 part at 12
+# slots ran 9.9 tok/s at lean 1 where this part at 19 ran 10.5), and attention's cost past 114,688 tokens.
+# It extends the lean-0.5 config and states the lean itself: an `extends` chain may be four deep, and the lean-1 config is
+# already the fourth.
+extends: mimo-v2.6-pro-split-iq4xs-lean05
+model:
+  name: "mimo-v2.6-pro-split-iq4xs-lean1-196k"
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess
+  n_ctx: 196608
+  moe_stream_slots: 15
