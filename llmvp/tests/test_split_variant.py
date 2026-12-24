@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import random
+import struct
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,33 @@ import pytest
 from inference.split_placement import model_fingerprint
 from onboarding.gguf_geometry import read_table
 from onboarding.single_copy import Refused
-from test_single_copy import F32, _exps, _gguf, _s
 
 TOOL = (
     Path(__file__).resolve().parents[2] / "dev" / "moe_stream" / "split" / "variant.py"
 )
-F16 = 1
+F32, F16, MXFP4 = 0, 1, 39
+N_EXPERT, N_FF = 8, 32
+
+
+def _s(x: str) -> bytes:
+    return struct.pack("<Q", len(x)) + x.encode()
+
+
+def _gguf(path: Path, kvs: list[bytes], tensors: list[tuple]) -> None:
+    """tensors: (name, ggml type, ne, bytes)."""
+    infos, data = b"", b""
+    for name, kind, ne, body in tensors:
+        infos += _s(name) + struct.pack(f"<I{len(ne)}Q", len(ne), *ne)
+        infos += struct.pack("<IQ", kind, len(data))
+        data += body + b"\0" * (-len(body) % 32)
+    head = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kvs))
+    head += b"".join(kvs) + infos
+    path.write_bytes(head + b"\0" * (-len(head) % 32) + data)
+
+
+def _exps(rng: random.Random, layer: int, which: str) -> tuple:
+    body = rng.randbytes(32 * N_FF * N_EXPERT // 32 * 17)
+    return f"blk.{layer}.ffn_{which}_exps.weight", MXFP4, (32, N_FF, N_EXPERT), body
 
 
 @pytest.fixture(scope="module")
@@ -43,9 +65,9 @@ def _model(root: Path, first_dense: bool = False) -> tuple[Path, Path]:
     source, trunk = root / "source", root / "trunk"
     source.mkdir()
     trunk.mkdir()
-    experts = [_exps(rng, 1, w, n_ff=32) for w in ("down", "gate", "up")]
+    experts = [_exps(rng, 1, w) for w in ("down", "gate", "up")]
     dense = [(n, F32, (40,), rng.randbytes(160)) for n in ("a.weight", "b.weight")]
-    _gguf(source / _name(1), kv, [_exps(rng, 0, "up", n_ff=32)])
+    _gguf(source / _name(1), kv, [_exps(rng, 0, "up")])
     _gguf(source / _name(2), [], dense + experts if first_dense else experts + dense)
     _gguf(trunk / _name(1), kv, [])
     halves = [(n, F16, ne, rng.randbytes(80)) for n, _, ne, _ in dense]
