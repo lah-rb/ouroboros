@@ -855,10 +855,15 @@
 # them again after a reboot or a change of cable, since the config states them.
 # • Measure 24 KiB round trips spaced as the exchanges are. Go under 1.5 ms at p99, comfortable under 0.5. The rig's
 #   10GBase-T: p50 0.36 / p99 0.52 to 0.64 ms as it came; with the NIC's INTERRUPT MODERATION OFF 0.25 / 0.31.
-# • Moderation off (needs root): `ethtool -C <nic> rx-usecs 0 tx-usecs 0`. ethtool's own setting is gone at the next
-#   boot; the NetworkManager profile keeps it: `nmcli connection modify <profile> ethtool.coalesce-rx-usecs 0
-#   ethtool.coalesce-tx-usecs 0`, then `nmcli connection up <profile>` (the link drops for a moment). Check with
-#   `ethtool -c <nic>`. It costs 3 to 7 % of a bulk copy's speed and two to three times its CPU.
+# • Moderation off (needs root): `ethtool -C <nic> rx-usecs 0 rx-frames 1 tx-usecs 0 tx-frames 1`. On the rig's NIC
+#   (driver atlantic) the times alone were refused ("Operation not supported") and took with the frame counts. Check
+#   with `ethtool -c <nic>`. It costs 3 to 7 % of a bulk copy's speed and two to three times its CPU.
+# • ethtool's setting is gone at the next boot, and NetworkManager did NOT keep it here: with ethtool.coalesce-* in
+#   the profile it logs "failure setting coalesce settings" on this driver. What keeps it is a root oneshot unit
+#   bound to the device (the rig's /etc/systemd/system/enp6s0-itr-off.service: BindsTo and WantedBy
+#   sys-subsystem-net-devices-<nic>.device, ExecStart the ethtool line; installed 2026-12-23). systemd's notice at
+#   `enable` about a "non-existent unit" is harmless: device units appear with the device. NOT YET SEEN ACROSS A
+#   REBOOT: read `ethtool -c <nic>` after one.
 # • Through LLMVP, as served: the member's own time p50 0.56 to 0.77 ms, the wire 0.28, p99 of the whole 1.4 to 1.76.
 #
 # ── M2. ONE TREE, ONE COMMIT, ON BOTH MACHINES ───────────────────────
@@ -961,6 +966,8 @@
 #   put its set back (0.85 s behind a short prompt; hidden under a long one).
 # • What to expect of MiMo at 114,688 through LLMVP, lean 0.5: 7.46 and 7.54 tok/s over a long turn at 12 slots, 8.41 on
 #   S12's 4-bit part at 19. The card driver reads 8.3 to 8.6 on the first, without prompt or sampling.
+#   Over an arm (tier_20261223-223111, the 4-bit part, 19 slots): 8.5 tok/s sustained for 601 minutes at lean 0.5,
+#   prompt reading included, 20.06 million exchanges with no timeout and no turn taken back; about 10.5 at lean 1.
 # • Measure by S11: a leaned run does not repeat to the last digit, an exact one does with the set fixed or following.
 # • Record what S9 asks in dev/moe_stream/split/RESULTS.md, with both commits, the fingerprint and the placement's hash.
 # =============================================================================
