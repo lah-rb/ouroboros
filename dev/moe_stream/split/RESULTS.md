@@ -36,7 +36,7 @@ Configs: `mimo-v2.6-pro-split` (exact, following), `-split-fixed` (the set fixed
 | | why |
 |---|---|
 | a section of the Mac's memory filled by guesses 2 and 3 layers ahead | exact: +6.4 % on Ouroboros's turns and +9.4 % on other text, by replay only. Under the lean: unknown, the replay's figure is withdrawn. Its reads take 4 to 6 ms beside a working member, and two layers last about 3.5 ms under the lean |
-| a trained head that predicts experts | it would need about 80 % right three layers ahead; the best linear probe reaches 62 %, the free lookahead 50 % |
+| a trained head that predicts experts, for the rig's own loading | measured with recorded runs: a perfect one gives +14 to +18 % exact and +8 to +13 % under the lean, but one as good as the best head trained (73 % of the experts named three ahead) -3 to +2 %. +10 % would take about 90 % named (the section on the guesses, near the end) |
 | one scheduler for all devices, rig only | no gain by replay: the links are idle 2 ms a token on the rig alone, 23 in the split |
 | the hottest experts on the Mac, the next on the cards | 4.7 % slower by replay than the order used |
 | warming the set from the prompt | no gain by replay over a swap every 16 tokens |
@@ -886,3 +886,58 @@ in the lookahead's place; perfect two ahead; wrong names only among the uploads,
 **The names as drawn against the study's figures** (`precision.json`, 19:25; its five source layers, three ahead; drawn on guess1's recording): right 5.7 of eight against 5.9, not held 5.6 against 5.3, right among those 0.72 against 0.72; at a chance of 0.8, 2.6 names not held and 2.5 right against 2.5 and 2.35; by rank 97, 92, 85, 75, 68, 60, 52, 45 % against
 96, 92, 87, 80, 71, 63, 54, 45. One ahead: right among those not held 0.85 against 0.84. Names not on the card are right about as often as all names, so the fear that the confident ones are mostly held ones is not borne out: the head three ahead names 3.8 of the 5.6 experts a layer lacks. The expectations were registered before these figures and stand.
 The lookahead's own names on this text, from the Mac: 88 % of its first two are right two ahead and 86 % of its first one three ahead (76 and 76 % on the leaned text).
+
+### The second window (`guess2`, 2026-12-23, 19:41 to 20:12): do not build the head for the rig
+
+**For the operator.** Knowing in advance which experts are needed is worth 14 to 18 % exact and 8 to 13 % as served, if the knowledge is nearly complete. The best head trained so far names 73 % of them three layers ahead, 85 % one ahead. No way of using it that we tried
+gains more than 2 %, and most lose 1 to 3. So it is not worth building for the rig's own loading. **What would reopen it:** a predictor that names about 90 % of a layer's experts (for +10 %; about 80 % for +5 %), or one that knows for which layers its names are complete. Feeding the Mac's side is another question; this did not test it.
+
+Gain over today's guessing, %; registered in brackets. Today's own runs lay 0.2 to 1.0 % apart. Every exact arm computes the same bit for bit.
+
+| arm | fixed, exact | as served | follows, exact | fixed, lean 0.5 |
+|---|---|---|---|---|
+| today's guesses through the new code | -0.3 (-3 to +2) | | | |
+| perfect, 2 ahead | +13.7 (+11 to +18) | +7.9 (+5 to +11) | | |
+| perfect, 3 ahead | +15.3 (+15 to +20) | | +14.2 (+12 to +19) | +12.6 (+8 to +17) |
+| the head 1 ahead, today's limits | +1.9 (0 to +6) | -1.8 (-1 to +5) **below** | +1.1 (0 to +6) | -0.8 (-1 to +6) |
+| its first 1 / 2 / 3 names 3 ahead, today's limits | +0.4 / +0.9 / +0.6 (-3 to +5) | | | |
+| the same, wide limits | -2.2 / -2.1 / -2.8 (-3 to +7) | 2 names: +0.4 (-2 to +5) | | |
+| its names of a chance of 0.8, wide | -1.6 (0 to +8) **below** | +1.2 (-1 to +6) | -1.4 (-1 to +7) **below** | |
+| the lookahead 2 / 3 ahead, first names | -2.7 / -2.9 (-3 to +5) | 2: -3.3 (-2 to +4) **below** | | |
+| the head's top 8, wide, uploads from the first 4 | -3.0 (-8 to 0) | | | |
+| ... wrong names only among the uploads / the reads | -0.6 / -0.8 (-3 to +6) | | | |
+| ... no wrong names | +2.6 (+4 to +12) **below** | | | |
+
+All five misses are on the low side: I expected imperfect names to help more than they do, the threshold arm most of all.
+
+**Why partial knowledge buys so little.** `guess_clock.py` replays the recorded routing through the loader's rules with one link and one drive, six constants fitted on this sweep. It gets the counters of all 17 arms to within a few a token (loads sent ahead, used, from the drive) and the perfect arms to 1 point. Its gains are 2.5 to 3.5 points
+too high for the arms that add names to the lookahead at the wide limits, and 2 too low for the arm without wrong names; read it to ± 3 points. A token by its account:
+
+| arm | ms | loads | link busy, ms | link idle while a layer waits | link idle while layers compute | gaps with nothing named to send, of 69 | sent ahead, used | in before their layer came |
+|---|---|---|---|---|---|---|---|---|
+| today | 221 | 232 | 177 | 18 | 18 | 18 | 51, 47 | 8 |
+| the head's top 8 | 227 | 248 | 189 | 14 | 15 | 33 | 89, 69 | 59 |
+| ... no wrong names | 220 | 235 | 179 | 14 | 19 | 40 | 76, 69 | 62 |
+| perfect, 3 ahead | 193 | 225 | 172 | 1 | 12 | 11 | 129, 129 | 81 |
+
+1. **The wait is the link's.** On the cards a copy is in flight for 95 % of all waiting. There is no floor a layer. A load costs its 0.76 ms of the link whenever it is made, so sending it early saves only what the link would have idled. That is all there is to win: about 36 of 221 ms today, half of it while a layer waits for a read from the drive, half while layers compute.
+2. **That is why "waited for" and time do not go together.** Without wrong names 21 loads a token fewer were waited for (157 against 178) and the token was 6 ms shorter, not 16: most of the time only moved.
+3. **Why only 74 loads were sent ahead, not 127.** Partly my limit. Of the 227 experts a token must load, the head names 155 (68 %), but only 87 (38 %) in its first four places, and uploads were taken from those four. So this arm is not a clean test of "73 % and never wrong". Taking all eight sends 108 by the clock and gains 0.7 points more: the limit is not what sinks it.
+4. **The last load matters, for the drive.** One expert not named and not in RAM makes its layer wait 2 ms for a read, with the link idle. The perfect arm removes nearly all of that (18 ms to 1), the head a quarter (to 14). The clock shows it directly: with 70 % named, all right, the gain is +3 % when the gaps are spread over the layers and +7 % when seven layers in ten are complete.
+5. **Imperfect names add loads.** Wrong ones: 10 to 20 a token at 0.76 ms. And 7 to 10 a token by a fault of the loader's: a layer that needs a slot may evict an expert it is itself about to use, if that one is cold, as one sent ahead always is. The cards show it: without any wrong name 7 of 74 loads sent ahead were never used.
+6. **What the clock does not explain:** the wide limits' loss of 2 to 3 % beside the lookahead. On the cards those arms waited longer for the drive (13 ms a token without a copy in flight, 9 today); what crowds it was not measured.
+
+**How good it would have to be** (the clock, exact, fixed set, up to three ahead, wide limits, all names used; ± 3 points; perfect reads +14.3 there and +15.3 on the cards). Names are missing at random here; the study says those the card lacks are named about as often as the rest.
+
+| share of a layer's experts named | names 100 % right | 90 % | 80 % | 70 % | 100 % right, whole layers or none |
+|---|---|---|---|---|---|
+| 60 % | -0 | -2 | -3 | -4 | +4 |
+| 70 % | +3 | +2 | +1 | -0 | +7 |
+| 80 % | +7 | +5 | +4 | +3 | +10 |
+| 90 % | +10 | +9 | +9 | +8 | +12 |
+| 95 % | +12 | +12 | +11 | +11 | +13 |
+
+- **+5 % takes 76 % named and never wrong, or 83 % with a fifth of the names wrong. +10 % takes 90 to 94 %.** Completeness matters more than precision: from 90 % named on, wrong names cost 1 to 2 points.
+- The head stands at 73 % named and 73 % right three ahead, 81 and 81 two ahead, 85 and 85 one ahead (where a deeper lead's gain is not to be had). Put through the clock with all its names and the wide limits it gives -4, 0 and +2 %. So the arms not run would not change the answer, and **no arm is owed**.
+- **A repair worth making anyway:** a layer should keep every expert it finds in its slots before it evicts any. It changes no output. By the clock it saves 3 loads a token today, +0.7 %, which is under what a window can show; it would add 2 points or so to any imperfect predictor. Not made; for the next time the tree is built.
+- Not covered: the clock is for the fixed set and exact routing. Under the lean the perfect arms gain less and the head's arms read alike (-1.8 to +1.2 %).
