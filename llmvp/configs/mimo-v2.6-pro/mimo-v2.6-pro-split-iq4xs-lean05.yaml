@@ -13,6 +13,8 @@
 # part, KLD 0.013 above a harmless change's; 19 slots at 114,688 (20 ran out of card 0).
 # NOT MEASURED when this was written: the slots and the speed under the split (the card gate finds both), its quality with a
 # lean on top, any real task.
+# The card gate of 2026-12-23 22:07 (split-follow 1ee44d1d, tree bade45310): 19 slots fit under the split; through LLMVP a
+# 2,048-token turn at 8.41 tok/s (7.54 on the Q8_0 part at 12 slots, another text); each model's member refuses the other's rig.
 extends: mimo-v2.6-pro-split-lean05
 model:
   name: "mimo-v2.6-pro-split-iq4xs-lean05"
@@ -21,3 +23,8 @@ model:
     - /Users/lah-rb/models/moe_stream/mimo-v2.6-pro-rl-iq4xs-im/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
   moe_stream_split_placement: ./split_placements/mimo-v2.6-pro-rl-iq4xs-im.517000d07a77.96g.json
   moe_stream_slots: 19
+  # 10 s, not the split's 2 s: this config is for an arm, tens of millions of exchanges in one server run, and a member
+  # counted lost stops the server for good. The lean stage of 2026-12-23 saw one 2.4 s stall on the rig's own receiving
+  # thread in 2.9 million exchanges (harmless there: the reply was already waiting). The cost is that a member really
+  # lost is noticed after 10 s. The gate ran at 2 s; 10 s has not been run on the cards.
+  moe_stream_split_deadline_ms: 10000
