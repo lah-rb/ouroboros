@@ -250,7 +250,7 @@ class Clock:
 
 def material(run: Path, step: str = "sweep", text: str = "turn") -> tuple:
     routed = G.read_table(run / f"{step}.{text}.record.routed")
-    placement = G.HERE.parents[2] / "llmvp/data/mimo-v2.6-pro.split-96g.json"
+    placement = G.HERE.parents[2] / "llmvp/split_placements/mimo-v2.6-pro-rl.b17072674360.96g.json"
     held = {b: frozenset(ids) for b, ids in D.held_of(placement).items()}
     live = G.free(routed, False, 1, 8)
     return routed, {b: held.get(b, frozenset()) for b in BLOCKS}, live

@@ -19,5 +19,5 @@ model:
   moe_stream_split_members: ["169.254.15.6"]
   moe_stream_split_member_models:
     - /Users/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
-  moe_stream_split_placement: ./data/mimo-v2.6-pro.split-96g.json
+  moe_stream_split_placement: ./split_placements/mimo-v2.6-pro-rl.b17072674360.96g.json
   # moe_stream_split_deadline_ms unstated: 2000

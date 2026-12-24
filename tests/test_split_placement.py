@@ -209,6 +209,31 @@ def test_the_same_inputs_write_the_same_bytes(model_dir, log_path, tmp_path):
     )
 
 
+def test_a_placement_is_carried_over_to_another_model_of_the_shape(
+    model_dir, log_path, tmp_path
+):
+    """The same model with another always-on part: the same experts and follow table under its own fingerprint, a file
+    named by it, and a provenance that says whose routing was ranked."""
+    old = _build(model_dir, log_path, 6 * EXPERT_BYTES)
+    path = tmp_path / "old.json"
+    path.write_text(P.dumps(old))
+    other = tmp_path / "other"
+    other.mkdir()
+    write_gguf(other / "toy.gguf", _tensors(perturb="blk.2.ffn_gate_inp.weight"))
+    argv = ["--restamp", str(path), "--model", str(other), "--name", "toy-b"]
+    assert P.main([*argv, "--out", str(tmp_path)]) == 0
+    fp = P.fingerprint(P.read_model(other))
+    new = json.loads((tmp_path / f"toy-b.{fp[7:19]}.0g.json").read_text())
+    assert new["model"]["fingerprint"] == fp != old["model"]["fingerprint"]
+    assert new["hash"] != old["hash"] and P.verify(new, P.read_model(other)) == []
+    kept = json.loads(P.dumps(old))
+    assert (new["members"], new["follow"]) == (kept["members"], kept["follow"])
+    assert new["provenance"]["ranked_on"]["hash"] == old["hash"]
+    kept["members"][0]["layers"]["1"] = [0]
+    with pytest.raises(ValueError, match="its content is not what its hash"):
+        P.restamped(kept, P.read_model(other), fp, "edited.json")
+
+
 def test_the_fingerprint_names_the_weights_not_the_files(tmp_path):
     whole = tmp_path / "whole"
     whole.mkdir()

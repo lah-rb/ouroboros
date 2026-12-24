@@ -367,7 +367,7 @@ first window; "own" is ranked on the text's own group, the ceiling.
 - Ranking on the turns alone is no better for the turns (44.5 % against 44.4 % over all), and the same count a layer is 0.2 points worse than the uneven one. So: every group, uneven.
 - Every text's own ranking still saves 13 points more. What it would take to get some of that is rung 1e.
 
-**The placement.** `llmvp/data/mimo-v2.6-pro.split-96g.json`: hash `sha256:44f1570309fd3191e5676f0724eb58cce88593dac5c492a0c4cc54e509e7665f`, 5,140 experts, 51 to 115 a layer, 2,114 of them also in the old one (`866e37bb`, kept in
+**The placement.** `llmvp/split_placements/mimo-v2.6-pro-rl.b17072674360.96g.json` (moved there on 2026-12-23): hash `sha256:44f1570309fd3191e5676f0724eb58cce88593dac5c492a0c4cc54e509e7665f`, 5,140 experts, 51 to 115 a layer, 2,114 of them also in the old one (`866e37bb`, kept in
 `~/tmp/rig_mac_split_20261222/rung1/`). Ranked on the fifteen texts that no window uses; a rerun gives the same bytes. The member must be started again with it: the handshake compares the hash.
 
 **Records:** `~/tmp/rig_mac_split_20261222/rung1d/`.
@@ -950,3 +950,22 @@ A layer kept the experts it needs one by one, in the router's order. One that wa
 - **No output changes.** OLMoE, 16 slots, the prompt read in waves, 128 tokens: the logits are those of the `split` build bit for bit, twice, and the text written freely is the same. Misses 6,737 to 6,494 (-3.6 %).
 - **Loads sent ahead are used.** In the rehearsal of the second window (64 tokens, the same logits in all arms before and after): the arm without wrong names sent 152 and used 146, now all; today's guessing 137 of 180, now 155. That arm now counts 153 used: one was sent at the end of the arm before.
 - The gain on the cards is not measured; the clock says +0.7 % for today's guessing.
+
+## A second always-on part under the split: another model, with its own files (2026-12-23, evening)
+
+The operator wants a tier arm of MiMo "in the best shape for hosting Kimi here": its always-on part at 4 bits with the importance matrix (IQ4_XS and Q6_K, 12.4 GB for 22.9), the experts untouched, under the split, following, lean 0.5, with the slots that the freed memory holds.
+
+**The choice (his):** a requantised always-on part makes a different model. It has the full fingerprint by the unchanged rule, its own files on both machines, and its own placement file. The other design, a fingerprint of the experts alone and trunks that state their left-out experts' hashes, was finished on the Python side and is shelved on branch `fingerprint-experts-only` (here and in the tree).
+- **What it keeps:** the handshake notices any difference between the two machines' models, and a run's record names its model by the fingerprint.
+- **What it costs:** 56 GB on each machine for every variant, and the member started again when the rig changes variant.
+- **What neither design spares:** a machine that cannot hold a full copy (Kimi) needs a member file with recorded hashes.
+
+**How a variant is made** (`variant.py --source --trunk --out`, 108 s): parts 1 to 6 are the original's by symlink; part 7 is new, its 17 expert tensors the original's bytes and its 484 always-on tensors the scored trunk's, read back and compared with both. In the original's part 7 the experts come first and the header keeps its size, so no expert moves: **the original's pack serves
+it as it is** (the pack knows its weights by their places in the file; a CPU run took all 69 layers from it). Part 1 holds nothing that differs. Another variant is the same command. The one here: `mimo-v2.6-pro-rl-iq4xs-im`, fingerprint `517000d07a77`, on the Mac too (3 minutes over the link, sha256 checked).
+**The placement** is the original's experts and follow table under the new fingerprint (`placement.py --restamp`; the provenance says whose routing was ranked). Placement files live in `llmvp/split_placements/`, named by model, fingerprint and budget; a test holds the names to the contents. *Follow-up, not done:* log this model's own routing with the reader on the Mac and rank it.
+
+**The tree** (`split` @ `bade45310`): `imatrix-streamed` and `keep-own-slots` merged, nothing else. Bundle and member rebuilt from it; the ones before are kept (`moe-stream-split.old-20261223_210602`; on the Mac `build-split.bin.old-20261223_7edb408ad`). On the CPU: both imatrix checks as on their own branch (expert counts equal in all 16 and 48 layers), the slots test, the following rung, the single-copy checks, the
+conversation through LLMVP on OLMoE. With the real member, no card: each model's member accepts its own rig and refuses the other's with MODEL_FINGERPRINT.
+- **A limit of `GGML_META_REDUCE_LAST`:** with a member, a cut after the local expert sum (`ffn_moe_out`) does not give the joined output under tensor split (off by up to 0.96 on gpt-oss-20b, two CPU devices). Nothing that serves sets it. The gate's first-layer check takes `l_out` less `ffn_inp` instead, which changes no logits.
+
+**Owed: the cards** (`split_gate.sh`, its fifth part `variant_cards.py`): the slots that fit, the first MoE layer, LLMVP on `mimo-v2.6-pro-split-iq4xs-lean05`, the long turn's speed against 7.54.

@@ -882,6 +882,29 @@ def verify(placement: dict, model: Model | None = None, fp: str | None = None) -
     return errs
 
 
+def file_name(name: str, placement: dict) -> str:
+    """What a placement file is called: its model's name and fingerprint, so that two models of one shape are not confused."""
+    fp = placement["model"]["fingerprint"].removeprefix("sha256:")[:12]
+    return f"{name}.{fp}.{placement['budget']['bytes'] >> 30}g.json"
+
+
+def restamped(doc: dict, model: Model, fp: str, source: str) -> dict:
+    """``doc``'s experts for another model of the same shape, whose own routing nobody has ranked: its provenance says so. ``doc``'s
+    own hash must hold first."""
+    parts = (doc["mode"], doc["budget"]["bytes"], [m["layers"] for m in doc["members"]])
+    if placement_hash(doc["model"]["fingerprint"], *parts) != doc["hash"]:
+        raise ValueError(f"its content is not what its hash {doc['hash']} names")
+    ranked = {
+        "file": source, "hash": doc["hash"], "fingerprint": doc["model"]["fingerprint"],
+        "note": "experts and follow table carried over unchanged: ranked on that model's routing, not on this one's",
+    }  # fmt: skip
+    return {
+        **doc, "hash": placement_hash(fp, *parts),
+        "model": {**doc["model"], "fingerprint": fp, "name": str(model.kv.get("general.name", ""))},
+        "provenance": {**doc["provenance"], "ranked_on": ranked},
+    }  # fmt: skip
+
+
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument(
@@ -918,7 +941,27 @@ def main(argv: list | None = None) -> int:
         type=Path,
         help="check a placement file (and, with --model, against the model)",
     )
+    ap.add_argument(
+        "--restamp",
+        type=Path,
+        help="give --model this placement of another model of the same shape: the same experts and follow table under --model's fingerprint, "
+        "written into the directory --out as <--name>.<fingerprint's start>.<budget>g.json",
+    )
+    ap.add_argument("--name", help="--restamp: the model's name, as its directory has it")
     a = ap.parse_args(argv)
+    if a.restamp:
+        if not (a.model and a.out and a.name):
+            ap.error("--restamp needs --model, --name and --out")
+        model = read_model(a.model)
+        placement = restamped(json.loads(a.restamp.read_text()), model, fingerprint(model), a.restamp.name)
+        errs = verify(placement, model)
+        for e in errs:
+            print(f"FAIL: {e}")
+        if not errs:
+            out = a.out / file_name(a.name, placement)
+            out.write_text(dumps(placement))
+            print(f"{out}: {placement['hash']}, {placement['budget']['experts']} experts")
+        return 1 if errs else 0
     if a.verify:
         placement = json.loads(a.verify.read_text())
         errs = verify(placement, read_model(a.model) if a.model else None)

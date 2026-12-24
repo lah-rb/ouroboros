@@ -17,6 +17,7 @@ bundle; with the capability it asks every member first (tests/test_split_link.py
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import re
 import shutil
@@ -54,7 +55,7 @@ def test_a_split_config_loads_and_reads_as_one_split():
     assert (str(split.listen_address), split.listen_port) == ("192.0.2.10", 9900)
     assert split.listen == LISTEN
     # relative to the LLMVP directory, as both machines' checkouts hold it
-    assert split.placement == C.BASE_DIR / "data" / "mimo.split-96g.json"
+    assert split.placement == C.BASE_DIR / "split_placements" / "mimo.json"
     assert split.deadline_ms == C.SPLIT_DEADLINE_MS == 2000
 
 
@@ -106,7 +107,7 @@ def test_without_the_switch_there_is_no_split():
         (C.SPLIT_LISTEN, LISTEN),
         ("moe_stream_split_members", [MEMBER]),
         ("moe_stream_split_member_models", [MEMBER_MODEL]),
-        ("moe_stream_split_placement", "./data/mimo.split-96g.json"),
+        ("moe_stream_split_placement", "./split_placements/mimo.json"),
         ("moe_stream_split_deadline_ms", 2000),
         ("moe_stream_split_follow", True),
     ],
@@ -370,7 +371,9 @@ def test_the_split_reaches_the_model_options():
         "moe_stream_split": "activations",
         # the tree's form: the address the member connects from, the port listened on here
         "moe_stream_split_members": "192.0.2.20:9900",
-        "moe_stream_split_placement": str(C.BASE_DIR / "data" / "mimo.split-96g.json"),
+        "moe_stream_split_placement": str(
+            C.BASE_DIR / "split_placements" / "mimo.json"
+        ),
         "moe_stream_split_deadline_ms": 500,
         "moe_stream_split_follow": True,
     }
@@ -548,7 +551,7 @@ def test_the_example_loads_through_the_real_loader_beside_its_base(tmp_path):
     assert cfg.model.split.listen == LISTEN
     assert (
         cfg.model.split.placement
-        == C.BASE_DIR / "data" / "mimo-v2.6-pro.split-96g.json"
+        == C.BASE_DIR / "split_placements" / "mimo-v2.6-pro-rl.b17072674360.96g.json"
     )
     assert base.model.split is None
     assert (
@@ -615,3 +618,22 @@ def test_the_follow_option_is_of_the_type_the_shim_takes():
     declared = re.findall(r'F_(\w+)\("moe_stream_split_follow"', shim)
     sent = model_options(Config(**_raw(moe_stream_split_follow=True)).model)
     assert declared == [type(sent["moe_stream_split_follow"]).__name__.upper()]
+
+
+# ── the placement files ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "path", sorted((C.BASE_DIR / "split_placements").iterdir()), ids=lambda p: p.name
+)
+def test_a_placement_file_is_named_by_its_model(path):
+    """<the model's name>.<its fingerprint's start>.<the budget>g.json: two models of one shape, a model and the same one with
+    another always-on part, are not confused by a glance at a config. The boot compares the whole fingerprint.
+    """
+    from inference.split_placement import read_placement
+
+    placement = read_placement(path)
+    _name, fp, budget, end = path.name.rsplit(".", 3)
+    assert placement.model_fingerprint.startswith(f"sha256:{fp}") and len(fp) == 12
+    budget_bytes = json.loads(path.read_text())["budget"]["bytes"]
+    assert (budget, end) == (f"{budget_bytes >> 30}g", "json")

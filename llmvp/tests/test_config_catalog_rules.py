@@ -501,10 +501,11 @@ SPLIT = "mimo-v2.6-pro/mimo-v2.6-pro-split.yaml"
 SPLIT_VARIANTS = (
     "mimo-v2.6-pro/mimo-v2.6-pro-split-fixed.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-split-lean05.yaml",
+    "mimo-v2.6-pro/mimo-v2.6-pro-split-iq4xs-lean05.yaml",
 )
 #: the example's placement file, relative to the LLMVP directory (core.config.BASE_DIR): both machines' checkouts
 #: hold it there. The tests point BASE_DIR at a temporary folder.
-PLACEMENT = "data/mimo-v2.6-pro.split-96g.json"
+PLACEMENT = "split_placements/mimo-v2.6-pro-rl.b17072674360.96g.json"
 
 
 #: a table that serves the example's member: layer 3, of which it holds nothing, needs no list

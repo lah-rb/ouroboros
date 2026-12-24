@@ -124,7 +124,7 @@ SPLIT = {
     SPLIT_LISTEN: SPLIT_LISTEN_AT,
     "moe_stream_split_members": [SPLIT_MEMBER],
     "moe_stream_split_member_models": [SPLIT_MEMBER_MODEL],
-    "moe_stream_split_placement": "./data/mimo.split-96g.json",
+    "moe_stream_split_placement": "./split_placements/mimo.json",
 }
 
 #: a streamed model as the split needs it (a named bundle, one stream), without the switch

@@ -81,8 +81,6 @@ IDS = {
     ("turn", True): CARDS / "lean1/lean.fixed.turn.0.ids",
     ("unseen", False): CARDS / "follow2/follow.fixed.unseen.0.ids",
 }
-#: MemFree, not MemAvailable: 96 GiB are pinned at once, and reclaiming them from the page cache meanwhile got a window killed (2026-12-23)
-FREE_GIB = 104
 TODAY = {"uploads": 1, "top": 4, "reads": 2, "in_flight": 1}
 WIDE = {"uploads": 3, "top": 8, "reads": 4, "in_flight": 2}
 WIDE4 = {**WIDE, "top": 4}
@@ -288,11 +286,6 @@ def write_table(path: Path, t: np.ndarray) -> None:
         t.astype(np.int16).tofile(f)
 
 
-def mem_free_gib() -> float:
-    line = next(ln for ln in Path("/proc/meminfo").read_text().splitlines() if ln.startswith("MemFree:"))  # fmt: skip
-    return int(line.split()[1]) / 1048576
-
-
 # -------------------------------------------------------------------- the runs
 
 
@@ -336,23 +329,6 @@ class Guess(F.Cards):
         super().__init__(a)
         a.commit = subprocess.run(["git", "-C", str(TREE), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()  # fmt: skip
         self.forced: dict = {}
-
-    def guard(self) -> None:
-        super().guard()
-        free = mem_free_gib()
-        if self.cards and free < FREE_GIB:
-            raise R.Stop(f"{free:.0f} GiB of memory are free (MemFree) and {FREE_GIB} are wanted: drop the page cache first (evict_cache.py)")  # fmt: skip
-
-    def settle(self) -> None:
-        """The last run's 96 GiB and what it left of the model's files in the page cache are given back before the next guard."""
-        super().settle()
-        for part in self.a.model.parent.glob("*.gguf") if self.cards else ():
-            fd = os.open(part, os.O_RDONLY)
-            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-            os.close(fd)
-        end = time.time() + 60
-        while self.cards and mem_free_gib() < FREE_GIB and time.time() < end:
-            time.sleep(1)
 
     def prep(self) -> None:
         files = [FREE / f"turn_{r}.{e}" for r in ("exact", "lean") for e in ("guesses", "routing")]  # fmt: skip

@@ -59,6 +59,8 @@ GGML = {
     28: ("F64", 1, 8),
     29: ("IQ1_M", 256, 56),
     30: ("BF16", 1, 2),
+    39: ("MXFP4", 32, 17),
+    40: ("NVFP4", 64, 36),
 }
 
 
@@ -125,8 +127,9 @@ def read_kv(path: str) -> dict:
     return kv
 
 
-def read_dims(path: str):
-    """The header's keys and its tensor table: (kv, [(name, ggml type, dims)]), dims in ggml's order (ne0 first)."""
+def read_table(path: str):
+    """The header's keys and its tensor table with each tensor's place in the file: (kv, [(name, ggml type, dims,
+    offset)]), dims in ggml's order (ne0 first)."""
     with open(path, "rb") as f:
         r = R(f)
         if f.read(4) != b"GGUF":
@@ -137,14 +140,20 @@ def read_dims(path: str):
         for _ in range(n_kv):
             k = r.s()
             kv[k] = r.val(r.u32())
-        tensors = []
+        rows = []
         for _ in range(n_tensors):
             name = r.s()
             dims = [r.u64() for _ in range(r.u32())]
-            ttype = r.u32()
-            r.u64()
-            tensors.append((name, ttype, dims))
-    return kv, tensors
+            rows.append((name, r.u32(), dims, r.u64()))
+        align = int(kv.get("general.alignment", 32))
+        data = (f.tell() + align - 1) // align * align
+    return kv, [(name, ttype, dims, data + at) for name, ttype, dims, at in rows]
+
+
+def read_dims(path: str):
+    """The header's keys and its tensor table: (kv, [(name, ggml type, dims)]), dims in ggml's order (ne0 first)."""
+    kv, rows = read_table(path)
+    return kv, [row[:3] for row in rows]
 
 
 def read(path: str):

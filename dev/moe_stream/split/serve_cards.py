@@ -130,12 +130,13 @@ class Served:
 
 class Cards(F.Cards):
     slow_prompt = False
+    serves = SERVED
 
     def step_serve(self) -> None:
         from onboarding._gate import worker_env
 
         self.start_member()
-        with self.served(SERVED, worker_env(), "serve.server.log") as boot_s:
+        with self.served(self.serves, worker_env(), "serve.server.log") as boot_s:
             self.reading("serve", "boot", f"{boot_s} s")
             Served(self, 2048, 512, 160).run()
         bad = [f["check"] for f in self.results.get("serve", []) if f.get("pass") is False]  # fmt: skip

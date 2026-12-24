@@ -1308,7 +1308,7 @@ model:
   # moe_stream_split_member_models: ["/models/<model>/<part 1>.gguf"]  # [O] list; required with the
   #                                          #     switch. Each member's own copy of the weights: an
   #                                          #     absolute path on THAT machine, in the members' order.
-  # moe_stream_split_placement: ./data/<model>.split-<budget>.json  # [O] path; required with the
+  # moe_stream_split_placement: ./split_placements/<model>.<fingerprint>.<budget>.json  # [O] path; required with the
   #                                          #     switch. The placement tool's file: which experts each
   #                                          #     member holds, and the hash the boot handshake
   #                                          #     compares. Relative to llmvp/ and committed, so both

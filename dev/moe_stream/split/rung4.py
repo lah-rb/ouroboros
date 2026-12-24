@@ -68,6 +68,8 @@ LIVE_BIN = Path.home() / "build/moe_stream_ds41/llama.cpp/build/bin"
 GPT_OSS = Path("/mnt/rockolmo/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf")
 #: a card is free under this much in use (the desktop holds about 1 GB of card 0: stripe_window.py's figure)
 FREE_MIB = 2000
+#: MemFree, not MemAvailable: every run pins 96 GiB at once, and reclaiming them from the page cache meanwhile got a window killed (2026-12-23)
+FREE_GIB = 104
 PORT = 8018  # 4g's server; never 8008
 MOCK_PORT = 47660
 #: 4c: (arm, text, tokens, with the member, what differs from the served settings: 12 slots, 114,688, 512-token batches)
@@ -157,6 +159,11 @@ def answers(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def mem_free_gib() -> float:
+    line = next(ln for ln in Path("/proc/meminfo").read_text().splitlines() if ln.startswith("MemFree:"))  # fmt: skip
+    return int(line.split()[1]) / 1048576
+
+
 class Window(r3r.RealRung):
     """rung3.py's runner and comparisons, on the CUDA build and MiMo's config."""
 
@@ -200,6 +207,10 @@ class Window(r3r.RealRung):
         if answers(8008):
             raise Stop(
                 "a server answers on port 8008: this script stops no server; stop it first"
+            )
+        if mem_free_gib() < FREE_GIB:
+            raise Stop(
+                f"{mem_free_gib():.0f} GiB of memory are free (MemFree) and {FREE_GIB} are wanted: drop the page cache first (drop_cache.py)"
             )
 
     def must(self, leg: str, name: str, ok: bool, detail) -> None:
@@ -600,11 +611,17 @@ class Window(r3r.RealRung):
             self.settle()
 
     def settle(self) -> None:
-        """Wait for the last run's memory to leave the cards."""
+        """Wait for the last run's memory to leave the cards, and give back what it left of the model's files in the page cache."""
+        for part in self.a.model.parent.glob("*.gguf") if self.cards else ():
+            fd = os.open(part, os.O_RDONLY)
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            os.close(fd)
         end = time.time() + 60
         while self.cards and any(v > FREE_MIB for v in used_mib()):
             if time.time() > end:
                 raise Stop(f"the cards did not come free: {used_mib()} MiB")
+            time.sleep(1)
+        while self.cards and mem_free_gib() < FREE_GIB and time.time() < end:
             time.sleep(1)
 
     def driver(self, *args, **kw) -> dict:

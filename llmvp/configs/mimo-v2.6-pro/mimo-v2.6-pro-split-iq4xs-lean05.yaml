@@ -1,0 +1,23 @@
+# THE SPLIT ON A 4-BIT ALWAYS-ON PART: MiMo-V2.6-Pro in the shape Kimi would be hosted in here (operator 2026-12-23: "I do
+# want to see an arm with Mimo in the best shape for hosting Kimi here with a top_phase of structural"). Everything as
+# mimo-v2.6-pro-split-lean05 (the Mac's set following the session, a routing lean of 0.5 that favours it, NOT exact), but for
+# the model: what stays on the rig (attention, embeddings, head) is IQ4_XS and Q6_K made with an importance matrix, 12.4 GB
+# where the Q8_0 one has 22.9. The routed experts are the original's, byte for byte, and so is the pack.
+#
+# ANOTHER MODEL to the split's handshake, with its own fingerprint and placement file: both machines hold its files (parts 1 to 6
+# shared with the original by symlink, a part 7 of its own, 56 GB; dev/moe_stream/split/variant.py makes it), and a member that
+# holds the other one is refused by name. Changing between the two means starting the member again. The placement is the original's
+# experts, ranked on the ORIGINAL's routing (its provenance says so): this model's own has not been logged.
+#
+# MEASURED, on the rig alone (2026-12-23, ~/tmp/trunk_requant_20261223/RESULTS.md): perplexity -0.17 ± 0.41 % against the Q8_0
+# part, KLD 0.013 above a harmless change's; 19 slots at 114,688 (20 ran out of card 0).
+# NOT MEASURED when this was written: the slots and the speed under the split (the card gate finds both), its quality with a
+# lean on top, any real task.
+extends: mimo-v2.6-pro-split-lean05
+model:
+  name: "mimo-v2.6-pro-split-iq4xs-lean05"
+  path: /mnt/rockolmo/models/moe_stream/mimo-v2.6-pro-rl-iq4xs-im/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  moe_stream_split_member_models:
+    - /Users/lah-rb/models/moe_stream/mimo-v2.6-pro-rl-iq4xs-im/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  moe_stream_split_placement: ./split_placements/mimo-v2.6-pro-rl-iq4xs-im.517000d07a77.96g.json
+  moe_stream_slots: 19
