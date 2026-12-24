@@ -1,0 +1,16 @@
+# THE SPLIT ON A 4-BIT ALWAYS-ON PART, WITH THE ROUTING LEAN AT 1: everything as mimo-v2.6-pro-split-iq4xs-lean05 but the
+# lean, which is the one MiMo's judged arms ran with (mimo-v2.6-pro-lean1: tier_20261202-111805, the artifact that took the
+# FRONTIER overall, and tier_20261203-093053). NOT exact. A lean on a split always favours the member.
+#
+# WHY IT EXISTS (the operator, 2026-12-24): the lean-0.5 arm of 2026-12-23 (tier_20261223-223111) had its single-session
+# build turn cut at the window: 103,217 tokens on a 10,447-token prompt, about 94,000 of them reasoning, 1 of 12 files
+# written, and the one-file-a-turn fallback after it is a weaker path (parser.py alone took 76,011 tokens). "I think we
+# should rewind the run to just before the build step, put the lean at 1 since that is what the previous runs used and see
+# if it can come in under budget." The judged lean-1 arm fitted by about 5,000 tokens (6,961 + 102,528 of 114,688).
+#
+# NOT MEASURED when this was written: lean 1 on the 4-bit part (quality or speed). On the Q8_0 part under the split, 17
+# slots, three long texts (2026-12-22): 11.3 / 11.0 / 12.4 tok/s with the member favoured, perplexity +0.96 ± 0.43 %.
+extends: mimo-v2.6-pro-split-iq4xs-lean05
+model:
+  name: "mimo-v2.6-pro-split-iq4xs-lean1"
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess

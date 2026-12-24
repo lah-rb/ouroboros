@@ -694,6 +694,26 @@
 # • Re-running an arm label `rm -rf`s its workspace: move the old one aside
 #   first.
 # • Watch a long silent turn with peek before calling it stuck.
+# • THE SINGLE-SESSION BUILD TURN MUST FIT WITH ROOM, not only fit (2026-12-24). MiMo-V2.6-Pro's judged lean-1 arm
+#   (tier_20261202-111805) fitted by about 5,000 tokens: a 6,961-token prompt and 102,528 generated, of 114,688. The
+#   arm of 2026-12-23 (tier_20261223-223111) had a larger design (12 files, a 10,447-token prompt), reasoned about
+#   94,000 tokens and was cut after 1 file of 12. The fallback writes one file a turn, and the model's habit of
+#   drafting the program in its reasoning is then paid once a FILE (76,011 tokens for one parser, 2.5 h): a weaker
+#   path, and the operator discarded the leg ("This runs is already wasted because the fallback path is considerably
+#   weaker"). Before an arm, hold the window against prompt + the model's longest build turn + its files (about
+#   31,000 tokens for ten files on Pro); a slot given up buys context (S6).
+# • A WALL IS AN INSPECTION POINT, NOT THE ARM'S END (TIER_RUBRIC v2 §2, agent/tier/inspection.py): past it the arm
+#   runs on, with a report every 30 minutes, until `ouroboros.py tier judge continue|stop` is answered. Do not plan
+#   the cards' next use by the wall.
+# • REWINDING AN ARM TO BEFORE A TURN (2026-12-24; the operator: "rewind the run to just before the build step"):
+#   `ouroboros.py tier pause`; where the turn in flight is not worth the pause's 30-minute drain, end the agent
+#   (the runner's `ouroboros.py start` child) with SIGTERM, which is the runner's own next step at the end of that
+#   wait, and the batch is recorded PAUSED. Copy the workspace aside. `ouroboros.py history ls --working-dir
+#   <workspace>` names the turn; `ouroboros.py history rollback --working-dir <workspace> --to <turn> --dry-run`,
+#   then without --dry-run, restores the tree before that turn, the mission's state with it (goals, cycle). What a
+#   later turn installed outside the history (.venv, caches) stays: move it aside. Then `tier resume --serve
+#   <variant> --top-phase <its own>`: the arm keeps its label and clock, and its row names every config that
+#   served it.
 #
 # ── S9. RECORD ───────────────────────────────────────────────────────
 # Measurements go in dev/llama_bindings/RESULTS.md or
@@ -701,6 +721,66 @@
 # slot/context choice with its sweep row. A model onboarded only to test this
 # procedure has its weights deleted after the measurements, on the
 # operator's word (S2).
+#
+# ── S10. THE HOST'S MEMORY: SIZE THE RAM CACHE, AND FREE IT BEFORE A LOAD ──
+# LLAMA_MOE_STREAM_RAM_CACHE_GB (S5) is shared memory the loader pins, and its size is speed, more than the loader's
+# clock model priced (2026-12-24, MiMo-V2.6-Pro, exact routing, 12 slots). In the split, the drive reads a token for
+# one text: 73 at 64 GiB, 64 at 80, 55 at 96, 51 at 104, 49 at 108; the loads read 4.20, 4.14 to 4.39, 4.35 to 4.52,
+# 4.63 and 4.67 tok/s (one load a size, and loads differ by 4 to 6 %: S11). On the rig alone 80 GiB read 6.6 % under
+# 96 and 64 GiB 8.3 % under. A drive read avoided is worth about 0.7 ms of a token.
+# Size the cache from the machine, not from the last config:
+#   MemTotal (/proc/meminfo: what the kernel sees, less than the DIMMs)
+#   − the kernel's own (Slab, PageTables, VmallocUsed: 3.4 GiB on the rig)
+#   − the server outside the cache (1 to 2 GiB of anonymous memory)
+#   − what has to stay usable beside it (the desktop, an editor, a browser: 3 to 6 GiB) − a few GiB of page cache
+# The rig sees 123.4 GiB of its 128. 96 GiB is what every config has stated since 2026-12-01; by this arithmetic 104
+# to 108 leaves room for an arm, 112 ran for a measurement of minutes (2026-12-24), and 116 would put the desktop in
+# swap. No arm has run above 96.
+# • A LOAD NEEDS THE CACHE'S SIZE IN MemFree, NOT MemAvailable, and 8 GiB more. Page cache "is available", but it
+#   has to be reclaimed while the load pins, and that pressure got loads killed on 2026-12-23: systemd-oomd ends a
+#   scope when its user slice stays at 50 % memory pressure for 20 s (13:27, with 119 GiB "available" and 65 free),
+#   and the kernel's own killer takes the largest process, which is the model (08:34, 08:37, when another job's
+#   memory overlapped the pin). Before a load: nothing else holding memory, drop the page cache of the big files
+#   (`dev/moe_stream/split/drop_cache.py <trees>`: posix_fadvise, no root), then read MemFree. A step of several
+#   loads drops it again between them: each load reads the always-on part through the page cache.
+# • Run a load in its own systemd scope (`systemd-run --user --scope`), so what it pins is its own cgroup's.
+# • Memory the machine is not giving out: a `crashkernel=` option on the kernel command line reserves its bytes even
+#   with kdump switched off (2.3 GiB on the rig: /etc/default/grub.d/kdump-tools.cfg with USE_KDUMP=0; read
+#   /sys/kernel/kexec_crash_size and kexec_crash_loaded).
+# • NOT MEASURED: the cache on huge pages (/sys/kernel/mm/transparent_hugepage/shmem_enabled is `never` on the rig,
+#   so 96 GiB sit on 4 KiB pages).
+#
+# ── S11. MEASURING A CHANGE: PAIRED ARMS INSIDE ONE LOAD ─────────────
+# A streamed model's speed is made of waits (the drive, the links to the cards, a member), and TWO LOADS OF ONE
+# CONFIG DIFFER BY 4 TO 6 % (2026-12-24: the exact split at 96 GiB read 4.35 and 4.52 tok/s an hour apart, the same
+# config at 80 GiB 4.14 and 4.39 with the same 64 drive reads a token; the links' time was the same to 1 % in seven
+# loads, the wait for the same drive reads moved by 20 to 25 %, and one stripe member's own time a read by a third).
+# A change of a few percent is therefore measured like this:
+# • ARMS INSIDE ONE LOADED MODEL, the switch moved between decodes, every arm forced to the same tokens from the same
+#   state. Today's serving runs as an arm two or three times (start, middle, end); a gain is read against their mean
+#   with their own spread beside it (inside a load, exact baselines lay 0.2 to 2 % apart, 3.0 once). The first run on
+#   cold caches is not compared.
+# • What cannot move inside a load (a slot count, a build, a cache size without a runtime limit) is compared across
+#   loads and carries the 4 to 6 %: several loads a point, or do not claim under that.
+# • AN EXACT ARM REPRODUCES THE BASELINE'S LOGITS BIT FOR BIT, or it is wrong whatever its speed. Exact routing
+#   repeats across loads token for token, so the check is hard. 2026-12-24: a switch that was bit for bit on one
+#   device (a small MoE on the CPU) cut the two cards' graph at a partial sum and changed 16 % of first choices.
+#   Rehearse on a small MoE on the CPU for the code's sake; only the cards prove a change for the cards.
+# • UNDER A LEAN a run does not repeat to the last digit and the routing depends on what is loaded. Compare from a
+#   warmed-up token on (128 of 256) and expect about 1.5 % between baselines; in a split, an arm that starts a new
+#   session first waits for the member to put its set back (3.4 to 5.0 s), which is not the change under test.
+# • A REPLAYED SHORT TEXT FLATTERS WHATEVER REMEMBERS USE (a cache rule, a larger cache): one rule read +3.0 and
+#   +4.4 % on 192 replayed tokens and is expected at +1 to +2.5 % on unseen text; as served it read +0.3 ± 0.5 %.
+#   Score such a change on consecutive stretches of one long text.
+# • MEASURE IT AS SERVED. What paid +15 to +20 % on MiMo's exact routing paid about +3 % under the serving lean,
+#   which already avoids most loads (80 loads a token against 226, 12 drive reads against 55).
+# • WRITE DOWN WHAT EACH ARM SHOULD GIVE BEFORE THE CARDS RUN IT, a number and a band, in the script's header. On
+#   2026-12-24 the registered table was wrong in both directions (a route registered at +15 % gave +21, one at
+#   +0.7 gave +3 to +4.4, four registered positive gave nothing), and that is what it is for.
+# • One user of the cards at a time, no other job's memory or cores beside a timed load (S10), and the run's own
+#   files somewhere that is not a stripe member's drive while it is timed.
+# Paired drivers to start from: dev/moe_stream/split/rung4.py, follow_paired.py and guess_cards.py (each states its
+# arms and its registered figures at the top); split_gate.sh is the gate, not a measurement.
 # =============================================================================
 #
 # =============================================================================
@@ -1253,7 +1333,7 @@ model:
   # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
   # ~/build/moe_stream/llama.cpp) loads routed experts from disk into a per-layer cache
   # on the cards. See configs/mimo-v2.6-pro, and the
-  # streamed-model procedure (steps S1–S9) at the top of this file.
+  # streamed-model procedure (steps S1–S11) at the top of this file.
   # moe_stream: false                        # [O] bool; stream the routed experts
   # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
   # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
