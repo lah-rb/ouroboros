@@ -37,5 +37,5 @@ echo "routing_reader pid $c" > ~/tmp/GPU_LOCK
 trap 'kill $c 2>/dev/null || true; rm -f ~/tmp/GPU_LOCK' EXIT
 wait $c
 M
-"$MAC" "cd ~/$W/p1i/out && tar cf - *" | tar xf - -C "$D"
+"$MAC" "cd ~/$W/p1i/out && COPYFILE_DISABLE=1 tar cf - *" | tar xf - -C "$D"
 ls -la "$D"
