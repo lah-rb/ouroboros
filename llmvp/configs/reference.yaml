@@ -367,7 +367,8 @@
 # For a MoE whose routed experts do not fit the cards: they stay on disk and a
 # per-layer cache of expert SLOTS lives on the GPUs (dev/moe_stream/
 # MIMO_1T_STREAMING.md is the mechanism and its history). Steps 1–5 and 8 above
-# still apply; the S-steps below add to them or replace them. Taken from
+# still apply; the S-steps below add to them or replace them, and the M-steps
+# after S12 are for a model split over two machines. Taken from
 # onboarding MiMo-V2.6-Pro (1.02T, 2026-12-01..03; dev/llama_bindings/RESULTS.md
 # M5). Start a new config from configs/mimo-v2.6-pro/mimo-v2.6-pro.yaml. The
 # tools are llmvp.py flags (llmvp/onboarding/; `llmvp.py <flag> --help`).
@@ -386,7 +387,8 @@
 # • A cache holding every expert is not streaming (the loader switches it
 #   off); load such a model resident instead.
 # MiMo-V2.6-Pro: 69 MoE layers × 384 experts, 8 used, 20.04 MB a slot, 22.85 GB
-# dense; 16 slots fit at 8k context, 12 at 112k.
+# dense; 16 slots fit at 8k context, 12 at 112k. Short of slots, or of context,
+# the dense part can take fewer bits: at 12.4 GB, 19 slots fit at 112k (S12).
 # Check that the streaming tree loads the ARCHITECTURE (`--moe-stream`), and
 # that tensor split's name rules match its expert tensors
 # (dev/moe_stream/patch_tensor_split.py; upstream refuses -sm tensor on
@@ -537,9 +539,10 @@
 # Such a pack is NOT superseded or rebuildable from disk: its manifest says so.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
-# One bundle, `moe-stream-ds41`, serves every streamed model (since 2026-12-11,
-# when MiMo-V2.6-Pro on the box left the October tree's `moe-stream`). Rebuild
-# it only when the tree changes (~/build/moe_stream_ds41/llama.cpp: upstream
+# Two bundles serve the streamed models: `moe-stream-ds41` every one that runs on
+# one machine (since 2026-12-11, when MiMo-V2.6-Pro on the box left the October
+# tree's `moe-stream`), `moe-stream-split` the split configs (since 2026-12-23;
+# M2 builds it). Rebuild moe-stream-ds41 only when the tree changes (~/build/moe_stream_ds41/llama.cpp: upstream
 # e5cd6e34b + dev/moe_stream/ds41_port/stream_e5cd6e34b.patch):
 #   cd llmvp && .venv/bin/python llmvp.py --build-bundle --name moe-stream-ds41 \
 #       --tree ~/build/moe_stream_ds41/llama.cpp --no-build-tree \
@@ -575,7 +578,7 @@
 # (step 3b).
 #
 # ── S5. THE CONFIG ───────────────────────────────────────────────────
-#   ouro_bundle: moe-stream · moe_stream: true
+#   ouro_bundle: moe-stream-ds41 · moe_stream: true
 #   moe_stream_slots (S1, S6) · moe_stream_io_threads: 8 ·
 #   moe_stream_direct: true
 #   split_mode: tensor · tensor_split: [1.0, 1.0] · flash_attn_type: on
@@ -781,6 +784,185 @@
 #   files somewhere that is not a stripe member's drive while it is timed.
 # Paired drivers to start from: dev/moe_stream/split/rung4.py, follow_paired.py and guess_cards.py (each states its
 # arms and its registered figures at the top); split_gate.sh is the gate, not a measurement.
+#
+# ── S12. FEWER BITS FOR THE ALWAYS-ON PART: WHAT IT BUYS IS SLOTS ────
+# What stays on the cards (attention, embeddings, head) can be requantised with an importance matrix, while the routed
+# experts and their pack stay as they are. Do it where S1's arithmetic is short of slots or of context; on MiMo-V2.6-Pro
+# it was worth 8 to 19 % of generation speed. The tools and every number: dev/moe_stream/requant/README.md. Stop LLMVP
+# for the card steps; the rest is CPU work.
+# 1. THE TEXTS. `texts.py --config <exact cfg> --calibration FILE ... --score FILE:CHUNKS ... --out DIR`: what the matrix
+#    is made on and what the candidates are scored on, refused where they share 60 characters. Which text and how much
+#    hardly matters: 25k, 49k and 99k tokens of MiMo's own turns and 49k of a public file read alike within the noise.
+# 2. THE MATRIX. `bench.py --config <exact cfg> --dir DIR imatrix`: llama-imatrix on the streaming tree, micro-batch
+#    4,096 (98 tok/s; 23 at 512). MiMo: 98,816 tokens in 17.2 minutes (2026-12-23). THE TREE MUST HOLD THE FIXES OF
+#    BRANCH imatrix-streamed (`split` from bade45310 on). Without them the tool computes something else under tensor
+#    split and says nothing (Qwen3-30B's perplexity 436 against 36), and files the experts under their slots' numbers.
+#    • The pass's own perplexity says nothing (3,520 on a sound pass: prompts were in the text). Read the first chunks
+#      a second way, another micro-batch or the CPU, and hold the two together: `matrix.py compare` (MiMo: 0.5 % in the
+#      median, 6.4 % at worst).
+#    • `matrix.py clean` leaves out tensors whose input was exactly zero (four of MiMo's attention layers): they are
+#      quantised as without a matrix.
+#    • Beside the matrix it writes <matrix>.experts.tsv, the experts' use counts: a first placement for M4.
+# 3. THE TYPES, BY ROLE. The first line of a type file keeps every expert (`_exps\.weight=mxfp4`, whatever type the
+#    model's have); then the attention, then the rest (requant/types/). EMBEDDINGS AND HEAD STAY AT Q6_K OR BETTER: at
+#    Q4_K they cost MiMo 1.0 ± 0.4 % of perplexity by themselves, and the matrix does not cover them.
+#    `make_trunk.py` writes a candidate as a trunk beside the existing pack (S2): 12 to 18 GB each.
+# 4. THE SCORES. `bench.py ... --trunks WORK answers ref control score:<name> ...`, then `table.py DIR`. The control is
+#    the original read once more with a harmless change. An arm costs what it reads ABOVE THE CONTROL, paired chunk by
+#    chunk; perplexity alone hides what KLD shows, and the answers' end tokens are scored too (perplexity did not show
+#    the cut answers of qwen3.8-27b's IQ4_XS). MiMo, 26 chunks of 512, all made from Q8_0 (2026-12-23):
+#      always-on part                       GB   slots at 114,688   perplexity, %    KLD (the control's own: 0.0140)
+#      Q8_0, as released                   22.9        12
+#      attention Q6_K, rest Q8_0           18.3    not timed        -0.33 ± 0.35    +0.0048 (with the matrix +0.0023)
+#      attention Q5_K + matrix, rest Q6_K  15.3        17           -0.23 ± 0.35    +0.0053
+#      attention IQ4_XS + matrix, rest Q6_K 12.4       19           -0.17 ± 0.41    +0.0133 (without it +0.0223)
+#      attention at 3.4 bits + matrix      10.7    not timed        +0.9 to +2.0    +0.027 to +0.044
+#    So: down to 4 bits nothing shows in the perplexity and a little does in the KLD (least at Q6_K), the matrix takes 38
+#    to 58 % off that excess and costs nothing at run time, and 3.4 bits always show. ik_llama.cpp's K types lie on the
+#    same curve, 0.2 to 0.3 bit better: under one slot on MiMo, so no port.
+# 5. THE SPEED (S6's sweep on the candidate): Q5_K + matrix 2.69 tok/s exact and 4.50 at lean 0.5, IQ4_XS + matrix 2.74
+#    and 4.67, against 2.49 and 3.94.
+# 6. THE CHOSEN ONE BECOMES A MODEL OF ITS OWN:
+#      .venv/bin/python ../dev/moe_stream/split/variant.py --source <gguf dir> --trunk <WORK/name> --out <new gguf dir>
+#    It symlinks the parts that hold no always-on tensor, writes the rest new and reads them back (MiMo: 108 s, one part
+#    of 56 GB). No expert moves, so the original's PACK SERVES IT; the tool needs the experts first in such a part.
+#    Its config is `extends:` the original's variant with name, path and moe_stream_slots of its own.
+# 7. UNDER A SPLIT it is ANOTHER MODEL to the handshake (the operator's choice, 2026-12-23): its own fingerprint and
+#    placement file, its files on the member too (only the new part is copied: 3 min 9 s over the link, sha256 checked),
+#    and the member started again at every change between the two. Until its own routing is logged it takes the
+#    original's placement:
+#      python dev/moe_stream/split/placement.py --restamp <the original's placement> \
+#          --model <the variant's part 1> --name <its name> --out llmvp/split_placements
+#    Then M7's part `variant`. On 2026-12-23 it passed: each model's member refused the other's rig by name, and LLMVP
+#    ran a 2,048-token turn at 8.41 tok/s (7.54 on the Q8_0 part, another text).
+# • NOT KNOWN: a variant made from the original weights in place of Q8_0, and how a variant does on a tier arm
+#   (the first one was running on 2026-12-24).
+# =============================================================================
+#
+# =============================================================================
+# A SPLIT STREAMED MODEL: the steps a member machine adds
+# =============================================================================
+# A second machine, the MEMBER, holds some of each layer's routed experts in its memory and works them out for this one,
+# the PRIMARY, which keeps the always-on part, the routing and the slots. Worth it where S6 says the uploads are the
+# wall: MiMo-V2.6-Pro at 12 slots read 2.89 tok/s alone and 4.80 to 5.37 split, exact (2026-12-23, 384 tokens). Do the
+# S-steps on the primary first; the M-steps add to them. Taken from the rig (two 3090s) and an Apple-silicon Mac with
+# 96 GiB of experts, 2026-12-22..24. The keys: model.moe_stream_split below. What was measured:
+# dev/moe_stream/split/RESULTS.md; the wire: PROTOCOL.md; the set that follows: FOLLOW.md.
+#
+# ── M1. THE LINK ─────────────────────────────────────────────────────
+# Every generated token waits for one exchange a layer (MiMo: 69, of 24 KiB each way), so ROUND TRIP decides, not
+# bandwidth. Cable the machines directly, 10 Gb/s or better. Link-local addresses do (`ipv4.method link-local`); read
+# them again after a reboot or a change of cable, since the config states them.
+# • Measure 24 KiB round trips spaced as the exchanges are. Go under 1.5 ms at p99, comfortable under 0.5. The rig's
+#   10GBase-T: p50 0.36 / p99 0.52 to 0.64 ms as it came; with the NIC's INTERRUPT MODERATION OFF 0.25 / 0.31.
+# • Moderation off (needs root): `ethtool -C <nic> rx-usecs 0 tx-usecs 0`. ethtool's own setting is gone at the next
+#   boot; the NetworkManager profile keeps it: `nmcli connection modify <profile> ethtool.coalesce-rx-usecs 0
+#   ethtool.coalesce-tx-usecs 0`, then `nmcli connection up <profile>` (the link drops for a moment). Check with
+#   `ethtool -c <nic>`. It costs 3 to 7 % of a bulk copy's speed and two to three times its CPU.
+# • Through LLMVP, as served: the member's own time p50 0.56 to 0.77 ms, the wire 0.28, p99 of the whole 1.4 to 1.76.
+#
+# ── M2. ONE TREE, ONE COMMIT, ON BOTH MACHINES ───────────────────────
+# The tree is branch `split` (commit bade45310 on 2026-12-24); the bundle is `moe-stream-split`. On the primary, S3's
+# command with --name moe-stream-split --tree <checkout>. On the member, the same commit, then
+# `cmake --build <build dir> --target split-member` (its `llama` target does not link there, and is not needed).
+# • Both ends state their tree's commit, and another one is refused (TREE_COMMIT), a build from a dirty tree too: commit,
+#   then build BOTH, whenever the tree changes. Keep the build before under a dated name until M7 has passed.
+# • The bundle must state the capabilities moe_split and moe_split_follow (shim 0.7.0); without them the boot refuses.
+# • Tests without a card, in <checkout>/build/bin: `test-split-wire dev/moe_stream/split/wire_vectors.txt` (the wire
+#   format), `test-moe-slots`, and `test-moe-follow` through rung1e_follow.py check. S3's stream gate takes this bundle
+#   with the switch off: --bin-dir <checkout>/build/bin --bundle moe-stream-split.
+#
+# ── M3. THE MODEL'S FILES ON BOTH ────────────────────────────────────
+# The member reads its experts from a whole GGUF of its own (a trunk, S2, is refused under a split). Copy it and compare
+# sha256 file by file. The handshake compares a FINGERPRINT: the architecture and every tensor's name, type, shape, size
+# and first 64 KiB. It cannot see two experts exchanged inside a file; the full checksum can.
+#
+# ── M4. THE PLACEMENT: WHICH EXPERTS THE MEMBER HOLDS ────────────────
+#   python dev/moe_stream/split/placement.py --model <part 1> --log <routing log> [--log ...] --slots <S> \
+#       --budget-mib 98304 --allocation uneven --out llmvp/split_placements/<model>.<first 12 of the fingerprint>.96g.json
+# • THE LOGS: LLAMA_MOE_STREAM_LOG_ROUTING=<file> on an exact run records every one-token pass. Or read finished texts
+#   with split/routing_reader.cpp on the member (10 tok/s on MiMo; its flags are at its head). Take texts of the work the
+#   split will do, several kinds: MiMo's was ranked on 15 texts of 11 kinds.
+# • RANK BY CARD MISSES, not by uses: the member should hold what the slots would have to load. Held out, 44.4 % of the
+#   loads saved against 41.9. --slots is the config's own count. MiMo: 5,140 of 26,496 experts in 96 GiB.
+# • NO ROUTING LOG (a model never run yet): `--counts <matrix>.experts.tsv` from S12's calibration pass, in place of
+#   --log. By the replay, counts from a public text gave 3.94 tok/s where the misses gave 4.64 and no member 2.97;
+#   with the set following, 4.72. About 20,000 tokens are enough, dealt out so that every kind comes early.
+# • The budget is the member's memory: it keeps a margin of 10 GiB under its wired limit (iogpu.wired_limit_mb).
+# • The file carries the follow table, is committed, and is read by both machines; its hash is in the handshake.
+#   `placement.py --verify <file> --model <part 1>` checks it.
+#
+# ── M5. THE CONFIG ───────────────────────────────────────────────────
+#   extends: <the exact streamed config> · ouro_bundle: moe-stream-split
+#   moe_stream_split: activations · moe_stream_split_listen: "192.0.2.10:9900" (the primary's own end)
+#   moe_stream_split_members: ["192.0.2.20"] · moe_stream_split_member_models: [<part 1 on the member>]
+#   moe_stream_split_placement: ./split_placements/<file>
+# configs/mimo-v2.6-pro/mimo-v2.6-pro-split.yaml is one. The leans extend it, as on the base (S5), and runs use a lean (S8).
+# • The base states resources.max_concurrent_requests: 1: a split serves one stream.
+# • A LEAN ALWAYS FAVOURS THE MEMBER'S EXPERTS as it does the slots'; there is no key for it.
+# • THE MEMBER'S SET FOLLOWS THE SESSION by default: +3 to +12 % exact, +5 and +8 % at lean 0.5. State
+#   moe_stream_split_follow: false for a baseline or a gate.
+# • THE DEADLINE says when a member is LOST, not when it is slow. 2 s unstated. An arm's config states 10,000: it makes
+#   tens of millions of exchanges in one server run and one loss ends the run, and a 2.4 s stall of the rig's own
+#   receiving thread was seen once in 2.9 million (2026-12-23). A real loss is then noticed after 10 s.
+# • `llmvp.py --check-configs` holds the file to R5.
+#
+# ── M6. THE MEMBER, THEN THE HANDSHAKE ALONE ─────────────────────────
+# On a Mac, under its launchd, so that it outlives the SSH session (macOS takes the local network from a process whose
+# session has ended: "No route to host"). Copy dev/moe_stream/split/member_agent.py and the placement file there, and
+# give every path in full:
+#   /usr/bin/python3 member_agent.py start --run-dir <dir> -- <build dir>/bin/split-member --model <its part 1> \
+#       --placement <its copy> --rig 192.0.2.10:9900 --address 192.0.2.20 --lock <GPU lock file> --pidfile <dir>/member.pid
+#   /usr/bin/python3 member_agent.py status | stop          the log is <dir>/member.log
+# • ONCE, BY THE PERSON AT THE MAC: System Settings > Privacy & Security > Local Network > split-member. A rebuilt member
+#   may ask again. Without the grant it loads and every dial fails.
+# • Keep the Mac awake while it serves: `caffeinate -i -s -w <the member's pid>`.
+# • It refuses to start beside a model server on the Mac's port 8008, under another holder of the lock, or without the
+#   memory. It looks at port 8008 only as it starts: do not start the Mac's server after it.
+# • MiMo's 96 GiB load in 15 to 20 s. It dials every 100 ms, so it may be started before the primary or left up between
+#   the primary's runs. launchd does not restart it: when it has stopped, its log says why.
+# Then, with the primary's server NOT running:
+#   .venv/bin/python llmvp.py --split-check --config <cfg>       exit 0 they match · 1 refused, by name · 2 not a split
+#   MEMBER_ABSENT      not started, no grant, another address, or the cable
+#   TREE_COMMIT        one of the two builds is older (M2)
+#   MODEL_FINGERPRINT  the member holds another model: a variant (S12) is one. Start it on this config's
+#   PLACEMENT_HASH     its copy of the placement file is another one
+#   NOT_READY          it is loading, or putting its set back after a session that moved it (6 to 15 s). A boot waits 30 s
+#                      for it; --split-check does not: ask again
+#
+# ── M7. THE CARD GATE ────────────────────────────────────────────────
+# After every build of the tree, before its bundle and member serve. LLMVP stopped, the Mac's port 8008 silent, its lock
+# free, no member running (each part starts its own), 104 GiB truly free on the primary (S10):
+#   dev/moe_stream/split/gate_inputs.sh <checkout>        once a build, CPU: the drivers and the small model's inputs
+#   systemd-run --user --scope -q dev/moe_stream/split/split_gate.sh <mac.sh>        PARTS="short serve" runs some
+# <mac.sh> is a script of yours that runs its arguments as a command on the member over ssh and passes stdin through.
+#   ab       the member's sum joins once a layer (no all-reduce added; two runs bit for bit), and with the switch off the
+#            text is the unsplit bundle's
+#   short    on one turn the fixed set and the one that follows; following twice is bit for bit
+#   packs    the single-copy pack's own gate on this bundle (single_copy/card_gate.sh; its test models: SINGLE_COPY_TESTS)
+#   serve    LLMVP on the lean config: sessions, a turn taken back, the set put back between sessions, health after each
+#   variant  the same on a requantised model (S12); each model's member refuses the other's rig; the slots that fit; the
+#            first MoE layer against the primary alone
+# 2026-12-23, tree bade45310: all five passed, in about 35 minutes on the cards. The second step of `ab`
+# was stopped twice by its own guard (96 and 100 GiB free of the 104) and passed when run alone. The parts name MiMo's configs and texts at their heads
+# (CONFIG, BASE, SERVED, VARIANT): another model needs those changed, and its own expected figures written first (S11).
+# • The slots the variant part finds are the DRIVER's, one sequence: it ran 20 where LLMVP serves 19 (20 ran out of memory
+#   in LLMVP's own sweep on the rig alone). S6's sweep decides the config's count.
+#
+# ── M8. SERVE, WATCH, RECORD ─────────────────────────────────────────
+# Start the member, then the primary's server (MiMo: 100 to 108 s to boot). The boot shakes hands twice, once before the
+# model loads.
+# • A MEMBER LOST IN A RUN PARKS THE ENGINE: requests in flight fail as RETRIABLE, health reads `error` and names the
+#   member and why, and nothing reconnects or falls back. See the member running again, then restart the server. The
+#   tier runner does not do it for an arm.
+# • Health (`status.split`): `timeouts` 0, `nearDeadline` 0 or rare, the round trip's percentiles beside M1's; `follow`
+#   counts the starts, switches and swaps, and `waitMsMax` what a decode waited for the member's reads.
+# • ONE SESSION AT A TIME: a second waits for the first to end. A new session right after another waits for the member to
+#   put its set back (0.85 s behind a short prompt; hidden under a long one).
+# • What to expect of MiMo at 114,688 through LLMVP, lean 0.5: 7.46 and 7.54 tok/s over a long turn at 12 slots, 8.41 on
+#   S12's 4-bit part at 19. The card driver reads 8.3 to 8.6 on the first, without prompt or sampling.
+# • Measure by S11: a leaned run does not repeat to the last digit, an exact one does with the set fixed or following.
+# • Record what S9 asks in dev/moe_stream/split/RESULTS.md, with both commits, the fingerprint and the placement's hash.
 # =============================================================================
 #
 # =============================================================================
@@ -1330,10 +1512,10 @@ model:
   # no config edit. The boot line names the bundle, its tree and its commit.
   # ouro_bundle: moe-stream-ds41             # [O] bundle name or path; default: see above
   #
-  # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
-  # ~/build/moe_stream/llama.cpp) loads routed experts from disk into a per-layer cache
+  # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream-ds41; moe-stream-split
+  # for a split model: steps S3 and M2 say what each is built from) loads routed experts from disk into a per-layer cache
   # on the cards. See configs/mimo-v2.6-pro, and the
-  # streamed-model procedure (steps S1–S11) at the top of this file.
+  # streamed-model procedure (steps S1–S12, and M1–M8 for a split) at the top of this file.
   # moe_stream: false                        # [O] bool; stream the routed experts
   # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
   # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
@@ -1343,7 +1525,7 @@ model:
   # ouro_env: {}                             # [O] map; the bundle loader's environment
   #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
   #
-  # A SPLIT streamed model (2026-12-22, being built; dev/moe_stream/split/): a second machine, a MEMBER,
+  # A SPLIT streamed model (served since 2026-12-23; steps M1–M8 above; dev/moe_stream/split/): a second machine, a MEMBER,
   # holds some of each layer's routed experts and works on them for this one, the PRIMARY, which
   # keeps the trunk, the routing and the slots. moe_stream_split is THE SWITCH, and setting it makes the
   # fields after it required (the operator, 2026-12-22: "if a config defines a multiple machines, we need
@@ -1351,8 +1533,7 @@ model:
   # python and flip other fields to required when on."). No fallback: a member absent at boot refuses the
   # boot, and one lost mid-run fails the requests in flight (RETRIABLE) and parks the engine: health
   # says which member and why, and an operator restart re-establishes the split. ONE CONFIG FOR EVERY
-  # MACHINE: the primary serves it and each member is started from it; a member's entry is the one whose
-  # address is its own. model.path is
+  # MACHINE: the primary serves it and each member is started with its values (step M6). model.path is
   # the primary's weights, member_models each member's. A split config is a variant (`extends:` the
   # streamed base, then the switch and its fields), and its lean extends it with moe_stream_lean, as on
   # the base. On a bundle without the split (capability moe_split, the shim's OURO_CAP_MOE_SPLIT; the
@@ -1363,7 +1544,7 @@ model:
   # connection twice, once for the preflight's handshake before the model loads and once for the loader's
   # own, and refuses naming the check that failed.
   # `llmvp.py --split-check --config <config>` runs the preflight alone, without that wait. The steps for
-  # onboarding a split model (M1–M8) are written with its gates, after the streamed-model steps above.
+  # onboarding a split model (M1–M8) are at the top of this file, after the streamed-model steps.
   # moe_stream_split: null                   # [O] null | activations | weights. null: this machine alone,
   #                                          #     and no moe_stream_split_* key may be stated.
   #                                          #     activations: each layer, the layer's input and the

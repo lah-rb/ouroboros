@@ -6,7 +6,7 @@
 #
 #   ab      5 / 25   rung4.py 4a, 4b: the member's sum joins once under tensor split; the switch off is the live tree's text
 #   short   6 / 14   follow_cards.py: the fixed set and the one that follows on one turn, following twice, bit for bit
-#   packs   4 / 10   the single-copy pack's own gate, on this bundle (SINGLE_COPY names its script)
+#   packs   4 / 10   the single-copy pack's own gate, on this bundle (single_copy/card_gate.sh)
 #   serve  10 / 28   serve_cards.py: LLMVP on mimo-v2.6-pro-split-lean05, sessions, a rewind, the read-back, health after each
 #   variant 19 / 46  variant_cards.py: the same on a model with another always-on part (VARIANT names its config); first that
 #                    each model's member refuses the other's rig by name; then the slots that fit and the first MoE layer
@@ -17,7 +17,7 @@ cd "$(dirname "$0")" || exit 1
 MAC=${1:?the ssh wrapper to the Mac}
 PY=${PY:-$HOME/Repos/ouroboros/llmvp/.venv/bin/python}
 OUT=${OUT:-$HOME/tmp/rig_mac_split_20261222/merged}
-SINGLE_COPY=${SINGLE_COPY:-$OUT/card_gate.sh}
+SINGLE_COPY=${SINGLE_COPY:-../single_copy/card_gate.sh}
 RUN=gate_$(date +%Y%m%d_%H%M%S)
 mkdir -p "$OUT/$RUN"
 trap 'echo "told to stop"; kill -TERM "$child" 2>/dev/null; wait "$child"; exit 1' TERM INT
@@ -30,7 +30,7 @@ for part in ${PARTS:-ab short packs serve variant}; do
     case $part in
     ab) "$PY" -u rung4.py window --steps 4a,4b --tag "$RUN-ab" --mac-sh "$MAC" > "$log" 2>&1 & ;;
     short) "$PY" -u follow_cards.py window --steps short --tag "$RUN-short" --mac-sh "$MAC" > "$log" 2>&1 & ;;
-    packs) bash "$SINGLE_COPY" > "$log" 2>&1 & ;;
+    packs) OUT="$OUT/$RUN" bash "$SINGLE_COPY" > "$log" 2>&1 & ;;
     serve) "$PY" -u serve_cards.py window --tag "$RUN-serve" --mac-sh "$MAC" > "$log" 2>&1 & ;;
     variant) "$PY" -u variant_cards.py window --tag "$RUN-variant" --mac-sh "$MAC" --config "${VARIANT:-mimo-v2.6-pro-split-iq4xs-lean05}" > "$log" 2>&1 & ;;
     *) echo "no part $part"; exit 2 ;;

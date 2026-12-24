@@ -5,6 +5,7 @@ placement file both machines read (rig + Mac split, rung 1, 2026-12-22; PLAN.md 
     python dev/moe_stream/split/placement.py --model <the GGUF, any part, or its directory> \\
         --log <routing log> [--log <another text's log> ...] --budget-mib 98304 --slots 12 \\
         [--policy misses|uses] [--allocation even|uneven] [--rank-tokens A:B] --out <placement.json>
+    python dev/moe_stream/split/placement.py --model <the GGUF> --counts <matrix>.experts.tsv --budget-mib 98304 --allocation uneven --out <placement.json>
     python dev/moe_stream/split/placement.py --verify <placement.json> [--model <the GGUF>]
 
 THE RULE (PLAN.md 3a as corrected on 12-22). What the split saves is a LOAD: the PCIe upload, which a RAM-cache
@@ -15,6 +16,11 @@ llama-moe-stream.cpp ``pick_victim_locked``) at the config's slot count. ``--pol
 comparison. ``--allocation even`` gives every layer the same count (the remainder to the layers whose next expert
 has the most misses); ``uneven`` takes the budget's worth of (layer, expert) pairs with the most misses across all
 layers.
+
+A MODEL WITH NO ROUTING LOG can be ranked from ``--counts``: how often a calibration pass chose each expert (``llama-imatrix`` on the
+streaming tree writes ``<matrix>.experts.tsv``: a line a layer, the layer and then its experts' uses). Uses, not misses, so it is a first
+placement: on MiMo-V2.6-Pro counts from the workload's own kind of text did what ``--policy uses`` does, counts from a public file 3.94 tok/s where the
+misses rule gave 4.64 and no member 2.97, by the replay (RESULTS.md, rung 1h).
 
 NOTHING HERE IS ONE MODEL'S. The experts' count, the layers that have them and the bytes of one expert (every
 ``blk.N.*_exps.*`` tensor, divided by the expert count) come from the GGUF's header; the routing from the logs,
@@ -476,7 +482,9 @@ class Replay:
     chosen: np.ndarray | None = None
     misses: np.ndarray | None = None
     uses: np.ndarray | None = None
-    loaded: np.ndarray | None = None  # [records, used]: which of the record's experts were loaded
+    loaded: np.ndarray | None = (
+        None  # [records, used]: which of the record's experts were loaded
+    )
 
 
 def simulate(
@@ -540,7 +548,9 @@ def simulate(
     hot = [[0] * n_e for _ in range(n_l)]
     use_ctr = [0] * n_l
     ram: OrderedDict = OrderedDict()
-    state = SimpleNamespace(held=rem_sets, slot_of=slot_of, loads=loads, remote=n_remote)
+    state = SimpleNamespace(
+        held=rem_sets, slot_of=slot_of, loads=loads, remote=n_remote
+    )
     decay_every = decay_tokens * n_l
     lidx = li_of[log.layer].tolist()
     ids_rows = log.ids.tolist()
@@ -565,8 +575,8 @@ def simulate(
         for e in uniq:
             h[e] += 1
         if (
-            r + 1
-        ) % decay_every == 0:  # the loader's call counter: every 64 tokens' worth of calls
+            (r + 1) % decay_every == 0
+        ):  # the loader's call counter: every 64 tokens' worth of calls
             for hh in hot:
                 for e in range(n_e):
                     hh[e] >>= 1
@@ -740,6 +750,43 @@ def placement_hash(fp: str, mode: str, budget_bytes: int, members: list) -> str:
     return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
+def read_counts(path: Path, used: int = 8) -> dict:
+    """{block: uses a token of each expert}; refuses a layer whose counts are not whole tokens of ``used`` different experts."""
+    out, tokens = {}, set()
+    for line in path.read_text().splitlines():
+        block, *n = map(int, line.split("\t"))
+        n = np.array(n)
+        t, rest = divmod(int(n.sum()), used)
+        if rest or n.max() > t or n.min() < 0:
+            raise ValueError(
+                f"{path}: block {block}: not {used} different experts a token"
+            )
+        tokens.add(t)
+        out[block] = n / t
+    if len(tokens) != 1:
+        raise ValueError(f"{path}: the layers saw {sorted(tokens)} tokens")
+    return out
+
+
+def build_from_counts(
+    model: Model, fp: str, path: Path, budget_bytes: int, allocation: str
+) -> dict:
+    """The placement from a calibration pass's use counts; they are the follow table's scores too."""
+    counts, cost = read_counts(path, model.n_expert_used), model.expert_bytes()
+    if set(counts) != set(cost) or any(
+        len(c) != model.n_expert for c in counts.values()
+    ):
+        raise ValueError(f"{path}: its layers and experts are not the model's")
+    chosen = choose(counts, cost, budget_bytes, allocation)
+    held = sum(counts[b][v].sum() for b, v in chosen.items() if v)
+    provenance = {
+        "tool": "dev/moe_stream/split/placement.py", "policy": "uses", "allocation": allocation,
+        "counts": {"path": str(path), "sha256": file_sha256(path)},
+        "in_sample_share": float(held / sum(c.sum() for c in counts.values())),
+    }  # fmt: skip
+    return document(model, fp, chosen, cost, budget_bytes, provenance, counts)
+
+
 def build(
     model: Model,
     fp: str,
@@ -832,7 +879,9 @@ def document(
         "budget": {"bytes": int(budget_bytes), "bytes_used": int(used), "experts": n},
         "members": [{"member": 0, "experts": n, "bytes": int(used), "layers": layers}],
         "follow": {
-            "misses": {str(b): [round(float(v), 6) for v in c] for b, c in follow.items()}
+            "misses": {
+                str(b): [round(float(v), 6) for v in c] for b, c in follow.items()
+            }
         },
         "provenance": provenance,
     }
@@ -934,6 +983,11 @@ def main(argv: list | None = None) -> int:
         default=[],
         help="A:B, one a log (default: all its tokens)",
     )
+    ap.add_argument(
+        "--counts",
+        type=Path,
+        help="llama-imatrix's <matrix>.experts.tsv, in place of --log",
+    )
     ap.add_argument("--mode", choices=MODES, default="activations")
     ap.add_argument("--out", type=Path)
     ap.add_argument(
@@ -947,20 +1001,26 @@ def main(argv: list | None = None) -> int:
         help="give --model this placement of another model of the same shape: the same experts and follow table under --model's fingerprint, "
         "written into the directory --out as <--name>.<fingerprint's start>.<budget>g.json",
     )
-    ap.add_argument("--name", help="--restamp: the model's name, as its directory has it")
+    ap.add_argument(
+        "--name", help="--restamp: the model's name, as its directory has it"
+    )
     a = ap.parse_args(argv)
     if a.restamp:
         if not (a.model and a.out and a.name):
             ap.error("--restamp needs --model, --name and --out")
         model = read_model(a.model)
-        placement = restamped(json.loads(a.restamp.read_text()), model, fingerprint(model), a.restamp.name)
+        placement = restamped(
+            json.loads(a.restamp.read_text()), model, fingerprint(model), a.restamp.name
+        )
         errs = verify(placement, model)
         for e in errs:
             print(f"FAIL: {e}")
         if not errs:
             out = a.out / file_name(a.name, placement)
             out.write_text(dumps(placement))
-            print(f"{out}: {placement['hash']}, {placement['budget']['experts']} experts")
+            print(
+                f"{out}: {placement['hash']}, {placement['budget']['experts']} experts"
+            )
         return 1 if errs else 0
     if a.verify:
         placement = json.loads(a.verify.read_text())
@@ -970,11 +1030,14 @@ def main(argv: list | None = None) -> int:
         if not errs:
             print(f"ok: {placement['hash']}, {placement['budget']['experts']} experts")
         return 1 if errs else 0
-    if not (a.model and a.log and a.slots and a.out) or (a.budget_mib is None) == (
-        a.budget_bytes is None
+    ranked = a.counts if a.counts else a.log and a.slots
+    if (
+        not (a.model and ranked and a.out)
+        or (a.budget_mib is None) == (a.budget_bytes is None)
+        or (a.counts and a.log)
     ):
         ap.error(
-            "--model, --log, --slots, --out and one of --budget-mib / --budget-bytes are needed"
+            "--model, --out, one of --budget-mib / --budget-bytes, and either --counts or --log with --slots are needed"
         )
     budget = (
         a.budget_bytes
@@ -982,6 +1045,15 @@ def main(argv: list | None = None) -> int:
         else int(round(a.budget_mib * 1024 * 1024))
     )
     model = read_model(a.model)
+    if a.counts:
+        placement = build_from_counts(
+            model, fingerprint(model), a.counts, budget, a.allocation
+        )
+        a.out.write_text(dumps(placement))
+        print(
+            f"wrote {a.out}: {placement['hash']}, {placement['budget']['experts']} experts, {placement['provenance']['in_sample_share']:.3f} of the counted uses"
+        )
+        return 0
     logs = [read_log(p) for p in a.log]
     if a.rank_tokens and len(a.rank_tokens) != len(logs):
         ap.error("--rank-tokens: one a log, in the logs' order")

@@ -234,6 +234,24 @@ def test_a_placement_is_carried_over_to_another_model_of_the_shape(
         P.restamped(kept, P.read_model(other), fp, "edited.json")
 
 
+def test_a_placement_from_a_calibration_passs_counts(model_dir, tmp_path):
+    """llama-imatrix's use counts in place of a routing log: the most used experts within the budget, and the counts as
+    the follow table. A file that is not whole tokens of different experts is refused."""
+    counts = {1: [9, 1, 8, 1, 1, 0, 0, 0], 2: [0, 0, 1, 1, 1, 7, 10, 0]}
+    path, out = tmp_path / "m.experts.tsv", tmp_path / "p.json"
+    path.write_text("".join(f"{b}\t" + "\t".join(map(str, c)) + "\n" for b, c in counts.items()))  # fmt: skip
+    argv = ["--model", str(model_dir), "--budget-bytes", str(4 * EXPERT_BYTES)]
+    argv += ["--allocation", "uneven", "--out", str(out)]
+    assert P.main([*argv, "--counts", str(path)]) == 0
+    placement = json.loads(out.read_text())
+    assert placement["members"][0]["layers"] == {"1": [0, 2], "2": [5, 6]}
+    assert placement["follow"]["misses"]["2"][6] == 1.0  # ten uses in ten tokens
+    assert P.verify(placement, P.read_model(model_dir)) == []
+    path.write_text("1\t20\t0\t0\t0\t0\t0\t0\t0\n")
+    with pytest.raises(ValueError, match="not 2 different experts a token"):
+        P.main([*argv, "--counts", str(path)])
+
+
 def test_the_fingerprint_names_the_weights_not_the_files(tmp_path):
     whole = tmp_path / "whole"
     whole.mkdir()

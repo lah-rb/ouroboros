@@ -29,24 +29,6 @@ SAVES = ("at_48", "at_96", "at_144", "at_192")
 NEAR = ("lean_prose2", "lean_code2", "mineral_long")
 
 
-def read_counts(path: Path, used: int = 8) -> dict:
-    """{block: uses a token of each expert}; refuses a layer whose counts are not whole tokens of ``used`` different experts."""
-    out, tokens = {}, set()
-    for line in path.read_text().splitlines():
-        block, *n = map(int, line.split("\t"))
-        n = np.array(n)
-        t, rest = divmod(int(n.sum()), used)
-        if rest or n.max() > t or n.min() < 0:
-            raise ValueError(
-                f"{path}: block {block}: not {used} different experts a token"
-            )
-        tokens.add(t)
-        out[block] = n / t
-    if len(tokens) != 1:
-        raise ValueError(f"{path}: the layers saw {sorted(tokens)} tokens")
-    return out
-
-
 def tokens_of(path: Path, used: int = 8) -> int:
     return sum(map(int, path.read_text().splitlines()[0].split("\t")[1:])) // used
 
@@ -76,8 +58,8 @@ def shared(a: dict, b: dict) -> float:
 
 def cmd_score(a) -> None:
     cost = P.read_model(a.model).expert_bytes()
-    c = {"matrix": read_counts(a.counts / "matrix.gguf.experts.tsv"), "public": read_counts(a.counts / "public.gguf.experts.tsv")}  # fmt: skip
-    c |= {s: read_counts(a.counts / f"matrix.gguf.{s}.experts.tsv") for s in SAVES}
+    c = {"matrix": P.read_counts(a.counts / "matrix.gguf.experts.tsv"), "public": P.read_counts(a.counts / "public.gguf.experts.tsv")}  # fmt: skip
+    c |= {s: P.read_counts(a.counts / f"matrix.gguf.{s}.experts.tsv") for s in SAVES}
     pick = lambda table: P.choose(table, cost, D.BUDGET, "uneven")  # noqa: E731
     with ProcessPoolExecutor(a.workers) as pool:
         tables = E.load_tables(pool, a.logs)
@@ -125,7 +107,7 @@ def cmd_score(a) -> None:
 
 def cmd_follow(a) -> None:
     cost = P.read_model(a.model).expert_bytes()
-    public = read_counts(a.counts / "public.gguf.experts.tsv")
+    public = P.read_counts(a.counts / "public.gguf.experts.tsv")
     with ProcessPoolExecutor(a.workers) as pool:
         tables = E.load_tables(pool, a.logs)
         by = {n: t["misses"] for n, t in tables.items()}
@@ -161,7 +143,7 @@ def cmd_agree(a) -> None:
     names = [n for n in D.available(a.logs) if n not in D.TESTS]
     each = {n: count(raw_uses(a.logs / f"{n}.routing")[0]) for n in names}
     tokens = {n: v[0].sum() // 8 for n, v in each.items()}
-    full = matrix(read_counts(a.counts / "matrix.gguf.experts.tsv"))
+    full = matrix(P.read_counts(a.counts / "matrix.gguf.experts.tsv"))
     length = {
         n: len((a.logs.parent / f"ids/{n}.ids").read_text().split()) for n in names
     }
@@ -175,11 +157,11 @@ def cmd_agree(a) -> None:
     print("the first 1,024 tokens of each text here against the rest:", alike(*parts))
     rolled = [np.median([np.corrcoef(full[i], mine[j])[0, 1] for i in range(len(full)) if (j := i + d) in range(len(full))]) for d in (-1, 0, 1)]  # fmt: skip
     print("against the layer before, the same, the one after:", np.round(rolled, 3))
-    print("public against here:", alike(matrix(read_counts(a.counts / "public.gguf.experts.tsv")), mine))  # fmt: skip
+    print("public against here:", alike(matrix(P.read_counts(a.counts / "public.gguf.experts.tsv")), mine))  # fmt: skip
 
 
 def cmd_exact(a) -> None:
-    whole = lambda f: matrix(read_counts(a.counts / f)) * tokens_of(a.counts / f)  # noqa: E731
+    whole = lambda f: matrix(P.read_counts(a.counts / f)) * tokens_of(a.counts / f)  # noqa: E731
     theirs = {
         "first6": whole("speed512.gguf.experts.tsv"),
         "last9": whole("matrix.gguf.experts.tsv")

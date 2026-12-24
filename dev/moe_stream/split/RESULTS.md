@@ -968,4 +968,8 @@ it as it is** (the pack knows its weights by their places in the file; a CPU run
 conversation through LLMVP on OLMoE. With the real member, no card: each model's member accepts its own rig and refuses the other's with MODEL_FINGERPRINT.
 - **A limit of `GGML_META_REDUCE_LAST`:** with a member, a cut after the local expert sum (`ffn_moe_out`) does not give the joined output under tensor split (off by up to 0.96 on gpt-oss-20b, two CPU devices). Nothing that serves sets it. The gate's first-layer check takes `l_out` less `ffn_inp` instead, which changes no logits.
 
-**Owed: the cards** (`split_gate.sh`, its fifth part `variant_cards.py`): the slots that fit, the first MoE layer, LLMVP on `mimo-v2.6-pro-split-iq4xs-lean05`, the long turn's speed against 7.54.
+**The cards** (`split_gate.sh`, 2026-12-23, from 21:31; its fifth part is `variant_cards.py`): all five parts passed, `ab`'s second step (4b) only when run alone after 22:10, since the memory guard had stopped it twice.
+- **Each model's member refused the other's rig** by name, both ways.
+- **Slots:** the driver, with one sequence, ran 19 and 20. LLMVP's own sweep on the rig alone had 20 run out of memory, and the config serves 19. 20 under LLMVP with the split was not tried.
+- **The first MoE layer**, with the member and without: the experts' sum differs by 0.0030 of its length in the median, 0.038 at most. Registered under 0.01 everywhere, so **missed**; the pass line was 0.05.
+- **LLMVP:** boot 100 s, a 2,048-token turn at **8.41 tok/s** (registered 8.2, 7.6 to 9.0), against 7.54 on the Q8_0 part with another text.

@@ -271,8 +271,8 @@ def _stated(raw: dict, section: str, key: str) -> bool:
 
 
 def _bundle(cfg: C.Config, raw: dict) -> Optional[str]:
-    # the name is not checked: S3 says one bundle, moe-stream-ds41, serves every streamed model, while S5's
-    # line still says moe-stream (a question for the operator)
+    # the name is not checked: S3 and M2 say which bundle serves what (moe-stream-ds41, or moe-stream-split
+    # for a split), and a model may need a tree of its own
     if not cfg.model.ouro_bundle:
         return "model.ouro_bundle is not set (a streamed model needs its streaming bundle named)"
     return None
@@ -348,7 +348,7 @@ def _backend_timeout(cfg: C.Config, raw: dict) -> Optional[str]:
 STREAMED_CHECKLIST: tuple[ChecklistItem, ...] = (
     ChecklistItem(
         "ouro_bundle",
-        "ouro_bundle: moe-stream · moe_stream: true",
+        "ouro_bundle: moe-stream-ds41 · moe_stream: true",
         "S5",
         ("model.ouro_bundle",),
         _bundle,
