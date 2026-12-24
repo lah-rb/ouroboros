@@ -939,5 +939,14 @@ too high for the arms that add names to the lookahead at the wide limits, and 2 
 
 - **+5 % takes 76 % named and never wrong, or 83 % with a fifth of the names wrong. +10 % takes 90 to 94 %.** Completeness matters more than precision: from 90 % named on, wrong names cost 1 to 2 points.
 - The head stands at 73 % named and 73 % right three ahead, 81 and 81 two ahead, 85 and 85 one ahead (where a deeper lead's gain is not to be had). Put through the clock with all its names and the wide limits it gives -4, 0 and +2 %. So the arms not run would not change the answer, and **no arm is owed**.
-- **A repair worth making anyway:** a layer should keep every expert it finds in its slots before it evicts any. It changes no output. By the clock it saves 3 loads a token today, +0.7 %, which is under what a window can show; it would add 2 points or so to any imperfect predictor. Not made; for the next time the tree is built.
+- **A repair worth making anyway:** a layer should keep every expert it finds in its slots before it evicts any. It changes no output. By the clock it saves 3 loads a token today, +0.7 %, which is under what a window can show; it would add 2 points or so to any imperfect predictor. **Made the same evening** on tree branch `keep-own-slots` (`cb2e80da0`, off `split`), below; it goes in when the tree is next built.
 - Not covered: the clock is for the fixed set and exact routing. Under the lean the perfect arms gain less and the head's arms read alike (-1.8 to +1.2 %).
+
+### The loader's repair (`keep-own-slots`, 2026-12-23, CPU only; not in the served bundle)
+
+A layer kept the experts it needs one by one, in the router's order. One that was not in a slot could therefore take the slot of a colder one named after it, which was then loaded again. Now every expert the layer needs and finds is kept before the first eviction, in a token and in a prompt's waves, which had the same fault.
+
+- **The test came first** (`test-moe-slots`, `ef0e47491`): four slots, a needed expert missing, the coldest slot's expert needed too. 2 loads where 1 is needed, for a token and for a wave; with the repair (`cb2e80da0`) 1 and 1.
+- **No output changes.** OLMoE, 16 slots, the prompt read in waves, 128 tokens: the logits are those of the `split` build bit for bit, twice, and the text written freely is the same. Misses 6,737 to 6,494 (-3.6 %).
+- **Loads sent ahead are used.** In the rehearsal of the second window (64 tokens, the same logits in all arms before and after): the arm without wrong names sent 152 and used 146, now all; today's guessing 137 of 180, now 155. That arm now counts 153 used: one was sent at the end of the arm before.
+- The gain on the cards is not measured; the clock says +0.7 % for today's guessing.
