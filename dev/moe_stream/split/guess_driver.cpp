@@ -4,7 +4,7 @@
 //   guess_driver --model M --slots S --ctx C --placement P --member ADDR:PORT [--follow] [--cards] [--io-threads N] [--threads N]
 //
 // Then a line a run on stdin, "key=value" words (paths without blanks), an empty line or the end of the input to stop:
-//   out=PREFIX text=FILE ids=FILE tokens=N [guesses=FILE] [lookahead=1] [off=1] [lead= uploads= top= reads= in_flight= first= first_uploads= first_reads=]
+//   out=PREFIX text=FILE ids=FILE tokens=N [guesses=FILE] [lookahead=1] [off=1] [lead= uploads= top= reads_from= reads= in_flight= first= first_uploads= first_reads=]
 // ids: the tokens forced after the prompt. guesses: int32 [3] passes, layers, k, then int16 [passes][layers][k], pass p being the one that
 // reads forced token p. None of the three: today's guessing. Out come PREFIX.routed (the same layout, what each pass routed to),
 // PREFIX.steps (a line a pass: ms, a hash of the logits, their first choice) and a line of JSON on stdout.
@@ -124,6 +124,7 @@ int main(int argc, char ** argv) {
         g.lead          = num(r, "lead", 1);
         g.uploads       = num(r, "uploads", 0);
         g.top           = num(r, "top", 8);
+        g.reads_from    = num(r, "reads_from", 0);
         g.reads         = num(r, "reads", 0);
         g.in_flight     = num(r, "in_flight", 1);
         g.first         = num(r, "first", 0);

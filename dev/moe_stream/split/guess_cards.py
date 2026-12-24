@@ -2,8 +2,8 @@
 """What a better predictor of the routing is worth if it feeds ONLY the rig's own guessing (read-ahead, upload-ahead), the member's set
 staying as it is. On the cards with the real member; no predictor is built: a recorded run is one of its own repeat.
 
-    guess_cards.py --mac-sh SH prep                      no card: the build, the Mac's member, its READY
-    guess_cards.py --mac-sh SH window --tag NAME [--steps ...]   28 GPU minutes expected, 45 at most
+    guess_cards.py --mac-sh SH prep                      no card: the build, the files, the Mac's member, its READY
+    guess_cards.py --mac-sh SH window --tag NAME [--steps ...]   31 GPU minutes expected, 49 at most
     guess_cards.py rehearse                              no card: every arm on OLMoE, two CPU processes
     guess_cards.py report --tag NAME                     the tables again from the files
 
@@ -11,39 +11,49 @@ The rig runs guess_driver on tree branch guess-source (llama_moe_guess_source), 
 same commit. A step is one loaded model: the prompt is read once, then every arm forces the same tokens from the state after it. The arm
 "record" comes first: today's guessing on cold caches, not compared, its routing is what the predictors are made of.
 
-    step           set, routing             text     tokens   minutes
-    fixed          fixed, exact             turn 10 arms, unseen 7 arms, 192      13
-    lean-follow    follows, lean 0.5        turn     8 arms, 320                   6.5
-    follow         follows, exact           turn     6 arms, 256                   6.5
-    lean-fixed     fixed, lean 0.5          turn     5 arms, 192                   3
+THE FIRST WINDOW (guess1, 2026-12-23; RESULTS.md) asked whether there is room: perfect three ahead +17.5 and +15.5 % exact, +9.7 % as served; the head's top 8
+at the wide limits -5 %. THE SECOND asks how good a guess must be before acting on it pays.
+
+    step         set, routing        text, tokens   arms   minutes
+    sweep        fixed, exact        turn, 192       21    16
+    served       follows, lean 0.5   turn, 256        8     6
+    following    follows, exact      turn, 256        6     6
+    fixed-lean   fixed, lean 0.5     turn, 192        5     3
 
 THE ARMS (uploads a layer / of a row's first / reads a layer / uploads in flight; the rules are at guess_source in llama-moe-stream.h):
-    today, today.again   as served: 1 / 4 / 2, the lookahead one layer ahead
-    off                  no guessing
-    d1                   perfect, one layer ahead       1 / 8 / 2 / 1
-    d3, d5               perfect, up to 3 / 5 ahead     3 / 8 / 4 / 2
-    d3+first             d3, and the first 10 layers of a token known when it begins (6 uploads, 8 reads at once)
-    head3                d3 with the head's errors (below), the first layers too, uploads from a row's first 4
-    today+table          the lookahead with d3's quotas and, for the first 10 layers, what this token used the last time it came (a table; nothing for a new token)
+    today, .mid, .again  as served: 1 / 4 / 2, the lookahead one layer ahead
+    today.new            the same guesses and limits by the guess source's code: what that code itself costs or gains
+    d2, d3               perfect, up to 2 / 3 ahead, the wide limits (3 / 8 / 4 / 2)
+    head1                the head one ahead in the lookahead's place, 1 / 4 / 2 / 1
+    k1, k2, k3           the lookahead for the next layer, as today, and for the second and third the head's 1, 2, 3 first names; today's limits
+    k1w, k2w, k3w        the same, the wide limits
+    sure80               the same, wide, but the names the head gives a chance of 0.8 or more in place of a fixed number
+    free2, free3         no head: the lookahead run two ahead, its first two names, or three ahead, its first one, as the Mac computed them for this text; wide
+    head3                the head's whole top 8 at the wide limits, uploads from the first 4, no lookahead (guess1's, without the first layers)
+    head3.right          head3 with its wrong names taken out: the same recall, never wrong
+    head3.wrong-up       wrong names only among the uploads; head3.wrong-read: only among the reads
 
-THE HEAD'S ERRORS. Recall by target layer: the probe study's best head three ahead (sources 4, 16, 32, 48, 60), 81 % in the first ten layers.
-Drawing the wrong ones evenly would be too harsh twice over. A ranked guess is right far more often at the top: the free lookahead one layer ahead has the same
-recall (0.76) and is right 96, 92, 87, 81, 75, 67, 58, 49 % by rank, not 76 % at each; that profile is used, shifted to the recall wanted. And its wrong
-ones are experts the layer likes (mean percentile by use 0.70; even draws 0.50), often in a slot, in RAM or on the member already, so they cost less: two in three
-are drawn by use, one evenly. Errors are drawn anew each token and layer; a real head's go together more.
+THE HEAD'S ERRORS come from the probe study's precision.json (rung1f; held out, by source layer and depth), which must be there. What counts is not how often a name is
+right but how often one is right that the card does NOT hold: a name already in a slot is passed over by the uploads and the reads, right or wrong, and all it does is keep its
+slot. The most confident names are often held ones. So a replay of the layer's 12 slots says which experts are held at each visit, and the names are drawn to have the
+study's four figures: how often the n-th name is right, how many of the eight names are not held, how many of those are right, and how many of the layer's experts the slots
+lack. A wrong name that is not held is drawn by the layer's use (two in three) or evenly. guess1's degraded arm knew nothing of slots. Errors are drawn anew
+each token and layer; a real head's go together more.
 
-REGISTERED 2026-12-23, before it ran: tok/s against the mean of today and today.again, %
-                    fixed            lean-follow     follow          lean-fixed
-    off             -8 (-13 to -4)   -4 (-8 to 0)
-    d1              +4 (+1 to +7)
-    d3              +7 (+3 to +12)   +4 (+1 to +8)   +6 (+2 to +11)
-    d5              +7 (+3 to +12)
-    d3+first        +9 (+4 to +14)   +6 (+2 to +11)  +8 (+3 to +13)  +7 (+2 to +12)
-    head3            0 (-4 to +5)    +1 (-3 to +5)    0 (-4 to +5)   +1 (-3 to +5)
-    today+table     +1 (-2 to +4)    +1 (-2 to +4)
-    today twice: within 1 % (exact), 2 % (lean). Under the lean the recording names 90 % of a repeat's experts (82 to 96).
-The replay had +6 % for a perfect predictor one ahead, +7 to 8 % at 3 to 20, 0 % at 80 % right with errors at every rank alike.
-DECIDES (the coordinator): perfect arms under about +5 %: stop. +10 % or more and head3 keeps most of it: build.
+REGISTERED 2026-12-23 17:45, before it ran (the study's figures not yet known): tok/s against the mean of today's runs, %
+                       sweep             served           following         fixed-lean
+    today.new           0 (-3 to +2)
+    d2                 +15 (+11 to +18)  +8 (+5 to +11)
+    d3                 +17 (+15 to +20)                   +16 (+12 to +19)  +12 (+8 to +17)
+    head1              +3 (0 to +6)      +2 (-1 to +5)    +3 (0 to +6)      +2 (-1 to +6)
+    k1 / k2 / k3       +1 / +2 / +1 (-3 to +5 each)
+    k1w / k2w / k3w    +3 / +3 / +1 (-3 to +7 each)  k2w +2 (-2 to +5)
+    sure80             +4 (0 to +8)      +2 (-1 to +6)    +3 (-1 to +7)
+    free2 / free3      +2 / 0 (-3 to +5) free2 +1 (-2 to +4)
+    head3              -4 (-8 to 0)
+    head3.right        +8 (+4 to +12)
+    head3.wrong-up / wrong-read   +2 / +2 (-3 to +6 each)
+So: nothing made of the head reaches +10 % exact; the best is the one that acts only when sure, and most of what it gains needs the wide limits.
 """
 
 from __future__ import annotations
@@ -73,77 +83,189 @@ IDS = {
 }
 #: MemFree, not MemAvailable: 96 GiB are pinned at once, and reclaiming them from the page cache meanwhile got a window killed (2026-12-23)
 FREE_GIB = 104
-FIRST = 10
-DEEP = {"uploads": 3, "top": 8, "reads": 4, "in_flight": 2}
-AT_ONCE = {"first": FIRST, "first_uploads": 6, "first_reads": 8}
+TODAY = {"uploads": 1, "top": 4, "reads": 2, "in_flight": 1}
+WIDE = {"uploads": 3, "top": 8, "reads": 4, "in_flight": 2}
+WIDE4 = {**WIDE, "top": 4}
+PERFECT = ("perfect", {})
+
+
+def beside(limits: dict, who: str = "head", lead: int = 3, **how) -> dict:
+    """The graph's lookahead for the next layer, and for the later ones up to ``lead`` a predictor's names."""
+    return {"make": (who, how), "lookahead": 1, "lead": lead, **limits, "top": 4}
+
+
+def whole(*wrong: str) -> dict:
+    """The head's top 8, three ahead and nearer; wrong names only where ``wrong`` says."""
+    return {"make": ("head", {"depth": 3, "wrong": wrong}), "lead": 3, **WIDE4, "reads_from": 8}  # fmt: skip
+
+
+#: arm -> the driver's words; "make" is this script's: which predictor writes the guesses
 ARMS = {
     "record": {},
     "today": {},
-    "off": {"off": 1},
-    "d1": {"guesses": "perfect", "lead": 1, "uploads": 1, "top": 8, "reads": 2, "in_flight": 1},
-    "d3": {"guesses": "perfect", "lead": 3, **DEEP},
-    "d5": {"guesses": "perfect", "lead": 5, **DEEP},
-    "d3+first": {"guesses": "perfect", "lead": 3, **DEEP, **AT_ONCE},
-    "head3": {"guesses": "head", "lead": 3, **DEEP, "top": 4, **AT_ONCE},
-    "today+table": {"guesses": "table", "lookahead": 1, "lead": 0, **DEEP, "top": 4, **AT_ONCE},
+    "today.new": {"lookahead": 1, "lead": 0, **TODAY},
+    "d2": {"make": PERFECT, "lead": 2, **WIDE},
+    "d3": {"make": PERFECT, "lead": 3, **WIDE},
+    "head1": {"make": ("head", {"depth": 1}), "lead": 1, **TODAY},
+    "k1": beside(TODAY, depth=3, keep=1),
+    "k2": beside(TODAY, depth=3, keep=2),
+    "k3": beside(TODAY, depth=3, keep=3),
+    "k1w": beside(WIDE, depth=3, keep=1),
+    "k2w": beside(WIDE, depth=3, keep=2),
+    "today.mid": {},
+    "k3w": beside(WIDE, depth=3, keep=3),
+    "sure80": beside(WIDE, depth=3, sure=0.8),
+    "free2": beside(WIDE, "free", 2, depth=2, keep=2),
+    "free3": beside(WIDE, "free", 3, depth=3, keep=1),
+    "head3": whole("up", "read"),
+    "head3.right": whole(),
+    "head3.wrong-up": whole("up"),
+    "head3.wrong-read": whole("read"),
     "today.again": {},
 }  # fmt: skip
+BASELINES = [arm for arm, words in ARMS.items() if not words and arm != "record"]
 ALL = tuple(ARMS)
 PLAN = {
-    "fixed": (False, False, [("turn", ALL, 192), ("unseen", ("record", "today", "off", "d3", "d3+first", "head3", "today.again"), 192)]),
-    "lean-follow": (True, True, [("turn", ("record", "today", "off", "d3", "d3+first", "head3", "today+table", "today.again"), 320)]),
-    "follow": (True, False, [("turn", ("record", "today", "d3", "d3+first", "head3", "today.again"), 256)]),
-    "lean-fixed": (False, True, [("turn", ("record", "today", "d3+first", "head3", "today.again"), 192)]),
+    "sweep": (False, False, [("turn", ALL, 192)]),
+    "served": (True, True, [("turn", ("record", "today", "d2", "head1", "k2w", "sure80", "free2", "today.again"), 256)]),
+    "following": (True, False, [("turn", ("record", "today", "d3", "head1", "sure80", "today.again"), 256)]),
+    "fixed-lean": (False, True, [("turn", ("record", "today", "d3", "head1", "today.again"), 192)]),
 }  # fmt: skip
-MINUTES = {"fixed": (13, 20), "lean-follow": (6.5, 11), "follow": (6.5, 11), "lean-fixed": (3, 6)}  # fmt: skip
+MINUTES = {"sweep": (16, 24), "served": (6, 10), "following": (6, 10), "fixed-lean": (3, 5)}  # fmt: skip
 
 # -------------------------------------------------------------------- the predictors, from a recording [passes][layers][k]
 
-HEAD_AT = (7, 19, 35, 51, 63)  # target layers: the study's source layers and three
-HEAD_RECALL = (0.912, 0.680, 0.635, 0.714, 0.726)
-FIRST_RECALL = 0.81
-RANKS = np.array([0.96, 0.92, 0.87, 0.81, 0.75, 0.67, 0.58, 0.49])
+SOURCES = (
+    4,
+    16,
+    32,
+    48,
+    60,
+)  # the study's; a guess d ahead from layer s is of layer s + d
+STUDY = Path.home() / "tmp/rig_mac_split_20261222/rung1f/precision.json"
+#: free_guesses.sh's: routing_reader's lookahead on the prompt and the forced tokens
+FREE = Path.home() / "tmp/rig_mac_split_20261222/rung1i"
 BY_USE = 2 / 3
+SLOTS = 12
 
 
-def right_by_rank(recall: float) -> np.ndarray:
-    """RANKS, moved together in log-odds until their mean is ``recall``."""
-    z = np.log(RANKS / (1 - RANKS))
-    lo, hi = -10.0, 10.0
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if (1 / (1 + np.exp(-z - mid))).mean() < recall else (lo, mid)  # fmt: skip
-    return 1 / (1 + np.exp(-z - lo))
+def study(depth: int) -> dict:
+    """The head's figures ``depth`` ahead, [source layers] each: ``rank`` [8] how often the n-th name is right; of the top eight a layer visit,
+    ``fresh`` those not in a slot and ``fresh_right`` the right ones of them; ``lacking``, the layer's experts not in a slot; and at a
+    least chance: ``sure`` {chance: (names not in a slot, right ones of them)}."""
+    rows = [r for r in json.loads(STUDY.read_text()) if r[1] == str(depth) and r[2] == "head"]  # fmt: skip
+    rank = {int(r[0]): r[3] for r in rows if len(r) == 4 and len(r[3]) == 8}
+    new = {int(r[0]): r[3] for r in rows if len(r) == 4 and len(r[3]) == 11}
+    sure: dict = {}
+    for r in rows:
+        if len(r) == 5:
+            sure.setdefault(float(r[3]), {})[int(r[0])] = np.nan_to_num([r[4][3], r[4][3] * r[4][2] / 100])  # fmt: skip
+    col = lambda i: np.array([new[s][i] for s in SOURCES])  # noqa: E731
+    return {
+        "rank": np.array([rank[s] for s in SOURCES]) / 100, "fresh": col(8), "fresh_right": col(9), "lacking": col(10),
+        "sure": {c: np.array([v[s] for s in SOURCES]) for c, v in sure.items()},
+    }  # fmt: skip
 
 
-def head(routed: np.ndarray, n_expert: int, seed: int = 0, recall=None) -> np.ndarray:
-    """The recording as a head of that recall would have named it: the right ones in the router's order, wrong ones between them."""
-    rng = np.random.default_rng(seed)
-    out = np.full_like(routed, -1)
-    layers = [il for il in range(routed.shape[1]) if (routed[:, il] >= 0).any()]
-    for il in layers:
-        r = recall
-        if r is None:
-            r = FIRST_RECALL if il < layers[0] + FIRST else float(np.interp(il, HEAD_AT, HEAD_RECALL))  # fmt: skip
-        right = rng.random((len(routed), routed.shape[2])) < right_by_rank(r)
-        use = np.bincount(routed[:, il].ravel(), minlength=n_expert).astype(float)
-        draw = BY_USE * use / use.sum() + (1 - BY_USE) / n_expert
-        for p in range(len(routed)):
-            true, ok = routed[p, il], right[p]
-            wrong = draw.copy()
-            wrong[true] = 0
-            out[p, il, ok] = true[: ok.sum()]
-            out[p, il, ~ok] = rng.choice(n_expert, (~ok).sum(), replace=False, p=wrong / wrong.sum())  # fmt: skip
+def in_slots(chosen: np.ndarray, n_expert: int) -> np.ndarray:
+    """[passes, n_expert]: what a layer's slots hold before each visit, by the study's rule: no member, empty at the start."""
+    out = np.zeros((len(chosen), n_expert), bool)
+    hot, last, held = np.zeros(n_expert, np.int64), np.zeros(n_expert, np.int64), []
+    for t, row in enumerate(chosen.tolist()):
+        out[t, held] = True
+        hot[row] += 1
+        if (t + 1) % 64 == 0:
+            hot >>= 1
+        for e in row:
+            if e not in held:
+                if len(held) >= SLOTS:
+                    held.remove(min((c for c in held if c not in row), key=lambda c: (hot[c], last[c])))  # fmt: skip
+                held.append(e)
+            last[e] = t + 1
     return out
 
 
-def table(routed: np.ndarray, ids: list) -> np.ndarray:
-    """What each token used the last time it came, -1 for its first time."""
-    out, last = np.full_like(routed, -1), {}
-    for p in range(len(routed)):
-        if ids[p] in last:
-            out[p] = routed[last[ids[p]]]
-        last[ids[p]] = p
+def head(
+    routed: np.ndarray,
+    n_expert: int,
+    depth: int,
+    keep: int = 8,
+    sure: float = 0.0,
+    wrong=None,
+    seed: int = 0,
+) -> np.ndarray:
+    """The recording as the head ``depth`` ahead would have named it: its first ``keep`` names, or those of a chance of at least ``sure``. With
+    ``wrong`` a row for the uploads and one for the reads side by side, wrong names only where it says (up, read). The draws are the
+    same whatever ``keep``, ``sure`` and ``wrong``: such arms differ in nothing else."""
+    s = study(depth)
+    at = [b + depth for b in SOURCES]
+    to = lambda v, il: float(np.interp(il, at, v))  # noqa: E731
+    n = routed.shape[2]
+    right_all = s["rank"].sum(1)
+    named_fresh = (
+        s["fresh_right"] / s["lacking"]
+    )  # the chance that an expert the slots lack is named, that one they hold is,
+    named_held = (right_all - s["fresh_right"]) / (n - s["lacking"])
+    wrong_fresh = (s["fresh"] - s["fresh_right"]) / (n - right_all)  # and that a wrong name is not held  # fmt: skip
+    if sure:
+        names, right = s["sure"][sure].T
+        keep_right = np.minimum(1, right / s["fresh_right"])
+        keep_wrong = np.minimum(1, (names - right) / (s["fresh"] - s["fresh_right"]))
+    rng = np.random.default_rng(seed)
+    full = np.full_like(routed, -1)
+    is_right, stays = np.zeros(routed.shape, bool), np.ones(routed.shape, bool)
+    for il in range(routed.shape[1]):
+        if not (routed[:, il] >= 0).any():
+            continue
+        held = in_slots(routed[:, il], n_expert)
+        odds = np.array([to(s["rank"][:, i], il) for i in range(n)]).clip(0.01, 0.99)
+        odds = np.log(odds / (1 - odds))
+        use = np.bincount(routed[:, il].ravel(), minlength=n_expert).astype(float)
+        draw = BY_USE * use / use.sum() + (1 - BY_USE) / n_expert
+        for p in range(len(routed)):
+            true, h = routed[p, il], held[p]
+            name = true[rng.random(n) < np.where(h[true], to(named_held, il), to(named_fresh, il))]  # fmt: skip
+            places = np.sort(np.argsort(-(odds + rng.gumbel(size=n)))[: len(name)])
+            ok = np.zeros(n, bool)
+            ok[places] = True
+            fresh = np.zeros(n, bool)
+            fresh[~ok] = rng.random(n - len(name)) < to(wrong_fresh, il)
+            row = np.empty(n, routed.dtype)
+            row[ok] = name
+            for kind, pool in ((fresh, ~h), (~ok & ~fresh, h)):
+                p_of = np.where(pool, draw, 0)
+                p_of[true] = 0
+                few = min(
+                    int(kind.sum()), int((p_of > 0).sum())
+                )  # an early visit's slots may hold too few
+                row[kind] = -1
+                row[np.flatnonzero(kind)[:few]] = rng.choice(n_expert, few, replace=False, p=p_of / p_of.sum()) if few else -1  # fmt: skip
+            full[p, il], is_right[p, il] = row, ok
+            u = rng.random(n)
+            if sure:
+                chance = np.where(ok, to(keep_right, il), to(keep_wrong, il))
+                stays[p, il] = (u < chance) | ((row >= 0) & h[row])
+    if wrong is None:
+        full[~stays] = -1
+        full[..., keep:] = -1
+        return full
+    only_right = np.where(is_right, full, -1)
+    return np.concatenate([full if part in wrong else only_right for part in ("up", "read")], 2)  # fmt: skip
+
+
+def free(routed: np.ndarray, lean: bool, depth: int, keep: int) -> np.ndarray:
+    """The lookahead's own first ``keep`` names ``depth`` ahead, as the Mac's reader computed them on this very text (without the lean's bonus)."""
+    stem = FREE / ("turn_lean" if lean else "turn_exact")
+    shape = np.fromfile(stem.with_suffix(".routing"), np.int32, 6)
+    blocks = np.fromfile(stem.with_suffix(".routing"), np.int32, shape[2], offset=24)
+    g = np.fromfile(stem.with_suffix(".guesses"), np.int16).reshape(shape[1], shape[2], 3, -1)  # fmt: skip
+    g = g[shape[5] :][: len(routed)]  # from the first forced token on
+    if len(g) != len(routed):
+        raise R.Stop(f"{stem}.guesses is shorter than the run")
+    out = np.full((*routed.shape[:2], keep), -1, np.int16)
+    for i, b in enumerate(blocks):
+        if b + depth < routed.shape[1]:
+            out[:, b + depth] = g[:, i, depth - 1, :keep]
     return out
 
 
@@ -231,7 +353,8 @@ class Guess(F.Cards):
             time.sleep(1)
 
     def prep(self) -> None:
-        for p in (self.a.bin / "guess-cuda", *IDS.values()):
+        files = [FREE / f"turn_{r}.{e}" for r in ("exact", "lean") for e in ("guesses", "routing")]  # fmt: skip
+        for p in (self.a.bin / "guess-cuda", *IDS.values(), STUDY, *files):
             self.must("prep", p.name, p.exists(), str(p))
         self.start_member()
 
@@ -288,12 +411,12 @@ class Guess(F.Cards):
         name = f"{step}.{text}.{arm}"
         out = self.runs / name
         words = dict(ARMS[arm])
-        if "guesses" in words:
+        if "make" in words:
+            who, how = words.pop("make")
             routed = read_table(self.runs / f"{step}.{text}.record.routed")
-            forced = [int(v) for v in ids.read_text().split()][:tokens]
-            make = {"perfect": lambda: routed, "head": lambda: head(routed, self.n_expert), "table": lambda: table(routed, forced)}  # fmt: skip
-            write_table(Path(f"{out}.guesses"), make[words["guesses"]]())
+            make = {"perfect": lambda: routed, "head": lambda: head(routed, self.n_expert, **how), "free": lambda: free(routed, PLAN[step][1], **how)}  # fmt: skip
             words["guesses"] = f"{out}.guesses"
+            write_table(Path(words["guesses"]), make[who]())
         row = loaded.run(
             {"out": out, "text": prompt, "ids": ids, "tokens": tokens, **words}
         )
@@ -303,12 +426,14 @@ class Guess(F.Cards):
 
     def compare(self, step: str, text: str, arms, exact: bool) -> None:
         got = {arm: self.read(f"{step}.{text}.{arm}") for arm in arms}
-        base = (got["today"]["ms"] + got["today.again"]["ms"]) / 2
+        todays = [got[arm]["ms"] for arm in arms if arm in BASELINES]
+        base = np.mean(todays, 0)
+        apart = 100 * (max(t.sum() for t in todays) / min(t.sum() for t in todays) - 1)  # fmt: skip
         first = (
             128 if PLAN.get(step, (False,))[0] and len(base) > 192 else 0
         )  # a set that follows has barely moved before
-        print(f"\n{step}, {text}, {len(base)} tokens; gain over the mean of today's two runs, ± two errors of the paired difference (blocks of 16 tokens)")  # fmt: skip
-        print("| arm | tok/s | gain | " + (f"gain from token {first} on | " if first else "") + "loads waited for a layer | ahead: sent, used | reads ahead: used | loads from the drive | stall, ms a token | names of this run's experts |")  # fmt: skip
+        print(f"\n{step}, {text}, {len(base)} tokens; gain over the mean of today's {len(todays)} runs, ± two errors of the paired difference (blocks of 16 tokens). Today's own runs are {apart:.1f} % apart, which the ± does not hold")  # fmt: skip
+        print("| arm | tok/s | gain | " + (f"gain from token {first} on | " if first else "") + "loads waited for a layer | ahead: sent, used | reads ahead: done, used | loads from the drive | stall, ms a token | the table names of this run's experts |")  # fmt: skip
         print("|---|---|---|" + ("---|" if first else "") + "---|---|---|---|---|---|")
         rows = {}
         for arm, g in got.items():
@@ -317,18 +442,16 @@ class Guess(F.Cards):
             late = paired(g["ms"][first:], base[first:])
             path = self.runs / f"{step}.{text}.{arm}.guesses"
             says = read_table(path) if path.exists() else got["record"]["routed"]
-            if "table" in arm:
-                says, real = says[:, :], np.where(np.arange(g["routed"].shape[1])[None, :, None] < self.first_layer(g["routed"]) + FIRST, g["routed"], -1)  # fmt: skip
-            else:
-                real = g["routed"]
+            if ARMS[arm].get("reads_from"):
+                says = says[..., : ARMS[arm]["reads_from"]]
             rows[arm] = {
-                "tok/s": 1000 * n / g["ms"].sum(), "gain": gain, "error": err, "late gain": late[0], "late error": late[1], "named": named(says, real),
+                "tok/s": 1000 * n / g["ms"].sum(), "gain": gain, "error": err, "late gain": late[0], "late error": late[1], "named": named(says, g["routed"]),
                 "misses a visit": (c["misses"] - c["ahead_used"]) / c["visits"], "ahead": c["ahead"] / c["visits"], "ahead used": c["ahead_used"] / c["visits"],
-                "reads used": c["reads_used"] / c["visits"], "drive": (c["ram_loads"] - c["ram_hits"]) / c["visits"], "stall": c["stall_us"] / 1000 / n,
+                "reads": c["reads"] / c["visits"], "reads used": c["reads_used"] / c["visits"], "drive": (c["ram_loads"] - c["ram_hits"]) / c["visits"], "stall": c["stall_us"] / 1000 / n,
                 "same logits as today": float((g["hash"] == got["today"]["hash"]).mean()),
             }  # fmt: skip
             r = rows[arm]
-            print(f"| {arm} | {r['tok/s']:.2f} | {gain:+.1f} ± {err:.1f} % | " + (f"{late[0]:+.1f} ± {late[1]:.1f} % | " if first else "") + f"{r['misses a visit']:.2f} | {r['ahead']:.2f}, {r['ahead used']:.2f} | {r['reads used']:.2f} | {r['drive']:.2f} | {r['stall']:.1f} | {100 * r['named']:.0f} % |")  # fmt: skip
+            print(f"| {arm} | {r['tok/s']:.2f} | {gain:+.1f} ± {err:.1f} % | " + (f"{late[0]:+.1f} ± {late[1]:.1f} % | " if first else "") + f"{r['misses a visit']:.2f} | {r['ahead']:.2f}, {r['ahead used']:.2f} | {r['reads']:.2f}, {r['reads used']:.2f} | {r['drive']:.2f} | {r['stall']:.1f} | {100 * r['named']:.0f} % |")  # fmt: skip
         self.results.setdefault("tables", {})[f"{step} {text}"] = rows
         same = {arm: r["same logits as today"] for arm, r in rows.items()}
         if exact:
@@ -336,10 +459,6 @@ class Guess(F.Cards):
             if self.cards:
                 said = got["today"]["said"][:-1] == self.forced[text][1 : len(base)]
                 self.check(step, f"{text}: and what the recorded run did", said.mean() > 0.97, f"{100 * said.mean():.1f} % of its tokens are this one's first choice")  # fmt: skip
-
-    @staticmethod
-    def first_layer(routed: np.ndarray) -> int:
-        return int(np.flatnonzero((routed >= 0).any((0, 2)))[0])
 
     def read(self, name: str) -> dict:
         steps = [ln.split() for ln in (self.runs / f"{name}.steps").read_text().splitlines()]  # fmt: skip
@@ -361,11 +480,6 @@ class Guess(F.Cards):
                         IDS[text, lean].read_text().split(), np.int64
                     )
                     self.compare(step, text, arms, exact=not lean)
-
-    def __getattr__(self, name: str):
-        if name.startswith("step_") and name[5:] in PLAN:
-            return lambda: self.step(name[5:])
-        raise AttributeError(name)
 
     # ---------------------------------------------------------------- the rehearsal
 
@@ -404,12 +518,32 @@ class Guess(F.Cards):
                 env=env, stdout=log, stderr=subprocess.STDOUT,
             )  # fmt: skip
             try:
-                for step in ("fixed", "lean-follow"):
+                for step in ("sweep", "served"):
                     follow, lean, _ = PLAN[step]
-                    self.step(step, (follow, lean, [("turn", ALL, 64)]), lambda _: ids)
+                    self.step(
+                        step,
+                        (
+                            follow,
+                            lean,
+                            [
+                                (
+                                    "turn",
+                                    tuple(a for a in ALL if not a.startswith("free")),
+                                    64,
+                                )
+                            ],
+                        ),
+                        lambda _: ids,
+                    )
             finally:
                 member.terminate()
                 member.wait(30)
+
+
+for _name in PLAN:
+    if hasattr(F.Cards, f"step_{_name}"):
+        raise RuntimeError(f"a step called {_name!r} would hide the inherited one, or run it (guess1's third step, 2026-12-23)")  # fmt: skip
+    setattr(Guess, f"step_{_name}", lambda self, _name=_name: self.step(_name))
 
 
 def paired(ms: np.ndarray, base: np.ndarray, block: int = 16) -> tuple:

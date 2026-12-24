@@ -843,14 +843,42 @@ The run's last nine chunks read 4.1 on the Mac and 4.0 there. So a perplexity ov
 ### `--dump` and 4a (`dump_check.py`, 2026-12-23)
 
 An eval callback cuts the graph after the tensor it asks for; under tensor split a cut after a partial sum is not all-reduced. On two CPU devices, gpt-oss-20b, 96 forced tokens: with 4a's `l_out-0` the logits are those of a run without a callback, bit for bit, and so is the number of all-reduces (4,560).
-The control, `ffn_moe_out-0`, is a partial sum: 95 all-reduces fewer, one a pass, and other logits (KLD 0.13). So what 4a and rung 3's tensor leg recorded stands; no other card run used a callback. The same check on the cards is owed: `dump_check.py cards`.
+The control, `ffn_moe_out-0`, is a partial sum: 95 all-reduces fewer, one a pass, and other logits (KLD 0.13). So what 4a and rung 3's tensor leg recorded stands; no other card run used a callback. **The same on the two cards** (13:25): all three bit for bit, 4,560 all-reduces, and the control differs. PASS.
 
-## Would a better predictor help if it fed only the rig's own guessing? (registered 2026-12-23, not run yet)
+## Would a better predictor help if it fed only the rig's own guessing? (2026-12-23)
 
-`guess_cards.py` (what is expected, the arms and the rule that decides are in its header) and `guess_driver.cpp`, on tree branch `guess-source` `c3c5069ca`, a checkout and build of its own; the member is built from the same commit. No predictor is built:
+`guess_cards.py` (the first window's expectations, arms and rule are in its header at commit `5e6e067c`) and `guess_driver.cpp`, on tree branch `guess-source` `c3c5069ca`, a checkout and build of its own; the member is built from the same commit. No predictor is built:
 an arm's routing is recorded, and the next runs of the same forced text get it as their guesses, whole, or with a head's errors.
 
 - **Drawing the errors evenly would be too harsh, twice.** On five texts of rung 1g the free lookahead one layer ahead has a recall of 0.76, near the best head's at three ahead. It is right 96, 92, 87, 81, 75, 67, 58, 49 % of the time by rank, and an upload takes the first ones; and 46 % of its wrong guesses are experts
   the layer used in the last 16 tokens, so many of them are in a slot, in RAM or on the member and cost nothing. The degraded arm copies both (`head()`), at the head's recall layer by layer. The replay's table for a trained head (rung 1e) did not have the first of these, so its rows below 100 % are probably too low.
 - **A layer's row stays known.** A head three ahead has named the next two layers already, so an upload takes the nearest layer that still lacks something, not only the third.
 - Rehearsed on OLMoE (CPU, the real member's program): the logits of all ten arms are the same bit for bit; the perfect arms use every load they send ahead, and with the first layers known no layer waits. Under the lean and a set that follows a recording names 93 % of a repeat's experts there. Its speeds mean nothing.
+
+### The first window (`guess1`, 2026-12-23, 16:47): there is room, and the head as modelled loses
+
+Gain over today's guessing, %, with what was registered. Two of four steps ran; every exact arm computes the same bit for bit.
+
+| arm | fixed, exact: turn | unseen | registered | follows, lean 0.5: turn | registered |
+|---|---|---|---|---|---|
+| off | -9.2 | -10.4 | -8 (-13 to -4) | -8.6 | -4 (-8 to 0): below |
+| perfect, 1 ahead | +8.9 | | +4 (+1 to +7): **above** | | |
+| perfect, 3 ahead | **+17.5** | **+15.5** | +7 (+3 to +12): **above** | **+9.7** | +4 (+1 to +8): **above** |
+| perfect, 5 ahead | +18.7 | | +7 (+3 to +12): above | | |
+| 3 ahead + the first ten layers | +18.5 | +16.4 | +9 (+4 to +14): above | +9.4 | +6 (+2 to +11) |
+| the head's errors, 3 ahead | -4.8 | -5.1 | 0 (-4 to +5): **below** | -4.5 | +1 (-3 to +5): below |
+| today + the token table | -3.6 | | +1 (-2 to +4): below | +0.8 | +1 (-2 to +4) |
+
+Today's own two runs lay 2.7, 0.2 and 2.2 % apart (registered within 1 and 2), so a single arm is good to about 2 %, not to the ± printed beside it. Under the lean the recording named 92 to 94 % of a repeat's experts (registered 90).
+
+- **I had the size of the room wrong by a factor of two.** The replay, and with it the registration, gave a copy only the time in which the links were idle, 23 ms a token. On the cards 127 loads a token ran ahead of their layer (51 today) and the waiting fell from 178 to 128 ms, while the rest of the token grew from 46 to 63.
+- **The token boundary is worth nothing** beside a lead of three (+1.0, +0.9, -0.3), and five ahead little more than three (+1.2). Both halves of the coordinator's expectation about the table and mine about the size are out; the direction, a deeper lead, was right.
+- **Where the head loses.** Against today it left 28 fewer loads a token to wait for (150 against 178), and still waited as long: 1.23 ms a load waited for, not 1.00. The slots are not the cost: all misses together stayed at 225 a token. The traffic is: 20 uploads a token never used (today 4) and 42 reads (today 18).
+- **But wrong names are not the whole of it.** Today + the table sent only 8 wrong uploads a token, 27 more right ones than today, and lost 3.6 % all the same. Either the wide limits do not pay with a lead of one, or the guess source's own code costs something. guess1 cannot tell; the second window has today's guesses through that code (`today.new`).
+- **The head was drawn without a look at the slots** (the coordinator's and the probe agent's point): a name already on the card saves nothing, and the confident ones are often there. The second window draws the names to the study's precision among those NOT held.
+- The third step never ran: a step called `follow` ran `follow_cards.py`'s inherited one. The script now refuses such a name when it loads.
+
+### The second window: how good must a guess be? (registered 2026-12-23, 17:45, not run yet)
+
+Arms, limits, how the errors are drawn and what is expected: the header of `guess_cards.py`. In short: the head's first 1, 2, 3 names at today's limits and the wide ones, and its names of a chance of 0.8 or more, each beside the lookahead for the next layer; the head one ahead
+in the lookahead's place; perfect two ahead; wrong names only among the uploads, only among the reads, and nowhere; and the lookahead itself run two and three layers ahead with its first names only, which needs no head (its real names on this text, from `free_guesses.sh`). With the two steps that did not run.
