@@ -882,3 +882,7 @@ Today's own two runs lay 2.7, 0.2 and 2.2 % apart (registered within 1 and 2), s
 
 Arms, limits, how the errors are drawn and what is expected: the header of `guess_cards.py`. In short: the head's first 1, 2, 3 names at today's limits and the wide ones, and its names of a chance of 0.8 or more, each beside the lookahead for the next layer; the head one ahead
 in the lookahead's place; perfect two ahead; wrong names only among the uploads, only among the reads, and nowhere; and the lookahead itself run two and three layers ahead with its first names only, which needs no head (its real names on this text, from `free_guesses.sh`). With the two steps that did not run.
+
+**The names as drawn against the study's figures** (`precision.json`, 19:25; its five source layers, three ahead; drawn on guess1's recording): right 5.7 of eight against 5.9, not held 5.6 against 5.3, right among those 0.72 against 0.72; at a chance of 0.8, 2.6 names not held and 2.5 right against 2.5 and 2.35; by rank 97, 92, 85, 75, 68, 60, 52, 45 % against
+96, 92, 87, 80, 71, 63, 54, 45. One ahead: right among those not held 0.85 against 0.84. Names not on the card are right about as often as all names, so the fear that the confident ones are mostly held ones is not borne out: the head three ahead names 3.8 of the 5.6 experts a layer lacks. The expectations were registered before these figures and stand.
+The lookahead's own names on this text, from the Mac: 88 % of its first two are right two ahead and 86 % of its first one three ahead (76 and 76 % on the leaned text).

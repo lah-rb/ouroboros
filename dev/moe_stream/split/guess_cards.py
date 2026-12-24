@@ -219,7 +219,9 @@ def head(
             continue
         held = in_slots(routed[:, il], n_expert)
         odds = np.array([to(s["rank"][:, i], il) for i in range(n)]).clip(0.01, 0.99)
-        odds = np.log(odds / (1 - odds))
+        odds = 0.75 * np.log(
+            odds / (1 - odds)
+        )  # 0.75: places drawn one after another are too sharp by rank else
         use = np.bincount(routed[:, il].ravel(), minlength=n_expert).astype(float)
         draw = BY_USE * use / use.sum() + (1 - BY_USE) / n_expert
         for p in range(len(routed)):
