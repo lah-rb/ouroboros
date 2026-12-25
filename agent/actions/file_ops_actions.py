@@ -502,7 +502,7 @@ def frame_parse_error(
 # Every model-authored edit reaches disk through ``write_edit``: a whole
 # generated file, or one of the four splices (patch's rewritten symbols,
 # add_symbol's new symbol, patch_module's module frame, data_patch's data
-# ops). The writer computes the new content and the text the model authored
+# ops), or a module-level line taken out (remove_module_line). The writer computes the new content and the text the model authored
 # for it, names its kind, and the guards in EDIT_GUARDS run in this order:
 #   repair     path policy on a repair mission (repair_write_reason)
 #   elision    the AUTHORED text carries no abbreviation marker: the whole
@@ -519,6 +519,7 @@ EDIT_SYMBOLS = "symbols"
 EDIT_INSERT = "insert"
 EDIT_FRAME = "frame"
 EDIT_DATA_OPS = "data_ops"
+EDIT_LINE_REMOVAL = "line_removal"
 
 EDIT_GUARDS: dict[str, tuple[str, ...]] = {
     EDIT_WHOLE_FILE: ("repair", "elision", "retention", "syntax"),
@@ -526,6 +527,8 @@ EDIT_GUARDS: dict[str, tuple[str, ...]] = {
     EDIT_INSERT: ("repair", "elision", "syntax"),
     EDIT_FRAME: ("repair", "elision", "syntax"),
     EDIT_DATA_OPS: ("repair", "elision", "syntax"),
+    # Lines out, nothing in: no authored text for elision to read.
+    EDIT_LINE_REMOVAL: ("repair", "syntax"),
 }
 
 # kind -> (check, the refusal as the kind's writer reports it). The splice
@@ -546,6 +549,12 @@ _SYNTAX: dict[str, tuple[Any, str]] = {
         "generated code produced invalid syntax when spliced: {err}",
     ),
     EDIT_FRAME: (frame_parse_error, "{err}"),
+    # Stands down for a file that did not parse before: a removal that leaves a
+    # second stray line behind is still a step forward (2026-12-24).
+    EDIT_LINE_REMOVAL: (
+        _python_floor,
+        "Python parse floor: {path} would no longer parse ({err}).",
+    ),
     EDIT_DATA_OPS: (scaffold_parse_error, "patched {path} would not parse ({err})"),
 }
 

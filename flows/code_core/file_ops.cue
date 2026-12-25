@@ -158,6 +158,13 @@ file_ops: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					// A line to remove that is not code (tool markup a reply
+					// left in the file, tier arm of 2026-12-24): taken out as
+					// it stands, or, when the file does not hold it or holds it
+					// in more than one place, a failed dispatch that says so.
+					// No symbol edit can reach such a line.
+					{condition: "result.line_removal == 'take_out'", transition: "remove_module_line"},
+					{condition: "result.line_removal == 'refused'", transition: "compile_report_failure"},
 					// A module-level line to remove or replace (a star import,
 					// a wrong import): the frame editor only adds or moves a
 					// line, the patch edits symbols, so nothing else on this
@@ -173,7 +180,31 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition:                          "extract_symbols"},
 				]
 			}
-			publishes: ["module_statement", "module_directive", "module_fix_symbol_continue"]
+			publishes: ["module_statement", "module_directive", "module_fix_symbol_continue", "headline", "bail_reason"]
+		}
+
+		// Then the checks, like any edit: a file that still does not parse (a
+		// second stray line) is diagnosed there, and the next dispatch takes
+		// that one out.
+		remove_module_line: #StepDefinition & {
+			action:      "remove_module_line"
+			description: "Take out a top-level line that is not code"
+			context: {
+				required: ["module_statement"]
+				optional: ["target_file"]
+			}
+			params: {
+				target_file_path: {$ref: "input.target_file_path"}
+				file_content:     {$ref: "context.target_file.content", default: ""}
+			}
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.status == 'success'", transition: "lookup_env"},
+					{condition: "true", transition: "compile_report_failure"},
+				]
+			}
+			publishes: ["files_changed", "edit_summary", "headline", "bail_reason"]
 		}
 
 		run_module_frame_edit: #StepDefinition & {

@@ -7754,6 +7754,14 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.line_removal == 'take_out'",
+              "transition": "remove_module_line"
+            },
+            {
+              "condition": "result.line_removal == 'refused'",
+              "transition": "compile_report_failure"
+            },
+            {
               "condition": "result.is_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true",
               "transition": "run_rewrite"
             },
@@ -7770,7 +7778,51 @@
         "publishes": [
           "module_statement",
           "module_directive",
-          "module_fix_symbol_continue"
+          "module_fix_symbol_continue",
+          "headline",
+          "bail_reason"
+        ],
+        "terminal": false
+      },
+      "remove_module_line": {
+        "action": "remove_module_line",
+        "description": "Take out a top-level line that is not code",
+        "context": {
+          "required": [
+            "module_statement"
+          ],
+          "optional": [
+            "target_file"
+          ]
+        },
+        "params": {
+          "target_file_path": {
+            "$ref": "input.target_file_path"
+          },
+          "file_content": {
+            "$ref": "context.target_file.content",
+            "default": ""
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.status == 'success'",
+              "transition": "lookup_env"
+            },
+            {
+              "condition": "true",
+              "transition": "compile_report_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "files_changed",
+          "edit_summary",
+          "headline",
+          "bail_reason"
         ],
         "terminal": false
       },
