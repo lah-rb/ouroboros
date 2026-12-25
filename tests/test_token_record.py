@@ -178,9 +178,9 @@ def _sidecar(tmp_path) -> TokenRecordRef:
     logits = np.arange(N_VOCAB, dtype=np.float32)[::-1].copy()  # id 0 is likeliest
     for tok in (0, 1, 49, 2):
         rec.add(logits, tok)
-    return store.close(
-        rec, generated=3, reason="completed", error=None, by_end_token=True
-    )
+    store.close(rec, generated=3, reason="completed", error=None, by_end_token=True)
+    store.stop()
+    return rec.ref
 
 
 def _show(tmp_path, capsys, *argv) -> str:
@@ -238,6 +238,25 @@ def test_top_bounds_the_alternatives(tmp_path, capsys):
     _store(tmp_path, _call(_result(_sidecar(tmp_path))))
     out = _show(tmp_path, capsys, "1", "--tokens", "--top", "1")
     assert "'w0'" in out and "'w3'" not in out
+
+
+def test_a_file_that_kept_no_rows_says_why(tmp_path, capsys):
+    from agent.paths import llmvp_lib
+
+    tr = llmvp_lib("inference/token_record")
+    store = tr.TokenRecordStore(
+        tmp_path / "t", always=[], piece_of=PIECES.__getitem__, model={}, strict=True
+    )
+    rec = store.open(
+        request_id="r", stream_id="s", cached_ids=[1, -101], cached=2, head=1,
+        prompt_ids=[3], max_tokens=5, sampler={},
+    )  # fmt: skip
+    rec.add(np.zeros(N_VOCAB, np.float32), 3)
+    store.close(rec, generated=1, reason="length", error=None, by_end_token=False)
+    store.stop()
+    _store(tmp_path, _call(_result(TokenRecordRef(**rec.ref.as_dict()))))
+    out = _show(tmp_path, capsys, "1", "--tokens")
+    assert "NOT RECORDED" in out and "image" in out and _rows(out) == []
 
 
 def test_what_cannot_be_shown_says_why(tmp_path, capsys):

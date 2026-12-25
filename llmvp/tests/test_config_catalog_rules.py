@@ -447,8 +447,6 @@ R4_MUTANTS = [
     ("max_concurrent_requests", _set("resources", "max_concurrent_requests", value=4)),
     ("max_concurrent_requests", _drop("resources", "max_concurrent_requests")),
     ("backend_timeout", _set("app", "backend_timeout", value=1799)),
-    ("token_record", _drop("generation", "token_record")),
-    ("token_record", _set("generation", "token_record", value=False)),
 ]
 
 
@@ -844,42 +842,53 @@ def test_a_config_that_does_not_load_stops_the_check_naming_it(tmp_path):
         check_catalog(tmp_path)
 
 
-@pytest.mark.parametrize(
-    "path, sections",
-    [
-        ("model.mmproj_path", {"model": {"mmproj_path": "/nonexistent/mm.gguf"}}),
-        ("tools.enabled", {"tools": {"enabled": True}}),
-    ],
-)
-def test_the_check_refuses_the_token_record_beside_a_path_it_does_not_cover(
-    tmp_path, path, sections
-):
-    """2026-12-25: the record is kept on the text completion and the session turn. An image's rows have no token id
-    and a tool reply is several generations, so a config that records and serves either is refused, the setting that
-    turns the path on named; each setting alone loads."""
-    _write(tmp_path, "path.yaml", _local("path", **sections))
-    _write(tmp_path, "record.yaml", _local("record", generation={"token_record": True}))
+def test_the_check_refuses_an_unstated_token_record_where_none_can_be_kept(tmp_path):
+    """2026-12-25: the record is on by default, and images in the pinned head (knowledge.images) put rows with no token
+    id ahead of every prompt of the config. Such a config is neither recorded in part nor silently not: it states
+    token_record: false, or the check refuses it, the setting and the reason named."""
+    head = {"model": {"mmproj_path": "/nonexistent/mm.gguf"}}
+    knowledge = {**_local("x")["knowledge"], "images": True}
+    off = {"generation": {"token_record": False}}
+    _write(tmp_path, "off.yaml", _local("off", knowledge=knowledge, **head, **off))
+    _write(tmp_path, "v.yaml", {"extends": "off", "model": {"name": "v"}})
     assert check_catalog(tmp_path) == []
-    _write(
-        tmp_path,
-        "both.yaml",
-        _local("both", generation={"token_record": True}, **sections),
-    )
-    with pytest.raises(ValueError, match=r"^both\.yaml does not load") as refused:
+    _write(tmp_path, "unstated.yaml", _local("unstated", knowledge=knowledge, **head))
+    with pytest.raises(ValueError, match=r"^unstated\.yaml does not load") as refused:
         check_catalog(tmp_path)
-    assert "generation.token_record" in str(refused.value)
-    assert path in str(refused.value)
+    for word in ("knowledge.images", "generation.token_record: false", "no token id"):
+        assert word in str(refused.value)
 
 
-def test_a_config_that_drafts_may_record(tmp_path):
-    """Every token of a drafted step is sampled at a row of its own, so the drafter path is covered."""
-    drafts = {"speculative_type": "dflash", "speculative_draft_model": "/nonexistent/d.gguf"}  # fmt: skip
-    _write(
-        tmp_path,
-        "drafts.yaml",
-        _local("drafts", model=drafts, generation={"token_record": True}),
-    )
+@pytest.mark.parametrize(
+    "sections",
+    [
+        {"model": {"mmproj_path": "/nonexistent/mm.gguf"}},
+        {"tools": {"enabled": True}},
+        {"model": {"speculative_type": "dflash", "speculative_draft_model": "/n/d.gguf"}},
+    ],
+    ids=["vision", "tools", "drafter"],
+)  # fmt: skip
+def test_a_vision_a_tools_or_a_drafting_config_keeps_the_default(tmp_path, sections):
+    """A vision config's text requests are recorded whole and an image's says it is not; each round of a tool reply is a
+    generation with a record of its own; a drafted token is sampled at a row of its own.
+    """
+    _write(tmp_path, "c.yaml", _local("c", **sections))
     assert check_catalog(tmp_path) == []
+    raw, _base, _over = C._resolve_raw_config(
+        tmp_path / "c.yaml", logging.getLogger("t"), root=tmp_path
+    )
+    assert C._build_config(raw).generation.token_record is True
+
+
+def test_no_live_config_restates_the_token_records_default():
+    """A stated true says nothing (R1's rule for the output default, for this one): what is stated is false."""
+    stated = {
+        p.name: raw["generation"]["token_record"]
+        for p in live_configs()
+        for raw in [yaml.safe_load(p.read_text()) or {}]
+        if "token_record" in (raw.get("generation") or {})
+    }
+    assert True not in stated.values(), stated
 
 
 # ── the flag: llmvp.py --check-configs ───────────────────────────────────────

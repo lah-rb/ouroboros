@@ -111,6 +111,8 @@ SCRIPT = textwrap.dedent("""
         eng._admit(reqs[rid])
     while eng._streams:
         eng._step()
+    if ON:
+        options.token_records.drain()
 
     result = {}
     for rid, req in reqs.items():
@@ -166,7 +168,7 @@ SERVER = textwrap.dedent("""
                   "n_gpu_layers": 0, "seed": 1, "verbose": False, "swa_full": True, "n_batch": 256, "n_ubatch": 256,
                   "ouro_bundle": BUNDLE},
         "prompt": {"persona_file": str(OUT / "persona.md")},
-        "generation": {"temperature_default": 0.0, **({"token_record": True} if ON else {})},
+        "generation": {"temperature_default": 0.0, **({} if ON else {"token_record": False})},
         "knowledge": {"tokens_bin": str(OUT / "persona.tokens.bin"), "token_limit": 512},
         "resources": {"cpu_threads": 4, "max_concurrent_requests": 2},
         "logging": {"directory": str(OUT / "logs")},
@@ -194,10 +196,15 @@ SERVER = textwrap.dedent("""
         out["raw"] = (await ask(
             'query { rawCompletion(request: {prompt: "Hi", maxTokens: 5}) { tokensGenerated tokenRecord { path sha256 tokens } } }'
         ))["rawCompletion"]
-        out["health"] = (await ask("{ health { tokenRecords { files bytes failures } } }"))["health"]["tokenRecords"]
+        out["health"] = (await ask("{ health { tokenRecords { files bytes failures oldest } } }"))["health"]["tokenRecords"]
+        chunks = []
         async for r in await gql.schema.subscribe(
-                'subscription { streamCompletion(request: {prompt: "Hi", maxTokens: 5}) { text } }'):
+                'subscription { streamCompletion(request: {prompt: "Hi", maxTokens: 5, requestId: "ouro-2"}) '
+                '{ isComplete tokenRecord { path sha256 tokens } } }'):
             assert r.errors is None, r.errors
+            chunks.append(r.data["streamCompletion"])
+        out["stream"] = chunks[-1]
+        out["asked"] = (await ask('{ tokenRecords(requestId: "ouro-2") { path sha256 tokens } }'))["tokenRecords"]
         await gql.shutdown_event()
         print("RESULT " + json.dumps(out))
 
@@ -260,9 +267,10 @@ def test_the_record_is_what_the_model_said(tmp_path):
 
 
 @pytest.mark.skipif(not _ready(), reason="needs a built ouro bundle and a small GGUF")
-def test_a_server_whose_config_states_the_field_keeps_a_record_a_reply(tmp_path):
+def test_a_server_keeps_a_record_a_reply_unless_its_config_says_not_to(tmp_path):
     from inference.token_record import read_record
 
+    # nothing is stated: on is the default
     on = _run(tmp_path / "on", "on", SERVER)
     replies = {k: on[k] for k in ("completion", "turn 1", "turn 2")}
     records = {}
@@ -287,9 +295,14 @@ def test_a_server_whose_config_states_the_field_keeps_a_record_a_reply(tmp_path)
     files = list((tmp_path / "on" / "logs" / "token_records").rglob("*.npz"))
     assert on["health"]["files"] == 4 and on["health"]["failures"] == 0
     assert len(files) == 5
+    assert on["health"]["oldest"] == files[0].parent.name
+    # the stream's last chunk names it, and so does its request id
+    assert on["stream"]["isComplete"] and on["stream"]["tokenRecord"]["tokens"] == 5
+    assert on["asked"] == [on["stream"]["tokenRecord"]]
 
     off = _run(tmp_path / "off", "off", SERVER)
     assert off["health"] is None and off["raw"]["tokenRecord"] is None
+    assert off["stream"]["tokenRecord"] is None and off["asked"] == []
     assert all(off[k]["tokenRecord"] is None for k in replies)
     assert not (tmp_path / "off" / "logs" / "token_records").exists()
     assert {k: off[k]["text"] for k in replies} == {k: v["text"] for k, v in replies.items()}  # fmt: skip

@@ -27,7 +27,6 @@ from conftest import (
     engine_with,
     make_request,
     make_slot,
-    schema_config,
 )
 
 N_VOCAB = 8000
@@ -63,7 +62,9 @@ def _store(tmp_path, **over):
         model={"name": "fake"},
         strict=True,
     )
-    return tr.TokenRecordStore(**{**kw, **over})
+    store = tr.TokenRecordStore(**{**kw, **over})
+    _STORES.append(store)
+    return store
 
 
 def _engine(tmp_path, samplers, ctx=None, store=None, **kw):
@@ -72,7 +73,20 @@ def _engine(tmp_path, samplers, ctx=None, store=None, **kw):
     return eng
 
 
+#: The stores of the running test: a record is written by its store's own thread.
+_STORES: list = []
+
+
+@pytest.fixture(autouse=True)
+def _stores_of_this_test():
+    yield
+    while _STORES:
+        _STORES.pop().stop()
+
+
 def _files(tmp_path):
+    for store in _STORES:
+        store.drain()
     return sorted((tmp_path / "token_records").rglob("*.npz"))
 
 
@@ -104,6 +118,8 @@ def _run(eng, *reqs, steps=20):
         eng._admit(r)
     for _ in range(steps):
         if not eng._streams:
+            for store in _STORES:
+                store.drain()
             return
         eng._step()
     raise AssertionError("the streams did not end")
@@ -159,10 +175,28 @@ def test_ties_are_settled_by_the_lower_id_and_share_a_rank():
 
     v = np.zeros(100, np.float32)
     v[7] = 1.0
-    ids, vals, z = top_of(v, np.empty(100, np.float32))
+    ids, vals, z = top_of(v, np.empty(100, bool))
     assert ids.tolist() == [7] + [i for i in range(20) if i != 7]
     assert z == pytest.approx(np.log(99 + np.e), abs=1e-6)
     assert vals[0] == 1.0 and set(vals[1:]) == {0.0}
+
+
+@pytest.mark.parametrize("n", [25, 1_000, 1_300, 5_003, 152_576])
+def test_the_twenty_are_the_twenty_at_any_vocabulary_size(n):
+    """The selection goes by a threshold that only bounds the twentieth from below, read from part of the row when the
+    size is no multiple of its columns: the likeliest tokens sit in the part left over.
+    """
+    from inference.token_record import top_of
+
+    for seed in range(5):
+        v = np.random.default_rng(seed).normal(0, 3, n).astype(np.float32)
+        if seed % 2:
+            v[-15:] += 30
+        want, exact = np.argsort(-v, kind="stable")[:20], v.astype(np.float64)
+        z = np.log(np.exp(exact - exact.max()).sum()) + exact.max()
+        ids, vals, got = top_of(v.copy(), np.empty(n, bool))
+        assert ids.tolist() == want.tolist() and vals.tolist() == v[want].tolist()
+        assert got == pytest.approx(z, abs=2e-6)
 
 
 def test_a_drafted_step_records_each_accepted_token_at_its_own_row(tmp_path):
@@ -220,6 +254,7 @@ def test_a_failed_decode_keeps_what_every_stream_wrote(tmp_path):
     with pytest.raises(RuntimeError, match="latched") as failed:
         eng._step()
     eng._on_fatal(failed.value)
+    _files(tmp_path)
     assert req.out.error is not None
     rec = _ended(tmp_path)
     assert rec.header["end"]["reason"] == "failed"
@@ -245,6 +280,7 @@ def test_a_stream_whose_seat_disagrees_keeps_what_it_wrote(tmp_path):
     eng._step()
     eng._llama._ctx.memory_seq_pos_max = lambda seq: 50
     eng._step()
+    _files(tmp_path)
     assert "disagreed" in str(req.out.error)
     rec = _ended(tmp_path)
     assert rec.header["end"]["reason"] == "failed"
@@ -280,7 +316,7 @@ def test_a_degenerate_abort_carries_its_record_to_the_client(tmp_path):
 def test_off_reads_no_logits_writes_nothing_and_leaves_no_reference(tmp_path):
     eng = engine_with(FakeCtx(), samplers={"a": FakeSampler([10, EOG])})
     req = make_request("a", [100])
-    req.slot._last_token_record = "the last request's"
+    req.slot._last_record = SimpleNamespace(ref="the last request's")
     _run(eng, req)  # FakeCtx has no logits_ith: a read would raise
     assert req.out.error is None and req.slot._last_token_record is None
     assert _files(tmp_path) == []
@@ -298,7 +334,7 @@ def test_a_record_that_would_be_wrong_is_never_written(tmp_path, caplog, fault, 
     ctx = LogitsCtx()
     eng = _engine(tmp_path, {"a": FakeSampler([10, 11, 12, EOG])}, ctx=ctx, store=store)
     req = make_request("a", [100])
-    req.slot._last_token_record = "the last request's"
+    req.slot._last_record = SimpleNamespace(ref="the last request's")
     if fault == "seat":
         req.slot.input_ids = [1]
     eng._admit(req)
@@ -346,13 +382,20 @@ def test_a_record_that_cannot_be_begun_costs_the_record_not_the_reply(tmp_path):
 def test_what_accumulates_is_counted_across_restarts(tmp_path):
     store = _store(tmp_path)
     eng = _engine(tmp_path, {"a": FakeSampler([10, EOG])}, store=store)
-    assert store.stats() == {"files": 0, "bytes": 0, "failures": 0}
+    assert store.stats() == {
+        "files": 0, "bytes": 0, "failures": 0, "oldest": None}  # fmt: skip
     _run(eng, make_request("a", [100]))
     (path,) = _files(tmp_path)
     assert path.stat().st_mode & 0o777 == 0o600, "it holds prompts"
     want = {"files": 1, "bytes": path.stat().st_size, "failures": 0}
-    assert store.stats() == want
-    assert _store(tmp_path).stats() == want
+    first = {**want, "oldest": path.parent.name}
+    assert store.stats() == first and len(path.parent.name) == 8
+    assert _store(tmp_path).stats() == first
+    older = path.parent.parent / "20260102"
+    older.mkdir()
+    (older / "000000-x.npz").write_bytes(b"1234")
+    assert _store(tmp_path).stats() == {
+        "files": 2, "bytes": want["bytes"] + 4, "failures": 0, "oldest": "20260102"}  # fmt: skip
 
 
 # ── the file ─────────────────────────────────────────────────────────────────
@@ -486,7 +529,7 @@ def test_the_reply_carries_the_reference():
     seat = make_slot(0)
     seat._last_completion_tokens = [1, 2]
     assert stash_telemetry(seat)["token_record"] is None
-    seat._last_token_record = ref
+    seat._last_record = SimpleNamespace(ref=ref)
     telemetry = stash_telemetry(seat)
     out = CompletionOutcome(text="x", tokens_generated=2, **telemetry)
     got = gql._completion_response(out, 10).token_record
@@ -527,15 +570,16 @@ async def test_health_says_what_has_accumulated(monkeypatch):
     from api import graphql_api as gql
 
     status = {"status": "ok", "pool_size": 1, "available_instances": 1}
-    query = "{ health { tokenRecords { files bytes failures } } }"
+    query = "{ health { tokenRecords { files bytes failures oldest } } }"
     monkeypatch.setattr(gql, "get_health_status", lambda: status)
     r = await gql.schema.execute(query)
     assert r.errors is None and r.data["health"]["tokenRecords"] is None
-    status["token_records"] = {"files": 3, "bytes": 9_000_000_000, "failures": 1}
+    status["token_records"] = {
+        "files": 3, "bytes": 9_000_000_000, "failures": 1, "oldest": "20261225"}  # fmt: skip
     r = await gql.schema.execute(query)
     assert r.errors is None, r.errors
     assert r.data["health"]["tokenRecords"] == {
-        "files": 3, "bytes": 9e9, "failures": 1}  # fmt: skip
+        "files": 3, "bytes": 9e9, "failures": 1, "oldest": "20261225"}  # fmt: skip
 
 
 def test_the_backends_health_reports_its_store(tmp_path):
@@ -547,11 +591,228 @@ def test_the_backends_health_reports_its_store(tmp_path):
     assert b.get_health_status()["token_records"]["files"] == 0
 
 
+@pytest.mark.asyncio
+async def test_a_streams_last_chunk_says_where_its_record_is(monkeypatch):
+    """The plain stream and the session turn's: the closing chunk, and no other, carries the reference. A tool stream is
+    several generations: its chunks carry none, and the request's id finds them all."""
+    from api import graphql_api as gql
+    from inference.token_record import TokenRecordRef
+
+    ref = TokenRecordRef(path="/srv/a.npz", sha256="ab", tokens=2)
+    asked = {}
+
+    async def plain(request_id=None, on_record=None, **kw):
+        asked["id"] = request_id
+        yield ("a", False)
+        on_record(ref)
+        yield ("", True)
+
+    class Manager:
+        async def session_turn(self, **kw):
+            yield "a"
+
+        def last_token_record(self, session_id):
+            assert session_id == "s"
+            return ref
+
+    monkeypatch.setattr(gql, "stream_completion", plain)
+    monkeypatch.setattr(gql, "_get_session_manager", lambda: Manager())
+    for field in (
+        'streamCompletion(request: {prompt: "p", requestId: "ouro-7"})',
+        'sessionTurn(request: {sessionId: "s", prompt: "p"})',
+    ):
+        got = []
+        async for r in await gql.schema.subscribe(
+            "subscription { %s { isComplete tokenRecord { path tokens } } }" % field
+        ):
+            assert r.errors is None, r.errors
+            (chunk,) = r.data.values()
+            got.append((chunk["isComplete"], chunk["tokenRecord"]))
+        assert got == [(False, None), (True, {"path": "/srv/a.npz", "tokens": 2})]
+    assert asked["id"] == "ouro-7"
+
+
+# ── asking by the request's id ───────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_requests_records_are_found_by_its_id(tmp_path):
+    """What no reply could carry: a cancelled stream's, and each round's of a reply made of several."""
+    from api import graphql_api as gql
+
+    eng = _engine(tmp_path, {"r-1": FakeSampler([10, 11, EOG]), "r-2": FakeSampler([1])})  # fmt: skip
+    _run(eng, make_request("r-1", [100]))
+    eng._sampler_factory = lambda req: FakeSampler([12, EOG])
+    _run(eng, make_request("r-1", [101]))
+    eng._sampler_factory = lambda req: FakeSampler([13, 14])
+    eng._admit(make_request("r-2", [102]))
+    eng._step()
+    eng._retire_abandoned(next(iter(eng._streams.values())))
+    paths = [str(p) for p in _files(tmp_path)]
+    query = "query($r: String!) { tokenRecords(requestId: $r) { path sha256 tokens } }"
+    got = {}
+    for rid in ("r-1", "r-2", "nobody"):
+        r = await gql.schema.execute(query, variable_values={"r": rid})
+        assert r.errors is None, r.errors
+        got[rid] = r.data["tokenRecords"]
+    assert [x["tokens"] for x in got["r-1"]] == [2, 1], "in the order they were written"
+    assert [x["tokens"] for x in got["r-2"]] == [1] and got["nobody"] == []
+    assert sorted(x["path"] for v in got.values() for x in v) == sorted(paths)
+
+
+def test_the_index_forgets_the_oldest_requests(tmp_path, monkeypatch):
+    from inference import token_record as tr
+
+    monkeypatch.setattr(tr, "INDEXED_REQUESTS", 2)
+    monkeypatch.setattr(tr, "_index", type(tr._index)())
+    for rid in ("a", "b", "c"):
+        eng = _engine(tmp_path, {rid: FakeSampler([10, EOG])})
+        _run(eng, make_request(rid, [100]))
+    assert [len(tr.records_of(rid)) for rid in ("a", "b", "c")] == [0, 1, 1]
+
+
+# ── an image in the prompt ───────────────────────────────────────────────────
+
+
+def test_an_image_request_says_in_its_file_that_it_was_not_recorded(tmp_path):
+    """An image's rows have no token id, so the prompt cannot be told. The file says so, holds no rows (never some of
+    them), and the logits are not read; the seat's next request, text alone, is recorded whole.
+    """
+    from inference.batched_engine import BatchedEngine
+
+    class NoLogits(FakeCtx):
+        def logits_ith(self, i):
+            raise AssertionError("read for a record that keeps no rows")
+
+    eng = _engine(tmp_path, {"img": FakeSampler([10, 11, EOG])}, ctx=NoLogits())
+    req = make_request("img", [100])
+    req.slot.input_ids += [BatchedEngine.MEDIA_SENTINEL] * 3
+    req.slot.n_tokens = 5
+    _run(eng, req)
+    assert req.out.error is None
+    ref = req.slot._last_token_record
+    rec = _read(ref)
+    assert ref.tokens == 0 and len(rec.rows) == 0 == len(rec.prompt_ids)
+    assert "image" in rec.header["not_recorded"]
+    assert rec.generated == 2 and rec.header["end"]["reason"] == "completed"
+    assert rec.header["prompt"]["tokens"] == 6
+    assert eng.options.token_records.stats()["failures"] == 0
+    assert _files(tmp_path)[0].stat().st_size < 4096
+
+    eng._llama._ctx = LogitsCtx()
+    eng._sampler_factory = lambda req: FakeSampler([10, EOG])
+    text = make_request("txt", [100], slot=make_slot(0))
+    _run(eng, text)
+    rec = _read(text.slot._last_token_record)
+    assert rec.header["not_recorded"] is None
+    _expect_rows(rec, 0, 2, [10, EOG])
+
+
+# ── the writer's thread ──────────────────────────────────────────────────────
+
+
+def test_the_decode_thread_only_copies_the_row(tmp_path, monkeypatch):
+    """The arithmetic, the file and the reply's release are the writer's: the decode thread hands over a copy of the
+    logits (the context's are the next decode's a moment later) and the reply ends once its file is there.
+    """
+    import threading
+
+    from inference import token_record as tr
+
+    ran = {}
+    held = threading.Event()
+    real_top, real_write = tr.top_of, tr.TokenRecordStore._write
+
+    def top_of(*a):
+        held.wait(5)
+        ran["arithmetic"] = threading.current_thread()
+        return real_top(*a)
+
+    def write(self, *a):
+        ran["file"] = threading.current_thread()
+        return real_write(self, *a)
+
+    monkeypatch.setattr(tr, "top_of", top_of)
+    monkeypatch.setattr(tr.TokenRecordStore, "_write", write)
+    ctx = LogitsCtx()
+    shared = np.empty(N_VOCAB, np.float32)
+
+    def logits_ith(i):  # one buffer, overwritten by each decode, as llama.cpp's
+        shared[:] = LogitsCtx.logits_ith(ctx, i)
+        return shared
+
+    ctx.logits_ith = logits_ith
+    eng = _engine(tmp_path, {"a": FakeSampler([10, 11, EOG])}, ctx=ctx)
+    req = make_request("a", [100])
+    eng._admit(req)
+    while eng._streams:
+        eng._step()
+    shared[:] = 0
+    assert not req.out.done and req.slot._last_token_record is None
+    held.set()
+    eng.options.token_records.drain()
+    assert req.out.done and req.out.error is None
+    assert threading.current_thread() not in ran.values() and len(ran) == 2
+    _expect_rows(_read(req.slot._last_token_record), 0, 2, [10, 11, EOG])
+
+
+def test_a_late_record_never_lands_on_the_seats_next_request(tmp_path, monkeypatch):
+    """An abandoned stream's file may be written after its seat went to another request."""
+    import threading
+
+    from inference import token_record as tr
+
+    held, real = threading.Event(), tr.TokenRecordStore._write
+
+    def write(self, *a):
+        held.wait(5)
+        return real(self, *a)
+
+    monkeypatch.setattr(tr.TokenRecordStore, "_write", write)
+    eng = _engine(tmp_path, {"a": FakeSampler([10]), "b": FakeSampler([11, 12])})
+    seat = make_slot(0)
+    eng._admit(make_request("a", [100], slot=seat))
+    eng._step()
+    eng._retire_abandoned(next(iter(eng._streams.values())))
+    seat.n_tokens, seat.input_ids = 2, [1, 2]
+    eng._admit(make_request("b", [100], slot=seat))
+    held.set()
+    eng.options.token_records.drain()
+    assert len(tr.records_of("a")) >= 1 and seat._last_token_record is None
+
+
+def test_more_rows_than_buffers_wait_for_the_writer(tmp_path, monkeypatch):
+    from inference import token_record as tr
+
+    monkeypatch.setattr(tr, "BUFFERS", 2)
+    wrote = [10 + i for i in range(40)]
+    eng = _engine(tmp_path, {"a": FakeSampler(wrote + [EOG])})
+    req = make_request("a", [100], max_tokens=60)
+    _run(eng, req, steps=60)
+    _expect_rows(_read(req.slot._last_token_record), 0, 2, wrote + [EOG])
+
+
+def test_stopping_the_engine_writes_what_is_waiting(tmp_path):
+    """The writer reads the vocabulary for the ids' texts: the model is freed only after the engine's shutdown, which
+    waits for it."""
+    eng = _engine(tmp_path, {"a": FakeSampler([10, 11])})
+    req = make_request("a", [100])
+    eng._admit(req)
+    eng._step()
+    eng._answer_everyone_at_shutdown(RuntimeError("stopping"))
+    eng.shutdown()
+    assert "stopping" in str(req.out.error)
+    assert not eng.options.token_records._thread.is_alive()
+    assert _ended(tmp_path).rows["token"].tolist() == [10]
+
+
 # ── the config ───────────────────────────────────────────────────────────────
 
 
-def test_the_field_is_off_unless_stated():
+def test_the_field_is_on_unless_a_config_turns_it_off():
+    """The operator, 2026-12-25: "I would make sure it has a flag to flip off, but default on like the other history
+    tracking measures." """
     from core.config import GenerationConfig
 
-    assert GenerationConfig().token_record is False
-    assert schema_config(SimpleNamespace(generation=SimpleNamespace())) is not None
+    assert GenerationConfig().token_record is True
+    assert GenerationConfig(token_record=False).token_record is False
