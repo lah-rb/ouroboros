@@ -2,6 +2,7 @@
 
     history ls [--runs|--turns|--commits] [--run R] [--limit N]
     history show <turn> [--thinking]
+    history show <turn> --tokens [--range A:B] [--rank-above N] [--prob-below P] [--top K]
     history diff <turn|commit>
     history rollback --to <turn> [--to-commit SHA] [--dry-run] [--keep-mission-state]
     history replay <turn> [--model M] [--n K] [--flatten-session]
@@ -92,6 +93,12 @@ def _show(args: argparse.Namespace) -> None:
     if t is None:
         print(f"No turn {args.turn!r}")
         sys.exit(1)
+    if getattr(args, "tokens", False):
+        _show_tokens(t, args)
+        return
+    if any(getattr(args, a, None) is not None for a in _TOKEN_FILTERS):
+        print("--range, --rank-above, --prob-below and --top go with --tokens")
+        sys.exit(1)
     h = t["_history"]
     skip = {
         "prompt_content",
@@ -116,6 +123,32 @@ def _show(args: argparse.Namespace) -> None:
         print(t["thinking_content"])
     print("\n── RESPONSE ──")
     print(t.get("response_content") or "")
+
+
+_TOKEN_FILTERS = ("range", "rank_above", "prob_below", "top")
+
+
+def _show_tokens(turn: dict, args: argparse.Namespace) -> None:
+    """The turn's token record (LLMVP's sidecar, on the host that served it)."""
+    from agent.history.token_view import format_record, read_turn_record
+
+    try:
+        record = read_turn_record(turn)
+    except ValueError as e:
+        print(f"Error: {e}")
+        sys.exit(1)
+    h = turn["_history"]
+    print(f"turn {turn['turn_id']}  ({h['run_id']}:{h['seq']})  {record.path}")
+    top = getattr(args, "top", None)
+    print(
+        format_record(
+            record,
+            span=getattr(args, "range", None) or slice(None),
+            rank_above=getattr(args, "rank_above", None),
+            prob_below=getattr(args, "prob_below", None),
+            **({} if top is None else {"top": top}),
+        )
+    )
 
 
 # ── diff ──────────────────────────────────────────────────────────────
@@ -305,6 +338,17 @@ def _import_traces(args: argparse.Namespace) -> None:
 # ── parser ────────────────────────────────────────────────────────────
 
 
+def _span(text: str) -> slice:
+    """``A:B`` as a slice; either end may be left out."""
+    ends = text.split(":")
+    if len(ends) != 2:
+        raise argparse.ArgumentTypeError(f"{text!r} is not A:B")
+    try:
+        return slice(*(int(e) if e.strip() else None for e in ends))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not A:B") from None
+
+
 def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
     p = subparsers.add_parser("history", help="The mission's per-turn history store")
     sub = p.add_subparsers(dest="history_command")
@@ -331,6 +375,36 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
         "turn", help="turn_id, <run_id>:<seq>, or <seq> in the latest run"
     )
     show.add_argument("--thinking", action="store_true", help="Also print the thinking")
+    show.add_argument(
+        "--tokens",
+        action="store_true",
+        help="Print the turn's token record instead: each token written, the "
+        "probability and rank the model gave it, and the likeliest others "
+        "(needs generation.token_record on the server, and to run on its host)",
+    )
+    show.add_argument(
+        "--range",
+        type=_span,
+        metavar="A:B",
+        help="Only positions A to B-1 of the tokens written, from 0 (--range=-50: for the last 50)",
+    )
+    show.add_argument(
+        "--rank-above",
+        dest="rank_above",
+        type=int,
+        metavar="N",
+        help="Only tokens written at a rank above N (1 = the likeliest)",
+    )
+    show.add_argument(
+        "--prob-below",
+        dest="prob_below",
+        type=float,
+        metavar="P",
+        help="Only tokens written at a probability below P; with --rank-above, either",
+    )
+    show.add_argument(
+        "--top", type=int, metavar="K", help="Alternatives a line (default 5, up to 20)"
+    )
 
     diff = sub.add_parser(
         "diff", parents=wd, help="Files a turn (or one commit) changed"

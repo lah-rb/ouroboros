@@ -382,6 +382,12 @@ class InferenceCall(TraceEvent):
     static_prefix_hash: str = ""
     prompt_static: str = ""
     prompt_dynamic: str = ""
+    # The generation's token record: a file on the host that served the call
+    # (``endpoint``), to be read there with `history show <turn> --tokens`.
+    # None = the served config keeps none.
+    token_record_path: str | None = None
+    token_record_sha256: str | None = None
+    token_record_tokens: int | None = None
 
 
 def _safe_float(value) -> float:
@@ -472,6 +478,7 @@ def build_inference_call(
     cp = _safe_int(getattr(result, "cached_prefix_tokens", 0))
     fp = _safe_int(getattr(result, "fresh_prefill_tokens", 0))
     gen = _safe_int(getattr(result, "generated_tokens", 0))
+    record = getattr(result, "token_record", None)
     ws_in = count_tokens(full)
     ws_out = count_tokens(response_text) if response_text else 0
     return InferenceCall(
@@ -525,6 +532,9 @@ def build_inference_call(
         static_prefix_hash=prefix_digest(static),
         prompt_static=static,
         prompt_dynamic=dynamic,
+        token_record_path=record.path if record else None,
+        token_record_sha256=record.sha256 if record else None,
+        token_record_tokens=record.tokens if record else None,
     )
 
 

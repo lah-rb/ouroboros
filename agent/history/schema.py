@@ -22,7 +22,8 @@ import pyarrow as pa
 # 2: turns.temperature_requested; temperature is the served value
 # 3 (2026-12-04, dev/effort_line): turns.effort, the integer 0-100 the call asked
 #   for; turns.reasoning stays for the named levels rows before it carry
-SCHEMA_VERSION = 3
+# 4 (2026-12-25): turns.token_record_*, the reference of LLMVP's token record
+SCHEMA_VERSION = 4
 
 # Columns the STORE owns on every table. A trace event field with one of these
 # names (CapacitySample has its own ``seq``) is preserved in the JSON column
@@ -114,6 +115,13 @@ TURNS_SCHEMA = pa.schema(
         pa.field("response_content", pa.string()),
         pa.field("thinking_content", pa.string()),
         pa.field("content_dropped", pa.bool_()),
+        # LLMVP's token record of the call (its exact token ids and the model's
+        # odds at each): a REFERENCE to a file on the host that served it, the
+        # one `endpoint` names. The path means nothing elsewhere, and reading
+        # it (`history show <turn> --tokens`) needs to be done there.
+        pa.field("token_record_path", pa.string()),
+        pa.field("token_record_sha256", pa.string()),
+        pa.field("token_record_tokens", pa.int64()),
         # Workspace state when the call started; tree_after is derived.
         pa.field("tree_before", pa.string()),
         pa.field("replay_of", pa.string()),

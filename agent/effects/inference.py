@@ -21,7 +21,12 @@ from typing import Any
 import httpx
 
 from agent.knobs import knob
-from agent.effects.protocol import FailureKind, InferenceResult, Oversize
+from agent.effects.protocol import (
+    FailureKind,
+    InferenceResult,
+    Oversize,
+    TokenRecordRef,
+)
 from agent.effort import coerce_effort, reasoning_off
 from agent.formatters import bound_head_tail
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, pdf_extract_lib
@@ -47,7 +52,8 @@ _COMPLETION_FIELDS = """
         flowKey
         prefillMs
         decodeMs
-        temperature"""
+        temperature
+        tokenRecord { path sha256 tokens }"""
 
 # Non-streaming completion
 COMPLETION_QUERY = (
@@ -274,6 +280,11 @@ def _failure_of(errors: list) -> tuple[FailureKind, dict]:
     return FailureKind.OTHER, {}
 
 
+def _token_record(ref: dict | None) -> TokenRecordRef | None:
+    """A reply's ``tokenRecord``, or an error's ``extensions.token_record``."""
+    return TokenRecordRef(**ref) if ref else None
+
+
 def _refused(errors: list) -> InferenceResult:
     """The result of a call LLMVP answered with GraphQL errors: the kind and
     the numbers from the error's extensions, the messages as ``error``."""
@@ -284,6 +295,7 @@ def _refused(errors: list) -> InferenceResult:
         finished=False,
         error=f"GraphQL errors: {_join_errors(errors)}",
         failure=kind,
+        token_record=_token_record(ext.get("token_record")),
     )
     if kind is FailureKind.DEGENERATE:
         result.degenerate_reason = str(ext.get("reason") or "")
@@ -1352,6 +1364,7 @@ class InferenceEffect:
                     session_turn_id=completion.get("sessionTurnId"),
                     end_reason=completion.get("endReason", "") or "",
                     temperature=completion.get("temperature"),
+                    token_record=_token_record(completion.get("tokenRecord")),
                 )
 
             except httpx.ConnectError as e:

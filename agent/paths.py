@@ -5,8 +5,10 @@ derived (stdlib only, so tools and adapters can import it too).
 """
 
 import glob
+import importlib.util
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -53,12 +55,25 @@ def pdf_extract_lib(name: str):
     `name` in sys.modules). Those stdlib-only modules are shared with the OCR
     tool, which runs in its own venv and cannot import the agent package, so
     the agent reads the tool's definitions rather than keeping copies."""
-    import importlib.util
-    import sys
-
     if name in sys.modules:
         return sys.modules[name]
-    path = os.path.join(_REPO_ROOT, "tools", "pdf_extract", f"{name}.py")
+    return _load_by_path(
+        name, os.path.join(_REPO_ROOT, "tools", "pdf_extract", f"{name}.py")
+    )
+
+
+def llmvp_lib(module: str):
+    """llmvp/<module>.py ("inference/token_record"), loaded by path, once per
+    process. LLMVP runs in its own venv and its packages do not import here, so
+    this is only for a module that imports nothing of LLMVP's and says so: one
+    whose file format both sides hold in common (2026-12-25)."""
+    name = "llmvp_lib_" + module.replace("/", "_")
+    if name in sys.modules:
+        return sys.modules[name]
+    return _load_by_path(name, os.path.join(_REPO_ROOT, "llmvp", f"{module}.py"))
+
+
+def _load_by_path(name: str, path: str):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
