@@ -384,7 +384,7 @@ class InferenceCall(TraceEvent):
     prompt_dynamic: str = ""
     # The generation's token record: a file on the host that served the call
     # (``endpoint``), to be read there with `history show <turn> --tokens`.
-    # None = the served config keeps none.
+    # None = the served config turns them off.
     token_record_path: str | None = None
     token_record_sha256: str | None = None
     token_record_tokens: int | None = None

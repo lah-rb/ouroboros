@@ -340,7 +340,7 @@ class InferenceResult:
     # remote provider, or a failed call).
     temperature: float | None = None
     # The generation's token record on the serving host; None when the served
-    # config keeps none (generation.token_record). An aborted generation has
+    # config turns them off (generation.token_record: false). An aborted generation has
     # one too: it comes in the error's extensions.
     token_record: TokenRecordRef | None = None
     # What this client asked for — the resolved number it sent (a "t*0.1"

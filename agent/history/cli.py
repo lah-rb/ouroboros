@@ -380,7 +380,7 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
         action="store_true",
         help="Print the turn's token record instead: each token written, the "
         "probability and rank the model gave it, and the likeliest others "
-        "(needs generation.token_record on the server, and to run on its host)",
+        "(on unless the config served says generation.token_record: false; run it on the serving host)",
     )
     show.add_argument(
         "--range",

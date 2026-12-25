@@ -809,13 +809,15 @@ def _token_record(ref) -> Optional[TokenRecord]:
 @strawberry.type
 class TokenRecords:
     """The token records under this server's logging.directory: the files and
-    bytes there (found at boot, plus those written since; nothing deletes
-    them), and the records that could not be written since boot. ``bytes`` is a
-    float: a GraphQL Int ends at 2 GB."""
+    bytes there and the day of the oldest (YYYYMMDD, null with no file), as
+    found at boot plus those written since; nothing deletes them. And the
+    records that could not be written since boot. ``bytes`` is a float: a
+    GraphQL Int ends at 2 GB."""
 
     files: int
     bytes: float
     failures: int
+    oldest: Optional[str] = None
 
 
 @strawberry.type
@@ -894,9 +896,10 @@ class CompletionResponse:
     history_tokens_dropped: int = 0
     history_replay_tokens: int = 0
     # The generation's token record (generation.token_record), a file on the
-    # serving host. Null when the config keeps none, for a tool reply (several
-    # generations) and for a remote provider's. An aborted generation's comes
-    # in the error's extensions (``token_record``).
+    # serving host. Null when the config turns it off, for a remote provider's,
+    # and for a tool reply, whose rounds have one each: the tokenRecords query
+    # finds those by the request's id. An aborted generation's comes in the
+    # error's extensions (``token_record``).
     token_record: Optional[TokenRecord] = None
 
 
@@ -933,12 +936,13 @@ class RawCompletionResponse:
 
 @strawberry.type
 class CompletionChunk:
-    """Streaming completion chunk. A streamed reply's token record is written
-    like any other and is not referred to here: the server's log line and the
-    file's header name its request."""
+    """Streaming completion chunk."""
 
     text: str
     is_complete: bool
+    # The closing chunk's alone: the reply's token record (see
+    # CompletionResponse). Null on a tool stream: ask tokenRecords.
+    token_record: Optional[TokenRecord] = None
 
 
 @strawberry.type
@@ -1553,6 +1557,17 @@ class Query:
 
         rows = view(request_id, tail=tail, include_recent=recent)
         return [GenerationPeek(**row) for row in rows]
+
+    @strawberry.field
+    def token_records(self, request_id: str) -> List[TokenRecord]:
+        """The token records written for a request since this server began, one
+        a generation and in order: a tool reply's rounds, a cancelled
+        request's, a session's turns (by the session's id). For the most recent
+        few thousand requests (token_record.INDEXED_REQUESTS); empty for one it
+        does not know."""
+        from inference.token_record import records_of
+
+        return [_token_record(ref) for ref in records_of(request_id)]
 
     @strawberry.field
     def runaway_capture(self, request_id: str) -> RunawayCaptureResponse:
@@ -2234,14 +2249,21 @@ class Subscription:
         # as on the non-streaming query). The streaming path took no
         # reasoning level at all until 2026-12-04.
         extra = {} if use_tools else {"effort": effort}
+        kept: list = []  # the reply's token record, given before the last piece
         async for text, is_complete in stream_fn(
             prompt=request.prompt,
             max_tokens=request.max_tokens,
             temperature=request.temperature,
             grammar=request.grammar,
+            request_id=request.request_id,
+            on_record=kept.append,
             **extra,
         ):
-            yield CompletionChunk(text=text, is_complete=is_complete)
+            yield CompletionChunk(
+                text=text,
+                is_complete=is_complete,
+                token_record=_token_record(kept[-1]) if is_complete and kept else None,
+            )
 
     @strawberry.subscription
     async def session_turn(
@@ -2275,7 +2297,11 @@ class Subscription:
             effort=effort,
         ):
             yield CompletionChunk(text=chunk, is_complete=False)
-        yield CompletionChunk(text="", is_complete=True)
+        yield CompletionChunk(
+            text="",
+            is_complete=True,
+            token_record=_token_record(mgr.last_token_record(request.session_id)),
+        )
 
     @strawberry.subscription
     async def session_events(

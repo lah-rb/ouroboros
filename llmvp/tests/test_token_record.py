@@ -660,6 +660,50 @@ async def test_a_requests_records_are_found_by_its_id(tmp_path):
     assert sorted(x["path"] for v in got.values() for x in v) == sorted(paths)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [True, False])
+async def test_a_streams_request_id_reaches_every_generation(monkeypatch, tools):
+    """What the records of a streamed reply are found by: each round's of a tool reply, and the one of a plain stream,
+    whose reference is handed over as well."""
+    import core.inference as inference
+    from conftest import ToolStreamBackend, prepare_tool_loop
+
+    asked, call = [], '<tool_call>{"name": "x", "parameters": {}}</tool_call>'
+
+    class Backend(ToolStreamBackend):
+        _last_token_record = "the reference"
+
+        def generate_stream_async(self, *, options, **kw):
+            asked.append(options.request_id)
+            return super().generate_stream_async(options=options, **kw)
+
+    backend = Backend([call, "done"] if tools else ["done"])
+    prepare_tool_loop(monkeypatch, backend)
+    if not tools:
+        from inference.generate_options import GenerateOptions
+
+        inference.config.tools.enabled = False
+        plan = SimpleNamespace(
+            backend=backend, prompt_tokens=[1], max_tokens=9, temperature=0.0,
+            point=None, renderer=None,
+        )  # fmt: skip
+
+        async def prepare(*a, **k):
+            return plan
+
+        monkeypatch.setattr(inference, "_prepare_text", prepare)
+        monkeypatch.setattr(inference, "_gen_options", lambda *a, **k: GenerateOptions())  # fmt: skip
+        monkeypatch.setattr(inference, "_get_delimiter", lambda: "")
+    kept = []
+    stream = inference.stream_tool_completion(
+        "q", request_id="ouro-9", on_record=kept.append
+    )
+    said = "".join([text async for text, _last in stream])
+    assert said.strip() == "done"
+    assert asked == ["ouro-9"] * (2 if tools else 1)
+    assert kept == ([] if tools else ["the reference"])
+
+
 def test_the_index_forgets_the_oldest_requests(tmp_path, monkeypatch):
     from inference import token_record as tr
 

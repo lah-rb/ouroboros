@@ -1497,6 +1497,13 @@ class SessionManager:
         )
         return gen
 
+    def last_token_record(self, session_id: str) -> Any:
+        """The token record's reference of the session's last turn
+        (token_record.TokenRecordRef), or None: the streamed turn's closing
+        chunk carries it, as the whole turn's reply does (stash_telemetry)."""
+        session = self._sessions.get(session_id)
+        return getattr(getattr(session, "instance", None), "_last_token_record", None)
+
     async def session_turn_complete(
         self,
         session_id: str,

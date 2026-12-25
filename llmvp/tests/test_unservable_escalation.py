@@ -161,7 +161,10 @@ class TestTheBackendStopsTheProcess:
         from inference.batched_engine import PersonaHead
 
         b = LlamaCppBackend(
-            make_config(model_extra={"n_ctx": 32768, "model_max_context": 8192}),
+            make_config(
+                model_extra={"n_ctx": 32768, "model_max_context": 8192},
+                generation_extra={"token_record": False},  # no vocabulary here
+            ),
             resident_name="paddle-ocr-vl",
         )
         b._primary_instance = SimpleNamespace(

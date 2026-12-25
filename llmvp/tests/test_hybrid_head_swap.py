@@ -163,7 +163,7 @@ def swap_backend(*, key=True, strategy="hybrid_batched", family="inkling", **mod
             thinking_available=True,
             **model,
         ),
-        generation=SimpleNamespace(),
+        generation=SimpleNamespace(token_record=False),  # no vocabulary here
         logging=SimpleNamespace(),
         personas={},
     )

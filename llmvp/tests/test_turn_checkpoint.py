@@ -520,7 +520,7 @@ def _backend(monkeypatch, *, restricted, drops, primary, dflash=False, seats=4):
             resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=seats),
             app=SimpleNamespace(backend_timeout=0.2),
             model=SimpleNamespace(**model),
-            generation=SimpleNamespace(),
+            generation=SimpleNamespace(token_record=False),  # no vocabulary
             logging=SimpleNamespace(),
             personas={},
         ),

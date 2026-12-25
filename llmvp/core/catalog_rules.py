@@ -345,12 +345,6 @@ def _backend_timeout(cfg: C.Config, raw: dict) -> Optional[str]:
     return None
 
 
-def _token_record(cfg: C.Config, raw: dict) -> Optional[str]:
-    if not cfg.generation.token_record:
-        return "generation.token_record is off"
-    return None
-
-
 STREAMED_CHECKLIST: tuple[ChecklistItem, ...] = (
     ChecklistItem(
         "ouro_bundle",
@@ -428,13 +422,6 @@ STREAMED_CHECKLIST: tuple[ChecklistItem, ...] = (
         "S5",
         ("app.backend_timeout",),
         _backend_timeout,
-    ),
-    ChecklistItem(
-        "token_record",
-        "generation.token_record: true",
-        "S5",
-        ("generation.token_record",),
-        _token_record,
     ),
 )
 

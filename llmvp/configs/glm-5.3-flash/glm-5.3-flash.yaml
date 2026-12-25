@@ -105,7 +105,6 @@ generation:
   # DOWN per step against a 0.7 base, to 0.07-0.42, and no profile on the card is below 0.95.
   temperature_floor: 0.7
   streaming_default: true
-  token_record: true  # every streamed model (reference.yaml S5; 2026-12-25)
 
 knowledge:
   tokens_bin: "./data/glm-5.3-flash.tokens.bin"

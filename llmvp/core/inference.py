@@ -13,7 +13,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, replace
-from typing import Any, AsyncGenerator, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Callable, List, Optional, Tuple
 
 # Local imports
 from core.config import ActiveConfigView, get_config
@@ -85,8 +85,9 @@ class CompletionOutcome:
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
     # The generation's token record (generation.token_record): a sidecar file
-    # on this host. None when the config keeps none, or it could not be written
-    # (an ERROR in the log). Its token count is generated_tokens.
+    # on this host. None when the config keeps none, when it could not be
+    # written (an ERROR in the log), and for a tool reply, whose rounds have one
+    # each (token_record.records_of). Its token count is generated_tokens.
     token_record: Optional[TokenRecordRef] = None
 
     @property
@@ -1230,6 +1231,8 @@ def stream_completion(
     grammar: Optional[str] = None,
     effort: Optional[int] = None,
     times: Optional[PairTimes] = None,
+    request_id: Optional[str] = None,
+    on_record: Optional[Callable[[TokenRecordRef], None]] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
     Run a streaming completion.
@@ -1244,6 +1247,11 @@ def stream_completion(
         times: The pair's times, when the caller keeps them and writes the
             pair's log line itself (core/pair_times.py); else made and
             written here.
+        request_id: The caller's id, as run_completion's: what health and
+            peek name the generation by, and what finds its token record
+            (inference/token_record.py records_of).
+        on_record: Called with the reference of the generation's token
+            record, when it kept one, before the closing piece ("", True).
 
     Yields:
         Tuple of (text_chunk, is_complete)
@@ -1256,7 +1264,16 @@ def stream_completion(
     own = times is None
     times = times or PairTimes(prompt or "", "stream")
     return _pair_stream(
-        _stream_plain(prompt, max_tokens, temperature, grammar, effort, times),
+        _stream_plain(
+            prompt,
+            max_tokens,
+            temperature,
+            grammar,
+            effort,
+            times,
+            request_id,
+            on_record,
+        ),
         times,
         own,
     )
@@ -1269,6 +1286,8 @@ async def _stream_plain(
     grammar: Optional[str],
     effort: Optional[int],
     times: PairTimes,
+    request_id: Optional[str],
+    on_record: Optional[Callable[[TokenRecordRef], None]],
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_completion's stream, before the pair's line is seen to.
     ``effort``: already parsed by the caller (formats/effort.py parse_effort)."""
@@ -1304,8 +1323,9 @@ async def _stream_plain(
             prompt_tokens=plan.prompt_tokens,
             max_tokens=plan.max_tokens,
             temperature=plan.temperature,
-            options=_gen_options(
-                plan.point, plan.renderer, effort=effort, grammar=grammar
+            options=replace(
+                _gen_options(plan.point, plan.renderer, effort=effort, grammar=grammar),
+                request_id=str(request_id or ""),
             ),
         ):
             if wrote_from is None:
@@ -1381,6 +1401,9 @@ async def _stream_plain(
                 mode="stream",
                 extra={"thinking": _think[:200_000]} if _think else None,
             )
+        record = getattr(instance, "_last_token_record", None)
+        if on_record is not None and record is not None:
+            on_record(record)
         yield ("", True)
 
     finally:
@@ -2001,6 +2024,8 @@ def stream_tool_completion(
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
     times: Optional[PairTimes] = None,
+    request_id: Optional[str] = None,
+    on_record: Optional[Callable[[TokenRecordRef], None]] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
     Streaming completion with inline tool detection.
@@ -2019,13 +2044,21 @@ def stream_tool_completion(
 
     ``times``: the pair's times, when the caller keeps them and writes the
     pair's log line itself (core/pair_times.py); else made and written here.
+
+    ``request_id`` labels every round. ``on_record`` is stream_completion's, on
+    the fallback alone: a tool reply is several generations, each with a token
+    record of its own, and the request's id finds them (token_record.records_of).
     """
     if config.tools.enabled:
         _refuse_tool_grammar(grammar)
     own = times is None
     times = times or PairTimes(prompt or "", "stream-tool")
     return _pair_stream(
-        _stream_tool(prompt, max_tokens, temperature, grammar, times), times, own
+        _stream_tool(
+            prompt, max_tokens, temperature, grammar, times, request_id, on_record
+        ),
+        times,
+        own,
     )
 
 
@@ -2035,12 +2068,20 @@ async def _stream_tool(
     temperature: Optional[float],
     grammar: Optional[str],
     times: PairTimes,
+    request_id: Optional[str],
+    on_record: Optional[Callable[[TokenRecordRef], None]],
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_tool_completion's stream, before the pair's line is seen to."""
     tools_cfg = config.tools
     if not tools_cfg.enabled:
         plain = stream_completion(
-            prompt, max_tokens, temperature, grammar=grammar, times=times
+            prompt,
+            max_tokens,
+            temperature,
+            grammar=grammar,
+            times=times,
+            request_id=request_id,
+            on_record=on_record,
         )
         try:
             async for chunk in plain:
@@ -2055,7 +2096,9 @@ async def _stream_tool(
     # Conversation turns for multi-round tool use
     messages: list = [{"role": "user", "content": _with_question_notes(prompt)}]
     seat = _ToolSeat(times)
-    rounds = _stream_tool_rounds(prompt, messages, seat, max_tokens, temperature)
+    rounds = _stream_tool_rounds(
+        prompt, messages, seat, max_tokens, temperature, request_id
+    )
     try:
         async for piece in rounds:
             yield piece
@@ -2075,6 +2118,7 @@ async def _stream_tool_rounds(
     seat: "_ToolSeat",
     max_tokens: int,
     temperature: float,
+    request_id: Optional[str],
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_tool_completion's rounds, on one seat (see _ToolSeat)."""
     from tools.protocol import (
@@ -2112,6 +2156,7 @@ async def _stream_tool_rounds(
         options = replace(
             _gen_options(None, renderer, tokenizer=tokenizer),
             static_in_prompt=static_in_prompt,
+            request_id=str(request_id or ""),
         )
 
         # The round's prompt fits, and so does its generation beside it.

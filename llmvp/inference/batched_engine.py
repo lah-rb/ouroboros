@@ -679,12 +679,20 @@ class SeqSlot:
     _last_decode_s: float = 0.0
     # The temperature the last stream actually sampled at (None until one ran).
     _last_temperature: Optional[float] = None
-    # The last stream's token record (inference/token_record.py TokenRecordRef),
-    # None where the config keeps none or it could not be written.
-    _last_token_record: Any = None
+    # The last stream's token record as it is kept (token_record.TokenRecorder),
+    # None where the config keeps none. The recorder, not its reference: the
+    # writer's thread sets that one, and an abandoned stream's may come after
+    # the seat went to another request (2026-12-25).
+    _last_record: Any = None
     # Engine backref (set at seat creation) — lets session-layer KV surgery
     # route through the decode thread without knowing about the engine.
     _engine_ref: Any = field(default=None, repr=False)
+
+    @property
+    def _last_token_record(self) -> Any:
+        """The last stream's token_record.TokenRecordRef, there once the stream
+        has ended; None when no record is kept or it could not be written."""
+        return self._last_record.ref if self._last_record is not None else None
 
     def kv_end(self, pos: Optional[int] = None) -> int:
         """The last position this seat's KV holds when the seat holds
@@ -1154,6 +1162,19 @@ class HeadSplice(Enum):
     REPLAYED = "replayed"
 
 
+#: How a token record says its stream ended, where the engine's own end reasons
+#: (completed, length, abandoned, ...) do not: a failure, and a guard's abort.
+_RECORD_FAILED = "failed"
+_RECORD_DEGENERATE = "degenerate"
+
+
+def _record_reason(reason: Optional[str], error: Optional[BaseException]) -> str:
+    if error is None:
+        return reason or "completed"
+    degenerate = isinstance(error, CodedError) and error.code == DEGENERATE
+    return _RECORD_DEGENERATE if degenerate else _RECORD_FAILED
+
+
 class BatchedEngine:
     """Owns the single context's decode thread and all seq lifecycle."""
 
@@ -1351,6 +1372,10 @@ class BatchedEngine:
             self._wake.notify_all()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
+        if self.options.token_records is not None:
+            # The replies waiting on their record, and the vocabulary its
+            # writer reads: both before the caller frees the model.
+            self.options.token_records.stop()
         # The model's capacity goes with its engine (inference/capacity.py,
         # rule 5): until 2026-12-21 an unloaded secondary's last snapshot,
         # one stream live, stood as the server's. _publish_capacity is a
@@ -1890,7 +1915,7 @@ class BatchedEngine:
             # exactly like the pool. Reaching here is a wiring bug.
             req.out.finish(RuntimeError("StreamRequest without a seat"))
             return
-        slot._last_token_record = None  # never the seat's last request's
+        slot._last_record = None  # never the seat's last request's
         refusal = self._checkpoint_refusal(req)
         if refusal is not None:
             req.out.finish(ValueError(refusal))
@@ -1991,7 +2016,7 @@ class BatchedEngine:
             req.out.finish(ValueError("empty dynamic prompt"))
             return
         if self.options.token_records is not None:
-            s.record = self._open_record(s)
+            s.record = slot._last_record = self._open_record(s)
         self._streams[stream_id] = s
         slot.streams_seen += 1
         logger.info(
@@ -2446,8 +2471,9 @@ class BatchedEngine:
     # step 4), so the record is taken there: a plain stream's one row a step,
     # a drafted step's rows in turn, a grammar's and the ban samplers' (they
     # act on the sampler's copy; the context's logits stay the model's). Every
-    # way a stream ends goes through _close_record BEFORE its bridge finishes,
-    # because the consumer reads the seat's _last_* as soon as it does.
+    # way a stream ends goes through _finish, which has the record written BEFORE
+    # the bridge finishes: the consumer reads the seat's _last_* as soon as it
+    # does.
 
     def _open_record(self, s: "StreamState") -> Any:
         slot, req, store = s.slot, s.req, self.options.token_records
@@ -2475,6 +2501,8 @@ class BatchedEngine:
         """``tok``, just sampled at batch row ``row``, into the record. The
         row's logits are the context's until its next decode; they are read in
         place. A read that fails breaks the record, never the decode."""
+        if s.record.not_recorded is not None:
+            return
         try:
             logits = self._llama._ctx.logits_ith(row)
         except Exception as exc:  # noqa: BLE001 — see the docstring
@@ -2482,27 +2510,37 @@ class BatchedEngine:
             return
         s.record.add(logits, tok)
 
-    def _close_record(
-        self, s: "StreamState", reason: str, error: Optional[BaseException]
-    ) -> Optional[BaseException]:
-        """Write the stream's record, if it keeps one, and leave the reference
-        on the seat. Returns the error the stream ends with: ``error``, or what
-        kept the record from being written where the store is strict and the
-        stream had none."""
+    def _finish(
+        self,
+        s: "StreamState",
+        error: Optional[BaseException] = None,
+        reason: str = _RECORD_FAILED,
+        own_error: bool = False,
+    ) -> None:
+        """End the stream's bridge: a reply, or ``error``. Its record, if it
+        keeps one, is written first; the writer's thread does both, so this
+        returns at once. ``own_error``: the error object is this stream's
+        alone, and carries the reference to the client in its extensions: an
+        aborted call returns no text, and it is the one whose odds are most
+        wanted."""
         record, s.record = s.record, None
         if record is None:
-            return error
-        try:
-            s.slot._last_token_record = self.options.token_records.close(
-                record,
-                generated=len(s.completion_tokens),
-                reason=reason,
-                error=str(error) if error is not None else None,
-                by_end_token=s.ended_by_token,
-            )
-        except Exception as exc:  # noqa: BLE001 — a strict store's refusal
-            return error or exc
-        return error
+            s.req.out.finish(error)
+            return
+
+        def then(refused: Optional[BaseException]) -> None:
+            if own_error and isinstance(error, CodedError) and record.ref is not None:
+                error.data["token_record"] = record.ref.as_dict()
+            s.req.out.finish(error if error is not None else refused)
+
+        self.options.token_records.close(
+            record,
+            generated=len(s.completion_tokens),
+            reason=reason,
+            error=str(error) if error is not None else None,
+            by_end_token=s.ended_by_token,
+            then=then,
+        )
 
     def _consume_token(self, s: "StreamState", tok: int) -> bool:
         """One sampled token through the stream's hooks: EOG, pipeline, emit,
@@ -2751,20 +2789,11 @@ class BatchedEngine:
         except Exception:  # noqa: BLE001 — telemetry must never break decode
             pass
 
-        own_error = error
-        error = self._close_record(s, _record_reason(reason, error), error)
-        if isinstance(own_error, CodedError) and slot._last_token_record is not None:
-            # An aborted call returns no text, and it is the one whose odds are
-            # most wanted: its reference travels in the error's extensions.
-            own_error.data["token_record"] = slot._last_token_record.as_dict()
-
         if error is None:
             tail = s.pipeline.flush()
             if tail:
                 s.req.out.emit(tail)
-            s.req.out.finish()
-        else:
-            s.req.out.finish(error)
+        self._finish(s, error, _record_reason(reason, error), own_error=True)
 
         if slot.pinned:
             # Session seat: KV stays live; position advances to what was
@@ -2884,7 +2913,7 @@ class BatchedEngine:
                 f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
                 "the seat disagreed with the cache; retry lands on a clean seat"
             )
-            s.req.out.finish(self._close_record(s, _RECORD_FAILED, error))
+            self._finish(s, error)
         return keep
 
     def _member_lost(self) -> bool:
@@ -3026,7 +3055,7 @@ class BatchedEngine:
         for s in list(self._streams.values()):
             if s.phase is not StreamPhase.DONE:
                 s.phase = StreamPhase.DONE
-                s.req.out.finish(self._close_record(s, _RECORD_FAILED, error))
+                self._finish(s, error)
         self._streams.clear()
 
     def _answer_everyone_at_shutdown(self, error: BaseException) -> None:
@@ -3832,7 +3861,7 @@ class BatchedEngine:
         error = RetriableEngineError(
             f"seq {s.slot.seq}: {why}; retry lands on a clean seat"
         )
-        s.req.out.finish(self._close_record(s, _RECORD_FAILED, error))
+        self._finish(s, error)
         self._scrub_seat(s.slot, why)
 
     def _scrub_seat(self, slot: SeqSlot, why: str) -> None:
@@ -4308,19 +4337,6 @@ class BatchedEngine:
             "draft_split_steps": self.h_split_steps,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }
-
-
-#: How a token record says its stream ended, where the engine's own end reasons
-#: (completed, length, abandoned, ...) do not: a failure, and a guard's abort.
-_RECORD_FAILED = "failed"
-_RECORD_DEGENERATE = "degenerate"
-
-
-def _record_reason(reason: Optional[str], error: Optional[BaseException]) -> str:
-    if error is None:
-        return reason or "completed"
-    degenerate = isinstance(error, CodedError) and error.code == DEGENERATE
-    return _RECORD_DEGENERATE if degenerate else _RECORD_FAILED
 
 
 def _degenerate_error(reason: str, tokens_generated: int) -> BaseException:

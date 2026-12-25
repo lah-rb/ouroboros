@@ -590,9 +590,6 @@
 #   cache_strategy: windowed_batched (SWA, with swa_full: false) or
 #   hybrid_batched (recurrent) · flow_kv_cache: false
 #   max_concurrent_requests: 1 · app.backend_timeout ≥ 1800
-#   generation.token_record: true (the operator, 2026-12-25: a streamed
-#   model's turns are too dear to measure again; what each token's odds were
-#   is kept beside it)
 # • n_ctx is the KV pool, a memory choke; model_max_context is the trained
 #   context, the window (the GGUF header's <arch>.context_length). They move
 #   apart: a variant that changes the pool changes n_ctx alone, and the
@@ -2032,21 +2029,27 @@ generation:
   # for every token written, the 20 most likely tokens as the model gave them
   # (before the grammar and every sampler stage), the normaliser, the written
   # token's own log-probability and rank, and three tokens recorded whatever
-  # their rank (end of turn, end of thinking, code fence). Default: false; true
-  # for every streamed model (S5).
+  # their rank (end of turn, end of thinking, code fence). DEFAULT: TRUE for
+  # every model (the operator, 2026-12-25: "I would make sure it has a flag to
+  # flip off, but default on like the other history tracking measures."), so
+  # what a config states is `false`, with its reason beside it.
   # WHERE: <logging.directory>/token_records/<day>/, one .npz a generation, on
-  # the SERVING host. The reply carries its path, sha256 and token count
-  # (tokenRecord), Ouroboros stores them with the turn, and `ouroboros.py
-  # history show <turn> --tokens`, run on that host, prints it.
-  # COST: 188 bytes a token plus the prompt's ids and the texts of the ids
-  # used, and about a millisecond of one core a token at a 152,576-token
-  # vocabulary, on the decode thread. NOTHING DELETES THEM: health's
-  # tokenRecords says how many files and bytes there are.
-  # COVERS text completions and session turns, drafted or grammar-held ones
-  # included. Refused, by name, beside model.mmproj_path (an image's rows have
-  # no token ids) and tools.enabled (one reply is several generations). A
-  # streamed reply's file is written, but its chunks do not refer to it.
-  token_record: false
+  # the SERVING host (logging.enabled is the interaction log's switch, not this
+  # one's). The reply carries its path, sha256 and token count (tokenRecord; a
+  # stream's last chunk), Ouroboros stores them with the turn, and
+  # `ouroboros.py history show <turn> --tokens`, run on that host, prints it.
+  # The tokenRecords(requestId) query finds the rest: a tool reply's rounds, a
+  # cancelled request's.
+  # COST: one copy of the logits a token on the decode thread, the arithmetic
+  # on a thread beside it; 188 bytes a token, the prompt's ids (4 bytes each)
+  # and the texts of the ids used. NOTHING DELETES THEM: health's tokenRecords
+  # says how many files and bytes there are and how old the oldest is.
+  # COVERS text completions and session turns, drafted and grammar-held ones,
+  # and each round of a tool reply. An image request's file says in its header
+  # that it was not recorded, and why (an image's rows have no token id). With
+  # images in the pinned head (knowledge.images) that is every request, and
+  # such a config must state `false`: it is refused, by name, when it does not.
+  token_record: true
 
   # ── Degeneration retry (core/session_manager.py) ────────────────────────
   # [O] Type: bool — when a SESSION turn aborts via

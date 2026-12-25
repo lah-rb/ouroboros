@@ -306,10 +306,13 @@ class FakeGenLlama:
 def make_generate_backend(config=None):
     """A real ``LlamaCppBackend`` that never loads a model — for driving
     ``generate_stream_sync`` (the private vision path's generation) against a
-    ``FakeGenLlama``."""
+    ``FakeGenLlama``. That loop keeps no token record and refuses a config
+    that does not say so, so ``config`` is made to."""
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
-    backend = LlamaCppBackend(config or make_config())
+    config = config or make_config()
+    config.generation.token_record = False
+    backend = LlamaCppBackend(config)
     backend._resident_static_len = 0
     # initialize() opens the readiness gate; generation_guard waits on it.
     backend._ready_event.set()
@@ -1029,7 +1032,9 @@ def seat_backend():
             context_refresh_seconds=1800,
             context_refresh_drain_s=0.0,
         ),
-        generation=SimpleNamespace(),  # the schema's defaults
+        # the schema's defaults, but for the token record: there is no vocabulary
+        # here to resolve its always-recorded tokens in
+        generation=SimpleNamespace(token_record=False),
     )
     be = LlamaCppBackend(schema_config(config))
     be._ready_event.set()

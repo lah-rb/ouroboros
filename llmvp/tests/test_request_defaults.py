@@ -90,6 +90,9 @@ class _SessionManager:
         self.calls.append(kwargs)
         yield "chunk"
 
+    def last_token_record(self, session_id):
+        return None
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(

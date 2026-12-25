@@ -1,7 +1,8 @@
 """The token record: what the model thought at every position it wrote (the operator, 2026-12-25: "Go, build the top
 20 record with token ids").
 
-With ``generation.token_record`` on, the batched engine keeps one record a generation: for every token it samples, the
+``generation.token_record`` is on by default ("default on like the other history tracking measures", the operator the
+same day); false turns it off. The batched engine then keeps one record a generation: for every token it samples, the
 TOP_K most likely tokens AS THE MODEL GAVE THEM (the row's logits before the grammar and every sampler stage:
 temperature 1, whole vocabulary), and for the turn, the exact token ids the model was fed and wrote. So afterwards the
 odds the served model (its routing lean, its split and all) gave a token can be read, not measured again from
@@ -32,11 +33,23 @@ it holds the prompt. An uncompressed numpy ``.npz`` (``np.load``, no pickle) of
 
 The header: ``layout`` (LAYOUT), ``created``, ``request_id``, ``stream_id``, ``model`` (what was served), ``n_vocab``,
 ``top_k``, ``always`` ([{name, text, id, why}]), ``prompt`` ({tokens, cached, head}), ``max_tokens``, ``sampler`` (the
-request's chain: batched_engine.sampling_settings), ``generated`` and ``end`` ({reason, error, by_end_token}).
+request's chain: batched_engine.sampling_settings), ``generated``, ``end`` ({reason, error, by_end_token}) and
+``not_recorded``.
+
+NOT RECORDED. An image's rows are embeddings: they have no token id, so a prompt that holds one cannot be told. The
+file of such a request says why in ``header.not_recorded`` (else null) and holds no prompt ids and no rows: all of a
+generation or none of it. ``generated`` is still the reply's count; the reference's ``tokens`` is 0.
 
 THE COUNT. ``generated`` is the reply's generated token count, and it equals the rows, less the end-of-generation
 token's own row when ``end.by_end_token`` (the reply does not count that token). ``TokenRecordStore.close`` holds the
 two against each other: a record that would skip a token is an error and is NOT written.
+
+THE WRITER'S THREAD. The decode thread waits for no arithmetic: ``TokenRecorder.add`` copies the row's logits (the
+context's own are the next decode's a moment later) into one of BUFFERS buffers and queues it. One thread a store does
+the rest in the order it was queued: a token's row, and at a generation's end its file and THEN the release of its
+reply (``close``'s ``then``), so whoever has the reply can read the file. With every buffer waiting, the decode thread
+waits for one: the record never falls behind without bound. Measured 2026-12-25 on one efficiency core, 152,576 tokens
+of vocabulary: 0.05 ms a token on the decode thread (0.70 when it did the arithmetic itself) and 0.55 on the writer's.
 
 THE AS-SAMPLED PROBABILITY can be worked out from a row and ``header.sampler`` where the chain keeps no token outside
 the row's TOP_K (a top_k of at most 20, or a top_p / min_p that cuts inside them) and no grammar or ban acted.
@@ -49,8 +62,11 @@ import io
 import json
 import logging
 import os
+import queue
+import threading
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -64,6 +80,13 @@ LAYOUT = "llmvp-token-record/1"
 TOP_K = 20
 #: The sidecars' folder under the server's logging.directory.
 DIRECTORY = "token_records"
+#: Rows that may wait for the writer: a decode step of 64 streams (39 MB at 152,576 tokens of vocabulary, allocated as
+#: they are first needed).
+BUFFERS = 64
+#: Seconds the decode thread waits for a buffer before it gives a record up: the writer is dead or its disk is.
+BUFFER_WAIT_S = 30.0
+#: The requests whose references this process keeps for ``records_of``.
+INDEXED_REQUESTS = 4096
 
 
 class TokenRecordError(RuntimeError):
@@ -125,81 +148,128 @@ def resolve_always(
     return out
 
 
-def top_of(logits: np.ndarray, scratch: np.ndarray) -> tuple:
+# {request id: the references written for it, in order}, the oldest request forgotten first. The process's: a request's
+# id does not say which model's store kept it.
+_index: "OrderedDict[str, List[TokenRecordRef]]" = OrderedDict()
+_index_lock = threading.Lock()
+
+
+def records_of(request_id: str) -> List[TokenRecordRef]:
+    """The records written for a request since this process began, in order: one a generation, so several for a reply
+    made of several (a tool reply's rounds, a session's turns under the session's id). What asks for a record that no
+    reply carried: a cancelled request's, a tool reply's."""
+    with _index_lock:
+        return list(_index.get(request_id, ()))
+
+
+def _index_record(request_id: str, ref: TokenRecordRef) -> None:
+    with _index_lock:
+        _index.setdefault(request_id, []).append(ref)
+        _index.move_to_end(request_id)
+        while len(_index) > INDEXED_REQUESTS:
+            _index.popitem(last=False)
+
+
+#: The rows a vocabulary is folded into for the selection (top_of).
+_FOLD = 64
+
+
+def top_of(logits: np.ndarray, mask: np.ndarray) -> tuple:
     """(the TOP_K most likely ids, their logits, the log-sum-exp) of one row: likeliest first, ties by the lower id.
-    ``scratch`` (float32, the row's size) takes the one copy of the vocabulary this makes; ``logits`` is only read.
-    """
-    n = logits.shape[0]
-    np.copyto(scratch, logits)
-    scratch.partition(n - TOP_K)
-    ids = np.flatnonzero(logits >= scratch[n - TOP_K])
+    ``logits`` is the caller's own copy and is USED UP; ``mask`` (bool, the row's size) is scratch.
+
+    The selection sorts no vocabulary. Folded into _FOLD rows, the vocabulary has one maximum a column, and the
+    TOP_K-th largest of those is reached by at least TOP_K logits: all of the top is at or above it, and little else
+    is (0.03 ms, where a partition of the whole row takes 0.16)."""
+    columns = logits.shape[0] // _FOLD
+    if columns >= TOP_K:
+        bounds = logits[: columns * _FOLD].reshape(_FOLD, columns).max(axis=0)
+    else:
+        bounds = logits
+    at = bounds.shape[0] - TOP_K
+    threshold = np.partition(bounds, at)[at]
+    ids = np.flatnonzero(np.greater_equal(logits, threshold, out=mask))
     ids = ids[np.lexsort((ids, -logits[ids]))[:TOP_K]]
     values = logits[ids]
-    # the partitioned copy holds every logit still, and a sum does not ask their order
     peak = values[0]
-    np.subtract(scratch, peak, out=scratch)
-    np.exp(scratch, out=scratch)
-    return ids, values, float(peak) + float(np.log(scratch.sum(dtype=np.float64)))
+    np.subtract(logits, peak, out=logits)
+    np.exp(logits, out=logits)
+    return ids, values, float(peak) + float(np.log(logits.sum(dtype=np.float64)))
 
 
 class TokenRecorder:
     """One generation's record as it grows. ``add`` never raises into the decode loop, which would fail every stream
-    of the batch: what went wrong is kept (``broken``), and closing refuses the record.
-    """
+    of the batch: what went wrong is kept (``broken``), and closing refuses the record. ``not_recorded``: why this
+    request's file will hold no rows (module doc); ``add`` then does nothing. ``ref`` is set on the writer's thread
+    once the file is there, before the reply is released."""
 
     def __init__(self, store: "TokenRecordStore", header: dict, prompt_ids: np.ndarray):
         self.header = header
         self.prompt_ids = prompt_ids
         self.broken: Optional[str] = None
+        self.not_recorded: Optional[str] = None
+        self.ref: Optional[TokenRecordRef] = None
         self.n_vocab = 0
         self.n = 0
         self._store = store
         self._rows = np.empty(256, store.dtype)
 
     def add(self, logits: np.ndarray, token: int) -> None:
-        """The token just sampled from this row's logits (the context's own, not the sampler's copy)."""
-        if self.broken is not None:
+        """The token just sampled from this row's logits (the context's own, not the sampler's copy): they are copied
+        and queued (DECODE THREAD)."""
+        if self.broken is not None or self.not_recorded is not None:
             return
         try:
-            self._add(logits, int(token))
+            self._store.queue_row(self, logits, int(token))
         except Exception as exc:  # noqa: BLE001 — see the class doc
-            self.fail(f"token {self.n}: {type(exc).__name__}: {exc}")
+            self.fail(f"{type(exc).__name__}: {exc}")
 
     def fail(self, why: str) -> None:
         self.broken = self.broken or why
 
-    def _add(self, logits: np.ndarray, token: int) -> None:
+    def write_row(self, logits: np.ndarray, token: int, mask: np.ndarray) -> None:
+        """One token's row (writer's thread). ``logits``, this row's copy, is used up."""
+        store = self._store
         self.n_vocab = logits.shape[0]
-        ids, values, normaliser = top_of(logits, self._store.scratch(self.n_vocab))
+        written, always = logits[token], logits[store.always_ids]
+        rank = 1 + np.count_nonzero(np.greater(logits, written, out=mask))
+        ids, values, normaliser = top_of(logits, mask)
         if not np.isfinite(normaliser):
             raise TokenRecordError(f"the logits' normaliser is {normaliser}")
         if self.n == len(self._rows):
-            grown = np.empty(2 * self.n, self._store.dtype)
+            grown = np.empty(2 * self.n, store.dtype)
             grown[: self.n] = self._rows
             self._rows = grown
         row = self._rows[self.n]
         row["token"] = token
-        row["rank"] = 1 + np.count_nonzero(logits > logits[token])
-        row["logprob"] = logits[token] - normaliser
+        row["rank"] = rank
+        row["logprob"] = written - normaliser
         row["normaliser"] = normaliser
         row["top_ids"] = ids
         row["top_logprobs"] = values - normaliser
-        always, known = self._store.always_ids, self._store.always_known
-        row["always_logprobs"] = np.where(known, logits[always] - normaliser, np.nan)
+        row["always_logprobs"] = np.where(
+            store.always_known, always - normaliser, np.nan
+        )
         self.n += 1
 
     @property
     def rows(self) -> np.ndarray:
         return self._rows[: self.n]
 
+    def release(self) -> None:
+        """Drop the rows and the prompt: the seat holds this object until its next request."""
+        self._rows = self._rows[:0].copy()
+        self.prompt_ids = self.prompt_ids[:0].copy()
+
 
 class TokenRecordStore:
     """The sidecars one model's engine writes: their folder, what every one of them says of the model, and what has
     accumulated there. Nothing here deletes one (retention is the operator's to rule on, 2026-12-25).
 
-    ``piece_of``: an id's text as bytes, special tokens rendered. ``strict``: a record that cannot be written fails
-    its request (the tests); a server keeps the reply, logs an error and counts it. Used on the decode thread;
-    ``stats`` from any."""
+    ``piece_of``: an id's text as bytes, special tokens rendered (called on the writer's thread; it reads the
+    vocabulary, so ``stop`` comes before the model is freed). ``strict``: a record that cannot be written fails its
+    request (the tests); a server keeps the reply, logs an error and counts it. ``open``, ``queue_row`` and ``close``
+    are the decode thread's; ``stats`` and ``drain`` any's."""
 
     def __init__(
         self,
@@ -219,25 +289,70 @@ class TokenRecordStore:
         self.always_ids = np.array([a.id or 0 for a in self.always], np.int64)
         self._piece_of = piece_of
         self._pieces: Dict[int, bytes] = {}
-        self._scratch = np.empty(0, np.float32)
         self._failures = 0
         # counted once here and kept by each write: health is polled, the folder grows without bound
-        sizes = [p.stat().st_size for p in self.directory.glob("*/*.npz")]
-        self._files, self._bytes = len(sizes), sum(sizes)
-
-    def scratch(self, n_vocab: int) -> np.ndarray:
-        if self._scratch.shape[0] != n_vocab:
-            self._scratch = np.empty(n_vocab, np.float32)
-        return self._scratch
+        found = [
+            (p.parent.name, p.stat().st_size) for p in self.directory.glob("*/*.npz")
+        ]
+        self._files, self._bytes = len(found), sum(size for _day, size in found)
+        self._oldest = min((day for day, _size in found), default=None)
+        # the writer's thread (module doc), begun with the first job
+        self._thread: Optional[threading.Thread] = None
+        self._jobs: "queue.SimpleQueue" = queue.SimpleQueue()
+        self._free: "queue.SimpleQueue" = queue.SimpleQueue()
+        self._allocated = 0
+        self._stopped = False
+        self._mask = np.empty(0, bool)
 
     def stats(self) -> dict:
-        """The sidecars in the folder and their bytes (as found at boot, plus this engine's), and the records this
-        engine could not write."""
+        """The sidecars in the folder, their bytes and the day of the oldest (YYYYMMDD), as found at boot plus this
+        engine's (one deleted, or written by another process, since then is not seen); and the records this engine
+        could not write."""
         return {
             "files": self._files,
             "bytes": self._bytes,
             "failures": self._failures,
+            "oldest": self._oldest,
         }
+
+    # -- the writer's thread --------------------------------------------------
+
+    def _put(self, job: Callable, *args: Any) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(
+                target=self._work, name="token-records", daemon=True
+            )
+            self._thread.start()
+        self._jobs.put((job, args))
+
+    def _work(self) -> None:
+        while True:
+            job, args = self._jobs.get()
+            if job is None:
+                return
+            try:
+                job(*args)
+            except (
+                Exception
+            ):  # noqa: BLE001 — the next job's reply waits on this thread
+                log.exception("📼 the token records' writer")
+
+    def drain(self) -> None:
+        """Wait until everything queued so far is written and released."""
+        if self._thread is not None and self._thread.is_alive():
+            done = threading.Event()
+            self._jobs.put((done.set, ()))
+            done.wait()
+
+    def stop(self) -> None:
+        """Finish what is queued and end the thread. A generation closed after this goes without its record: the
+        vocabulary may be gone."""
+        self._stopped = True
+        if self._thread is not None and self._thread.is_alive():
+            self._jobs.put((None, ()))
+            self._thread.join()
+
+    # -- one generation -------------------------------------------------------
 
     def open(
         self,
@@ -277,8 +392,47 @@ class TokenRecordStore:
                 f"the seat is at position {cached} and knows {len(cached_ids)} ids"
             )
         elif ids.size and ids.min() < 0:
-            recorder.fail("the prompt holds rows with no token id (an image's)")
+            # BatchedEngine.MEDIA_SENTINEL stands where an image's rows are
+            recorder.not_recorded = (
+                "the prompt holds an image, whose rows have no token id"
+            )
+            recorder.prompt_ids = np.empty(0, np.int32)
         return recorder
+
+    def queue_row(
+        self, recorder: TokenRecorder, logits: np.ndarray, token: int
+    ) -> None:
+        """Hand the writer a copy of the row (DECODE THREAD)."""
+        if self._stopped:
+            raise TokenRecordError("the store has stopped")
+        try:
+            row = self._free.get_nowait()
+        except queue.Empty:
+            row = self._another_buffer(logits.shape[0])
+        np.copyto(row, logits)
+        self._put(self._row, recorder, row, token)
+
+    def _another_buffer(self, n_vocab: int) -> np.ndarray:
+        if self._allocated < BUFFERS:
+            self._allocated += 1
+            return np.empty(n_vocab, np.float32)
+        try:
+            return self._free.get(timeout=BUFFER_WAIT_S)
+        except queue.Empty:
+            raise TokenRecordError(
+                f"the writer freed no buffer in {BUFFER_WAIT_S:.0f} s"
+            ) from None
+
+    def _row(self, recorder: TokenRecorder, row: np.ndarray, token: int) -> None:
+        try:
+            if recorder.broken is None:
+                if self._mask.shape != row.shape:
+                    self._mask = np.empty(row.shape, bool)
+                recorder.write_row(row, token, self._mask)
+        except Exception as exc:  # noqa: BLE001 — see TokenRecorder
+            recorder.fail(f"token {recorder.n}: {type(exc).__name__}: {exc}")
+        finally:
+            self._free.put(row)
 
     def close(
         self,
@@ -288,39 +442,73 @@ class TokenRecordStore:
         reason: str,
         error: Optional[str],
         by_end_token: bool,
-    ) -> Optional[TokenRecordRef]:
-        """Write a generation that is over, however it ended: ``generated`` is the reply's count. None when the record
-        would be wrong or cannot be written (logged as an error and counted; raised by a strict store).
-        """
+        then: Callable[[Optional[TokenRecordError]], None] = lambda refused: None,
+    ) -> None:
+        """Have a generation that is over written, however it ended, after its last queued row. ``generated`` is the
+        reply's count. The reference is then on ``recorder.ref``, or None where the record would be wrong or cannot be
+        written (logged as an error and counted), and ``then`` is called, on the writer's thread, with what a strict
+        store refuses the request with."""
+        if self._stopped:
+            self.failed(
+                recorder.header["request_id"], TokenRecordError("the store has stopped")
+            )
+            then(None)
+            return
+        end = {"reason": reason, "error": error, "by_end_token": bool(by_end_token)}
+        self._put(self._close, recorder, int(generated), end, then)
+
+    def _close(
+        self,
+        recorder: TokenRecorder,
+        generated: int,
+        end: dict,
+        then: Callable[[Optional[TokenRecordError]], None],
+    ) -> None:
+        refused = None
+        try:
+            recorder.ref = self._write_whole(recorder, generated, end)
+        except TokenRecordError as exc:
+            refused = exc if self.strict else None
+        except Exception as exc:  # noqa: BLE001 — the reply was paid for
+            refused = TokenRecordError(str(exc)) if self.strict else None
+        finally:
+            recorder.release()
+            then(refused)
+
+    def _write_whole(
+        self, recorder: TokenRecorder, generated: int, end: dict
+    ) -> TokenRecordRef:
+        """The file of a generation that is over; what keeps it from being written is said and counted, and raised."""
         started = time.perf_counter()
+        request_id = recorder.header["request_id"]
         try:
             if recorder.broken is not None:
                 raise TokenRecordError(recorder.broken)
-            if recorder.n != generated + bool(by_end_token):
-                raise TokenRecordError(
-                    f"{recorder.n} rows for {generated} generated tokens"
-                    + (" and the end token" if by_end_token else "")
-                )
+            if recorder.not_recorded is None:
+                if recorder.n != generated + end["by_end_token"]:
+                    raise TokenRecordError(
+                        f"{recorder.n} rows for {generated} generated tokens"
+                        + (" and the end token" if end["by_end_token"] else "")
+                    )
             header = {
                 **recorder.header,
                 "n_vocab": recorder.n_vocab,
-                "generated": int(generated),
-                "end": {
-                    "reason": reason,
-                    "error": error,
-                    "by_end_token": bool(by_end_token),
-                },
+                "not_recorded": recorder.not_recorded,
+                "generated": generated,
+                "end": end,
             }
             ref, size = self._write(recorder, header)
-        except Exception as exc:  # noqa: BLE001 — the reply was paid for
-            self.failed(recorder.header["request_id"], exc)
-            return None
+        except Exception as exc:
+            self.failed(request_id, exc)
+            raise
         self._files += 1
         self._bytes += size
+        self._oldest = self._oldest or Path(ref.path).parent.name
+        _index_record(request_id, ref)
         log.info(
-            "📼 token record of request %s: %d tokens, %.1f KB in %.0f ms → %s",
-            recorder.header["request_id"],
-            generated,
+            "📼 token record of request %s: %s, %.1f KB in %.0f ms → %s",
+            request_id,
+            recorder.not_recorded or f"{generated} tokens",
             size / 1e3,
             (time.perf_counter() - started) * 1e3,
             ref.path,
@@ -328,7 +516,7 @@ class TokenRecordStore:
         return ref
 
     def failed(self, request_id: str, exc: Exception) -> None:
-        """A generation goes without its record: an ERROR and a count, and in a strict store the request's failure."""
+        """A generation goes without its record: an ERROR and a count."""
         self._failures += 1
         log.error(
             "📼 NO token record for request %s: %s: %s",
@@ -336,15 +524,17 @@ class TokenRecordStore:
             type(exc).__name__,
             exc,
         )
-        if self.strict:
-            raise TokenRecordError(str(exc)) from exc
 
     def _write(self, recorder: TokenRecorder, header: dict) -> tuple:
         rows = recorder.rows
-        known = [a.id for a in self.always if a.id is not None]
         used = np.unique(
             np.concatenate(
-                [recorder.prompt_ids, rows["token"], rows["top_ids"].ravel(), known]
+                [
+                    recorder.prompt_ids,
+                    rows["token"],
+                    rows["top_ids"].ravel(),
+                    self.always_ids[self.always_known],
+                ]
             ).astype(np.int32)
         )
         texts = [self._piece(t) for t in used.tolist()]
@@ -373,7 +563,8 @@ class TokenRecordStore:
             part.unlink(missing_ok=True)
             raise
         digest = hashlib.sha256(data).hexdigest()
-        return TokenRecordRef(str(path), digest, header["generated"]), len(data)
+        tokens = 0 if recorder.not_recorded else header["generated"]
+        return TokenRecordRef(str(path), digest, tokens), len(data)
 
     def _piece(self, token: int) -> bytes:
         text = self._pieces.get(token)
@@ -396,7 +587,7 @@ class TokenRecord:
 
     @property
     def generated(self) -> int:
-        """The reply's generated tokens: the rows, less the end token's own."""
+        """The reply's generated tokens: the rows, less the end token's own (``header.not_recorded``: no rows)."""
         return int(self.header["generated"])
 
     def piece(self, token: int) -> bytes:

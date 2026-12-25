@@ -173,6 +173,8 @@ class TestConfig:
 
         base = make_config().model_dump()
         base["knowledge"]["images"] = True
+        # an image ahead of every prompt: such a config states it (2026-12-25)
+        base["generation"]["token_record"] = False
         base["model"]["mmproj_path"] = mmproj
         return Config.model_validate(base)
 

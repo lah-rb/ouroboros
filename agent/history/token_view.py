@@ -21,8 +21,8 @@ def read_turn_record(turn: dict) -> Any:
     if not path:
         raise ValueError(
             f"turn {turn['turn_id']} has no token record: the config that served "
-            "it does not keep them (generation.token_record), or could not write "
-            "it (an ERROR in the server's log)"
+            "it turns them off (generation.token_record: false), or it could not "
+            "be written (an ERROR in the server's log)"
         )
     lib = llmvp_lib("inference/token_record")
     try:
@@ -74,6 +74,8 @@ def format_record(
         f"{'pos':>6} {'id':>7}  {'text':<16} {'prob':>8} {'rank':>6}  "
         "likeliest | always recorded",
     ]
+    if h["not_recorded"]:
+        return "\n".join([*lines[:2], f"NOT RECORDED: {h['not_recorded']}"])
     shown = 0
     for at in range(len(rows))[span]:
         row = rows[at]

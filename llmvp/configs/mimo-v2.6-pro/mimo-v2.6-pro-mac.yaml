@@ -85,7 +85,6 @@ generation:
   min_p: 0.0
   repeat_penalty: 1.0
   streaming_default: true
-  token_record: true  # every streamed model (reference.yaml S5; 2026-12-25)
 
 knowledge:
   tokens_bin: "./data/mimo-v2.6-pro-mac.tokens.bin"
