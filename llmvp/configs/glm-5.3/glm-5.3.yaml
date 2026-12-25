@@ -104,6 +104,7 @@ generation:
   # The onboarding floor (reference.yaml step 2): Ouroboros scales temperature DOWN per step against a 0.7 base.
   temperature_floor: 0.7
   streaming_default: true
+  token_record: true  # every streamed model (reference.yaml S5; 2026-12-25)
 
 knowledge:
   # its own head cache: the cache is judged stale by file times only (ops note, 2026-12-07)
