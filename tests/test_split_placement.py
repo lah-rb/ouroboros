@@ -236,7 +236,8 @@ def test_a_placement_is_carried_over_to_another_model_of_the_shape(
 
 def test_a_placement_from_a_calibration_passs_counts(model_dir, tmp_path):
     """llama-imatrix's use counts in place of a routing log: the most used experts within the budget, and the counts as
-    the follow table. A file that is not whole tokens of different experts is refused."""
+    the follow table. A file that is not whole tokens of different experts is refused.
+    """
     counts = {1: [9, 1, 8, 1, 1, 0, 0, 0], 2: [0, 0, 1, 1, 1, 7, 10, 0]}
     path, out = tmp_path / "m.experts.tsv", tmp_path / "p.json"
     path.write_text("".join(f"{b}\t" + "\t".join(map(str, c)) + "\n" for b, c in counts.items()))  # fmt: skip
