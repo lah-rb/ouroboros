@@ -447,6 +447,8 @@ R4_MUTANTS = [
     ("max_concurrent_requests", _set("resources", "max_concurrent_requests", value=4)),
     ("max_concurrent_requests", _drop("resources", "max_concurrent_requests")),
     ("backend_timeout", _set("app", "backend_timeout", value=1799)),
+    ("token_record", _drop("generation", "token_record")),
+    ("token_record", _set("generation", "token_record", value=False)),
 ]
 
 
@@ -840,6 +842,44 @@ def test_a_config_that_does_not_load_stops_the_check_naming_it(tmp_path):
     _write(tmp_path, "bad.yaml", _local("bad", model={"no_such_key": 1}))
     with pytest.raises(ValueError, match=r"^bad\.yaml does not load"):
         check_catalog(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "path, sections",
+    [
+        ("model.mmproj_path", {"model": {"mmproj_path": "/nonexistent/mm.gguf"}}),
+        ("tools.enabled", {"tools": {"enabled": True}}),
+    ],
+)
+def test_the_check_refuses_the_token_record_beside_a_path_it_does_not_cover(
+    tmp_path, path, sections
+):
+    """2026-12-25: the record is kept on the text completion and the session turn. An image's rows have no token id
+    and a tool reply is several generations, so a config that records and serves either is refused, the setting that
+    turns the path on named; each setting alone loads."""
+    _write(tmp_path, "path.yaml", _local("path", **sections))
+    _write(tmp_path, "record.yaml", _local("record", generation={"token_record": True}))
+    assert check_catalog(tmp_path) == []
+    _write(
+        tmp_path,
+        "both.yaml",
+        _local("both", generation={"token_record": True}, **sections),
+    )
+    with pytest.raises(ValueError, match=r"^both\.yaml does not load") as refused:
+        check_catalog(tmp_path)
+    assert "generation.token_record" in str(refused.value)
+    assert path in str(refused.value)
+
+
+def test_a_config_that_drafts_may_record(tmp_path):
+    """Every token of a drafted step is sampled at a row of its own, so the drafter path is covered."""
+    drafts = {"speculative_type": "dflash", "speculative_draft_model": "/nonexistent/d.gguf"}  # fmt: skip
+    _write(
+        tmp_path,
+        "drafts.yaml",
+        _local("drafts", model=drafts, generation={"token_record": True}),
+    )
+    assert check_catalog(tmp_path) == []
 
 
 # ── the flag: llmvp.py --check-configs ───────────────────────────────────────

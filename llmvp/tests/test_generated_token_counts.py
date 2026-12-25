@@ -72,7 +72,7 @@ def backend(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_raw_completion_reports_the_engines_count(backend):
-    _text, tokens = await inference.run_raw_completion("q")
+    _text, tokens, _record = await inference.run_raw_completion("q")
     assert tokens == len(REAL)
 
 
@@ -114,5 +114,5 @@ async def test_a_backend_that_leaves_no_count_is_estimated(backend, monkeypatch)
         return TEXT
 
     monkeypatch.setattr(backend, "generate_async", generate_async)
-    _text, tokens = await inference.run_raw_completion("q")
+    _text, tokens, _record = await inference.run_raw_completion("q")
     assert tokens == len(TEXT) // 4
