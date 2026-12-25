@@ -535,6 +535,41 @@ def _not_module_fix(observation: str, **result) -> StepOutput:
     )
 
 
+# ── What a module_statement must be, and why ─────────────────────────
+#
+# A line to ADD must be executable code. How that came about:
+#   * The module fix exists because the patch rewrites a named body, where a
+#     top-level line can never live (the 6× loop in this module's header).
+#     It began as one parsed Python import (baa824fa, 2026-06-10); 002fe193
+#     (2026-06-18) opened it to any module-level line per file type, and kept
+#     for `.py` that the statement parses: the editor is told to add it to the
+#     frame as it stands. Other languages are held only by the parse check
+#     after the splice.
+#   * 2026-07-16, the bossgame rewrite loop (engine.py rewritten 360 times):
+#     diagnoses put instructions into module_statement as comments. Comments
+#     parse, so the instructions were written into the file and the second
+#     half of the fix was dropped. Since bcb2e4b5 only the executable lines
+#     are added, comments go to the directive as guidance, and a comments-only
+#     statement is unusable; 5a6fdf3a put "executable code" in the prompt.
+#   * 2026-08-20, the devstral floor rerun: 0 of 85 conclusions filled
+#     module_statement, 52 wrote the import into change_spec as prose. This
+#     path had nothing to work on 27 times and a one-line fix looped for about
+#     100 minutes. c0417a8e put the field in the prompt's schema block: the
+#     line itself has to be there, a description of it is not a statement.
+#
+# A line to REMOVE must be the file's own, at the top level. It need not be
+# code. 70110211 (2026-12-12) added remove / replace and planned them "as for
+# add", so the rule for lines going in was inherited by lines coming out, and
+# its tests only took out lines that were code. The first line that had to go
+# BECAUSE it is not code (`</parameter>`, 2026-12-24, tier_20261223-223111)
+# was declined three times. Such a line must also stand in one place only
+# (plan_line_removal: nothing but its text says which one is meant); a line of
+# code held twice goes to the whole-file rewrite, which sees both.
+#
+# For every operation: a declarative config is declined (below), and comment
+# lines in a `.py` statement are guidance, never the line itself.
+
+
 def _plan_module_fix(
     target: str,
     file_content: str,
