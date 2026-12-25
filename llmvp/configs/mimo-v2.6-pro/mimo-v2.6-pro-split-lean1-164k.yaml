@@ -13,6 +13,10 @@
 # moves the speed little (12, 15 and 19 slots read 9.9, 10.65 and 10.5 tok/s on 2026-12-24).
 #
 # NOT MEASURED when this was written: that it boots, and its speed.
+#
+# MEASURED 2026-12-25 (replay B): it boots at 22,815 / 22,350 MiB and generated 9.57 tok/s over a turn of 113,738 tokens
+# (89,531 of reasoning). Three of the four shapes were run: the 4-bit part on the rig alone was dropped by the operator
+# that morning ("Given its best artifact was produced under a split I don't think we need the rig only 4 bit run").
 extends: mimo-v2.6-pro-split
 model:
   name: "mimo-v2.6-pro-split-lean1-164k"

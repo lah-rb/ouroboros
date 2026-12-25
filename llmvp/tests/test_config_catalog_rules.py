@@ -393,10 +393,13 @@ PRO_CHAIN = {
     "mimo-v2.6-pro/mimo-v2.6-pro-lean05.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-lean1.yaml",
 }
-#: a config that extends the base but states its own weights, bundle, slots and window (the 4-bit always-on part on
-#: the rig alone, for the replays of 2026-12-24): a base broken in one of those items does not break it, so it is
-#: not of the chain these tests count
-PRO_OWN = ("mimo-v2.6-pro/mimo-v2.6-pro-iq4xs-lean1-196k.yaml",)
+#: configs that extend the base but state their own bundle, slots and window (the rig alone for the replays of
+#: 2026-12-24/25: the 4-bit always-on part, which also states its weights, and the published part at a longer
+#: window): a base broken in one of those items does not break them, so they are not of the chain these tests count
+PRO_OWN = (
+    "mimo-v2.6-pro/mimo-v2.6-pro-iq4xs-lean1-196k.yaml",
+    "mimo-v2.6-pro/mimo-v2.6-pro-lean1-164k.yaml",
+)
 
 
 def _unlink(root, *configs) -> None:

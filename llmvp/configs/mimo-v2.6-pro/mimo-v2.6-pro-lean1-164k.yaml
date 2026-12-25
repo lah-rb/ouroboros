@@ -1,0 +1,21 @@
+# THE PUBLISHED (Q8_0) ALWAYS-ON PART ON THE RIG ALONE AT LEAN 1, WITH A WINDOW OF 163,840 AND 9 SLOTS: the judged shape
+# (mimo-v2.6-pro-lean1, tier_20261202-111805) with room for a longer turn, on the split's bundle with the switch off. NOT
+# exact. For the REPLAYS of 2026-12-24/25 (see mimo-v2.6-pro-split-lean1-164k for the four shapes): this one against the
+# judged turn tells whether today's build reproduces it, and against the split one what the split does to a turn.
+#
+# Replays D (4-bit, split) and B (Q8_0, split) reasoned 95,803 and 89,531 tokens on the judged prompt where the judged
+# turn reasoned 71,558; B generated 113,738 in all, which mimo-v2.6-pro-lean1's 114,688 would have cut. Hence the window
+# (three slots for 49,152 tokens: S6), and the bundle, so that the build is the same on both sides of the comparison.
+#
+# NOT MEASURED when this was written: that it boots, and its speed (12 slots at 114,688 generated 6.1 tok/s at lean 1 on
+# 2026-12-02).
+#
+# MEASURED 2026-12-25 (replay A): it boots at 22,823 / 22,350 MiB and generated 5.2 tok/s over the first 87,000 tokens of
+# the turn, against 9.6 for the same part with the split (replay B).
+extends: mimo-v2.6-pro
+model:
+  name: "mimo-v2.6-pro-lean1-164k"
+  ouro_bundle: moe-stream-split
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess
+  n_ctx: 163840
+  moe_stream_slots: 9

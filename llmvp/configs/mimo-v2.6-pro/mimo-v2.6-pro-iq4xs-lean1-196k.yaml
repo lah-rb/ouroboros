@@ -8,6 +8,9 @@
 #
 # NOT MEASURED when this was written: that it boots at these settings (19 slots at 114,688 did, 2026-12-23), and its speed
 # under LLMVP (the card driver read 2.74 exact and 4.67 at lean 0.5 at 19 slots).
+#
+# NEVER BOOTED: the replay it was written for was dropped by the operator on 2026-12-25 ("Given its best artifact was
+# produced under a split I don't think we need the rig only 4 bit run"). It stays for the day that comparison is wanted.
 extends: mimo-v2.6-pro
 model:
   name: "mimo-v2.6-pro-iq4xs-lean1-196k"
