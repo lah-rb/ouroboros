@@ -940,6 +940,19 @@ RULES = [
         ),
     ),
     EarnedRule(
+        rule="design critic: shipped content is owned by a declared data file",
+        source=Prompt("design_and_plan/critique_coherence"),
+        anchors=(
+            "is owned by a declared data file",
+            "a data file that no module creates is not a gap",
+        ),
+        evidence=(
+            "tier_20261223-223111 (2026-12-24): told that an owner is a module, "
+            'the critic asked "Who authors world.json?" of a declared data file '
+            "and had the design grow a module that generates the world in code."
+        ),
+    ),
+    EarnedRule(
         rule="create: deliver each objective command under its own name",
         source=Prompt("create_file/generate_content_instruction"),
         anchors=("under the name the objective gives it",),
