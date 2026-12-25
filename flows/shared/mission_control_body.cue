@@ -332,6 +332,7 @@ _mission_control: {
 					target_file_path:  {$ref: "context.dispatch_config.target_file_path", default: ""}
 					working_directory: {$ref: "context.mission.config.working_directory"}
 					error_output:      {$ref: "context.dispatch_config.error_output", default: ""}
+					own_checks_decide: {$ref: "context.dispatch_config.own_checks_decide", default: false}
 					what_happened:     {$ref: "context.dispatch_config.what_happened", default: ""}
 					error_headline:    {$ref: "context.dispatch_config.error_headline", default: ""}
 					target_symbol:     {$ref: "context.dispatch_config.target_symbol", default: ""}

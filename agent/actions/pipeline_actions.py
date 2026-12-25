@@ -651,6 +651,12 @@ def _substitute_command(template, file_path: str, module_name: str) -> list | No
     return None
 
 
+#: The check kinds action_run_validation_checks_from_env runs on every file it is
+#: given, in this order (the smoke boot beside them depends on the mission): the
+#: findings a file's own checks can judge again.
+FILE_CHECK_KINDS = ("syntax", "import", "lint")
+
+
 async def action_run_validation_checks_from_env(
     step_input: StepInput,
 ) -> StepOutput:
@@ -699,7 +705,7 @@ async def action_run_validation_checks_from_env(
             except Exception as e:
                 logger.warning("Formatter failed (non-fatal): %s — %s", fmt_cmd, e)
 
-        for tier in ("syntax", "import", "lint"):
+        for tier in FILE_CHECK_KINDS:
             cmd = _substitute_command(commands.get(tier), file_path, module_name)
             if not cmd:
                 continue

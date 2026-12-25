@@ -1124,6 +1124,11 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
 # AST doesn't contain → whole-file rewrite exactly as before.
 
 LOCALIZE_PROMPT = load_prompt_text("file_ops/localize")
+# Added to it when the dispatch lets the file's own checks decide.
+LOCALIZE_NO_CHANGE_PROMPT = load_prompt_text("file_ops/localize_no_change")
+
+#: The scope that states nothing in the file should change.
+NO_CHANGE_SCOPE = "no_change"
 
 
 async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
@@ -1133,15 +1138,25 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     Params: target_file_path, error_output, flow_directive, named_target and
     change_spec (a diagnosed target that is not a symbol name, e.g.
     ``<module>`` or a module-level line, and the change it asked for: evidence
-    as much as a traceback, so the rung runs on it alone).
+    as much as a traceback, so the rung runs on it alone), own_checks_decide
+    (the file's own checks can judge every finding behind this dispatch).
     Publishes: localized_symbol, localized_change_spec, module_statement,
-    module_directive (when module-scope).
+    module_directive (when module-scope), edit_summary (when nothing changes).
 
     Result flags drive file_ops routing: localized_symbol_in_ast → patch,
     localized_module_fix → module-frame edit, or the whole-file rewrite for a
     remove / replace of a top-level line (module_line_top_level, from the
     file in context.target_file; the frame editor only adds or moves a line),
-    neither → rewrite (the floor).
+    localized_no_change → the file's checks, none → rewrite (the floor).
+
+    NO CHANGE is an outcome of its own (2026-12-25). In the tier arm of
+    2026-12-24 the localizer answered, rightly, that parser.py was correct and
+    the fault lay in models.py; the reply could not say that, read as "no
+    target", and the rewrite re-emitted the file byte-identical in 12 minutes.
+    The model does not get the last word with it: the checks run again and the
+    check policy decides. So it is offered, and taken, only under
+    own_checks_decide. Where they cannot judge (a change a diagnosis asked for,
+    a gate across files) the prompt does not mention it.
     """
     from agent.llm_json import parse_llm_json
 
@@ -1170,6 +1185,7 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
         result={
             "localized_symbol_in_ast": False,
             "localized_module_fix": False,
+            "localized_no_change": False,
         },
         observations="Localization: no basis — whole-file path",
     )
@@ -1197,13 +1213,18 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     # evidence (to 2026-09-26) hid the very lines the localizer needed.
     from agent.context_fit import measure, tail_view
 
+    may_leave = params.get("own_checks_decide") is True
+
     def _prompt(evidence: str) -> str:
-        return LOCALIZE_PROMPT.format(
+        text = LOCALIZE_PROMPT.format(
             file=file_path,
             directive=directive or "(none)",
             evidence=evidence,
             symbols=sigs,
         )
+        if may_leave:
+            text += "\n" + LOCALIZE_NO_CHANGE_PROMPT.format(file=file_path)
+        return text
 
     (rest_tok,), _how = await measure(effects, [_prompt("")])
     prompt = _prompt(
@@ -1238,6 +1259,24 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     module_statement = str(parsed.get("module_statement") or "").strip()
     operation = module_operation_of(parsed.get("module_operation"))
 
+    # An answer that also names a place to change is an edit: it takes the
+    # routes below.
+    if may_leave and scope == NO_CHANGE_SCOPE and not symbol and not module_statement:
+        logger.info("Localization: %s → no change (its checks decide)", file_path)
+        return StepOutput(
+            result={
+                "localized_symbol_in_ast": False,
+                "localized_module_fix": False,
+                "localized_no_change": True,
+            },
+            observations=f"Localized to no change in {file_path}",
+            context_updates={
+                "edit_summary": (
+                    f"No change to {file_path}: {change_spec or 'no reason given'}"
+                ),
+            },
+        )
+
     if scope == "module" and module_statement:
         # A remove / replace counts only for a top-level line of the file
         # (module_line_top_level); for any other line the operation is ignored
@@ -1264,6 +1303,7 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
             result={
                 "localized_symbol_in_ast": False,
                 "localized_module_fix": True,
+                "localized_no_change": False,
                 "module_operation": operation,
                 "module_line_top_level": top_level,
             },
@@ -1284,6 +1324,7 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
             result={
                 "localized_symbol_in_ast": True,
                 "localized_module_fix": False,
+                "localized_no_change": False,
             },
             observations=f"Localized to symbol {symbol}",
             context_updates={

@@ -48,6 +48,11 @@ file_ops: #FlowDefinition & {
 			"file_context",     // replaces relevant_notes — materialized by loop.py
 			"mode",           // "fix" or "refactor", passed to patch/rewrite
 			"prompt_variant", // "test_generation" etc, passed to create
+			// true when every finding behind this dispatch is of a kind this
+			// flow's own checks run again (the structural sweep sets it): the
+			// localize rung may then answer "no change", and the checks judge
+			// that answer. Absent, the answer is not offered.
+			"own_checks_decide",
 			// Phase A / D — structured operation spec from diagnose's
 			// flat schema. target_symbol steers internal routing
 			// (patch vs add_symbol vs rewrite). change_spec is the
@@ -382,11 +387,20 @@ file_ops: #FlowDefinition & {
 				// change it asked for: evidence beside error_output.
 				named_target: {$ref: "input.target_symbol", default: ""}
 				change_spec:  {$ref: "input.change_spec", default: ""}
+				own_checks_decide: {$ref: "input.own_checks_decide", default: false}
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					{condition: "result.localized_symbol_in_ast == true", transition: "run_patch"},
+					// Nothing in this file should change (2026-12-25): no
+					// writer runs and the checks have the last word, as after
+					// an edit. A finding that still blocks goes to the
+					// diagnosis; one whose pass is spent is a note. data_patch's
+					// no_change goes to the rewrite instead (run_data_patch):
+					// there a diagnosis asked for the change and the parse
+					// check cannot tell whether it was needed.
+					{condition: "result.localized_no_change == true", transition: "lookup_env"},
 					// A top-level line to remove or replace: the whole-file
 					// rewrite (see check_module_fix); any other line the rung
 					// names is a module-frame edit, as before.
@@ -397,7 +411,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "run_rewrite"},
 				]
 			}
-			publishes: ["localized_symbol", "localized_change_spec", "module_statement", "module_directive"]
+			publishes: ["localized_symbol", "localized_change_spec", "module_statement", "module_directive", "edit_summary"]
 		}
 
 		run_patch: #StepDefinition & {

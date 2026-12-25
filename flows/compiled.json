@@ -7584,6 +7584,7 @@
         "file_context",
         "mode",
         "prompt_variant",
+        "own_checks_decide",
         "target_symbol",
         "change_spec",
         "diagnosis_kind",
@@ -8013,6 +8014,10 @@
           "change_spec": {
             "$ref": "input.change_spec",
             "default": ""
+          },
+          "own_checks_decide": {
+            "$ref": "input.own_checks_decide",
+            "default": false
           }
         },
         "config": {},
@@ -8022,6 +8027,10 @@
             {
               "condition": "result.localized_symbol_in_ast == true",
               "transition": "run_patch"
+            },
+            {
+              "condition": "result.localized_no_change == true",
+              "transition": "lookup_env"
             },
             {
               "condition": "result.localized_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true",
@@ -8041,7 +8050,8 @@
           "localized_symbol",
           "localized_change_spec",
           "module_statement",
-          "module_directive"
+          "module_directive",
+          "edit_summary"
         ],
         "terminal": false
       },
@@ -11247,6 +11257,10 @@
             "error_output": {
               "$ref": "context.dispatch_config.error_output",
               "default": ""
+            },
+            "own_checks_decide": {
+              "$ref": "context.dispatch_config.own_checks_decide",
+              "default": false
             },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
@@ -21044,6 +21058,10 @@
               "$ref": "context.dispatch_config.error_output",
               "default": ""
             },
+            "own_checks_decide": {
+              "$ref": "context.dispatch_config.own_checks_decide",
+              "default": false
+            },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
               "default": ""
@@ -22519,6 +22537,10 @@
               "$ref": "context.dispatch_config.error_output",
               "default": ""
             },
+            "own_checks_decide": {
+              "$ref": "context.dispatch_config.own_checks_decide",
+              "default": false
+            },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
               "default": ""
@@ -23993,6 +24015,10 @@
             "error_output": {
               "$ref": "context.dispatch_config.error_output",
               "default": ""
+            },
+            "own_checks_decide": {
+              "$ref": "context.dispatch_config.own_checks_decide",
+              "default": false
             },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",

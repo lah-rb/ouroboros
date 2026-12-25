@@ -2578,8 +2578,10 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 ", ".join(per_file.get("checks_failed", []) or []) or "?",
             )
             recert_gate_output = per_file.get("output") or ""
+            blocking = recert.blocking
         else:
             recert_gate_output = ""
+            blocking = ()
 
         # File exists but goal is incomplete — check if we can auto-complete
         # based on the latest report, or if it needs fixing
@@ -2603,6 +2605,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             # with this goal's review record.
             gate = check_policy.goal_verdict(goal, last_report.check_findings)
             block_reason = gate.block
+            blocking = gate.blocking
 
             if (
                 flow_role(report_flow) in STRUCTURAL_WRITER_ROLES
@@ -2822,6 +2825,8 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 f"{fix_directive}"
             )
 
+        from agent.actions.pipeline_actions import FILE_CHECK_KINDS
+
         # Sibling constraints ride the directive itself — the one carrier
         # every fix sub-flow (module fix, add-symbol, data edit, rewrite)
         # already renders, so the data path gets it without new plumbing.
@@ -2837,6 +2842,13 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             files=[file_path],
             target=file_path,
             error_output=gate_output,
+            # Whether file_ops may take "no change" for an answer: every
+            # finding that blocks is of a kind its checks run again, so they
+            # judge the answer and not the model (2026-12-25). A finding of a
+            # gate across files would vanish from a clean re-run of this file's
+            # checks, and with no finding at all there is nothing to judge.
+            own_checks_decide=bool(blocking)
+            and all(f.kind in FILE_CHECK_KINDS for f in blocking),
             recent_reports=[],
         )
         logger.info("Structural sweep: fixing %s", file_path)
