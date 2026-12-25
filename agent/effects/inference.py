@@ -30,6 +30,7 @@ from agent.effects.protocol import (
 from agent.effort import coerce_effort, reasoning_off
 from agent.formatters import bound_head_tail
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, pdf_extract_lib
+from agent.trace import new_turn_id, step_fields
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,8 @@ _COMPLETION_FIELDS = """
         prefillMs
         decodeMs
         temperature
-        tokenRecord { path sha256 tokens }"""
+        tokenRecord { path sha256 tokens }
+        noTokenRecord"""
 
 # Non-streaming completion
 COMPLETION_QUERY = (
@@ -428,6 +430,23 @@ def _request_identity(request_body: dict, *, vision: bool = False) -> str:
     request_id = f"ouro-{uuid.uuid4().hex[:16]}"
     request_vars["requestId"] = request_id
     return request_id
+
+
+def _asked_by() -> dict | None:
+    """Whose generation the next call is, for its token record: the bound
+    step's mission and place, and the id its history row will have (minted
+    here, so that the server's file names the turn even when no reply ever
+    comes back). None outside a mission's step."""
+    ctx = step_fields()
+    if ctx is None or not ctx["mission_id"]:
+        return None
+    return {
+        "missionId": str(ctx["mission_id"]),
+        "turnId": new_turn_id(),
+        "cycle": int(ctx["cycle"] or 0),
+        "flow": str(ctx["flow"] or ""),
+        "step": str(ctx["step"] or ""),
+    }
 
 
 def _requested_effort(config_overrides: dict | None) -> int | None:
@@ -1026,6 +1045,9 @@ class InferenceEffect:
         model = (config_overrides or {}).get("model") or self._model
         if model:
             request_vars["model"] = str(model)
+        asked_by = _asked_by()
+        if asked_by:
+            request_vars["askedBy"] = asked_by
 
         request_body = {
             "query": COMPLETION_QUERY,
@@ -1042,6 +1064,7 @@ class InferenceEffect:
             runaway_token_ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING,
         )
         result.temperature_sent = request_vars.get("temperature")
+        result.turn_id = asked_by["turnId"] if asked_by else ""
         return result
 
     async def run_vision(
@@ -1365,6 +1388,7 @@ class InferenceEffect:
                     end_reason=completion.get("endReason", "") or "",
                     temperature=completion.get("temperature"),
                     token_record=_token_record(completion.get("tokenRecord")),
+                    no_token_record=completion.get("noTokenRecord"),
                 )
 
             except httpx.ConnectError as e:
@@ -1799,6 +1823,9 @@ class InferenceEffect:
             "prompt": prompt,
         }
         request_vars.update(self._sampling_vars(config_overrides))
+        asked_by = _asked_by()
+        if asked_by:
+            request_vars["askedBy"] = asked_by
         request_body = {
             "query": SESSION_COMPLETION_QUERY,
             "variables": {"request": request_vars},
@@ -1821,6 +1848,7 @@ class InferenceEffect:
             runaway_token_ceiling=SESSION_RUNAWAY_TOKEN_CEILING,
         )
         result.temperature_sent = request_vars.get("temperature")
+        result.turn_id = asked_by["turnId"] if asked_by else ""
         # The turn is over: the server's idle clock starts now, and so does
         # the claim's (see _claim_live_until).
         self._stamp_claim(session_id)

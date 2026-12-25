@@ -90,7 +90,13 @@ def sample_cards(pid: int) -> dict:
 def worker(a) -> None:
     os.chdir(LLMVP)
     sys.path.insert(0, str(LLMVP))
-    from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
+    from core.config import (
+        Config,
+        _resolve_raw_config,
+        keep_nothing,
+        resolve_config_path,
+        set_config,
+    )
 
     raw, _b, _o = _resolve_raw_config(
         Path(resolve_config_path(a.config)).resolve(),
@@ -99,8 +105,7 @@ def worker(a) -> None:
     raw["model"].update({"moe_stream_slots": a.slots, "n_ctx": a.ctx, "seed": 12345})
     if a.lean is not None:
         raw["model"]["moe_stream_lean"] = a.lean
-    raw["logging"] = {"enabled": False}
-    set_config(Config(**raw))
+    set_config(Config(**keep_nothing(raw)))
     from core.inference import _get_backend, run_completion
 
     peak = [0, 0]

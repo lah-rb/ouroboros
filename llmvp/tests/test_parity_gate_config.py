@@ -63,3 +63,26 @@ def test_the_gate_keeps_its_other_pins():
     assert raw["model"]["n_ctx"] == 32768
     assert raw["model"]["swa_full"] is True
     assert raw["logging"] == {"enabled": False}
+    assert raw["generation"]["token_record"] is False
+
+
+def test_a_measurement_keeps_no_log_and_no_token_record():
+    """A gate's timings are the model's, and its prompts nobody's turn. One place says it (2026-12-25: with the log off
+    alone, every gate's config was refused for not stating its token record)."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from core.config import get_config, set_config
+    from onboarding import session_history_gate as gate
+
+    before = get_config()
+    try:
+        cfg = gate._load_config(
+            SimpleNamespace(config="mimo-v2.6-pro", set=None, bundle=None)
+        )
+        assert get_config() is cfg
+    finally:
+        set_config(before)
+    assert not cfg.logging.enabled and cfg.generation.token_record is False
+    for tool in Path(gate.__file__).parent.glob("*.py"):
+        assert 'raw["logging"]' not in tool.read_text(), f"{tool.name}: keep_nothing"

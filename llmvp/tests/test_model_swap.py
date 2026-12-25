@@ -39,7 +39,10 @@ def _config_dict(name: str, family: str = "chatml", gguf: str = "/tmp/x.gguf"):
             **({"post_system_line": True} if family == "tekken" else {}),
         },
         "prompt": {},
-        "generation": {"max_tokens_default": 111 if family == "chatml" else 222},
+        "generation": {
+            "token_record": False,
+            "max_tokens_default": 111 if family == "chatml" else 222,
+        },
         "knowledge": {"tokens_bin": "./data/test.tokens.bin", "token_limit": 1024},
         "resources": {"cpu_threads": 1, "max_concurrent_requests": 1},
         "logging": {"enabled": False, "directory": "./logs"},

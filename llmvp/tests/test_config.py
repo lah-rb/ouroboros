@@ -82,7 +82,7 @@ def test_config_integration():
         "prompt": {
             "persona_file": "./knowledge/SOUL.md",
         },
-        "generation": {},
+        "generation": {"token_record": False},
         "knowledge": {
             "tokens_bin": "/tmp/tokens.bin",
             "token_limit": 31000,

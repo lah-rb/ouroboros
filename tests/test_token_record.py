@@ -433,10 +433,14 @@ def test_delete_takes_only_token_records(tmp_path, capsys):
     fake = tmp_path / "token_records" / "20261225" / "fake.npz"
     fake.parent.mkdir(parents=True)
     fake.write_bytes(b"not a record")
-    link = fake.parent / "link.npz"
+    link = fake.parent / "120000-link.npz"
     real = _record(tmp_path / "elsewhere", "r")
     link.symlink_to(real.path)
+    others = [_record(tmp_path, r, mission="m2") for r in ("theirs", "theirs-too")]
     calls = []
+    for ref in (others[0], TokenRecordRef(others[1].path, "00", 1)):
+        with step_context("m1", 1, "f", "s"):
+            calls.append(_call(_result(ref)))
     for path in (victim, fake, link):
         ref = TokenRecordRef(str(path), hashlib.sha256(path.read_bytes()).hexdigest(), 1)  # fmt: skip
         with step_context("m1", 1, "f", "s"):
@@ -445,6 +449,7 @@ def test_delete_takes_only_token_records(tmp_path, capsys):
     out = _records(tmp_path, capsys, "--delete", "--even-changed")
     assert victim.exists() and fake.exists() and link.is_symlink()
     assert os.path.exists(real.path) and "deleted 0 files" in out
+    assert all(os.path.exists(r.path) for r in others), "another mission's records"
     assert _state(out, TokenRecordRef(str(victim), "", 1)) == "foreign"
 
 

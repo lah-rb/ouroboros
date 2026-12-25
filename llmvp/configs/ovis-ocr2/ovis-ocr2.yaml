@@ -112,6 +112,8 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
+  # it keeps no interaction log (logging.enabled: false), so no prompt in a token record either (operator, 2026-12-25)
+  token_record: false
   # Below the window (262,144) on purpose: the allowance says why (reference.yaml,
   # generation.below_window). NO ONE STATED THIS REASON BESIDE THE VALUE: it was
   # assembled on 2026-12-20 from the bench notes in this file's header (the

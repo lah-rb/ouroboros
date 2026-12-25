@@ -15,6 +15,7 @@ import contextlib
 import contextvars
 import hashlib
 import time
+import uuid
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 
@@ -118,6 +119,11 @@ def get_step_context() -> dict | None:
     that's currently executing.
     """
     return _step_context.get()
+
+
+def new_turn_id() -> str:
+    """A turn's id: what the history store names its row by."""
+    return uuid.uuid4().hex[:16]
 
 
 def step_fields() -> dict | None:
@@ -388,6 +394,10 @@ class InferenceCall(TraceEvent):
     token_record_path: str | None = None
     token_record_sha256: str | None = None
     token_record_tokens: int | None = None
+    token_record_absent: str | None = None  # why there is none, the server's word
+    # The turn's id when the call was sent with one (InferenceResult.turn_id);
+    # "" lets the history store mint it.
+    turn_id: str = ""
 
 
 def _safe_float(value) -> float:
@@ -535,6 +545,8 @@ def build_inference_call(
         token_record_path=record.path if record else None,
         token_record_sha256=record.sha256 if record else None,
         token_record_tokens=record.tokens if record else None,
+        token_record_absent=getattr(result, "no_token_record", None),
+        turn_id=str(getattr(result, "turn_id", "") or ""),
     )
 
 

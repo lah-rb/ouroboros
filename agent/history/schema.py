@@ -122,6 +122,8 @@ TURNS_SCHEMA = pa.schema(
         pa.field("token_record_path", pa.string()),
         pa.field("token_record_sha256", pa.string()),
         pa.field("token_record_tokens", pa.int64()),
+        # Why the call has no record, the server's word (OFF, IMAGE, FAILED, ...).
+        pa.field("token_record_absent", pa.string()),
         # Workspace state when the call started; tree_after is derived.
         pa.field("tree_before", pa.string()),
         pa.field("replay_of", pa.string()),
@@ -360,7 +362,7 @@ def turn_row_from_event(
     }
     extra: dict[str, Any] = {}
     for k, v in event.items():
-        if k == "event_type":
+        if k in ("event_type", "turn_id"):  # the store settles the row's id
             continue
         if k in _TURN_TYPED and not isinstance(v, (dict, list, tuple)):
             row[k] = v

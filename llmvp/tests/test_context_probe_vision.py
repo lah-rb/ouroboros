@@ -241,7 +241,7 @@ def _projector_config(tmp_path) -> "object":
             "vision_first_request_bytes": {"batched": {0: 2 * GB}},
         },
         "prompt": {},
-        "generation": {"max_tokens_default": 8192},
+        "generation": {"token_record": False, "max_tokens_default": 8192},
         "knowledge": {"tokens_bin": "./data/t.tokens.bin", "token_limit": 1024},
         "resources": {"cpu_threads": 1, "max_concurrent_requests": 1},
         "logging": {"enabled": False},

@@ -6,6 +6,7 @@ re-implemented these; one copy each now. Domain logic stays per-adapter.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ import sys
 
 from agent.knobs import knob
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
+
+log = logging.getLogger(__name__)
 
 
 def llmvp_endpoint() -> str:
@@ -22,6 +25,25 @@ def llmvp_endpoint() -> str:
     their runs could not be repointed at a non-default server.
     """
     return knob("OURO_LLMVP") or DEFAULT_LLMVP_ENDPOINT
+
+
+def _say_what_records_stay(agent_dir: str) -> None:
+    """The mission's workspace is about to be removed, and its token records are
+    files of the server's: say what is left there and what lists and deletes it.
+    Nothing here deletes one (the operator, 2026-12-25)."""
+    from agent.history.records import summary
+
+    try:
+        left = summary(agent_dir)
+    except Exception:  # noqa: BLE001 — the preserving itself went well
+        log.warning("the mission's token records could not be read", exc_info=True)
+        return
+    if left:
+        log.info(
+            "%s; list or delete them: ouroboros.py history records --agent-dir %s",
+            left,
+            agent_dir,
+        )
 
 
 def preserve_agent_dir(host_dir: str, dst: str) -> bool:
@@ -34,6 +56,7 @@ def preserve_agent_dir(host_dir: str, dst: str) -> bool:
     try:
         if os.path.isdir(src):
             shutil.copytree(src, dst, dirs_exist_ok=True)
+            _say_what_records_stay(dst)
             return True
     except Exception:
         pass

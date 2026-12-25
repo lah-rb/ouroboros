@@ -1831,12 +1831,25 @@ class Config(_StrictSection):
         projector (a text request is recorded whole, and an image's file says
         it is not), the tool path (each round is a generation with a record of
         its own), a drafter and a grammar (each token is sampled from a row of
-        the model's own logits, and recorded there)."""
+        the model's own logits, and recorded there).
+
+        And a config that keeps no interaction log opted out of keeping
+        prompts, which a record does: it states which it wants (the operator,
+        2026-12-25)."""
         if self.generation.token_record and self.knowledge.images:
             raise ValueError(
                 "knowledge.images puts images in the pinned head, whose rows have "
                 "no token id, so no request of this config can be recorded: state "
                 "generation.token_record: false"
+            )
+        if (
+            not self.logging.enabled
+            and "token_record" not in self.generation.model_fields_set
+        ):
+            raise ValueError(
+                "logging.enabled: false keeps no prompt in the interaction log, and "
+                "a token record holds the prompt too: state generation.token_record "
+                "(false to keep none either, true to keep them)"
             )
         return self
 
@@ -2122,6 +2135,14 @@ def get_config() -> Config:
     if not hasattr(get_config, "_config"):
         raise RuntimeError("Configuration not initialized. Call load_config() first.")
     return get_config._config
+
+
+def keep_nothing(raw: dict) -> dict:
+    """A raw config made a measurement's (the onboarding gates and sweeps): no
+    interaction log and no token record, whatever it states."""
+    raw["logging"] = {"enabled": False}
+    raw.setdefault("generation", {})["token_record"] = False
+    return raw
 
 
 def set_config(config: Config):

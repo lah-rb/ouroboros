@@ -4940,6 +4940,7 @@ class LlamaCppBackend:
             flow_hit=flow_hit,
             flow_key=str(flow_key or "") if (flow_build or flow_hit) else "",
             checkpoint_at=checkpoint_at,
+            asked_by=options.asked_by,
         )
         stream_id = self._engine.submit(req)
         log.info(

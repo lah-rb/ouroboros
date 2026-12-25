@@ -40,6 +40,7 @@ from core.inference import (
     stream_tool_completion,
     get_health_status,
 )
+from inference.token_record import AskedBy, NoRecord
 from core.lifecycle import initialize_server_async, shutdown_server_async
 from core.session_manager import (
     SessionManager,
@@ -788,6 +789,10 @@ class RunawayCaptureResponse:
     response_text: Optional[str] = None
 
 
+#: Why a reply has no token record (inference/token_record.py NoRecord).
+NoTokenRecord = strawberry.enum(NoRecord, name="NoTokenRecord")
+
+
 @strawberry.type
 class TokenRecord:
     """Where a generation's token record is: the exact token ids of the turn
@@ -806,18 +811,43 @@ def _token_record(ref) -> Optional[TokenRecord]:
     return TokenRecord(**ref.as_dict()) if ref is not None else None
 
 
+def _record_or_why(kept) -> dict:
+    """A raw completion's third answer as its two fields: the reference, or
+    why there is none."""
+    if isinstance(kept, NoRecord):
+        return {"no_token_record": kept}
+    return {"token_record": _token_record(kept)}
+
+
+@strawberry.type
+class NotRecorded:
+    """Requests with no token record, for one reason."""
+
+    reason: NoTokenRecord
+    requests: int
+
+
 @strawberry.type
 class TokenRecords:
     """The token records under this server's logging.directory: the files and
     bytes there and the day of the oldest (YYYYMMDD, null with no file), as
-    found at boot plus those written since; nothing deletes them. And the
-    records that could not be written since boot. ``bytes`` is a float: a
-    GraphQL Int ends at 2 GB."""
+    found at boot plus those written since; the server deletes none
+    (`ouroboros.py history records --delete` does, a mission at a time). And
+    the requests this server kept no record of since boot, by reason. ``bytes``
+    is a float: a GraphQL Int ends at 2 GB."""
 
     files: int
     bytes: float
-    failures: int
     oldest: Optional[str] = None
+    not_recorded: List[NotRecorded] = strawberry.field(default_factory=list)
+
+
+def _token_records(stats: dict) -> TokenRecords:
+    none = [
+        NotRecorded(reason=NoRecord[name], requests=n)
+        for name, n in sorted(stats["not_recorded"].items())
+    ]
+    return TokenRecords(**{**stats, "not_recorded": none})
 
 
 @strawberry.type
@@ -896,11 +926,11 @@ class CompletionResponse:
     history_tokens_dropped: int = 0
     history_replay_tokens: int = 0
     # The generation's token record (generation.token_record), a file on the
-    # serving host. Null when the config turns it off, for a remote provider's,
-    # and for a tool reply, whose rounds have one each: the tokenRecords query
-    # finds those by the request's id. An aborted generation's comes in the
-    # error's extensions (``token_record``).
+    # serving host, or why there is none (a tool reply's rounds have one each:
+    # the tokenRecords query finds them by the request's id). An aborted
+    # generation's comes in the error's extensions (``token_record``).
     token_record: Optional[TokenRecord] = None
+    no_token_record: Optional[NoTokenRecord] = None
 
 
 @strawberry.type
@@ -932,6 +962,7 @@ class RawCompletionResponse:
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
     token_record: Optional[TokenRecord] = None
+    no_token_record: Optional[NoTokenRecord] = None
 
 
 @strawberry.type
@@ -968,6 +999,9 @@ class VisionCompletionResponse:
     # 2026-12-04), and 0 when the content channel was forced.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # Why there is no token record: an image's rows have no token id, so an
+    # image request never has one.
+    no_token_record: Optional[NoTokenRecord] = None
 
 
 @strawberry.input
@@ -1013,6 +1047,24 @@ class VisionCompletionRequest:
     reasoning: Optional[str] = strawberry.field(default=None)
 
 
+@strawberry.input(name="AskedBy")
+class AskedByInput:
+    """Whose generation a request is (inference/token_record.py AskedBy): the
+    agent's mission, turn and step. It goes into the token record's header and
+    its day's index, and nothing else reads it."""
+
+    mission_id: str
+    turn_id: str
+    cycle: int = 0
+    flow: str = ""
+    step: str = ""
+
+
+def _asked_by(request) -> Optional[AskedBy]:
+    who = request.asked_by
+    return AskedBy(**vars(who)) if who is not None else None
+
+
 @strawberry.input
 class CompletionRequest:
     """Input type for completion requests."""
@@ -1049,6 +1101,8 @@ class CompletionRequest:
     # tracker happens to be holding. None -> the tracker records "" and health
     # reports "unknown", exactly as before.
     request_id: Optional[str] = strawberry.field(default=None)
+    # Whose generation it is, for its token record.
+    asked_by: Optional[AskedByInput] = strawberry.field(default=None)
 
 
 @strawberry.type
@@ -1135,6 +1189,8 @@ class SessionTurnRequest:
     # DEPRECATED alias (low/medium/high/xhigh/max, or a digit string): mapped
     # through formats.effort.LEGACY_NAMES; `effort` wins when both are set.
     reasoning: Optional[str] = strawberry.field(default=None)
+    # Whose turn it is, for its token record.
+    asked_by: Optional[AskedByInput] = strawberry.field(default=None)
 
 
 @strawberry.type
@@ -1324,6 +1380,7 @@ async def _serve_remote_if_routed(
         generated_tokens=r.output_tokens,
         requested_effort=effort,
         effort_point=getattr(r, "effort_point", None),
+        no_token_record=NoRecord.REMOTE,
     )
 
 
@@ -1358,6 +1415,7 @@ def _completion_response(outcome, max_tokens: Optional[int]) -> CompletionRespon
         requested_effort=getattr(outcome, "requested_effort", None),
         effort_point=getattr(outcome, "effort_point", None),
         token_record=_token_record(outcome.token_record),
+        no_token_record=outcome.no_token_record,
     )
 
 
@@ -1478,7 +1536,7 @@ class Query:
             },
             capacity=_health_capacity(status),
             token_records=(
-                TokenRecords(**status["token_records"])
+                _token_records(status["token_records"])
                 if status.get("token_records")
                 else None
             ),
@@ -1628,6 +1686,7 @@ class Query:
             temperature=temperature,
             grammar=request.grammar,
             effort=effort,
+            asked_by=_asked_by(request),
         )
         return CompletionResponse(
             text=text,
@@ -1653,6 +1712,7 @@ class Query:
             history_tokens_dropped=cache.get("history_tokens_dropped", 0),
             history_replay_tokens=cache.get("history_replay_tokens", 0),
             token_record=_token_record(cache.get("token_record")),
+            no_token_record=cache.get("no_token_record"),
         )
 
     @strawberry.field
@@ -1700,6 +1760,7 @@ class Query:
                 temperature=request.temperature,
                 grammar=request.grammar,
                 request_id=request.request_id,
+                asked_by=_asked_by(request),
                 **extra,
             ),
         )
@@ -1740,6 +1801,7 @@ class Query:
             # default-head output. Level A/Bs driven through rawCompletion
             # were comparing identical generations.
             effort=effort,
+            asked_by=_asked_by(request),
         )
         from core.inference import _effort_report, _serving_model_cfg
 
@@ -1756,7 +1818,7 @@ class Query:
             finished=tokens_generated < resolve_max_tokens(request.max_tokens),
             requested_effort=_req,
             effort_point=_point,
-            token_record=_token_record(record),
+            **_record_or_why(record),
         )
 
     @strawberry.field
@@ -1956,6 +2018,7 @@ class Mutation:
             vision_model=outcome.vision_model,
             handler=outcome.handler,
             decode_ms=outcome.decode_ms,
+            no_token_record=outcome.no_token_record,
             requested_effort=getattr(outcome, "requested_effort", None),
             effort_point=getattr(outcome, "effort_point", None),
         )
@@ -2256,6 +2319,7 @@ class Subscription:
             temperature=request.temperature,
             grammar=request.grammar,
             request_id=request.request_id,
+            asked_by=_asked_by(request),
             on_record=kept.append,
             **extra,
         ):
@@ -2295,6 +2359,7 @@ class Subscription:
             # Parity with the non-streaming session_completion query — the
             # streaming path previously dropped the reasoning HEAD-SWAP level.
             effort=effort,
+            asked_by=_asked_by(request),
         ):
             yield CompletionChunk(text=chunk, is_complete=False)
         yield CompletionChunk(

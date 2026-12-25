@@ -178,6 +178,7 @@ from core.errors import DEGENERATE, CodedError, PromptTooLarge, RetryShortly
 from inference import chaos
 from inference.capacity import PRIMARY
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
+from inference.token_record import NoRecord
 from ouro_llama.core import DECODE_MEMBER_LOST
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
     TokenPipeline,
@@ -680,10 +681,10 @@ class SeqSlot:
     # The temperature the last stream actually sampled at (None until one ran).
     _last_temperature: Optional[float] = None
     # The last stream's token record as it is kept (token_record.TokenRecorder),
-    # None where the config keeps none. The recorder, not its reference: the
+    # or why there is none (token_record.NoRecord). The recorder, not its reference: the
     # writer's thread sets that one, and an abandoned stream's may come after
     # the seat went to another request (2026-12-25).
-    _last_record: Any = None
+    _last_record: Any = NoRecord.OFF
     # Engine backref (set at seat creation) — lets session-layer KV surgery
     # route through the decode thread without knowing about the engine.
     _engine_ref: Any = field(default=None, repr=False)
@@ -691,8 +692,16 @@ class SeqSlot:
     @property
     def _last_token_record(self) -> Any:
         """The last stream's token_record.TokenRecordRef, there once the stream
-        has ended; None when no record is kept or it could not be written."""
-        return self._last_record.ref if self._last_record is not None else None
+        has ended; None when there is none (_last_no_record says why)."""
+        return getattr(self._last_record, "ref", None)
+
+    @property
+    def _last_no_record(self) -> Optional[NoRecord]:
+        """Why the last stream has no token record (None: it has one)."""
+        kept = self._last_record
+        if isinstance(kept, NoRecord):
+            return kept
+        return kept.none if kept.ref is None else None
 
     def kv_end(self, pos: Optional[int] = None) -> int:
         """The last position this seat's KV holds when the seat holds
@@ -817,6 +826,8 @@ class StreamRequest:
     # decode holding its last row and the one holding the next; the seat must
     # have a spare there.
     checkpoint_at: Optional[int] = None
+    # Whose generation this is (token_record.AskedBy), for its token record.
+    asked_by: Any = None
 
 
 #: Whether the think-shut line has been logged in this process.
@@ -1915,7 +1926,7 @@ class BatchedEngine:
             # exactly like the pool. Reaching here is a wiring bug.
             req.out.finish(RuntimeError("StreamRequest without a seat"))
             return
-        slot._last_record = None  # never the seat's last request's
+        slot._last_record = NoRecord.OFF  # never the seat's last request's
         refusal = self._checkpoint_refusal(req)
         if refusal is not None:
             req.out.finish(ValueError(refusal))
@@ -2016,7 +2027,8 @@ class BatchedEngine:
             req.out.finish(ValueError("empty dynamic prompt"))
             return
         if self.options.token_records is not None:
-            s.record = slot._last_record = self._open_record(s)
+            kept = slot._last_record = self._open_record(s)
+            s.record = None if isinstance(kept, NoRecord) else kept
         self._streams[stream_id] = s
         slot.streams_seen += 1
         logger.info(
@@ -2492,17 +2504,15 @@ class BatchedEngine:
                     if params is not None
                     else dict(req.sampling_kwargs)
                 ),
+                asked_by=req.asked_by,
             )
         except Exception as exc:  # noqa: BLE001 — never the decode thread's end
-            store.failed(str(req.request_id or ""), exc)
-            return None
+            return store.failed(str(req.request_id or ""), exc)
 
     def _record_token(self, s: "StreamState", row: int, tok: int) -> None:
         """``tok``, just sampled at batch row ``row``, into the record. The
         row's logits are the context's until its next decode; they are read in
         place. A read that fails breaks the record, never the decode."""
-        if s.record.not_recorded is not None:
-            return
         try:
             logits = self._llama._ctx.logits_ith(row)
         except Exception as exc:  # noqa: BLE001 — see the docstring

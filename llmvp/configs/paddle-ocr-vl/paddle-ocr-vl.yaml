@@ -239,6 +239,8 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
+  # it keeps no interaction log (logging.enabled: false), so no prompt in a token record either (operator, 2026-12-25)
+  token_record: false
   # Below the window (131,072) on purpose: the allowance says why (reference.yaml,
   # generation.below_window; the reason was this comment until 2026-12-20).
   max_tokens_default: 4096

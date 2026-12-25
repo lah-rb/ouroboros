@@ -258,6 +258,7 @@ def test_every_event_type_round_trips_unchanged(ws):
         back = _strip(g)
         # The turn gains store columns the trace never had; everything the
         # trace had must come back byte-for-byte.
+        original.pop("turn_id", None)  # the store settles a turn's id
         for k, v in original.items():
             assert back.get(k) == v, (e.event_type, k, back.get(k), v)
         if e.event_type != "inference_call":

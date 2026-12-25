@@ -22,6 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from typing import Any, Dict, List, Optional, Tuple
 
+from inference.token_record import AskedBy
+
 
 @dataclass(frozen=True)
 class GenerateOptions:
@@ -68,6 +70,9 @@ class GenerateOptions:
     (``StreamRequest.checkpoint_at``; inference/batched_engine.py, TURN
     CHECKPOINTS). None = no checkpoint. The batched engine's only: the private
     generation loop refuses it.
+
+    ``asked_by``: whose generation it is (token_record.AskedBy: the agent's
+    mission and turn), for its token record; nothing decides on it.
     """
 
     session: bool = False
@@ -83,6 +88,7 @@ class GenerateOptions:
     request_id: str = ""
     nested_guard: bool = False
     checkpoint_at: Optional[int] = None
+    asked_by: Optional[AskedBy] = None
 
     def __post_init__(self) -> None:
         if self.stop_texts is not None and not isinstance(self.stop_texts, tuple):

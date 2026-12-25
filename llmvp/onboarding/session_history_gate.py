@@ -2113,12 +2113,18 @@ class _TapSampler:
 
 def _load_config(a) -> Any:
     """The config as LLMVP boots it (parity's worker: the extends chain, the per-machine adjustments), seeded,
-    with logging off, set as the active config."""
+    with logging and token records off, set as the active config."""
     import logging
 
     import yaml
 
-    from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
+    from core.config import (
+        Config,
+        _resolve_raw_config,
+        keep_nothing,
+        resolve_config_path,
+        set_config,
+    )
 
     raw, _base, _over = _resolve_raw_config(
         Path(resolve_config_path(a.config)).resolve(),
@@ -2134,8 +2140,7 @@ def _load_config(a) -> Any:
     raw["model"]["seed"] = 12345
     if a.bundle:
         raw["model"]["ouro_bundle"] = a.bundle
-    raw["logging"] = {"enabled": False}
-    config = Config(**raw)
+    config = Config(**keep_nothing(raw))
     set_config(config)
     return config
 

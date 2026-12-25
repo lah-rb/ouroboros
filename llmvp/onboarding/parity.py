@@ -461,7 +461,7 @@ def rollback_checks(run: dict) -> dict:
 
 def gate_raw_config(raw: dict, a) -> dict:
     """The resolved config ``raw`` as the gate runs it: ``a.set`` applied (a YAML value each, after resolution), then
-    the gate's own pins, which no --set overrides: the seed, the bundle under test, logging off, the temperature floors
+    the gate's own pins, which no --set overrides: the seed, the bundle under test, logging and token records off, the temperature floors
     off, and ``a.n_ctx`` when given.
 
     The floors are pinned off because the scenarios ask for near-greedy text (temperature 1e-6) to hold two runs to
@@ -469,6 +469,8 @@ def gate_raw_config(raw: dict, a) -> dict:
     two samples and read the family's sampled collapse as a tensor-split rollback fault (2026-12-21,
     dev/llama_bindings/meta_gather/README.md). Approved by the operator the same day."""
     import yaml
+
+    from core.config import keep_nothing
 
     for item in a.set or []:  # --set model.swa_full=true
         key, _, value = item.partition("=")
@@ -479,8 +481,7 @@ def gate_raw_config(raw: dict, a) -> dict:
         node[parts[-1]] = yaml.safe_load(value)
     raw["model"]["seed"] = 12345
     raw["model"]["ouro_bundle"] = a.bundle
-    raw["logging"] = {"enabled": False}
-    generation = raw.setdefault("generation", {})
+    generation = keep_nothing(raw)["generation"]
     generation["temperature_floor"] = None  # None: no floor (core/config.py)
     generation["session_temp_floor"] = None
     if a.n_ctx:

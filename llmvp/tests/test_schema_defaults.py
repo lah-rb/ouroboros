@@ -29,7 +29,7 @@ _RAW = {
         "swa_full": True,
     },
     "prompt": {},
-    "generation": {"max_tokens_default": 512},
+    "generation": {"token_record": False, "max_tokens_default": 512},
     "knowledge": {"tokens_bin": "./data/t.tokens.bin", "token_limit": 1024},
     "resources": {"cpu_threads": 2},
     "logging": {"enabled": False},

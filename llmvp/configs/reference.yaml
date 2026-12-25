@@ -2034,21 +2034,28 @@ generation:
   # flip off, but default on like the other history tracking measures."), so
   # what a config states is `false`, with its reason beside it.
   # WHERE: <logging.directory>/token_records/<day>/, one .npz a generation, on
-  # the SERVING host (logging.enabled is the interaction log's switch, not this
-  # one's). The reply carries its path, sha256 and token count (tokenRecord; a
+  # the SERVING host, and a line in that day's index.jsonl naming the mission
+  # and turn that asked. The reply carries its path, sha256 and token count (tokenRecord; a
   # stream's last chunk), Ouroboros stores them with the turn, and
   # `ouroboros.py history show <turn> --tokens`, run on that host, prints it.
   # The tokenRecords(requestId) query finds the rest: a tool reply's rounds, a
   # cancelled request's.
   # COST: one copy of the logits a token on the decode thread, the arithmetic
   # on a thread beside it; 188 bytes a token, the prompt's ids (4 bytes each)
-  # and the texts of the ids used. NOTHING DELETES THEM: health's tokenRecords
-  # says how many files and bytes there are and how old the oldest is.
+  # and the texts of the ids used. Health's tokenRecords says how many files
+  # and bytes there are and how old the oldest is.
+  # NOTHING DELETES THEM BUT ONE COMMAND, the operator's, at a mission's
+  # clean-up: `ouroboros.py history records --working-dir <mission>` lists the
+  # mission's records and `--delete` deletes them, on the serving host. The
+  # server never does.
   # COVERS text completions and session turns, drafted and grammar-held ones,
-  # and each round of a tool reply. An image request's file says in its header
-  # that it was not recorded, and why (an image's rows have no token id). With
-  # images in the pinned head (knowledge.images) that is every request, and
-  # such a config must state `false`: it is refused, by name, when it does not.
+  # and each round of a tool reply. An image request is not recorded (its rows
+  # have no token id): no file, a count in health, and the reply says why
+  # (noTokenRecord).
+  # MUST BE STATED by a config that keeps no interaction log (logging.enabled:
+  # false opted out of keeping prompts, and a record holds them), and must be
+  # `false` with images in the pinned head (knowledge.images: nothing could be
+  # recorded). Refused, by name, when it is not.
   token_record: true
 
   # ── Degeneration retry (core/session_manager.py) ────────────────────────
@@ -2149,7 +2156,9 @@ tools:
 # LOGGING - interaction logging (all [O])
 # -----------------------------------------------------------------------------
 logging:
-  enabled: true            # [O] bool, default true
+  # [O] bool, default true. false keeps no prompt here; whether token records
+  # keep them must then be stated (generation.token_record)
+  enabled: true
   directory: "./logs"      # [O] path — interactions.jsonl etc., default ./logs
 
 

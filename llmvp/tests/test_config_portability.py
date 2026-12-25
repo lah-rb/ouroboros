@@ -50,7 +50,7 @@ def _base(gguf: str, mmproj: str, **model_extra) -> dict:
             **model_extra,
         },
         "prompt": {},
-        "generation": {"max_tokens_default": 111},
+        "generation": {"token_record": False, "max_tokens_default": 111},
         "knowledge": {"tokens_bin": "./data/test.tokens.bin", "token_limit": 1024},
         "resources": {"cpu_threads": 1, "max_concurrent_requests": 1},
         "logging": {"enabled": False, "directory": "./logs"},

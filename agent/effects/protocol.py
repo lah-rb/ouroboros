@@ -343,6 +343,11 @@ class InferenceResult:
     # config turns them off (generation.token_record: false). An aborted generation has
     # one too: it comes in the error's extensions.
     token_record: TokenRecordRef | None = None
+    # Why there is none, as the server names it (OFF, IMAGE, FAILED, ...).
+    no_token_record: str | None = None
+    # This call's turn: the id minted for it before it was sent, which its token
+    # record names it by and its history row takes. "" outside a mission.
+    turn_id: str = ""
     # What this client asked for — the resolved number it sent (a "t*0.1"
     # spec resolved against the client's base). None = no temperature sent.
     temperature_sent: float | None = None

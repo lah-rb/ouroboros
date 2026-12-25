@@ -36,7 +36,7 @@ def _mk_config(personas=None, n=2) -> Config:
                 "swa_full": True,
             },
             "prompt": {"persona_file": "./knowledge/SOUL.md"},
-            "generation": {},
+            "generation": {"token_record": False},
             "knowledge": {"tokens_bin": "./data/m.tokens.bin", "token_limit": 1024},
             "resources": {"cpu_threads": 1, "max_concurrent_requests": n},
             "logging": {"enabled": False},

@@ -615,6 +615,7 @@ class SessionManager:
         raw: bool = False,
         sampling_overrides: dict | None = None,
         effort: int | None = None,
+        asked_by: Any = None,
     ) -> AsyncGenerator[str, None]:
         """Execute a turn within a memoryful session (streaming).
 
@@ -969,6 +970,7 @@ class SessionManager:
                 # is how six requests were cancelled by an orphan's token
                 # count on 2026-07-28.
                 request_id=session_id,
+                asked_by=asked_by,
                 # Degeneration-retry recipe (session_turn_complete):
                 # per-request sampler settings (SamplingParams' names), merged
                 # over the config's in the backend.
@@ -1512,10 +1514,12 @@ class SessionManager:
         temperature: float,
         grammar: str | None = None,
         effort: int | None = None,
+        asked_by: Any = None,
     ) -> tuple[str, int, dict]:
         """Non-streaming session turn — returns full response.
 
-        ``effort``: see session_turn.
+        ``effort``: see session_turn. ``asked_by``: whose turn it is
+        (token_record.AskedBy), for its token record.
         The returned dict reports ``requested_effort`` and ``effort_point``
         (the resolved point's ``at``, or the native value inside a range).
 
@@ -1560,6 +1564,7 @@ class SessionManager:
                     grammar,
                     effort=effort,
                     sampling_overrides=overrides,
+                    asked_by=asked_by,
                 ):
                     raw_parts.append(chunk)
                 break

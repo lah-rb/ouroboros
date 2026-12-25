@@ -69,6 +69,11 @@ lah-rb@lahrbsMacStudio llmvp % uv run llmvp.py --backend
 lah-rb@lahrbsMacStudio llmvp %
 ```
 
+### Updating more than one machine
+
+Update and restart every LLMVP server first, the agents that ask it after.
+An agent asks for the fields of its own version, and an older server refuses the whole request.
+
 ## 📦 Project Structure
 
 ```

@@ -48,6 +48,7 @@ from agent.history import redact as _redact
 from agent.paths import glob_in
 from agent.persistence.manager import agent_dir_path
 from agent.persistence.models import HISTORY_MODES, HistoryMode
+from agent.trace import new_turn_id
 from agent.history.schema import (
     CONTENT_COLUMNS,
     COMMITS_SCHEMA,
@@ -280,6 +281,7 @@ class HistoryStore:
         self._lock_fd: Optional[int] = None
         self._closed = False
         self.last_ingested_id = ""
+        self._sent_ids: set[str] = set()  # the turn ids calls were sent with
         self._write_runs = write_runs_row
         self.started_at = started_at or _iso_now()
         os.makedirs(self.history_dir, exist_ok=True)
@@ -337,6 +339,18 @@ class HistoryStore:
 
     # ── ingest ────────────────────────────────────────────────────────
 
+    def _row_id(self, event: dict) -> str:
+        """The row's id: the one its call was sent with (its token record names
+        the turn by it), else a new one. Never one this store has used: the
+        reader keeps one row an id."""
+        row_id = str(event.get("turn_id") or "")
+        if event.get("event_type") != "inference_call" or not row_id:
+            return new_turn_id()
+        if row_id in self._sent_ids:
+            return new_turn_id()
+        self._sent_ids.add(row_id)
+        return row_id
+
     def ingest(self, event: Any) -> dict:
         """Buffer one trace event; return the dict the ledger should fold.
 
@@ -348,7 +362,7 @@ class HistoryStore:
         et = d.get("event_type", "")
         seq = self.next_seq()
         ts_ms = _now_ms()
-        row_id = uuid.uuid4().hex[:16]
+        row_id = self._row_id(d)
         self.last_ingested_id = row_id  # the turn_id / event_id just minted
         if et == "inference_call":
             row = turn_row_from_event(

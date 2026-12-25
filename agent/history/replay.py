@@ -162,12 +162,19 @@ async def _replay_async(
     try:
         for i in range(max(1, n)):
             t0 = time.monotonic()
-            res = await eff.run_inference(
-                plan["prompt"],
-                cfg or None,
-                static_prefix=plan["static_prefix"],
-                flow_key=plan["flow_key"],
-            )
+            # sent as the step it replays, so its token record is the mission's
+            with step_context(
+                turn.get("mission_id", ""),
+                int(turn.get("cycle") or 0),
+                turn.get("flow", ""),
+                turn.get("step", ""),
+            ):
+                res = await eff.run_inference(
+                    plan["prompt"],
+                    cfg or None,
+                    static_prefix=plan["static_prefix"],
+                    flow_key=plan["flow_key"],
+                )
             wall_ms = (time.monotonic() - t0) * 1000
             thinking = ""
             fetch = getattr(eff, "fetch_thinking", None)

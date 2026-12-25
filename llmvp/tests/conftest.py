@@ -66,7 +66,8 @@ def make_config(
                 **(model_extra or {}),
             },
             "prompt": {"persona_file": "./knowledge/SOUL.md"},
-            "generation": {**(generation_extra or {})},
+            # no interaction log below: a config says which it wants
+            "generation": {"token_record": False, **(generation_extra or {})},
             "knowledge": {"tokens_bin": "./data/m.tokens.bin", "token_limit": 1024},
             "resources": {
                 "cpu_threads": 1,
@@ -144,7 +145,7 @@ SPLIT_BASE = {
         "moe_stream_slots": 12,
     },
     "prompt": {},
-    "generation": {},
+    "generation": {"token_record": False},
     "knowledge": {"tokens_bin": "./data/t.tokens.bin", "token_limit": 1024},
     "resources": {"cpu_threads": 2, "max_concurrent_requests": 1},
     "logging": {"enabled": False},
@@ -386,7 +387,7 @@ def raw_config(model_extra=None, resources_extra=None, *, stack=True) -> dict:
             **(model_extra or {}),
         },
         "prompt": {"persona_file": "./knowledge/SOUL.md"},
-        "generation": {},
+        "generation": {"token_record": False},
         "knowledge": {"tokens_bin": "./data/m.tokens.bin", "token_limit": 1024},
         "resources": {
             "cpu_threads": 1,

@@ -50,7 +50,7 @@ def catalog(tmp_path, monkeypatch):
                     "verbose": False,
                 },
                 "prompt": {},
-                "generation": {},
+                "generation": {"token_record": False},
                 "knowledge": {"tokens_bin": "./x.bin", "token_limit": 64},
                 "resources": {"cpu_threads": 1, "max_concurrent_requests": 1},
                 "logging": {"enabled": False, "directory": "./logs"},

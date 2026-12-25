@@ -85,6 +85,8 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
+  # it keeps no interaction log (logging.enabled: false), so no prompt in a token record either (operator, 2026-12-25)
+  token_record: false
   # max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default; 16,384 until
   # 2026-12-16, with no reason stated, then n_ctx's 49,152 until 2026-12-20).
   # The incumbent translator's block (qwen3-next-80b-a3 via its coder base):
