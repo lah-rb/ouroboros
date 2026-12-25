@@ -271,7 +271,8 @@ class MissionConfig(BaseModel):
 #: What a module-level fix does with its line (``module_statement``): ``add``
 #: puts it in (the module-frame editor), ``remove`` takes it out, ``replace``
 #: takes it out for what the change spec names (both by the whole-file
-#: rewrite: the frame editor only adds or moves a line).
+#: rewrite: the frame editor only adds or moves a line; a line to remove that
+#: is not code is taken out as it stands, frame_actions.plan_line_removal).
 ModuleOperation = Literal["add", "remove", "replace"]
 MODULE_OPERATIONS: tuple[str, ...] = get_args(ModuleOperation)
 

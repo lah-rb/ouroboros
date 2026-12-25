@@ -1070,7 +1070,8 @@ def file_ops_module_fix_region() -> FlowDefinition:
     for name in FILE_OPS_MODULE_FIX_EXITS:
         steps[name] = {**end, "status": name}
     kept = ("check_exists", "read_target", "check_module_fix",
-            "run_module_frame_edit", "reread_after_module_fix", "extract_symbols",
+            "remove_module_line", "run_module_frame_edit",
+            "reread_after_module_fix", "extract_symbols",
             "run_localize", *FILE_OPS_MODULE_FIX_EXITS)  # fmt: skip
     steps = {name: step for name, step in steps.items() if name in kept}
     return FlowDefinition.model_validate(

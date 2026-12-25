@@ -17,6 +17,8 @@ never live (this trapped Mistral in a 6× loop). This module keeps the project's
     The model chooses placement (guided by the per-language module_fix_placement
     hint); determinism lives in the routing and the pinned bodies. Any splice
     mismatch falls back to a full rewrite — never stuck, never corrupts a file.
+  • action_remove_module_line — takes out a top-level line that is not code
+    (tool markup a reply left in a file); no model turn.
 """
 
 import ast as stdlib_ast
@@ -423,6 +425,99 @@ def module_line_top_level(file_path, content, statement) -> bool:
     return all(ln in frame for ln in lines)
 
 
+# ── A top-level line that is not code ────────────────────────────────
+#
+# Tier arm tier_20261223-223111 (2026-12-24): a batch reply left its tool
+# markup, `</parameter>`, as the last line of models.py. Three diagnoses named
+# it for removal and each was declined, because the line was held to the rule
+# for a line to ADD: executable code. A line to take out only has to be a line
+# of the file. It is taken out here rather than by the whole-file rewrite that
+# removes a line of code: no other code can depend on it, so taking it out is
+# the whole change.
+
+
+class LineRemoval(StrEnum):
+    """What a ``remove`` of a line that is not code comes to."""
+
+    TAKE_OUT = "take_out"  # held once at the top level, where the parser stops
+    REFUSED = "refused"  # not in the file, or in more than one place
+    NOT_HERE = "not_here"  # code, or not known to be the fault: other routes
+
+
+def _syntax_error_line(source: str) -> int | None:
+    """The 1-based line the parser stops at; None when the source parses."""
+    try:
+        stdlib_ast.parse(source)
+    except SyntaxError as e:
+        return e.lineno
+    return None
+
+
+def plan_line_removal(
+    file_path: str, content: str, statement: str
+) -> tuple[LineRemoval, str, str]:
+    """``(verdict, new_content, reason)`` for taking ``statement`` out of a
+    Python file whose line it is without being code. ``new_content`` is set
+    for TAKE_OUT, ``reason`` for REFUSED.
+
+    The statement's lines are matched as text (indentation and blank lines
+    aside; comment lines are the diagnosis's guidance, as in
+    module_line_top_level) against consecutive lines of the file. TAKE_OUT
+    needs one match outside every top-level function and class, and the parser
+    stopping on it.
+    The second condition is what tells stray text from a fragment that is code
+    where it stands (`if DEBUG:`, a closing bracket) and from a line that is
+    only near the fault: those stay with the routes a line of code takes, as
+    does a line held only inside a symbol."""
+    wanted = [ln.strip() for ln in statement.splitlines() if ln.strip()]
+    wanted = [ln for ln in wanted if not ln.startswith("#")]
+    if (
+        not str(file_path).endswith(".py")
+        or not content
+        or not wanted
+        or _syntax_error_line("\n".join(wanted)) is None
+    ):
+        return LineRemoval.NOT_HERE, "", ""
+
+    # Newlines only: str.splitlines also breaks at \f, which the parsers'
+    # line numbers do not count.
+    lines = re.findall(r"[^\n]*\n|[^\n]+", content)
+    held = [(n, ln.strip()) for n, ln in enumerate(lines, 1) if ln.strip()]
+    matches = [
+        [n for n, _ in held[i : i + len(wanted)]]
+        for i in range(len(held) - len(wanted) + 1)
+        if [text for _, text in held[i : i + len(wanted)]] == wanted
+    ]
+    if not matches:
+        return (
+            LineRemoval.REFUSED,
+            "",
+            f"{file_path} does not hold the line to remove: {statement!r}",
+        )
+    in_symbol = {
+        n
+        for d in extract_file_symbols(file_path, content)[0]
+        if d.kind in ("function", "class") and not d.parent and d.line
+        for n in range(d.line, d.end_line + 1)
+    }
+    top_level = [m for m in matches if in_symbol.isdisjoint(m)]
+    if len(top_level) > 1:
+        at = ", ".join(str(m[0]) for m in top_level)
+        return (
+            LineRemoval.REFUSED,
+            "",
+            f"the line to remove from {file_path} stands in {len(top_level)} "
+            f"top-level places (lines {at}): {statement!r}. Name it together "
+            f"with a line next to it that must also go, or fix the file another "
+            f"way",
+        )
+    if not top_level or _syntax_error_line(content) not in top_level[0]:
+        return LineRemoval.NOT_HERE, "", ""
+    gone = set(top_level[0])
+    new = "".join(ln for n, ln in enumerate(lines, 1) if n not in gone)
+    return LineRemoval.TAKE_OUT, new, ""
+
+
 # ── Actions ──────────────────────────────────────────────────────────
 def _ctx(step_input, key, default=""):
     return step_input.params.get(key) or step_input.context.get(key) or default
@@ -438,6 +533,41 @@ def _not_module_fix(observation: str, **result) -> StepOutput:
             "module_fix_symbol_continue": False,
         },
     )
+
+
+# ── What a module_statement must be, and why ─────────────────────────
+#
+# A line to ADD must be executable code. How that came about:
+#   * The module fix exists because the patch rewrites a named body, where a
+#     top-level line can never live (the 6× loop in this module's header).
+#     It began as one parsed Python import (baa824fa, 2026-06-10); 002fe193
+#     (2026-06-18) opened it to any module-level line per file type, and kept
+#     for `.py` that the statement parses: the editor is told to add it to the
+#     frame as it stands. Other languages are held only by the parse check
+#     after the splice.
+#   * 2026-07-16, the bossgame rewrite loop (engine.py rewritten 360 times):
+#     diagnoses put instructions into module_statement as comments. Comments
+#     parse, so the instructions were written into the file and the second
+#     half of the fix was dropped. Since bcb2e4b5 only the executable lines
+#     are added, comments go to the directive as guidance, and a comments-only
+#     statement is unusable; 5a6fdf3a put "executable code" in the prompt.
+#   * 2026-08-20, the devstral floor rerun: 0 of 85 conclusions filled
+#     module_statement, 52 wrote the import into change_spec as prose. This
+#     path had nothing to work on 27 times and a one-line fix looped for about
+#     100 minutes. c0417a8e put the field in the prompt's schema block: the
+#     line itself has to be there, a description of it is not a statement.
+#
+# A line to REMOVE must be the file's own, at the top level. It need not be
+# code. 70110211 (2026-12-12) added remove / replace and planned them "as for
+# add", so the rule for lines going in was inherited by lines coming out, and
+# its tests only took out lines that were code. The first line that had to go
+# BECAUSE it is not code (`</parameter>`, 2026-12-24, tier_20261223-223111)
+# was declined three times. Such a line must also stand in one place only
+# (plan_line_removal: nothing but its text says which one is meant); a line of
+# code held twice goes to the whole-file rewrite, which sees both.
+#
+# For every operation: a declarative config is declined (below), and comment
+# lines in a `.py` statement are guidance, never the line itself.
 
 
 def _plan_module_fix(
@@ -459,7 +589,8 @@ def _plan_module_fix(
     code, or present twice, is planned as a move. Other statements are in
     place when every line is already a line of the file (_statement_present).
     ``remove`` / ``replace``: the line comes out (for what the change spec
-    names), which the whole-file rewrite does; declined as for ``add``. Only
+    names), which the whole-file rewrite does. It need not be code
+    (2026-12-24): it is matched as text, and nothing splices it in. Only
     for a top-level line: action_check_module_fix decides that from the file
     (module_line_top_level) before it plans. Comment lines in a ``.py``
     statement are the diagnosis's guidance, not code: they go into the
@@ -510,9 +641,9 @@ def _plan_module_fix(
         code_stmt = stmt
 
     ok = bool(code_stmt) and bool(file_content)
-    if ok and target.endswith(".py"):
-        # Python precision: it must at least parse as module-level code (any
-        # number of statements — a multi-import is fine). Other languages skip
+    if ok and operation == "add" and target.endswith(".py"):
+        # Python precision: a line to put in must at least parse as module-level
+        # code (any number of statements — a multi-import is fine). Other languages skip
         # fragment-parsing here; the splice tree-sitter gate validates the result.
         try:
             parsed = stdlib_ast.parse(code_stmt)
@@ -602,8 +733,11 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
     ``module_operation`` and ``module_line_top_level`` route it to the
     whole-file rewrite, which takes the directive and the change spec and
     makes the whole change; any other line named for removal is not a module
-    fix, and the dispatch takes symbol routing. Pure routing — no file is
-    written here. Publishes is_module_fix, module_operation,
+    fix, and the dispatch takes symbol routing. A line to remove that is not
+    code (plan_line_removal) goes to action_remove_module_line, or, when the
+    file does not hold it or holds it in more than one place, fails the
+    dispatch: result ``line_removal``, the reason in headline and bail_reason.
+    Pure routing — no file is written here. Publishes is_module_fix, module_operation,
     module_line_top_level, and module_statement/directive/continue-flag.
 
     NOTE: this action is on file_ops' hot path — read_target routes EVERY
@@ -618,6 +752,30 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
     content = _ctx(step_input, "file_content")
     stmt = _ctx(step_input, "module_statement").strip()
     operation = module_operation_of(_ctx(step_input, "module_operation"))
+    if operation == "remove":
+        removal, _, refusal = plan_line_removal(target, content, stmt)
+        if removal is LineRemoval.REFUSED:
+            logger.warning("check_module_fix: %s", refusal)
+            out = _not_module_fix(refusal, line_removal=removal.value)
+            out.context_updates.update(headline=refusal, bail_reason=refusal)
+            return out
+        if removal is LineRemoval.TAKE_OUT:
+            logger.info(
+                "check_module_fix: %r is not code → taken out of %s", stmt, target
+            )
+            return StepOutput(
+                result={
+                    "is_module_fix": True,
+                    "module_operation": operation,
+                    "line_removal": removal.value,
+                },
+                observations=f"module-class fix (line that is not code): {stmt}",
+                context_updates={
+                    "module_statement": stmt,
+                    "module_directive": "",
+                    "module_fix_symbol_continue": False,
+                },
+            )
     if operation != "add" and not module_line_top_level(target, content, stmt):
         # The model's word does not decide: a line inside a function or class
         # (or not in the file at all) is a symbol fix, whatever operation the
@@ -681,6 +839,44 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
             "module_directive": directive,
             "module_fix_symbol_continue": symbol_continue,
         },
+    )
+
+
+async def action_remove_module_line(step_input: StepInput) -> StepOutput:
+    """Take a top-level line that is not code out of a Python file.
+
+    The plan is plan_line_removal's, the one check_module_fix routed on. The
+    write goes through ``write_edit`` (kind line_removal). The file did not
+    parse before, and may still not parse after (a second stray line): it is
+    written all the same, and the checks after the edit diagnose what is left.
+    """
+    from agent.actions.file_ops_actions import EDIT_LINE_REMOVAL, write_edit
+
+    target = _ctx(step_input, "target_file_path")
+    stmt = _ctx(step_input, "module_statement")
+    removal, content, reason = plan_line_removal(
+        target, _ctx(step_input, "file_content"), stmt
+    )
+    if removal is LineRemoval.TAKE_OUT:
+        # The model authored none of the new content.
+        out = await write_edit(
+            step_input.effects, EDIT_LINE_REMOVAL, target, content, ""
+        )
+        if out.written:
+            summary = f"Removed the line {stmt!r}, which is not code, from {target}"
+            logger.info("remove_module_line: %s", summary)
+            return StepOutput(
+                result={"status": "success"},
+                observations=summary,
+                context_updates={"files_changed": [target], "edit_summary": summary},
+            )
+        reason = out.error or "the write failed"
+    reason = f"{stmt!r} was not removed from {target}: {reason or removal.value}"
+    logger.warning("remove_module_line: %s", reason)
+    return StepOutput(
+        result={"status": "failed"},
+        observations=reason,
+        context_updates={"headline": reason, "bail_reason": reason},
     )
 
 

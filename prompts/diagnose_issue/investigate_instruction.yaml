@@ -24,8 +24,8 @@ content: |
 
   A module_fix is a missing or wrong MODULE-LEVEL line (an import, a
   shebang) — the fix is applied by splicing "module_statement" into the
-  file verbatim, so it must be executable code, and describing it in
-  change_spec instead leaves nothing to splice:
+  file verbatim, so a line you add must be executable code, and describing
+  it in change_spec instead leaves nothing to splice:
       ✅ "kind": "module_fix", "module_statement": "from commands import InventoryCommand"
       ❌ "kind": "module_fix", "module_statement": "",
          "change_spec": "add an import for InventoryCommand at the top"

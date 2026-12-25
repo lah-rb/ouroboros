@@ -12,6 +12,9 @@ the kind's guards from one table (EDIT_GUARDS):
     does not block it;
   * retention (symbol surface, byte ratio) on whole-file writes only;
   * each kind's own syntax check.
+
+A sixth, remove_module_line, takes lines out and authors nothing: the path
+policy and its syntax check apply to it.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from agent.actions.file_ops_actions import (
     EDIT_DATA_OPS,
     EDIT_FRAME,
     EDIT_INSERT,
+    EDIT_LINE_REMOVAL,
     EDIT_SYMBOLS,
     EDIT_WHOLE_FILE,
     ELISION_MARKERS,
@@ -118,6 +122,7 @@ async def test_retention_runs_on_whole_file_writes_only(kind):
         (EDIT_INSERT, "m.py", "def f(:\n", "x = 1\n", "invalid syntax when spliced"),
         (EDIT_FRAME, "m.py", "def f(:\n", "x = 1\n", "parse error after splice"),
         (EDIT_SYMBOLS, "m.py", "def f(:\n", "x = 1\n", "Python parse floor"),
+        (EDIT_LINE_REMOVAL, "m.py", "def f(:\n", "x = 1\n", "Python parse floor"),
     ],
 )
 async def test_each_kind_runs_its_own_syntax_check(kind, path, bad, existing, said):
