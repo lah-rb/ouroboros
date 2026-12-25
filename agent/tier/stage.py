@@ -168,8 +168,11 @@ def arm_identifier_stems(config_name: str) -> list[str]:
         "chat", "instruct", "code", "text", "vision", "reason", "think",
         # our own config labels: the routing lean of a streamed MoE
         # (mimo-v2.6-pro-lean1 blocked its own arm on "boolean" and "clean",
-        # 2026-12-03)
-        "lean",
+        # 2026-12-03), and the rig + Mac split
+        # (mimo-v2.6-pro-split-iq4xs-lean05 blocked its own arm on Python's
+        # `.split(` in three files and on "Split" in an item's description,
+        # 2026-12-25)
+        "lean", "split",
     }  # fmt: skip
     stems = {config_name.strip().lower()}
     for token in re.split(r"[^a-zA-Z]+", config_name):
