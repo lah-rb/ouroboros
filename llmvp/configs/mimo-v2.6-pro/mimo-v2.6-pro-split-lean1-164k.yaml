@@ -1,0 +1,23 @@
+# THE SPLIT ON THE PUBLISHED (Q8_0) ALWAYS-ON PART AT LEAN 1, WITH A WINDOW OF 163,840 AND 9 SLOTS: mimo-v2.6-pro-split-lean1
+# with three slots given up for 49,152 more tokens of context. NOT exact. For the REPLAYS of 2026-12-24/25, not for an arm's
+# placement.
+#
+# WHY IT EXISTS (the operator, 2026-12-24: "Let's prioritize replay runs testing enough to better isolate possible split and
+# quant issues"): the judged build turn of 2026-12-02 (tier_20261202-111805, turn df47e44685c747e7: a 6,961-token prompt,
+# 71,558 tokens of reasoning, a clean answer of ten fenced files) is re-issued to four serving shapes, the always-on part
+# (Q8_0 or 4-bit) against the split (with the Mac or the rig alone). This is the Q8_0 part WITH the split. The judged turn used
+# 109,577 of 114,688; a replay that reasons a little longer must not be cut, hence the window.
+#
+# THE SIZE: context costs about 25.8 MiB per 1,000 tokens a card (S6), so 49,152 more tokens are about 1,268 MiB a card, and
+# a slot is about 570 MiB on card 0: three slots (1,710 MiB), 12 to 9. Under the lean with the member favoured the slot count
+# moves the speed little (12, 15 and 19 slots read 9.9, 10.65 and 10.5 tok/s on 2026-12-24).
+#
+# NOT MEASURED when this was written: that it boots, and its speed.
+extends: mimo-v2.6-pro-split
+model:
+  name: "mimo-v2.6-pro-split-lean1-164k"
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess
+  n_ctx: 163840
+  moe_stream_slots: 9
+  # 10 s, as on the arm's configs: a member counted lost stops the server for good, and a replay is one three-hour request.
+  moe_stream_split_deadline_ms: 10000

@@ -393,6 +393,10 @@ PRO_CHAIN = {
     "mimo-v2.6-pro/mimo-v2.6-pro-lean05.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-lean1.yaml",
 }
+#: a config that extends the base but states its own weights, bundle, slots and window (the 4-bit always-on part on
+#: the rig alone, for the replays of 2026-12-24): a base broken in one of those items does not break it, so it is
+#: not of the chain these tests count
+PRO_OWN = ("mimo-v2.6-pro/mimo-v2.6-pro-iq4xs-lean1-196k.yaml",)
 
 
 def _unlink(root, *configs) -> None:
@@ -401,9 +405,9 @@ def _unlink(root, *configs) -> None:
 
 
 def _pro_family(tmp_path) -> Path:
-    """A copy of the live family without its split variants: PRO_CHAIN and the Mac's configs."""
+    """A copy of the live family without its split variants and PRO_OWN: PRO_CHAIN and the Mac's configs."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro")
-    _unlink(root, SPLIT, *SPLIT_VARIANTS)
+    _unlink(root, SPLIT, *SPLIT_VARIANTS, *PRO_OWN)
     return root
 
 
@@ -475,7 +479,7 @@ def test_r4_catches_two_models_naming_one_pack(tmp_path):
     rule cannot tell which is wrong, so both models' configs are flagged; the leans that share their base's
     weights and pack are not a finding on their own (the clean copy above)."""
     root = _copy_live(tmp_path, "mimo-v2.6-pro", "mimo-v2.6-flash")
-    _unlink(root, SPLIT, *SPLIT_VARIANTS)  # as _pro_family
+    _unlink(root, SPLIT, *SPLIT_VARIANTS, *PRO_OWN)  # as _pro_family
     pro_pack = yaml.safe_load((root / PRO).read_text())["model"]["ouro_env"][
         "LLAMA_MOE_STREAM_PACKED"
     ]
@@ -505,6 +509,7 @@ SPLIT_VARIANTS = (
     "mimo-v2.6-pro/mimo-v2.6-pro-split-iq4xs-lean1.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-split-lean1.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-split-iq4xs-lean1-196k.yaml",
+    "mimo-v2.6-pro/mimo-v2.6-pro-split-lean1-164k.yaml",
 )
 #: the example's placement file, relative to the LLMVP directory (core.config.BASE_DIR): both machines' checkouts
 #: hold it there. The tests point BASE_DIR at a temporary folder.
@@ -717,7 +722,8 @@ def test_r5_catches_the_switch_put_in_the_base(tmp_path, monkeypatch):
     _edit(root / SPLIT, lambda d: [d["model"].pop(k) for k in split_keys])
     findings = check_catalog(root)
     assert {(f.rule, f.item) for f in findings} == {(Rule.R5, "base")}
-    assert {f.config for f in findings} == PRO_CHAIN | {SPLIT}
+    # PRO_OWN extends the base too, so it inherits the switch with everything else of the chain
+    assert {f.config for f in findings} == PRO_CHAIN | {SPLIT} | set(PRO_OWN)
 
 
 def test_r5_catches_a_split_over_a_base_that_is_not_streamed(tmp_path):

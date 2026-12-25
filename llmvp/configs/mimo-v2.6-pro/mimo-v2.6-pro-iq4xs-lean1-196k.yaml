@@ -1,0 +1,18 @@
+# THE 4-BIT ALWAYS-ON PART ON THE RIG ALONE AT LEAN 1, WITH A WINDOW OF 196,608 AND 15 SLOTS: what
+# mimo-v2.6-pro-split-iq4xs-lean1-196k serves, WITHOUT the Mac. NOT exact. For the REPLAYS of 2026-12-24/25 (see
+# mimo-v2.6-pro-split-lean1-164k for the four shapes): this one against the split one tells what the split does to a turn.
+#
+# The model is the variant of dev/moe_stream/split/variant.py (S12): its always-on part is IQ4_XS and Q6_K made with an
+# importance matrix, its routed experts and its pack are the original's. The bundle is the split's, with the switch off, so
+# that the build is the same on both sides of the comparison.
+#
+# NOT MEASURED when this was written: that it boots at these settings (19 slots at 114,688 did, 2026-12-23), and its speed
+# under LLMVP (the card driver read 2.74 exact and 4.67 at lean 0.5 at 19 slots).
+extends: mimo-v2.6-pro
+model:
+  name: "mimo-v2.6-pro-iq4xs-lean1-196k"
+  path: /mnt/rockolmo/models/moe_stream/mimo-v2.6-pro-rl-iq4xs-im/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  ouro_bundle: moe-stream-split
+  moe_stream_lean: 1  # both the routing and the read-ahead's guess
+  n_ctx: 196608
+  moe_stream_slots: 15
