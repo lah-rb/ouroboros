@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -23,7 +25,7 @@ from agent.history import reader
 from agent.history.cli import cmd_history
 from agent.history.replay import replay
 from agent.history.store import HistoryStore
-from agent.trace import InferenceCall, build_inference_call
+from agent.trace import InferenceCall, build_inference_call, step_context
 
 REF = {"path": "/srv/logs/token_records/a.npz", "sha256": "ab" * 32, "tokens": 3}
 
@@ -59,15 +61,17 @@ def _ask(data, key="completion"):
 
 @pytest.mark.parametrize("query", [COMPLETION_QUERY, SESSION_COMPLETION_QUERY])
 def test_both_queries_ask_for_the_reference(query):
-    assert "tokenRecord { path sha256 tokens }" in " ".join(query.split())
+    asked = " ".join(query.split())
+    assert "tokenRecord { path sha256 tokens }" in asked and "noTokenRecord" in asked
 
 
 @pytest.mark.parametrize("key", ["completion", "sessionCompletion"])
 def test_the_reply_is_read_with_its_reference(key):
     body = {"text": "ok", "tokensGenerated": 3, "tokenRecord": REF}
     assert _ask({"data": {key: body}}, key).token_record == TokenRecordRef(**REF)
-    body["tokenRecord"] = None
-    assert _ask({"data": {key: body}}, key).token_record is None
+    body.update(tokenRecord=None, noTokenRecord="OFF")
+    r = _ask({"data": {key: body}}, key)
+    assert r.token_record is None and r.no_token_record == "OFF"
 
 
 def test_a_degenerate_abort_brings_its_reference():
@@ -103,7 +107,10 @@ def _store(tmp_path, *events) -> str:
 
 
 def _result(ref) -> InferenceResult:
-    return InferenceResult(text="r", tokens_generated=3, token_record=ref)
+    why = None if ref else "OFF"
+    return InferenceResult(
+        text="r", tokens_generated=3, token_record=ref, no_token_record=why
+    )
 
 
 def test_the_turn_stores_the_reference_in_columns_of_its_own(tmp_path):
@@ -115,6 +122,8 @@ def test_the_turn_stores_the_reference_in_columns_of_its_own(tmp_path):
     assert with_ref["token_record_sha256"] == REF["sha256"]
     assert with_ref["token_record_tokens"] == 3
     assert not without.get("token_record_path")
+    assert without["token_record_absent"] == "OFF"
+    assert not with_ref.get("token_record_absent")
     from agent.history.schema import SCHEMA_VERSION, TURNS_SCHEMA
 
     assert SCHEMA_VERSION == 4
@@ -240,35 +249,245 @@ def test_top_bounds_the_alternatives(tmp_path, capsys):
     assert "'w0'" in out and "'w3'" not in out
 
 
-def test_a_file_that_kept_no_rows_says_why(tmp_path, capsys):
-    from agent.paths import llmvp_lib
-
-    tr = llmvp_lib("inference/token_record")
-    store = tr.TokenRecordStore(
-        tmp_path / "t", always=[], piece_of=PIECES.__getitem__, model={}, strict=True
-    )
-    rec = store.open(
-        request_id="r", stream_id="s", cached_ids=[1, -101], cached=2, head=1,
-        prompt_ids=[3], max_tokens=5, sampler={},
-    )  # fmt: skip
-    rec.add(np.zeros(N_VOCAB, np.float32), 3)
-    store.close(rec, generated=1, reason="length", error=None, by_end_token=False)
-    store.stop()
-    _store(tmp_path, _call(_result(TokenRecordRef(**rec.ref.as_dict()))))
-    out = _show(tmp_path, capsys, "1", "--tokens")
-    assert "NOT RECORDED" in out and "image" in out and _rows(out) == []
-
-
 def test_what_cannot_be_shown_says_why(tmp_path, capsys):
     ref = _sidecar(tmp_path)
     gone = TokenRecordRef(path="/srv/gone.npz", sha256="00", tokens=3)
     other = TokenRecordRef(path=ref.path, sha256="00", tokens=3)
     _store(tmp_path, *(_call(_result(r)) for r in (None, gone, other)))
     for turn, why in (
-        ("1", "no token record"), ("2", "serving host"), ("3", "sha256")):  # fmt: skip
+        ("1", "no token record: OFF"), ("2", "serving host"), ("3", "sha256")):  # fmt: skip
         with pytest.raises(SystemExit):
             _show(tmp_path, capsys, turn, "--tokens")
         assert why in capsys.readouterr().out
     with pytest.raises(SystemExit):
         _show(tmp_path, capsys, "3", "--rank-above", "3")
     assert "--tokens" in capsys.readouterr().out
+
+
+# ── who asked ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("session", [False, True])
+def test_a_call_says_which_mission_and_turn_it_is_for(tmp_path, session):
+    """The turn's id is minted before the call, sent with it and kept by the row, so the server's file names the turn
+    even when no reply ever says where the file is."""
+    eff = InferenceEffect(endpoint="http://unused")
+    sent = []
+
+    async def answer(client, body, **kw):
+        sent.append(body["variables"]["request"])
+        return InferenceResult(text="ok", tokens_generated=1)
+
+    async def fit(prompt, *a, **k):
+        return prompt
+
+    eff._request_with_health_watchdog, eff.fit_prompt = answer, fit
+
+    async def ask():
+        if session:
+            return await eff.session_turn("s1", "p")
+        return await eff.run_inference("p")
+
+    async def both():
+        with step_context("m1", 4, "design", "draft"):
+            result = await ask()
+            return result, _call(result), await ask()
+
+    result, call, again = asyncio.run(both())
+    who = sent[0]["askedBy"]
+    assert who == {"missionId": "m1", "turnId": result.turn_id, "cycle": 4, "flow": "design", "step": "draft"}  # fmt: skip
+    assert len(result.turn_id) == 16 and again.turn_id != result.turn_id
+    (row,) = reader.load_turns(_store(tmp_path, call))
+    assert row["turn_id"] == result.turn_id == row["_history"]["turn_id"]
+    outside = asyncio.run(ask())
+    assert "askedBy" not in sent[-1] and outside.turn_id == ""
+
+
+def test_two_rows_never_share_an_id(tmp_path):
+    """One result traced twice: the reader keeps one row an id, so the second mints its own."""
+    call = _call(InferenceResult(text="r", tokens_generated=1, turn_id="a" * 16))
+    rows = reader.load_turns(_store(tmp_path, call, call))
+    ids = [r["turn_id"] for r in rows]
+    assert len(set(ids)) == 2 and ids[0] == "a" * 16
+
+
+def test_a_replay_asks_as_the_turn_it_replays(tmp_path):
+    seen = []
+
+    class Fake:
+        def __init__(self, endpoint):
+            pass
+
+        async def run_inference(self, prompt, overrides=None, **kw):
+            from agent.trace import get_step_context
+
+            seen.append(get_step_context())
+            return _result(None)
+
+    agent_dir = _store(tmp_path, InferenceCall(mission_id="m1", flow="f", step="s", prompt_content="P"))  # fmt: skip
+    replay(str(tmp_path), reader.load_turns(agent_dir)[0]["turn_id"], inference_factory=Fake)  # fmt: skip
+    assert (seen[0]["mission_id"], seen[0]["flow"]) == ("m1", "f")
+
+
+# ── a mission's records, listed and deleted ──────────────────────────────────
+
+
+def _record(root, rid, mission="m1", turn="t", tokens=(0, 1)) -> TokenRecordRef:
+    from agent.paths import llmvp_lib
+
+    tr = llmvp_lib("inference/token_record")
+    store = tr.TokenRecordStore(
+        root / "token_records", always=[], piece_of=PIECES.__getitem__, model={}
+    )
+    rec = store.open(
+        request_id=rid, stream_id=rid, cached_ids=[], cached=0, head=0,
+        prompt_ids=[3], max_tokens=9, sampler={},
+        asked_by=tr.AskedBy(mission_id=mission, turn_id=turn),
+    )  # fmt: skip
+    for tok in tokens:
+        rec.add(np.arange(N_VOCAB, dtype=np.float32), tok)
+    store.close(rec, generated=len(tokens), reason="completed", error=None, by_end_token=False)  # fmt: skip
+    store.stop()
+    return TokenRecordRef(**rec.ref.as_dict())
+
+
+def _mission(tmp_path):
+    """A mission of five turns: a record here, one whose file is gone, one tampered with, one on another host, one kept
+    off. Beside them on the server: a cancelled request's of the mission, and another mission's.
+    """
+    here, gone, changed = (_record(tmp_path, r) for r in ("here", "gone", "changed"))
+    os.unlink(gone.path)
+    with open(changed.path, "ab") as f:
+        f.write(b"x")
+    far = TokenRecordRef(path="/srv/far/token_records/20261225/f.npz", sha256="cd", tokens=9)  # fmt: skip
+    lost = _record(tmp_path, "cancelled", turn="never-stored")
+    other = _record(tmp_path, "other", mission="m2")
+    calls = []
+    for ref in (here, gone, changed, far, None):
+        with step_context("m1", 1, "f", "s"):
+            c = _call(_result(ref))
+        c.endpoint = "http://far.example/graphql" if ref is far else "http://localhost:8008/graphql"  # fmt: skip
+        calls.append(c)
+    _store(tmp_path, *calls)
+    return {"here": here, "gone": gone, "changed": changed, "far": far, "lost": lost, "other": other}  # fmt: skip
+
+
+def _records(tmp_path, capsys, *argv, where=None) -> str:
+    from agent.history.cli import add_history_parser
+
+    p = argparse.ArgumentParser()
+    add_history_parser(p.add_subparsers())
+    where = where or ["--working-dir", str(tmp_path)]
+    cmd_history(p.parse_args(["history", "records", *argv, *where]))
+    return capsys.readouterr().out
+
+
+def _left(refs) -> set:
+    return {k for k, r in refs.items() if os.path.exists(r.path)}
+
+
+def _state(out, ref) -> str:
+    return next(ln.split()[0] for ln in out.splitlines() if ln.endswith(ref.path))
+
+
+def test_the_listing_says_where_each_record_stands_and_touches_nothing(tmp_path, capsys):  # fmt: skip
+    refs = _mission(tmp_path)
+    before = _left(refs)
+    out = _records(tmp_path, capsys)
+    got = {k: _state(out, refs[k]) for k in ("here", "gone", "changed", "far", "lost")}
+    assert got == {"here": "here", "gone": "gone", "changed": "changed", "far": "elsewhere", "lost": "here"}  # fmt: skip
+    assert refs["other"].path not in out, "another mission's"
+    size = os.path.getsize(refs["here"].path)
+    line = next(ln for ln in out.splitlines() if ln.endswith(refs["here"].path))
+    assert str(size) in line.replace(",", "").split()
+    lost = next(ln for ln in out.splitlines() if ln.endswith(refs["lost"].path))
+    assert "no turn" in lost
+    assert "far.example" in out and "nothing deleted" in out and "--delete" in out
+    assert _left(refs) == before == {"here", "changed", "lost", "other"}
+
+
+def test_delete_removes_what_it_listed_and_refuses_a_changed_file(tmp_path, capsys):
+    refs = _mission(tmp_path)
+    keep = Path(refs["here"].path).parent
+    (keep / "a_note.txt").write_text("the operator's")
+    out = _records(tmp_path, capsys, "--delete")
+    assert _left(refs) == {"changed", "other"}
+    assert "deleted 2 files" in out and "refused" in out
+    assert refs["changed"].path in out.split("refused", 1)[1]
+    assert (keep / "a_note.txt").exists() and (keep / "index.jsonl").exists()
+    # told to, it takes the changed one as well; the turns keep their references
+    out = _records(tmp_path, capsys, "--delete", "--even-changed")
+    assert _left(refs) == {"other"} and "deleted 1 file" in out
+    out = _records(tmp_path, capsys)
+    assert _state(out, refs["here"]) == "gone" and refs["lost"].path not in out
+
+
+def test_delete_takes_only_token_records(tmp_path, capsys):
+    """The history is a file of the workspace a model writes in: a reference is not trusted to name a record. What is
+    not a record in a token_records day folder is never touched, its sha256 right or not, asked to or not; nor is what
+    a link points at."""
+    import hashlib
+
+    victim = tmp_path / "precious.npz"
+    victim.write_bytes(b"precious")
+    fake = tmp_path / "token_records" / "20261225" / "fake.npz"
+    fake.parent.mkdir(parents=True)
+    fake.write_bytes(b"not a record")
+    link = fake.parent / "link.npz"
+    real = _record(tmp_path / "elsewhere", "r")
+    link.symlink_to(real.path)
+    calls = []
+    for path in (victim, fake, link):
+        ref = TokenRecordRef(str(path), hashlib.sha256(path.read_bytes()).hexdigest(), 1)  # fmt: skip
+        with step_context("m1", 1, "f", "s"):
+            calls.append(_call(_result(ref)))
+    _store(tmp_path, *calls)
+    out = _records(tmp_path, capsys, "--delete", "--even-changed")
+    assert victim.exists() and fake.exists() and link.is_symlink()
+    assert os.path.exists(real.path) and "deleted 0 files" in out
+    assert _state(out, TokenRecordRef(str(victim), "", 1)) == "foreign"
+
+
+def test_delete_is_refused_while_the_mission_runs(tmp_path, capsys):
+    refs = _mission(tmp_path)
+    store = HistoryStore(str(tmp_path), "m1", "full")
+    try:
+        assert _state(_records(tmp_path, capsys), refs["here"]) == "here"
+        with pytest.raises(SystemExit):
+            _records(tmp_path, capsys, "--delete")
+    finally:
+        asyncio.run(store.close("ended"))
+    assert "here" in _left(refs)
+
+
+def test_one_mission_of_a_workspace_and_a_preserved_agent_directory(tmp_path, capsys):
+    refs = _mission(tmp_path)
+    out = _records(tmp_path, capsys, "--mission", "nobody")
+    assert "no token records" in out
+    kept = tmp_path / "kept" / "mission-agent"
+    from adapters._common import preserve_agent_dir
+
+    assert preserve_agent_dir(str(tmp_path), str(kept))
+    out = _records(tmp_path, capsys, where=["--agent-dir", str(kept)])
+    assert _state(out, refs["here"]) == "here"
+
+
+def test_removing_a_missions_workspace_says_what_records_stay(tmp_path, caplog):
+    """The benchmark runners keep .agent and remove the workspace: nothing is deleted with it, and the log says what is
+    left and what lists it."""
+    import logging
+
+    from adapters._common import preserve_agent_dir
+
+    refs = _mission(tmp_path)
+    before = _left(refs)
+    kept = str(tmp_path / "kept")
+    with caplog.at_level(logging.INFO):
+        assert preserve_agent_dir(str(tmp_path), kept)
+    said = " ".join(r.getMessage() for r in caplog.records)
+    assert "3 token records" in said and f"history records --agent-dir {kept}" in said
+    assert _left(refs) == before
+    caplog.clear()
+    empty = tmp_path / "empty"
+    (empty / ".agent").mkdir(parents=True)
+    assert preserve_agent_dir(str(empty), str(tmp_path / "k2")) and not caplog.records

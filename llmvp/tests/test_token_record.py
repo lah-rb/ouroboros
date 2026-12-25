@@ -347,7 +347,7 @@ def test_a_record_that_would_be_wrong_is_never_written(tmp_path, caplog, fault, 
     with caplog.at_level(logging.ERROR, logger="llm-mvp"):
         _run(eng)
     assert req.slot._last_token_record is None and _files(tmp_path) == []
-    assert store.stats()["failures"] == 1
+    assert store.stats()["not_recorded"] == {"FAILED": 1}
     said = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(said) == 1 and "token record" in said[0].getMessage()
     if strict:
@@ -364,7 +364,7 @@ def test_a_file_that_cannot_be_written_costs_the_record_not_the_reply(tmp_path):
     req = make_request("a", [100])
     _run(eng, req)
     assert req.out.error is None and req.slot._last_token_record is None
-    assert store.stats()["failures"] == 1
+    assert store.stats()["not_recorded"] == {"FAILED": 1}
 
 
 def test_a_record_that_cannot_be_begun_costs_the_record_not_the_reply(tmp_path):
@@ -376,18 +376,18 @@ def test_a_record_that_cannot_be_begun_costs_the_record_not_the_reply(tmp_path):
     _run(eng, req)
     assert req.out.error is None and "".join(req.out.chunks) == "<10>"
     assert req.slot._last_token_record is None and _files(tmp_path) == []
-    assert store.stats()["failures"] == 1
+    assert store.stats()["not_recorded"] == {"FAILED": 1}
 
 
 def test_what_accumulates_is_counted_across_restarts(tmp_path):
     store = _store(tmp_path)
     eng = _engine(tmp_path, {"a": FakeSampler([10, EOG])}, store=store)
     assert store.stats() == {
-        "files": 0, "bytes": 0, "failures": 0, "oldest": None}  # fmt: skip
+        "files": 0, "bytes": 0, "not_recorded": {}, "oldest": None}  # fmt: skip
     _run(eng, make_request("a", [100]))
     (path,) = _files(tmp_path)
     assert path.stat().st_mode & 0o777 == 0o600, "it holds prompts"
-    want = {"files": 1, "bytes": path.stat().st_size, "failures": 0}
+    want = {"files": 1, "bytes": path.stat().st_size, "not_recorded": {}}
     first = {**want, "oldest": path.parent.name}
     assert store.stats() == first and len(path.parent.name) == 8
     assert _store(tmp_path).stats() == first
@@ -395,7 +395,7 @@ def test_what_accumulates_is_counted_across_restarts(tmp_path):
     older.mkdir()
     (older / "000000-x.npz").write_bytes(b"1234")
     assert _store(tmp_path).stats() == {
-        "files": 2, "bytes": want["bytes"] + 4, "failures": 0, "oldest": "20260102"}  # fmt: skip
+        "files": 2, "bytes": want["bytes"] + 4, "not_recorded": {}, "oldest": "20260102"}  # fmt: skip
 
 
 # ── the file ─────────────────────────────────────────────────────────────────
@@ -550,7 +550,7 @@ async def test_a_session_turn_and_a_raw_completion_carry_it_too(monkeypatch):
             return "x", 2, {"token_record": ref}
 
     async def raw(**kw):
-        return "x", 2, ref
+        return "x", 2, ref  # a reference, or the reason there is none
 
     monkeypatch.setattr(gql, "_get_session_manager", lambda: Manager())
     monkeypatch.setattr(gql, "run_raw_completion", raw)
@@ -570,16 +570,18 @@ async def test_health_says_what_has_accumulated(monkeypatch):
     from api import graphql_api as gql
 
     status = {"status": "ok", "pool_size": 1, "available_instances": 1}
-    query = "{ health { tokenRecords { files bytes failures oldest } } }"
+    query = "{ health { tokenRecords { files bytes oldest notRecorded { reason requests } } } }"
     monkeypatch.setattr(gql, "get_health_status", lambda: status)
     r = await gql.schema.execute(query)
     assert r.errors is None and r.data["health"]["tokenRecords"] is None
     status["token_records"] = {
-        "files": 3, "bytes": 9_000_000_000, "failures": 1, "oldest": "20261225"}  # fmt: skip
+        "files": 3, "bytes": 9_000_000_000, "oldest": "20261225",
+        "not_recorded": {"IMAGE": 5}}  # fmt: skip
     r = await gql.schema.execute(query)
     assert r.errors is None, r.errors
     assert r.data["health"]["tokenRecords"] == {
-        "files": 3, "bytes": 9e9, "failures": 1, "oldest": "20261225"}  # fmt: skip
+        "files": 3, "bytes": 9e9, "oldest": "20261225",
+        "notRecorded": [{"reason": "IMAGE", "requests": 5}]}  # fmt: skip
 
 
 def test_the_backends_health_reports_its_store(tmp_path):
@@ -668,13 +670,16 @@ async def test_a_streams_request_id_reaches_every_generation(monkeypatch, tools)
     import core.inference as inference
     from conftest import ToolStreamBackend, prepare_tool_loop
 
+    from inference.token_record import AskedBy
+
+    who = AskedBy(mission_id="m1", turn_id="t1")
     asked, call = [], '<tool_call>{"name": "x", "parameters": {}}</tool_call>'
 
     class Backend(ToolStreamBackend):
         _last_token_record = "the reference"
 
         def generate_stream_async(self, *, options, **kw):
-            asked.append(options.request_id)
+            asked.append((options.request_id, options.asked_by))
             return super().generate_stream_async(options=options, **kw)
 
     backend = Backend([call, "done"] if tools else ["done"])
@@ -696,11 +701,11 @@ async def test_a_streams_request_id_reaches_every_generation(monkeypatch, tools)
         monkeypatch.setattr(inference, "_get_delimiter", lambda: "")
     kept = []
     stream = inference.stream_tool_completion(
-        "q", request_id="ouro-9", on_record=kept.append
+        "q", request_id="ouro-9", asked_by=who, on_record=kept.append
     )
     said = "".join([text async for text, _last in stream])
     assert said.strip() == "done"
-    assert asked == ["ouro-9"] * (2 if tools else 1)
+    assert asked == [("ouro-9", who)] * (2 if tools else 1)
     assert kept == ([] if tools else ["the reference"])
 
 
@@ -718,38 +723,207 @@ def test_the_index_forgets_the_oldest_requests(tmp_path, monkeypatch):
 # ── an image in the prompt ───────────────────────────────────────────────────
 
 
-def test_an_image_request_says_in_its_file_that_it_was_not_recorded(tmp_path):
-    """An image's rows have no token id, so the prompt cannot be told. The file says so, holds no rows (never some of
-    them), and the logits are not read; the seat's next request, text alone, is recorded whole.
-    """
+def test_an_image_request_writes_no_file_and_is_counted(tmp_path):
+    """An image's rows have no token id, so the prompt cannot be told: no file (the operator, 2026-12-25), a count by
+    reason, and the reason where the reply reads it. The logits are not read; the seat's next request, text alone, is
+    recorded whole."""
     from inference.batched_engine import BatchedEngine
+    from inference.token_record import NoRecord
 
     class NoLogits(FakeCtx):
         def logits_ith(self, i):
-            raise AssertionError("read for a record that keeps no rows")
+            raise AssertionError("read for a record that is not kept")
 
     eng = _engine(tmp_path, {"img": FakeSampler([10, 11, EOG])}, ctx=NoLogits())
     req = make_request("img", [100])
     req.slot.input_ids += [BatchedEngine.MEDIA_SENTINEL] * 3
     req.slot.n_tokens = 5
     _run(eng, req)
-    assert req.out.error is None
-    ref = req.slot._last_token_record
-    rec = _read(ref)
-    assert ref.tokens == 0 and len(rec.rows) == 0 == len(rec.prompt_ids)
-    assert "image" in rec.header["not_recorded"]
-    assert rec.generated == 2 and rec.header["end"]["reason"] == "completed"
-    assert rec.header["prompt"]["tokens"] == 6
-    assert eng.options.token_records.stats()["failures"] == 0
-    assert _files(tmp_path)[0].stat().st_size < 4096
+    assert req.out.error is None and _files(tmp_path) == []
+    assert req.slot._last_token_record is None
+    assert req.slot._last_no_record is NoRecord.IMAGE
+    store = eng.options.token_records
+    assert store.stats()["not_recorded"] == {"IMAGE": 1}
+    assert store.stats()["files"] == 0
 
     eng._llama._ctx = LogitsCtx()
     eng._sampler_factory = lambda req: FakeSampler([10, EOG])
     text = make_request("txt", [100], slot=make_slot(0))
     _run(eng, text)
-    rec = _read(text.slot._last_token_record)
-    assert rec.header["not_recorded"] is None
-    _expect_rows(rec, 0, 2, [10, EOG])
+    assert text.slot._last_no_record is None
+    _expect_rows(_read(text.slot._last_token_record), 0, 2, [10, EOG])
+    assert store.stats()["not_recorded"] == {"IMAGE": 1}
+
+
+@pytest.mark.parametrize("why", ["off", "failed", "unopened"])
+def test_a_seat_says_why_its_last_request_has_no_record(tmp_path, why):
+    from inference.token_record import NoRecord
+
+    sampler = FakeSampler([10, EOG])
+    if why == "off":
+        eng = engine_with(FakeCtx(), samplers={"a": sampler})
+    else:
+        if why == "unopened":
+            sampler.params = object()
+        ctx = FakeCtx() if why == "failed" else LogitsCtx()  # FakeCtx has no logits
+        eng = _engine(
+            tmp_path, {"a": sampler}, ctx=ctx, store=_store(tmp_path, strict=False)
+        )
+    req = make_request("a", [100])
+    _run(eng, req)
+    want = NoRecord.OFF if why == "off" else NoRecord.FAILED
+    assert req.slot._last_token_record is None and req.slot._last_no_record is want
+
+
+@pytest.mark.asyncio
+async def test_every_reply_says_why_it_has_no_record(monkeypatch):
+    """A typed field in the reference's place: text, session, raw and image replies, a tool reply (several generations)
+    and a remote provider's. Null beside a reference."""
+    import core.inference as inference
+    from api import graphql_api as gql
+    from core.inference import CompletionOutcome, VisionOutcome
+    from inference.token_record import NoRecord, TokenRecordRef
+
+    async def completion(**kw):
+        return CompletionOutcome(
+            text="x", tokens_generated=1, no_token_record=NoRecord.OFF
+        )
+
+    async def raw(**kw):
+        return "x", 1, NoRecord.FAILED
+
+    async def vision(**kw):
+        return VisionOutcome(text="x", no_token_record=NoRecord.IMAGE)
+
+    async def remote(request):
+        return None
+
+    class Manager:
+        async def session_turn_complete(self, **kw):
+            return "x", 1, {"no_token_record": NoRecord.OFF}
+
+    monkeypatch.setattr(gql, "run_completion", completion)
+    monkeypatch.setattr(gql, "run_raw_completion", raw)
+    monkeypatch.setattr(inference, "run_vision_completion", vision)
+    monkeypatch.setattr(gql, "_serve_remote_if_routed", remote)
+    monkeypatch.setattr(gql, "_get_session_manager", lambda: Manager())
+    got = {}
+    for field in (
+        'completion(request: {prompt: "p"})',
+        'rawCompletion(request: {prompt: "p"})',
+        'sessionCompletion(request: {sessionId: "s", prompt: "p"})',
+        'visionCompletion(request: {prompt: "p", images: []})',
+    ):
+        kind = "mutation" if field.startswith("vision") else "query"
+        both = "" if field.startswith("vision") else "tokenRecord { path }"
+        r = await gql.schema.execute("%s { %s { noTokenRecord %s } }" % (kind, field, both))  # fmt: skip
+        assert r.errors is None, r.errors
+        got[field.split("(")[0]] = r.data[field.split("(")[0]]["noTokenRecord"]
+    assert got == {"completion": "OFF", "rawCompletion": "FAILED",
+                   "sessionCompletion": "OFF", "visionCompletion": "IMAGE"}  # fmt: skip
+
+    ref = TokenRecordRef(path="/srv/a.npz", sha256="ab", tokens=1)
+    out = CompletionOutcome(text="x", tokens_generated=1, token_record=ref)
+    assert gql._completion_response(out, 9).no_token_record is None
+
+
+@pytest.mark.asyncio
+async def test_a_tool_reply_says_it_is_several_generations(monkeypatch):
+    import core.inference as inference
+    from conftest import ToolStreamBackend, prepare_tool_loop
+    from inference.token_record import NoRecord
+
+    prepare_tool_loop(monkeypatch, ToolStreamBackend(["done"]))
+    out = await inference.run_tool_completion("q")
+    assert out.token_record is None
+    assert out.no_token_record is NoRecord.SEVERAL_GENERATIONS
+
+
+# ── who asked ────────────────────────────────────────────────────────────────
+
+
+def test_a_record_names_the_mission_and_the_turn_that_asked(tmp_path):
+    """In the file's header and in its day's index, so a mission's records are found without the agent's history: a
+    cancelled request's turn has no reference to give."""
+    from inference.token_record import AskedBy, read_index
+
+    eng = _engine(tmp_path, {"a": FakeSampler([10, EOG]), "b": FakeSampler([11, 12])})
+    a, b = make_request("a", [100]), make_request("b", [100], slot=make_slot(1))
+    a.asked_by = AskedBy(mission_id="m1", turn_id="t1", cycle=3, flow="design", step="draft")  # fmt: skip
+    eng._admit(b)
+    eng._step()
+    eng._retire_abandoned(next(iter(eng._streams.values())))
+    _run(eng, a)
+    ref = a.slot._last_token_record
+    assert _read(ref).header["asked_by"] == {
+        "mission_id": "m1", "turn_id": "t1", "cycle": 3, "flow": "design", "step": "draft"}  # fmt: skip
+    entries = {e["request_id"]: e for e in read_index(tmp_path / "token_records")}
+    assert set(entries) == {"a", "b"}
+    e = entries["a"]
+    assert (e["path"], e["sha256"], e["tokens"]) == (ref.path, ref.sha256, 1)
+    assert e["bytes"] == Path(ref.path).stat().st_size
+    assert (e["mission_id"], e["turn_id"], e["end"]) == ("m1", "t1", "completed")
+    assert entries["b"]["mission_id"] == "" and entries["b"]["end"] == "abandoned"
+    index = Path(ref.path).parent / "index.jsonl"
+    assert index.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_line_of_the_index_that_is_not_whole_is_passed_over(tmp_path, caplog):
+    """A server killed while it wrote: the rest of the index still reads."""
+    from inference.token_record import read_index
+
+    eng = _engine(tmp_path, {"a": FakeSampler([10, EOG])})
+    _run(eng, make_request("a", [100]))
+    (index,) = (tmp_path / "token_records").glob("*/index.jsonl")
+    with open(index, "a") as f:
+        f.write('{"path": "tru')
+    assert [e["request_id"] for e in read_index(tmp_path / "token_records")] == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_who_asked_reaches_the_generation_from_every_request(monkeypatch):
+    import core.inference as inference
+    from api import graphql_api as gql
+    from inference.token_record import AskedBy
+
+    want = AskedBy(mission_id="m1", turn_id="t1", cycle=2, flow="f", step="s")
+    said = 'askedBy: {missionId: "m1", turnId: "t1", cycle: 2, flow: "f", step: "s"}'
+    seen = {}
+
+    async def completion(asked_by=None, **kw):
+        seen["completion"] = asked_by
+        return inference.CompletionOutcome(text="x", tokens_generated=1)
+
+    async def stream(asked_by=None, **kw):
+        seen["streamCompletion"] = asked_by
+        yield ("", True)
+
+    class Manager:
+        async def session_turn_complete(self, asked_by=None, **kw):
+            seen["sessionCompletion"] = asked_by
+            return "x", 1, {}
+
+        async def session_turn(self, asked_by=None, **kw):
+            seen["sessionTurn"] = asked_by
+            yield "x"
+
+        def last_token_record(self, session_id):
+            return None
+
+    monkeypatch.setattr(gql, "run_completion", completion)
+    monkeypatch.setattr(gql, "stream_completion", stream)
+    monkeypatch.setattr(gql, "_get_session_manager", lambda: Manager())
+    for field in ("completion", "sessionCompletion"):
+        sid = 'sessionId: "s", ' if field.startswith("session") else ""
+        r = await gql.schema.execute('{ %s(request: {%sprompt: "p", %s}) { text } }' % (field, sid, said))  # fmt: skip
+        assert r.errors is None, r.errors
+    for field in ("streamCompletion", "sessionTurn"):
+        sid = 'sessionId: "s", ' if field.startswith("session") else ""
+        async for r in await gql.schema.subscribe('subscription { %s(request: {%sprompt: "p", %s}) { text } }' % (field, sid, said)):  # fmt: skip
+            assert r.errors is None, r.errors
+    assert seen == dict.fromkeys(
+        ("completion", "sessionCompletion", "streamCompletion", "sessionTurn"), want
+    )
 
 
 # ── the writer's thread ──────────────────────────────────────────────────────

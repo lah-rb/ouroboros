@@ -175,7 +175,7 @@ SERVER = textwrap.dedent("""
     }))
     from api import graphql_api as gql
 
-    REPLY = "text generatedTokens tokenRecord { path sha256 tokens }"
+    REPLY = "text generatedTokens noTokenRecord tokenRecord { path sha256 tokens }"
 
     async def ask(document, **variables):
         r = await gql.schema.execute(document, variable_values=variables)
@@ -186,17 +186,18 @@ SERVER = textwrap.dedent("""
         await gql.startup_event()
         out = {}
         out["completion"] = (await ask(
-            'query { completion(request: {prompt: "Name three colours.", maxTokens: 12, requestId: "ouro-1"}) {'
+            'query { completion(request: {prompt: "Name three colours.", maxTokens: 12, requestId: "ouro-1", '
+            'askedBy: {missionId: "m1", turnId: "t1"}}) {'
             + REPLY + "}}"))["completion"]
         sid = (await ask("mutation { startSession(config: {}) { sessionId } }"))["startSession"]["sessionId"]
         for i in (1, 2):
             out[f"turn {i}"] = (await ask(
-                "query($s: String!) { sessionCompletion(request: {sessionId: $s, prompt: \\"And another.\\", maxTokens: 9}) {"
+                "query($s: String!) { sessionCompletion(request: {askedBy: {missionId: \\"m1\\", turnId: \\"t2\\"}, sessionId: $s, prompt: \\"And another.\\", maxTokens: 9}) {"
                 + REPLY + "}}", s=sid))["sessionCompletion"]
         out["raw"] = (await ask(
             'query { rawCompletion(request: {prompt: "Hi", maxTokens: 5}) { tokensGenerated tokenRecord { path sha256 tokens } } }'
         ))["rawCompletion"]
-        out["health"] = (await ask("{ health { tokenRecords { files bytes failures oldest } } }"))["health"]["tokenRecords"]
+        out["health"] = (await ask("{ health { tokenRecords { files bytes oldest notRecorded { reason requests } } } }"))["health"]["tokenRecords"]
         chunks = []
         async for r in await gql.schema.subscribe(
                 'subscription { streamCompletion(request: {prompt: "Hi", maxTokens: 5, requestId: "ouro-2"}) '
@@ -283,6 +284,8 @@ def test_a_server_keeps_a_record_a_reply_unless_its_config_says_not_to(tmp_path)
     assert on["raw"]["tokenRecord"]["tokens"] == on["raw"]["tokensGenerated"] == 5
     assert records["completion"].header["request_id"] == "ouro-1"
     assert records["completion"].header["model"]["name"] == "small"
+    turns = {k: r.header["asked_by"]["turn_id"] for k, r in records.items()}
+    assert turns == {"completion": "t1", "turn 1": "t2", "turn 2": "t2"}
     # the pinned head, marked; and the second turn holds the first, written tokens and all
     head = records["completion"].header["prompt"]["head"]
     assert 0 < head == records["completion"].header["prompt"]["cached"]
@@ -293,7 +296,7 @@ def test_a_server_keeps_a_record_a_reply_unless_its_config_says_not_to(tmp_path)
     assert second.prompt_ids[:held].tolist() == before[:held]
     # four replies counted, and the stream that followed left its file as well
     files = list((tmp_path / "on" / "logs" / "token_records").rglob("*.npz"))
-    assert on["health"]["files"] == 4 and on["health"]["failures"] == 0
+    assert on["health"]["files"] == 4 and on["health"]["notRecorded"] == []
     assert len(files) == 5
     assert on["health"]["oldest"] == files[0].parent.name
     # the stream's last chunk names it, and so does its request id
@@ -304,5 +307,7 @@ def test_a_server_keeps_a_record_a_reply_unless_its_config_says_not_to(tmp_path)
     assert off["health"] is None and off["raw"]["tokenRecord"] is None
     assert off["stream"]["tokenRecord"] is None and off["asked"] == []
     assert all(off[k]["tokenRecord"] is None for k in replies)
+    assert {off[k]["noTokenRecord"] for k in replies} == {"OFF"}
+    assert {on[k]["noTokenRecord"] for k in replies} == {None}
     assert not (tmp_path / "off" / "logs" / "token_records").exists()
     assert {k: off[k]["text"] for k in replies} == {k: v["text"] for k, v in replies.items()}  # fmt: skip

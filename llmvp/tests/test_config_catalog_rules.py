@@ -880,6 +880,39 @@ def test_a_vision_a_tools_or_a_drafting_config_keeps_the_default(tmp_path, secti
     assert C._build_config(raw).generation.token_record is True
 
 
+def test_a_config_that_keeps_no_interaction_log_states_its_token_record(tmp_path):
+    """The operator, 2026-12-25 ("Yes"): logging.enabled: false opted out of keeping prompts, and a token record keeps
+    them. On by default, it would be kept there unasked: such a config says which it wants, true or false, and is
+    refused by name when it says nothing. A variant inherits the statement with the switch.
+    """
+    quiet = {"logging": {"enabled": False}}
+    _write(tmp_path, "fam/fam.yaml", _local("fam", generation={"token_record": False}, **quiet))  # fmt: skip
+    _write(tmp_path, "fam/fam-v.yaml", {"extends": "fam", "model": {"name": "fam-v"}})
+    _write(tmp_path, "on.yaml", _local("on", generation={"token_record": True}, **quiet))  # fmt: skip
+    _write(tmp_path, "loud.yaml", _local("loud"))
+    assert check_catalog(tmp_path) == []
+    _write(
+        tmp_path,
+        "loud-v.yaml",
+        {"extends": "loud", "model": {"name": "loud-v"}, **quiet},
+    )
+    with pytest.raises(ValueError, match=r"^loud-v\.yaml does not load") as refused:
+        check_catalog(tmp_path)
+    for word in ("logging.enabled", "generation.token_record", "prompt"):
+        assert word in str(refused.value)
+
+
+def test_the_live_configs_without_an_interaction_log_keep_no_token_record():
+    quiet = {}
+    for path in live_configs():
+        raw, _base, _over = C._resolve_raw_config(path, logging.getLogger("t"))
+        if "provider" not in raw:
+            cfg = C._build_config(raw)
+            if not cfg.logging.enabled:
+                quiet[path.stem] = cfg.generation.token_record
+    assert len(quiet) > 3 and set(quiet.values()) == {False}, quiet
+
+
 def test_no_live_config_restates_the_token_records_default():
     """A stated true says nothing (R1's rule for the output default, for this one): what is stated is false."""
     stated = {
