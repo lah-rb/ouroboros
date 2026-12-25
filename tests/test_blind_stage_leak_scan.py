@@ -149,6 +149,24 @@ class TestTheArmsOwnStemsAtTheEndOfAWord:
         stems = stage.arm_identifier_stems("mimo-v2.6-pro-lean1[c]")
         assert "lean" not in stems and "mimo" in stems
 
+    def test_split_is_a_config_label_not_a_name(self):
+        """The rig + Mac split is a serving shape of ours. The first split arm
+        to finish (tier_20261223-223111, 2026-12-25) was blocked as a
+        model-name leak on Python's `.split(` in three files and on "Split"
+        in an item's description."""
+        stems = stage.arm_identifier_stems("mimo-v2.6-pro-split-iq4xs-lean05")
+        assert "split" not in stems and "mimo" in stems
+
+    def test_the_split_arm_stages_clean_and_its_name_still_blocks(self, arm, tmp_path):
+        arm("mimo-v2.6-pro-split-iq4xs-lean05")
+        (tmp_path / "parser.py").write_text("tokens = raw.strip().lower().split()\n")
+        (tmp_path / "notes.py").write_text(
+            'TEXT = "Split in two, the page still reads."\n'
+        )
+        assert not [h for h in stage.scan(tmp_path) if h[3]]
+        (tmp_path / "README.md").write_text("# Built by MiMo-V2.6-Pro\n")
+        assert [h for h in stage.scan(tmp_path) if h[3]]
+
     def test_the_mimo_arm_stages_clean_and_its_name_still_blocks(self, arm, tmp_path):
         arm("mimo-v2.6-pro-lean1[c]")
         (tmp_path / "save.py").write_text(
