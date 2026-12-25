@@ -384,7 +384,7 @@ design_and_plan: #FlowDefinition & {
 				input_keys: []
 			}
 			pre_compute: [
-				{formatter: "format_architecture_listing", output_key: "blueprint_summary"
+				{formatter: "format_critic_blueprint", output_key: "blueprint_summary"
 					params: {source: {$ref: "context.mission.architecture"}}},
 				{formatter: "format_mission_meta", output_key: "mission_objective"
 					params: {mission: {$ref: "context.mission"}, field: "objective"}},

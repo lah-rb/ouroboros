@@ -6440,7 +6440,7 @@
         },
         "pre_compute": [
           {
-            "formatter": "format_architecture_listing",
+            "formatter": "format_critic_blueprint",
             "output_key": "blueprint_summary",
             "params": {
               "source": {

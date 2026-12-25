@@ -16,6 +16,14 @@
 # The operator chose an INFERENCE check here, not a deterministic verb-grep,
 # precisely so it can weigh the whole mission agenda in context.
 #
+# CONTENT HAS AN OWNER TOO (added 2026-12-25). The check above says an owner is
+# a module, and the blueprint shown here listed modules only. In the tier arm of
+# 2026-12-24 the critic asked "Who authors world.json?" of a file the design had
+# declared as data, and the design grew a module that generates the world in
+# code. The blueprint now shows the data files and the run-time files with how
+# each comes to exist (format_critic_blueprint), and the check names the owner
+# of shipped content.
+#
 # Pre-computed context: blueprint_summary, mission_objective, tooling_convention,
 #                       drift_facts_rendered, prior_rejection
 
@@ -51,6 +59,13 @@ sections:
       for it. A named interaction with no owner ships missing, because the file
       author writes to the contract in front of them, not to the objective's
       full list.
+      Content the objective asks to ship with the program (a demo world, a
+      sample data set) is owned by a declared data file, or by a module whose
+      responsibility says it holds that content. The blueprint lists its data
+      files after its modules, and the build writes each of them with its
+      content: a data file that no module creates is not a gap.
+      A file the program writes while it runs (a save, a log) needs no author
+      for its content; the interaction that writes it still needs its owner.
 
     Return a JSON object inside a fenced code block. Rules:
     - `"coherent": false` ONLY when you can name a SPECIFIC, concrete conflict

@@ -36,7 +36,7 @@ other source (model priors, the objective's real structure, later phases).
 
 Fidelity: blueprints are parsed with the REAL action
 (action_parse_and_store_architecture) and the context is built with the REAL
-formatters the flow's pre_compute declares (format_architecture_listing,
+formatters the flow's pre_compute declares (format_critic_blueprint,
 format_existing_architecture, format_tooling_convention), so what the model
 sees matches production.
 
@@ -154,7 +154,7 @@ def main() -> None:
         arch = m.architecture
         ns_crit = {
             "context": {
-                "blueprint_summary": _fmt("format_architecture_listing", arch),
+                "blueprint_summary": _fmt("format_critic_blueprint", arch),
                 "mission_objective": OBJECTIVE,
                 "tooling_convention": _fmt("format_tooling_convention", arch),
             },

@@ -86,6 +86,68 @@ def format_architecture_listing(params: dict, namespaces: dict) -> str:
     return "\n".join(lines)
 
 
+def format_critic_blueprint(params: dict, namespaces: dict) -> str:
+    """The design critic's blueprint: the architecture listing, then the
+    design's data files and its run-time files, each with how it comes to exist.
+
+    The critic is asked whether everything the objective names has an owner.
+    Shown modules only, it took a declared world.json for a file nobody writes
+    and had the design grow a module that generates it (2026-12-25, from the
+    tier arm of 2026-12-24). Its own rendering, not a longer listing: the
+    listing is also the existing_architecture of the reconcile, replan and
+    polish prompts.
+
+    A file declared both ways is a run-time file, as it is for goal derivation
+    and the structural sweep (transient_exact_names)."""
+    from agent.actions.mission_actions import _norm_decl_path, transient_exact_names
+    from agent.persistence.models import DataShapeContract
+
+    listing = format_architecture_listing(params, namespaces)
+    arch = params.get("source")
+    if not arch or not listing:
+        return listing
+    shapes = [
+        DataShapeContract.from_llm_dict(ds) if isinstance(ds, dict) else ds
+        for ds in get_field(arch, "data_shapes", None) or []
+    ]
+    run_time = transient_exact_names(arch)
+
+    def _entry(ds: Any) -> str:
+        reader = f", read by {ds.consumed_by}" if ds.consumed_by else ""
+        structure = f"\n    Structure: {ds.structure}" if ds.structure else ""
+        return f"  - {ds.file}{reader}{structure}"
+
+    built, written = [], []
+    for ds in shapes:
+        both = _norm_decl_path(ds.file) in run_time
+        (written if both else built).append(_entry(ds))
+    shown = {_norm_decl_path(ds.file) for ds in shapes}
+    written += [
+        f"  - {pattern}"
+        for pattern in get_field(arch, "transient_files", None) or []
+        if _norm_decl_path(pattern) not in shown
+    ]
+    return "\n".join(
+        [
+            listing,
+            "",
+            "Data files (the program reads them; the build writes each one as a "
+            "file of its own, with the content the objective asks for):",
+            *(built or ["  (none declared)"]),
+            "",
+            "Run-time files (the program writes them while it runs; the build "
+            "does not write them and nobody authors their content):",
+            *(
+                written
+                or [
+                    "  (none declared; they are often recorded only once the "
+                    "code exists, so this is not a gap)"
+                ]
+            ),
+        ]
+    )
+
+
 def format_tooling_convention(params: dict, namespaces: dict) -> str:
     """Static statement of the project's run/packaging convention, so the
     design_gate coherence critic can judge run_command/import_scheme/path
@@ -1380,6 +1442,7 @@ def select_rewrite_instruction_template(params: dict, namespaces: dict) -> str:
 PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_architecture_summary": format_architecture_summary,
     "format_architecture_listing": format_architecture_listing,
+    "format_critic_blueprint": format_critic_blueprint,
     # The same listing under a second name, which the brownfield prompts use.
     "format_existing_architecture": format_architecture_listing,
     "format_tooling_convention": format_tooling_convention,
