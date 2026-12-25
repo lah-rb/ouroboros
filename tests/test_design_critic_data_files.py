@@ -4,6 +4,10 @@ Tier arm of 2026-12-24: the design declared world.json as a data file read by
 loader.py. The critic was shown modules only, asked "Who authors world.json?",
 and rejected the design until a module generated the world in code. The build
 writes a declared data file itself, so nothing had been missing.
+
+The design these tests render is a notes app's, not the arm's: a rendered
+blueprint gets quoted in reports and reviews, and the benchmark's own files
+should not be what stands there (2026-12-25).
 """
 
 from __future__ import annotations
@@ -19,17 +23,17 @@ from agent.persistence.models import (
 )
 from tests.conftest import REPO_ROOT, compiled_flow
 
-STRUCTURE = "rooms: list of {id, name, exits}; items: list of {id, name, type}"
+STRUCTURE = "notebooks: list of {id, title}; notes: list of {id, notebook, text, tags}"
 DESIGN = {
     "execution": {"import_scheme": "flat", "run_command": "python main.py"},
     "modules": [
-        {"file": "loader.py", "responsibility": "reads world.json"},
+        {"file": "store.py", "responsibility": "reads notes.yaml"},
         {"file": "main.py", "responsibility": "entry point"},
     ],
     "data_shapes": [
-        {"file": "world.json", "consumed_by": "loader.py", "structure": STRUCTURE}
+        {"file": "notes.yaml", "consumed_by": "store.py", "structure": STRUCTURE}
     ],
-    "transient_files": ["saves/*.json"],
+    "transient_files": ["exports/*.json"],
 }
 
 
@@ -68,9 +72,9 @@ def test_the_critic_is_shown_both_kinds_of_file(form):
     assert blueprint in static + dynamic
 
     build, run = _sections(blueprint)
-    assert "world.json, read by loader.py" in build and STRUCTURE in build
+    assert "notes.yaml, read by store.py" in build and STRUCTURE in build
     assert "the build writes each one" in build
-    assert "saves/*.json" in run and "saves/*.json" not in build
+    assert "exports/*.json" in run and "exports/*.json" not in build
     assert "the program writes them" in run
     # What it was shown before is still there, ahead of the new parts.
     listing = PRE_COMPUTE_FORMATTERS["format_architecture_listing"](
@@ -83,10 +87,10 @@ def test_the_critic_is_shown_both_kinds_of_file(form):
 def test_a_file_declared_both_ways_is_a_run_time_file(form):
     """Goal derivation and the sweep leave it out of the build
     (transient_exact_names), so the critic is not told the build writes it."""
-    design = {**DESIGN, "transient_files": ["./world.json"]}
+    design = {**DESIGN, "transient_files": ["./notes.yaml"]}
     build, run = _sections(_blueprint(_stored(design) if form == "stored" else design))
-    assert "world.json" not in build
-    assert "world.json, read by loader.py" in run
+    assert "notes.yaml" not in build
+    assert "notes.yaml, read by store.py" in run
 
 
 def test_a_design_with_neither_says_so():
@@ -102,7 +106,7 @@ def test_a_design_with_neither_says_so():
 def test_the_other_prompts_keep_the_plain_listing(consumer):
     listing = PRE_COMPUTE_FORMATTERS["format_architecture_listing"]
     assert PRE_COMPUTE_FORMATTERS["format_existing_architecture"] is listing
-    assert "saves/*.json" not in listing({"source": _stored(DESIGN)}, {})
+    assert "exports/*.json" not in listing({"source": _stored(DESIGN)}, {})
     names = [
         p["formatter"]
         for s in compiled_flow(consumer)["steps"].values()
