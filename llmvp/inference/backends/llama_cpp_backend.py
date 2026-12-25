@@ -16,6 +16,7 @@ import os
 import time
 from collections import OrderedDict
 from enum import Enum
+from pathlib import Path
 from typing import (
     Any,
     AsyncGenerator,
@@ -388,6 +389,9 @@ class LlamaCppBackend:
         # (history-form-shadowed) <|return|>. Non-zero confirms the stop is doing
         # real work; a spike alongside short turns would flag premature firing.
         self._h_final_channel_stops = 0
+        # Where this model's token records go (generation.token_record); made
+        # with the engine, None when the config keeps none.
+        self._token_records: Any = None
         # In-process context-refresh accounting. The vanilla-compare verdict proved
         # the long-run output rot ("souring": the model emits short JSON action-stubs
         # instead of full files) is LLMVP-PROCESS-level — it clears with a fresh
@@ -1491,6 +1495,59 @@ class LlamaCppBackend:
             )
         return self._head_encoder
 
+    def _make_token_records(self, primary: Any) -> Any:
+        """The store of this model's token records (inference/token_record.py),
+        or None when the config keeps none (generation.token_record). Which
+        tokens are recorded at every position is the format's
+        (FormatRenderer.always_recorded), their ids this vocabulary's."""
+        if not self.config.generation.token_record:
+            return None
+        from formats.registry import get_renderer
+        from inference.token_record import (
+            DIRECTORY,
+            TOP_K,
+            TokenRecordStore,
+            resolve_always,
+        )
+
+        m = self.config.model
+        vocab = primary._model
+        always = resolve_always(
+            get_renderer(m.family).always_recorded(),
+            lambda text: vocab.tokenize(
+                text.encode(), add_special=False, parse_special=True
+            ),
+        )
+        store = TokenRecordStore(
+            Path(self.config.logging.directory) / DIRECTORY,
+            always=always,
+            piece_of=lambda token: vocab.detokenize([token], special=True),
+            model={
+                "name": m.name,
+                "family": m.family,
+                "path": str(m.path),
+                "bundle": m.ouro_bundle,
+                "moe_stream_lean": m.moe_stream_lean,
+                "moe_stream_split": m.moe_stream_split,
+            },
+        )
+        got = store.stats()
+        log.info(
+            "📼 token records ON: the top %d of every token written, %d bytes a "
+            "token, to %s (%d files, %.1f MB there; nothing deletes them); "
+            "always recorded: %s",
+            TOP_K,
+            store.dtype.itemsize,
+            store.directory,
+            got["files"],
+            got["bytes"] / 1e6,
+            ", ".join(
+                f"{a.name} {a.text!r} = {a.id if a.id is not None else a.why}"
+                for a in always
+            ),
+        )
+        return store
+
     def _make_drafter(self, primary: Any) -> Any:
         """The DFlash drafter, or None (plain decoding). A drafter that fails
         to load never takes the server down with it: the engine serves plain."""
@@ -1751,6 +1808,7 @@ class LlamaCppBackend:
             scheme = [min(int(k), int(self._spec.n_max)) for k in scheme]
         else:
             scheme = None
+        self._token_records = self._make_token_records(primary)
         engine = BatchedEngine(
             primary,
             seq_map,
@@ -1781,6 +1839,7 @@ class LlamaCppBackend:
                 # count once (2026-12-01).
                 extra_occupancy=self._batched_band_occupancy,
                 extra_occupancy_by_key=self._batched_band_by_key,
+                token_records=self._token_records,
             ),
         )
         if engine.options.count_shared_head_once:
@@ -4287,6 +4346,11 @@ class LlamaCppBackend:
         runs, rather than served without it."""
         from core.peek import CANCELLED, COMPLETED, FAILED, get_registry
 
+        if self.config.generation.token_record:
+            raise ValueError(
+                "the private generation loop keeps no token record "
+                "(generation.token_record): only the batched engine does"
+            )
         unserved = [n for n in options.set_fields() if n not in PRIVATE_LOOP_FIELDS]
         if unserved:
             raise ValueError(
@@ -5049,6 +5113,9 @@ class LlamaCppBackend:
             # cost arm and the soak.
             for key in CHECKPOINT_HEALTH:
                 info[key] = int((engine_health or {}).get(key) or 0)
+        if self._token_records is not None:
+            # what has accumulated: nothing deletes a sidecar (2026-12-25)
+            info["token_records"] = self._token_records.stats()
         # The reasoning head swap (REASONING_HEAD_HEALTH), beside the turn
         # checkpoints: what a session's swaps did, and why a turn kept its head.
         info["reasoning_head_installs"] = self._h_reasoning_installs

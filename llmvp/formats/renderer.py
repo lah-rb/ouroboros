@@ -656,6 +656,24 @@ class FormatRenderer:
             return (t.close_tag, n)
         return None
 
+    def always_recorded(self) -> dict[str, str]:
+        """The texts whose probability a token record keeps at every position
+        whatever their rank (inference/token_record.py; 2026-12-25): the token
+        that ends the model's turn, the one that closes its reasoning ("" for
+        a family with none) and the code fence, which is Markdown's and no
+        format's."""
+        t, tokens = self.s.thinking, self.s.tokens
+        close = {
+            "inline_tags": t.close_tag,
+            "channel": tokens.thinking_close or tokens.msg_close,
+            "none": "",
+        }[t.style]
+        return {
+            "end_of_turn": tokens.gen_stop,
+            "end_of_thinking": close,
+            "code_fence": "```",
+        }
+
     def think_shut(self, effort=None, *, reasoning=None) -> tuple | None:
         """(close_tag, open_tag) when THIS request should think-shut.
 

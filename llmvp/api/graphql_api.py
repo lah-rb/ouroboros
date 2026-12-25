@@ -325,6 +325,8 @@ class HealthStatus:
     # against a newer schema degrades to the flat fields above rather than
     # erroring.
     capacity: Optional["Capacity"] = None
+    # The token records kept (generation.token_record); null where none are.
+    token_records: Optional["TokenRecords"] = None
 
     @strawberry.field
     def unloaded_models(self) -> List[str]:
@@ -787,6 +789,36 @@ class RunawayCaptureResponse:
 
 
 @strawberry.type
+class TokenRecord:
+    """Where a generation's token record is: the exact token ids of the turn
+    and, for each token written, the 20 most likely tokens the model gave there
+    (llmvp/inference/token_record.py documents the layout and reads it).
+
+    A FILE ON THE SERVING HOST: ``path`` means nothing elsewhere, and this API
+    does not serve its bytes. ``tokens`` is the reply's generated count."""
+
+    path: str
+    sha256: str
+    tokens: int
+
+
+def _token_record(ref) -> Optional[TokenRecord]:
+    return TokenRecord(**ref.as_dict()) if ref is not None else None
+
+
+@strawberry.type
+class TokenRecords:
+    """The token records under this server's logging.directory: the files and
+    bytes there (found at boot, plus those written since; nothing deletes
+    them), and the records that could not be written since boot. ``bytes`` is a
+    float: a GraphQL Int ends at 2 GB."""
+
+    files: int
+    bytes: float
+    failures: int
+
+
+@strawberry.type
 class CompletionResponse:
     """Non-streaming completion response.
 
@@ -861,6 +893,11 @@ class CompletionResponse:
     # stateless completions.
     history_tokens_dropped: int = 0
     history_replay_tokens: int = 0
+    # The generation's token record (generation.token_record), a file on the
+    # serving host. Null when the config keeps none, for a tool reply (several
+    # generations) and for a remote provider's. An aborted generation's comes
+    # in the error's extensions (``token_record``).
+    token_record: Optional[TokenRecord] = None
 
 
 @strawberry.type
@@ -891,11 +928,14 @@ class RawCompletionResponse:
     # See CompletionResponse.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    token_record: Optional[TokenRecord] = None
 
 
 @strawberry.type
 class CompletionChunk:
-    """Streaming completion chunk."""
+    """Streaming completion chunk. A streamed reply's token record is written
+    like any other and is not referred to here: the server's log line and the
+    file's header name its request."""
 
     text: str
     is_complete: bool
@@ -1313,6 +1353,7 @@ def _completion_response(outcome, max_tokens: Optional[int]) -> CompletionRespon
         temperature=outcome.temperature,
         requested_effort=getattr(outcome, "requested_effort", None),
         effort_point=getattr(outcome, "effort_point", None),
+        token_record=_token_record(outcome.token_record),
     )
 
 
@@ -1432,6 +1473,11 @@ class Query:
                 )
             },
             capacity=_health_capacity(status),
+            token_records=(
+                TokenRecords(**status["token_records"])
+                if status.get("token_records")
+                else None
+            ),
             **{
                 k: trend_status.get(k)
                 for k in (
@@ -1591,6 +1637,7 @@ class Query:
             reasoning_tokens=cache.get("reasoning_tokens", 0),
             history_tokens_dropped=cache.get("history_tokens_dropped", 0),
             history_replay_tokens=cache.get("history_replay_tokens", 0),
+            token_record=_token_record(cache.get("token_record")),
         )
 
     @strawberry.field
@@ -1667,7 +1714,7 @@ class Query:
             RawCompletionResponse with unprocessed model output
         """
         effort = _request_effort(request)
-        raw_text, tokens_generated = await run_raw_completion(
+        raw_text, tokens_generated, record = await run_raw_completion(
             prompt=request.prompt,
             max_tokens=request.max_tokens,
             temperature=request.temperature,
@@ -1694,6 +1741,7 @@ class Query:
             finished=tokens_generated < resolve_max_tokens(request.max_tokens),
             requested_effort=_req,
             effort_point=_point,
+            token_record=_token_record(record),
         )
 
     @strawberry.field

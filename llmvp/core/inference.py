@@ -21,6 +21,7 @@ from core.errors import PromptTooLarge, SeatBusy
 from inference.backends.factory import get_backend, initialize_backend_async
 from inference.generate_options import GenerateOptions
 from inference.repetition import DegenerateGenerationError
+from inference.token_record import TokenRecordRef
 from preprocessing.static_tokens import manager as static_tokens_manager
 from inference.tokenizer import (
     get_cached_tokenizer,
@@ -83,6 +84,10 @@ class CompletionOutcome:
     # the native value inside a range (DeepSeek-V4.1). None when unresolved.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # The generation's token record (generation.token_record): a sidecar file
+    # on this host. None when the config keeps none, or it could not be written
+    # (an ERROR in the log). Its token count is generated_tokens.
+    token_record: Optional[TokenRecordRef] = None
 
     @property
     def truncated_by_engine(self) -> bool:
@@ -811,6 +816,7 @@ def stash_telemetry(target: Any) -> dict:
         "temperature": getattr(target, "_last_temperature", None),
         "prefill_ms": _ms("_last_prefill_s", "eval_duration"),
         "decode_ms": _ms("_last_decode_s", "generation_duration"),
+        "token_record": getattr(target, "_last_token_record", None),
     }
 
 
@@ -1144,7 +1150,7 @@ async def run_raw_completion(
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
     effort: Optional[int] = None,
-) -> Tuple[str, int]:
+) -> Tuple[str, int, Optional[TokenRecordRef]]:
     """
     Run a non-streaming completion that returns raw model output.
 
@@ -1176,7 +1182,7 @@ async def run_raw_completion(
 
     Returns:
         Tuple of (raw_text, generated token count: the engine's, else the
-        characters/4 estimate)
+        characters/4 estimate, the token record's reference or None)
     """
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
@@ -1211,7 +1217,8 @@ async def run_raw_completion(
             tokens_generated = _generated_count(instance, answer)
 
             log_interaction(prompt=prompt, response=answer, mode="raw-capture")
-            return answer, tokens_generated
+            record = getattr(instance, "_last_token_record", None)
+            return answer, tokens_generated, record
         finally:
             await backend.release_instance(instance)
 

@@ -1342,6 +1342,14 @@ class GenerationConfig(_StrictSection):
     # turns (sequential max).
     temperature_floor: Optional[float] = None
 
+    # The token record (inference/token_record.py; the operator, 2026-12-25):
+    # beside each reply, a sidecar file under logging.directory with the exact
+    # token ids of the turn and, for every token written, the 20 most likely
+    # tokens the model gave there, their log-probabilities and the normaliser.
+    # Text completions and session turns; Config._validate_the_token_record
+    # refuses it beside the paths it does not cover.
+    token_record: bool = False
+
 
 class KnowledgeConfig(_StrictSection):
     """Configuration for knowledge base processing."""
@@ -1809,6 +1817,30 @@ class Config(_StrictSection):
             raise ValueError(
                 "knowledge.images: true needs model.mmproj_path (the projector "
                 "that reads the images)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_the_token_record(self) -> "Config":
+        """generation.token_record covers what the engine writes from a text
+        prompt into one reply. An image's rows have no token id, so the
+        prompt's ids cannot be told; a tool reply is several generations, so
+        it has no one record to refer to. Refused with either, by name, rather
+        than kept for some of a server's replies (2026-12-25). Not refused: a
+        drafter and a grammar (each token is sampled from a row of the model's
+        own logits, and recorded there)."""
+        if not self.generation.token_record:
+            return self
+        if self.model.mmproj_path:
+            raise ValueError(
+                "generation.token_record does not cover vision (model.mmproj_path): "
+                "an image's rows have no token ids. Drop one of the two"
+            )
+        if self.tools.enabled:
+            raise ValueError(
+                "generation.token_record does not cover the tool path "
+                "(tools.enabled): one reply is several generations. Drop one of "
+                "the two"
             )
         return self
 

@@ -331,6 +331,18 @@ def test_a_file_that_cannot_be_written_costs_the_record_not_the_reply(tmp_path):
     assert store.stats()["failures"] == 1
 
 
+def test_a_record_that_cannot_be_begun_costs_the_record_not_the_reply(tmp_path):
+    store = _store(tmp_path, strict=False)
+    sampler = FakeSampler([10, EOG])
+    sampler.params = object()  # nothing sampling_settings can read
+    eng = _engine(tmp_path, {"a": sampler}, store=store)
+    req = make_request("a", [100])
+    _run(eng, req)
+    assert req.out.error is None and "".join(req.out.chunks) == "<10>"
+    assert req.slot._last_token_record is None and _files(tmp_path) == []
+    assert store.stats()["failures"] == 1
+
+
 def test_what_accumulates_is_counted_across_restarts(tmp_path):
     store = _store(tmp_path)
     eng = _engine(tmp_path, {"a": FakeSampler([10, EOG])}, store=store)
@@ -406,7 +418,7 @@ def test_every_formats_always_recorded_tokens_come_from_its_definition():
     want_close = {
         "mimo2": "</think>", "deepseek41": "</think>", "glm5": "</think>",
         "inkling": "<|end_message|>", "harmony": "<|end|>",
-        "muse-glimmer": "<|eom|>", "chatml": None,
+        "muse-glimmer": "<|eom|>", "chatml": "</think>", "paddleocr": None,
     }  # fmt: skip
     for family in _families():
         got = get_renderer(family).always_recorded()
@@ -452,6 +464,7 @@ def test_the_backend_builds_its_store_only_when_the_config_asks(tmp_path):
         tokenize=lambda t, add_special, parse_special: [len(t)],
         detokenize=lambda ids, special: b"x",
     )
+    b.config.model.name, b.config.model.path = "m", "/srv/m.gguf"
     primary = SimpleNamespace(_model=vocab)
     b.config.generation.token_record = False
     assert b._make_token_records(primary) is None

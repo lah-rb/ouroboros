@@ -150,7 +150,62 @@ SCRIPT = textwrap.dedent("""
 """)
 
 
-def _run(tmp_path, mode: str) -> dict:
+#: The server's own start-up, resolvers and backend on the same model: what a config that states the field gets.
+SERVER = textwrap.dedent("""
+    import asyncio, json, sys
+    from pathlib import Path
+
+    import core.config as C
+
+    ON, OUT = sys.argv[1] == "on", Path(sys.argv[2])
+    OUT.mkdir(exist_ok=True)
+    (OUT / "persona.md").write_text("You answer briefly.")
+    C.set_config(C.Config(**{
+        "cache_strategy": "batched",
+        "model": {"name": "small", "family": "chatml", "path": PATH, "n_ctx": 2048, "model_max_context": 2048,
+                  "n_gpu_layers": 0, "seed": 1, "verbose": False, "swa_full": True, "n_batch": 256, "n_ubatch": 256,
+                  "ouro_bundle": BUNDLE},
+        "prompt": {"persona_file": str(OUT / "persona.md")},
+        "generation": {"temperature_default": 0.0, **({"token_record": True} if ON else {})},
+        "knowledge": {"tokens_bin": str(OUT / "persona.tokens.bin"), "token_limit": 512},
+        "resources": {"cpu_threads": 4, "max_concurrent_requests": 2},
+        "logging": {"directory": str(OUT / "logs")},
+    }))
+    from api import graphql_api as gql
+
+    REPLY = "text generatedTokens tokenRecord { path sha256 tokens }"
+
+    async def ask(document, **variables):
+        r = await gql.schema.execute(document, variable_values=variables)
+        assert r.errors is None, r.errors
+        return r.data
+
+    async def main():
+        await gql.startup_event()
+        out = {}
+        out["completion"] = (await ask(
+            'query { completion(request: {prompt: "Name three colours.", maxTokens: 12, requestId: "ouro-1"}) {'
+            + REPLY + "}}"))["completion"]
+        sid = (await ask("mutation { startSession(config: {}) { sessionId } }"))["startSession"]["sessionId"]
+        for i in (1, 2):
+            out[f"turn {i}"] = (await ask(
+                "query($s: String!) { sessionCompletion(request: {sessionId: $s, prompt: \\"And another.\\", maxTokens: 9}) {"
+                + REPLY + "}}", s=sid))["sessionCompletion"]
+        out["raw"] = (await ask(
+            'query { rawCompletion(request: {prompt: "Hi", maxTokens: 5}) { tokensGenerated tokenRecord { path sha256 tokens } } }'
+        ))["rawCompletion"]
+        out["health"] = (await ask("{ health { tokenRecords { files bytes failures } } }"))["health"]["tokenRecords"]
+        async for r in await gql.schema.subscribe(
+                'subscription { streamCompletion(request: {prompt: "Hi", maxTokens: 5}) { text } }'):
+            assert r.errors is None, r.errors
+        await gql.shutdown_event()
+        print("RESULT " + json.dumps(out))
+
+    asyncio.run(main())
+""")
+
+
+def _run(tmp_path, mode: str, script: str = SCRIPT) -> dict:
     env = dict(
         os.environ,
         CUDA_VISIBLE_DEVICES="",
@@ -160,7 +215,13 @@ def _run(tmp_path, mode: str) -> dict:
         PYTHONDONTWRITEBYTECODE="1",
     )
     r = subprocess.run(
-        [sys.executable, "-c", f"PATH = {str(GGUF)!r}\n" + SCRIPT, mode, str(tmp_path)],
+        [
+            sys.executable,
+            "-c",
+            f"PATH, BUNDLE = {str(GGUF)!r}, {BUNDLE!r}\n" + script,
+            mode,
+            str(tmp_path),
+        ],
         cwd=str(LLMVP),
         env=env,
         capture_output=True,
@@ -196,3 +257,39 @@ def test_the_record_is_what_the_model_said(tmp_path):
     assert {k: r["text"] for k, r in off.items()} == {k: r["text"] for k, r in on.items()}, (
         "recording changed what was written"
     )  # fmt: skip
+
+
+@pytest.mark.skipif(not _ready(), reason="needs a built ouro bundle and a small GGUF")
+def test_a_server_whose_config_states_the_field_keeps_a_record_a_reply(tmp_path):
+    from inference.token_record import read_record
+
+    on = _run(tmp_path / "on", "on", SERVER)
+    replies = {k: on[k] for k in ("completion", "turn 1", "turn 2")}
+    records = {}
+    for name, reply in replies.items():
+        ref = reply["tokenRecord"]
+        assert ref["tokens"] == reply["generatedTokens"] > 0
+        records[name] = read_record(ref["path"], sha256=ref["sha256"])
+        assert records[name].generated == ref["tokens"]
+        assert set(records[name].rows["rank"].tolist()) == {1}, "greedy"
+    assert on["raw"]["tokenRecord"]["tokens"] == on["raw"]["tokensGenerated"] == 5
+    assert records["completion"].header["request_id"] == "ouro-1"
+    assert records["completion"].header["model"]["name"] == "small"
+    # the pinned head, marked; and the second turn holds the first, written tokens and all
+    head = records["completion"].header["prompt"]["head"]
+    assert 0 < head == records["completion"].header["prompt"]["cached"]
+    first, second = records["turn 1"], records["turn 2"]
+    held = second.header["prompt"]["cached"]
+    assert second.header["prompt"]["head"] == head and held > head
+    before = [*first.prompt_ids.tolist(), *first.rows["token"].tolist()]
+    assert second.prompt_ids[:held].tolist() == before[:held]
+    # four replies counted, and the stream that followed left its file as well
+    files = list((tmp_path / "on" / "logs" / "token_records").rglob("*.npz"))
+    assert on["health"]["files"] == 4 and on["health"]["failures"] == 0
+    assert len(files) == 5
+
+    off = _run(tmp_path / "off", "off", SERVER)
+    assert off["health"] is None and off["raw"]["tokenRecord"] is None
+    assert all(off[k]["tokenRecord"] is None for k in replies)
+    assert not (tmp_path / "off" / "logs" / "token_records").exists()
+    assert {k: off[k]["text"] for k in replies} == {k: v["text"] for k, v in replies.items()}  # fmt: skip

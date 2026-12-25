@@ -163,6 +163,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import dataclasses
 import logging
 import os
 import threading
@@ -173,7 +174,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from core import resident_models
-from core.errors import PromptTooLarge, RetryShortly
+from core.errors import DEGENERATE, CodedError, PromptTooLarge, RetryShortly
 from inference import chaos
 from inference.capacity import PRIMARY
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
@@ -678,6 +679,9 @@ class SeqSlot:
     _last_decode_s: float = 0.0
     # The temperature the last stream actually sampled at (None until one ran).
     _last_temperature: Optional[float] = None
+    # The last stream's token record (inference/token_record.py TokenRecordRef),
+    # None where the config keeps none or it could not be written.
+    _last_token_record: Any = None
     # Engine backref (set at seat creation) — lets session-layer KV surgery
     # route through the decode thread without knowing about the engine.
     _engine_ref: Any = field(default=None, repr=False)
@@ -894,6 +898,27 @@ def build_sampling_params(
     return params
 
 
+def sampling_settings(params: Any, sampling_kwargs: Dict[str, Any]) -> dict:
+    """What a token record says of its request's sampler chain, JSON-safe:
+    every field of the resolved SamplingParams (the chain's order in
+    ``samplers``, each logit bias as [id, bias]), and the ban samplers'
+    payloads in place of the objects built from them. The penalties and DRY
+    start each generation empty, so the record's own tokens are all they saw."""
+    out = {
+        f.name: getattr(params, f.name)
+        for f in dataclasses.fields(params)
+        if f.name != "custom_samplers"
+    }
+    out["samplers"] = [s.name for s in params.samplers]
+    for name in ("logit_bias", "logit_bias_eog"):
+        out[name] = [[int(b.token), float(b.bias)] for b in getattr(params, name)]
+    out["preserved_tokens"] = sorted(params.preserved_tokens)
+    out["grammar_triggers"] = [str(t) for t in params.grammar_triggers]
+    for name in ("think_hold", "think_shut"):
+        out[name] = sampling_kwargs.get(name)
+    return out
+
+
 @dataclass
 class StreamState:
     """Live engine-side state of one stream (decode thread only)."""
@@ -922,6 +947,12 @@ class StreamState:
     draft: List[int] = field(default_factory=list)
     # The stream's turn checkpoint has been taken (StreamRequest.checkpoint_at).
     checkpointed: bool = False
+    # The token record as it grows (EngineOptions.token_records); None once
+    # closed, and on an engine that keeps none.
+    record: Any = None
+    # The generation ended on an end-of-generation token (sampled, recorded,
+    # and not in completion_tokens).
+    ended_by_token: bool = False
 
 
 # ----------------------------------------------------------------------
@@ -1067,7 +1098,9 @@ class EngineOptions:
     ``follow_start()``), None
     for a model that runs here alone. ``extra_occupancy`` / ``extra_occupancy_by_key``: cells
     held on the backend's snapshot band, in all and per pin key (cached ints
-    only: they run on the decode thread)."""
+    only: they run on the decode thread). ``token_records``: where each
+    generation's token record goes (inference/token_record.TokenRecordStore;
+    generation.token_record), None to keep none."""
 
     family: str
     count_shared_head_once: bool
@@ -1080,6 +1113,7 @@ class EngineOptions:
     split: Any = None
     extra_occupancy: Optional[Callable[[], int]] = None
     extra_occupancy_by_key: Optional[Callable[[], Dict[str, dict]]] = None
+    token_records: Any = None
 
 
 class _AdmitVerdict(Enum):
@@ -1856,6 +1890,7 @@ class BatchedEngine:
             # exactly like the pool. Reaching here is a wiring bug.
             req.out.finish(RuntimeError("StreamRequest without a seat"))
             return
+        slot._last_token_record = None  # never the seat's last request's
         refusal = self._checkpoint_refusal(req)
         if refusal is not None:
             req.out.finish(ValueError(refusal))
@@ -1955,6 +1990,8 @@ class BatchedEngine:
         if not req.prompt_tokens:
             req.out.finish(ValueError("empty dynamic prompt"))
             return
+        if self.options.token_records is not None:
+            s.record = self._open_record(s)
         self._streams[stream_id] = s
         slot.streams_seen += 1
         logger.info(
@@ -2230,6 +2267,8 @@ class BatchedEngine:
             sampled_trace: List[int] = []
             for j in range(len(draft) + 1):
                 tok = s.sampling.sample(self._llama._ctx, idx=s.i_batch + j)
+                if s.record is not None:
+                    self._record_token(s, s.i_batch + j, tok)
                 s.sampling.accept(tok, s.has_grammar)
                 sampled_trace.append(tok)
                 if draft:
@@ -2401,10 +2440,75 @@ class BatchedEngine:
             self._step_block = block  # the step profile books it under this block
         return drafts
 
+    # -- the token record (inference/token_record.py) -------------------------
+    #
+    # Every token this engine writes is sampled at one place (_decode_pass,
+    # step 4), so the record is taken there: a plain stream's one row a step,
+    # a drafted step's rows in turn, a grammar's and the ban samplers' (they
+    # act on the sampler's copy; the context's logits stay the model's). Every
+    # way a stream ends goes through _close_record BEFORE its bridge finishes,
+    # because the consumer reads the seat's _last_* as soon as it does.
+
+    def _open_record(self, s: "StreamState") -> Any:
+        slot, req, store = s.slot, s.req, self.options.token_records
+        try:
+            params = getattr(s.sampling, "params", None)
+            return store.open(
+                request_id=str(req.request_id or ""),
+                stream_id=s.stream_id,
+                cached_ids=slot.input_ids,
+                cached=slot.n_tokens,
+                head=slot.static_len,
+                prompt_ids=req.prompt_tokens,
+                max_tokens=s.effective_max,
+                sampler=(
+                    sampling_settings(params, req.sampling_kwargs)
+                    if params is not None
+                    else dict(req.sampling_kwargs)
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 — never the decode thread's end
+            store.failed(str(req.request_id or ""), exc)
+            return None
+
+    def _record_token(self, s: "StreamState", row: int, tok: int) -> None:
+        """``tok``, just sampled at batch row ``row``, into the record. The
+        row's logits are the context's until its next decode; they are read in
+        place. A read that fails breaks the record, never the decode."""
+        try:
+            logits = self._llama._ctx.logits_ith(row)
+        except Exception as exc:  # noqa: BLE001 — see the docstring
+            s.record.fail(f"the logits of row {row}: {exc}")
+            return
+        s.record.add(logits, tok)
+
+    def _close_record(
+        self, s: "StreamState", reason: str, error: Optional[BaseException]
+    ) -> Optional[BaseException]:
+        """Write the stream's record, if it keeps one, and leave the reference
+        on the seat. Returns the error the stream ends with: ``error``, or what
+        kept the record from being written where the store is strict and the
+        stream had none."""
+        record, s.record = s.record, None
+        if record is None:
+            return error
+        try:
+            s.slot._last_token_record = self.options.token_records.close(
+                record,
+                generated=len(s.completion_tokens),
+                reason=reason,
+                error=str(error) if error is not None else None,
+                by_end_token=s.ended_by_token,
+            )
+        except Exception as exc:  # noqa: BLE001 — a strict store's refusal
+            return error or exc
+        return error
+
     def _consume_token(self, s: "StreamState", tok: int) -> bool:
         """One sampled token through the stream's hooks: EOG, pipeline, emit,
         stop and cap. Returns False once the stream has retired."""
         if self._is_eog(tok):
+            s.ended_by_token = True
             self._retire(s, reason="completed")
             return False
 
@@ -2647,6 +2751,13 @@ class BatchedEngine:
         except Exception:  # noqa: BLE001 — telemetry must never break decode
             pass
 
+        own_error = error
+        error = self._close_record(s, _record_reason(reason, error), error)
+        if isinstance(own_error, CodedError) and slot._last_token_record is not None:
+            # An aborted call returns no text, and it is the one whose odds are
+            # most wanted: its reference travels in the error's extensions.
+            own_error.data["token_record"] = slot._last_token_record.as_dict()
+
         if error is None:
             tail = s.pipeline.flush()
             if tail:
@@ -2769,12 +2880,11 @@ class BatchedEngine:
             elif owner.slot is not s.slot:
                 # Two seats on one seq: the intruder's seat is the stale one.
                 s.slot._needs_context_refresh = True
-            s.req.out.finish(
-                RetriableEngineError(
-                    f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
-                    "the seat disagreed with the cache; retry lands on a clean seat"
-                )
+            error = RetriableEngineError(
+                f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
+                "the seat disagreed with the cache; retry lands on a clean seat"
             )
+            s.req.out.finish(self._close_record(s, _RECORD_FAILED, error))
         return keep
 
     def _member_lost(self) -> bool:
@@ -2916,7 +3026,7 @@ class BatchedEngine:
         for s in list(self._streams.values()):
             if s.phase is not StreamPhase.DONE:
                 s.phase = StreamPhase.DONE
-                s.req.out.finish(error)
+                s.req.out.finish(self._close_record(s, _RECORD_FAILED, error))
         self._streams.clear()
 
     def _answer_everyone_at_shutdown(self, error: BaseException) -> None:
@@ -3719,11 +3829,10 @@ class BatchedEngine:
         could resume from. The seat re-prepares (head re-forked) before reuse."""
         s.phase = StreamPhase.DONE
         self._streams.pop(s.stream_id, None)
-        s.req.out.finish(
-            RetriableEngineError(
-                f"seq {s.slot.seq}: {why}; retry lands on a clean seat"
-            )
+        error = RetriableEngineError(
+            f"seq {s.slot.seq}: {why}; retry lands on a clean seat"
         )
+        s.req.out.finish(self._close_record(s, _RECORD_FAILED, error))
         self._scrub_seat(s.slot, why)
 
     def _scrub_seat(self, slot: SeqSlot, why: str) -> None:
@@ -4199,6 +4308,19 @@ class BatchedEngine:
             "draft_split_steps": self.h_split_steps,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }
+
+
+#: How a token record says its stream ended, where the engine's own end reasons
+#: (completed, length, abandoned, ...) do not: a failure, and a guard's abort.
+_RECORD_FAILED = "failed"
+_RECORD_DEGENERATE = "degenerate"
+
+
+def _record_reason(reason: Optional[str], error: Optional[BaseException]) -> str:
+    if error is None:
+        return reason or "completed"
+    degenerate = isinstance(error, CodedError) and error.code == DEGENERATE
+    return _RECORD_DEGENERATE if degenerate else _RECORD_FAILED
 
 
 def _degenerate_error(reason: str, tokens_generated: int) -> BaseException:
