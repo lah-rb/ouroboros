@@ -16,7 +16,9 @@ below is deterministic and every one of these tests is the control's alarm.
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -1764,6 +1766,26 @@ def test_the_authoring_brief_is_domain_neutral():
     )
 
 
+#: The words of the benchmark's own domain, for every scan below.
+#:
+#: 'boss' is deliberately NOT here: it is the framework's name for the
+#: escalation model (prompts/escalate/boss_consult.yaml, boss-sonnet.yaml) and
+#: means something real here. The game sense is caught by 'boss fight'.
+#: 'demo world' is the tier objective's own phrase ("Ship a playable demo
+#: world"). It came in as the example of shipped content in the design critic's
+#: coverage check, written from the arm that showed the gap (2026-12-25; the
+#: operator: the prompts "are dirty because they contain content produced by the
+#: test run").
+_BENCHMARK_DOMAIN = re.compile(
+    r"\b(?:monster|dungeon|npc|sword|potion|inventory)s?\b|boss fight|demo world",
+    re.I,
+)
+
+
+def _domain_words(text: str) -> list[str]:
+    return sorted({m.group(0).lower() for m in _BENCHMARK_DOMAIN.finditer(text)})
+
+
 def test_no_prompt_teaches_the_benchmark_domain():
     """Repo-wide, not just the authoring brief.
 
@@ -1773,29 +1795,99 @@ def test_no_prompt_teaches_the_benchmark_domain():
     example of a good search phrase was "turn-based two-phase boss fight
     structure", which is close to verbatim a scored requirement of the brief
     ("The final boss has two phases").
-
-    'boss' is deliberately NOT in the word list: it is the framework's name for
-    the escalation model (prompts/escalate/boss_consult.yaml, boss-sonnet.yaml)
-    and means something real here. The game sense is caught by 'boss fight'.
     """
-    import re
-
-    words = ("monster", "dungeon", "npc", "sword", "potion", "inventory")
-    # 'demo world' is the tier objective's own phrase ("Ship a playable demo
-    # world"). It came in as the example of shipped content in the design
-    # critic's coverage check, written from the arm that showed the gap
-    # (2026-12-25; the operator: the prompts "are dirty because they contain
-    # content produced by the test run").
-    pattern = re.compile(rf"\b({'|'.join(words)})s?\b|boss fight|demo world", re.I)
     offenders = {}
     for path in sorted((ROOT / "prompts").rglob("*.yaml")):
-        hits = {
-            m.group(0).lower()
-            for m in pattern.finditer(path.read_text(errors="ignore"))
-        }
+        hits = _domain_words(path.read_text(errors="ignore"))
         if hits:
-            offenders[str(path.relative_to(ROOT))] = sorted(hits)
+            offenders[str(path.relative_to(ROOT))] = hits
     assert not offenders, f"prompts leak the benchmark's domain: {offenders}"
+
+
+def _texts_in_code(source: str) -> list[tuple[int, str]]:
+    """(line, text) of every string in ``source`` that reads as text and so
+    could be sent to a model: a prompt, a directive, a note, an error handed
+    back to it.
+
+    Read from the syntax tree. Comments are not in it; a string standing alone
+    as a statement (a docstring) is never a value. Adjacent literals and
+    f-strings come as the one string they build, each value put in as ``{}``.
+
+    TEXT IS MORE THAN ONE WORD. A string with no space in it is a name the code
+    compares or looks up (a key such as "npcs" in a data file's vocabulary, a
+    path, a tag); it says nothing to a model. That is the whole test, so a short
+    fragment of a prompt built line by line still counts, and no list of
+    "prompt variables" has to be kept."""
+    tree = ast.parse(source)
+    skip: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr):
+            skip.add(id(node.value))
+        elif isinstance(node, ast.JoinedStr):
+            skip.update(id(v) for v in node.values)
+    texts = []
+    for node in ast.walk(tree):
+        if id(node) in skip:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value
+        elif isinstance(node, ast.JoinedStr):
+            text = "".join(
+                v.value if isinstance(v, ast.Constant) else "{}" for v in node.values
+            )
+        else:
+            continue
+        if len(text.split()) > 1:
+            texts.append((node.lineno, text))
+    return texts
+
+
+#: Text in code that may use a word of the list, as (file, word), each with why.
+_NOT_THE_BENCHMARK = {
+    # 2026-12-25: the "Flow Inventory" heading of the document `ouroboros.py
+    # blueprint` writes for people. "Inventory" is a listing there, and the
+    # document is not sent to a model.
+    ("agent/blueprint/render_markdown.py", "inventory"),
+    ("agent/blueprint/render_pdf.py", "inventory"),
+}
+
+
+def test_no_text_in_code_teaches_the_benchmark_domain():
+    """The same rule for text written in the code. The scan above reads
+    prompts/ only, so goal derivation's content-brief prompt showed every game
+    arm a castle with a dungeon and NPCs as its example of a good world, at the
+    moment the arm's own world was being invented (found 2026-12-25)."""
+    offenders: dict[str, list[str]] = {}
+    exempted = set()
+    for path in sorted((ROOT / "agent").rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        for line, text in _texts_in_code(path.read_text()):
+            for word in _domain_words(text):
+                if (rel, word) in _NOT_THE_BENCHMARK:
+                    exempted.add((rel, word))
+                else:
+                    offenders.setdefault(f"{rel}:{line}", []).append(word)
+    assert not offenders, f"text in code leaks the benchmark's domain: {offenders}"
+    assert exempted == _NOT_THE_BENCHMARK, "an exemption no string needs any more"
+
+
+@pytest.mark.parametrize(
+    "source,seen",
+    [
+        ("x = 1  # a sword and a potion", []),
+        ('def f():\n    """Fights a monster."""', []),
+        ('KEYS = ("items", "monsters", "npcs")', []),
+        ('P = "Add a sword"', ["sword"]),
+        ('P = ("Add a "\n     f"{kind} dungeon")', ["dungeon"]),
+        ('P = f"{n} npcs"', ["npcs"]),
+        # A phrase split over two literals is read as the model would read it.
+        ('P = ("a two-phase boss "\n     "fight")', ["boss fight"]),
+        ('lines.append("- the potion")', ["potion"]),
+        ('send(directive="Look at the inventory first")', ["inventory"]),
+    ],
+)
+def test_the_code_scan_reads_text_and_not_names(source, seen):
+    assert [w for _, t in _texts_in_code(source) for w in _domain_words(t)] == seen
 
 
 # ── the arm provisions its own instrument ─────────────────────────────

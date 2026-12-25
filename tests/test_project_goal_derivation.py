@@ -353,6 +353,19 @@ async def test_data_file_is_briefed_even_when_also_declared_a_module(also_a_modu
 
 
 @pytest.mark.asyncio
+async def test_the_brief_prompt_names_no_amount_of_its_own():
+    """Its example asked for "at least 6 rooms" where the objective asked for
+    eight. An amount the task can contradict becomes the model's goal, so the
+    only amounts in the prompt are the objective's and the design's."""
+    mission = _mission_with_data_shape(also_a_module=False)
+    fx = _BriefEffects()
+    await action_derive_project_goals(_si(mission, fx))
+    (prompt,) = fx.briefed_paths
+    ours = prompt.split("For each data file", 1)[1]
+    assert not [w for w in ours.split() if any(c.isdigit() for c in w)], ours
+
+
+@pytest.mark.asyncio
 async def test_dedup_still_yields_exactly_one_goal_for_the_shared_path():
     """Fixing the brief must not reintroduce the duplicate goal."""
     mission = _mission_with_data_shape(also_a_module=True)
