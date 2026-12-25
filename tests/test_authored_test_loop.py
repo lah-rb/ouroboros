@@ -1781,14 +1781,20 @@ def test_no_prompt_teaches_the_benchmark_domain():
     import re
 
     words = ("monster", "dungeon", "npc", "sword", "potion", "inventory")
-    pattern = re.compile(rf"\b({'|'.join(words)})s?\b|boss fight", re.I)
+    # 'demo world' is the tier objective's own phrase ("Ship a playable demo
+    # world"). It came in as the example of shipped content in the design
+    # critic's coverage check, written from the arm that showed the gap
+    # (2026-12-25; the operator: the prompts "are dirty because they contain
+    # content produced by the test run").
+    pattern = re.compile(rf"\b({'|'.join(words)})s?\b|boss fight|demo world", re.I)
     offenders = {}
     for path in sorted((ROOT / "prompts").rglob("*.yaml")):
-        hits = pattern.findall(path.read_text(errors="ignore"))
+        hits = {
+            m.group(0).lower()
+            for m in pattern.finditer(path.read_text(errors="ignore"))
+        }
         if hits:
-            offenders[str(path.relative_to(ROOT))] = sorted(
-                {h or "boss fight" for h in hits}
-            )
+            offenders[str(path.relative_to(ROOT))] = sorted(hits)
     assert not offenders, f"prompts leak the benchmark's domain: {offenders}"
 
 
