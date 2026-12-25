@@ -450,3 +450,127 @@ def test_the_rung_naming_a_line_inside_a_function_is_not_sent_to_the_rewrite():
     assert fx.turns[0] == "localize"
     steps = result.steps_executed
     assert steps[steps.index("run_localize") + 1] == "run_module_frame_edit", steps
+
+
+# ── A line that is no code at all ────────────────────────────────────
+#
+# Tier arm tier_20261223-223111 (2026-12-24): a batch reply left its tool
+# markup, `</parameter>`, as the last line of models.py, and the file no
+# longer parsed. Three diagnoses in a row named it as the prompt asks (kind
+# module_fix, module_operation "remove", module_statement the line itself).
+# Each was declined because the line is not an executable statement, and the
+# dispatch went to symbol edits, none of which can reach a line outside every
+# symbol. The line to take out is matched as text; only a line to put in has
+# to be code.
+
+ARTIFACT = "</parameter>"
+
+_LOAD = "from util import join\n\n\ndef load(store):\n    return join(store.names())\n"
+_SAVE = "\n\ndef save(store):\n    return store.flush()\n"
+
+# (case, the file, the file after the dispatch)
+STRAY_LINES = [
+    ("last-line", _LOAD + _SAVE + f"{ARTIFACT}\n", _LOAD + _SAVE),
+    ("last-line-no-newline", _LOAD + _SAVE + ARTIFACT, _LOAD + _SAVE),
+    ("between-functions", _LOAD + f"{ARTIFACT}\n" + _SAVE, _LOAD + _SAVE),
+    (
+        # The file still does not parse: it is written as it stands (nothing
+        # is worse than before) and the check after the edit finds the rest.
+        "first-of-two",
+        _LOAD + _SAVE + f"{ARTIFACT}\n</invoke>\n",
+        _LOAD + _SAVE + "</invoke>\n",
+    ),
+]
+
+
+def _remove(content, statement=ARTIFACT, **inputs):
+    """The dispatch the live diagnosis made (its target_symbol was "module")."""
+    fx = _Localizer({"feature.py": content}, {})
+    result, _ = _feature_dispatch(
+        fx,
+        **{
+            "target_symbol": "module",
+            "diagnosis_kind": "module_fix",
+            "module_statement": statement,
+            "module_operation": "remove",
+            "change_spec": f"Remove the stray `{statement}` line.",
+            **inputs,
+        },
+    )
+    return result, fx
+
+
+@pytest.mark.parametrize(
+    "case, content, after", STRAY_LINES, ids=[s[0] for s in STRAY_LINES]
+)
+def test_a_line_that_is_not_code_is_taken_out(case, content, after):
+    """Exactly that line goes, without a model turn, and the pass goes on to
+    the checks."""
+    result, fx = _remove(content)
+    assert result.status == "lookup_env", result.steps_executed
+    assert fx.written_files["feature.py"] == after
+    assert fx.turns == []
+    assert result.context["files_changed"] == ["feature.py"]
+
+
+@pytest.mark.parametrize(
+    "content, reason",
+    [
+        (_LOAD + _SAVE + "</invoke>\n", "does not hold"),
+        (
+            _LOAD + f"{ARTIFACT}\n" + _SAVE + f"{ARTIFACT}\n",
+            "2 top-level places (lines 6, 11)",
+        ),
+    ],
+    ids=["not-in-the-file", "in-two-places"],
+)
+def test_a_line_that_cannot_be_taken_out_fails_the_dispatch(content, reason):
+    """The dispatch fails and says why (the headline rides the failed report
+    into the next diagnosis); it is not handed to a symbol edit."""
+    result, fx = _remove(content)
+    assert result.status == "compile_report_failure", result.steps_executed
+    assert reason in result.context["headline"]
+    assert ARTIFACT in result.context["headline"]
+    assert fx.written_files["feature.py"] == content
+
+
+def test_the_same_line_twice_in_a_row_is_taken_out_as_one_block():
+    """What the refusal of a doubled line asks for: name the lines together."""
+    result, fx = _remove(
+        _LOAD + _SAVE + f"{ARTIFACT}\n{ARTIFACT}\n", f"{ARTIFACT}\n{ARTIFACT}"
+    )
+    assert result.status == "lookup_env", result.steps_executed
+    assert fx.written_files["feature.py"] == _LOAD + _SAVE
+
+
+@pytest.mark.parametrize(
+    "content, statement, status",
+    [
+        # Code that only does not stand alone: the head of a block. Taking
+        # out that one line would break a file that parses.
+        ("import os\n\nif os.sep:\n    X = 1\n\n\n" + _LOAD, "if os.sep:", "run_rewrite"),
+        # The parser stops at an earlier line: this one is not known to be
+        # what is wrong, and the rewrite sees the whole file.
+        (_LOAD + f"{ARTIFACT}\n</invoke>\n", "</invoke>", "run_rewrite"),
+        # Held only inside a symbol: a fix to the symbol.
+        (_LOAD.replace("    return", f"    {ARTIFACT}\n    return"), ARTIFACT, "run_patch"),
+    ],
+    ids=["block-head", "not-where-the-parser-stops", "inside-a-function"],
+)  # fmt: skip
+def test_only_the_line_the_parser_stops_at_is_taken_out(content, statement, status):
+    result, fx = _remove(content, statement, target_symbol="load")
+    assert result.status == status, result.steps_executed
+    assert fx.written_files["feature.py"] == content
+
+
+def test_a_replaced_line_need_not_be_code_either():
+    """The removal half of `replace`: matched as text, then the rewrite."""
+    result, _ = _remove(_LOAD + f"{ARTIFACT}\n", module_operation="replace")
+    assert result.status == "run_rewrite", result.steps_executed
+    assert ARTIFACT in result.context["module_directive"]
+
+
+def test_a_line_to_add_must_still_be_code():
+    result, fx = _remove(_LOAD, module_operation="add", target_symbol="load")
+    assert result.status == "run_patch", result.steps_executed
+    assert fx.written_files["feature.py"] == _LOAD
