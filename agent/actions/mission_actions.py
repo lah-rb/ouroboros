@@ -2115,6 +2115,74 @@ def _no_gate_checks(error_output: str) -> str:
     return "see output" if error_output else "the gate's output was not recorded"
 
 
+async def _rerun_file_checks(effects: Any, file_path: str) -> tuple[dict, set[str]]:
+    """Run one file's deterministic checks now: its batch_check_results entry
+    ({} when nothing could run) and the check kinds that ran."""
+    from agent.actions.batch_structural_actions import action_run_batch_file_checks
+
+    out = await action_run_batch_file_checks(
+        StepInput(context={"files_changed": [file_path]}, effects=effects)
+    )
+    updates = out.context_updates or {}
+    ran = {str(r["tier"]) for r in updates.get("validation_results") or []}
+    return updates.get("batch_check_results", {}).get(file_path, {}), ran
+
+
+async def _import_evidence_now(effects: Any, file_path: str, stored: Any) -> Any:
+    """``stored`` (a report whose import finding blocks its goal) brought up to
+    date: a copy holding what the file's checks say now, or None when no import
+    check ran (none is configured), so there is no newer answer. The goal's own
+    report history is left as it was written.
+
+    An import failure can be another file's fault, so it goes away without this
+    file being touched (2026-12-25, from the tier arm of 2026-12-24: a stray
+    line in models.py put ``import: <file>`` on nine files; with models.py
+    repaired, the review of parser.py was still asked from the old traceback
+    and ended in a byte-identical whole-file rewrite, about 16 minutes).
+
+    A stored finding of a kind that did not run now (the batch gates across
+    files) stands, with the stored output that explains it."""
+    from agent.persistence.models import CheckFinding
+
+    now, ran = await _rerun_file_checks(effects, file_path)
+    if "import" not in ran:
+        return None
+    kept = [f for f in stored.check_findings if f.kind not in ran]
+    findings = [CheckFinding(**f) for f in now["findings"]] + kept
+    if not any(f.kind == "import" for f in findings):
+        logger.info(
+            "Structural sweep: %s — the stored import finding was stale: the "
+            "import passes now (still failing: %s)",
+            file_path,
+            ", ".join(sorted({f.kind for f in findings})) or "nothing",
+        )
+    failed = now["checks_failed"] + sorted(
+        {f"{f.kind}: {f.file or file_path}" for f in kept}
+    )
+    output = now["output"]
+    if kept:
+        output = (
+            f"{output}\n\nRecorded by an earlier check, not re-run now "
+            f"({', '.join(sorted({f.kind for f in kept}))}):\n"
+            f"{stored.terminal_output}"
+        )
+    if not now["passed"]:
+        status = "failed"
+    else:
+        status = stored.status if kept else "success"
+    return stored.model_copy(
+        update={
+            "status": status,
+            # The stored summary tells the outcome of the checks it was
+            # written after ("all gates pass"), not of these.
+            "summary": f"Checks re-run now; failing: {', '.join(failed) or 'none'}.",
+            "checks_failed": failed,
+            "check_findings": findings,
+            "terminal_output": output,
+        }
+    )
+
+
 async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
     """Find the next incomplete structural goal and determine what it needs.
 
@@ -2481,20 +2549,9 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 or getattr(goal, "last_completed_at", "")
             )
         ):
-            from agent.actions.batch_structural_actions import (
-                action_run_batch_file_checks,
-            )
-            from agent.models import StepInput as _StepInput
             from agent.persistence.models import CheckFinding
 
-            check_out = await action_run_batch_file_checks(
-                _StepInput(context={"files_changed": [file_path]}, effects=effects)
-            )
-            per_file = (
-                (check_out.context_updates or {})
-                .get("batch_check_results", {})
-                .get(file_path, {})
-            )
+            per_file, _ = await _rerun_file_checks(effects, file_path)
             # The same decision the write flow and the report gate make: a
             # finding that blocks (an F821, or a one-pass kind this goal has
             # not spent) keeps the goal open and goes to repair.
@@ -2527,8 +2584,17 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # File exists but goal is incomplete — check if we can auto-complete
         # based on the latest report, or if it needs fixing
         block_reason = None
-        if goal.reports:
-            last_report = goal.reports[-1]
+        # What the branches below read: the goal's last report, and the gate's
+        # own result (_gate_report). Both are the re-run's once an import
+        # finding has been checked again.
+        last_report = goal.reports[-1] if goal.reports else None
+        gate_report = _gate_report(goal)
+        if last_report:
+            gate = check_policy.goal_verdict(goal, last_report.check_findings)
+            if gate.block == "import":
+                rechecked = await _import_evidence_now(effects, file_path, last_report)
+                if rechecked is not None:
+                    last_report = gate_report = rechecked
             report_flow = getattr(last_report, "flow", "")
             report_status = getattr(last_report, "status", "")
 
@@ -2561,7 +2627,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # stays on the shared file_ops path below (it's a judgment
         # call, not a defect investigation).
         if mode in ("batch", "session") and goal.reports and block_reason != "import":
-            last = goal.reports[-1]
+            last = last_report
             last_flow = getattr(last, "flow", "")
             # diagnose_batch books the same structured diagnosis contract
             # as diagnose_issue (one-shot triage burst) — both map to a
@@ -2631,7 +2697,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 # "fails its validation gate (see output)" with no output,
                 # and spent sixteen turns finding no defect in code whose
                 # failure was a type check it was never shown.
-                gate_report = _gate_report(goal) or last
+                gate_report = gate_report or last
                 failed_checks = ", ".join(
                     getattr(gate_report, "checks_failed", []) or []
                 )
@@ -2681,7 +2747,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         if block_reason == "import" and goal.reports:
             # Surface the import failure as a fix-or-defer DECISION, and mark it
             # reviewed so it won't be re-litigated (one pass only).
-            last = goal.reports[-1]
+            last = last_report
             check_policy.spend(goal, ["import"])
             # Persist the one-shot flag NOW so a reload next cycle doesn't
             # re-trigger the review (which would loop).
@@ -2708,7 +2774,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             # it costs is the table's rule for its code (pass_terms states
             # it): a one-pass code lets the goal proceed with a note, a code
             # that blocks until fixed does not.
-            last = goal.reports[-1]
+            last = last_report
             check_policy.spend(goal, ["lint"])
             if effects:
                 await effects.save_mission(mission)
@@ -2729,7 +2795,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             )
             logger.info("Structural sweep: lint review for %s", file_path)
         elif goal.reports:
-            last = goal.reports[-1]
+            last = last_report
             if getattr(last, "checks_failed", []):
                 fix_directive = (
                     f"Fix validation issues in {file_path}: "
@@ -2745,7 +2811,6 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # and without this the fix flow's "Validation errors to fix" prompt
         # section is empty (the 2026-07-16 bossgame loop rewrote engine.py
         # 360× knowing only "syntax, import, lint").
-        gate_report = _gate_report(goal)
         gate_output = str(gate_report.terminal_output) if gate_report else ""
         # A failed verify-only re-cert produced FRESH gate output moments ago
         # (and such goals have no reports to scan) — it wins over stale finds.
