@@ -815,8 +815,7 @@ async def test_every_reply_says_why_it_has_no_record(monkeypatch):
         'visionCompletion(request: {prompt: "p", images: []})',
     ):
         kind = "mutation" if field.startswith("vision") else "query"
-        both = "" if field.startswith("vision") else "tokenRecord { path }"
-        r = await gql.schema.execute("%s { %s { noTokenRecord %s } }" % (kind, field, both))  # fmt: skip
+        r = await gql.schema.execute("%s { %s { noTokenRecord tokenRecord { path } } }" % (kind, field))  # fmt: skip
         assert r.errors is None, r.errors
         got[field.split("(")[0]] = r.data[field.split("(")[0]]["noTokenRecord"]
     assert got == {"completion": "OFF", "rawCompletion": "FAILED",
@@ -825,6 +824,23 @@ async def test_every_reply_says_why_it_has_no_record(monkeypatch):
     ref = TokenRecordRef(path="/srv/a.npz", sha256="ab", tokens=1)
     out = CompletionOutcome(text="x", tokens_generated=1, token_record=ref)
     assert gql._completion_response(out, 9).no_token_record is None
+
+
+def test_the_vision_mutation_the_agent_and_the_tools_send_is_the_servers():
+    """tools/pdf_extract/llmvp_wire.py's text, which every vision caller posts, against this schema."""
+    import importlib.util
+
+    from graphql import parse, validate
+
+    from api import graphql_api as gql
+
+    path = Path(__file__).resolve().parents[2] / "tools/pdf_extract/llmvp_wire.py"
+    spec = importlib.util.spec_from_file_location("wire_under_test", path)
+    wire = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wire)
+    assert validate(gql.schema._schema, parse(wire.VISION_MUTATION)) == []
+    asked = " ".join(wire.VISION_MUTATION.split())
+    assert "tokenRecord { path sha256 tokens } noTokenRecord" in asked
 
 
 @pytest.mark.asyncio
@@ -890,8 +906,9 @@ async def test_who_asked_reaches_the_generation_from_every_request(monkeypatch):
     said = 'askedBy: {missionId: "m1", turnId: "t1", cycle: 2, flow: "f", step: "s"}'
     seen = {}
 
-    async def completion(asked_by=None, **kw):
-        seen["completion"] = asked_by
+    async def completion(asked_by=None, request_id=None, **kw):
+        # the createCompletion mutation is told from the query by its id
+        seen["createCompletion" if request_id else "completion"] = asked_by
         return inference.CompletionOutcome(text="x", tokens_generated=1)
 
     async def stream(asked_by=None, **kw):
@@ -917,6 +934,9 @@ async def test_who_asked_reaches_the_generation_from_every_request(monkeypatch):
         sid = 'sessionId: "s", ' if field.startswith("session") else ""
         r = await gql.schema.execute('{ %s(request: {%sprompt: "p", %s}) { text } }' % (field, sid, said))  # fmt: skip
         assert r.errors is None, r.errors
+    r = await gql.schema.execute('mutation { createCompletion(request: {prompt: "p", requestId: "r", %s}) { text } }' % said)  # fmt: skip
+    assert r.errors is None, r.errors
+    assert seen.pop("createCompletion") == want
     for field in ("streamCompletion", "sessionTurn"):
         sid = 'sessionId: "s", ' if field.startswith("session") else ""
         async for r in await gql.schema.subscribe('subscription { %s(request: {%sprompt: "p", %s}) { text } }' % (field, sid, said)):  # fmt: skip

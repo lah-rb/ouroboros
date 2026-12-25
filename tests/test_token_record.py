@@ -18,6 +18,7 @@ import pytest
 from agent.effects.inference import (
     COMPLETION_QUERY,
     SESSION_COMPLETION_QUERY,
+    VISION_MUTATION,
     InferenceEffect,
 )
 from agent.effects.protocol import InferenceResult, TokenRecordRef
@@ -59,13 +60,15 @@ def _ask(data, key="completion"):
 # ── the reply ────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("query", [COMPLETION_QUERY, SESSION_COMPLETION_QUERY])
-def test_both_queries_ask_for_the_reference(query):
+@pytest.mark.parametrize(
+    "query", [COMPLETION_QUERY, SESSION_COMPLETION_QUERY, VISION_MUTATION]
+)
+def test_every_query_asks_for_the_reference_or_why_there_is_none(query):
     asked = " ".join(query.split())
     assert "tokenRecord { path sha256 tokens }" in asked and "noTokenRecord" in asked
 
 
-@pytest.mark.parametrize("key", ["completion", "sessionCompletion"])
+@pytest.mark.parametrize("key", ["completion", "sessionCompletion", "visionCompletion"])
 def test_the_reply_is_read_with_its_reference(key):
     body = {"text": "ok", "tokensGenerated": 3, "tokenRecord": REF}
     assert _ask({"data": {key: body}}, key).token_record == TokenRecordRef(**REF)
@@ -98,7 +101,7 @@ def _call(result):
 
 
 def _store(tmp_path, *events) -> str:
-    (tmp_path / ".agent").mkdir(exist_ok=True)
+    (tmp_path / ".agent").mkdir(parents=True, exist_ok=True)
     store = HistoryStore(str(tmp_path), "m1", "full")
     for e in events:
         store.ingest(e)
@@ -262,6 +265,49 @@ def test_what_cannot_be_shown_says_why(tmp_path, capsys):
     with pytest.raises(SystemExit):
         _show(tmp_path, capsys, "3", "--rank-above", "3")
     assert "--tokens" in capsys.readouterr().out
+
+
+def test_a_vision_call_is_a_turn_that_says_why_it_has_no_record(tmp_path):
+    """Stored as every other inference call of a step is (the operator, 2026-12-25: "Bring the vision query in line.").
+    The call carries no id, so its thinking is not asked for: the server's most recent is another request's.
+    """
+    from agent.effects.local import LocalEffects
+
+    fx = LocalEffects(str(tmp_path))
+    events = []
+
+    class Server:
+        async def run_vision(self, prompt, image_path, **kw):
+            return InferenceResult(
+                text="a map", tokens_generated=3, generated_tokens=3, prompt_tokens=900, no_token_record="IMAGE")  # fmt: skip
+
+    async def emit(event):
+        events.append(event)
+
+    async def no_thinking(*a, **k):
+        raise AssertionError("another request's thinking")
+
+    fx._get_inference = lambda domain="": Server()
+    fx.emit_trace, fx.fetch_thinking, fx.capture_thinking = emit, no_thinking, True
+
+    async def ask():
+        return await fx.run_vision(
+            "What is this?", "/x/fig.png", model="m", max_tokens=50, effort=0
+        )
+
+    async def both():
+        await ask()  # outside a step nothing is stored
+        with step_context("m1", 2, "triage", "look"):
+            return await ask()
+
+    assert asyncio.run(both()).text == "a map"
+    (call,) = events
+    (row,) = reader.load_turns(_store(tmp_path / "ws", call))
+    got = {k: row.get(k) for k in ("purpose", "mission_id", "step", "prompt_content", "response_content", "model", "effort", "max_tokens", "generated_tokens", "token_record_absent", "token_record_path")}  # fmt: skip
+    assert got == {
+        "purpose": "vision_inference", "mission_id": "m1", "step": "look", "prompt_content": "What is this?",
+        "response_content": "a map", "model": "m", "effort": 0, "max_tokens": 50, "generated_tokens": 3,
+        "token_record_absent": "IMAGE", "token_record_path": None}  # fmt: skip
 
 
 # ── who asked ────────────────────────────────────────────────────────────────
