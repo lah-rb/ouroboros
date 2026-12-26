@@ -1,5 +1,5 @@
-# Batch-mode variant of game_challenge_overnight.yaml: identical
-# objective, structural_mode: batch (one-shot batch creation via
+# Batch-mode variant of the overnight serial mission (removed 2026-12-25):
+# identical objective, structural_mode: batch (one-shot batch creation via
 # build_structure, diagnose-first repair). Comparison target is the
 # completed gpt-oss serial run (20260610-vbh/gpt-oss-fresh500, 82 goals)
 # — note that run predates the exemplar-visibility fixes, so mode and
