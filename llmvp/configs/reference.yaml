@@ -1058,6 +1058,16 @@
 # • NOT COVERED: 512/512 (Gemma's full layers, DeepSeek-V4.1), 576/512 (GLM-5.3), 72/72 (the vision encoders of Qwen 3.5
 #   and PaddleOCR-VL), 96/96 (Muse's). DeepSeek-V4.1 and GLM-5.3 let a query see only the keys their indexer picks (640
 #   and 2,048), far from where these losses begin; what a kernel does at so few has been measured at 1,024 only.
+#   GEMMA 4 12B's 512/512 (16 query heads on 1 key head) WAS MEASURED, stock, 2026-12-25: the farthest an output is from
+#   the truth over four spreads, 0.02 being the bound.
+#      keys     3090:  64 rows   256 and more    3060:  32 rows   64 rows   128 and more
+#       8,192           0.0032         0.0136           0.0046    0.0075         0.0136
+#      16,384           0.0058         0.0224           0.0070    0.0127         0.0224
+#      20,480                -              -           0.0089    0.0146         0.0289
+#      32,768           0.0093         0.0603           0.0132    0.0275         0.0603
+#      49,152           0.0135         0.3334           0.0184    0.0317         0.3334
+#   The smaller card loses the same at half the rows: a pass is the card's.
+#   Its two configs state this loss as accepted (C3).
 # • ATTENTION WITH A POSITION BIAS (Inkling 2) never reaches this kernel, whatever its head shape: a batch of two rows and
 #   more goes to fattn-tile.cuh, one row to fattn-vec.cuh. Both also sum in half precision, and our change touches
 #   neither. The gate measures them since 2026-12-25 (the operator: "Yes, test inkling"), with the bias and the sink
@@ -1080,7 +1090,9 @@
 # 3. RUN IT. The gate builds a probe against the config's own bundle and measures the operation alone, without the model:
 #    every key count up to a stream's window, every row count up to the micro-batch, uniform to peaked attention.
 #      PASSED       every output is within 0.02 of the truth. Nothing to write down: see 4.
-#      FAILED       go to C3. The table stars the cells that are off.
+#      FAILED       go to C3. The table stars the cells that are off. For a config that states the error it accepts (C3)
+#                   the last line also says ACCEPTED or NOT ACCEPTED, which is whether it boots; the verdict and the exit
+#                   code stay the ordinary tolerance's.
 #      NOT SERVED   there is nothing to measure, and the line says which of two reasons: the card has no flash attention
 #                   kernel for the shape, or the bundle's tree has no flash attention that takes a position bias. (Until
 #                   2026-12-25 it was also the answer for every biased shape, which is now measured.)
@@ -1098,7 +1110,8 @@
 #    WHAT THE BOOT WANTS, before the model is loaded: for every shape whose queries can see more than 1,024 keys, on every
 #    different card the bundle sees, nothing lost over the config's window and at every row count up to its micro-batch.
 #    Otherwise it is refused, and the message names the shape, what the record lacks and the command to run. There is no
-#    warning mode and no override.
+#    warning mode and no override. A config may state the largest error it accepts (C3's third way): it then boots where
+#    the record shows no more than that, and never without a record.
 #    • WHY 1,024: the most keys at which no shape measured loses anything on the stock kernel. MiMo's is off at the next
 #      count measured, 8,192 (0.967 for 1, from 128 rows on at a spread of 4). FLOOR_KEYS has the readings.
 #    • CONFIGS SHARE IT: a config with the same model and split, a shorter window or a smaller micro-batch boots on
@@ -1135,6 +1148,19 @@
 # --ubatch 8 measures 8 alone. On MiMo's shape and the stock kernel 8 pass to 122,880 keys and not to 150,016, and 16 only to
 # 32,768, so the price is high: a prompt read in batches of 8. resources.batched_prefill_chunk bounds the streams'
 # prompts only, not head reads or images. A streamed config cannot take the cap: S5 (rule R4) holds its n_ubatch at 512.
+# OR STATE THE ERROR THE CONFIG ACCEPTS, where it is measured and the cap costs more than it is worth:
+# model.attention_error_accepted, a fraction between 0.02 and 1. The operator's ruling, 2026-12-25, on Gemma 4 12B on the
+# 3060. He had first said "Row cap only, measure it on the 3060 first". Measured there: 0.3334 at gemma-4-12b-3060's
+# 49,152 keys, 0.0289 at gemma-4-12b-3060-vl's 20,480 (C1). Of the caps only 32 rows pass at 49,152, and 40,960 prompt
+# tokens then take 72.0 s against 42.0 at 512 rows (71 % more; 53.0 s at 64, 26 % more). Then: "As far as the cap, I don't
+# think the speed loss is worth the relatively small difference in attention correctness." They state 0.34 and 0.03.
+# • IT IS NO WAY ROUND THE MEASUREMENT. The boot still wants a record on this card for the config's shapes, window and
+#   rows, and refuses when that shows more than the statement, with both figures. State just above what was measured, with
+#   the date, the card, the figures and what the cap would cost in a comment, and ask the operator first.
+# • RUN THE GATE ON THE CONFIG ITSELF. A run for a longer window may have no reading at a shorter one, and its next is worse.
+# • A CONFIG THAT EXTENDS ANOTHER INHERITS IT: a shorter window states its own.
+# • NOT NEEDED ANY MORE (the shape passes at the ordinary 0.02): the boot warns and names the field to remove, and so does
+#   the gate. It does not refuse. That was the coordinating agent's choice, not the operator's, who has not ruled on it.
 # =============================================================================
 #
 # =============================================================================
@@ -1598,6 +1624,11 @@ model:
   # [O] Type: str — flash attention: "auto" | "on" | "off" (any other value is
   # refused at load). Default: "auto"
   flash_attn_type: "auto"
+  # [O] Type: float, above 0.02 and below 1 — the largest error of flash attention this
+  # config accepts on a CUDA card, as measured by llmvp.py --attention-gate
+  # (2026-12-25; C3 above says when to state it, with whose word and what beside
+  # it). The boot wants the measurement all the same. Default: null (0.02)
+  # attention_error_accepted: 0.34
   # [O] Type: int >= 1 — logical prefill batch. Default: 2048 (the known-good
   # multi-seat shape; 512 made a shared slot fail deterministically at its
   # static boundary — see dev/archive/docs/CACHE_STATE.md)

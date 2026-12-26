@@ -28,7 +28,9 @@ or --device cpu, which proves the probe and says nothing about the card).
 
 What a card run measured is recorded in the bundle's own directory (<bundle>/attention_gate.json,
 inference/attention_record.py), and a config does not boot without a pass there for its shapes on its cards (the
-operator, 2026-12-25). The whole run, every reading in it, goes to --out as well.
+operator, 2026-12-25), or an error there no larger than the one it states it accepts (model.attention_error_accepted).
+The verdict and the exit code are always the ordinary tolerance's; for a config that states an error the last line also
+says whether the statement covers what was measured, so whether it boots. The whole run, every reading in it, goes to --out as well.
 
 The card must have room for the operation (1 to 3 GiB): stop LLMVP first. It covers the text model. A drafter reads a
 window of 2,048 keys; a vision encoder's attention has no mask and is not measured here (C1 lists its shapes).
@@ -53,12 +55,15 @@ if str(HERE.parent) not in sys.path:  # run as a script
     sys.path.insert(0, str(HERE.parent))
 from inference.attention_record import (  # noqa: E402
     SPREADS,
+    STATED_BY,
     TOLERANCE,
     CannotRun,
     Record,
     Shape,
+    Standing,
     asked_of,
     has_cuda,
+    standing,
 )
 from onboarding._gate import worker_env  # noqa: E402
 
@@ -363,6 +368,17 @@ def overall(results: Sequence[Result], device: str) -> Verdict:
     return Verdict.PASSED
 
 
+def on_the_statement(stands: Standing, accepted: float, micro_batch: int) -> str:
+    """What the error a config states it accepts comes to beside this run, on this card."""
+    stated = f"{STATED_BY} {accepted}"
+    measured = "" if stands.worst is None else f", measured {stands.worst:.4f}"
+    if stands.lacks:
+        return f"NOT ACCEPTED by the config: {stated}{measured}: refused at boot"
+    if stands.beyond_tolerance:
+        return f"ACCEPTED by the config: {stated}{measured}: it boots at up to {micro_batch} rows"
+    return f"NOT NEEDED: {stated}: remove it, the ordinary {TOLERANCE} is met"
+
+
 EXIT = {
     Verdict.PASSED: 0,
     Verdict.FAILED: 1,
@@ -426,8 +442,15 @@ def run(a: argparse.Namespace) -> int:
     on = f" on {device_name}" if device_name else ""
     if a.device == "cuda" and any(r.readings for r in results):
         print(f"recorded in {record.path}, where the boot looks")
+    says = ""
+    accepted = m.attention_error_accepted
+    if a.device == "cuda" and accepted is not None:
+        # held to the record as the boot holds it
+        stands = standing(record, {device_name: 0}, shapes, micro_batch, accepted)
+        says = f"; {on_the_statement(stands, accepted, micro_batch)}"
     print(
-        f"ATTENTION GATE {verdict.value}{on}: {a.config}, bundle {bundle.name} @ {manifest['commit'][:12]}  ({out})"
+        f"ATTENTION GATE {verdict.value}{on}: {a.config}, bundle {bundle.name} @ {manifest['commit'][:12]}  "
+        f"({out}){says}"
     )
     return EXIT[verdict]
 

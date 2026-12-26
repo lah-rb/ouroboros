@@ -31,6 +31,13 @@ from core.routing_lean import lean_word, parse_lean
 # --------------------------------------------------------------------
 
 
+#: How far flash attention may be from the truth on a card: V = 1's output from 1, random V's from the
+#: double-precision sum (relative). The attention gate judges by it, the boot asks for it, and
+#: model.attention_error_accepted states what a config accepts beyond it. Patched, the worst of MiMo's shape was 0.0014
+#: and 0.0007; the fault reads 0.12 to 0.89 (2026-12-25, RTX 3090).
+ATTENTION_TOLERANCE = 0.02
+
+
 class _StrictSection(BaseModel):
     """Base of every config model: an UNKNOWN KEY IS REFUSED at load.
 
@@ -309,6 +316,17 @@ class ModelConfig(_StrictSection):
     seed: int
     verbose: bool
 
+    @field_validator("attention_error_accepted")
+    @classmethod
+    def _an_error_that_can_be_accepted(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not ATTENTION_TOLERANCE < v < 1:
+            raise ValueError(
+                f"model.attention_error_accepted ({v}) must lie between "
+                f"{ATTENTION_TOLERANCE}, which every config is allowed, and 1, "
+                "which is all of the attention"
+            )
+        return v
+
     @property
     def stream_context_limit(self) -> int:
         """The per-STREAM token ceiling: min(pool allocation, trained range).
@@ -407,6 +425,17 @@ class ModelConfig(_StrictSection):
     # auto (llama.cpp decides) | on | off: the names ouro_llama's flash_attn
     # option takes; any other value is refused at load.
     flash_attn_type: Literal["auto", "on", "off"] = "auto"
+    # The largest attention error this config accepts on a CUDA card, a
+    # fraction (0.34: an output may be off by a third); None: none beyond
+    # ATTENTION_TOLERANCE. The kernel loses attention over a long context at
+    # some head shapes; where that is measured and a cap on the rows costs more
+    # than it is worth, the config says so here (the operator, 2026-12-25, of
+    # Gemma on the 3060: "I don't think the speed loss is worth the relatively
+    # small difference in attention correctness"). It stands for no
+    # measurement: the record beside the bundle must hold one for the shapes,
+    # window and rows, no worse than this (inference/attention_record.py;
+    # configs/reference.yaml C3).
+    attention_error_accepted: Optional[float] = Field(default=None, strict=True)
     # logical prefill batch; at most n_ctx is passed (load_options)
     n_batch: int = Field(default=2048, ge=1)
     # Micro-batch (llama.cpp n_ubatch), at most n_batch (refused at load

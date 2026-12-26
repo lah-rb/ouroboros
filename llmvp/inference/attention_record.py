@@ -4,13 +4,15 @@
 CUDA's flash attention loses weight over a long context at some head shapes, silently (configs/reference.yaml, C1).
 ``llmvp.py --attention-gate`` measures it (onboarding/attention_gate.py), and what it measured belongs to the bundle,
 the card and the shape, not to a config: it is written into the bundle's directory (RECORD_NAME), and the server
-refuses to boot a config whose shapes have no pass there. The operator's decision, 2026-12-25; no field of a config and
-no variable of the environment gets round it.
+refuses to boot a config whose shapes have no pass there. The operator's decision, 2026-12-25; no variable of the
+environment gets round it, and no field of a config does without a measurement: a config may state the largest error it
+accepts (model.attention_error_accepted, his ruling of the same day), and boots where the record shows no more.
 
 The gate and the boot read a model's shapes with the same functions, which are here:
 
   asked_of          the attentions a config computes, how many keys and rows each sees
   Record            a bundle's record: what was measured on it, on which card, and whether that proves a shape
+  standing          how a record stands to what a config computes and accepts: the gate's line and the boot's question
   refuse_unproven   the boot's question, asked before the model is loaded (inference/backends/llama_cpp_backend.py)
 
 One record a bundle. It holds for one build of it (the tree's commit and the time it was built): a bundle rebuilt in the
@@ -23,21 +25,25 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import math
 import os
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from core.config import ATTENTION_TOLERANCE as TOLERANCE
 from inference import gguf_sizes
+
+log = logging.getLogger("llm-mvp")
 
 #: the record's file, in the bundle's directory
 RECORD_NAME = "attention_gate.json"
 
-#: How far an output may be from the truth: V = 1's from 1, random V's from the double-precision sum (relative).
-#: Patched, the worst of MiMo's shape was 0.0014 and 0.0007; the fault reads 0.12 to 0.89 (2026-12-25, RTX 3090).
-TOLERANCE = 0.02
+#: the config's field that states the error it accepts
+STATED_BY = "model.attention_error_accepted"
+
 #: The attention logits' standard deviation: uniform to peaked.
 SPREADS = (0, 1, 2, 4)
 #: A shape whose queries see no more keys than this needs no record: the largest key count at which no measured shape is
@@ -299,43 +305,103 @@ class Record:
         part.write_text(text)
         os.replace(part, self.path)
 
-    def proves(self, card: str, shape: Shape, micro_batch: int) -> bool:
-        """Whether nothing is lost at any key count up to the shape's and any row count up to ``micro_batch``."""
-        return self.rows_proven(card, shape) >= micro_batch
-
-    def rows_proven(self, card: str, shape: Shape) -> int:
-        """The most rows at which nothing is lost over the shape's keys; 0 for none. A run measures every key and row
-        count of its grid up to its last ones, so a cell stands for all below it where all measured ones hold.
-        """
-        entry = self._entries.get(_key(card, shape))
-        cells = entry["cells"] if entry else {}
-        off = [
-            at for at, c in cells.items() if c["off"] is None or c["off"] > TOLERANCE
-        ]
-        return max(
+    def _worst(
+        self, card: str, shape: Shape, micro_batch: int
+    ) -> Optional[tuple[float, int]]:
+        """The farthest any output was from the truth at every key count up to the shape's and every row count up to
+        ``micro_batch``, and the key count that was measured to; None where the record does not reach that far. A run
+        measures every key and row count of its grid up to its last ones, so a cell at or past both stands for all of
+        them with the cells below it. Of several such cells the one with the least error counts: one farther past the
+        window says more against the shape than the config needs."""
+        cells = self._cells(card, shape)
+        return min(
             (
-                rows
+                (
+                    max(
+                        off for (k, r), off in cells.items() if k <= keys and r <= rows
+                    ),
+                    keys,
+                )
                 for keys, rows in cells
-                if keys >= shape.keys
-                and not any(k <= keys and r <= rows for k, r in off)
+                if keys >= shape.keys and rows >= micro_batch
             ),
-            default=0,
+            default=None,
         )
 
-    def lacks(self, card: str, shape: Shape, micro_batch: int) -> str:
-        """Why the record does not prove the shape, for a person."""
+    def _cells(self, card: str, shape: Shape) -> dict[tuple[int, int], float]:
+        entry = self._entries.get(_key(card, shape))
+        return {
+            at: math.inf if c["off"] is None else c["off"]
+            for at, c in (entry["cells"] if entry else {}).items()
+        }
+
+    def worst(self, card: str, shape: Shape, micro_batch: int) -> Optional[float]:
+        """How far off the shape is over its keys at up to ``micro_batch`` rows; None where that was not measured."""
+        found = self._worst(card, shape, micro_batch)
+        return found[0] if found else None
+
+    def lacks(self, card: str, shape: Shape, micro_batch: int, bound: float) -> str:
+        """Why the record does not prove the shape within ``bound``, for a person."""
         if self.why:
             return self.why
-        entry = self._entries.get(_key(card, shape))
-        if entry is None:
+        cells = self._cells(card, shape)
+        if not cells:
             return f"{self.path} has no run of it on this card"
-        longest = max(keys for keys, _rows in entry["cells"])
+        longest = max(keys for keys, _rows in cells)
         if longest < shape.keys:
             return f"{self.path} has it measured to {longest:,} keys only"
-        rows = self.rows_proven(card, shape)
-        if not rows:
-            return f"by {self.path} it loses attention at every row count"
-        return f"{self.path} proves it to {rows} rows, and this config reads {micro_batch} at a time"
+        rows = sorted({r for k, r in cells if k >= shape.keys})
+        held = [r for r in rows if self._worst(card, shape, r)[0] <= bound]
+        to = (
+            f"holds to {held[-1]} rows, and this config reads {micro_batch} at a time"
+            if held
+            else "holds at no row count"
+        )
+        found = self._worst(card, shape, micro_batch)
+        if found is None:
+            return f"{self.path} has it measured to {rows[-1]} rows only, and this config reads {micro_batch} at a time"
+        off, keys = found
+        far = f"off by up to {off:.4f}" if math.isfinite(off) else "not finite"
+        return f"by {self.path} it is {far} over {keys:,} keys at up to {micro_batch} rows; it {to}"
+
+
+@dataclass(frozen=True)
+class Standing:
+    """How a bundle's record stands to what a config computes and accepts."""
+
+    lacks: tuple["Lack", ...]
+    #: the farthest off any of it was measured; None where nothing long was, infinite where a value was not finite
+    worst: Optional[float]
+
+    @property
+    def beyond_tolerance(self) -> bool:
+        """Whether what was measured needs a statement of the config's at all."""
+        return self.worst is not None and self.worst > TOLERANCE
+
+
+def standing(
+    record: Record,
+    cards: Mapping[str, int],
+    shapes: Iterable[Shape],
+    micro_batch: int,
+    accepted: Optional[float],
+) -> Standing:
+    """The attentions of ``shapes`` that see more than FLOOR_KEYS keys, on each of ``cards`` (name -> index), held to the
+    error the config accepts, else to TOLERANCE. What was not measured no statement stands for.
+    """
+    bound = TOLERANCE if accepted is None else accepted
+    lacks, worst = [], []
+    for card, index in cards.items():
+        for shape in shapes:
+            if shape.keys <= FLOOR_KEYS:
+                continue
+            off = record.worst(card, shape, micro_batch)
+            if off is not None:
+                worst.append(off)
+            if off is None or off > bound:
+                why = record.lacks(card, shape, micro_batch, bound)
+                lacks.append(Lack(card, index, shape, why))
+    return Standing(tuple(lacks), max(worst, default=None))
 
 
 # ── the boot ─────────────────────────────────────────────────────────────────
@@ -369,15 +435,25 @@ class AttentionNotProven(RuntimeError):
 
 def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
     """Raise AttentionNotProven unless every attention of ``model`` (a config's model section) that sees more than
-    FLOOR_KEYS keys has a pass in the record of ``bundle`` (ouro_llama's Bundle), on every different card it sees, over
-    the config's window and micro-batch. Flash attention off and a bundle without CUDA are not asked.
+    FLOOR_KEYS keys was measured on ``bundle`` (ouro_llama's Bundle), on every different card it sees, over the config's
+    window and micro-batch, with no output farther off than TOLERANCE, or than the config states it accepts. Flash
+    attention off and a bundle without CUDA are not asked. A statement nothing here needs is warned of, not refused.
     """
-    if model.flash_attn_type == "off" or not has_cuda(bundle.path):
+    if not has_cuda(bundle.path):
+        return
+    accepted = model.attention_error_accepted
+    not_needed = f"{config}: {STATED_BY} {accepted} is not needed, remove it"
+    if model.flash_attn_type == "off":
+        if accepted is not None:
+            log.warning("⚠️ %s: flash attention is off", not_needed)
         return
     try:
         asked = asked_of(model)
-        long = [shape for shape in asked.shapes if shape.keys > FLOOR_KEYS]
-        if not long:
+        if all(shape.keys <= FLOOR_KEYS for shape in asked.shapes):
+            if accepted is not None:
+                log.warning(
+                    "⚠️ %s: no attention sees more than %d keys", not_needed, FLOOR_KEYS
+                )
             return
         record = Record(bundle.path, bundle.manifest)
     except CannotRun as exc:
@@ -389,19 +465,37 @@ def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
         raise AttentionNotProven(
             config, f"the CUDA bundle {bundle.path.name} sees no card to hold it to"
         )
-    lacks = [
-        Lack(card, index, shape, record.lacks(card, shape, asked.micro_batch))
-        for card, index in cards.items()
-        for shape in long
-        if not record.proves(card, shape, asked.micro_batch)
-    ]
-    if not lacks:
+    stands = standing(record, cards, asked.shapes, asked.micro_batch, accepted)
+    if stands.lacks:
+        named = "; ".join(
+            f"{x.shape.name()}, on {x.card}: {x.why}" for x in stands.lacks
+        )
+        commands = " ; ".join(dict.fromkeys(x.command(config) for x in stands.lacks))
+        limit = (
+            f"The bound is {TOLERANCE}, and the config states no other"
+            if accepted is None
+            else f"The config accepts {accepted} ({STATED_BY})"
+        )
+        raise AttentionNotProven(
+            config,
+            f"no pass of the attention gate for {named}. {limit}. With no server running: {commands} "
+            "(configs/reference.yaml C2; C3 when it fails)",
+            stands.lacks,
+        )
+    if accepted is None:
         return
-    named = "; ".join(f"{x.shape.name()}, on {x.card}: {x.why}" for x in lacks)
-    commands = " ; ".join(dict.fromkeys(x.command(config) for x in lacks))
-    raise AttentionNotProven(
-        config,
-        f"no pass of the attention gate for {named}. With no server running: {commands} (configs/reference.yaml C2; "
-        "C3 when it fails)",
-        lacks,
-    )
+    if stands.beyond_tolerance:
+        log.info(
+            "📉 %s: attention measured off by up to %.4f here, within the %s it accepts (%s)",
+            config,
+            stands.worst,
+            accepted,
+            STATED_BY,
+        )
+    else:
+        log.warning(
+            "⚠️ %s: its attention passes at the ordinary %s here (the worst is %.4f)",
+            not_needed,
+            TOLERANCE,
+            stands.worst,
+        )

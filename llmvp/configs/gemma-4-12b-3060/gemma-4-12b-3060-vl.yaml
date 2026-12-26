@@ -73,6 +73,14 @@ model:
   # 16 KiB a cell on the 8 global layers: +64 MiB over 16,384. Repacks stay on
   # gemma-4-12b-3060.
   n_ctx: 20480
+  # THE ATTENTION ERROR ACCEPTED, for this file's shorter window: not the base's 0.34, which is for 49,152 keys (the
+  # base file has the whole history). MEASURED 2026-12-25 on the 3060, stock fork-b11372: at 20,480 keys and 512 rows an
+  # output is off by 0.0289, the same from 128 rows up. A cap at 64 rows would pass (0.0146), but an image must fit one
+  # micro-batch here (vision_image_max_tokens below), and it costs 33 % on a prompt of the whole window: 23.7 s against
+  # 17.8. The operator, the same day: "As far as the cap, I don't think the speed loss is worth the relatively small
+  # difference in attention correctness." The boot wants THIS config's own run (llmvp.py --attention-gate --config
+  # gemma-4-12b-3060-vl): the base's has no reading at 20,480, and its next one, 32,768, is off by 0.0603.
+  attention_error_accepted: 0.03
   # ONE SEAT, MEASURED (2026-12-21, on this box beside the layout server; page
   # one of 24 corpus papers at 160 dpi, the triage prompt over the corpus
   # charter, 300 answer tokens, greedy; as many clients as seats):
