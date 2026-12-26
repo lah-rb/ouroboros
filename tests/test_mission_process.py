@@ -119,6 +119,20 @@ def test_the_runners_own_start_line_is_recognised(ws):
     assert processes.start_arguments([sys.executable, "-m", "ouroboros", "start"]) == []
 
 
+@pytest.mark.parametrize(
+    "before",
+    [["vim"], ["/usr/bin/tail", "-f"], ["uv", "run"], ["python3", "-c"], ["python3", "-"], ["python3", "-m"], []],
+    ids=" ".join,
+)  # fmt: skip
+def test_only_python_running_the_script_is_the_command(before):
+    assert processes.start_arguments([*before, "ouroboros.py", "start"]) is None
+
+
+@pytest.mark.parametrize("script", ["other.py", "ouroboros.py.bak", "/x/ouroboros.py/y"])  # fmt: skip
+def test_another_script_with_a_start_of_its_own_is_not_the_command(script):
+    assert processes.start_arguments(["python3", script, "start"]) is None
+
+
 def test_a_start_whose_directory_the_kernel_does_not_tell_counts(ws, monkeypatch):
     """Another user's: its arguments can be read and its working directory not."""
     table = [(1, ["/usr/bin/python3", "ouroboros.py", "start"], lambda: None)]
