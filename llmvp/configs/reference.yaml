@@ -1095,6 +1095,8 @@
 # • THE TESTS: in the tree's test-backend-ops, the sum test (test_flash_attn_ext_accum) at the shape, with a mask and its
 #   grouped heads, random values at each tile width, large logits and a sink; 192/128 has them all. They must fail before
 #   the change where they test the sum, and pass after it on the card.
+#   NOT ON THE DEFAULT BUNDLE'S TREE (fork-b11372): those tests take the CPU's own kernel as the truth, and that tree's
+#   sums in half precision too (upstream mended it in #29810, later). There C2 is the check: its truth is a double sum.
 # • THEN: rebuild the bundle, run C2 on it before it is installed, then its own gates (S3's stream gate, --ppl-gate), add
 #   the shape to the list in C1 and to COVERED in onboarding/attention_gate.py (a test holds the two together).
 # OR CAP THE ROWS until it is extended: model.n_ubatch bounds every path. --attention-gate --config <cfg> --ubatch 8
