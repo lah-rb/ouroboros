@@ -1450,6 +1450,11 @@ turn WROTE was no answer to its question (a JSON fragment about something else):
 had loaded. `resident` never loads, so it can only be as good as what is at hand; its quality is not measured, and
 this one turn on a nearly cold cache says it can be nothing at all. No config serves at it unasked.
 
+The operator, the same day, on that turn: "Resident is not a usable quality, just a way to measure the absolute max
+speed of a streamed model. It should be set either temporarily for a check or on a model that is experimental in
+nature. Mimo stable max should be a lean of 2, though the practical resting place is a lean of 1 and basically exact is
+0.5." MiMo's `moe_stream_lean_max` is 2 since (the measured cost in perplexity: +1 to +3 % at lean 1, +7 to +9 % at 2).
+
 A check of mine went wrong first and is worth knowing: a server started from a WORKTREE with the main checkout's
 virtual environment serves the main checkout's code and config (the child process is `python api/main.py`, whose
 imports resolve through the environment), so the first run of this check booted the production model with no error.

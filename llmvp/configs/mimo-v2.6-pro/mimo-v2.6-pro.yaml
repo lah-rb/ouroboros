@@ -67,7 +67,13 @@ model:
   # session, stepping back to exact is no worse than staying leaned on every count, and stepping up costs the written
   # tokens 0.060 nats where staying leaned costs 0.023 (the rule read CANNOT SAY; he allowed both directions
   # "unless there is a technical reason it won't work", and none was found).
-  moe_stream_lean_max: resident
+  # THE CAP IS 2, not "resident" (the operator, 2026-12-26, after a session's turn at "resident" on a nearly cold cache
+  # wrote a JSON fragment for an answer): "Resident is not a usable quality, just a way to measure the absolute max
+  # speed of a streamed model. It should be set either temporarily for a check or on a model that is experimental in
+  # nature. Mimo stable max should be a lean of 2, though the practical resting place is a lean of 1 and basically
+  # exact is 0.5." The measured cost in perplexity: +1 to +3 % at lean 1, +7 to +9 % at 2, +43 to +58 % at 4
+  # (dev/moe_stream/README.md, step 27). It stood at "resident" from 2026-12-26 07:50 to that ruling, served to no arm.
+  moe_stream_lean_max: 2
   moe_stream: true
   moe_stream_slots: 12  # 16 measured best; a slot (~570 / 660 MiB on card 0 / 1) buys ~20-25k context
   moe_stream_io_threads: 8

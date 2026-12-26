@@ -624,7 +624,14 @@
 #   the first lean configs silently lost all 19 knobs.
 # • S5b. A REQUEST MAY STATE ITS OWN LEAN (the operator, 2026-12-25: per
 #   request, by missions too). `moe_stream_lean_max` turns it on and is the
-#   most one may state; the config's lean stays what the others take. A flow
+#   most one may state; the config's lean stays what the others take.
+#   STATE A NUMBER THE MODEL'S OWN LEAN MEASUREMENTS BEAR (perplexity and KL
+#   against exact at each lean: dev/moe_stream/README.md step 27 is MiMo's), NOT
+#   "resident" (the operator, 2026-12-26): "Resident is not a usable quality,
+#   just a way to measure the absolute max speed of a streamed model. It
+#   should be set either temporarily for a check or on a model that is
+#   experimental in nature." MiMo-V2.6-Pro's is 2 ("the practical resting
+#   place is a lean of 1 and basically exact is 0.5"). A flow
 #   step states it beside its effort (`lean:` in the step's config or its
 #   turn.config), a query in `lean`; the reply, the history turn and the token
 #   record say the one served. Streams that generate together share the lean:
@@ -1793,7 +1800,9 @@ model:
   #                                          #     another is refused (LEAN_REFUSED). Needs moe_stream, a boot lean
   #                                          #     within it, and a bundle with the capability moe_stream_lean (shim
   #                                          #     0.8.0; an older one is refused at boot, by name). "resident":
-  #                                          #     nothing is loaded that is not at hand, which no number promises
+  #                                          #     nothing is loaded that is not at hand, which no number promises.
+  #                                          #     It measures a model's top speed and is no quality to serve: for a
+  #                                          #     check, or an experimental model (S5b). A served model states a number
   # ouro_env: {}                             # [O] map; the bundle loader's environment
   #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
   #
