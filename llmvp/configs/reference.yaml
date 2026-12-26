@@ -305,8 +305,7 @@
 # The CUDA kernel can lose attention over a long context, silently, depending on
 # the model's head shape (since 2026-12-25; C1 below says how). The gate reads
 # the shape from the header and measures the operation at this config's window
-# and micro-batch, on its bundle, in a few minutes and without loading the
-# model. It must PASS before a long prompt is trusted; C2 is the step in full,
+# and micro-batch, on its bundle, without loading the model. It must PASS before a long prompt is trusted; C2 is the step in full,
 # C3 what to do when it fails. A Mac config skips it.
 #
 # ── 5. BOOT ONCE AND READ THE VERDICT ────────────────────────────────
@@ -1014,7 +1013,7 @@
 # A MODEL ON A CUDA BUNDLE (NVIDIA cards): what is true there only
 # =============================================================================
 # The steps above hold on every machine. These entries are about llama.cpp's CUDA backend, so about the bundles of the two
-# CUDA machines; the Mac's Metal bundles need none of them. The operator, 2026-12-25: "I say we take the rejected
+# CUDA machines; the Mac's need none of them (its Metal kernels sum in float). The operator, 2026-12-25: "I say we take the rejected
 # upstream fix and maintain extensions as we come across different shapes. Put it as a step for onboarding in
 # reference.yaml under a CUDA specific reference." C1 is the fault and what we carry against it, C2 the step, C3 what to
 # do when it fails.
@@ -1038,16 +1037,17 @@
 # spare (fattn-common.cuh, should_use_stream_k). Other shapes and other cards step elsewhere, which is why C2 measures.
 # • WHO MEETS IT: every decode of many rows over a long context. Prompt reading at the micro-batch (n_ubatch, 512 by
 #   default), a session's replay, head reads, image tokens. GENERATION TOO, when another stream's prompt is read in the
-#   same batch: the generated token's row is then one of many. One stream generating alone is exact.
+#   same batch: the generated token's row is then one of many. A stream generating alone loses nothing: at one row the
+#   keys are cut over all of the card's blocks.
 # • UPSTREAM KNOWS AND HAS NOT FIXED IT: llama.cpp issue #35562 (2026-12-22, open). Pull request #35767 ("CUDA :
 #   accumulate FlashAttention VKQ tile sums in FP32", 2026-12-24) fixes it, and the CUDA maintainer closed it unmerged
 #   the same day: "Perplexity shows no diff." That perplexity ran at 2,048 tokens, where the fault does not show. On
 #   the issue (2026-12-25, an RTX 3090, Muse Glimmer 30B) stock finds 65 of 200 lines of a 262,144-token list and the
 #   patch 189. A newer upstream does not help: read the kernel again before believing that one does.
-# • SO WE CARRY IT, as a local change to every tree a CUDA bundle is built from, with our own extensions: one tile of
-#   keys is summed in half precision, and the tiles in float. Branch fattn-f32-sums on the streaming tree (e9fb228fd is
+# • SO WE CARRY IT, as a local change to the trees our bundles are built from, with our own extensions: one tile of keys
+#   is summed in half precision, and the tiles in float. Branch fattn-f32-sums on the streaming tree (e9fb228fd is
 #   upstream's change, c12dbd4bf our 192/128); fork-fattn-f32-sums on the default bundle's older tree. A bundle built
-#   from a tree without them has the fault: C2 says which one you have.
+#   from a tree without it has the fault, and on 2026-12-25 every installed one was: C2 says which kind you have.
 # COVERED (key/value): 64/64, 128/128, 192/128, 256/256
 #   MiMo (192/128, ours), Muse, PaddleOCR-VL and the DFlash drafters (128/128), Qwen 3.5 / 3.8, OvisOCR2 and Gemma's
 #   sliding layers (256/256), OvisOCR2's vision encoder (64/64). Run on a card so far: 192/128 only.
@@ -1085,7 +1085,7 @@
 # If the covered list has the shape, the bundle was built from a tree without our change: build one that has it. If not,
 # EXTEND THE KERNEL, in both trees if both serve the shape:
 # • WHERE: fattn_mma_use_fp32_accum in ggml/src/ggml-cuda/fattn-mma-f16.cuh. One condition names the shapes.
-# • THE REGISTERS, which are the reason upstream did not cover them all: a thread has 255. Float sums take
+# • THE REGISTERS are what limits it: a thread has 255. Float sums take
 #   <value length> / 2 of them at 16 or more columns, twice what they took: 64 for a value length of 128, 128 for 256, and
 #   256 for 512, which cannot fit. A 512 shape needs another way than one more condition. After the build read what the
 #   compiler made of it and compare with the build before:
