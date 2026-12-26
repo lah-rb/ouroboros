@@ -110,7 +110,7 @@ def _encoder(
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(
-            f"layer {layer}: moe_pack{' --verify' if mode else ''} refused {dest} (exit {r.returncode}): "
+            f"layer {layer}: {' '.join(['moe_pack', *mode])} refused {dest} (exit {r.returncode}): "
             f"{r.stderr.strip()[-600:]}"
         )
     return json.loads(r.stdout)
@@ -155,6 +155,16 @@ def verify_layer(
     """Decode out/blk.<layer>.pack as it is on disk and compare every byte with the GGUF; exits when one differs."""
     dest = out / f"blk.{layer}.pack"
     return _encoder(exe, ["--verify"], dest, layer, ts, 1, threads, fmt)
+
+
+def unpack_layer(
+    exe: Path, out: Path, layer: int, ts: list, threads: int, fmt: int, dest: Path
+) -> None:
+    """Write the layer's experts that lie in ``dest`` (a GGUF part that exists) at their places there, decoded from
+    out/blk.<layer>.pack. ``ts`` is the whole layer: the pack is refused when it is not of these weights.
+    """
+    ts = [(name, part if part == str(dest) else "-", *rest) for name, part, *rest in ts]
+    _encoder(exe, ["--unpack"], out / f"blk.{layer}.pack", layer, ts, 1, threads, fmt)
 
 
 def write_manifest(path: Path, manifest: dict) -> None:

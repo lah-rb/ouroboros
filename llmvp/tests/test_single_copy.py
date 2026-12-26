@@ -726,7 +726,7 @@ def test_an_unpack_cut_off_at_any_step_loses_nothing_and_resumes(
     with monkeypatch.context() as m:
         log = _cut_at(m, None, False)
         _call(m, *args)
-    assert len(log) > (15 if more else 8)
+    assert len(log) >= (20 if more else 8)
     for n in range(len(log)):
         for after in (False, True):
             for d in (box.pack, box.trunk, box.out):
@@ -769,7 +769,9 @@ def test_an_unpack_refuses_a_shard_that_is_not_the_recorded_one(
     _flip(path, at)
     with pytest.raises(SystemExit, match=third):
         _call(monkeypatch, *_unpack_args(box, "--free"))
-    assert sorted(_ggufs(box.out)) == sorted(set(box.before) - {third})
+    # a header is small and read first: with one damaged nothing starts
+    done = set() if what == "header" else set(box.before) - {third}
+    assert set(_ggufs(box.out) if box.out.exists() else ()) == done
     assert (box.pack / "blk.3.pack").exists() and (box.trunk / third).exists()
     _flip(path, at)  # mended: the same command goes on
     _call(monkeypatch, *_unpack_args(box, "--free"))
@@ -849,6 +851,45 @@ def test_an_unpack_that_freed_nothing_can_start_again_elsewhere(packed, monkeypa
     assert _copy_block(box)["only_copy"] is True  # the first GGUF is gone
     _call(monkeypatch, *_unpack_args(box))
     assert _ggufs(box.out) == box.before
+
+
+def test_a_copy_that_was_not_finished_leaves_the_single_copy_as_it_was(
+    packed, monkeypatch
+):
+    """Cut off without --free: the pack is whole, says it is the only copy, and check takes it."""
+    box = packed
+    with monkeypatch.context() as m:
+        m.setattr(single_copy.Unpack, "rebuild", lambda self, name: (_ for _ in ()).throw(Cut()))  # fmt: skip
+        with pytest.raises(Cut):
+            _call(m, *_unpack_args(box))
+    assert _copy_block(box)["only_copy"] is True
+    _call(monkeypatch, "check", "--pack", box.pack)
+
+
+@pytest.mark.parametrize("two_steps", [False, True])
+def test_an_unpack_free_refuses_links(packed, monkeypatch, two_steps):
+    os.link(packed.pack / "blk.0.pack", packed.root / "elsewhere")
+    if two_steps:
+        _call(monkeypatch, *_unpack_args(packed))
+    with pytest.raises(Refused, match="a link; deleting it would free nothing"):
+        _call(monkeypatch, *_unpack_args(packed, "--free"))
+    assert (packed.pack / "blk.0.pack").exists()
+
+
+def test_an_unpack_waits_for_no_other_run(packed, monkeypatch):
+    with single_copy.alone(packed.pack):
+        with pytest.raises(Refused, match="another --single-copy run is on it"):
+            _call(monkeypatch, *_unpack_args(packed, "--free"))
+
+
+def test_an_unfinished_single_copy_is_not_unpacked(box, monkeypatch):
+    box.out = box.root / "out"
+    with monkeypatch.context() as m:
+        m.setattr(single_copy.Run, "do_trunk", lambda self, name: (_ for _ in ()).throw(Cut()))  # fmt: skip
+        with pytest.raises(Cut):
+            _call(m, *_pack_args(box))
+    with pytest.raises(Refused, match="not a finished single copy"):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
 
 
 def test_two_copies_become_one_again_with_convert(packed, monkeypatch):
@@ -942,7 +983,7 @@ def test_a_shard_is_kept_when_its_saved_header_is_damaged(box, monkeypatch):
 
     def damage(self, name):
         path = box.pack / "source_headers" / f"{name}.header"
-        path.write_bytes(path.read_bytes()[:-1] + b"x")
+        path.write_bytes(path.read_bytes() + b"x")
         release(self, name)
 
     monkeypatch.setattr(single_copy.Run, "release", damage)
