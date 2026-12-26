@@ -95,14 +95,20 @@ def test_abandon_ends_the_request_in_flight(cpp, monkeypatch):
     thread.start()
     conn, _ = server.accept()
     try:
-        conn.recv(65536)  # the request
+        # the request's first bytes: it comes in pieces (http.client sends the head, then the body), and how many
+        # have arrived when the server reads is a race. Until 2026-12-26 this read "the request" in one recv and
+        # took the next byte for the client's end: under load that byte was the body's first, b"{".
+        conn.recv(16)
         t0 = time.monotonic()
         request.abandon()
         thread.join(timeout=5)
         assert not thread.is_alive() and "error" in got
         assert time.monotonic() - t0 < 5
         conn.settimeout(5)
-        assert conn.recv(1) == b""  # the server's side: its client is gone
+        while conn.recv(
+            65536
+        ):  # what was left of the request, then the server's side: its client is gone
+            pass
     finally:
         conn.close()
         server.close()
