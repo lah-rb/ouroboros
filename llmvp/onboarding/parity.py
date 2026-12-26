@@ -52,7 +52,7 @@ The gate depends on the two bundles' trees (their manifests' tree commits):
 Both: no worker may import llama_cpp (the fork), a regression check.
 
     cd llmvp && .venv/bin/python llmvp.py --parity --config muse-glimmer-30b-cuda --no-judge
-    cd llmvp && .venv/bin/python llmvp.py --parity --bundle upstream-b12902 --against-bundle fork-b11372 \
+    cd llmvp && .venv/bin/python llmvp.py --parity --bundle plain-b13358 --against-bundle fork-b11372 \
         --config muse-glimmer-30b-cuda --no-judge
     cd llmvp && .venv/bin/python llmvp.py --parity --bundle moe-stream-ds41 --config mimo-v2.6-pro --only
 """

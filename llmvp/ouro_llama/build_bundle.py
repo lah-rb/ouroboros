@@ -14,12 +14,22 @@ Two ways to name the tree:
 
     cd llmvp && .venv/bin/python llmvp.py --build-bundle --name fork-b11372 \
         --repo ~/build/llama-cpp-python-040/vendor/llama.cpp --commit cb7934c52
-    cd llmvp && .venv/bin/python llmvp.py --build-bundle --name moe-stream --tree ~/build/moe_stream/llama.cpp \
-        --no-build-tree --patches ../dev/moe_stream/moe_stream_tree/stream_23deec025.patch
+    cd llmvp && .venv/bin/python llmvp.py --build-bundle --name moe-stream-ds41 --tree ~/build/moe_stream_ds41/llama.cpp \
+        --no-build-tree --patches ../dev/moe_stream/ds41_port/stream_e5cd6e34b.patch
 
 The default flags are the llama-cpp-python fork's (its CMakeLists forces shared libraries, common on, examples /
 tests / server / curl off) plus mtmd from tools/, with gcc-13 as the host compiler (the fork's 0.4.2 wheel was built
 with gcc 13.3) and sm_86 (both CUDA machines). An existing bundle of the same name is moved aside, never deleted.
+
+A bundle for ANOTHER machine than the one that builds it (the 3060: Debian 13, glibc 2.41, a Ryzen, no compiler) needs
+three things beside the defaults, each as a --cmake-arg (or in the cmake line of a tree built by hand):
+  -DCMAKE_C_FLAGS and -DCMAKE_CXX_FLAGS "-fno-math-errno -include <llmvp>/ouro_llama/shim/glibc_compat.h", and
+  -DCMAKE_CUDA_FLAGS=-Xcompiler=-fno-math-errno: no symbol newer than its glibc;
+  -DGGML_NATIVE=OFF with -DGGML_SSE42, _AVX, _AVX2, _FMA, _F16C and _BMI2 =ON (since 2026-12-26): llama.cpp's default
+  compiles the CPU library for the machine it is BUILT on, and the rig's processor has instructions (AVX-VNNI, GFNI)
+  the Ryzen lacks. The Debian bundles before that day held them and ran only because every layer was on the card; the
+  tree's own test binary died there with "Illegal instruction" (dev/llama_bindings/RESULTS.md, "One plain bundle").
+Its attention gate takes a probe built here with the same C++ flags: llmvp.py --attention-gate --build-probe.
 
 On macOS (the Mac's Metal bundles, 2026-12-01) the defaults follow the fork's Apple build instead: clang, no CUDA,
 Metal with bf16 and the embedded Metal library, arm64, Accelerate BLAS (llama.cpp's Apple default); the libraries

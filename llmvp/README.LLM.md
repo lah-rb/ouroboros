@@ -48,6 +48,8 @@ uv run llmvp.py --attention-gate --config CFG --bundle NEW   # CUDA: long-contex
 ```
 On CUDA the attention gate records its result in the bundle's directory (`attention_gate.json`), and a server refuses to
 boot a config whose shapes have no pass there. The other gates load the bundle and print a line that it is unproven.
+On a machine with no compiler (the 3060) give the gate a probe built where the bundle was: `--build-probe`, then `--probe`
+(reference.yaml C2).
 
 ## BENCHMARKING / DEMONSTRATION TESTING
 ```bash

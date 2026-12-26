@@ -1050,17 +1050,29 @@
 #   the issue (2026-12-25, an RTX 3090, Muse Glimmer 30B) stock finds 65 of 200 lines of a 262,144-token list and the
 #   patch 189. A newer upstream does not help: read the kernel again before believing that one does.
 # • SO WE CARRY IT, as a local change to the trees our bundles are built from, with our own extensions: one tile of keys
-#   is summed in half precision, and the tiles in float. Branch fattn-f32-sums on the streaming tree (e9fb228fd is
-#   upstream's change, c12dbd4bf our 192/128); fork-fattn-f32-sums on the default bundle's older tree. A bundle built
-#   from a tree without it has the fault, and on 2026-12-25 every installed one was: C2 says which kind you have.
+#   is summed in half precision, and the tiles in float.
+# • WHICH BUNDLES HAVE IT, on 2026-12-26 (C2 says it of the one you have):
+#     plain-b13358      YES, both kernels. The default of the rig and of the 3060 since that day: upstream b13358 and nine
+#                       commits of ours, tree branch plain-b13358 at 4f72ceabe (25ee55bfa is upstream's change, 9c3e3e123 our
+#                       192/128, d6d55fda4 the biased kernel; dev/llama_bindings/RESULTS.md, "One plain bundle").
+#     fork-b11372       NO. The default before it, kept as the single prior version; its -gather build neither.
+#     moe-stream-ds41, moe-stream-split   NOT YET. Their rebuild waits for the operator, since the Mac's split member must be
+#                       built from the same commit.
 # COVERED (key/value): 64/64, 128/128, 192/128, 256/256
 #   MiMo (192/128, ours), Muse, PaddleOCR-VL and the DFlash drafters (128/128), Qwen 3.5 / 3.8, OvisOCR2 and Gemma's
-#   sliding layers (256/256), OvisOCR2's vision encoder (64/64). Run on a card so far: 192/128 only.
-# • NOT COVERED: 512/512 (Gemma's full layers, DeepSeek-V4.1), 576/512 (GLM-5.3), 72/72 (the vision encoders of Qwen 3.5
-#   and PaddleOCR-VL), 96/96 (Muse's). DeepSeek-V4.1 and GLM-5.3 let a query see only the keys their indexer picks (640
-#   and 2,048), far from where these losses begin; what a kernel does at so few has been measured at 1,024 only.
-#   GEMMA 4 12B's 512/512 (16 query heads on 1 key head) WAS MEASURED, stock, 2026-12-25: the farthest an output is from
-#   the truth over four spreads, 0.02 being the bound.
+#   sliding layers (256/256), OvisOCR2's vision encoder (64/64).
+#   MEASURED ON CARDS, 2026-12-25 and 26, all within 0.0014 of the truth: 192/128 (MiMo, to 150,016 keys), 128/128 (Muse
+#   to 131,072, PaddleOCR-VL), 256/256 (Qwen 3.8 to 262,144, OvisOCR2; Qwen 3.5 on the 3060 to 73,728). 64/64 has the
+#   tree's operator tests only. On fork-b11372 Muse's shape reads 0.125 for 1 at 131,072 keys and 512 rows, and is off
+#   from 8,192 keys on (0.974); on the 3060 Qwen 3.5's reads 0.33 at 49,152 from 256 rows.
+# • NOT COVERED, the other shapes the kernel is compiled for (fattn_mma_use_fp32_accum in fattn-mma-f16.cuh, read in
+#   plain-b13358's tree on 2026-12-26): 40/40, 72/72 (the vision encoders of Qwen 3.5 and PaddleOCR-VL), 80/80, 96/96
+#   (Muse's), 112/112, 320/256, 512/512 (Gemma's full layers, DeepSeek-V4.1) and 576/512 (GLM-5.3). DeepSeek-V4.1 and
+#   GLM-5.3 let a query see only the keys their indexer picks (640 and 2,048), far from where these losses begin; what a
+#   kernel does at so few has been measured at 1,024 only.
+#   GEMMA 4 12B's 512/512 (16 query heads on 1 key head) WAS MEASURED, 2026-12-25 and 26: the farthest an output is from the
+#   truth over four spreads, 0.02 being the bound. On the 3060 plain-b13358 and fork-b11372 read the same; the 3090's
+#   are fork-b11372's.
 #      keys     3090:  64 rows   256 and more    3060:  32 rows   64 rows   128 and more
 #       8,192           0.0032         0.0136           0.0046    0.0075         0.0136
 #      16,384           0.0058         0.0224           0.0070    0.0127         0.0224
@@ -1069,25 +1081,28 @@
 #      49,152           0.0135         0.3334           0.0184    0.0317         0.3334
 #   The smaller card loses the same at half the rows: a pass is the card's.
 #   Its two configs state this loss as accepted (C3).
-# • ATTENTION WITH A POSITION BIAS (Inkling 2) never reaches this kernel, whatever its head shape: a batch of two rows and
-#   more goes to fattn-tile.cuh, one row to fattn-vec.cuh. Both also sum in half precision, and our change touches
-#   neither. MEASURED 2026-12-25 (the operator: "Yes, test inkling"), Inkling 2 Mini's 4 global layers (128/128, 24 query
-#   and 8 key heads, the bias over 1,024 distances) on an RTX 3090, bundle upstream-b13358-slots. FAILED, and far worse
-#   than the kernel above: 116 of 200 readings are off by more than 0.02. V = 1's worst output, 1.00 is right:
+# COVERED WITH A POSITION BIAS (key/value): 64/64, 128/128
+#   Inkling 2's attention never reaches the kernel above, whatever its head shape: a batch of two rows and more goes to
+#   fattn-tile.cuh, one row to fattn-vec.cuh, which sums in float on NVIDIA. CUDA takes a bias at these two shapes only. On
+#   these cards nothing else reaches fattn-tile.cuh: from Turing on, attention without a bias goes to the matrix kernel
+#   (fattn.cu, ggml_cuda_get_best_fattn_kernel). plain-b13358 joins its key tiles in float since 2026-12-26 (d6d55fda4).
+# • ON THE CARD, Inkling 2 Mini's 4 global layers (128/128, 24 query and 8 key heads, the bias over 1,024 distances, to
+#   124,928 keys, an RTX 3090): with the change every reading is within 0.0021 of the truth and both its configs pass. Before
+#   it (upstream-b13358-slots, 2026-12-25; the operator: "Yes, test inkling") 116 of 200 readings were off by more than
+#   0.02, far worse than the matrix kernel. V = 1's worst output, 1.00 is right:
 #      keys        1 row    2 rows    4 rows    8 to 32 rows    64 rows    128 rows and more
 #       8,192     1.0000    0.9929    0.9841          0.9868     0.9841               0.9676
 #      16,384     1.0000    0.9857    0.9679          0.9753     0.9664               0.6249
 #      32,768     1.0000    0.9646    0.6249          0.8124     0.6249               0.3125
 #      65,536     1.0000    0.6249    0.3125          0.4062     0.3125               0.1562
 #     124,928     1.0000    0.3278    0.1639          0.2131     0.1639               0.0820
-#   A CAP ON THE ROWS CANNOT HELP over a long window: two rows already lose from 32,768 keys on. Only one row is right at
-#   every depth. SO GENERATION IS EXPOSED too, not only prompt reading: with two or more streams generating, their tokens
-#   are rows of one batch, and so are the drafts a drafter has verified, even with one stream. The 20 sliding layers
-#   (1,024 keys) pass, 0.0071 off at worst.
-# • THE COST: the attention operation takes 11 % longer (33.4 to 37.2 ms for 512 rows over 122,880 keys). In MiMo's
-#   prompt reading it does not show: 16,384 tokens in 358 s stock, 360 s patched. Upstream measured 0.8 to 1.5 % of
-#   prompt reading on a model held whole on the card (128/128). The 256/256 kernels run out of registers and spill to
-#   memory; their cost is not measured yet.
+#   On a bundle without the change a cap on the rows cannot help over a long window: two rows already lose, and GENERATION
+#   is exposed with them, two streams writing together or the drafts of one being verified. Use a bundle that has it.
+# • THE COST, of the attention operation alone: 11 % longer for 192/128 (33.4 to 37.2 ms, 512 rows over 122,880 keys, RTX
+#   3090); 26 % for 256/256 (512 rows over 73,728 keys, the 3060), whose kernels run out of registers and spill to memory;
+#   0 to 1.4 % with a position bias (3.4 % at 128 rows). In prompt reading it does not show: MiMo's 16,384 tokens in 358 s
+#   stock, 360 s patched, and Qwen 3.5's 40,960 on the 3060 in 25.8 s on plain-b13358 against 28.4 on fork-b11372, the newer
+#   tree being faster by more than the sums cost.
 #
 # ── C2. THE STEP: THE ATTENTION GATE ─────────────────────────────────
 # For every config that serves a model on a CUDA bundle, once the config exists and before its first long prompt; again
@@ -1112,6 +1127,16 @@
 #                   nobody has read: read how it gives the bias to the operation, and add it to BIASED_BY_DISTANCE in
 #                   inference/attention_record.py.
 #    --bundle <path> measures a bundle that is not installed, which is the way to accept a new one.
+#    A MACHINE WITH NO COMPILER AND NO TREE (the 3060) cannot build the probe, and gets one from the machine its bundle was
+#    built on (since 2026-12-26). There, naming the bundle as it is called there, with what its recipe gave the compiler:
+#      .venv/bin/python llmvp.py --attention-gate --build-probe <file> --bundle plain-b13358-deb13 \
+#          --cxx-flags="-fno-math-errno -include ouro_llama/shim/glibc_compat.h"
+#    Bring the file over, and on the 3060, where the CUDA runtime is in two directories the gates must be told:
+#      OURO_CUDA_LIBS=~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib \
+#          .venv/bin/python llmvp.py --attention-gate --config <cfg> --probe <file>
+#    The probe says itself which build of which bundle and which attention_probe.cpp it was compiled from; the gate refuses
+#    one that is not of the bundle it finds (commit and build time) or not of its own checkout's source. The record comes
+#    out as from a probe built on the spot. One file serves every config on that bundle.
 #    It measures the text model. A drafter (2,048 keys) and a vision encoder are not measured, and the boot does not ask
 #    for them.
 # 4. THE RECORD IS THE BUNDLE'S, AND THE BOOT ASKS FOR IT. The operator decided on 2026-12-25 that the result is no field
@@ -1143,9 +1168,8 @@
 #    • NOT ASKED: a config with flash attention off, and a bundle without CUDA (the Mac's).
 #
 # ── C3. WHEN IT FAILS ────────────────────────────────────────────────
-# If the covered list has the shape and it takes no position bias, the bundle was built from a tree without our change:
-# build one that has it. A biased shape needs its sums in float in another file, fattn-tile.cuh (one row, fattn-vec.cuh,
-# was exact), and a cap on the rows is no way out for it (C1). For any other, EXTEND THE KERNEL, in both trees if both serve the shape:
+# If a covered list has the shape (the second one for a position bias), the bundle was built from a tree without our change:
+# use or build one that has it (C1 lists which do). For any other, EXTEND THE KERNEL, in both trees if both serve the shape:
 # • WHERE: fattn_mma_use_fp32_accum in ggml/src/ggml-cuda/fattn-mma-f16.cuh. One condition names the shapes.
 # • THE REGISTERS are what limits it: a thread has 255. Float sums take
 #   <value length> / 2 of them at 16 or more columns, twice what they took: 64 for a value length of 128, 128 for 256, and
@@ -1154,10 +1178,10 @@
 #     cuobjdump -res-usage <build>/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-*.o
 #   REG at 255 is full; a STACK larger than before is a spill, which is slower and still right (192/128 went from 230 to
 #   255 with no spill). Shared memory does not change: the result is written back in stages of half the size.
-# • THE TESTS: in the tree's test-backend-ops, the sum test (test_flash_attn_ext_accum) at the shape, with a mask and its
+# • THE TESTS (a biased shape: the cancellation test of d6d55fda4): in the tree's test-backend-ops, the sum test (test_flash_attn_ext_accum) at the shape, with a mask and its
 #   grouped heads, random values at each tile width, large logits and a sink; 192/128 has them all. They must fail before
 #   the change where they test the sum, and pass after it on the card.
-#   NOT ON THE DEFAULT BUNDLE'S TREE (fork-b11372): those tests take the CPU's own kernel as the truth, and that tree's
+#   NOT ON fork-b11372's TREE (the prior version): those tests take the CPU's own kernel as the truth, and that tree's
 #   sums in half precision too (upstream mended it in #29810, later). There C2 is the check: its truth is a double sum.
 # • THEN: rebuild the bundle, run C2 on it before it is installed, then its own gates (S3's stream gate, --ppl-gate), add
 #   the shape to the list in C1 and to COVERED in onboarding/attention_gate.py (a test holds the two together). Installed
@@ -1728,6 +1752,10 @@ model:
   #        --bundle <new> --against-bundle <trusted> --no-judge: byte-identical
   #        on the same tree, a functional gate (nothing fails, no pressure, no
   #        refusals, the needle found) across trees.
+  #
+  # The rig's and the 3060's default is plain-b13358 since 2026-12-26, with
+  # fork-b11372 kept as the single prior version. The 3060's is a build of its own,
+  # made on the rig: ouro_llama/build_bundle.py says with which flags and why.
   #
   # The bundle: `ouro_bundle`, else $OURO_LLAMA_BUNDLE, else the MACHINE'S
   # DEFAULT, ~/llmvp_backends/default, a symlink to one bundle beside it

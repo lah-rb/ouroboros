@@ -74,7 +74,7 @@ model:
   # gemma-4-12b-3060.
   n_ctx: 20480
   # THE ATTENTION ERROR ACCEPTED, for this file's shorter window: not the base's 0.34, which is for 49,152 keys (the
-  # base file has the whole history). MEASURED 2026-12-25 on the 3060, stock fork-b11372: at 20,480 keys and 512 rows an
+  # base file has the whole history). MEASURED 2026-12-25 on the 3060 with fork-b11372, and the same on 2026-12-26 with plain-b13358: at 20,480 keys and 512 rows an
   # output is off by 0.0289, the same from 128 rows up. A cap at 64 rows would pass (0.0146), but an image must fit one
   # micro-batch here (vision_image_max_tokens below), and it costs 33 % on a prompt of the whole window: 23.7 s against
   # 17.8. The operator, the same day: "As far as the cap, I don't think the speed loss is worth the relatively small

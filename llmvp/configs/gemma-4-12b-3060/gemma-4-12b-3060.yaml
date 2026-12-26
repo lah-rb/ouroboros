@@ -69,14 +69,16 @@ model:
   flash_attn_type: auto
   # THE ATTENTION ERROR ACCEPTED (2026-12-25; reference.yaml C3). CUDA's kernel loses attention over a long context at
   # the 8 global layers' shape (512/512, 16 query heads on 1 key head), and our trees' change does not cover it.
-  # MEASURED that day on the 3060 with its stock bundle (fork-b11372), the worst over four spreads: at this file's
+  # MEASURED that day on the 3060 with its bundle of then (fork-b11372), and the same to the digit on 2026-12-26 with
+  # plain-b13358, its default since, whose change to the kernel leaves 512/512 out. The worst over four spreads: at this file's
   # 49,152 keys and 512 rows an output is off by 0.3334 (0.0603 at 32,768 keys, 0.0289 at 20,480, 0.0224 at 16,384,
   # within 0.02 at 8,192; the same from 128 rows up). A cap on the rows that passes at this window is n_ubatch 32
   # (0.0184; 64 reads 0.0317), and it costs 71 % on prompt reading: 40,960 tokens in 72.0 s against 42.0 at 512 rows
   # (53.0 at 64, 26 % more). The operator had first said "Row cap only, measure it on the 3060 first", and after these
   # numbers: "As far as the cap, I don't think the speed loss is worth the relatively small difference in attention
   # correctness." So the rows stay at 512 and the loss is stated, just above what was measured. The boot still wants a
-  # record of it on the card (llmvp.py --attention-gate --config gemma-4-12b-3060). Remove this when a bundle passes.
+  # record of it on the card (llmvp.py --attention-gate --config gemma-4-12b-3060 --probe <file>, the probe built on the
+  # rig: reference.yaml C2). Remove this when a bundle passes.
   attention_error_accepted: 0.34
   n_batch: 2048
   swa_full: false

@@ -65,7 +65,7 @@ def kv_rows_known(lib_dir: "os.PathLike[str] | str | None") -> Optional[bool]:
     """Does the llama.cpp in ``lib_dir`` (a bundle's lib/) read the kv_rows
     switch? True / False from its libllama, None when that cannot be told (no
     directory, no library). A tree older than kv_rows ignores the switch
-    silently (fork-b11372, the box's default bundle until it is bumped), and
+    silently (fork-b11372, the box's default bundle until 2026-12-26), and
     ``model.kv_rows: false`` then does nothing."""
     if not lib_dir:
         return None

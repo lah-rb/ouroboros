@@ -1237,7 +1237,9 @@ effort-100 six-turn session decodes 14.5 tok/s against 24.5. `-DGGML_METAL_USE_B
 configured with, changes nothing on this one (no file rebuilt). The Mac's Inkling configs stay on the machine's
 default bundle; the new one sits beside it.
 
-**The 3060** (Debian 13, glibc 2.41, no build tools): built on the rig as its present bundle was (`gcc-13`,
+**The 3060** (corrected 2026-12-26: this recipe lacks `-DGGML_NATIVE=OFF`, so the CPU library holds the rig's own
+instructions; "One plain bundle" below has the recipe that replaced it).
+(Debian 13, glibc 2.41, no build tools): built on the rig as its present bundle was (`gcc-13`,
 `-fno-math-errno` for C, C++ and nvcc's host code, CUDA arch `86-real`), tree
 `~/build/ouro_trees/upstream-b13358-slots-deb13`, bundle `upstream-b13358-slots-deb13`, installed on the 3060 as
 `~/llmvp_backends/upstream-b13358-slots`. One more symbol than last time: this tree's `libmtmd` calls `atan2f`, which
