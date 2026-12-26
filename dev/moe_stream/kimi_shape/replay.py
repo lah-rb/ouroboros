@@ -14,8 +14,9 @@ THE CLOCK (``layer_ms``), from the measured facts in PLAN.md. A layer's three ti
     the member       0.76 + 0.31 + 0.054 n ms (rung 2b, at a pace of a few ms between layers)
     the host's CPU   0.08 + 0.36 n ms for the experts it holds, and for each it waits for
     the drive        FIRST + EACH x misses ms: read, decoded on a card, copied back
-and a token adds REST ms for what is not experts. FIRST, EACH and REST are not measured in this shape: SPEEDS gives a low, a middle and a
-high guess of them, and the registered band is what they span.
+and a token adds REST ms for what is not experts. FIRST and EACH are read off PACK's bench of 2026-12-26 (moe-pack-bench on MiMo's pack): what a load
+costs when the drive and both cards do nothing else. In this shape the CPU computes beside them and REST is a guess, so SPEEDS has a fast, a middle and a
+slow set, and the registered band is what they span.
 """
 
 from __future__ import annotations
@@ -37,18 +38,24 @@ RIG = CARD + HOST
 #: texts no placement was ranked on: rung1d.TESTS that have logits and are long enough to score
 TEXTS = ("lean_code2", "lean_prose2", "wiki", "mineral_long")
 WARM = 256  # tokens that fill the slots before anything is counted
-#: name -> (FIRST, EACH, REST) in ms. EACH: 18.17 MB packed at 14 GB/s is 1.30 (the drive alone, both cards decoding); 20.05 MB raw
-#: back over one card's link at 12 GB/s is 1.67 (a layer split, one card at a time). REST: 37 under tensor split; a layer split has
-#: the cards' 24 ms one after the other.
-SPEEDS = {"fast": (0.4, 1.30, 40.0), "middle": (0.7, 1.67, 50.0), "slow": (1.2, 2.2, 62.0)}
+#: name -> (FIRST, EACH, REST) in ms. A lone packed expert into a host slot took 2.56 ms: 1.41 to read, 1.13 on the card and back. With three
+#: always in flight they came at 1.20 ms each, the drive's rate (16.6 GB/s of raw expert). So a layer's n misses, sent together into an idle
+#: pipeline, are in after n reads and one tail: 1.3 + 1.2 n. fast: the read-ahead hides half the tail. slow: a quarter longer beside the CPU's
+#: experts. REST: 37 under tensor split; a layer split has the cards' 24 ms one after the other.
+SPEEDS = {"fast": (0.7, 1.2, 40.0), "middle": (1.3, 1.2, 50.0), "slow": (1.6, 1.5, 62.0)}
+#: the same at read chunks of 512 KiB: a lone one 2.49 (1.10 and 1.37), three in flight 0.99 each
+CHUNK_512 = (1.5, 0.99, 50.0)
+LONE_RAW = 1.2  # ms: one raw expert read into host memory took 1.43 at 128 KiB and 1.14 at 512
 #: today's shape by the same clock: a load from the RAM cache or the drive is 0.725 ms of link (rung1d.WINDOW)
 _ROUTER = None
 
 
-def layer_ms(misses, member, host, first, each):
+def layer_ms(misses, member, host, first, each, lone=None):
     turn = np.where(member > 0, 1.07 + 0.054 * member, 0.0)
     cpu = np.where(host + misses > 0, 0.08 + 0.36 * (host + misses), 0.0)
     drive = np.where(misses > 0, first + each * misses + 0.36, 0.0)  # its last expert is computed after it arrives
+    if lone is not None:
+        drive = np.where(misses == 1, lone + 0.36, drive)
     return np.maximum.reduce([turn, cpu, drive])
 
 
@@ -82,6 +89,10 @@ def replay(job) -> dict:
     else:  # the card slots compute one of the rig's hits on average (the two hottest experts); the host the rest
         host = np.maximum(h - 1, 0)
         row["tok_s"] = {k: 1000 / (rest + layer_ms(m, r, host, f, e).mean() * n_l) for k, (f, e, rest) in SPEEDS.items()}
+        first, each, rest = SPEEDS["middle"]
+        row["tok_s"]["chunks of 512"] = 1000 / (CHUNK_512[2] + layer_ms(m, r, host, *CHUNK_512[:2]).mean() * n_l)
+        row["tok_s"]["a lone miss raw"] = 1000 / (rest + layer_ms(m, r, host, first, each, LONE_RAW).mean() * n_l)
+        row["share of layers by misses"] = [float((m == k).mean()) for k in range(4)] + [float((m >= 4).mean())]
     return row
 
 

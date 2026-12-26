@@ -34,6 +34,7 @@ def test_every_arm_has_a_registered_speed_and_every_registered_arm_runs(tool):
         runs |= {f"{name}.prompt.{arm}" for *_, arm in load.prompts}
     want = tool.expected()
     speeds = {arm for arm, what in want if what in ("tok/s", "tok/s, %")}
+    assert set(tool.LOADS["chunk512"].env) == {"LLAMA_MOE_STREAM_READ_CHUNK_KB"}
     assert (
         speeds | {"tiers.prompt.4096.2"} == runs
     )  # the repeat is read against its first
@@ -81,6 +82,7 @@ def _load(
     counted=None,
     ms=(500.0, 500.0),
     swaps=0,
+    last=None,
     **more,
 ) -> None:
     (root / name).mkdir(parents=True)
@@ -111,7 +113,7 @@ def test_the_table_fails_on_a_check_and_only_says_a_band_was_missed(
     assert tool.table(SimpleNamespace(out=tmp_path, tag="w", reference=None)) == fails
     said = capsys.readouterr().out
     assert "| today.exact | tok/s | 2 | 5.1 (4.6 to 5.6) | UNDER |" in said
-    assert "| tiers.exact | tok/s | 2 | 1.9 (1.4 to 2.5) | in the band |" in said
+    assert "| tiers.exact | tok/s | 2 | 2.1 (1.6 to 2.6) | in the band |" in said
     assert "| tiers.exact | first | 100 |" in said
 
 
@@ -139,7 +141,8 @@ def test_the_following_set_is_read_against_the_first_windows_fixed_one(
 ):
     rows = np.array([[3.0, 1, 0], [0, 2.0, 1]])
     _load(tmp_path / "one", "today", ("x", "x"), rows)
-    _load(tmp_path / "one", "tiers", ("x", "x"), rows, counted={"misses": 200})
+    # its third exact arm found a warm store: `follows` has none, so it does not count
+    _load(tmp_path / "one", "tiers", ("x", "x", "x"), rows, names=("exact", "exact.2", "exact.3"), counted={"misses": 200}, last={"misses": 20})  # fmt: skip
     _load(tmp_path / "two", "follows", ("x", "x"), rows, counted={"misses": 190}, ms=[250.0, 250.0], swaps=3)  # fmt: skip
     assert tool.table(SimpleNamespace(out=tmp_path, tag="one", reference=None)) == 0
     assert tool.table(SimpleNamespace(out=tmp_path, tag="two", reference="one")) == 0
@@ -158,3 +161,56 @@ def test_what_resident_does_to_the_text_is_recorded_and_not_judged(
     said = capsys.readouterr().out
     assert "| tiers.resident | tok/s | 2 | 5.8 (4.3 to 7.5) | UNDER |" in said
     assert "| tiers.resident | first | 50 | recorded, not judged | |" in said
+
+
+def _waits(*kinds) -> list:
+    """Five kinds of visit: (visits, load_us a visit, stall_us a visit)."""
+    out = []
+    for n, load, stall in kinds:
+        hist = [0] * 128
+        hist[min(127, load // 100)] = n
+        out.append(
+            {"visits": n, "load_us": n * load, "stall_us": n * stall, "hist": hist}
+        )
+    return out
+
+
+NONE = (0, 0, 0)
+
+
+def test_the_waits_between_two_readings_are_their_difference(tool):
+    a, b = _waits((10, 0, 0), (2, 2500, 900), NONE, NONE, NONE), _waits((30, 0, 0), (6, 2500, 900), NONE, NONE, (1, 7000, 5000))  # fmt: skip
+    got = tool.layer_waits(a, b)
+    assert got[1]["visits"] == 4 and got[1]["load_us"] == 10_000
+    assert got[1]["hist"][25] == 4 and sum(got[4]["hist"]) == 1
+    assert tool.layer_waits(None, None) is None
+    assert tool.layer_waits(None, b)[0]["visits"] == 30
+
+
+@pytest.mark.parametrize(
+    "stall, saved_ms",
+    [
+        (900, 90),
+        (2400, 130),
+    ],  # no more than the layer stood still; no more than the load is slower than a raw one
+)
+def test_a_lone_miss_is_priced_by_what_the_layer_stood_still_for_it(
+    tool, stall, saved_ms
+):
+    arm = {
+        "ms": [200.0, 200.0],
+        "waits": _waits((50, 0, 0), (100, 2500, stall), (50, 3700, 3000), NONE, NONE),
+    }
+    got = tool.priced([arm])
+    assert got["tok/s, lone miss raw"] == pytest.approx(2000 / (400 - saved_ms))
+    assert got["share"] == [0.25, 0.5, 0.25, 0, 0]
+    assert got["load ms"][:3] == [0, 2.5, 3.7] and got["load ms"][3] is None
+    assert got["load ms p50"][1] == pytest.approx(2.55)
+    assert tool.priced([arm, {"ms": [1.0], "waits": None}]) is None
+
+
+def test_a_loader_that_does_not_count_the_waits_is_said_to(tool, tmp_path, capsys):
+    rows = np.array([[3.0, 1, 0], [0, 2.0, 1]])
+    _load(tmp_path / "w", "tiers", ("x", "x"), rows)
+    assert tool.table(SimpleNamespace(out=tmp_path, tag="w", reference=None)) == 0
+    assert "NOT PRICED" in capsys.readouterr().out

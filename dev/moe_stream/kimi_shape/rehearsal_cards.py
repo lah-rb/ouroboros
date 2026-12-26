@@ -2,7 +2,7 @@
 """The three-tier shape on MiMo, on the cards: REHEARSAL.md's loads and arms, and its table filled in.
 
     rehearsal_cards.py plan                                                   what runs, for how long, what is expected. Runs nothing
-    rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,cards,tiers | follows --reference W1] [--env K=V ...]
+    rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,cards,tiers,chunk512 | follows --reference W1] [--env K=V ...]
     rehearsal_cards.py table --tag NAME                                       the analysis again, from the readings on disk
         [--reference OTHER]                                                   `today` read in another window: a later one need not load it again
     rehearsal_cards.py rehearse --tree BUILT_TREE --bundle B --placement P    the whole path with OLMoE on this machine's CPU
@@ -11,7 +11,8 @@
     today      24 / 40     the served shape, exact and leaned: the reference
     cards      23 / 38     the same store on a layer split, no member
     tiers      58 / 95     the new shape: generation, then prompts
-    follows    28 / 45     tiers with the member's set following the text: a later window, never in one by default (--loads follows --reference W1)
+    chunk512   15 / 25     tiers with the drive read in chunks of 512 KiB: exact, lean 1, one pair of prompts, on two texts
+    follows    34 / 52     tiers with the member's set following the text: a later window, never in one by default (--loads follows --reference W1)
 
 THE CARDS ARE THE CALLER'S: start ``window`` through ~/tmp/kimi_shape_20261226/withgpu.sh with LLMVP stopped, from a systemd scope of its own.
 Before each load it checks that both cards are free, nothing answers on port 8008 and MemFree holds what the load pins, after dropping the page
@@ -60,7 +61,7 @@ SPARE_GIB = 3.0
 READS = ("/mnt/stream", "/mnt/rockolmo/models")
 EXACT = 0.0
 LEANED = ((EXACT, "exact"), (0.5, "0.5"), (EXACT, "exact.2"), (1.0, "1"), (EXACT, "exact.3"), ("resident", "resident"))  # fmt: skip
-AGAIN = ((EXACT, "exact"), (1.0, "1"), (EXACT, "exact.2"))
+AGAIN = LEANED[:4]  # what runs before an arm fills the store: the arms compared with `tiers` follow the same ones
 TWICE = ((EXACT, "exact"), (EXACT, "exact.2"))
 #: (tokens a micro-batch, micro-batches, lean, name): every one from an empty sequence
 PROMPTS = ((4096, 2, EXACT, "4096"), (2048, 2, EXACT, "2048"), (512, 4, EXACT, "512"), (4096, 2, EXACT, "4096.2"), (4096, 2, 1.0, "4096.lean1"))  # fmt: skip
@@ -76,6 +77,7 @@ class Load:
     env: dict = field(default_factory=dict)  # on its ouro_env
     prompts: tuple = ()
     tiers: bool = False
+    texts: tuple = SCORED
 
 
 TODAY = "mimo-v2.6-pro-split-iq4xs-lean05"
@@ -86,12 +88,18 @@ LOADS = {
     "cards": Load(TODAY, (23, 38), 104, TWICE, over={**ALONE, "split_mode": "layer", "moe_stream_slots": 17},
                   env={"LLAMA_MOE_STREAM_WAVE_SUMK": "0", "LLAMA_MOE_STREAM_WAVE_DEFER": "0"}),
     "tiers": Load("mimo-v2.6-pro-split-tiers", (58, 95), 50, LEANED, prompts=PROMPTS, tiers=True),
-    "follows": Load("mimo-v2.6-pro-split-tiers", (28, 45), 50, AGAIN, over={"moe_stream_split_follow": True}, tiers=True),
+    # the loader takes its chunk at the load and has no option for it: a load of its own
+    "chunk512": Load("mimo-v2.6-pro-split-tiers", (15, 25), 50, ((EXACT, "exact"), (1.0, "1")), env={"LLAMA_MOE_STREAM_READ_CHUNK_KB": "512"},
+                     prompts=PROMPTS[:1], tiers=True, texts=SCORED[:2]),
+    "follows": Load("mimo-v2.6-pro-split-tiers", (34, 52), 50, AGAIN, over={"moe_stream_split_follow": True}, tiers=True),
 }  # fmt: skip
 #: the first window
-FIRST = ("today", "cards", "tiers")
-#: a reading of `follows` against the fixed set's arm of the same name -> that arm's own reading
-AGAINST_FIXED = {"tok/s, %": "tok/s", "misses, %": "misses a token"}
+FIRST = ("today", "cards", "tiers", "chunk512")
+#: the loads read against `tiers`, text by text and arm by arm, and how
+BESIDE_TIERS = ("chunk512", "follows")
+AGAINST_FIXED = ("tok/s, %", "misses, %")
+LONE_RAW_US = 1200  # one raw expert from the drive into host memory: 1.43 ms at 128 KiB chunks, 1.14 at 512 (PACK, 2026-12-26)
+WAIT_BIN_US = 100  # the loader's histogram of a layer's wait for its loads (REHEARSAL.md, "What a lone miss costs")
 SIZES = {"prompt": 256, "warm": 128, "scored": 256}
 
 
@@ -104,7 +112,7 @@ def expected() -> dict:
     out = {}
     for line in (HERE / "REHEARSAL.md").read_text().splitlines():
         cells = [c.strip() for c in line.strip("| ").split("|")]
-        if len(cells) >= 5 and cells[0].split(".")[0] in LOADS and cells[1] in ("tok/s", "kld", "first", "ppl", *AGAINST_FIXED):
+        if len(cells) >= 5 and cells[0].split(".")[0] in LOADS and cells[1] in ("tok/s", "kld", "first", "ppl", "tok/s, lone miss raw", *AGAINST_FIXED):
             out[cells[0], cells[1]] = tuple(float(c) for c in cells[2:5])
     return out
 
@@ -116,6 +124,19 @@ def moved(m, before: dict | None) -> dict:
     """What the loader counted since ``before`` (its numbers only: the leans are words)."""
     now = {k: v for k, v in m.model.moe_stream_counters().items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
     return now if before is None else {k: v - before.get(k, 0) for k, v in now.items()}
+
+
+def layer_waits(before: list | None, after: list | None) -> list | None:
+    """What one-token passes waited for loads between two readings of the counters, by how many experts the layer missed (0, 1, 2, 3, 4 and more);
+    None from a loader that does not count it."""
+    if not after:
+        return None
+    out = []
+    for i, now in enumerate(after):
+        was = before[i] if before else {}
+        row = {k: now[k] - was.get(k, 0) for k in ("visits", "load_us", "stall_us")}
+        out.append(row | {"hist": [n - w for n, w in zip(now["hist"], was.get("hist") or [0] * len(now["hist"]))]})
+    return out
 
 
 def arms(a) -> int:
@@ -161,6 +182,7 @@ def arms(a) -> int:
                 # an exact text repeats bit for bit only from the same start (the tree's note, 2026-12-26)
                 m.model.moe_stream_option("card_reset", 1)
             m.fork(0, 1, n0)
+            w0 = None
             if over.get("moe_stream_split_follow"):
                 m.model.split_follow_start(1)  # a forked sequence does not begin at 0: the tree cannot tell it is a new session
             c0, split0, sha, ms = None, m.model.split_report() if m.split else {}, hashlib.sha256(), []
@@ -168,7 +190,7 @@ def arms(a) -> int:
             with (out / f"{stem}.f16").open("wb") as rows:
                 for p in range(n0, end):
                     if p == n0 + warm:
-                        c0 = moved(m, None)
+                        c0, w0 = moved(m, None), m.model.moe_stream_counters().get("layer_waits")
                     t0 = time.perf_counter()
                     row = m.feed(1, p, p + 1, True, (p,))[p]
                     ms.append(1000 * (time.perf_counter() - t0))
@@ -178,7 +200,8 @@ def arms(a) -> int:
             split1 = m.model.split_report() if m.split else {}
             arm = {
                 "text": text, "arm": name, "lean": lean_word(parse_lean(lean)), "sha256": sha.hexdigest(), "ms": ms[warm:], "warm_ms": ms[:warm],
-                "tok_s": 1000 * scored / sum(ms[warm:]), "counted": moved(m, c0), "written": [int(v) for v in m.ids[n0 + warm + 1 : end + 1]],
+                "tok_s": 1000 * scored / sum(ms[warm:]), "counted": moved(m, c0),
+                "waits": layer_waits(w0, m.model.moe_stream_counters().get("layer_waits")), "written": [int(v) for v in m.ids[n0 + warm + 1 : end + 1]],
                 "split": {"before": split0, "after": split1}, "rows": f"{stem}.f16", "n_vocab": len(row), "mib": lean_cards.cards_mib(),
             }  # fmt: skip
             rec["arms"].append(arm)
@@ -237,6 +260,29 @@ def distance(ref: Path, ours: Path, n_vocab: int, written: list) -> dict:
     return {"kld": kld, "same": same, "nats": nats}
 
 
+def priced(mine: list) -> dict | None:
+    """The waits of an arm's texts together: the share of layers that missed 0, 1, 2, 3, 4+ experts, what each kind waited, and the arm's speed had a
+    lone miss come in LONE_RAW_US. A layer saves no more than it stood still for the miss, so the speed is AT MOST that: of two means the smaller is taken."""
+    if not all(x.get("waits") for x in mine):
+        return None
+    kinds = [{k: sum(x["waits"][i][k] for x in mine) for k in ("visits", "load_us", "stall_us")} for i in range(5)]
+    visits = sum(k["visits"] for k in kinds)
+    if not visits:
+        return None
+    out = {"share": [k["visits"] / visits for k in kinds], "load ms": [], "load ms p50": [], "stall ms": []}
+    for i, k in enumerate(kinds):
+        n = k["visits"]
+        hist = np.sum([x["waits"][i]["hist"] for x in mine], axis=0)
+        out["load ms"].append(k["load_us"] / n / 1000 if n else None)
+        out["stall ms"].append(k["stall_us"] / n / 1000 if n else None)
+        out["load ms p50"].append((int(np.searchsorted(np.cumsum(hist), hist.sum() / 2)) + 0.5) * WAIT_BIN_US / 1000 if n else None)
+    lone, ms = kinds[1], sum(v for x in mine for v in x["ms"])
+    n = lone["visits"]
+    saved_ms = min(lone["stall_us"], max(0, lone["load_us"] - n * LONE_RAW_US)) / 1000
+    out["tok/s, lone miss raw"] = 1000 * sum(len(x["ms"]) for x in mine) / (ms - saved_ms)
+    return out
+
+
 def table(a) -> int:
     """Every reading beside what REHEARSAL.md registered, and the checks. 0 when every check holds: a figure outside its band is a finding, not
     a failure."""
@@ -265,6 +311,10 @@ def table(a) -> int:
             mine = [x for x in doc["arms"] if x["arm"] == arm or (arm == "exact" and x["arm"].startswith("exact"))]
             ms = [v for x in mine for v in x["ms"]]
             row = {"tok/s": 1000 * len(ms) / sum(ms), "tok/s by arm": [round(x["tok_s"], 3) for x in mine]}
+            row["arms"] = {f"{x['text']} {x['arm']}": [len(x["ms"]), sum(x["ms"]), x["counted"].get("misses", 0)] for x in mine}  # tokens, ms, misses
+            waits = priced(mine)
+            if waits:
+                row |= {"waits": waits, "tok/s, lone miss raw": waits["tok/s, lone miss raw"]}
             row["misses a token"] = sum(x["counted"].get("misses", 0) for x in mine) / len(ms)
             first = [x for x in mine if x["arm"] == arm]
             if base and not (name == "today" and arm == "exact") and all(x["text"] in base for x in first):
@@ -285,19 +335,23 @@ def table(a) -> int:
         by = {x["arm"]: x for x in doc["prompts"]}
         smallest = min(by.values(), key=lambda x: x["ub"], default=None)
         for arm, x in by.items():
-            row = {"tok/s": x["tok_s"], "a micro-batch, s": [round(v / 1000, 1) for v in x["ms"]]}
+            row = {"tok/s": x["tok_s"], "arms": {arm: [x["ub"] * len(x["ms"]), sum(x["ms"]), 0]}, "a micro-batch, s": [round(v / 1000, 1) for v in x["ms"]]}
             if x is not smallest:  # reading in another size is other sums, not another model
                 d = distance(out / name / smallest["rows"], out / name / x["rows"], x["n_vocab"], x["written"])
                 row |= {"kld against the smallest": float(np.mean(d["kld"])), "first against it": 100 * float(np.mean(d["same"]))}
             readings[f"{name}.prompt.{arm}"] = row
     fixed = readings
-    if "follows" in loads and "tiers" not in loads and a.reference and (a.out / a.reference / "table.json").exists():
+    if "tiers" not in loads and a.reference and (a.out / a.reference / "table.json").exists():
         fixed = json.loads((a.out / a.reference / "table.json").read_text())["readings"]
-    for arm in [k for k in readings if k.startswith("follows.")]:
+    for arm in [k for k in readings if k.split(".")[0] in BESIDE_TIERS]:
         other = fixed.get("tiers." + arm.split(".", 1)[1])
-        for what, plain in AGAINST_FIXED.items():
-            if other and other.get(plain):
-                readings[arm][what] = 100 * (readings[arm][plain] / other[plain] - 1)
+        # the texts and arms both loads ran, and no other: a third exact arm finds a warmer store
+        both = [n for n in readings[arm]["arms"] if other and n in other["arms"]]
+        if both:
+            (n1, ms1, m1), (n2, ms2, m2) = (np.sum([r["arms"][n] for n in both], axis=0) for r in (readings[arm], other))
+            readings[arm]["tok/s, %"] = 100 * ((n1 / ms1) / (n2 / ms2) - 1)
+            if m2:
+                readings[arm]["misses, %"] = 100 * ((m1 / n1) / (m2 / n2) - 1)
     lines = ["| arm | reading | read | registered | |", "|---|---|---|---|---|"]
     if not want:
         lines = ["| arm | tok/s | misses a token | KLD | first choice, % |", "|---|---|---|---|---|"]
@@ -312,6 +366,16 @@ def table(a) -> int:
         for arm, r in readings.items():
             if arm.endswith(".resident"):
                 lines += [f"| {arm} | {what} | {r[what]:.4g} | recorded, not judged | |" for what in ("kld", "first", "ppl") if what in r]
+    lines += ["", f"What a layer waited for its loads, by how many experts it missed, and the speed at most if a lone one came in {LONE_RAW_US / 1000} ms:", ""]
+    if any("waits" in r for r in readings.values()):
+        lines += ["| arm | layers that missed 0 / 1 / 2 / 3 / 4+, % | from the routing to the last load, ms, mean | p50 | stood still for it, ms, mean | tok/s | lone miss raw |", "|" + "---|" * 7]
+        show = lambda v, f=1.0: " / ".join("-" if x is None else f"{f * x:.2f}" if f == 1.0 else f"{f * x:.0f}" for x in v)  # noqa: E731
+        for arm, r in readings.items():
+            if "waits" in r:
+                w = r["waits"]
+                lines.append(f"| {arm} | {show(w['share'], 100)} | {show(w['load ms'])} | {show(w['load ms p50'])} | {show(w['stall ms'])} | {r['tok/s']:.3g} | {w['tok/s, lone miss raw']:.3g} |")
+    else:
+        lines.append("NOT PRICED: this bundle's loader does not count `layer_waits`.")
     text = "\n".join(lines + ["", *(f"- [{'ok' if ok else 'FAILED'}] {what}" for what, ok in checks.items())])
     (out / "table.json").write_text(json.dumps({"readings": readings, "checks": checks}, indent=1, default=float))
     (out / "table.md").write_text(text + "\n")
@@ -389,7 +453,7 @@ class Window:
         self.guard(load)
         job = {
             "config": load.config, "bundle": self.a.bundle, "over": load.over, "env": {**load.env, **self.env}, "arms": load.arms, "prompts": load.prompts,
-            "sizes": self.sizes, "texts": self.texts, "commit": self.commit(), "registered": self.registered,
+            "sizes": self.sizes, "texts": [t for t in self.texts if t[0] in load.texts], "commit": self.commit(), "registered": self.registered,
         }  # fmt: skip
         (there / "job.json").write_text(json.dumps(job, indent=1))
         print(f"\n== {name}: {load.config}, {load.minutes[0]} minutes expected, {load.minutes[1]} at most; switches {job['env'] or 'the config’s'}", flush=True)
@@ -531,6 +595,7 @@ knowledge:
         "today": Load(served, (4, 15), 0, LEANED),
         "cards": Load(served, (2, 10), 0, TWICE, over={**ALONE, "moe_stream_slots": 16}),
         "tiers": Load(config("olmoe-tiers", tiers), (6, 20), 0, LEANED, prompts=small(PROMPTS), tiers=has),
+        "chunk512": Load(str(out / "olmoe-tiers.yaml"), (2, 10), 0, LOADS["chunk512"].arms, env=LOADS["chunk512"].env, prompts=small(PROMPTS)[:1], tiers=has, texts=SCORED[:2]),
         "follows": Load(str(out / "olmoe-tiers.yaml"), (3, 15), 0, AGAIN, over={"moe_stream_split_follow": True}, tiers=has),
     }
     sizes = {"prompt": 64, "warm": 8, "scored": 24, "every": 16}
@@ -545,7 +610,7 @@ def plan(a) -> int:
     names = a.loads.split(",")
     for n in names:
         x = LOADS[n]
-        print(f"{n}: {x.config}, {x.minutes[0]} GPU minutes expected, {x.minutes[1]} at most; {len(x.arms)} arms on each of {len(SCORED)} texts, {len(x.prompts)} of prompts")
+        print(f"{n}: {x.config}, {x.minutes[0]} GPU minutes expected, {x.minutes[1]} at most; {len(x.arms)} arms on each of {len(x.texts)} texts, {len(x.prompts)} of prompts")
     print(f"in all {sum(LOADS[n].minutes[0] for n in names)} expected, {sum(LOADS[n].minutes[1] for n in names)} at most, and some 3 minutes a member")
     for (arm, what), (low, mid, high) in expected().items():
         if arm.split(".")[0] in names:

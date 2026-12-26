@@ -662,8 +662,9 @@
 #                              together, so the cache shrinks to the read-ahead's pool, about 3 GB)
 #     moe_stream_slots         the few slots on the cards; 0 is allowed here
 #     moe_stream_prompt_slots  a pool A CARD, shared by its layers, that a prompt is swept through: that many experts'
-#                              bytes on each card, beside the layers' own slots (nothing checks the cards: S6). A micro-batch sweeps a layer's experts once
-#                              whatever its size, so n_batch = n_ubatch is as large as the cards' room allows
+#                              bytes on each card, beside the layers' own slots (nothing checks the cards: S6).
+#                              A micro-batch sweeps a layer's experts once whatever its size, so n_batch = n_ubatch
+#                              is as large as the cards' room allows
 #   The first needs the other two and LLAMA_MOE_STREAM_SKIP_WAVES: "1"; the loader's three switches
 #   (LLAMA_MOE_STREAM_HOST_SLOTS, _CARD_SLOTS, _PROMPT_SLOTS) are LLMVP's to set and are refused in ouro_env.
 #   A bundle that does not know them is refused before the load, one that made other tiers after it. Health:
