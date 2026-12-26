@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 import ouroboros
-from agent.cleanup import aside, engine
+from agent.cleanup import aside, citations, engine
 from agent.history.store import HistoryStore
 from agent.mission_config import load_mission_config
 from agent.tier import cli as tier_cli
@@ -137,49 +137,99 @@ def test_what_mission_clean_refuses_keeps_the_arm_from_starting(world, arm, why)
     assert not (world.runs / "mission_archive").exists()
 
 
-# ── cited by its own finished batch, and by nothing else ─────────────────────
+# ── cited, with the evidence in its finished batch ───────────────────────────
+#
+# The operator, 2026-12-25, of letting the runner archive such a workspace whatever else cites the label: "Wider shape
+# looks good." The records cite what the batch staged, not the working directory, and the workspace is moved.
 
 
-def test_an_arm_cited_only_by_its_own_finished_batch_is_archived(world, arm, capsys):
-    """The batch keeps the evidence: what it staged and its copy of .agent. The archive and the receipt say where."""
-    world.mission()
-    base = world.tier(label=LABEL)
-    evidence = tree(base)
-    # by hand the citation still wants the operator's word
-    clean(capsys, "--working-dir", world.ws, "--archive", code=1)
-    with pytest.raises(_AtTheServer):
-        arm._run_arm(1, LABEL)
-    assert not os.listdir(world.ws) and tree(base) == evidence
-    own = {
+def _evidence(base, label=LABEL) -> dict:
+    return {
         "batch": str(base),
-        "arm": LABEL,
+        "arm": label,
         "staged": str(base / "staged" / "arm01"),
-        "agent_copy": str(base / f"{LABEL}_agent"),
+        "agent_copy": str(base / f"{label}_agent"),
     }
-    one = only(world.runs / "mission_archive")
-    assert json.loads((one / "MANIFEST.json").read_text())["cited_by_own_batch"] == own
-    begin = receipts(world)[0]
-    assert begin["cited_by_own_batch"] == own and begin["overrides"] == []
 
 
-def test_tier_run_does_not_ask_about_the_labels_own_finished_batch(world):
-    world.mission()
-    world.tier(label=LABEL)
-    assert tier_cli._held_workspaces([LABEL]) == []
+def _alone(world, base):
+    return []
 
 
 def _and_a_key(world, base):
     _key(world)
+    return [("text", "f1.KEY.txt:1")]
 
 
-def _and_another_batch(world, base):
-    world.tier(name="tier_20261225-020202", label=LABEL)
+def _and_a_ladder_row(world, base):
+    ladder = world.tmp / "repo" / "dev" / "blind_panel" / "LADDER.md"
+    ladder.parent.mkdir(parents=True)
+    ladder.write_text(f"# Ladder\n| {LABEL} | **1** | GUARDIAN: won |\n")
+    return [("text", "LADDER.md:2")]
 
 
 def _and_a_staging_key(world, base):
     path = world.runs / "blind_panel" / "KEY.json"
     path.parent.mkdir()
     path.write_text(json.dumps({"alpha": str(world.ws)}))
+    return [("recorded", "KEY.json")]
+
+
+def _and_another_batch(world, base):
+    world.tier(name="tier_20261225-020202", label=LABEL)
+    return [("recorded", "tier_20261225-020202")]
+
+
+@pytest.mark.parametrize(
+    "also",
+    [_alone, _and_a_key, _and_a_ladder_row, _and_a_staging_key, _and_another_batch],
+)
+def test_an_arm_whose_batch_holds_the_evidence_is_archived_whoever_cites_it(
+    world, arm, capsys, monkeypatch, also
+):
+    """The archive, the receipt and the batch's log name every citation, and where what it cites is."""
+    monkeypatch.setattr(citations, "repo_root", lambda: str(world.tmp / "repo"))
+    world.mission()
+    base = world.tier(label=LABEL)
+    wanted = [("recorded", base.name), *also(world, base)]
+    before = tree(base)
+    # by hand a citation still wants the operator's word
+    assert "--even-cited" in clean(capsys, "--working-dir", world.ws, "--archive", code=1)  # fmt: skip
+    with pytest.raises(_AtTheServer):
+        arm._run_arm(1, LABEL)
+    assert not os.listdir(world.ws) and tree(base) == before
+    one = only(world.runs / "mission_archive")
+    manifest = json.loads((one / "MANIFEST.json").read_text())
+    begin = receipts(world)[0]
+    assert begin["overrides"] == []
+    evidence = [_evidence(base)]
+    if also is _and_another_batch:
+        evidence.append(_evidence(world.runs / "tier_20261225-020202"))
+    log = (arm.base / "batch.log").read_text()
+    for record in (manifest, begin):
+        assert record["evidence"] == evidence
+        got = [(c["how"], c["where"]) for c in record["cited_by"]]
+        assert len(got) == len(wanted)
+        for how, end in wanted:
+            assert any(h == how and w.endswith(end) for h, w in got), (how, end, got)
+    for how, end in wanted:
+        assert f"[{how}]" in log and end in log
+    assert evidence[0]["staged"] in log
+
+
+def test_an_archive_by_hand_records_its_citations_too(world, capsys):
+    world.mission()
+    base = world.tier(label=LABEL)
+    clean(capsys, "--working-dir", world.ws, "--archive", "--even-cited")
+    begin = receipts(world)[0]
+    assert begin["evidence"] == [_evidence(base)] and len(begin["cited_by"]) == 1
+
+
+def test_tier_run_does_not_ask_about_a_label_whose_evidence_is_kept(world):
+    world.mission()
+    _key(world)
+    world.tier(label=LABEL)
+    assert tier_cli._held_workspaces([LABEL]) == []
 
 
 def _nothing_staged(world, base):
@@ -203,6 +253,29 @@ def _paused(world, base):
     (base / "STATE.json").write_text(json.dumps({**state, "finished": False, "paused": True}))  # fmt: skip
 
 
+def _another_missions_copy(world, base):
+    """The label was run again by hand or by a batch that is gone: nothing keeps the evidence of what is here."""
+    path = base / f"{LABEL}_agent" / "mission.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "id": "0123456789ab"}))
+
+
+def _killed(world, base):
+    """Its worker died: neither finished nor paused, and it names the arm."""
+    state = json.loads((base / "STATE.json").read_text())
+    (base / "STATE.json").write_text(json.dumps({**state, "finished": False}))
+
+
+def _a_second_batch_paused(world, base):
+    """The first batch's evidence is whole, and another, paused, is still to run the label."""
+    other = world.runs / "tier_20261225-020202"
+    other.mkdir()
+    (other / "STATE.json").write_text(json.dumps({"arms": ["x", LABEL], "pid": 0, "finished": False, "paused": True}))  # fmt: skip
+
+
+def _a_second_batch_without_its_evidence(world, base):
+    shutil.rmtree(world.tier(name="tier_20261225-020202", label=LABEL) / "staged")
+
+
 def _another_arms(world, base):
     """The mission in this label's workspace is another arm's of that batch."""
     os.rename(base / f"{LABEL}_agent", base / "other_agent")
@@ -212,10 +285,10 @@ def _another_arms(world, base):
 
 @pytest.mark.parametrize(
     "but",
-    [_and_a_key, _and_another_batch, _and_a_staging_key, _nothing_staged, _staged_empty, _no_slot, _no_agent_copy,
-     _paused, _another_arms],
+    [_nothing_staged, _staged_empty, _no_slot, _no_agent_copy, _another_missions_copy, _paused, _killed,
+     _a_second_batch_paused, _a_second_batch_without_its_evidence, _another_arms],
 )  # fmt: skip
-def test_any_other_citation_or_missing_evidence_holds_the_arm(world, arm, but):
+def test_missing_evidence_or_an_unfinished_batch_holds_the_arm(world, arm, but):
     world.mission()
     but(world, world.tier(label=LABEL))
     before = tree(world.ws)
@@ -223,12 +296,22 @@ def test_any_other_citation_or_missing_evidence_holds_the_arm(world, arm, but):
     assert not (world.runs / "mission_archive").exists()
 
 
-def test_its_own_batch_excuses_no_other_refusal(world, arm):
+def test_kept_evidence_excuses_no_other_refusal(world, arm):
     world.mission()
     world.tier(label=LABEL)
     _changed(world)
     log = held(arm)
     assert "changed:" in log and "cited:" not in log
+
+
+def test_a_label_run_before_as_another_mission_is_no_matter(world, arm):
+    """Batch A ran the label, then batch B did: the workspace holds B's mission, and A's copy is of its own."""
+    world.mission()
+    _another_missions_copy(world, world.tier(label=LABEL))
+    world.tier(name="tier_20261225-020202", label=LABEL)
+    with pytest.raises(_AtTheServer):
+        arm._run_arm(1, LABEL)
+    assert not os.listdir(world.ws)
 
 
 def test_a_program_that_names_no_arm_is_held_by_the_batch(world):
