@@ -116,6 +116,7 @@ class Loaded:
             doc = json.load(open(a.ids))
             self.ids, self.n_prompt = doc["ids"], int(doc["n_prompt"])
         self.n_seq = 4
+        self.window = next((int(v) for k, v in self.model.metadata().items() if k.endswith(".attention.sliding_window")), 0)
 
     def close(self) -> None:
         if self.inst is not None:
@@ -152,8 +153,9 @@ class Loaded:
     def fork(self, src: int, dst: int, end: int) -> None:
         self.ctx.memory_seq_rm(dst, -1, -1)
         self.ctx.memory_seq_cp(src, dst, 0, end)
-        if self.ctx.memory_seq_pos_max(dst) != end - 1:
-            raise RuntimeError(f"the fork at {end} ends at {self.ctx.memory_seq_pos_max(dst)}")
+        first, last = self.ctx.memory_seq_pos_min(dst), self.ctx.memory_seq_pos_max(dst)
+        if last != end - 1 or first > (max(0, end - self.window) if self.window else 0):
+            raise RuntimeError(f"the fork at {end} holds positions {first} to {last}: the window's cells before it are gone (a smaller --block)")
 
 
 def cards_mib() -> list:
