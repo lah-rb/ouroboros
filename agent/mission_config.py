@@ -9,8 +9,8 @@ Lifecycle:
     3. post_create — runs after mission creation (start agent, setup scripts)
 
 Usage:
-    uv run ouroboros.py mission create --mission_config game_challenge
-    # Bare names resolve in cwd, then missions/ (missions/game_challenge.yaml)
+    uv run ouroboros.py mission create --mission_config ops_demo
+    # Bare names resolve in cwd, then missions/ (missions/ops_demo.yaml)
 
     uv run ouroboros.py mission create --mission_config ./missions/ops_demo.yaml
     # Or an explicit path

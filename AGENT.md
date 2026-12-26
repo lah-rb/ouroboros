@@ -81,7 +81,7 @@ uv run ouroboros.py start --working-dir /path [--max-cycles 50] [-v]
                          [--history full|metrics|off]
 
 # All-in-one: load YAML config, run pre_create hooks, create mission, run post_create hooks
-uv run ouroboros.py mission create --mission_config game_challenge
+uv run ouroboros.py mission create --mission_config ops_demo
 ```
 
 | Flag | Description |
@@ -130,7 +130,7 @@ nothing. `--archive [DIR]` moves all of it into one dated directory with a manif
 a running mission (never overridable), and a changed, shared or cited one until the flag it names is given. Files in
 a directory that was not empty when the mission was made in it are never taken. The receipt is
 `<OUROBOROS_RUNS>/mission_clean_receipts.jsonl`. A program that needs a mission's directory free calls
-`agent/cleanup/aside.py` (the tier runner, the benchmark adapters), never `rm -rf`. **A store that keeps new state for a mission registers it in
+`agent/cleanup/aside.py` (the tier runner does), never `rm -rf`. **A store that keeps new state for a mission registers it in
 `agent/cleanup/holders.py`**; `tests/test_mission_clean_registry.py` fails until it does.
 
 ### Chat Server (middle manager)
@@ -184,9 +184,9 @@ uv run ouroboros.py blueprint [--format pdf|md] [--output <dir>]
 Instead of passing many CLI flags, declare a mission in a YAML file:
 
 ```bash
-uv run ouroboros.py mission create --mission_config game_challenge   # missions/game_challenge.yaml
+uv run ouroboros.py mission create --mission_config ops_demo   # missions/ops_demo.yaml
 uv run ouroboros.py mission create --mission_config ./missions/ops_demo.yaml
-uv run ouroboros.py mission create --mission_config game_challenge --working-dir /other  # CLI overrides YAML
+uv run ouroboros.py mission create --mission_config ops_demo --working-dir /other  # CLI overrides YAML
 ```
 
 ### YAML Schema

@@ -2,7 +2,7 @@
 """Ouroboros CLI — mission management and agent execution.
 
 Usage:
-    uv run ouroboros.py mission create --mission_config game_challenge  # missions/game_challenge.yaml
+    uv run ouroboros.py mission create --mission_config ops_demo  # missions/ops_demo.yaml
     uv run ouroboros.py mission create --objective "..." [options]   # from CLI flags
     uv run ouroboros.py mission status [--working-dir /path]
     uv run ouroboros.py mission pause [--working-dir /path]

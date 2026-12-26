@@ -1,6 +1,6 @@
-# Overnight variant of game_challenge.yaml: NO pre_create/post_create hooks —
+# The overnight text adventure: NO pre_create/post_create hooks —
 # dev/overnight_models.sh owns the lifecycle (workspace reset, cue-compile,
-# model switching, cycle budget, archiving). Objective is identical.
+# model switching, cycle budget, archiving).
 # version: 1
 
 objective: >
