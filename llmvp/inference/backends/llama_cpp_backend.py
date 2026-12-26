@@ -851,11 +851,27 @@ class LlamaCppBackend:
                 f"only, and the config lacks {' and '.join(lacks)}"
             )
 
+    def _refuse_unproven_attention(self) -> None:
+        """A model whose attention nobody has shown to be right on this card
+        over this window does not load (inference/attention_record.py; the
+        operator, 2026-12-25): the record `llmvp.py --attention-gate` leaves
+        in the bundle's directory must hold a pass for it."""
+        from inference.attention_record import refuse_unproven
+        from inference.llama_compat import ouro_module
+
+        name = self._resident_name or self.config.file_stem
+        refuse_unproven(
+            self.config.model,
+            name or f"<the config of {self.config.model.name}>",
+            ouro_module().loaded(),
+        )
+
     def _create_primary_instance(self) -> Any:
         """Create the primary Llama instance that owns the model weights."""
         from inference.llama_compat import llama_class
 
         self._refuse_a_trunk_without_its_pack()
+        self._refuse_unproven_attention()
         self._split_preflight()
         self._refuse_a_lean_this_bundle_cannot_serve()
         Llama = llama_class()

@@ -305,7 +305,9 @@
 # The CUDA kernel can lose attention over a long context, silently, depending on
 # the model's head shape (since 2026-12-25; C1 below says how). The gate reads
 # the shape from the header and measures the operation at this config's window
-# and micro-batch, on its bundle, without loading the model. It must PASS before a long prompt is trusted; C2 is the step in full,
+# and micro-batch, on its bundle, without loading the model, and records what it found beside the bundle
+# (<bundle>/attention_gate.json). Step 5 REFUSES TO BOOT without a pass there (the
+# operator, 2026-12-25), and again after the bundle is rebuilt. C2 is the step in full,
 # C3 what to do when it fails. A Mac config skips it.
 #
 # ── 5. BOOT ONCE AND READ THE VERDICT ────────────────────────────────
@@ -570,7 +572,8 @@
 #   .venv/bin/python llmvp.py --attention-gate --config <cfg>
 # The stream gate cannot see what it looks for: the tree's own tool has the same
 # kernel, so both sides lose the same attention and the texts agree. A tier arm
-# reads its long prompts at 512 rows, where the loss is largest (C1, C2).
+# reads its long prompts at 512 rows, where the loss is largest (C1, C2). Its record lies beside the bundle, and every
+# step from here on that boots the config (S6's sweep, S7's parity, the arm) is refused without a pass in it.
 # State `swa_full: False`. llama.cpp's C default is TRUE (the tools default
 # it off), and full-size sliding-window caches do not fit beside the slots:
 # M5's first probe ran out of memory on exactly that.
@@ -912,7 +915,8 @@
 #   format), `test-moe-slots`, and `test-moe-follow` through rung1e_follow.py check. S3's stream gate takes this bundle
 #   with the switch off: --bin-dir <checkout>/build/bin --bundle moe-stream-split.
 # • On the primary, `llmvp.py --attention-gate --config <the split config>` (C2) after every build: the member works out
-#   experts only, so all of the attention is the primary's.
+#   experts only, so all of the attention is the primary's. The build before took its record with it when it was moved
+#   aside, and the split config does not boot on the new one until this has passed.
 #
 # ── M3. THE MODEL'S FILES ON BOTH ────────────────────────────────────
 # The member reads its experts from a whole GGUF of its own (a trunk, S2, is refused under a split). Copy it and compare
@@ -1065,7 +1069,7 @@
 #
 # ── C2. THE STEP: THE ATTENTION GATE ─────────────────────────────────
 # For every config that serves a model on a CUDA bundle, once the config exists and before its first long prompt; again
-# when its model, its window (n_ctx), its micro-batch or its bundle's tree changes.
+# when its model, its window (n_ctx) or its micro-batch grows past what was measured, and after every build of its bundle.
 #   .venv/bin/python llmvp.py --attention-gate --config <cfg> --shapes      reads the GGUF header, runs nothing
 #   .venv/bin/python llmvp.py --attention-gate --config <cfg>               on the card; stop LLMVP first
 # 1. READ THE SHAPES (--shapes). The kernel is compiled for each key and value length (attention.key_length,
@@ -1075,17 +1079,36 @@
 # 2. HOLD THEM AGAINST THE COVERED LIST (C1). An uncovered shape is not wrong yet: over a short window it loses nothing.
 # 3. RUN IT. The gate builds a probe against the config's own bundle and measures the operation alone, without the model:
 #    every key count up to a stream's window, every row count up to the micro-batch, uniform to peaked attention.
-#      PASSED       every output is within 0.02 of the truth. Record the line, with the bundle's commit and the date, in
-#                   the config's header.
+#      PASSED       every output is within 0.02 of the truth. Nothing to write down: see 4.
 #      FAILED       go to C3. The table stars the cells that are off.
 #      NOT SERVED   there is nothing to measure, and the line says which of two reasons: the card has no flash attention
 #                   kernel for the shape, or the bundle's tree has no flash attention that takes a position bias. (Until
 #                   2026-12-25 it was also the answer for every biased shape, which is now measured.)
 #      NO VERDICT   the gate could not measure, and says why. One reason is a position bias in an architecture whose graph
 #                   nobody has read: read how it gives the bias to the operation, and add it to BIASED_BY_DISTANCE in
-#                   onboarding/attention_gate.py.
+#                   inference/attention_record.py.
 #    --bundle <path> measures a bundle that is not installed, which is the way to accept a new one.
-#    It measures the text model. A drafter reads 2,048 keys and is not at risk; a vision encoder is not measured.
+#    It measures the text model. A drafter (2,048 keys) and a vision encoder are not measured, and the boot does not ask
+#    for them.
+# 4. THE RECORD IS THE BUNDLE'S, AND THE BOOT ASKS FOR IT. The operator decided on 2026-12-25 that the result is no field
+#    of a config, because it belongs to the bundle, the card and the shape, and that the server refuses to boot a config
+#    whose long-window shape has no pass. A run on a card writes <bundle>/attention_gate.json
+#    (inference/attention_record.py): for each card and shape the farthest any output was from the truth, at every key
+#    and row count measured, with the bundle's commit and build time, the tolerance and the dates.
+#    WHAT THE BOOT WANTS, before the model is loaded: for every shape whose queries can see more than 1,024 keys, on every
+#    different card the bundle sees, nothing lost over the config's window and at every row count up to its micro-batch.
+#    Otherwise it is refused, and the message names the shape, what the record lacks and the command to run. There is no
+#    warning mode and no override.
+#    • WHY 1,024: the most keys at which no shape measured loses anything on the stock kernel. MiMo's is off at the next
+#      count measured, 8,192 (0.967 for 1, from 128 rows on at a spread of 4). FLOOR_KEYS has the readings.
+#    • CONFIGS SHARE IT: a config with the same model and split, a shorter window or a smaller micro-batch boots on
+#      another's pass. A run that FAILED at 512 rows still proves the row counts that held, so C3's cap needs no new run.
+#    • A BUNDLE REBUILT in the same directory has no record: another commit or build time makes the old one void. So does
+#      another tolerance or other spreads in the gate.
+#    • EVERYTHING THAT BOOTS A CONFIG IS HELD TO IT: the server, a swap, a hot secondary, --parity (--against-bundle's
+#      too), --slot-sweep, --session-history-gate and --probe-context, whose larger rungs are refused as failed boots past
+#      the measured window. --stream-gate and --ppl-gate load a model without LLMVP's backend and are not.
+#    • NOT ASKED: a config with flash attention off, and a bundle without CUDA (the Mac's).
 #
 # ── C3. WHEN IT FAILS ────────────────────────────────────────────────
 # If the covered list has the shape and it takes no position bias, the bundle was built from a tree without our change:
@@ -1105,9 +1128,11 @@
 #   NOT ON THE DEFAULT BUNDLE'S TREE (fork-b11372): those tests take the CPU's own kernel as the truth, and that tree's
 #   sums in half precision too (upstream mended it in #29810, later). There C2 is the check: its truth is a double sum.
 # • THEN: rebuild the bundle, run C2 on it before it is installed, then its own gates (S3's stream gate, --ppl-gate), add
-#   the shape to the list in C1 and to COVERED in onboarding/attention_gate.py (a test holds the two together).
-# OR CAP THE ROWS until it is extended: model.n_ubatch bounds every path. --attention-gate --config <cfg> --ubatch 8
-# says whether 8 pass. On MiMo's shape and the stock kernel 8 pass to 122,880 keys and not to 150,016, and 16 only to
+#   the shape to the list in C1 and to COVERED in onboarding/attention_gate.py (a test holds the two together). Installed
+#   by moving its directory, it keeps its record; built again under its installed name, it needs C2 again to boot.
+# OR CAP THE ROWS until it is extended: model.n_ubatch bounds every path. The run that failed has recorded which row counts
+# hold, the refused boot names the most, and a config that states that n_ubatch boots. --attention-gate --config <cfg>
+# --ubatch 8 measures 8 alone. On MiMo's shape and the stock kernel 8 pass to 122,880 keys and not to 150,016, and 16 only to
 # 32,768, so the price is high: a prompt read in batches of 8. resources.batched_prefill_chunk bounds the streams'
 # prompts only, not head reads or images. A streamed config cannot take the cap: S5 (rule R4) holds its n_ubatch at 512.
 # =============================================================================

@@ -24,7 +24,11 @@ until then it was NOT SERVED). NOT SERVED now means one of two things, and the l
 attention kernel for the shape, or the bundle's tree has no flash attention that takes a position bias.
 
 Exit 0 PASSED · 1 FAILED or NOT SERVED · 2 no verdict (not a CUDA bundle, flash attention off, the probe did not run,
-or --device cpu, which proves the probe and says nothing about the card). The record goes to --out as JSON.
+or --device cpu, which proves the probe and says nothing about the card).
+
+What a card run measured is recorded in the bundle's own directory (<bundle>/attention_gate.json,
+inference/attention_record.py), and a config does not boot without a pass there for its shapes on its cards (the
+operator, 2026-12-25). The whole run, every reading in it, goes to --out as well.
 
 The card must have room for the operation (1 to 3 GiB): stop LLMVP first. It covers the text model. A drafter reads a
 window of 2,048 keys; a vision encoder's attention has no mask and is not measured here (C1 lists its shapes).
@@ -39,28 +43,29 @@ import math
 import shutil
 import subprocess
 import sys
-from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Sequence
 
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script
     sys.path.insert(0, str(HERE.parent))
-from inference import gguf_sizes  # noqa: E402
+from inference.attention_record import (  # noqa: E402
+    SPREADS,
+    TOLERANCE,
+    CannotRun,
+    Record,
+    Shape,
+    asked_of,
+    has_cuda,
+)
 from onboarding._gate import worker_env  # noqa: E402
-from onboarding.gguf_geometry import read_dims  # noqa: E402
 
 PROBE_SOURCE = HERE / "attention_probe.cpp"
 #: Probes and records: beside the expert packer's encoder, outside the repo.
 WORK = Path.home() / "tmp" / "attention_gate"
 
-#: How far an output may be from the truth: V = 1's from 1, random V's from the double-precision sum (relative).
-#: Patched, the worst of MiMo's shape was 0.0014 and 0.0007; the fault reads 0.12 to 0.89 (2026-12-25, RTX 3090).
-TOLERANCE = 0.02
-#: The attention logits' standard deviation: uniform to peaked.
-SPREADS = (0, 1, 2, 4)
 #: The first key count probed; then it doubles up to the window.
 FIRST_KEYS = 8192
 #: The CUDA kernel's stride: the KV cache is read in whole blocks of this many keys (fattn-common.cuh).
@@ -77,22 +82,8 @@ KERNEL_WITH_BIAS = (
     "fattn-tile.cuh, which sums in half precision and which our trees do not change"
 )
 
-#: Architectures whose position bias the probe builds as their graph does: a table over the distance, a sink's logit
-#: taken off it, a zero sink (the trees' src/models/inkling2.cpp and inkling2-loop.cpp, 2026-12-25). Another
-#: architecture with such a table gets no verdict until its graph has been read.
-BIASED_BY_DISTANCE = ("inkling2", "inkling2_loop")
 
-#: Architectures whose graph lets a query see only the keys its indexer picks (attention.indexer.top_k) and its
-#: sliding window, read in the trees' src/models/{deepseek41,glm-dsa}.cpp, 2026-12-25. Another architecture with an
-#: indexer is probed at its whole window until its graph has been read.
-PICKS_ITS_KEYS = ("deepseek41", "glm-dsa")
-
-
-class CannotRun(RuntimeError):
-    """The gate can give no verdict; the message says why."""
-
-
-def served_by(shape: "Shape") -> str:
+def served_by(shape: Shape) -> str:
     """Who computes the shape in the trees our bundles are built from, for a reader; no verdict rests on it."""
     if shape.bias_reach:
         return f"NOT covered: a position bias takes {KERNEL_WITH_BIAS}"
@@ -112,31 +103,6 @@ class Verdict(str, Enum):
 
 
 @dataclass(frozen=True)
-class Shape:
-    """One kind of attention in the model, as one card computes it."""
-
-    key_length: int
-    value_length: int
-    query_heads: int
-    key_heads: int
-    #: the most keys one query sees
-    keys: int
-    #: the values are a view of the keys' first dimensions (MLA)
-    values_in_keys: bool
-    #: the distances its position bias tells apart; 0: it takes none
-    bias_reach: int
-
-    def name(self) -> str:
-        extra = ", values inside the keys" if self.values_in_keys else ""
-        if self.bias_reach:
-            extra += f", a position bias over {self.bias_reach:,} distances"
-        return (
-            f"{self.key_length}/{self.value_length}, {self.query_heads} query and {self.key_heads} key heads a card, "
-            f"up to {self.keys:,} keys{extra}"
-        )
-
-
-@dataclass(frozen=True)
 class Reading:
     """One line of the probe: every output of one key count, row count and spread. ``worst`` is V = 1's largest
     distance from 1; infinite where an output was not finite."""
@@ -153,8 +119,13 @@ class Reading:
     def worst(self) -> float:
         return max(abs(self.lowest - 1.0), abs(self.highest - 1.0))
 
-    def within(self, tolerance: float = TOLERANCE) -> bool:
-        return self.worst <= tolerance and self.rel_err <= tolerance
+    @property
+    def off(self) -> float:
+        """The farthest from the truth, V = 1's and random V's."""
+        return max(self.worst, self.rel_err)
+
+    def within(self) -> bool:
+        return self.off <= TOLERANCE
 
 
 @dataclass(frozen=True)
@@ -164,98 +135,6 @@ class Result:
     verdict: Verdict
     why: str
     readings: tuple[Reading, ...] = ()
-
-
-# ── the shapes, from the header ──────────────────────────────────────────────
-
-
-def model_header(path: str) -> tuple[dict, dict[str, list[int]]]:
-    """The model's keys and its tensors' dimensions by name, of the whole split set (one part alone may hold only one
-    of the two)."""
-    kv: dict = {}
-    dims: dict[str, list[int]] = {}
-    for part in gguf_sizes.split_parts(path):
-        part_kv, tensors = read_dims(part)
-        if "general.architecture" in part_kv:
-            kv = part_kv
-        dims |= {name: shape for name, _type, shape in tensors}
-    if not kv:
-        raise CannotRun(f"{path}: no part names general.architecture")
-    return kv, dims
-
-
-def model_shapes(
-    kv: Mapping[str, Any], dims: Mapping[str, Sequence[int]], window: int, cards: int
-) -> dict[Shape, int]:
-    """Every different attention in the model and how many layers have it, by the header (a hybrid's recurrent layers
-    carry the same head counts and are in the number). ``cards`` is how many cards share a layer's heads (tensor
-    split; 1 otherwise)."""
-    arch = kv["general.architecture"]
-
-    def key(name: str, default: Any = None) -> Any:
-        return kv.get(f"{arch}.{name}", default)
-
-    layers = int(key("block_count"))
-
-    def per_layer(value: Any, what: str) -> list:
-        if not isinstance(value, list):
-            return [value] * layers
-        if len(value) < layers:
-            raise CannotRun(
-                f"{arch}: {what} has {len(value)} entries for {layers} layers"
-            )
-        return value
-
-    query = per_layer(key("attention.head_count"), "head_count")
-    keyed = key("attention.head_count_kv")
-    keyed = query if keyed is None else per_layer(keyed, "head_count_kv")
-    embedding = int(key("embedding_length"))
-    key_length = key("attention.key_length")
-    value_length = key("attention.value_length")
-    sliding = int(key("attention.sliding_window") or 0)
-    # one flag a layer; a period or no pattern leaves the layer kinds to llama.cpp's code, so every layer then counts
-    # as one that sees the whole window
-    pattern = key("attention.sliding_window_pattern")
-    windowed = (
-        [bool(x) for x in per_layer(pattern, "sliding_window_pattern")]
-        if isinstance(pattern, list) and sliding
-        else [False] * layers
-    )
-    picked = key("attention.indexer.top_k") if arch in PICKS_ITS_KEYS else None
-    in_keys = bool(key("attention.key_length_mla"))
-    # the bias table of a layer is [numbers a distance, distances]
-    reach = {
-        int(name.split(".")[1]): int(shape[1])
-        for name, shape in dims.items()
-        if name.endswith(".attn_rel_bias.weight")
-    }
-    if reach and arch not in BIASED_BY_DISTANCE:
-        raise CannotRun(
-            f"{arch}: its attention takes a position bias, and nobody has read how its graph gives it to the operation "
-            "(BIASED_BY_DISTANCE in onboarding/attention_gate.py)"
-        )
-    out: Counter = Counter()
-    for layer in range(layers):
-        hq, hk = int(query[layer] or 0), int(keyed[layer] or 0)
-        if not hq or not hk:
-            continue  # a layer without attention (a recurrent one that says so)
-        dk = int(key_length or embedding // hq)
-        dv = int(value_length or embedding // hq)
-        seen = window
-        if windowed[layer]:
-            dk = int(key("attention.key_length_swa") or dk)
-            dv = int(key("attention.value_length_swa") or dv)
-            seen = min(window, sliding)
-        elif picked:
-            seen = min(window, int(picked) + sliding)
-        # tensor split gives each card whole key heads; one that does not divide stays whole
-        part = cards if hk % cards == 0 and hq % cards == 0 else 1
-        out[
-            Shape(dk, dv, hq // part, hk // part, seen, in_keys, reach.get(layer, 0))
-        ] += 1
-    if not out:
-        raise CannotRun(f"{arch}: no layer states attention heads")
-    return dict(out)
 
 
 # ── what the config can produce ──────────────────────────────────────────────
@@ -283,24 +162,13 @@ def row_counts(micro_batch: int) -> list[int]:
     return out + [micro_batch]
 
 
-def cards_sharing_a_layer(model: Any) -> int:
-    """How many cards a layer's heads are cut over: tensor split's, by its stated proportions."""
-    if model.split_mode != "tensor":
-        return 1
-    if not model.tensor_split:
-        raise CannotRun(
-            "model.split_mode is tensor with no model.tensor_split, so the config does not say over how many cards"
-        )
-    return sum(1 for share in model.tensor_split if float(share) > 0)
-
-
 # ── the probe ────────────────────────────────────────────────────────────────
 
 
 def bundle_manifest(bundle: Path) -> dict:
     """The manifest of a CUDA bundle whose sources a commit names."""
     manifest = json.loads((bundle / "manifest.json").read_text())
-    if not (bundle / "lib" / "libggml-cuda.so").exists():
+    if not has_cuda(bundle):
         raise CannotRun(
             f"{bundle.name} has no CUDA backend: the fault is CUDA's (Metal sums in float, reference.yaml C1)"
         )
@@ -391,9 +259,9 @@ def judge(
         )
     off = [x for x in readings if not x.within()]
     if not off:
-        worst = max(readings, key=lambda x: max(x.worst, x.rel_err))
+        worst = max(readings, key=lambda x: x.off)
         why = (
-            f"all {len(readings)} readings within {TOLERANCE}; the worst is {max(worst.worst, worst.rel_err):.4f}, "
+            f"all {len(readings)} readings within {TOLERANCE}; the worst is {worst.off:.4f}, "
             f"at {worst.keys:,} keys and {worst.rows} rows"
         )
         return Result(shape, layers, Verdict.PASSED, why, tuple(readings))
@@ -403,6 +271,14 @@ def judge(
         f"from {first.keys:,} keys and {first.rows} rows on"
     )
     return Result(shape, layers, Verdict.FAILED, why, tuple(readings))
+
+
+def cells(readings: Sequence[Reading]) -> dict[tuple[int, int], float]:
+    """(keys, rows) -> the farthest any output was from the truth, over the spreads: what the bundle's record keeps."""
+    out: dict[tuple[int, int], float] = {}
+    for x in readings:
+        out[x.keys, x.rows] = max(x.off, out.get((x.keys, x.rows), 0.0))
+    return out
 
 
 def remedy(shape: Shape) -> str:
@@ -509,15 +385,13 @@ def run(a: argparse.Namespace) -> int:
     m = load_named_config(a.config).model
     if m.flash_attn_type == "off":
         raise CannotRun(f"{a.config} turns flash attention off (model.flash_attn_type)")
-    window = min(m.n_ctx, m.model_max_context or m.n_ctx)
-    micro_batch = a.ubatch or min(m.n_ubatch, m.n_batch, m.n_ctx)
     try:
-        kv, dims = model_header(str(m.path))
+        asked = asked_of(m, a.ubatch)
     except OSError as exc:
         raise CannotRun(f"{a.config}: the model's header: {exc}") from exc
-    shapes = model_shapes(kv, dims, window, cards_sharing_a_layer(m))
+    shapes, window, micro_batch = asked.shapes, asked.window, asked.micro_batch
     print(
-        f"{a.config}: {kv['general.architecture']}, a stream's window {window:,}, micro-batch {micro_batch}"
+        f"{a.config}: {asked.architecture}, a stream's window {window:,}, micro-batch {micro_batch}"
     )
     if a.shapes:
         for shape, layers in shapes.items():
@@ -529,23 +403,29 @@ def run(a: argparse.Namespace) -> int:
         raise CannotRun(str(exc)) from exc
     manifest = bundle_manifest(bundle)
     print(f"bundle {bundle} @ {manifest['commit'][:12]}")
+    record = Record(bundle, manifest)  # one that does not read is said before the run
     probe, device_name, results = build_probe(bundle), "", []
     for shape, layers in shapes.items():
         name, result = measure(probe, a.device, shape, layers, micro_batch)
         device_name = name or device_name
         results.append(result)
+        if a.device == "cuda" and result.readings:
+            # shape by shape: a run that breaks off keeps what it measured
+            record.add(name, shape, cells(result.readings))
     verdict = overall(results, a.device)
     print(report(results))
     out = a.out or WORK / f"{a.config}_{dt.datetime.now():%Y%m%d_%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    record = {
+    whole = {
         "config": a.config, "model": str(m.path), "bundle": str(bundle), "tree_commit": manifest["commit"],
         "device": device_name, "window": window, "micro_batch": micro_batch, "tolerance": TOLERANCE,
         "at": dt.datetime.now().isoformat(timespec="seconds"), "verdict": verdict.value,
         "results": [asdict(r) for r in results],
     }  # fmt: skip
-    out.write_text(json.dumps(record, indent=1) + "\n")
+    out.write_text(json.dumps(whole, indent=1) + "\n")
     on = f" on {device_name}" if device_name else ""
+    if a.device == "cuda" and any(r.readings for r in results):
+        print(f"recorded in {record.path}, where the boot looks")
     print(
         f"ATTENTION GATE {verdict.value}{on}: {a.config}, bundle {bundle.name} @ {manifest['commit'][:12]}  ({out})"
     )
@@ -581,7 +461,9 @@ def build_parser() -> argparse.ArgumentParser:
         default="cuda",
         help="cpu proves the probe, not the card: no verdict",
     )
-    ap.add_argument("--out", type=Path, help=f"the JSON record (default under {WORK})")
+    ap.add_argument(
+        "--out", type=Path, help=f"the whole run as JSON (default under {WORK})"
+    )
     return ap
 
 

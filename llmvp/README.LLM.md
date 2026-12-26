@@ -46,6 +46,8 @@ uv run llmvp.py --stream-gate --model-set none --model X.gguf --bundle NEW   # g
 uv run llmvp.py --parity --config CFG --bundle NEW --against-bundle TRUSTED --no-judge
 uv run llmvp.py --attention-gate --config CFG --bundle NEW   # CUDA: long-context attention loses nothing (reference.yaml C1-C3)
 ```
+On CUDA the attention gate comes first: it records its result in the bundle's directory (`attention_gate.json`), and a
+config whose shapes have no pass there does not boot, `--parity` included.
 
 ## BENCHMARKING / DEMONSTRATION TESTING
 ```bash

@@ -19,6 +19,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    PrivateAttr,
     field_validator,
     model_validator,
 )
@@ -1775,6 +1776,15 @@ class Config(_StrictSection):
     resources: ResourcesConfig
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    # The file it was loaded from, by its stem, which is the name every door
+    # takes (load_config and load_named_config set it); model.name is shared
+    # between variants. "" for a config built from a mapping.
+    _file_stem: str = PrivateAttr(default="")
+
+    @property
+    def file_stem(self) -> str:
+        return self._file_stem
+
     # Named alternate static-head personas (see PersonaConfig): the batched
     # engine pins each one's head. "default" is implicit —
     # prompt.persona_file / knowledge.tokens_bin — and may be omitted from (or
@@ -2815,10 +2825,12 @@ def _resolve_raw_config(
     return raw_cfg, base_name, overridden
 
 
-def _build_config(raw_cfg: dict) -> Config:
+def _build_config(raw_cfg: dict, file_stem: str = "") -> Config:
     """Validate a resolved raw dict (Config drops the documentation-only keys
-    itself)."""
-    return Config(**raw_cfg)
+    itself), read from the file of that stem."""
+    config = Config(**raw_cfg)
+    config._file_stem = file_stem
+    return config
 
 
 def load_named_config(name: str, *, root: Optional[Path] = None) -> Config:
@@ -2841,7 +2853,7 @@ def load_named_config(name: str, *, root: Optional[Path] = None) -> Config:
             base_name,
             ", ".join(overridden) or "(none)",
         )
-    return _build_config(raw_cfg)
+    return _build_config(raw_cfg, cfg_path.stem)
 
 
 def load_config(path: Optional[Path] = None) -> Config:
@@ -2894,7 +2906,7 @@ def load_config(path: Optional[Path] = None) -> Config:
         # It never overrides a path that resolves — a machine whose config is
         # correct is untouched — so this is a fallback, not a policy, and
         # configs stay the single statement of WHICH weights a model uses.
-        config = _build_config(raw_cfg)
+        config = _build_config(raw_cfg, cfg_path.stem)
         set_config(config)
         return config
     except Exception as exc:

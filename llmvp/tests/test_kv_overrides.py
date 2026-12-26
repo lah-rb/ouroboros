@@ -60,12 +60,14 @@ def test_ouro_llama_takes_what_the_loads_pass(monkeypatch):
     from inference import llama_compat
     from inference.backends.llama_cpp_backend import LlamaCppBackend
     from inference.tokenizer import _create_llama_tokenizer
-    from conftest import make_config
+    from conftest import FakeBundle, make_config
 
     OuroLlama, seen = _ouro_llama_recording(monkeypatch)
     monkeypatch.setattr(llama_compat, "llama_class", lambda: OuroLlama)
     monkeypatch.setattr(
-        llama_compat, "ouro_module", lambda: SimpleNamespace(Model=compat.Model)
+        llama_compat,
+        "ouro_module",
+        lambda: SimpleNamespace(Model=compat.Model, loaded=FakeBundle),
     )
     monkeypatch.setattr(OuroLlama, "_build_context", lambda self: None)
     cfg = make_config(
