@@ -939,9 +939,10 @@ def test_two_copies_become_one_again_with_convert(packed, monkeypatch):
 
 def test_an_unpack_names_the_trunk_it_would_delete(packed, monkeypatch):
     """A copied pack directory still records the first one's trunk: --free must not reach it."""
+    shutil.copytree(packed.trunk, packed.root / "trunk2")
     args = _unpack_args(packed, "--free")
     args[args.index(packed.trunk)] = packed.root / "trunk2"
-    with pytest.raises(Refused, match="trunk2"):
+    with pytest.raises(Refused, match="its trunk is .*, not .*trunk2"):
         _call(monkeypatch, *args)
 
 
