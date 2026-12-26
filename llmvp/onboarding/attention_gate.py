@@ -196,9 +196,8 @@ def model_shapes(
     keyed = key("attention.head_count_kv")
     keyed = query if keyed is None else per_layer(keyed, "head_count_kv")
     embedding = int(key("embedding_length"))
-    key_length, value_length = key("attention.key_length"), key(
-        "attention.value_length"
-    )
+    key_length = key("attention.key_length")
+    value_length = key("attention.value_length")
     sliding = int(key("attention.sliding_window") or 0)
     # one flag a layer; a period or no pattern leaves the layer kinds to llama.cpp's code, so every layer then counts
     # as one that sees the whole window

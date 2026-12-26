@@ -5,6 +5,7 @@ it judges what the probe says. The card run is the operator's; nothing here comp
 from __future__ import annotations
 
 import json
+import math
 import re
 import struct
 import subprocess
@@ -310,8 +311,9 @@ def test_one_reading_past_the_tolerance_fails_the_shape(bad):
 def test_a_value_that_is_not_finite_fails():
     lines = _output(MIMO, 1).splitlines()
     lines[-1] = json.dumps({"spread": 4, "keys": 65536, "rows": 1, "finite": False})
-    result = ag.judge(MIMO, 1, 1, ag.read_probe("\n".join(lines))[1])
-    assert result.verdict is Verdict.FAILED
+    readings = ag.read_probe("\n".join(lines))[1]
+    assert readings[-1].worst == readings[-1].rel_err == math.inf
+    assert ag.judge(MIMO, 1, 1, readings).verdict is Verdict.FAILED
 
 
 @pytest.mark.parametrize("cut", ["last", "twice"])
@@ -530,6 +532,7 @@ def test_the_probe_is_compiled_with_the_headers_of_the_bundles_own_commit(
     git("commit", "-q", "-m", "a")
     commit = git("rev-parse", "HEAD")
     header.write_text("// later\n")
+    git("commit", "-q", "-a", "-m", "b")
     bundle = tmp_path / "b"
     (bundle / "lib").mkdir(parents=True)
     (bundle / "lib" / "libggml-cuda.so").write_text("")
