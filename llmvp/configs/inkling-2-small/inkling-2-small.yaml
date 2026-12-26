@@ -77,7 +77,9 @@ model:
   swa_full: true  # see the header: required by the head swap and the turn checkpoints on a hybrid
   reasoning_head_swap: true
   unreasoned_turns: as_decoded
-  ouro_bundle: moe-stream-ds41
+  # moe-stream-split since 2026-12-26, when the rig's moe-stream-ds41 bundle was retired for the one streaming bundle.
+  # Not gated on it: this model's weights were deleted on 2026-12-18.
+  ouro_bundle: moe-stream-split
   moe_stream: true
   moe_stream_slots: 17  # the most that fit at 114,688 (see the header); 18 would leave card 0 ~420 MiB under a desktop that swings 400
   moe_stream_io_threads: 8

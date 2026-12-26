@@ -57,7 +57,10 @@ model:
   # this model it costs nothing: MLA with a sparse indexer, no sliding-window layers, so there is no window to keep
   # whole. (S3's warning is for SWA models, whose full-size caches do not fit beside the slots.)
   swa_full: true
-  ouro_bundle: moe-stream-ds41
+  # moe-stream-split since 2026-12-26 (moe-stream-ds41 before): one streaming bundle serves every streamed config on the
+  # rig (the operator, that day). Its tree holds every commit of the older one, plus the split, the attention fix and
+  # the runtime lean. On it, the attention gate passes and the plain stream gate is identical.
+  ouro_bundle: moe-stream-split
   moe_stream: true
   # 8 = the experts a token uses: the minimum. ~807 MiB a card a slot (tree's tool).
   moe_stream_slots: 8

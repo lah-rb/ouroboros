@@ -57,7 +57,9 @@ model:
   n_batch: 512
   n_ubatch: 512
   swa_full: false
-  ouro_bundle: moe-stream-ds41
+  # Measured on moe-stream-ds41, retired on 2026-12-26 for the one streaming bundle, which the line names now so that
+  # the file names a bundle that exists; nothing above was measured on it.
+  ouro_bundle: moe-stream-split
   moe_stream: true
   moe_stream_slots: 31  # 358 MiB a card each; card 0 keeps 690 MiB at 112k (since the per-seq-stream fix)
   moe_stream_io_threads: 8

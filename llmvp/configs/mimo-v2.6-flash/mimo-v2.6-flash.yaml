@@ -38,7 +38,10 @@ model:
   n_batch: 512
   n_ubatch: 512
   swa_full: false
-  ouro_bundle: moe-stream-ds41
+  # moe-stream-split since 2026-12-26 (moe-stream-ds41 before): one streaming bundle serves every streamed config on the
+  # rig (the operator, that day). Its tree holds every commit of the older one, plus the split, the attention fix and
+  # the runtime lean. On it, the attention gate passes and the plain stream gate is identical.
+  ouro_bundle: moe-stream-split
   moe_stream: true
   moe_stream_slots: 58  # 2026-12-03 sweep (the October tree): 32 -> 9.6, 48 -> 12.2, 58 -> 13.1 tok/s generation at 112k; to be re-read on this tree before its arm
   moe_stream_io_threads: 8

@@ -51,7 +51,9 @@ model:
   n_ubatch: 512
   # MLA + KDA, no sliding window: nothing for swa_full to keep
   swa_full: false
-  ouro_bundle: moe-stream-ds41
+  # moe-stream-split since 2026-12-26, when the rig's moe-stream-ds41 bundle was retired for the one streaming bundle.
+  # Not gated on it: this model's weights were deleted on 2026-12-07.
+  ouro_bundle: moe-stream-split
   moe_stream: true
   # S6 (2026-12-06; ~/tmp/glm53_onboarding/sweep): 307 MiB a card a slot, ~21 MiB a card per 1k of context.
   # 48 slots at 114,688: prompt read 62.1 tok/s, generation 7.32 tok/s exact (512 tokens after a 4.9k prompt),

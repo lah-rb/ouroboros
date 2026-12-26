@@ -1,4 +1,4 @@
-# ── Qwen 3.8 27B on the CUDA rig, TENSOR split + DFlash2 drafter on the meta-gather bundle (2026-12-21) ──
+# ── Qwen 3.8 27B on the CUDA rig, TENSOR split + DFlash2 drafter (2026-12-21; on the default bundle since 2026-12-26) ──
 # qwen3.8-27b-cuda on a TENSOR split, which this drafter needs the fix in dev/llama_bindings/meta_gather/ for.
 # Bundle fork-b11372-gather = fork-b11372 + the meta backend's gather of row-split sources for per-row ops and
 # GET_ROWS (branch meta-gather, e0f0e17ca + the test 4f5158b5c); without it this drafter aborts at its first
@@ -18,7 +18,10 @@ extends: qwen3.8-27b-cuda
 model:
   name: "qwen3.8-27b-cuda-tensor"
   split_mode: tensor
-  ouro_bundle: fork-b11372-gather
+  # No ouro_bundle since 2026-12-26: the default bundle (plain-b13358) carries the gather this file needs. The operator,
+  # that day, of the paused polish arm that runs on this file: "The polish arm asks a different question, so it is safe
+  # to have it run on the new bundle". Parity against fork-b11372-gather passed and the attention gate passes at
+  # 262,144 keys (dev/llama_bindings/RESULTS.md, "One plain bundle"). The scheme below is the old bundle's.
   # Measured 2026-12-21 with `llmvp.py --draft-scheme qwen3.8-27b-cuda-tensor --streams 1,2 --blocks 0,1,2,3,4`
   # (/mnt/rockolmo2/dflash2_tsplit/draft_scheme_tensor_gather/), end to end: one asker 82.7 tok/s against 67.5
   # plain in the same run (layer split + drafter [4, 4]: 67.0); two askers 106.1 against 100.0 plain (layer
