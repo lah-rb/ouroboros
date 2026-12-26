@@ -506,3 +506,22 @@ def test_a_context_is_made_for_the_logits_its_seats_ask_for(monkeypatch, seats, 
     monkeypatch.setattr(be, "_pool_size", seats)
     monkeypatch.setattr(be, "_batched_seq_map", lambda: SimpleNamespace(n_seq_max=seats + 16))  # fmt: skip
     assert be._load_options()[1]["n_outputs_max"] == want
+
+
+@pytest.mark.parametrize("off", [{"prompt_cards": 2}, {"prompt_sum_ordered": 1}], ids=["cards", "sum"])  # fmt: skip
+def test_a_loader_that_sweeps_otherwise_is_refused_after_the_load(monkeypatch, gguf, tmp_path, off):  # fmt: skip
+    be, _ = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters={**LOADED, **off})  # fmt: skip
+    with pytest.raises(TiersRefused, match=next(iter(off))):
+        be._create_primary_instance()
+
+
+def test_the_shape_is_asked_before_the_load(monkeypatch, tmp_path):
+    """gpt-oss's kind on this machine's cards, as the backend reads them."""
+    from core import resident_models
+
+    path = write_moe(tmp_path / "biased.gguf", biases=True)
+    extra = {"path": str(path), "moe_stream": True, "moe_stream_slots": 6, "split_mode": "tensor"}  # fmt: skip
+    monkeypatch.setattr(resident_models, "gpu_devices", lambda: [{"name": "CUDA0"}, {"name": "CUDA1"}])  # fmt: skip
+    monkeypatch.setattr(llama_compat, "llama_class", lambda: pytest.fail("a load"))
+    with pytest.raises(TiersRefused, match="biases"):
+        B.LlamaCppBackend(make_config(model_extra=extra))._create_primary_instance()
