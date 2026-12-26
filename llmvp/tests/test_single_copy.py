@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -743,6 +744,36 @@ def test_an_unpack_cut_off_at_any_step_loses_nothing_and_resumes(
             assert not list(box.out.glob("*.part"))
             left = {p.name for d in (box.pack, box.trunk) for p in d.iterdir()}
             assert (left == {"single_copy.lock"}) == bool(more)
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="Linux only")
+def test_the_encoder_ends_with_the_run_that_started_it(tmp_path, encoder):
+    """kill -9 on the run left moe_pack writing into the very file the next run wrote and stamped."""
+    os.mkfifo(tmp_path / "part")
+    cmd = [str(encoder), "--unpack", "x.pack", "0", "1", "34", "1", "1", "3", str(tmp_path / "part"), "0", "1", "34"]  # fmt: skip
+    run = subprocess.Popen(
+        [sys.executable, "-c", f"import subprocess; p = subprocess.Popen({cmd!r}); print(p.pid, flush=True); p.wait()"],
+        stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    pid = int(run.stdout.readline())
+
+    def alive() -> bool:
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # fmt: skip
+        except OSError:
+            return False
+
+    time.sleep(0.3)
+    assert alive()
+    run.kill()
+    run.wait()
+    until = time.monotonic() + 5
+    while alive() and time.monotonic() < until:
+        time.sleep(0.02)
+    left = alive()
+    if left:
+        os.kill(pid, 9)
+    assert not left
 
 
 def _flip(path: Path, at: int) -> None:
