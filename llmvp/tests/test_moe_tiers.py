@@ -115,6 +115,8 @@ def test_the_loader_is_told_counts_a_layer(gguf):
     assert tier_environment(moe_tiers.plan(m)) == dict(zip(SWITCHES, ("10", "0", "3")))
     # said once: the card slots of a model with a store go by their own switch
     assert "moe_stream_slots" not in model_options(m)
+    m = make_config(model_extra=stated(gguf, card=2)).model
+    assert "moe_stream_slots" not in model_options(m)
 
 
 # ── what the schema refuses ──────────────────────────────────────────────────
