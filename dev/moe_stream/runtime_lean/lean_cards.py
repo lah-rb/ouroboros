@@ -154,8 +154,12 @@ class Loaded:
         self.ctx.memory_seq_rm(dst, -1, -1)
         self.ctx.memory_seq_cp(src, dst, 0, end)
         first, last = self.ctx.memory_seq_pos_min(dst), self.ctx.memory_seq_pos_max(dst)
-        if last != end - 1 or first > (max(0, end - self.window) if self.window else 0):
-            raise RuntimeError(f"the fork at {end} holds positions {first} to {last}: the window's cells before it are gone (a smaller --block)")
+        # What the token at ``end`` can see through a standard sliding window (llama-hparams.h, is_masked_swa: a key p0 is masked for a
+        # query p1 when p1 - p0 >= n_swa): the keys from end - window + 1 on. Until 2026-12-26 this asked for one position more, the one at
+        # end - window, which the model never reads and the cache does not keep: a fork taken at its past's head holds exactly the rest.
+        need = max(0, end - self.window + 1) if self.window else 0
+        if last != end - 1 or first > need:
+            raise RuntimeError(f"the fork at {end} holds positions {first} to {last} and its first token sees from {need}: the window's cells are gone")
 
 
 def cards_mib() -> list:
