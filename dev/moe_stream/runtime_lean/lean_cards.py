@@ -22,8 +22,8 @@ then ONE TOKEN A PASS at the lean). At every probed position p, on forks of the 
     LL  a leaned token over the leaned past: staying at the lean  LE  a leaned token over the exact past: a session stepping up
   and two floors: EE' the exact read's own logits at p (the same model by another route: reordered arithmetic), and LL' the leaned session's own
   logits at p (LL again from other slots: a leaned token is one draw of what happened to be loaded). A leaned fork starts --warm tokens earlier,
-  one at a time at the lean, as read_conditions.py's do and for its reason. The two pasts are read in blocks and forked at once, inside the
-  window of a sliding-window cache.
+  one at a time at the lean, as read_conditions.py's do and for its reason. The two pasts are read up to a fork's start and forked there, at their head, so that
+  a sliding-window cache still holds the fork's window (2026-12-26: read a block ahead, MiMo's forks lost theirs once its cache had gone round).
 
 THE RULE FOR "DOES NOT HARM" (written before any reading on the cards; do not change it after one). D(x) = KL(EE || x) at a position, exact;
 the OPEN positions are those where EE gives its top token under 0.99. A ratio is of two conditions' medians over the open positions, with a
@@ -250,29 +250,47 @@ def span(a) -> int:
     m.feed(E, 0, n0)
     m.set(a.lean)
     m.feed(L, 0, n0)
-    rows, t0 = [], time.time()
-    for lo in range(n0, end, a.block):
-        hi = min(end, lo + a.block)
-        here = [p for p in probes if lo <= p < hi]
+    # Every fork is taken AT ITS PAST'S HEAD (2026-12-26). A sliding-window cache gives a sequence's cells away once they are behind its
+    # window (llama-kv-cache.cpp, find_slot: a cell masked for its own sequence is free), so a fork taken behind the head lost its window
+    # as soon as the cache had gone round: on MiMo, whose window is 128, the fork at 11,734 held 7 positions after 1,280 leaned tokens,
+    # where the pasts had been read a block of 256 ahead and forked afterwards. Now the two pasts are read up to a fork's start, forked,
+    # and read on: the exact past in pieces of at most --every tokens, the leaned one a token a pass as before.
+    rows, t0, head, saved, doc = [], time.time(), n0, n0, None
+    for p in probes:
+        at = p - a.warm
+        if at < head:
+            raise SystemExit(f"--every {a.every} must be more than --warm {a.warm}: a leaned fork would start behind its past's head")
         m.set(0.0)
-        exact = m.feed(E, lo, hi, keep=here)
+        m.feed(E, head, at)
         m.set(a.lean)
-        leaned = m.feed(L, lo, hi, one_by_one=True, keep=here)
-        for p in here:
-            got = {"EE'": exact[p], "LL'": leaned[p]}
-            for name, lean, src in (("EE", 0.0, E), ("EL", 0.0, L), ("LL", a.lean, L), ("LE", a.lean, E)):
-                m.set(lean)
-                at = p - (a.warm if lean else 0)
-                m.fork(src, F, at)
-                got[name] = m.feed(F, at, p + 1, one_by_one=True, keep=(p,))[p]
-            lp = {k: logp(got[k]) for k in KINDS}
-            w = int(m.ids[p + 1])
-            rows.append({"pos": p, "leaned": p + 1 - n0, "top": float(np.exp(lp["EE"].max())), "first": {k: int(lp[k].argmax()) for k in KINDS},
-                         "written": {k: float(lp[k][w]) for k in KINDS}, "kl": {k: kl(lp["EE"], lp[k]) for k in KINDS if k != "EE"}})  # fmt: skip
-        doc = {"config": a.config or a.model, "split": m.split, "lean": a.lean, "warm": a.warm, "prompt": n0, "n_vocab": n_vocab, "complete": hi == end, "rows": rows}
-        Path(a.out).write_text(json.dumps(doc))
-        el = time.time() - t0
-        print(f"  {hi - n0}/{end - n0} tokens, {len(rows)} positions, {el / 60:.1f} min, about {el / 60 * (end - hi) / (hi - n0):.1f} left", flush=True)
+        m.feed(L, head, at, one_by_one=True)
+        got = {}
+        for name, src in (("LL", L), ("LE", E)):
+            m.set(a.lean)
+            m.fork(src, F, at)
+            got[name] = m.feed(F, at, p + 1, one_by_one=True, keep=(p,))[p]
+        m.set(0.0)
+        m.feed(E, at, p)
+        m.set(a.lean)
+        m.feed(L, at, p, one_by_one=True)
+        for name, src in (("EE", E), ("EL", L)):
+            m.set(0.0)
+            m.fork(src, F, p)
+            got[name] = m.feed(F, p, p + 1, one_by_one=True, keep=(p,))[p]
+        m.set(0.0)
+        got["EE'"] = m.feed(E, p, p + 1, keep=(p,))[p]
+        m.set(a.lean)
+        got["LL'"] = m.feed(L, p, p + 1, one_by_one=True, keep=(p,))[p]
+        head = p + 1
+        lp = {k: logp(got[k]) for k in KINDS}
+        w = int(m.ids[p + 1])
+        rows.append({"pos": p, "leaned": p + 1 - n0, "top": float(np.exp(lp["EE"].max())), "first": {k: int(lp[k].argmax()) for k in KINDS},
+                     "written": {k: float(lp[k][w]) for k in KINDS}, "kl": {k: kl(lp["EE"], lp[k]) for k in KINDS if k != "EE"}})  # fmt: skip
+        if head - saved >= a.block or p == probes[-1]:
+            doc = {"config": a.config or a.model, "split": m.split, "lean": a.lean, "warm": a.warm, "prompt": n0, "n_vocab": n_vocab, "complete": p == probes[-1], "rows": rows}
+            Path(a.out).write_text(json.dumps(doc))
+            el, saved = time.time() - t0, head
+            print(f"  {head - n0}/{end - n0} tokens, {len(rows)} positions, {el / 60:.1f} min, about {el / 60 * (end - head) / (head - n0):.1f} left", flush=True)
     m.close()
     return verdict(doc)
 
@@ -348,7 +366,7 @@ def main() -> int:
     ap.add_argument("--lean", type=float, default=1.0, help="span: the session's lean")
     ap.add_argument("--leaned", type=int, default=6144, help="span: tokens written one a pass at the lean")
     ap.add_argument("--every", type=int, default=8, help="span: a position in so many")
-    ap.add_argument("--block", type=int, default=256)
+    ap.add_argument("--block", type=int, default=256, help="span: tokens between two writes of the record")
     ap.add_argument("--warm", type=int, default=4)
     a = ap.parse_args()
     if a.what == "verdict":
