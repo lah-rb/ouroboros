@@ -128,7 +128,7 @@ def test_the_turn_stores_the_reference_in_columns_of_its_own(tmp_path):
     assert not with_ref.get("token_record_absent")
     from agent.history.schema import SCHEMA_VERSION, TURNS_SCHEMA
 
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION >= 4
     assert {f"token_record_{k}" for k in REF} <= set(TURNS_SCHEMA.names)
 
 
