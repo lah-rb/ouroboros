@@ -81,7 +81,7 @@ uv run ouroboros.py start --working-dir /path [--max-cycles 50] [-v]
                          [--history full|metrics|off]
 
 # All-in-one: load YAML config, run pre_create hooks, create mission, run post_create hooks
-uv run ouroboros.py mission create --mission_config ops_demo
+uv run ouroboros.py mission create --mission_config game_challenge
 ```
 
 | Flag | Description |
@@ -184,7 +184,7 @@ uv run ouroboros.py blueprint [--format pdf|md] [--output <dir>]
 Instead of passing many CLI flags, declare a mission in a YAML file:
 
 ```bash
-uv run ouroboros.py mission create --mission_config ops_demo   # missions/ops_demo.yaml
+uv run ouroboros.py mission create --mission_config game_challenge   # missions/game_challenge.yaml
 uv run ouroboros.py mission create --mission_config ./missions/ops_demo.yaml
 uv run ouroboros.py mission create --mission_config ops_demo --working-dir /other  # CLI overrides YAML
 ```
