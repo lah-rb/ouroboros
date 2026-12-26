@@ -1,8 +1,8 @@
 // Pack one layer's MXFP4 expert weights for expert streaming (2026-11-29, step 25 in README.md). Lossless.
 //
 //   moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format> (<gguf part> <data offset> <axis> <col bytes>){n_weights}
-//   moe_pack --verify <the same arguments>
-//   moe_pack --unpack <the same arguments, a gguf part named - where that weight is not wanted>
+//   moe_pack --verify <the same arguments>        in both, a gguf part named - is a weight to pass over
+//   moe_pack --unpack <the same arguments>
 //
 // --verify writes nothing: it reads the pack FILE back, decodes every piece of every expert and compares it with the
 // GGUF's bytes. The encoder's own check runs on the pieces in memory, before they are written; this one is what must
@@ -466,8 +466,9 @@ int main(int argc, char ** argv) {
     std::vector<uint32_t> axis(n_w), col(n_w);
     for (uint32_t w = 0; w < n_w; w++) {
         const char * part = argv[8 + 4 * w];
-        fd[w] = unpack && strcmp(part, "-") == 0 ? -1 : open(part, unpack ? O_WRONLY : O_RDONLY);
-        if (fd[w] < 0 && !(unpack && strcmp(part, "-") == 0)) die(part);
+        const bool pass = (verify || unpack) && strcmp(part, "-") == 0;
+        fd[w] = pass ? -1 : open(part, unpack ? O_WRONLY : O_RDONLY);
+        if (fd[w] < 0 && !pass) die(part);
         src_off[w] = strtoull(argv[9 + 4 * w], nullptr, 10);
         axis[w]    = (uint32_t) atoi(argv[10 + 4 * w]);
         col[w]     = (uint32_t) atoi(argv[11 + 4 * w]);

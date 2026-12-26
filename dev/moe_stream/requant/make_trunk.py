@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """A model's always-on part in other types, as a trunk beside the pack of its experts (reference.yaml S12). CPU only.
 
-    make_trunk.py --source DIR --pack DIR --work DIR --name NAME --types FILE --base TYPE [--imatrix FILE] --bin DIR [--threads 12]
+    make_trunk.py [--source DIR] --pack DIR --work DIR --name NAME --types FILE --base TYPE [--imatrix FILE] --bin DIR [--threads 12]
 
-1. WORK/original/   the trunk of the source as it is (onboarding/single_copy.py's write_trunk, checked on the disk against the GGUF)
+1. WORK/original/   the trunk of the source as it is (onboarding/single_copy.py's write_trunk, checked on the disk against the GGUF). Without --source the pack is a
+                    single copy (llmvp.py --single-copy) and the trunk it was made with is taken as it lies: no whole GGUF is needed, and WORK/original is not made
 2. WORK/dense.gguf  its tensors alone as one plain GGUF: llama-quantize refuses a trunk
-3. WORK/NAME/       llama-quantize over 2 with --tensor-type-file, and the tensors put back under 1's own headers
+3. WORK/NAME/       llama-quantize over 2 with --tensor-type-file, and the tensors put back under 1's own headers. The pack's manifest lists it from then on
+                    (--single-copy record), so that unpack --free does not take the pack from under it
+
+2 and what llama-quantize writes stay in WORK: with 3 that is the always-on part's size once and the new one's twice. dense.gguf serves the next candidate too.
 
 A trunk loads with the pack and needs no second copy of the experts, so each candidate costs its always-on part's bytes: 12 to 18 GB on MiMo-V2.6-Pro, not the 56 GB a whole
 part 7 takes. The chosen one becomes a model of its own with split/variant.py. WORK/original scores as the reference and the control.
@@ -81,6 +85,19 @@ def original(source: Path, pack: Path, out: Path) -> list:
     return [out / s.name for s in shards]
 
 
+def of_single_copy(pack: Path) -> list:
+    """The parts of the trunk a finished single copy was made with, as they were verified."""
+    m = S.pack_manifest(pack)
+    if "single_copy" not in m:
+        raise S.Refused(f"{pack}: not a single copy, so its always-on part is in the model's GGUF: name it with --source")  # fmt: skip
+    sc = S.finished(pack, m)
+    parts = [(Path(sc["trunk"]) / n, s["trunk"]) for n, s in sc["shards"].items()]
+    for path, rec in parts:
+        if not S.is_recorded(path, rec):
+            raise S.Refused(f"{path}: not the file that was verified")
+    return [path for path, _ in parts]
+
+
 def plain(kv: bytes, count: int) -> tuple:
     """The metadata of one ordinary file: without the part's numbers, and without a trunk's lists (write_trunk puts them last)."""
     at = kv.find(S._string(ELIDED_NAMES))
@@ -104,14 +121,17 @@ def dense(trunk: list, out: Path) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    for k in ("source", "pack", "work", "types", "bin"):
+    for k in ("pack", "work", "types", "bin"):
         ap.add_argument(f"--{k}", type=Path, required=True)
+    ap.add_argument("--source", type=Path, help="the whole GGUF's directory; without it the pack is a single copy")  # fmt: skip
     ap.add_argument("--name", required=True)
     ap.add_argument("--base", required=True)
     ap.add_argument("--imatrix", type=Path)
     ap.add_argument("--threads", type=int, default=12)
     a = ap.parse_args()
-    trunk = original(a.source, a.pack, a.work / "original")
+    S.pack_manifest(a.pack)  # hours of work end in its list
+    trunk = original(a.source, a.pack, a.work / "original") if a.source else of_single_copy(a.pack)  # fmt: skip
+    a.work.mkdir(parents=True, exist_ok=True)
     whole = dense(trunk, a.work / "dense.gguf")
     out, made = a.work / a.name, a.work / f"dense-{a.name}.gguf"
     if out.exists():
@@ -134,6 +154,7 @@ def main() -> None:
             k = kinds.setdefault(f"{old.type}->{t.type}", [0, 0])
             k[0] += 1
             k[1] += t.extent
+    S.record(a.pack, out)
     print(json.dumps({"trunk": str(out), "bytes": sum(p.stat().st_size for p in out.iterdir()), "ggml types, tensors, bytes": kinds}))  # fmt: skip
 
 

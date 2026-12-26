@@ -10,7 +10,7 @@
     control          the original again, micro-batch 512 and four slots more                 12
     score:NAME       WORK/NAME, a trunk of make_trunk.py                                     6
 
-C is the model's exact config: its model, bundle, slots and ouro_env (the pack among them). The matrix is made with a micro-batch of 4,096, eight chunks of 512 tokens at once: every
+C is the model's exact config: its model (a single copy's trunk is one), bundle, split mode, layers on the cards, slots and ouro_env (the pack among them). The matrix is made with a micro-batch of 4,096, eight chunks of 512 tokens at once: every
 expert is then read once a micro-batch, and the cards are the limit (98 tok/s; 23 at 512). A step recorded in DIR is passed over; DIR/scores/*.npz is what table.py reads. Before every load: both cards empty, port
 8008 silent, and the RAM cache's size with 8 GiB more truly free (S10; the model's own page cache is dropped first).
 """
@@ -33,7 +33,7 @@ sys.path[:0] = [str(LLMVP), str(HERE.parent / "split")]
 
 import rung4 as R  # noqa: E402
 from core.config import load_named_config  # noqa: E402
-from onboarding._gate import worker_env  # noqa: E402
+from onboarding._gate import split_flags, split_options, worker_env  # noqa: E402
 
 MATRIX_BATCH = 4096
 
@@ -44,6 +44,9 @@ class Bench:
         self.model = load_named_config(a.config).model
         self.env = {**worker_env(), **self.model.ouro_env}
         self.want = float(self.model.ouro_env.get("LLAMA_MOE_STREAM_RAM_CACHE_GB", 0)) + 8  # fmt: skip
+        m = self.model
+        self.layers = 99 if m.n_gpu_layers < 0 else m.n_gpu_layers
+        self.split = {"split": m.split_mode, "tensor_split": m.tensor_split}
         self.child: subprocess.Popen | None = None
         self.scores = a.dir / "scores"
         self.scores.mkdir(exist_ok=True)
@@ -96,7 +99,7 @@ class Bench:
         env = {**self.env, "LD_LIBRARY_PATH": f"{tool.parent}:{self.env['LD_LIBRARY_PATH']}"}  # fmt: skip
         part = self.dir / "matrix.part.gguf"
         said = self.run(
-            [tool, "-m", self.model.path, "-f", self.dir / "calibration.txt", "-o", part, "--parse-special", "-ngl", 99, "-sm", "tensor", "-ts", "1,1",
+            [tool, "-m", self.model.path, "-f", self.dir / "calibration.txt", "-o", part, "--parse-special", "-ngl", self.layers, *split_flags(**self.split),
              "-fa", "on", "-c", 512, "-b", MATRIX_BATCH, "-ub", MATRIX_BATCH, "--moe-stream-cache", f"{self.model.moe_stream_slots}s",
              "--moe-stream-io-threads", self.model.moe_stream_io_threads, "--moe-stream-direct", "-lv", 4],
             self.dir / "imatrix.log", env, 90,
@@ -104,13 +107,15 @@ class Bench:
         os.replace(f"{part}.experts.tsv", f"{out}.experts.tsv")
         os.replace(part, out)
         chunks = re.search(r"computing over (\d+) chunks", said)
-        print(f"imatrix: {int(chunks[1]) * 512 if chunks else '?'} tokens; {(re.findall(r'Final estimate[^\n]*', said) or [''])[-1]}")  # fmt: skip
+        final = re.findall(r"Final estimate[^\n]*", said) or [""]
+        print(f"imatrix: {int(chunks[1]) * 512 if chunks else '?'} tokens; {final[-1]}")
 
     def score(self, what: str, out: Path, model, slots: int, *args) -> None:
         if out.exists():
             print(f"{out.stem}: recorded already")
             return
-        cmd = [sys.executable, "-u", HERE / "score.py", what, "--model", model, "--bundle", self.model.ouro_bundle, "--slots", slots, "--out", out, *args]  # fmt: skip
+        placement = json.dumps({"n_gpu_layers": self.layers, **split_options(**self.split)})  # fmt: skip
+        cmd = [sys.executable, "-u", HERE / "score.py", what, "--model", model, "--placement", placement, "--bundle", self.model.ouro_bundle, "--slots", slots, "--out", out, *args]  # fmt: skip
         said = self.run(cmd, self.dir / f"{out.stem}.log", self.env, 30)
         print(f"{out.stem}: {said.strip().splitlines()[-1][:300]}", flush=True)
 

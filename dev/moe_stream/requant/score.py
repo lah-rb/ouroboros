@@ -10,7 +10,7 @@ the doubled </think> and the cut answers of qwen3.8-27b's IQ4_XS build; these pl
 log-probabilities are kept in DIR (about 6 GB for MiMo's 26 chunks); without it they are what the arm is compared with. Written a position: the text, the chunk, both
 negative log-likelihoods, KLD(reference || arm), both first choices, the probability of each end token.
 
-The loader's environment comes from the caller, which sets no lean. --cpu: no card, for a rehearsal on a small MoE.
+--placement: ouro's model options for the cards, as JSON (bench.py gives the config's); without it, all layers under tensor split. The loader's environment comes from the caller, which sets no lean. --cpu: no card, for a rehearsal on a small MoE.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "llmvp"))
 
-from onboarding._gate import split_options  # noqa: E402
 from ouro_llama import _lib  # noqa: E402
 from ouro_llama.core import Batch, Context, Model  # noqa: E402
 
@@ -50,8 +49,8 @@ QUESTIONS = (
 
 def load(a, seqs: int, ub: int) -> tuple:
     _lib.load(a.bundle)
-    cards = {} if a.cpu else {"moe_stream_direct": True, **split_options("tensor")}
-    m = Model(a.model, {"moe_stream": True, "moe_stream_slots": a.slots, "moe_stream_io_threads": a.io_threads, "n_gpu_layers": 0 if a.cpu else 99, **cards})  # fmt: skip
+    cards = {"n_gpu_layers": 0} if a.cpu else {"moe_stream_direct": True, **json.loads(a.placement)}  # fmt: skip
+    m = Model(a.model, {"moe_stream": True, "moe_stream_slots": a.slots, "moe_stream_io_threads": a.io_threads, **cards})  # fmt: skip
     how = {"n_threads": a.threads, "n_threads_batch": a.threads} if a.cpu else {"flash_attn": "on"}  # fmt: skip
     c = Context(m, {"n_ctx": max(2048, ub), "n_batch": ub, "n_ubatch": ub, "n_seq_max": seqs, "kv_unified": True, "swa_full": False, **how})  # fmt: skip
     return m, c
@@ -190,6 +189,7 @@ def main() -> None:
         s.add_argument("--io-threads", type=int, default=8)
         s.add_argument("--threads", type=int, default=12)
         s.add_argument("--cpu", action="store_true")
+        s.add_argument("--placement", default='{"n_gpu_layers": 99, "split_mode": "tensor", "tensor_split": [1.0, 1.0]}')  # fmt: skip
         if name == "answers":
             s.add_argument("--questions", type=Path, help="one a line")
             s.add_argument("--most", type=int, default=600, help="tokens an answer")

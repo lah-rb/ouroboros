@@ -7,10 +7,10 @@ The procedure is step S12 of `llmvp/configs/reference.yaml`; this file has the c
 | 1 | `texts.py --config C --calibration FILE ... --score FILE:CHUNKS ... --out DIR` | `calibration.txt`, `score.json`; refuses shared text |
 | 2 | `bench.py --config C --dir DIR imatrix` | *cards*; `matrix.gguf`, `matrix.gguf.experts.tsv` |
 | 3 | `matrix.py clean DIR/matrix.gguf DIR/clean.gguf` | leaves out tensors whose input was all zero |
-| 4 | `make_trunk.py --source GGUF_DIR --pack PACK --work WORK --name NAME --types types/attn_q5_k.txt --base TYPE --imatrix DIR/clean.gguf --bin TREE/build/bin` | one a candidate; CPU |
+| 4 | `make_trunk.py [--source GGUF_DIR] --pack PACK --work WORK --name NAME --types types/attn_q5_k.txt --base TYPE --imatrix DIR/clean.gguf --bin TREE/build/bin` | one a candidate; CPU |
 | 5 | `bench.py --config C --dir DIR --trunks WORK answers ref control score:NAME ...` | *cards*; `DIR/scores/*.npz` |
 | 6 | `table.py DIR [--size ARM=PATH] [--pair ARM:OTHER]` | each arm against the control |
-| 7 | `../split/variant.py --source GGUF_DIR --trunk WORK/NAME --out NEW_DIR` | the chosen one as a model of its own; the original's pack serves it |
+| 7 | `../split/variant.py (--source GGUF_DIR \| --pack PACK) --trunk WORK/NAME --out NEW_DIR` | the chosen one as a model of its own; the original's pack serves it |
 
 `matrix.py compare A B` holds two passes over the same tokens together: the check of a matrix, since the pass's own perplexity says nothing.
 C is the model's exact config. The tree needs branch `imatrix-streamed` (in `split` from `bade45310`): before it, `llama-imatrix` under tensor split computed something else without a word.
@@ -50,5 +50,5 @@ LLMVP's slot sweep at 114,688, 512 generated tokens, one run each (tok/s):
 
 ## Not known
 
-- **These scripts have not run on the cards in this form.** They are the bench's of 2026-12-23, made general. `table.py` reproduces its table from its scores and `matrix.py clean` its matrix byte for byte; `texts.py`, `score.py` and `make_trunk.py` were rehearsed on small models on the CPU; `bench.py` was not run.
+- **These scripts have not run on the cards in this form.** They are the bench's of 2026-12-23, made general. `table.py` reproduces its table from its scores and `matrix.py clean` its matrix byte for byte; `texts.py`, `score.py` and `make_trunk.py` were rehearsed on small models on the CPU; `bench.py` was not run (until 2026-12-26 it did not even start on the venv's Python 3.11). It places the model as the config says since then, for one that takes no tensor split.
 - A part made from the original weights in place of Q8_0, and how a requantised part does on a real task.

@@ -888,9 +888,12 @@
 #          --model <the variant's part 1> --name <its name> --out llmvp/split_placements
 #    Then M7's part `variant`. On 2026-12-23 it passed: each model's member refused the other's rig by name, and LLMVP
 #    ran a 2,048-token turn at 8.41 tok/s (7.54 on the Q8_0 part, another text).
-# • WITH THE EXPERTS IN THE PACK ONLY (S2) steps 3 and 6 lack their source: make_trunk.py and variant.py read whole
-#   GGUFs. Run --single-copy unpack first (without --free: the pack and its trunks stay), and never unpack --free while
-#   a variant's trunk is in use: it deletes the pack that trunk needs, and the manifest does not know of it.
+# • WITH THE EXPERTS IN THE PACK ONLY (S2) no step needs the whole GGUF. The config's model.path is the trunk's part 1,
+#   and steps 1, 2 and 4 read that with the pack; step 3 is make_trunk.py without --source. Step 6 is then only a
+#   config: the trunk it wrote (WORK/NAME) as model.path, the same LLAMA_MOE_STREAM_PACKED. A whole GGUF of the
+#   variant, for a split's member, comes from variant.py with --pack in place of --source.
+# • THE PACK'S MANIFEST LISTS ITS VARIANT TRUNKS: make_trunk.py records what it makes, and --single-copy unpack --free
+#   is refused by name while one is listed (--single-copy record | forget for one made earlier, moved or deleted).
 # • NOT KNOWN: a variant made from the original weights in place of Q8_0, and how a variant does on a tier arm
 #   (the first one was running on 2026-12-24).
 # =============================================================================

@@ -17,7 +17,7 @@ does not fit the machine twice (Kimi K3.1 Pro: a 1,509 GB GGUF):
       EVERY layer is verified against the GGUF and every trunk part is written before the first shard is DELETED.
       Destructive: run it on the operator's word, per model.
 
-    llmvp.py --single-copy unpack --pack DIR --trunk DIR --out DIR [--free] [--plan]
+    llmvp.py --single-copy unpack --pack DIR --trunk DIR --out DIR [--free [--and-variants]] [--plan]
       The way back, with no download: the ORIGINAL shards, byte for byte, from the pack and the trunk, on the CPU. A
       shard takes its name in --out only when its sha256, read back from the disk, is the one the manifest has for the
       source's. Without --free nothing is deleted: the model is then here twice, and the manifest no longer says the
@@ -26,11 +26,17 @@ does not fit the machine twice (Kimi K3.1 Pro: a 1,509 GB GGUF):
       model is an ordinary GGUF, --out has a record of its source (single_copy_unpacked.json), and pack or convert can
       start over. Interrupted anywhere, the same command goes on. --plan reads headers and file sizes only and prints
       the disk each step needs; a run that does not fit is refused before it writes. Run check first: a damaged file is
-      found when its shard's turn comes, not before. Stop whatever serves the trunk, and mind that a requantised trunk
-      made for the same pack (dev/moe_stream/requant/make_trunk.py) is not in the manifest and loses its experts.
+      found when its shard's turn comes, not before. Stop whatever serves the trunk.
+
+    llmvp.py --single-copy record | forget --pack DIR --variant DIR
+      A VARIANT TRUNK is the always-on part in other types beside the same pack (configs/reference.yaml S12). The
+      manifest lists those that need this pack: dev/moe_stream/requant/make_trunk.py records what it makes, record one
+      that was made earlier or moved (refused unless every part names this pack's heads), forget one that was deleted
+      (refused while its files are there). While one is listed, unpack --free is refused by name: the pack is all it has
+      of its experts. --and-variants does it all the same and says which trunks will hold no model any more.
 
     llmvp.py --single-copy check --pack DIR
-      Re-reads the pack, the trunk and the saved headers and compares their sha256 with the manifest: there is no
+      Re-reads the pack, the trunk, the saved headers and the listed variant trunks and compares their sha256 with the manifest: there is no
       second copy to notice.
 
 THE TRUNK is a real GGUF, one part a source shard under the shard's own name: the shard's metadata byte for byte,
@@ -73,7 +79,7 @@ from typing import Iterator, Protocol
 
 from inference.gguf_sizes import ELIDED_NAMES, SHARD, split_parts
 from onboarding import expert_pack
-from onboarding.gguf_geometry import R
+from onboarding.gguf_geometry import R, read_kv
 
 FORMAT = 3
 MXFP4 = 39  # ggml's type number
@@ -977,9 +983,37 @@ class Unpack(Run):
     stamp of the rebuilt file}}. A shard is in it once it is whole on the disk with the source's sha256.
     """
 
-    def __init__(self, pack: Path, trunk: Path, out: Path, free: bool, threads: int):
+    def __init__(
+        self,
+        pack: Path,
+        trunk: Path,
+        out: Path,
+        free: bool,
+        threads: int,
+        and_variants: bool = False,
+    ):
         super().__init__(pack, trunk, out, False, threads)
-        self.free = free
+        self.free, self.and_variants = free, and_variants
+
+    def orphans(self) -> list[str]:
+        """The listed variant trunks this run takes the experts from, a line each."""
+        return [
+            f"{d}: will hold no model: its {sum(f['size'] for f in v['files'].values()) / 1e9:.1f} GB are an always-on part "
+            f"whose experts are in {self.pack} only"
+            + ("" if Path(d).is_dir() else " (it is not at its place now)")
+            for d, v in self.m.get("variants", {}).items()
+            if self.free
+        ]
+
+    def keep_the_variants(self) -> None:
+        lines = self.orphans()
+        if lines and not self.and_variants:
+            raise Refused(
+                f"{self.pack}: variant trunks need this pack. {'; '.join(lines)}. --and-variants deletes the pack all "
+                f"the same; --single-copy forget drops one whose files are deleted"
+            )
+        for line in lines:
+            say(line)
 
     def load(self) -> None:
         m = json.loads(self.manifest_path.read_text())
@@ -1152,6 +1186,7 @@ class Unpack(Run):
             "trunk": str(self.trunk),
             "source": self.sc["source"],
             "shards": shards,
+            "variants_without_a_pack": list(self.m.get("variants", {})),
         }
         expert_pack.write_manifest(self.hold / UNPACKED, record)
         self.manifest_path.unlink()
@@ -1221,6 +1256,8 @@ def check(pack: Path) -> None:
             (Path(u["out"]) / n, {**v, "sha256": sc["shards"][n]["sha256"]})
             for n, v in u["shards"].items()
         ]
+    for d, v in m.get("variants", {}).items():
+        files += [(Path(d) / n, f) for n, f in v["files"].items()]
     bad = []
     for path, rec in files:
         good = path.exists() and path.stat().st_size == rec["size"]
@@ -1234,6 +1271,78 @@ def check(pack: Path) -> None:
             f"{len(bad)} files are not what was verified: {', '.join(bad)}. "
             f"Source: {json.dumps(sc['source'])}"
         )
+
+
+def trunk_files(pack: Path, m: dict, trunk: Path) -> dict:
+    """{part: its stamp and sha256} of ``trunk``, refused unless it names every expert of this pack at its place and
+    with the head of the pack file that holds it: what the loader asks of it."""
+    want = {
+        w["name"]: (w["offset"], int(layer))
+        for layer, r in m["layers"].items()
+        for w in r["weights"]
+    }
+    heads = {int(n): pack_head(pack / f"blk.{n}.pack") for n in m["layers"]}
+    parts = sorted(trunk.glob("*.gguf"))
+    named: set[str] = set()
+    for part in parts:
+        kv = read_kv(str(part))
+        for name, offset, head in zip(
+            kv.get(ELIDED_NAMES, []),
+            kv.get("moe_pack.elided.offset", []),
+            kv.get("moe_pack.elided.pack_head", []),
+        ):
+            at, layer = want.get(name, (None, None))
+            if layer is None or (offset, head) != (at, heads[layer]):
+                raise Refused(
+                    f"{part}: {name} is in another pack than {pack} (its place or its pack's head differs)"
+                )
+            named.add(name)
+    if not named:
+        raise Refused(f"{trunk}: no trunk there")
+    if named != set(want):
+        raise Refused(f"{trunk}: does not name {sorted(set(want) - named)[:3]}")
+    return {p.name: {**stamp(p), "sha256": sha256(p)} for p in parts}
+
+
+def pack_manifest(pack: Path) -> dict:
+    """The manifest of a pack a variant trunk may be made for."""
+    path = pack / "manifest.json"
+    if not path.exists():
+        raise Refused(f"{pack}: no manifest.json, so no pack")
+    m = json.loads(path.read_text())
+    if m.get("single_copy", {}).get("unpack", {}).get("freeing"):
+        raise Refused(f"{pack}: is being unpacked and deleted")
+    return m
+
+
+def record(pack: Path, trunk: Path) -> None:
+    """List a variant trunk in the pack's manifest."""
+    pack, trunk = pack.resolve(), trunk.resolve()
+    pack_manifest(pack)
+    with alone(pack):
+        m = pack_manifest(pack)
+        if str(trunk) == m.get("single_copy", {}).get("trunk"):
+            raise Refused(f"{trunk}: this single copy's own trunk, not a variant")
+        m.setdefault("variants", {})[str(trunk)] = {
+            "files": trunk_files(pack, m, trunk)
+        }
+        expert_pack.write_manifest(pack / "manifest.json", m)
+    say(f"{trunk}: listed in {pack} as a trunk that needs it")
+
+
+def forget(pack: Path, trunk: Path) -> None:
+    """Take a variant trunk that was deleted off the list."""
+    pack, trunk = pack.resolve(), trunk.resolve()
+    pack_manifest(pack)
+    with alone(pack):
+        m = pack_manifest(pack)
+        if str(trunk) not in m.get("variants", {}):
+            raise Refused(f"{pack}: no such variant: {trunk}")
+        if any(trunk.glob("*.gguf")):
+            raise Refused(f"{trunk}: its files are still there, and need this pack")
+        del m["variants"][str(trunk)]
+        expert_pack.write_manifest(pack / "manifest.json", m)
+    say(f"{trunk}: forgotten")
 
 
 def identify(a: argparse.Namespace) -> tuple[dict, HubSource | None]:
@@ -1283,17 +1392,21 @@ def unpack(a: argparse.Namespace) -> None:
         )
     if not dirs[0].is_dir():
         raise Refused(f"{dirs[0]}: no such directory")
-    run = Unpack(*dirs, a.free, a.threads)
+    if a.and_variants and not a.free:
+        raise Refused("--and-variants goes with --free: nothing else deletes a pack")
+    run = Unpack(*dirs, a.free, a.threads, a.and_variants)
     if a.plan:
         if not run.manifest_path.exists():
             raise Refused(f"{run.pack}: no manifest.json, so no single copy to unpack")
         run.load()
         run.read_headers()
-        return show(run)
+        show(run)
+        return print("".join(f"{line}\n" for line in run.orphans()), end="")
     with alone(run.pack):
         if not run.manifest_path.exists():
             return run.already()
         run.load()
+        run.keep_the_variants()
         run.read_headers()
         run.hold.mkdir(parents=True, exist_ok=True)
         run.go()
@@ -1303,7 +1416,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("command", choices=("pack", "convert", "check", "unpack"))
+    ap.add_argument(
+        "command", choices=("pack", "convert", "check", "unpack", "record", "forget")
+    )
     ap.add_argument("--pack", type=Path, required=True, help="the pack's directory")
     ap.add_argument("--trunk", type=Path, help="the trunk's directory (a new one)")
     ap.add_argument(
@@ -1332,7 +1447,21 @@ def main() -> None:
         help="convert: verify everything, then DELETE the GGUF's shards; unpack: DELETE each pack file and trunk part "
         "once the shards that need it are rebuilt and verified",
     )
+    ap.add_argument(
+        "--and-variants",
+        action="store_true",
+        help="unpack --free: delete the pack though variant trunks need it",
+    )
+    ap.add_argument(
+        "--variant", type=Path, help="record, forget: a variant trunk's directory"
+    )
     a = ap.parse_args()
+    if a.command in ("record", "forget"):
+        if a.variant is None:
+            raise Refused(f"{a.command} needs --variant")
+        return (record if a.command == "record" else forget)(a.pack, a.variant)
+    if a.variant is not None:
+        raise Refused(f"{a.command} takes no --variant")
     if a.command == "check":
         return check(a.pack.resolve())
     if a.command == "unpack":

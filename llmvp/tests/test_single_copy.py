@@ -1205,7 +1205,7 @@ def test_only_a_trunk_of_this_pack_is_recorded(kimi, monkeypatch):
     (other / part).unlink()  # a trunk that lacks a part cannot be loaded
     with pytest.raises(Refused, match="does not name"):
         _call(monkeypatch, *args, other)
-    with pytest.raises(Refused, match="its own trunk"):
+    with pytest.raises(Refused, match="own trunk, not a variant"):
         _call(monkeypatch, *args, box.trunk)
     with pytest.raises(Refused, match="no trunk"):
         _call(monkeypatch, *args, box.root)
@@ -1249,13 +1249,18 @@ def test_a_whole_gguf_of_the_variant_is_written_from_the_pack(kimi, monkeypatch)
         assert (whole / last).read_bytes()[new[name] :][:14] == (box.variant / last).read_bytes()[at:][:14]  # fmt: skip
 
 
-def test_a_whole_variant_from_a_damaged_pack_takes_no_name(kimi, monkeypatch):
+@pytest.mark.parametrize("layer, weight, part", [(0, 0, 1), (3, 2, 3)])
+def test_a_whole_variant_from_a_damaged_pack_takes_no_name(
+    kimi, monkeypatch, layer, weight, part
+):
+    """Part 1 is the source's, and its sha256 tells. Part 3 has no sha256 to be held to: its pack file has."""
     _make_trunk(kimi, monkeypatch)
-    path = kimi.pack / "blk.0.pack"
-    _flip(path, struct.unpack_from("<Q", path.read_bytes(), 8192)[0] + 200)
-    with pytest.raises(Refused, match="toy-00001"):
+    path, name = kimi.pack / f"blk.{layer}.pack", f"toy-0000{part}-of-00003.gguf"
+    at = struct.unpack_from("<Q", path.read_bytes(), 8192 + 2 * weight * 16)[0]
+    _flip(path, at + 200)
+    with pytest.raises(Refused, match=name):
         _split_variant(kimi, monkeypatch, kimi.variant)
-    assert not _ggufs(kimi.root / "whole")
+    assert name not in _ggufs(kimi.root / "whole")
 
 
 # ── the encoder's binary ─────────────────────────────────────────────

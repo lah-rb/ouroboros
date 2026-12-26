@@ -15,6 +15,7 @@ Format 3 (the default since 2026-12-03) is what the streaming loader's LLAMA_MOE
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -74,22 +75,19 @@ def tensors(model: Path) -> dict:
 
 
 def build_encoder() -> Path:
-    """moe_pack.cpp, compiled into BUILD."""
-    BUILD.mkdir(parents=True, exist_ok=True)
-    exe = BUILD / "moe_pack"
-    subprocess.run(
-        [
-            "g++",
-            "-O3",
-            "-march=native",
-            "-std=c++17",
-            "-o",
-            str(exe),
-            str(HERE / "moe_pack.cpp"),
-            "-lpthread",
-        ],
-        check=True,
-    )
+    """moe_pack.cpp, compiled into BUILD under a name that carries the hash of the source and the flags: checkouts with
+    different sources share the directory, and one's run never picks up the other's binary.
+    """
+    source = (HERE / "moe_pack.cpp").read_bytes()
+    flags = ["-O3", "-march=native", "-std=c++17"]
+    key = hashlib.sha256(source + b"\0" + " ".join(flags).encode()).hexdigest()[:16]
+    exe = BUILD / f"moe_pack-{key}"
+    if not exe.exists():
+        BUILD.mkdir(parents=True, exist_ok=True)
+        tmp = BUILD / f"{exe.name}.{os.getpid()}.tmp"
+        cmd = ["g++", *flags, "-x", "c++", "-", "-o", str(tmp), "-lpthread"]
+        subprocess.run(cmd, input=source, check=True)
+        os.replace(tmp, exe)
     return exe
 
 
@@ -163,8 +161,20 @@ def unpack_layer(
     """Write the layer's experts that lie in ``dest`` (a GGUF part that exists) at their places there, decoded from
     out/blk.<layer>.pack. ``ts`` is the whole layer: the pack is refused when it is not of these weights.
     """
-    ts = [(name, part if part == str(dest) else "-", *rest) for name, part, *rest in ts]
+    ts = _only(ts, dest)
     _encoder(exe, ["--unpack"], out / f"blk.{layer}.pack", layer, ts, 1, threads, fmt)
+
+
+def verify_part(
+    exe: Path, out: Path, layer: int, ts: list, threads: int, fmt: int, dest: Path
+) -> None:
+    """verify_layer for the layer's experts that lie in ``dest``; the others are passed over."""
+    ts = _only(ts, dest)
+    _encoder(exe, ["--verify"], out / f"blk.{layer}.pack", layer, ts, 1, threads, fmt)
+
+
+def _only(ts: list, dest: Path) -> list:
+    return [(name, part if part == str(dest) else "-", *r) for name, part, *r in ts]
 
 
 def write_manifest(path: Path, manifest: dict) -> None:
