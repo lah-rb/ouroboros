@@ -391,7 +391,8 @@ def world(tmp_path, monkeypatch):
     (bundle / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setenv("OURO_LLAMA_BACKENDS", str(bundle.parent))
     m = dict(path=str(model), n_ctx=65536, model_max_context=32768, n_batch=2048, n_ubatch=512, split_mode="tensor",
-             tensor_split=[1, 1], flash_attn_type="auto", ouro_bundle="patched")  # fmt: skip
+             tensor_split=[1, 1], flash_attn_type="auto", ouro_bundle="patched",
+             attention_error_accepted=None)  # fmt: skip
     w = SimpleNamespace(
         model=m, bundle=bundle, manifest=manifest, asked=[], out=tmp_path / "r.json"
     )
@@ -402,6 +403,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(
         C, "load_named_config", lambda name: SimpleNamespace(model=SimpleNamespace(**m))
     )
+    w.set = m.update  # another setting of the config's
     monkeypatch.setattr(ag, "build_probe", lambda b: Path("/probe"))
     assert _lib.resolve_bundle("patched") == bundle.resolve()
 
@@ -854,6 +856,161 @@ def test_a_write_that_breaks_off_leaves_the_record_as_it_was(world, monkeypatch)
         with pytest.raises(OSError, match="no space"):
             world.gate()
     assert (world.bundle / ar.RECORD_NAME).read_text() == before
+
+
+# ── a config that states the error it accepts ────────────────────────────────
+
+
+@pytest.mark.parametrize("bound, boots", [(None, False), (0.49, False), (0.5001, True), (0.6, True)])  # fmt: skip
+def test_a_stated_error_boots_what_was_measured_within_it(
+    world, boot, caplog, bound, boots
+):
+    """The stock run reads 0.4999 for 1 at the window: off by 0.5001."""
+    _stocked(world)
+    world.gate()
+    if boots:
+        with caplog.at_level("INFO", logger="llm-mvp"):
+            assert boot(attention_error_accepted=bound) == [boot.path]
+        said = [r.getMessage() for r in caplog.records if ar.STATED_BY in r.getMessage()]  # fmt: skip
+        assert len(said) == 1 and "0.5001" in said[0] and f"{bound}" in said[0]
+        return
+    with pytest.raises(ar.AttentionNotProven) as err:
+        boot(attention_error_accepted=bound)
+    text = str(err.value)
+    assert "off by up to 0.5001" in text and "to 64 rows" in text
+    assert (f"accepts {bound}" in text) is (bound is not None)
+
+
+def test_a_stated_error_does_not_stand_for_a_measurement(world, boot):
+    """No record, too short a window, too few rows, another card: refused, whatever is stated."""
+    with pytest.raises(ar.AttentionNotProven, match="there is no"):
+        boot(attention_error_accepted=0.99)
+    _stocked(world)
+    world.gate("--ubatch", "256")
+    assert boot(attention_error_accepted=0.99, n_ubatch=256) == [boot.path]
+    with pytest.raises(ar.AttentionNotProven, match="to 256 rows only"):
+        boot(attention_error_accepted=0.99)
+    with pytest.raises(ar.AttentionNotProven, match="to 32,768 keys only"):
+        boot(attention_error_accepted=0.99, n_ubatch=256, model_max_context=40000)
+    boot.cards = ["NVIDIA GeForce RTX 3060"]
+    with pytest.raises(ar.AttentionNotProven, match="no run of it on this card"):
+        boot(attention_error_accepted=0.99, n_ubatch=256)
+
+
+def test_no_stated_error_covers_a_value_that_is_not_finite(world, boot):
+    last = json.dumps({"spread": 4, "keys": 32768, "rows": 512, "finite": False})
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=0,
+        stdout="\n".join(_output(shape, n).splitlines()[:-1] + [last]),
+        stderr="",
+    )
+    world.gate()
+    with pytest.raises(ar.AttentionNotProven, match="not finite"):
+        boot(attention_error_accepted=0.99)
+
+
+def test_the_measured_error_is_the_least_a_measured_window_shows(world, boot):
+    """Two configs share a bundle: the longer one's run has no cell at the shorter one's window, and the next one it has
+    is worse. The shorter one's own run settles it."""
+    bad = {8192: 0.01, 16384: 0.022, 20480: 0.029, 32768: 0.06}
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=0,
+        stdout=_output(shape, n, lambda s, k, r: {"rel_err": bad[k]}),
+        stderr="",
+    )
+    world.gate()
+    short = dict(model_max_context=20480, attention_error_accepted=0.03)
+    with pytest.raises(ar.AttentionNotProven, match="0.0600 over 32,768 keys"):
+        boot(**short)
+    world.set(**short)
+    world.gate()
+    assert boot(**short) == [boot.path]
+
+
+def test_a_statement_nobody_needs_is_warned_of_and_boots(world, boot, caplog):
+    world.gate()
+    with caplog.at_level("INFO", logger="llm-mvp"):
+        assert boot() == [boot.path]
+        assert not [r for r in caplog.records if ar.STATED_BY in r.getMessage()]
+        assert boot(attention_error_accepted=0.3) == [boot.path]
+        # nothing is asked of a short window, or with flash attention off
+        assert boot(attention_error_accepted=0.3, model_max_context=1024)
+        assert boot(attention_error_accepted=0.3, flash_attn_type="off")
+    said = [r for r in caplog.records if ar.STATED_BY in r.getMessage()]
+    assert [r.levelname for r in said] == ["WARNING"] * 3
+    assert all("remove" in r.getMessage() for r in said)
+
+
+def test_the_mac_is_told_nothing_of_a_statement(world, boot, caplog):
+    """A config both machines read may need it on the other one."""
+    (world.bundle / "lib" / "libggml-cuda.so").unlink()
+    assert boot(attention_error_accepted=0.3) == [boot.path]
+    assert not [r for r in caplog.records if ar.STATED_BY in r.getMessage()]
+
+
+@pytest.mark.parametrize("bound", [0.02, 0.0, -1, 1.0, 5, float("nan"), float("inf"), True, "0.3"])  # fmt: skip
+def test_a_statement_that_accepts_nothing_or_everything_is_refused_at_load(
+    world, bound
+):
+    """At the tolerance or under it nothing is accepted; an error of 1 is all of the attention."""
+    from conftest import make_config
+
+    with pytest.raises(ValueError, match="attention_error_accepted"):
+        make_config(model_extra=world.model | {"attention_error_accepted": bound})
+
+
+@pytest.mark.parametrize(
+    "bound, stock, code, says",
+    [
+        (0.51, True, 1, ["GATE FAILED", "ACCEPTED", "0.5001", "0.51", "boots"]),
+        (0.4, True, 1, ["GATE FAILED", "NOT ACCEPTED", "0.5001", "0.4", "refused"]),
+        (0.3, False, 0, ["GATE PASSED", "NOT NEEDED", "remove"]),
+    ],
+)
+def test_the_gate_says_what_the_statement_covers(
+    world, capsys, bound, stock, code, says
+):
+    """The verdict and the exit code stay the ordinary tolerance's; the last line says both."""
+    if stock:
+        _stocked(world)
+    world.set(attention_error_accepted=bound)
+    assert world.gate() == code
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    for word in says:
+        assert word in last, word
+    assert ("NOT ACCEPTED" in last) is (bound == 0.4)
+
+
+def test_the_gate_says_nothing_of_a_statement_nobody_made_or_no_card_saw(world, capsys):
+    _stocked(world)
+    world.gate()
+    assert "ACCEPTED" not in capsys.readouterr().out
+    world.set(attention_error_accepted=0.6)
+    world.gate("--device", "cpu")
+    assert "ACCEPTED" not in capsys.readouterr().out
+
+
+def test_a_shape_with_no_kernel_is_not_accepted(world, capsys):
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=ag.UNSUPPORTED, stdout='{"unsupported": "no kernel"}\n', stderr=""
+    )
+    world.set(attention_error_accepted=0.9)
+    assert world.gate() == 1
+    assert "NOT ACCEPTED" in capsys.readouterr().out
+
+
+GEMMA_3060 = {  # keys -> the worst of the four spreads, 128 rows and up, the stock kernel on the 3060, 2026-12-25
+    8192: 0.0136, 16384: 0.0224, 20480: 0.0289, 32768: 0.0603, 49152: 0.3334}  # fmt: skip
+
+
+@pytest.mark.parametrize("name, window", [("gemma-4-12b-3060", 49152), ("gemma-4-12b-3060-vl", 20480)])  # fmt: skip
+def test_the_two_gemma_configs_state_just_above_what_was_measured(name, window):
+    """Resolved: the vl one extends the other and must not take its bound."""
+    model = NAMED(name).model
+    assert min(model.n_ctx, model.model_max_context) == window
+    measured = GEMMA_3060[window]
+    assert measured < model.attention_error_accepted < measured * 1.05
+    assert min(model.n_ubatch, model.n_batch) == 512  # uncapped
 
 
 def test_the_refusal_names_the_config_by_its_file(world, boot, tmp_path):
