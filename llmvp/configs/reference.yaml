@@ -547,6 +547,11 @@
 # the pack only and the rest in a trunk GGUF (its --help; the tree's patch and
 # what does not work on a trunk yet: dev/moe_stream/single_copy/README.md).
 # Such a pack is NOT superseded or rebuildable from disk: its manifest says so.
+# The way back needs no download: --single-copy unpack writes the original shards
+# again, byte for byte (each held to its source's sha256), beside the pack or,
+# with --free, in its place, a shard at a time. --plan first: near the end almost
+# the whole GGUF and one shard's pack are there together, so Kimi K3.1 Pro comes
+# back on the stripe only with its trunk on another drive.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
 # ON THE RIG ONE BUNDLE SERVES EVERY STREAMED MODEL since 2026-12-26: `moe-stream-split`, with a member or without one
@@ -883,6 +888,9 @@
 #          --model <the variant's part 1> --name <its name> --out llmvp/split_placements
 #    Then M7's part `variant`. On 2026-12-23 it passed: each model's member refused the other's rig by name, and LLMVP
 #    ran a 2,048-token turn at 8.41 tok/s (7.54 on the Q8_0 part, another text).
+# • WITH THE EXPERTS IN THE PACK ONLY (S2) steps 3 and 6 lack their source: make_trunk.py and variant.py read whole
+#   GGUFs. Run --single-copy unpack first (without --free: the pack and its trunks stay), and never unpack --free while
+#   a variant's trunk is in use: it deletes the pack that trunk needs, and the manifest does not know of it.
 # • NOT KNOWN: a variant made from the original weights in place of Q8_0, and how a variant does on a tier arm
 #   (the first one was running on 2026-12-24).
 # =============================================================================
