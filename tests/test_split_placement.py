@@ -338,7 +338,8 @@ def test_a_log_that_does_not_match_the_model_is_refused(model_dir, tmp_path):
 
 def test_the_width_is_the_experts_and_not_the_models(tmp_path):
     """Kimi K3.1 projects the hidden state (7,168) down to 3,584 before its experts and up again after them. What crosses
-    to the member, and what the loader logs, is what an expert takes; the file's n_embd is that (2026-12-26)."""
+    to the member, and what the loader logs, is what an expert takes; the file's n_embd is that (2026-12-26).
+    """
     narrow = D // 2
     d = tmp_path / "latent"
     d.mkdir()

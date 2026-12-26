@@ -32,7 +32,8 @@ THE PLACEMENT FILE (JSON, keys sorted, written the same way every time: the same
     format      "moe-split-placement/1"
     hash        "sha256:<hex>" of canonical_text(), below
     mode        "activations" (the member evaluates its experts) or "weights" (it serves their bytes)
-    model       architecture, name, fingerprint (below), n_expert, n_expert_used, n_embd, expert_layers,
+    model       architecture, name, fingerprint (below), n_expert, n_expert_used, n_embd (the experts' own
+                width, what crosses to the member; the embedding length on most models), expert_layers,
                 expert_bytes (one expert's bytes in each layer)
     budget      bytes (the member's budget), bytes_used, experts
     members     one entry a member: member (its index), experts, bytes, layers {"<block>": [expert ids, ascending]}
@@ -146,6 +147,22 @@ class Model:
     @property
     def n_embd(self) -> int:
         return int(self.key("embedding_length"))
+
+    @property
+    def expert_width(self) -> int:
+        """What an expert takes and gives, one number for the whole model: what crosses to a member and what the loader's
+        log records. The embedding length on most models; Kimi K3.1 projects down to half of it before its experts.
+        """
+        widths = set()
+        for ts in self.expert_tensors().values():
+            for t in ts:
+                # ggml's order: gate and up take [width, hidden], down gives [hidden, width]
+                widths.add(t.dims[1 if "ffn_down" in t.name else 0])
+        if len(widths) != 1:
+            raise ValueError(
+                f"the experts take or give {sorted(widths)}: a split carries one width"
+            )
+        return widths.pop()
 
     def expert_tensors(self) -> dict:
         """{block: [the tensors that carry the expert dimension]}: every ``blk.N.*_exps.*`` tensor."""
@@ -809,14 +826,14 @@ def build(
     if not cost:
         raise ValueError("the model has no routed-expert tensors")
     for log in logs:
-        if (log.n_expert, log.n_used, log.n_embd or model.n_embd) != (
+        if (log.n_expert, log.n_used, log.n_embd or model.expert_width) != (
             model.n_expert,
             model.n_expert_used,
-            model.n_embd,
+            model.expert_width,
         ):
             raise ValueError(
-                f"{log.path}: experts / used / n_embd {log.n_expert} / {log.n_used} / {log.n_embd} are not the "
-                f"model's {model.n_expert} / {model.n_expert_used} / {model.n_embd}"
+                f"{log.path}: experts / used / width {log.n_expert} / {log.n_used} / {log.n_embd} are not the "
+                f"model's {model.n_expert} / {model.n_expert_used} / {model.expert_width}"
             )
         if set(log.layers) != set(cost):
             raise ValueError(
@@ -872,7 +889,7 @@ def document(
             "fingerprint_method": FINGERPRINT_METHOD,
             "n_expert": model.n_expert,
             "n_expert_used": model.n_expert_used,
-            "n_embd": model.n_embd,
+            "n_embd": model.expert_width,
             "expert_layers": sorted(cost),
             "expert_bytes": {str(b): c for b, c in cost.items()},
         },
