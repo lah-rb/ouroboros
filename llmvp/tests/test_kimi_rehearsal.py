@@ -91,6 +91,8 @@ def _load(
         rows.astype(np.float16).tofile(root / name / f"t.{arm}.f16")
         arms.append({"text": "t", "arm": arm, "sha256": sha, "ms": list(ms), "tok_s": 2.0, "counted": counted or {}, "written": [0, 1],
                      "split": {"before": {}, "after": {"follow": {"swaps": swaps}}}, "rows": f"t.{arm}.f16", "n_vocab": 3})  # fmt: skip
+    if last is not None:
+        arms[-1]["counted"] = last
     doc = {
         "arms": arms,
         "prompts": [],
@@ -141,6 +143,7 @@ def test_the_following_set_is_read_against_the_first_windows_fixed_one(
 ):
     rows = np.array([[3.0, 1, 0], [0, 2.0, 1]])
     _load(tmp_path / "one", "today", ("x", "x"), rows)
+    # its third exact arm found a warm store: `follows` has none, so it does not count
     # its third exact arm found a warm store: `follows` has none, so it does not count
     _load(tmp_path / "one", "tiers", ("x", "x", "x"), rows, names=("exact", "exact.2", "exact.3"), counted={"misses": 200}, last={"misses": 20})  # fmt: skip
     _load(tmp_path / "two", "follows", ("x", "x"), rows, counted={"misses": 190}, ms=[250.0, 250.0], swaps=3)  # fmt: skip
