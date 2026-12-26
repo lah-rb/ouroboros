@@ -695,8 +695,9 @@
 #   then `tier resume --serve <variant>`. The arm keeps its label, workspace
 #   and clock, and its row's `served` names every config that served it.
 # • Re-running an arm label archives its last workspace (`ouroboros.py mission
-#   clean`). One that a batch, a flight key or the ladder cites is refused, and
-#   the arm does not start: archive it yourself first, with --even-cited.
+#   clean`) when nothing but its own finished batch cites it. One that another
+#   batch, a flight key or the ladder cites is refused, and the arm does not
+#   start: archive it yourself first, with --even-cited.
 # • Watch a long silent turn with peek before calling it stuck.
 # • THE SINGLE-SESSION BUILD TURN MUST FIT WITH ROOM, not only fit (2026-12-24). MiMo-V2.6-Pro's judged lean-1 arm
 #   (tier_20261202-111805) fitted by about 5,000 tokens: a 6,961-token prompt and 102,528 generated, of 114,688. The

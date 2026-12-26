@@ -1803,7 +1803,7 @@ class TierRun:
             from agent.cleanup.aside import Held, set_aside
 
             try:
-                archived = set_aside(work, starting=self.base)
+                archived = set_aside(work, starting=self.base, arm=config)
             except Held as held:
                 self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
                 self.log(f"  NOT STARTED — {work} holds an earlier mission:")

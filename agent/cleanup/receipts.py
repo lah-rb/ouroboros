@@ -6,7 +6,9 @@ machine knob OUROBOROS_RUNS). Append only, mode 0600, one JSON object a line:
 
   begin   {event, id, at, mission_id, action: "archive"|"delete", workspace,
            workspace_before, agent_dir, token_records, archive, command,
-           overrides, items, bytes, elsewhere}
+           overrides, items, bytes, elsewhere, cited_by_own_batch:
+           {batch, arm, staged, agent_copy} where the tier runner archived an
+           arm that only its own finished batch cites, else null}
   item    {event, id, at, holder, path, bytes, files, sha256}: written once the
           item is gone from its place. A file's sha256 is its own; a tree's is
           tree_digest over the files in it

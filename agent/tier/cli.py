@@ -150,7 +150,7 @@ def _held_workspaces(arms: list[str]) -> list[str]:
     lines = []
     for arm in arms:
         work = tier_runner.tier_work_dir(arm, for_create=True)
-        if why := reasons(work):
+        if why := reasons(work, arm=arm):
             lines += [f"  {arm}: {work} holds an earlier mission:"]
             lines += [f"     {line}" for line in why]
             lines += [f"     settle it first: {Held(str(work), why).command}"]

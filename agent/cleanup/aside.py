@@ -6,7 +6,8 @@ workspace through that command instead of removing it).
 NOTHING HERE REMOVES OR OVERRIDES. Every refusal of `mission clean` stands: a
 program may not say --even-anything, which is the operator's word. What cannot be
 set aside stays where it is, whole, and `Held` says why and which command settles
-it.
+it. One citation is no refusal here: a tier arm's own finished batch, which keeps
+the evidence itself (citations.only_own_batch); the archive says so.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from agent.cleanup import engine
-from agent.cleanup.model import CleanError, inside
+from agent.cleanup.model import CleanError, Refusal, inside
 from agent.paths import mission_archive_root
 
 Where = Union[str, Path]
@@ -39,33 +40,43 @@ class Held(Exception):
         )
 
 
-def _request(work: Where, archive: Optional[Where], starting: Optional[Where]):
+def _request(
+    work: Where, archive: Optional[Where], starting: Optional[Where], arm: str
+):
     return engine.Request(
         workspace=os.path.realpath(work),
         archive=os.path.realpath(archive or mission_archive_root()),
         starting=os.path.realpath(starting) if starting else "",
+        arm=arm,
         command=shlex.join(sys.argv),
     )
 
 
 def _said(s: engine.Survey) -> list[str]:
+    cited = any(r.refusal is Refusal.CITED for r in s.refused)
     return [
         f"{r.refusal.label}: {r.why}" + (f" ({r.refusal.flag})" if r.refusal.flag else "")  # fmt: skip
         for r in s.refused
-    ] + [f"[{c.how}] {c.where}: {c.what}" for c in s.cited.found]
+    ] + [f"[{c.how}] {c.where}: {c.what}" for c in s.cited.found if cited]
 
 
 def reasons(
-    work: Where, *, archive: Optional[Where] = None, starting: Optional[Where] = None
+    work: Where,
+    *,
+    archive: Optional[Where] = None,
+    starting: Optional[Where] = None,
+    arm: str = "",
 ) -> list[str]:
     """Why ``work`` cannot be set aside; [] when it can, or is free already.
     Reads only. ``starting``: the tier run that asks, about to make an arm in
-    ``work``, so not yet a batch the mission in it belongs to."""
+    ``work``, so not yet a batch the mission in it belongs to. ``arm``: the arm
+    whose last workspace this is, for the tier runner alone: its own finished
+    batch, when nothing else cites the mission, does not hold it."""
     if os.path.islink(work):
         return [f"{work} is a link"]
     if not os.path.isdir(work) or not os.listdir(work):
         return []
-    req = _request(work, archive, starting)
+    req = _request(work, archive, starting, arm)
     try:
         s = engine.survey(req)
     except CleanError as e:
@@ -79,17 +90,21 @@ def reasons(
 
 
 def set_aside(
-    work: Where, *, archive: Optional[Where] = None, starting: Optional[Where] = None
+    work: Where,
+    *,
+    archive: Optional[Where] = None,
+    starting: Optional[Where] = None,
+    arm: str = "",
 ) -> str:
     """Archive the mission in ``work``, leaving the directory empty: the archive's
     path, "" when there was nothing in it. Raises Held."""
-    why = reasons(work, archive=archive, starting=starting)
+    why = reasons(work, archive=archive, starting=starting, arm=arm)
     if why:
         raise Held(str(work), why)
     if not os.path.isdir(work) or not os.listdir(work):
         return ""
     try:
-        s, done = engine.take(_request(work, archive, starting))
+        s, done = engine.take(_request(work, archive, starting, arm))
     except CleanError as e:
         raise Held(str(work), [str(e)]) from e
     if done is None:  # something came up since `reasons` looked

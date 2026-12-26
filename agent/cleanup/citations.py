@@ -28,10 +28,23 @@ from agent.persistence.manager import AGENT_DIR, MISSION_FILE
 
 
 @dataclass(frozen=True)
+class OwnBatch:
+    """The finished tier batch a mission was an arm of, and where that batch
+    keeps the evidence of it."""
+
+    batch: str
+    arm: str
+    staged: str
+    agent_copy: str
+
+
+@dataclass(frozen=True)
 class Citation:
     where: str
     what: str
     how: str  # "recorded" | "text"
+    #: of a tier batch that is finished and has all its evidence of the mission
+    own: Optional[OwnBatch] = None
 
 
 @dataclass
@@ -43,6 +56,14 @@ class Citations:
     left: list[Left] = field(default_factory=list)
     #: why the mission is running although no process holds its history
     batch: str = ""
+
+    def only_own_batch(self, arm: str) -> Optional[OwnBatch]:
+        """The batch, when ``arm``'s own finished one is ALL that cites the
+        mission and it holds what the arm staged and its copy of .agent. Then
+        the tier runner may archive the arm's old workspace (2026-12-25): the
+        evidence is the batch's, and stays."""
+        own = self.found[0].own if len(self.found) == 1 else None
+        return own if own and own.arm == arm else None
 
 
 def tier_run_dirs() -> list[Path]:
@@ -102,11 +123,20 @@ def _tier_runs(m: Subject, out: Citations, starting: str) -> tuple[set[str], set
             finished, alive = state.get("finished"), runner.pid_alive(state.get("pid"))
             slot = runner.arm_slot(base, label)
             staged = f", staged/arm{slot:02d}" if slot is not None else ""
+            own = None
+            if finished and held == m.mission_id and slot is not None:
+                kept = base / "staged" / f"arm{slot:02d}"
+                if kept.is_dir() and any(kept.iterdir()):
+                    # held is the id: the copy of .agent is there, and this mission's
+                    copy = base / f"{label}_agent"
+                    own = OwnBatch(str(base), label, str(kept), str(copy))
             how = (
                 "finished" if finished else "paused" if state.get("paused") else "open"
             )
             out.found.append(
-                Citation(str(base), f"arm {label} of a {how} batch{staged}", "recorded")
+                Citation(
+                    str(base), f"arm {label} of a {how} batch{staged}", "recorded", own
+                )
             )
             out.left.append(
                 Left(str(base), "the tier run and what it staged: ladder evidence")

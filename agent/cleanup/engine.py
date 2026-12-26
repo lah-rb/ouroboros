@@ -32,7 +32,7 @@ import os
 import shutil
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Iterator, Optional
 
@@ -81,6 +81,9 @@ class Request:
     overrides: frozenset[Refusal] = frozenset()
     command: str = ""
     starting: str = ""  # citations.find
+    #: the tier arm whose last workspace this is, when the tier runner asks:
+    #: Citations.only_own_batch. No flag of the command sets it
+    arm: str = ""
 
 
 @dataclass
@@ -219,9 +222,9 @@ def refusals(
             f"{', '.join(m.copies)} as well"
         )
         out.append(Refused(Refusal.SHARED, why))
-    if cited.found:
+    if cited.found and not cited.only_own_batch(req.arm):
         n = len(cited.found)
-        why = f"{n} citation{'' if n == 1 else 's'}, listed above"
+        why = f"{n} citation{'' if n == 1 else 's'}, in all"
         out.append(Refused(Refusal.CITED, why))
     return [r for r in out if r.refusal not in req.overrides]
 
@@ -342,6 +345,8 @@ def _same_filesystem(path: str, directory: str) -> bool:
 class _Taker:
     def __init__(self, req: Request, s: Survey):
         self.req, self.s = req, s
+        own = s.cited.only_own_batch(req.arm)
+        self.own = asdict(own) if own else None
         begun = s.unfinished
         self.id = uuid.uuid4().hex[:12]
         self.archive = ""
@@ -378,6 +383,7 @@ class _Taker:
                 items=len(items),
                 bytes=sum(i.bytes for i in items),
                 elsewhere=self.s.holding.elsewhere,
+                cited_by_own_batch=self.own,
             )
             manifest = self._manifest(items) if self.archive else {}
             for item in items:
@@ -568,6 +574,7 @@ class _Taker:
             "agent_dir": m.agent_dir,
             "command": self.req.command,
             "elsewhere": self.s.holding.elsewhere,
+            "cited_by_own_batch": self.own,
             "files": [files[k] for k in sorted(files)],
         }
         atomic_write_json(path, manifest, mode=0o600)
