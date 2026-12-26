@@ -248,6 +248,25 @@ def test_a_bundle_that_does_not_know_a_switch_is_refused_before_the_load(
     assert seen == {}
 
 
+@pytest.mark.parametrize(
+    "caps, library, why",
+    [(set(), "there", "cannot say what it loaded"), ({"moe_stream_lean"}, "gone", "does not know LLAMA_MOE_STREAM_HOST_SLOTS")],
+)  # fmt: skip
+def test_a_bundle_that_cannot_be_checked_is_refused_too(
+    monkeypatch, gguf, tmp_path, caps, library, why
+):
+    """One whose loader reports nothing, and one whose library cannot be read: neither is taken on trust."""
+    from ouro_llama import UnsupportedOption
+
+    be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters=LOADED)
+    monkeypatch.setattr(llama_compat.ouro_module().loaded(), "caps", caps)
+    if library == "gone":
+        monkeypatch.setattr(B, "bundle_lib_dir", lambda: None)
+    with pytest.raises(UnsupportedOption, match=why):
+        be._create_primary_instance()
+    assert seen == {}
+
+
 @pytest.mark.parametrize("reports", [{**LOADED, "host_slots": 9}, {}], ids=["fewer", "says-nothing"])  # fmt: skip
 def test_a_loader_that_made_other_tiers_is_refused_after_the_load(
     monkeypatch, gguf, tmp_path, reports

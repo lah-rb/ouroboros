@@ -55,14 +55,15 @@ def test_the_loads_are_the_catalogs_configs_in_the_proportions_of_the_design(too
 
 def test_the_distance_is_from_the_reference_to_the_arm(tool, tmp_path):
     ref = np.log(np.array([[0.5, 0.25, 0.25], [0.1, 0.8, 0.1]]))
-    ours = np.log(np.array([[0.25, 0.5, 0.25], [0.1, 0.8, 0.1]]))
+    ours = np.log(np.array([[0.2, 0.7, 0.1], [0.1, 0.8, 0.1]]))
     for name, x in (("a", ref), ("b", ours)):
         (x + 7).astype(np.float16).tofile(tmp_path / name)  # logits know no level
     got = tool.distance(tmp_path / "a", tmp_path / "b", 3, [1, 1])
-    want = 0.5 * np.log(0.5 / 0.25) + 0.25 * np.log(0.25 / 0.5)
+    # 0.430; the other way round it would be 0.446
+    want = 0.5 * np.log(0.5 / 0.2) + 0.25 * np.log(0.25 / 0.7) + 0.25 * np.log(0.25 / 0.1)  # fmt: skip
     assert got["kld"] == pytest.approx([want, 0], abs=5e-3)
     assert got["same"] == [False, True]
-    assert got["nats"] == pytest.approx([np.log(2), 0], abs=5e-3)
+    assert got["nats"] == pytest.approx([np.log(0.7 / 0.25), 0], abs=5e-3)
     with pytest.raises(tool.Stop, match="rows"):
         tool.distance(tmp_path / "a", tmp_path / "b", 3, [1])
 
