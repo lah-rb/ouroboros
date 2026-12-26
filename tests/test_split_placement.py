@@ -53,14 +53,14 @@ def _gguf_string(s: str) -> bytes:
     return struct.pack("<Q", len(b)) + b
 
 
-def _tensors(perturb: str | None = None) -> list:
-    """(name, dims in ggml order, float32 data) for a two-layer toy MoE."""
+def _tensors(perturb: str | None = None, width: int = D) -> list:
+    """(name, dims in ggml order, float32 data) for a two-layer toy MoE; ``width``: what an expert takes and gives."""
     out = []
     for b in BLOCKS:
         for name, dims in (
-            (f"blk.{b}.ffn_gate_exps.weight", (D, M, N_EXPERT)),
-            (f"blk.{b}.ffn_up_exps.weight", (D, M, N_EXPERT)),
-            (f"blk.{b}.ffn_down_exps.weight", (M, D, N_EXPERT)),
+            (f"blk.{b}.ffn_gate_exps.weight", (width, M, N_EXPERT)),
+            (f"blk.{b}.ffn_up_exps.weight", (width, M, N_EXPERT)),
+            (f"blk.{b}.ffn_down_exps.weight", (M, width, N_EXPERT)),
             (f"blk.{b}.ffn_gate_inp.weight", (D, N_EXPERT)),
             (f"blk.{b}.exp_probs_b.bias", (N_EXPERT,)),
         ):
@@ -334,6 +334,32 @@ def test_a_log_that_does_not_match_the_model_is_refused(model_dir, tmp_path):
     torn.write_bytes((tmp_path / "other.bin").read_bytes()[:-3])
     with pytest.raises(ValueError, match="whole records"):
         P.read_log(torn)
+
+
+def test_the_width_is_the_experts_and_not_the_models(tmp_path):
+    """Kimi K3.1 projects the hidden state (7,168) down to 3,584 before its experts and up again after them. What crosses
+    to the member, and what the loader logs, is what an expert takes; the file's n_embd is that (2026-12-26)."""
+    narrow = D // 2
+    d = tmp_path / "latent"
+    d.mkdir()
+    write_gguf(d / "toy.gguf", _tensors(width=narrow))
+    log = tmp_path / "narrow.bin"
+    write_log(log, skewed_rows(), n_embd=narrow)
+    doc = _build(d, log, 4 * EXPERT_BYTES)
+    assert doc["model"]["n_embd"] == narrow
+    assert P.verify(doc, P.read_model(d)) == []
+    wide = tmp_path / "wide.bin"
+    write_log(wide, skewed_rows())  # the model's own width: another graph's log
+    with pytest.raises(ValueError, match="not the model's"):
+        _build(d, wide, EXPERT_BYTES)
+
+
+def test_experts_of_two_widths_are_refused(tmp_path):
+    """One request carries one width: a layer that takes another cannot be the member's."""
+    first, second = _tensors(), _tensors(width=D // 2)
+    write_gguf(tmp_path / "toy.gguf", first[:5] + second[5:])
+    with pytest.raises(ValueError, match="one width"):
+        P.read_model(tmp_path / "toy.gguf").expert_width
 
 
 def test_the_readers_file_is_the_generated_tokens_or_the_whole_text(tmp_path):
