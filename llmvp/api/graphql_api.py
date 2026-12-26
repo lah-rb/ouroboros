@@ -172,8 +172,8 @@ class MoeTiersHealth:
     # (model.moe_stream_host_gib, whole slots of it)
     host_slots: int
     host_gib: float
-    # on the cards for a prompt's micro-batch (model.moe_stream_prompt_slots);
-    # 0: a prompt is read through the card slots
+    # of the card slots, those a prompt's micro-batch borrows
+    # (model.moe_stream_prompt_slots); 0: it is read in waves over all of them
     prompt_slots: int
     # a layer's experts, and those a token uses
     experts: int

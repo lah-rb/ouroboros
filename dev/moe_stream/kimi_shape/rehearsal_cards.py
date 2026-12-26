@@ -20,6 +20,9 @@ ONE PROCESS A LOAD, AND NO ANALYSIS BESIDE A MODEL. A load writes each token's l
 the last load has ended, a row at a time (on 2026-12-25 a 5 GB analysis beside a pinned model got the desktop's editor killed). While a load runs
 its parent watches the machine's memory, and ends it when less than SPARE_GIB is available.
 
+A NEW BUNDLE HAS NO ATTENTION RECORD. This measures, so it loads one all the same and prints that it is unproven; run ``llmvp.py --attention-gate
+--config mimo-v2.6-pro-split-tiers --bundle B`` before the window, or its long prompts (8,192 tokens) stand on an attention nobody checked.
+
 THE MEMBER is started for each load that has one, with that load's placement, by rung4.py's launchd runner. IT MUST BE THE BUNDLE'S COMMIT: the
 handshake refuses any other. --mac-bin names it.
 
@@ -392,6 +395,10 @@ class Window:
                         p.wait()
         said = (there / "log.txt").read_text(errors="replace")
         print("\n".join(ln for ln in said.splitlines() if ln.startswith("  ") and "tok/s" in ln))
+        from inference.attention_record import notices
+
+        for line in notices(said):  # a new bundle has no attention record: its readings say so
+            print(line, flush=True)
         if p.returncode:
             raise Stop(f"{name}: the load ended with {p.returncode}: {said[-1500:]}")
         print(f"{name}: done; at least {low:.0f} GiB of memory stayed available", flush=True)
@@ -444,7 +451,6 @@ class Rehearsal(Window):
 
 
 def rehearsal(a) -> int:
-    sys.path.insert(0, str(LLMVP))
     from core.config import MOE_TIER_SWITCHES
     from inference.llama_compat import switch_known
     from ouro_llama import resolve_bundle
@@ -550,13 +556,13 @@ def main() -> int:
             return table(a)
         if a.what == "arms":
             return arms(a)
+        sys.path[:0] = [str(LLMVP), str(HERE.parent / "split")]
         if a.what == "rehearse":
             if not (a.bundle and a.tree and a.placement):
                 ap.error("rehearse needs --bundle, --tree and --placement")
             return rehearsal(a)
         if not (a.bundle and a.mac_sh and a.mac_bin):
             ap.error("window needs --bundle, --mac-sh and --mac-bin")
-        sys.path[:0] = [str(LLMVP), str(HERE.parent / "split")]
         return Window(a, {n: LOADS[n] for n in a.loads.split(",")}, {**SIZES, "every": 64}, texts()).go()
     except Stop as exc:
         print(f"STOPPED: {exc}", flush=True)

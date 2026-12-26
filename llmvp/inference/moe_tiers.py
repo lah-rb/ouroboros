@@ -5,8 +5,8 @@ module every slot was on a card (model.moe_stream_slots). A model whose always-o
 two more kinds:
 
     host slots     in this machine's memory, evaluated by its CPU (model.moe_stream_host_gib, the switch): the store that follows the text
-    prompt slots   on the cards for the length of a prompt's micro-batch (model.moe_stream_prompt_slots): a prompt wants nearly every
-                   expert of a layer, and the CPU would read it at about 2 tokens a second
+    prompt slots   the card slots a prompt's micro-batch borrows (model.moe_stream_prompt_slots, at most the layer's own): a prompt wants
+                   nearly every expert of a layer, swept through them, and the CPU would read it at about 2 tokens a second
 
 A split's member (model.moe_stream_split) holds experts beside them all and is stated by its own fields.
 
@@ -89,11 +89,10 @@ def plan(model: Any) -> Optional[TierPlan]:
             f"{g.n_expert * a_slot / GIB:.2f} GiB hold them all"
         )
     card = model.moe_stream_slots
-    for field, n in (("moe_stream_slots", card), ("moe_stream_prompt_slots", prompt)):
-        if n is not None and n > g.n_expert:
-            raise TiersRefused(
-                f"{model.name}: model.{field} {n} is more than a layer's {g.n_expert} experts"
-            )
+    if card is not None and card > g.n_expert:
+        raise TiersRefused(
+            f"{model.name}: model.moe_stream_slots {card} is more than a layer's {g.n_expert} experts"
+        )
     return TierPlan(card or 0, host, prompt, g.n_expert, g.n_used, host * a_slot)
 
 

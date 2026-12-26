@@ -65,7 +65,7 @@ def slots_gib(n: float) -> float:
     return n * 2 * EXPERT / GIB
 
 
-def stated(gguf, host=10, card=2, prompt=3, **more) -> dict:
+def stated(gguf, host=10, card=3, prompt=2, **more) -> dict:
     return {
         "path": str(gguf), "moe_stream": True, "moe_stream_slots": card, "moe_stream_host_gib": slots_gib(host + 0.5),
         "moe_stream_prompt_slots": prompt, "ouro_env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1"}, **more,
@@ -93,7 +93,7 @@ def test_every_part_of_a_split_model_is_counted(tmp_path):
 
 def test_gib_become_whole_slots_a_layer(gguf):
     plan = moe_tiers.plan(make_config(model_extra=stated(gguf)).model)
-    assert plan == TierPlan(card=2, host=10, prompt=3, n_expert=N_EXPERT, n_used=N_USED, host_bytes=10 * 2 * EXPERT)  # fmt: skip
+    assert plan == TierPlan(card=3, host=10, prompt=2, n_expert=N_EXPERT, n_used=N_USED, host_bytes=10 * 2 * EXPERT)  # fmt: skip
 
 
 def test_a_config_without_tiers_has_no_plan_and_no_header_is_read():
@@ -111,8 +111,8 @@ def test_prompt_slots_alone_are_a_plan_without_a_store(gguf):
 
 
 def test_the_loader_is_told_counts_a_layer(gguf):
-    m = make_config(model_extra=stated(gguf, card=0)).model
-    assert tier_environment(moe_tiers.plan(m)) == dict(zip(SWITCHES, ("10", "0", "3")))
+    m = make_config(model_extra=stated(gguf)).model
+    assert tier_environment(moe_tiers.plan(m)) == dict(zip(SWITCHES, ("10", "3", "2")))
     # said once: the card slots of a model with a store go by their own switch
     assert "moe_stream_slots" not in model_options(m)
 
@@ -129,8 +129,8 @@ def test_the_loader_is_told_counts_a_layer(gguf):
         ({"moe_stream_slots": None}, "moe_stream_host_gib needs model.moe_stream_slots"),
         ({"moe_stream_prompt_slots": None}, "moe_stream_host_gib needs model.moe_stream_prompt_slots"),
         ({"moe_stream_prompt_slots": 0}, "moe_stream_prompt_slots must be >= 1"),
-        ({"moe_stream_slots": -1}, "moe_stream_slots must be >= 0"),
-        ({"moe_stream_slots": 0, "moe_stream_host_gib": None}, "moe_stream_slots must be >= 1"),
+        ({"moe_stream_slots": 0}, "moe_stream_slots must be >= 1"),
+        ({"moe_stream_prompt_slots": 4}, "moe_stream_prompt_slots 4 is above model.moe_stream_slots 3"),
         ({"ouro_env": {}}, "LLAMA_MOE_STREAM_SKIP_WAVES"),
         ({"ouro_env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "0"}}, "LLAMA_MOE_STREAM_SKIP_WAVES"),
     ],
@@ -161,10 +161,9 @@ def test_a_store_that_cannot_serve_a_token_or_holds_every_expert_is_refused(
         moe_tiers.plan(make_config(model_extra=stated(gguf, host=host)).model)
 
 
-def test_more_card_or_prompt_slots_than_experts_are_refused(gguf):
-    for extra in ({"card": 33}, {"prompt": 33}):
-        with pytest.raises(TiersRefused, match="33 .*32 experts"):
-            moe_tiers.plan(make_config(model_extra=stated(gguf, **extra)).model)
+def test_more_card_slots_than_experts_are_refused(gguf):
+    with pytest.raises(TiersRefused, match="33 .*32 experts"):
+        moe_tiers.plan(make_config(model_extra=stated(gguf, card=33)).model)
 
 
 def test_a_header_that_cannot_be_read_refuses_the_tiers_and_not_silently(tmp_path):
@@ -229,13 +228,13 @@ def backend(monkeypatch, gguf, tmp_path, *, library: bytes, counters: dict, **ex
 
 
 KNOWS = b"\0".join(s.encode() for s in SWITCHES)
-LOADED = {"card_slots": 2, "host_slots": 10, "prompt_slots": 3}
+LOADED = {"card_slots": 3, "host_slots": 10, "prompt_slots": 2}
 
 
 def test_the_switches_are_in_place_at_the_load(monkeypatch, gguf, tmp_path):
     be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters=LOADED)
     be._create_primary_instance()
-    assert seen == dict(zip(SWITCHES, ("10", "2", "3")))
+    assert seen == dict(zip(SWITCHES, ("10", "3", "2")))
 
 
 def test_a_bundle_that_does_not_know_a_switch_is_refused_before_the_load(
@@ -274,7 +273,7 @@ def test_health_says_the_tiers(gguf):
 
     be = B.LlamaCppBackend(make_config(model_extra=stated(gguf)))
     got = _tiers_health(be.get_health_status())
-    assert (got.card_slots, got.host_slots, got.prompt_slots) == (2, 10, 3)
+    assert (got.card_slots, got.host_slots, got.prompt_slots) == (3, 10, 2)
     assert (got.experts, got.experts_used) == (N_EXPERT, N_USED)
     assert got.host_gib == pytest.approx(slots_gib(10))
     plain = B.LlamaCppBackend(make_config())

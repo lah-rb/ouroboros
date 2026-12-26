@@ -94,6 +94,7 @@ class Loaded:
             self.ctx = om.Context(self.model, co)
         else:
             from core import config as C
+            from inference.attention_record import Asker
             from inference.backends import llama_cpp_backend as B
 
             cfg = config_of(a.config)
@@ -107,7 +108,7 @@ class Loaded:
             cfg = cfg.model_copy(update={"model": cfg.model.model_copy(update=over)})
             C.set_config(cfg)
             self.n_batch = cfg.model.n_batch
-            self.backend = B.LlamaCppBackend(cfg, primary=True)
+            self.backend = B.LlamaCppBackend(cfg, primary=True, asker=Asker.GATE)  # it measures: an unproven attention is a line in the log
             self.backend._kv_preflight()
             B._install_ggml_log_forwarding()
             self.inst = self.backend._create_primary_instance()
