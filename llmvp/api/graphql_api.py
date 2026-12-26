@@ -161,6 +161,32 @@ def _lean_health(status: dict) -> Optional[RoutingLeanHealth]:
 
 
 @strawberry.type
+class MoeTiersHealth:
+    """Where a streamed model's routed experts live on this machine, slots a
+    layer (inference/moe_tiers.py). A split's member holds others beside them
+    (split.members.experts, in all layers together)."""
+
+    # on the cards (model.moe_stream_slots)
+    card_slots: int
+    # in this machine's memory, evaluated by its CPU, and what they take of it
+    # (model.moe_stream_host_gib, whole slots of it)
+    host_slots: int
+    host_gib: float
+    # on the cards for a prompt's micro-batch (model.moe_stream_prompt_slots);
+    # 0: a prompt is read through the card slots
+    prompt_slots: int
+    # a layer's experts, and those a token uses
+    experts: int
+    experts_used: int
+
+
+def _tiers_health(status: dict) -> Optional[MoeTiersHealth]:
+    """The health dict's tiers block; None for a model that states no tier."""
+    block = status.get("moe_tiers")
+    return MoeTiersHealth(**block) if block is not None else None
+
+
+@strawberry.type
 class SplitMemberHealth:
     """One member machine of a split model, as the loader's client sees it."""
 
@@ -364,6 +390,8 @@ class HealthStatus:
     # A streamed model's routing lean, and which cells were written at which.
     # Null for a model that is not streamed.
     routing_lean: Optional[RoutingLeanHealth] = None
+    # null for a model whose config states neither a store nor prompt slots
+    moe_tiers: Optional[MoeTiersHealth] = None
     # Seat integrity (2026-10-10): clears the engine refused because a live
     # stream held the seat, and releases dropped for that reason. A
     # doubly-issued seat shows as both climbing while status stays "ok".
@@ -1591,6 +1619,7 @@ class Query:
             unservable=bool(status.get("unservable", False)),
             split=_split_health(status),
             routing_lean=_lean_health(status),
+            moe_tiers=_tiers_health(status),
             request_id=tracker_status.get("request_id", "") or "",
             thinking_complete=tracker_status.get("thinking_complete"),
             mem_process_rss_mb=status.get("mem_process_rss_mb"),

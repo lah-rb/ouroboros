@@ -304,7 +304,13 @@ def _flash_attn(cfg: C.Config, raw: dict) -> Optional[str]:
 
 
 def _batch(cfg: C.Config, raw: dict) -> Optional[str]:
-    if not cfg.model.n_batch == cfg.model.n_ubatch == STREAMED_BATCH:
+    m = cfg.model
+    if m.moe_stream_prompt_slots is not None:
+        # through prompt slots a micro-batch is one sweep of a layer's experts whatever its size
+        fine = m.n_batch == m.n_ubatch and m.n_ubatch >= STREAMED_BATCH
+    else:
+        fine = m.n_batch == m.n_ubatch == STREAMED_BATCH
+    if not fine:
         return (
             f"model.n_batch is {cfg.model.n_batch}, model.n_ubatch {cfg.model.n_ubatch}"
         )

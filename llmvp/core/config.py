@@ -112,6 +112,19 @@ SPLIT_FOLLOWS = (
     "unless a config states false)"
 )
 SPLIT_FIXED_REMEDY = "state model.moe_stream_split_follow: false for the fixed set"
+#: The streaming loader's switches for the tiers its experts live in, each with
+#: the field that states it (inference/moe_tiers.py): slots A LAYER. The switch
+#: is LLMVP's to set, so ouro_env may not state one a second time.
+HOST_SLOTS_SWITCH = "LLAMA_MOE_STREAM_HOST_SLOTS"
+CARD_SLOTS_SWITCH = "LLAMA_MOE_STREAM_CARD_SLOTS"
+PROMPT_SLOTS_SWITCH = "LLAMA_MOE_STREAM_PROMPT_SLOTS"
+MOE_TIER_SWITCHES = {
+    HOST_SLOTS_SWITCH: "moe_stream_host_gib",
+    CARD_SLOTS_SWITCH: "moe_stream_slots",
+    PROMPT_SLOTS_SWITCH: "moe_stream_prompt_slots",
+}
+#: What a store in host memory reads a batch with (the loader refuses it otherwise).
+SKIP_WAVES = "LLAMA_MOE_STREAM_SKIP_WAVES"
 #: Where the primary listens for its members ("<its own IP address>:<port>").
 #: Every reader and message takes the field's name from here.
 SPLIT_LISTEN = "moe_stream_split_listen"
@@ -498,10 +511,26 @@ class ModelConfig(_StrictSection):
     # experts load from disk into a per-layer cache on the cards (llama.cpp PR
     # #25294 + dev/moe_stream's patches). slots = experts cached per layer
     # (llama-server's --moe-stream-cache Ns); io_threads / direct as its flags.
+    # The slots are the CARDS' (0 only with moe_stream_host_gib, below).
     moe_stream: bool = False
     moe_stream_slots: Optional[int] = None
     moe_stream_io_threads: Optional[int] = None
     moe_stream_direct: bool = False
+    # A STORE OF EXPERTS IN THIS MACHINE'S MEMORY, evaluated by its CPU
+    # (2026-12-26; inference/moe_tiers.py, dev/moe_stream/kimi_shape/): the
+    # switch, in GiB. For a model whose always-on part fills the cards (the
+    # operator, 2026-12-26: "So far our best evidence points to experts off the
+    # cards on cpu lanes"). Set, moe_stream_slots (the few on the cards, 0
+    # allowed) and moe_stream_prompt_slots are required. LLMVP makes whole slots
+    # a layer of it from the header, counts it in the KV preflight beside the
+    # loader's RAM cache, and refuses a bundle that cannot. NOT bit for bit the
+    # cards' arithmetic: a CPU kernel rounds otherwise.
+    moe_stream_host_gib: Optional[float] = None
+    # SHORT-LIVED CARD SLOTS A PROMPT'S MICRO-BATCH IS READ THROUGH, a layer:
+    # with few card slots a prompt belongs there and not on the CPU. Large
+    # micro-batches (n_batch = n_ubatch, up to 4,096) are for them: each sweeps
+    # a layer's experts once. None = through the card slots, as ever.
+    moe_stream_prompt_slots: Optional[int] = None
     # The ROUTING LEAN (NOT exact): the router favours experts already in the
     # slots, by this many logits, in both the routing and the read-ahead's guess
     # (LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN); on a split it favours the
@@ -1940,8 +1969,7 @@ class Config(_StrictSection):
             and self.model.vision_image_max_tokens < 1
         ):
             raise ValueError("model.vision_image_max_tokens must be >= 1")
-        if self.model.moe_stream_slots is not None and self.model.moe_stream_slots < 1:
-            raise ValueError("model.moe_stream_slots must be >= 1")
+        self._validate_the_tiers()
         if self.model.moe_stream_lean is not None and not (
             self.model.moe_stream and self.model.moe_stream_lean >= 0
         ):
@@ -2013,6 +2041,59 @@ class Config(_StrictSection):
                 self.cache_strategy,
             )
         return self
+
+    def _validate_the_tiers(self) -> None:
+        """Where a streamed model's experts live (inference/moe_tiers.py). What takes
+        the GGUF's header is refused at the boot."""
+        m = self.model
+        host, prompt, slots = (
+            m.moe_stream_host_gib,
+            m.moe_stream_prompt_slots,
+            m.moe_stream_slots,
+        )
+        for switch, field in MOE_TIER_SWITCHES.items():
+            if switch in m.ouro_env:
+                raise ValueError(
+                    f"model.ouro_env states {switch}, which LLMVP sets from "
+                    f"model.{field}: state the field"
+                )
+        for field, value in (
+            ("moe_stream_host_gib", host),
+            ("moe_stream_prompt_slots", prompt),
+        ):
+            if value is not None and not m.moe_stream:
+                raise ValueError(
+                    f"model.{field} needs model.moe_stream: true: it places a "
+                    "streamed model's experts"
+                )
+        least = 1 if host is None else 0
+        if slots is not None and slots < least:
+            raise ValueError(f"model.moe_stream_slots must be >= {least}")
+        if prompt is not None and prompt < 1:
+            raise ValueError("model.moe_stream_prompt_slots must be >= 1")
+        if host is None:
+            return
+        if not host > 0:
+            raise ValueError("model.moe_stream_host_gib must be above 0")
+        for field, value, why in (
+            ("moe_stream_slots", slots, "the slots on the cards, 0 for none"),
+            (
+                "moe_stream_prompt_slots",
+                prompt,
+                "the card slots a prompt is read through: the CPU would read it "
+                "at about 2 tokens a second",
+            ),
+        ):
+            if value is None:
+                raise ValueError(
+                    f"model.moe_stream_host_gib needs model.{field}: {why}"
+                )
+        if m.ouro_env.get(SKIP_WAVES) != "1":
+            raise ValueError(
+                f'model.moe_stream_host_gib needs {SKIP_WAVES}: "1" in '
+                "model.ouro_env: without it every wave of a batch computes the "
+                "pairs of all the others"
+            )
 
     @model_validator(mode="after")
     def _validate_the_split(self) -> "Config":

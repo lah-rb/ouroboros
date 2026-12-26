@@ -63,10 +63,18 @@ def apply_kv_rows(
 
 def kv_rows_known(lib_dir: "os.PathLike[str] | str | None") -> Optional[bool]:
     """Does the llama.cpp in ``lib_dir`` (a bundle's lib/) read the kv_rows
-    switch? True / False from its libllama, None when that cannot be told (no
-    directory, no library). A tree older than kv_rows ignores the switch
-    silently (fork-b11372, the box's default bundle until 2026-12-26), and
-    ``model.kv_rows: false`` then does nothing."""
+    switch? A tree older than kv_rows ignores the switch silently (fork-b11372,
+    the box's default bundle until 2026-12-26), and ``model.kv_rows: false``
+    then does nothing."""
+    return switch_known(lib_dir, KV_ROWS_DISABLE)
+
+
+def switch_known(
+    lib_dir: "os.PathLike[str] | str | None", switch: str
+) -> Optional[bool]:
+    """Does the llama.cpp in ``lib_dir`` (a bundle's lib/) name the environment
+    variable ``switch``? True / False from its libllama, None when that cannot
+    be told (no directory, no library). One that does not ignores it silently."""
     if not lib_dir:
         return None
     try:
@@ -79,7 +87,7 @@ def kv_rows_known(lib_dir: "os.PathLike[str] | str | None") -> Optional[bool]:
         ]
         if not libs:
             return None
-        needle = KV_ROWS_DISABLE.encode()
+        needle = switch.encode()
         return any(needle in p.read_bytes() for p in libs)
     except OSError:
         return None

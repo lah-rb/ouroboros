@@ -9,10 +9,11 @@ governor (core/resident_models.py), the context probe (core/context_probe.py) an
 from __future__ import annotations
 
 import glob
+import math
 import os
 import re
 import struct
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, NamedTuple
 
 #: a part of a split model: ``<stem>-NNNNN-of-MMMMM.gguf``
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
@@ -200,6 +201,57 @@ def streamed_expert_bytes(path: str, split_count: Any = None) -> int:
         return total
     except Exception:  # noqa: BLE001 — sizing must never block a load
         return 0
+
+
+class ExpertGeometry(NamedTuple):
+    """A mixture-of-experts model's routed experts: how many a layer has, how many a token uses, and what one weighs in
+    each layer that has them (``{block: bytes}``)."""
+
+    n_expert: int
+    n_used: int
+    layer_bytes: dict
+
+
+_EXPERT_TENSOR = re.compile(r"^blk\.(\d+)\.\w*_exps\.\w+$")
+_EXPERTS: dict = {}
+
+
+def expert_geometry(path: str) -> ExpertGeometry:
+    """The routed experts of ``path``, every part of a split model read, headers only (kept while the first part's size and
+    mtime stay). No layer when the model has none in its parts. Raises what the reader raises, and ValueError for a
+    tensor that is not a whole number of experts."""
+    from gguf.constants import GGML_QUANT_SIZES
+
+    from onboarding.gguf_geometry import read_dims
+
+    st = os.stat(path)
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _EXPERTS:
+        keys: dict = {}
+        rows: list = []
+        for part in split_parts(path):
+            kv, tensors = read_dims(part)
+            if "general.architecture" in kv and not keys:
+                keys = kv
+            rows += tensors
+        arch = keys.get("general.architecture")
+        n_expert = int(keys.get(f"{arch}.expert_count") or 0)
+        layers: dict = {}
+        for name, ttype, dims in rows:
+            m = _EXPERT_TENSOR.match(name)
+            if not m:
+                continue
+            per, size = GGML_QUANT_SIZES[ttype]
+            n_bytes = math.prod(dims) // per * size
+            if not n_expert or dims[-1] != n_expert or n_bytes % n_expert:
+                raise ValueError(
+                    f"{name}: dimensions {list(dims)} are not {n_expert} experts"
+                )
+            il = int(m[1])
+            layers[il] = layers.get(il, 0) + n_bytes // n_expert
+        used = int(keys.get(f"{arch}.expert_used_count") or 0)
+        _EXPERTS[key] = ExpertGeometry(n_expert, used, layers)
+    return _EXPERTS[key]
 
 
 def trunk_part(path: str) -> str | None:

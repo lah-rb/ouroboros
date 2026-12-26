@@ -24,7 +24,13 @@ from __future__ import annotations
 import multiprocessing
 from typing import Any, Mapping, Optional
 
-from core.config import ModelConfig, endpoint_text
+from core.config import (
+    CARD_SLOTS_SWITCH,
+    HOST_SLOTS_SWITCH,
+    PROMPT_SLOTS_SWITCH,
+    ModelConfig,
+    endpoint_text,
+)
 
 #: What a gate-table mapping may state that no config does: the cell layout llama-perplexity's reference run is
 #: built with (a served context is always unified).
@@ -65,14 +71,32 @@ def model_options(model: Any, *, vocab_only: bool = False) -> dict:
         mo["tensor_split"] = [float(x) for x in tensor_split]
     if _field(model, "moe_stream"):
         mo["moe_stream"] = True
+        # with a store in host memory the card slots go by their own switch
+        # (tier_environment), said once
+        store = _field(model, "moe_stream_host_gib") is not None
         for key in ("moe_stream_slots", "moe_stream_io_threads"):
-            if _field(model, key):
+            if _field(model, key) and not (store and key == "moe_stream_slots"):
                 mo[key] = int(_field(model, key))
         if _field(model, "moe_stream_direct"):
             mo["moe_stream_direct"] = True
     if _field(model, "moe_stream_split"):  # the schema holds a config's to moe_stream
         mo.update(_split_options(model))
     return mo
+
+
+def tier_environment(plan: Any) -> dict:
+    """The loader's switches for a config's expert tiers (``plan``: inference/moe_tiers.plan's; None: none), slots a
+    layer. They are environment variables because the loader reads them so; the backend sets them before the load.
+    """
+    if plan is None:
+        return {}
+    env = {}
+    if plan.host:
+        env[HOST_SLOTS_SWITCH] = str(plan.host)
+        env[CARD_SLOTS_SWITCH] = str(plan.card)
+    if plan.prompt is not None:
+        env[PROMPT_SLOTS_SWITCH] = str(plan.prompt)
+    return env
 
 
 def _split_options(model: Any) -> dict:

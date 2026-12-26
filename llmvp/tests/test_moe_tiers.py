@@ -182,7 +182,8 @@ def test_a_header_that_cannot_be_read_refuses_the_tiers_and_not_silently(tmp_pat
 @pytest.mark.parametrize("cards", [TWO_3090S, ()], ids=["on-the-cards", "cards-unread"])
 def test_the_store_and_the_ram_cache_are_counted_together(monkeypatch, gguf, cards):
     """123.4 GiB of memory less the 13 % the preflight keeps for everything else is 107.4 GiB: 96 of experts and a cache of
-    8 fit, a cache of 12 does not. The header's bytes are stood in for: the file has none."""
+    8 fit, a cache of 12 does not. The header's bytes are stood in for: the file has none.
+    """
     monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
     big = {1: 48 * GIB // 10, 2: 48 * GIB // 10}
     monkeypatch.setattr(gguf_sizes, "expert_geometry", lambda p: gguf_sizes.ExpertGeometry(N_EXPERT, N_USED, big))  # fmt: skip

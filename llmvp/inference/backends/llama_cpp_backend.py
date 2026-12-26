@@ -48,7 +48,12 @@ from inference.llama_compat import (
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference import gguf_sizes
 from inference.attention_record import Asker, hold_to_record
-from inference.load_options import ROPE_FIELDS, context_options, model_options
+from inference.load_options import (
+    ROPE_FIELDS,
+    context_options,
+    model_options,
+    tier_environment,
+)
 from inference.batched_engine import (
     CacheProfile,
     EngineOptions,
@@ -750,8 +755,47 @@ class LlamaCppBackend:
             lambda: self._engine.prepare_seat(instance, persona)
         ).result(timeout=30)
 
+    def _moe_tiers(self) -> Any:
+        """Where the config's streamed experts live (inference/moe_tiers.TierPlan); None when it states no tier. Raises
+        TiersRefused, by name, for tiers this model cannot have."""
+        from inference.moe_tiers import plan
+
+        return plan(self.config.model)
+
+    def _refuse_tiers_this_bundle_cannot_make(self) -> None:
+        """A config with expert tiers, on a bundle whose loader does not read their switches: refused before the load. It
+        would load another shape without a word."""
+        env = tier_environment(self._moe_tiers())
+        if not env:
+            return
+        from inference.llama_compat import ouro_module, switch_known
+        from inference.moe_tiers import refuse_a_bundle_that_cannot
+
+        lib = bundle_lib_dir()
+        refuse_a_bundle_that_cannot(
+            self.config.model.name,
+            env,
+            lambda switch: switch_known(lib, switch),
+            ouro_module().loaded(),
+        )
+
+    def _refuse_other_tiers(self, primary: Any) -> None:
+        """What the loader made is what the config states (its counters); else the model is closed and the boot refused."""
+        tiers = self._moe_tiers()
+        if tiers is None:
+            return
+        from inference.moe_tiers import TiersRefused, refuse_other_tiers
+
+        try:
+            refuse_other_tiers(
+                self.config.model.name, tiers, primary._model.moe_stream_counters()
+            )
+        except TiersRefused:
+            primary.close()
+            raise
+
     def _apply_bundle_env(self) -> None:
-        """The bundle loader's environment (model.ouro_env, model.moe_stream_lean, and on a split what the lean favours),
+        """The bundle loader's environment (model.ouro_env, model.moe_stream_lean, the expert tiers, and on a split what the lean favours),
         which must be in place before the model loads."""
         m = self.config.model
         env = dict(m.ouro_env)
@@ -764,6 +808,7 @@ class LlamaCppBackend:
                 # the member's experts count as at hand, as the slots' do: the lean's quality, and a faster token
                 # (dev/moe_stream/split/RESULTS.md, 2026-12-23). A measurement of the other arm states it in ouro_env
                 env.setdefault("LLAMA_MOE_STREAM_SPLIT_LEAN", "1")
+        env.update(tier_environment(self._moe_tiers()))
         if env:
             os.environ.update({str(k): str(v) for k, v in env.items()})
             log.info(
@@ -886,6 +931,7 @@ class LlamaCppBackend:
         self._hold_attention_to_record()
         self._split_preflight()
         self._refuse_a_lean_this_bundle_cannot_serve()
+        self._refuse_tiers_this_bundle_cannot_make()
         Llama = llama_class()
         self._apply_bundle_env()
 
@@ -919,7 +965,7 @@ class LlamaCppBackend:
             log.info("🔧 GGUF metadata overridden: %s", dict(overrides))
 
         model_opts, context_opts = self._load_options()
-        return Llama(
+        primary = Llama(
             str(self.config.model.path),
             model_opts,
             context_opts,
@@ -927,6 +973,8 @@ class LlamaCppBackend:
             verbose=self.config.model.verbose,
             kv_overrides=dict(overrides) if overrides else None,
         )
+        self._refuse_other_tiers(primary)
+        return primary
 
     def _rs_ring(self) -> int:
         """Recurrent-state snapshots a sequence the context is asked to keep
@@ -3772,7 +3820,8 @@ class LlamaCppBackend:
 
         The routed experts never sit in host memory: they stream from disk into
         the cards' slot cache. The host holds the loader's RAM cache of expert
-        slabs (LLAMA_MOE_STREAM_RAM_CACHE_GB in model.ouro_env). The always-
+        slabs (LLAMA_MOE_STREAM_RAM_CACHE_GB in model.ouro_env) and the store of
+        experts its CPU evaluates (model.moe_stream_host_gib). The always-
         resident weights and the KV join it when ``on_host``: the whole load is
         held to host memory (_preflight_placement: unified memory, layers left
         on the CPU, or cards that cannot be read). Counting the file refused
@@ -3782,19 +3831,26 @@ class LlamaCppBackend:
         ram_cache = int(
             float(env.get("LLAMA_MOE_STREAM_RAM_CACHE_GB", 0) or 0) * 1024**3
         )
+        tiers = self._moe_tiers()
+        store = tiers.host_bytes if tiers is not None else 0
         resident = 0
         if on_host:
             resident = file_bytes - gguf_sizes.streamed_expert_bytes(path, split_count)
         log.info(
-            "🧮 KV preflight (expert streaming): host = loader RAM cache %.1f GB%s",
+            "🧮 KV preflight (expert streaming): host = loader RAM cache %.1f GB%s%s",
             ram_cache / 1e9,
+            (
+                f" + {tiers.host} expert slots a layer {store / 1e9:.1f} GB"
+                if store
+                else ""
+            ),
             (
                 f" + resident weights {resident / 1e9:.1f} GB + KV {kv_bytes / 1e9:.1f} GB"
                 if on_host
                 else " (weights and KV on the cards)"
             ),
         )
-        return (kv_bytes if on_host else 0), ram_cache + resident
+        return (kv_bytes if on_host else 0), ram_cache + store + resident
 
     def _preflight_placement(self, facts: dict) -> _Placement:
         """Where this load's bytes live, from typed facts (2026-12-15; the
@@ -3890,6 +3946,8 @@ class LlamaCppBackend:
         if m.moe_stream:
             host_bytes = stream_host_bytes
             host_what = "the expert loader's RAM cache, LLAMA_MOE_STREAM_RAM_CACHE_GB"
+            if m.moe_stream_host_gib is not None:
+                host_what += ", and the experts' store, model.moe_stream_host_gib"
             card_line = (
                 "cards NOT checked (expert streaming: no price covers its slot "
                 "cache, and the governor's counts the whole file)"
@@ -3988,6 +4046,8 @@ class LlamaCppBackend:
         # without re-introducing the false refusals a tight formula produces on
         # genuinely windowed models.
         swa_full = m.swa_full
+        # Expert tiers that cannot be sized are refused, not let through.
+        self._moe_tiers()
         try:
             path = str(m.path)
             facts = gguf_sizes.header(path)
@@ -5175,6 +5235,11 @@ class LlamaCppBackend:
         stream_lim = self._stream_ctx_limit()
         if stream_lim:
             info["model_max_context"] = stream_lim
+        try:
+            tiers = self._moe_tiers()  # the boot refused any other than these
+            info["moe_tiers"] = tiers.health() if tiers is not None else None
+        except Exception:  # noqa: BLE001 — health must never fail on telemetry
+            log.warning("health: the expert tiers are unreadable", exc_info=True)
         if self._engine is not None:
             # Batched engine internals; a fatal latch flips overall status
             # so dashboards/soaks see the outage without new fields.
