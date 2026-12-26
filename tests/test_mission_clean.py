@@ -909,7 +909,32 @@ def test_blanking_cut_short_anywhere_is_finished(world, capsys, monkeypatch, act
     assert [x for x in log.split(b"\n") if x.strip()] == [lines[1][:-1]]
     if act == "--archive":
         (copy,) = only(world.store).rglob("interactions.jsonl")
-        assert copy.read_bytes().startswith(lines[0] + lines[2])
+        assert copy.read_bytes() == lines[0] + lines[2]
+
+
+def test_a_folder_whose_own_index_does_not_know_the_mission_is_not_the_servers(
+    world, capsys, tmp_path
+):
+    """A turn is not trusted to name the server's folder: a path in it may lead anywhere."""
+    world.mission()
+    before = world.log(world.id)
+    elsewhere = tmp_path / "mine" / "token_records"
+    elsewhere.mkdir(parents=True)
+    shutil.copy(world.logs / "interactions.jsonl", elsewhere.parent)
+
+    async def lie():
+        store = HistoryStore(str(world.ws), world.id, "full")
+        call = InferenceCall(mission_id=world.id, cycle=1, flow="f", step="s")
+        call.token_record_path = str(elsewhere / "20261225" / "120000-x.npz")
+        call.token_record_sha256, call.token_record_tokens = "00", 1
+        call.endpoint = LOCAL
+        await store.record(call)
+        await store.close("completed")
+
+    asyncio.run(lie())
+    clean(capsys, "--working-dir", world.ws, "--delete")
+    assert (elsewhere.parent / "interactions.jsonl").read_bytes() == before[0]
+    assert not (world.logs / "interactions.jsonl").read_bytes().strip()
 
 
 def test_archive_with_no_directory_uses_the_machines(world, capsys, monkeypatch):

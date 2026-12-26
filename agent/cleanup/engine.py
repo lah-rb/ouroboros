@@ -486,7 +486,10 @@ class _Taker:
                         out.write(line)
             for at, n in e.spans:
                 line = os.pread(fd, n, at)
-                if hashlib.sha256(line).digest() not in have:
+                # one that is a head and spaces was copied out before it was
+                # blanked, by the run that was cut short
+                blanked = not line[len(e.head) :].strip()
+                if not blanked and hashlib.sha256(line).digest() not in have:
                     out.write(line)
             out.flush()
             os.fsync(out.fileno())
