@@ -54,7 +54,7 @@ Both: no worker may import llama_cpp (the fork), a regression check.
     cd llmvp && .venv/bin/python llmvp.py --parity --config muse-glimmer-30b-cuda --no-judge
     cd llmvp && .venv/bin/python llmvp.py --parity --bundle plain-b13358 --against-bundle fork-b11372 \
         --config muse-glimmer-30b-cuda --no-judge
-    cd llmvp && .venv/bin/python llmvp.py --parity --bundle moe-stream-ds41 --config mimo-v2.6-pro --only
+    cd llmvp && .venv/bin/python llmvp.py --parity --bundle moe-stream-split --config mimo-v2.6-pro --only
 """
 
 from __future__ import annotations

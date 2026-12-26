@@ -1377,3 +1377,87 @@ the older copy of `fork-b11372-gather` and the five moved-aside streaming copies
 `upstream-b13358-slots`. Kept: `fork-b11372` on both machines, the single prior version (no fix; the 3060's copy is the
 build with the rig's CPU instructions); `fork-b11372-gather` while the polish arm's config names it; the two Debian
 staging copies on the rig (`fork-b11372-deb13`, `plain-b13358-deb13`).
+
+## One streaming bundle: `moe-stream-split` at `adc0811df`, with the attention fix and a lean a request can name (2026-12-26)
+
+Two streaming bundles served the rig until this day: `moe-stream-ds41` (the tree of the DeepSeek port, 2026-12-04, for
+the models that run on the rig alone) and `moe-stream-split` (branch `split` at `bade45310`, for MiMo-V2.6-Pro with the
+Mac as a member). Neither had the attention fix of "One plain bundle" above, and a streamed model is where it matters
+most: windows of 114,688 to 196,608 tokens, read in micro-batches of hundreds of rows. The operator agreed
+(2026-12-26) to the install with the Mac's member and to ONE streaming bundle for every streamed model on the rig.
+
+**The tree.** Branch `split-next` at `adc0811df`: the split (`bade45310`), the attention fix for both kernels (the
+matrix kernel and the tile kernel, as on the plain tree), and the runtime lean (a model's routing lean can be set on
+the loaded model; `llmvp/core/routing_lean.py`). Built as a side bundle (`moe-stream-next`) and gated there with no
+member, then installed as `moe-stream-split`; the Mac's member was rebuilt at the same commit (the handshake refuses
+another). Every configure of a llama.cpp tree now carries `-DLLAMA_USE_PREBUILT_UI=OFF`: without it the build fetches
+a web UI archive from Hugging Face (`-DLLAMA_UI_HUGGING_FACE=OFF` does not stop that).
+
+**What moved.** `deepseek-v4.1-flash-1214`, `glm-5.3`, `glm-5.3-flash`, `inkling-2-small`, `mimo-v2.6-flash` and
+`mimo-v2.6-pro` (with every config that extends it) name `moe-stream-split`; `qwen3.8-27b-cuda-tensor` names no bundle
+and runs on the machine's default, which has the tensor split's gather since "One plain bundle". The Mac's configs
+stay on its own `moe-stream-ds41`: Metal sums attention in float and is not asked for a record.
+
+**Gates on the rig alone** (the side bundle, 02:14 to 04:47; the same commit as the installed one):
+
+| gate | result |
+|---|---|
+| the tree's FLASH_ATTN_EXT operator tests, on the cards | pass |
+| attention gate, nine configs (MiMo Pro and five of its variants, MiMo Flash, GLM-5.3, DeepSeek 1214) | PASSED; rerun on the installed bundle, which wrote its record: the worst output 0.0040 off (0.02 allowed), up to 196,608 keys |
+| stream gate, MiMo Pro, MiMo Flash, GLM-5.3 | IDENTICAL to the tree's own `llama-completion` |
+| stream gate, DeepSeek 1214 | DIFFERENT, as its config's note says of every bundle (accepted 2026-12-18) |
+| lean `steps` (MiMo Pro, 512 tokens of prompt, 128 forced tokens an arm) | every return to lean 0 is the first exact arm bit for bit; 2.6 / 4.5 / 6.3 / 11.3 / 28.1 / 37.6 tok/s at lean 0 / 0.5 / 1 / 2 / 4 / 8; `resident` 38.7 tok/s and loads nothing |
+
+**Gates with the member** (the installed bundle, 07:28 to 08:30):
+
+| gate | result |
+|---|---|
+| the split gate: 4a (the rig alone equals the tree), short, packs, serve, variant | pass |
+| the split gate, 4b (the bundle with the split switched off against a tree's tool) | failed against the OLD streaming tree, at one word ("powerful technique" for "powerful tool"): the two trees part by design, one has the attention fix. The step now compares with the tree the bundle was built from (`dev/moe_stream/split/rung4.py`, `own_bin`), and passes |
+| lean `steps` on the split (the member on the 4-bit model) | bit for bit at every return to 0; 3.7 / 6.4 / 8.7 / 11.3 / 12.4 tok/s at lean 0 / 0.5 / 1 / 2 / 4; `resident` 12.2 |
+
+The stream gate itself had the same fault as step 4b: it carried one streaming tree's path and would have compared the
+new bundle with the old tree's tool. It reads the tool's place from the bundle's manifest now.
+
+**Changing the lean inside one session** (lean `span`: MiMo Pro on the rig alone, a 10,447-token prompt, 768 measured
+positions of which 347 are open, each position decoded exact and at lean 1 over an exact and over a leaned past; the
+distances are median KL from the all-exact run). The floor (the exact run drawn twice) is 0.0017; a leaned token over
+a leaned past stands 0.066 off.
+
+| question | measured | by the script's rule |
+|---|---|---|
+| stepping back: an exact token over a leaned past | 0.059, 0.89 of the lean's own distance (0.74 to 1.02; 1.1 allowed); it gives the written tokens 0.016 nats more than the exact run does | ok |
+| stepping up: a leaned token over an exact past | 0.029, 0.44 of the lean's own distance (0.33 to 0.56) | ok |
+| stepping up, the written tokens | a leaned token over an exact past gives the written token 0.060 nats less than the exact run does, the lean throughout 0.023 less; the interval of the difference reaches 0.099 where 0.02 is allowed | NOT MET |
+| surprises (the written token at under a hundredth of what both the exact run and the lean throughout give it) | 0 of 768, both directions | ok |
+| growth along the text | the last third's distance is 1.06 times the first's | ok |
+
+The script's rule says CANNOT SAY, on that one criterion: on this text a step up cost the written tokens more than the
+lean throughout does (0.036 nats more on average, the interval wide), while its distributions stand closer to the exact
+run's than the lean's own. The operator (2026-12-26): both directions are allowed "unless there is a technical reason it
+won't work". None was found: a step in either direction decodes and reads its past; what one text does not settle is
+the price of the first tokens after a step up. Two earlier runs of the test stopped on faults of the test (forks taken
+behind a sequence's head on MiMo's 128-token sliding window, whose cache gives out-of-window cells away; a check one
+position too strict), both fixed with tests.
+
+**Through LLMVP** (the main line at `70bfa5ec`, `mimo-v2.6-pro-split-iq4xs-lean1-196k`, the member on the 4-bit
+model; one session of three turns at effort 0; `model.moe_stream_lean_max: resident` in MiMo's base config is what lets
+a request state a lean). A turn that asked for `lean: 0` was served at 0 ("Helium, neon, argon"), the next, which stated
+none, at the config's 1 ("Krypton, xenon"), the third at `resident`. Each reply states the lean it was served at, and
+`health.routingLean` shows the seat's cells by lean (the head's 1,867 at 1, then 28 at 0, 27 at 1, 45 at `resident`),
+three changes, and not one expert loaded under `resident` (80,516 loads before the turn and after). What the `resident`
+turn WROTE was no answer to its question (a JSON fragment about something else): the cache held what two short turns
+had loaded. `resident` never loads, so it can only be as good as what is at hand; its quality is not measured, and
+this one turn on a nearly cold cache says it can be nothing at all. No config serves at it unasked.
+
+A check of mine went wrong first and is worth knowing: a server started from a WORKTREE with the main checkout's
+virtual environment serves the main checkout's code and config (the child process is `python api/main.py`, whose
+imports resolve through the environment), so the first run of this check booted the production model with no error.
+`PYTHONPATH=<worktree>/llmvp` makes the child import the worktree. It showed in passing that the production config
+boots on the merged line under the attention record's refusal (12 seats, 20 s).
+
+**Retired and deleted on the rig** (the operator, 2026-12-25: delete the retired bundles once no config names them):
+`moe-stream-ds41` and `fork-b11372-gather` (both rebuild from trees that stay), and the side bundle
+`moe-stream-next`. The split's bundle of 2026-12-23 (`bade45310`, moved aside as
+`moe-stream-split.old-20261226_072838`) is the one prior version of the streaming bundle. The Mac keeps its own
+`moe-stream-ds41`.

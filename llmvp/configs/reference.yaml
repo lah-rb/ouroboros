@@ -549,11 +549,12 @@
 # Such a pack is NOT superseded or rebuildable from disk: its manifest says so.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
-# Two bundles serve the streamed models: `moe-stream-ds41` every one that runs on
-# one machine (since 2026-12-11, when MiMo-V2.6-Pro on the box left the October
-# tree's `moe-stream`), `moe-stream-split` the split configs (since 2026-12-23;
-# M2 builds it). Rebuild moe-stream-ds41 only when the tree changes (~/build/moe_stream_ds41/llama.cpp: upstream
-# e5cd6e34b + dev/moe_stream/ds41_port/stream_e5cd6e34b.patch):
+# ON THE RIG ONE BUNDLE SERVES EVERY STREAMED MODEL since 2026-12-26: `moe-stream-split`, with a member or without one
+# (M2 says what it is built from; dev/llama_bindings/RESULTS.md, "One streaming bundle"). Until that day
+# `moe-stream-ds41` served every model that runs on one machine (since 2026-12-11, when MiMo-V2.6-Pro on the box left
+# the October tree's `moe-stream`) and `moe-stream-split` the split configs only (since 2026-12-23).
+# ON THE MAC the streamed configs stay on its own `moe-stream-ds41` (~/build/moe_stream_ds41/llama.cpp: upstream
+# e5cd6e34b + dev/moe_stream/ds41_port/stream_e5cd6e34b.patch). Rebuild it only when that tree changes:
 #   cd llmvp && .venv/bin/python llmvp.py --build-bundle --name moe-stream-ds41 \
 #       --tree ~/build/moe_stream_ds41/llama.cpp --no-build-tree \
 #       --patches ../dev/moe_stream/ds41_port/stream_e5cd6e34b.patch
@@ -562,9 +563,10 @@
 #       --packed /mnt/stream/<name>-pack3
 # It runs the tree's llama-completion and ouro_llama over the bundle at the
 # same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL (one prompt,
-# one prefill, the same shapes on both sides: no near tie is excused here). For another
-# streaming tree add --bin-dir <tree>/build/bin --bundle <its bundle> (--tree
-# <tree>, the older spelling, still works). The same gate takes any GGUF
+# one prefill, the same shapes on both sides: no near tie is excused here). The tool is the one of the tree the
+# config's bundle was built from, read from the bundle's manifest (until 2026-12-26 the gate carried one tree's path
+# and compared any bundle with that tree's tool); for another bundle add --bundle <its bundle>, and --bin-dir
+# <tree>/build/bin only for a tool that lies elsewhere. The same gate takes any GGUF
 # unstreamed (--model-set none --model <gguf>); it and --ppl-gate are the
 # binding's reference since the llama-cpp-python fork left LLMVP (2026-12-11;
 # see the llama.cpp binding block below).
@@ -595,7 +597,7 @@
 # (step 3b).
 #
 # ── S5. THE CONFIG ───────────────────────────────────────────────────
-#   ouro_bundle: moe-stream-ds41 · moe_stream: true
+#   ouro_bundle: moe-stream-split (S3; the Mac: moe-stream-ds41) · moe_stream: true
 #   moe_stream_slots (S1, S6) · moe_stream_io_threads: 8 ·
 #   moe_stream_direct: true
 #   split_mode: tensor · tensor_split: [1.0, 1.0] · flash_attn_type: on
@@ -694,7 +696,7 @@
 #
 # ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
 #   .venv/bin/python llmvp.py --parity --config <cfg> \
-#       --bundle moe-stream-ds41 --only
+#       --bundle moe-stream-split --only
 # Stateless, three efforts (0, 50, 100), a three-turn session, snapshot, flow,
 # a needle, rebuild; grammar and vision as the model warrants (a GBNF answer
 # degenerated on MiMo). (--only runs the one bundle.)
@@ -906,8 +908,11 @@
 # • Through LLMVP, as served: the member's own time p50 0.56 to 0.77 ms, the wire 0.28, p99 of the whole 1.4 to 1.76.
 #
 # ── M2. ONE TREE, ONE COMMIT, ON BOTH MACHINES ───────────────────────
-# The tree is branch `split` (commit bade45310 on 2026-12-24); the bundle is `moe-stream-split`. On the primary, S3's
-# command with --name moe-stream-split --tree <checkout>. On the member, the same commit, then
+# The tree is branch `split-next` (commit adc0811df on 2026-12-26: branch `split` of 2026-12-24, bade45310, with the
+# attention fix of C1 for both kernels and the lean a request can name); the bundle is `moe-stream-split`. On the
+# primary: `llmvp.py --build-bundle --name moe-stream-split --tree <checkout> --no-build-tree`. EVERY CONFIGURE OF A
+# TREE CARRIES -DLLAMA_USE_PREBUILT_UI=OFF: without it the build fetches a web UI archive from Hugging Face
+# (-DLLAMA_UI_HUGGING_FACE=OFF does not stop that). On the member, the same commit, then
 # `cmake --build <build dir> --target split-member` (its `llama` target does not link there, and is not needed).
 # • Both ends state their tree's commit, and another one is refused (TREE_COMMIT), a build from a dirty tree too: commit,
 #   then build BOTH, whenever the tree changes. Keep the build before under a dated name until M7 has passed.
@@ -990,6 +995,9 @@
 #   serve    LLMVP on the lean config: sessions, a turn taken back, the set put back between sessions, health after each
 #   variant  the same on a requantised model (S12); each model's member refuses the other's rig; the slots that fit; the
 #            first MoE layer against the primary alone
+# 2026-12-26, tree adc0811df: all five passed. Step 4b (the bundle with the switch off against a tree's tool) failed
+# first, at one word, against the OLD streaming tree's tool: that tree lacks the attention fix. It compares with the
+# tree the bundle was built from now (rung4.py, own_bin).
 # 2026-12-23, tree bade45310: all five passed, in about 35 minutes on the cards. The second step of `ab`
 # was stopped twice by its own guard (96 and 100 GiB free of the 104) and passed when run alone. The parts name MiMo's configs and texts at their heads
 # (CONFIG, BASE, SERVED, VARIANT): another model needs those changed, and its own expected figures written first (S11).
@@ -1055,9 +1063,12 @@
 #     plain-b13358      YES, both kernels. The default of the rig and of the 3060 since that day: upstream b13358 and nine
 #                       commits of ours, tree branch plain-b13358 at 4f72ceabe (25ee55bfa is upstream's change, 9c3e3e123 our
 #                       192/128, d6d55fda4 the biased kernel; dev/llama_bindings/RESULTS.md, "One plain bundle").
-#     fork-b11372       NO. The default before it, kept as the single prior version; its -gather build neither.
-#     moe-stream-ds41, moe-stream-split   NOT YET. Their rebuild waits for the operator, since the Mac's split member must be
-#                       built from the same commit.
+#     fork-b11372       NO. The default before it, kept as the single prior version (its -gather build, which had it
+#                       neither, was deleted on 2026-12-26).
+#     moe-stream-split  YES, both kernels, since its rebuild of that day (tree branch split-next at adc0811df, the Mac's
+#                       member rebuilt at the same commit). It serves every streamed model on the rig (S3).
+#     moe-stream-ds41   NO on the rig, where no config names it any more. The Mac's bundle of that name computes on
+#                       Metal, which sums in float.
 # COVERED (key/value): 64/64, 128/128, 192/128, 256/256
 #   MiMo (192/128, ours), Muse, PaddleOCR-VL and the DFlash drafters (128/128), Qwen 3.5 / 3.8, OvisOCR2 and Gemma's
 #   sliding layers (256/256), OvisOCR2's vision encoder (64/64).
@@ -1763,10 +1774,10 @@ model:
   # only when it needs one tree (the streaming configs); every other config
   # follows the pointer, so swapping a machine's llama.cpp is one command and
   # no config edit. The boot line names the bundle, its tree and its commit.
-  # ouro_bundle: moe-stream-ds41             # [O] bundle name or path; default: see above
+  # ouro_bundle: moe-stream-split            # [O] bundle name or path; default: see above
   #
-  # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream-ds41; moe-stream-split
-  # for a split model: steps S3 and M2 say what each is built from) loads routed experts from disk into a per-layer cache
+  # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream-split on the rig, with a member or without;
+  # moe-stream-ds41 on the Mac: steps S3 and M2 say what each is built from) loads routed experts from disk into a per-layer cache
   # on the cards. See configs/mimo-v2.6-pro, and the
   # streamed-model procedure (steps S1–S12, and M1–M8 for a split) at the top of this file.
   # moe_stream: false                        # [O] bool; stream the routed experts
