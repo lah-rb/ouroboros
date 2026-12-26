@@ -1,8 +1,7 @@
 """No program removes a mission's state by itself: it archives it through `mission clean`, or leaves it (the operator,
 2026-12-25, asked whether the tier runner should archive an arm's old workspace instead of removing it: yes).
 
-The runner used to begin a fresh arm with `rm -rf` of its label's last workspace, and the benchmark runners ended with
-one. Here: what a refusal does to an arm (it does not start, and nothing is lost), and that no other removal is in the
+The runner used to begin a fresh arm with `rm -rf` of its label's last workspace. Here: what a refusal does to an arm (it does not start, and nothing is lost), and that no other removal is in the
 source.
 """
 
@@ -10,9 +9,9 @@ from __future__ import annotations
 
 import ast
 import json
-import logging
 import os
 import re
+import shlex
 import shutil
 from pathlib import Path
 
@@ -230,48 +229,14 @@ def test_tier_resume_goes_on_and_warns_of_a_later_arm(world, monkeypatch, capsys
     assert len(spawned) == 1 and "WARNING" in out and str(world.ws) in out
 
 
-# ── the benchmark runners ────────────────────────────────────────────────────
-
-
-def test_a_benchmark_workspace_is_archived_whole_or_stays(world, caplog):
-    from adapters._common import archive_workspace, benchmark_workspace
-
-    world.ws = Path(benchmark_workspace("gaia"))
-    assert world.runs in world.ws.parents, "not in /tmp: one that stays must last"
-    (world.ws / "attached.csv").write_text("a")
-    world.mission(workspace_before="empty")
-    kept = archive_workspace(str(world.ws), str(world.store / "task1"))
-    assert not world.ws.exists() and Path(kept).parent == world.store / "task1"
-    assert (Path(kept) / "workspace" / "attached.csv").exists()
-
-    world.ws = Path(benchmark_workspace("tau"))
-    world.mission(workspace_before="empty")
-    (world.ws / "latest").unlink()  # the helper makes it again
-    world.mission(workspace_before="empty")  # the next directive's, in one history
-    before = tree(world.ws)
-    with caplog.at_level(logging.WARNING):
-        assert archive_workspace(str(world.ws)) == ""
-    assert tree(world.ws) == before
-    said = " ".join(r.getMessage() for r in caplog.records)
-    assert "shared" in said and f"mission clean --working-dir {world.ws}" in said
-
-
-def test_a_gaia_mission_says_its_directory_was_made_for_it(tmp_path):
-    from adapters.gaia.loader import GaiaQuestion
-    from adapters.gaia.runner import build_mission
-    from tests.test_gaia_adapter import _q
-
-    (tmp_path / ".venv").mkdir()  # the runner's, before the mission
-    question = _q()
-    assert isinstance(question, GaiaQuestion)
-    mission, _ = build_mission(question, str(tmp_path))
-    assert mission.config.workspace_before == "empty"
-
-
 # ── the one way ──────────────────────────────────────────────────────────────
 
-#: Every place that removes a directory tree, and what it is: none is a mission's workspace or state.
+#: Every place that removes a directory tree, and what it is: but for the two exempted, none is a mission's workspace or state.
 REMOVES_TREES = {
+    # The operator, 2026-12-25, of these two: "these are outdated like ops so I would not touch them until the eventual
+    # rebuild." They remove their /tmp workspaces as they always did; the rebuild brings them to the one way.
+    "adapters/gaia/runner.py": "a benchmark question's workspace: exempt until the rebuild",
+    "adapters/tau/worker.py": "a benchmark episode's workspace: exempt until the rebuild",
     "adapters/swe/patch.py": "the container's own .agent, out of the patch; the container is thrown away",
     "agent/blueprint/mermaid.py": "its own temporary directory",
     "agent/effects/mock.py": "the mock's own temporary directory",
@@ -309,13 +274,24 @@ def test_nothing_else_removes_a_tree():
 
 
 def test_no_mission_file_removes_anything():
-    """game_challenge began with `rm -rf` of its workspace and of the server's whole interaction log."""
+    """game_challenge, removed 2026-12-25, began with `rm -rf` of its workspace and of the server's whole log."""
     for path in sorted((REPO / "missions").glob("*.yaml")):
         config = load_mission_config(str(path))
         for command in [*config.pre_create, *config.post_create]:
             assert not re.search(r"\brm\b|--delete", command), (path.name, command)
-    first = load_mission_config(str(REPO / "missions/game_challenge.yaml")).pre_create
-    assert "mission clean" in first[0] and "--archive" in first[0]
+
+
+def test_every_command_a_mission_file_runs_parses():
+    """game_challenge's `start` passed two flags retired months before: every create of it ended in an argparse error."""
+    ran = 0
+    for path in sorted((REPO / "missions").glob("*.yaml")):
+        config = load_mission_config(str(path))
+        for command in [*config.pre_create, *config.post_create]:
+            _, ours, argv = command.partition("ouroboros.py ")
+            if ours:
+                ouroboros.build_parser().parse_args(shlex.split(argv))
+                ran += 1
+    assert ran
 
 
 def test_reasons_reads_only(world):
