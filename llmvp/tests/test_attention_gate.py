@@ -1,5 +1,6 @@
-"""llmvp.py --attention-gate (2026-12-25): what it reads from a header and a config, what it asks the probe, and how
-it judges what the probe says. The card run is the operator's; nothing here compiles, loads a bundle or touches a card.
+"""llmvp.py --attention-gate (2026-12-25): what it reads from a header and a config, what it asks the probe, how it
+judges what the probe says, what it records beside the bundle, and what the boot asks of that record. The card run is
+the operator's; nothing here compiles, loads a bundle or touches a card.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import pytest
 LLMVP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LLMVP))
 
+from core.config import load_named_config  # noqa: E402
+from inference import attention_record as ar  # noqa: E402
 from onboarding import attention_gate as ag  # noqa: E402
 from onboarding.attention_gate import Shape, Verdict  # noqa: E402
 
@@ -66,8 +69,8 @@ def _kv(arch: str = "llama", **keys) -> dict:
 
 
 def _shapes(tmp_path, kv, window=131072, cards=1, tensors=("blk.0.attn_q.weight",)):
-    kv, dims = ag.model_header(str(_gguf(tmp_path / "m.gguf", kv, tensors)))
-    return ag.model_shapes(kv, dims, window, cards)
+    kv, dims = ar.model_header(str(_gguf(tmp_path / "m.gguf", kv, tensors)))
+    return ar.model_shapes(kv, dims, window, cards)
 
 
 def _bias(layers, reach=1024) -> dict:
@@ -188,7 +191,7 @@ def test_a_split_set_is_read_whole(tmp_path):
         {"split.no": 1},
         _bias((3,)),
     )
-    kv, dims = ag.model_header(str(tmp_path / "m-00001-of-00002.gguf"))
+    kv, dims = ar.model_header(str(tmp_path / "m-00001-of-00002.gguf"))
     assert kv["general.architecture"] == "llama"
     assert dims == {"blk.3.attn_rel_bias.weight": [16, 1024]}
 
@@ -225,12 +228,12 @@ def test_row_counts_double_to_the_micro_batch():
 )
 def test_only_tensor_split_cuts_a_layers_heads(mode, split, cards):
     model = SimpleNamespace(split_mode=mode, tensor_split=split)
-    assert ag.cards_sharing_a_layer(model) == cards
+    assert ar.cards_sharing_a_layer(model) == cards
 
 
 def test_tensor_split_with_no_proportions_gives_no_verdict():
     with pytest.raises(ag.CannotRun, match="over how many cards"):
-        ag.cards_sharing_a_layer(
+        ar.cards_sharing_a_layer(
             SimpleNamespace(split_mode="tensor", tensor_split=None)
         )
 
@@ -363,6 +366,9 @@ def test_every_shape_must_pass_on_the_card():
     assert [v for v, code in ag.EXIT.items() if code == 0] == [Verdict.PASSED]
 
 
+#: before a test's world replaces it
+NAMED = load_named_config
+
 # ── the command, with the probe canned ───────────────────────────────────────
 
 
@@ -380,7 +386,8 @@ def world(tmp_path, monkeypatch):
     bundle = tmp_path / "backends" / "patched"
     (bundle / "lib").mkdir(parents=True)
     (bundle / "lib" / "libggml-cuda.so").write_text("")
-    manifest = {"tree": str(tmp_path), "commit": "c12dbd4bf" + "0" * 31, "dirty": False}
+    manifest = {"tree": str(tmp_path), "commit": "c12dbd4bf" + "0" * 31, "dirty": False,
+                "built": "2026-12-25T21:00:00"}  # fmt: skip
     (bundle / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setenv("OURO_LLAMA_BACKENDS", str(bundle.parent))
     m = dict(path=str(model), n_ctx=65536, model_max_context=32768, n_batch=2048, n_ubatch=512, split_mode="tensor",
@@ -549,6 +556,325 @@ def test_shapes_reads_and_runs_nothing(world, capsys):
     assert "covered in our patched trees" in out
 
 
+# ── the record beside the bundle, and the boot that asks for it ──────────────
+
+CARD = "NVIDIA GeForce RTX 3090"
+
+
+def _stocked(world) -> None:
+    """The stock kernel's losses: at the world's window, 32,768 keys, from 128 rows on."""
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=0, stdout=_output(shape, n, _stock), stderr=""
+    )
+
+
+@pytest.fixture
+def boot(world, monkeypatch, ouro_test_binding):
+    """``boot(**model)``: the backend's primary load of the world's config with ``model`` over it, on the world's
+    bundle; what reached the model. ``boot.cards`` is what the bundle sees."""
+    from conftest import make_config
+    from inference import llama_compat
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    loads: list = []
+    monkeypatch.setattr(
+        llama_compat, "llama_class", lambda: lambda path, *a, **k: loads.append(path)
+    )
+    bundle = ouro_test_binding.bundle
+    bundle.path = world.bundle
+
+    def load(resident_name="", **model) -> list:
+        loads.clear()
+        bundle.manifest = json.loads((world.bundle / "manifest.json").read_text())
+        bundle.gpu_devices = lambda: [
+            {"index": i, "name": f"CUDA{i}", "description": card}
+            for i, card in enumerate(load.cards)
+        ]
+        cfg = make_config(model_extra=world.model | model)
+        LlamaCppBackend(cfg, resident_name=resident_name)._create_primary_instance()
+        return loads
+
+    load.cards = [CARD, CARD]
+    load.loads = loads
+    load.path = world.model["path"]
+    return load
+
+
+def _record(world) -> dict:
+    return json.loads((world.bundle / ar.RECORD_NAME).read_text())
+
+
+def test_a_card_run_is_recorded_beside_the_bundle(world, capsys):
+    """Keyed by the card and the shape, with whose build it is and every key and row count, so that a cap on the rows
+    can be judged from a run that failed."""
+    _stocked(world)
+    assert world.gate() == 1
+    record = _record(world)
+    assert (record["commit"], record["built"]) == (world.manifest["commit"], world.manifest["built"])  # fmt: skip
+    assert (record["tolerance"], record["spreads"]) == (ag.TOLERANCE, list(ag.SPREADS))
+    (entry,) = record["measured"]
+    assert entry["card"] == CARD
+    assert entry["shape"] == {"key_length": 128, "value_length": 128, "query_heads": 16, "key_heads": 1,
+                              "values_in_keys": False, "bias_reach": 0}  # fmt: skip
+    cells = {(c["keys"], c["rows"]): c for c in entry["cells"]}
+    assert len(cells) == len(ag.key_counts(32768)) * len(ag.row_counts(512))
+    assert cells[32768, 64]["off"] == pytest.approx(0.0002)  # random V's distance here
+    assert cells[32768, 128]["off"] == pytest.approx(0.5001)
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", cells[32768, 128]["at"])
+    assert str(world.bundle / ar.RECORD_NAME) in capsys.readouterr().out
+    assert sorted(p.name for p in world.bundle.iterdir()) == [
+        ar.RECORD_NAME, "lib", "manifest.json"]  # fmt: skip
+
+
+def test_a_cpu_run_records_nothing(world):
+    world.gate("--device", "cpu")
+    assert not (world.bundle / ar.RECORD_NAME).exists()
+
+
+def test_the_boot_is_refused_without_a_record(boot):
+    """Before the model is loaded, by a typed error that names the shape, the card and the command."""
+    with pytest.raises(ar.AttentionNotProven) as err:
+        boot()
+    assert boot.loads == []
+    (lack,) = err.value.lacks
+    assert (lack.card, lack.shape.keys, lack.shape.query_heads) == (CARD, 32768, 16)
+    text = str(err.value)
+    assert "128/128, 16 query and 1 key heads a card, up to 32,768 keys" in text
+    assert CARD in text and "llmvp.py --attention-gate --config" in text
+
+
+def test_a_pass_boots(world, boot):
+    assert world.gate() == 0
+    assert boot() == [boot.path]
+
+
+def test_a_failure_does_not_boot_and_says_which_rows_hold(world, boot):
+    _stocked(world)
+    world.gate()
+    with pytest.raises(ar.AttentionNotProven, match="to 64 rows, and this config reads 512"):  # fmt: skip
+        boot()
+
+
+@pytest.mark.parametrize("rows, boots", [(64, True), (8, True), (65, False), (128, False)])  # fmt: skip
+def test_a_cap_on_the_rows_is_judged_from_the_run_that_failed(world, boot, rows, boots):
+    """The run at 512 rows lost from 128 on. 65 rows lie between two measured counts: the next above must hold."""
+    _stocked(world)
+    world.gate()
+    if boots:
+        assert boot(n_ubatch=rows) == [boot.path]
+    else:
+        with pytest.raises(ar.AttentionNotProven):
+            boot(n_ubatch=rows)
+
+
+def test_a_pass_to_a_cap_proves_no_more_than_the_cap(world, boot):
+    world.gate("--ubatch", "64")
+    assert boot(n_ubatch=64) == [boot.path]
+    with pytest.raises(ar.AttentionNotProven):
+        boot(n_ubatch=128)
+
+
+@pytest.mark.parametrize("window, boots", [(20000, True), (32768, True), (40000, False)])  # fmt: skip
+def test_the_record_must_reach_the_window(world, boot, window, boots):
+    world.gate()
+    if boots:
+        assert boot(model_max_context=window) == [boot.path]
+    else:
+        with pytest.raises(ar.AttentionNotProven, match="32,768 keys"):
+            boot(model_max_context=window)
+
+
+def test_a_loss_past_the_window_does_not_matter(world, boot):
+    """Two configs share a bundle: the longer one's failure is not the shorter one's."""
+    _stocked(world)
+    world.gate()
+    assert boot(model_max_context=16384) == [boot.path]
+
+
+def test_a_shorter_run_keeps_the_longer_record(world, boot, monkeypatch):
+    world.gate()
+    import core.config as C
+
+    short = SimpleNamespace(**(world.model | {"model_max_context": 8192}))
+    monkeypatch.setattr(
+        C, "load_named_config", lambda name: SimpleNamespace(model=short)
+    )
+    assert world.gate() == 0
+    assert boot() == [boot.path]
+    assert len(_record(world)["measured"]) == 1
+
+
+def test_the_last_reading_of_a_cell_is_the_one_that_counts(world, boot):
+    world.gate()
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=0,
+        stdout=_output(
+            shape, n, lambda s, k, r: {"lowest": 0.5} if (k, r) == (8192, 4) else {}
+        ),
+        stderr="",
+    )
+    world.gate("--ubatch", "4")
+    with pytest.raises(ar.AttentionNotProven, match="to 2 rows"):
+        boot()
+
+
+def test_a_value_that_is_not_finite_stays_off_in_the_record(world, boot):
+    last = json.dumps({"spread": 4, "keys": 32768, "rows": 512, "finite": False})
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=0,
+        stdout="\n".join(_output(shape, n).splitlines()[:-1] + [last]),
+        stderr="",
+    )
+    assert world.gate() == 1
+    assert _record(world)["measured"][0]["cells"][-1]["off"] is None
+    with pytest.raises(ar.AttentionNotProven, match="to 256 rows"):
+        boot()
+
+
+def test_another_card_needs_its_own_run(world, boot):
+    """The gate measures the first card it sees, so the command shows it the other one."""
+    world.gate()
+    boot.cards = [CARD, "NVIDIA GeForce RTX 3060"]
+    with pytest.raises(ar.AttentionNotProven) as err:
+        boot()
+    assert [lack.card for lack in err.value.lacks] == ["NVIDIA GeForce RTX 3060"]
+    assert "CUDA_VISIBLE_DEVICES=1 .venv/bin/python llmvp.py" in str(err.value)
+
+
+def test_a_cuda_bundle_that_sees_no_card_is_refused(world, boot):
+    world.gate()
+    boot.cards = []
+    with pytest.raises(ar.AttentionNotProven, match="sees no card"):
+        boot()
+
+
+@pytest.mark.parametrize(
+    "rebuilt", [{"commit": "f" * 40}, {"built": "2026-12-26T09:00:00"}]
+)
+def test_a_bundle_rebuilt_in_its_place_has_no_record(world, boot, rebuilt):
+    world.gate()
+    (world.bundle / "manifest.json").write_text(json.dumps(world.manifest | rebuilt))
+    with pytest.raises(ar.AttentionNotProven, match="another build"):
+        boot()
+    # and the next run starts a new one
+    _stocked(world)
+    world.gate("--ubatch", "4")
+    assert len(_record(world)["measured"][0]["cells"]) == 3 * 3
+
+
+@pytest.mark.parametrize("ruler", ["TOLERANCE", "SPREADS"])
+def test_a_record_made_with_another_ruler_is_none(world, boot, monkeypatch, ruler):
+    world.gate()
+    monkeypatch.setattr(ar, ruler, 0.01 if ruler == "TOLERANCE" else (0, 1))
+    with pytest.raises(ar.AttentionNotProven, match="tolerance or other spreads"):
+        boot()
+
+
+def test_a_record_that_does_not_read_is_said(world, boot, capsys):
+    (world.bundle / ar.RECORD_NAME).write_text("{")
+    with pytest.raises(ar.AttentionNotProven, match="does not read"):
+        boot()
+    assert world.gate() == 2  # said before anything is measured
+    assert "does not read" in capsys.readouterr().out and world.asked == []
+
+
+@pytest.mark.parametrize("keys, asks", [(ar.FLOOR_KEYS, False), (ar.FLOOR_KEYS + 1, True)])  # fmt: skip
+def test_a_shape_that_sees_no_more_than_the_floor_needs_no_record(boot, keys, asks):
+    boot.cards = [CARD]
+    if asks:
+        with pytest.raises(ar.AttentionNotProven):
+            boot(model_max_context=keys)
+    else:
+        assert boot(model_max_context=keys) == [boot.path]
+
+
+def test_only_the_long_shape_of_two_is_asked_for(world, boot):
+    kv = _kv(
+        "gemma4",
+        attention__key_length=512,
+        attention__value_length=512,
+        attention__key_length_swa=256,
+        attention__value_length_swa=256,
+        attention__sliding_window=1024,
+        attention__sliding_window_pattern=[True, True, True, False],
+    )
+    _gguf(Path(world.model["path"]), kv)
+    with pytest.raises(ar.AttentionNotProven) as err:
+        boot()
+    assert [lack.shape.key_length for lack in err.value.lacks] == [512]
+
+
+def test_a_biased_shape_is_asked_for_as_any_other(world, boot):
+    _inkling(world)
+    with pytest.raises(ar.AttentionNotProven, match="position bias over 1,024"):
+        boot()
+    world.gate()
+    assert boot() == [boot.path]
+
+
+def test_flash_attention_off_and_a_bundle_without_cuda_boot(world, boot):
+    assert boot(flash_attn_type="off") == [boot.path]
+    (world.bundle / "lib" / "libggml-cuda.so").unlink()  # the Mac's
+    assert boot() == [boot.path]
+
+
+def test_a_config_whose_shapes_cannot_be_read_is_refused(world, boot):
+    """Nothing says what to measure: no pass."""
+    _gguf(Path(world.model["path"]), _kv("newarch"), _bias((0,)))
+    with pytest.raises(ar.AttentionNotProven, match="nobody has read"):
+        boot()
+
+
+def test_what_was_measured_before_a_run_broke_off_is_kept(world):
+    kv = _kv(
+        attention__sliding_window=2048,
+        attention__sliding_window_pattern=[True, True, True, False],
+    )
+    _gguf(Path(world.model["path"]), kv)
+    whole = world.answer
+    world.answer = lambda shape, n: (
+        whole(shape, n)
+        if len(world.asked) == 1
+        else SimpleNamespace(returncode=1, stdout="", stderr="no memory")
+    )
+    assert world.gate() == 2
+    assert {c["keys"] for c in _record(world)["measured"][0]["cells"]} == {2048}
+
+
+def test_a_write_that_breaks_off_leaves_the_record_as_it_was(world, monkeypatch):
+    world.gate()
+    before = (world.bundle / ar.RECORD_NAME).read_text()
+
+    def full(*_a):
+        raise OSError("no space")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ar.os, "replace", full)
+        with pytest.raises(OSError, match="no space"):
+            world.gate("--ubatch", "4")
+    assert (world.bundle / ar.RECORD_NAME).read_text() == before
+
+
+def test_the_refusal_names_the_config_by_its_file(world, boot, tmp_path):
+    """model.name is not it: five muse configs share one. A secondary has the name it was loaded under."""
+    import yaml
+    from conftest import raw_config
+    from core import config as C
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    raw = raw_config(model_extra=world.model)
+    (tmp_path / "configs").mkdir()
+    path = tmp_path / "configs" / "muse-cuda.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ar.AttentionNotProven):
+        boot()  # sets the bundle up
+    for cfg in (C.load_config(path), NAMED("muse-cuda", root=path.parent)):
+        with pytest.raises(ar.AttentionNotProven, match=r"--config muse-cuda\b"):
+            LlamaCppBackend(cfg, primary=True)._create_primary_instance()
+    with pytest.raises(ar.AttentionNotProven, match=r"--config second\b"):
+        boot(resident_name="second")
+
+
 # ── the probe's build ────────────────────────────────────────────────────────
 
 
@@ -618,6 +944,12 @@ def test_the_reference_lists_the_shapes_the_gate_calls_covered():
         for pair in re.findall(r"(\d+)/(\d+)", line.group(1))
     )
     assert listed == ag.COVERED
+
+
+def test_the_reference_says_where_the_record_is_and_from_how_many_keys():
+    c2 = REFERENCE[REFERENCE.index("# ── C2.") : REFERENCE.index("# ── C3.")]
+    assert f"<bundle>/{ar.RECORD_NAME}" in c2
+    assert f"more than {ar.FLOOR_KEYS:,} keys" in c2
 
 
 def test_every_onboarding_sequence_sends_a_cuda_config_to_the_gate():
