@@ -43,16 +43,24 @@ def _s(x: str) -> bytes:
     return struct.pack("<Q", len(x)) + x.encode()
 
 
-def _gguf(path: Path, kvs: list[bytes], tensors: list[tuple]) -> None:
-    """tensors: (name, ggml type, ne, bytes)."""
+def _gguf(
+    path: Path,
+    kvs: list[bytes],
+    tensors: list[tuple],
+    align: int = 32,
+    pad: bytes = b"\0",
+) -> None:
+    """tensors: (name, ggml type, ne, bytes); ``pad`` fills what lies between two of them."""
     infos, data = b"", b""
+    if align != 32:
+        kvs = [*kvs, _s("general.alignment") + struct.pack("<II", 4, align)]
     for name, kind, ne, body in tensors:
         infos += _s(name) + struct.pack(f"<I{len(ne)}Q", len(ne), *ne)
         infos += struct.pack("<IQ", kind, len(data))
-        data += body + b"\0" * (-len(body) % 32)
+        data += body + pad * (-len(body) % align)
     head = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kvs))
     head += b"".join(kvs) + infos
-    path.write_bytes(head + b"\0" * (-len(head) % 32) + data)
+    path.write_bytes(head + b"\0" * (-len(head) % align) + data)
 
 
 def _exps(
@@ -71,7 +79,7 @@ def _dense(rng: random.Random, name: str, n: int) -> tuple:
     return name, F32, (n,), rng.randbytes(4 * n)
 
 
-def make_model(root: Path, kind: int = MXFP4, n_ff: int = 256) -> Path:
+def make_model(root: Path, kind: int = MXFP4, n_ff: int = 256, **layout) -> Path:
     """Three shards; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3."""
     rng = random.Random(5)
     root.mkdir(parents=True)
@@ -98,7 +106,7 @@ def make_model(root: Path, kind: int = MXFP4, n_ff: int = 256) -> Path:
         kvs += [_s("split.count") + struct.pack("<IH", 2, 3)]
         if i == 0:
             kvs += [_s("general.architecture") + struct.pack("<I", 8) + _s("toy")]
-        _gguf(root / f"toy-{i + 1:05d}-of-00003.gguf", kvs, tensors)
+        _gguf(root / f"toy-{i + 1:05d}-of-00003.gguf", kvs, tensors, **layout)
     return root / "toy-00001-of-00003.gguf"
 
 
@@ -614,6 +622,344 @@ def test_a_convert_cut_off_at_any_step_loses_nothing_and_resumes(
     assert _every_cut(box, monkeypatch, args, box.src, fresh) > 15
 
 
+# ── and back: unpack ─────────────────────────────────────────────────
+
+
+@pytest.fixture
+def packed(box, monkeypatch):
+    """The toy in single copy; box.src stays as the original to compare with."""
+    _call(monkeypatch, *_pack_args(box))
+    box.out = box.root / "out"
+    return box
+
+
+def _unpack_args(box, *more) -> list:
+    return ["unpack", "--pack", box.pack, "--trunk", box.trunk, "--out", box.out, "--threads", 2, *more]  # fmt: skip
+
+
+def _ggufs(d: Path) -> dict:
+    return {n: h for n, h in _digests(d).items() if n.endswith(".gguf")}
+
+
+def _copy_block(box) -> dict:
+    return json.loads((box.pack / "manifest.json").read_text())["single_copy"]
+
+
+def _assert_nothing_lost(box) -> None:
+    """Every shard is whole in the out directory, or its trunk part and every pack it needs are the verified ones."""
+    whole = {n for n, h in _ggufs(box.out).items() if box.before[n] == h}
+    plan = single_copy.Plan([_shard(p) for p in sorted(box.src.iterdir())])
+    _assert_replaced(box, [n for n in plan.shards if n not in whole])
+
+
+def test_unpack_writes_the_original_shards_and_deletes_nothing(packed, monkeypatch):
+    box, pack, trunk = packed, _digests(packed.pack), _digests(packed.trunk)
+    _call(monkeypatch, *_unpack_args(box))
+    assert _digests(box.out) == box.before
+    after = _digests(box.pack)
+    assert {n for n in pack if pack[n] != after[n]} == {"manifest.json"}
+    assert _digests(box.trunk) == trunk
+    assert _copy_block(box)["only_copy"] is False  # the pack's claim is given up
+    _call(monkeypatch, "check", "--pack", box.pack)
+    # with the GGUF gone again the claim would be wrong, and check says so
+    (box.out / box.first.name).unlink()
+    with pytest.raises(Refused, match=box.first.name):
+        _call(monkeypatch, "check", "--pack", box.pack)
+
+
+@pytest.mark.parametrize("two_steps", [False, True])
+def test_unpack_free_leaves_an_ordinary_gguf_that_packs_again(
+    packed, monkeypatch, two_steps
+):
+    box = packed
+    if two_steps:  # first the copy, later the word to delete the pack
+        _call(monkeypatch, *_unpack_args(box))
+    _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert _ggufs(box.out) == box.before
+    assert [p.name for p in box.pack.iterdir()] == ["single_copy.lock"]
+    assert not list(box.trunk.iterdir())
+    record = json.loads((box.out / single_copy.UNPACKED).read_text())
+    assert record["source"] == {"kind": "unpublished", "note": "a toy"}
+    assert {n: s["sha256"] for n, s in record["shards"].items()} == box.before
+    _call(monkeypatch, *_unpack_args(box, "--free"))  # done already, and says so
+    args = _pack_args(box)
+    args[2] = box.out / box.first.name
+    _call(monkeypatch, *args)
+    _assert_replaced(box, box.before)
+
+
+def test_unpack_free_deletes_a_file_after_every_shard_that_needs_it(
+    packed, monkeypatch
+):
+    """Layer 1 lies in shards 1 and 2, layer 3 in 2 and 3; shard 2 holds experts of three layers."""
+    box, seen = packed, []
+    unlink = Path.unlink
+
+    def watch(self, **k):
+        if self.suffix in (".pack", ".gguf"):
+            seen.append((self.name, sorted(n[4:9] for n in _ggufs(box.out))))
+        unlink(self, **k)
+
+    monkeypatch.setattr(Path, "unlink", watch)
+    _call(monkeypatch, *_unpack_args(box, "--free"))
+    one, two, three = ["00001"], ["00001", "00002"], ["00001", "00002", "00003"]
+    name = "toy-{}-of-00003.gguf".format
+    assert sorted(seen) == [
+        ("blk.0.pack", one),
+        ("blk.1.pack", two),
+        ("blk.2.pack", two),
+        ("blk.3.pack", three),
+        (name("00001"), one),
+        (name("00002"), two),
+        (name("00003"), three),
+    ]
+
+
+@pytest.mark.parametrize("more", [(), ("--free",)])
+def test_an_unpack_cut_off_at_any_step_loses_nothing_and_resumes(
+    packed, monkeypatch, more
+):
+    box, saved = packed, packed.root / "saved"
+    for d in ("pack", "trunk"):
+        shutil.copytree(box.root / d, saved / d)
+    args = _unpack_args(box, *more)
+    with monkeypatch.context() as m:
+        log = _cut_at(m, None, False)
+        _call(m, *args)
+    assert len(log) > (15 if more else 8)
+    for n in range(len(log)):
+        for after in (False, True):
+            for d in (box.pack, box.trunk, box.out):
+                shutil.rmtree(d, ignore_errors=True)
+            for d in ("pack", "trunk"):
+                shutil.copytree(saved / d, box.root / d)
+            with monkeypatch.context() as m:
+                _cut_at(m, n, after)
+                with pytest.raises(Cut):
+                    _call(m, *args)
+            _assert_nothing_lost(box)
+            _call(monkeypatch, *args)
+            assert _ggufs(box.out) == box.before
+            assert not list(box.out.glob("*.part"))
+            left = {p.name for d in (box.pack, box.trunk) for p in d.iterdir()}
+            assert (left == {"single_copy.lock"}) == bool(more)
+
+
+def _flip(path: Path, at: int) -> None:
+    b = bytearray(path.read_bytes())
+    b[at] ^= 0x10
+    path.write_bytes(b)
+
+
+@pytest.mark.parametrize("what", ["pack", "trunk", "header"])
+def test_an_unpack_refuses_a_shard_that_is_not_the_recorded_one(
+    packed, monkeypatch, what
+):
+    """A damaged part of the third shard's: the others are rebuilt, that one is refused by name and keeps its files."""
+    box, third = packed, "toy-00003-of-00003.gguf"
+    path = {
+        "pack": box.pack / "blk.3.pack",
+        "trunk": box.trunk / third,
+        "header": box.pack / "source_headers" / f"{third}.header",
+    }[what]
+    if what == "pack":  # the up weight's first piece: the other two lie in shard 2
+        at = struct.unpack_from("<Q", path.read_bytes(), 8192 + 4 * 16)[0] + 200
+    else:
+        at = path.stat().st_size - 40 if what == "trunk" else 35
+    _flip(path, at)
+    with pytest.raises(SystemExit, match=third):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert sorted(_ggufs(box.out)) == sorted(set(box.before) - {third})
+    assert (box.pack / "blk.3.pack").exists() and (box.trunk / third).exists()
+    _flip(path, at)  # mended: the same command goes on
+    _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert _ggufs(box.out) == box.before
+
+
+def test_an_unpack_that_lacks_a_file_is_refused_before_it_writes(packed, monkeypatch):
+    (packed.pack / "blk.3.pack").unlink()
+    with pytest.raises(Refused, match=r"blk\.3\.pack"):
+        _call(monkeypatch, *_unpack_args(packed, "--free"))
+    assert not list(packed.out.glob("*")) and (packed.pack / "blk.0.pack").exists()
+
+
+def test_an_unpack_does_not_write_over_a_file_it_did_not_make(packed, monkeypatch):
+    box = packed
+    box.out.mkdir()
+    (box.out / box.first.name).write_bytes(b"mine")
+    with pytest.raises(Refused, match="not written over"):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert (box.out / box.first.name).read_bytes() == b"mine"
+    assert (box.pack / "blk.0.pack").exists()
+
+
+def test_a_rebuilt_shard_that_changed_keeps_the_pack(packed, monkeypatch):
+    """Verified, recorded, then changed before its pack goes: nothing goes."""
+    box, drop = packed, single_copy.Unpack.drop
+    pack = _digests(box.pack)
+
+    def swap(self):
+        path = box.out / box.first.name
+        if path.exists():
+            os.utime(path, ns=(1, 1))
+        drop(self)
+
+    monkeypatch.setattr(single_copy.Unpack, "drop", swap)
+    with pytest.raises(Refused, match="gone or changed since it was verified"):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert set(_digests(box.pack)) == set(pack)
+    assert (box.trunk / box.first.name).exists()
+
+
+def test_a_half_unpacked_copy_is_taken_up_by_the_same_unpack_only(packed, monkeypatch):
+    box, rebuild = packed, single_copy.Unpack.rebuild
+
+    def once(self, name):
+        if name != box.first.name:
+            raise Cut
+        rebuild(self, name)
+
+    with monkeypatch.context() as m:
+        m.setattr(single_copy.Unpack, "rebuild", once)
+        with pytest.raises(Cut):
+            _call(m, *_unpack_args(box, "--free"))
+    assert not (box.pack / "blk.0.pack").exists()
+    assert _copy_block(box)["only_copy"] is True
+    with pytest.raises(Refused, match="unpacked into"):
+        _call(monkeypatch, *_pack_args(box))
+    with pytest.raises(Refused, match="unpacked into"):
+        _call(monkeypatch, "check", "--pack", box.pack)
+    args = _unpack_args(box, "--free")
+    args[args.index(box.out)] = box.root / "elsewhere"
+    with pytest.raises(Refused, match="unpacked into"):
+        _call(monkeypatch, *args)
+    _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert _ggufs(box.out) == box.before
+
+
+def test_an_unpack_that_freed_nothing_can_start_again_elsewhere(packed, monkeypatch):
+    box = packed
+    _call(monkeypatch, *_unpack_args(box))
+    shutil.rmtree(box.out)
+    box.out = box.root / "elsewhere"
+    with monkeypatch.context() as m:
+        m.setattr(single_copy.Unpack, "rebuild", lambda self, name: (_ for _ in ()).throw(Cut()))  # fmt: skip
+        with pytest.raises(Cut):
+            _call(m, *_unpack_args(box))
+    assert _copy_block(box)["only_copy"] is True  # the first GGUF is gone
+    _call(monkeypatch, *_unpack_args(box))
+    assert _ggufs(box.out) == box.before
+
+
+def test_two_copies_become_one_again_with_convert(packed, monkeypatch):
+    box = packed
+    _call(monkeypatch, *_unpack_args(box))
+    args = _convert_args(box, "--free")
+    args[2] = box.out / box.first.name
+    verified, verify = [], expert_pack.verify_layer
+    monkeypatch.setattr(expert_pack, "verify_layer", lambda *a: verified.append(a[2]) or verify(*a))  # fmt: skip
+    _call(monkeypatch, *args)
+    assert sorted(verified) == [0, 1, 2, 3]  # again, before the GGUF goes
+    assert not _ggufs(box.out)
+    assert _copy_block(box)["only_copy"] is True
+    _assert_replaced(box, box.before)
+
+
+def test_an_unpack_names_the_trunk_it_would_delete(packed, monkeypatch):
+    """A copied pack directory still records the first one's trunk: --free must not reach it."""
+    args = _unpack_args(packed, "--free")
+    args[args.index(packed.trunk)] = packed.root / "trunk2"
+    with pytest.raises(Refused, match="trunk2"):
+        _call(monkeypatch, *args)
+
+
+def test_an_unpack_plan_counts_the_disk_and_writes_nothing(packed, monkeypatch, capsys):
+    box = packed
+    before = _digests(box.pack), _digests(box.trunk)
+    for more in ((), ("--free",)):
+        _call(monkeypatch, *_unpack_args(box, "--plan", *more))
+        assert "peak" in capsys.readouterr().out
+    assert before == (_digests(box.pack), _digests(box.trunk))
+    assert not box.out.exists()
+    size = [(box.src / n).stat().st_size for n in sorted(box.before)]
+    part = [(box.trunk / n).stat().st_size for n in sorted(box.before)]
+    blk = [(box.pack / f"blk.{n}.pack").stat().st_size for n in range(4)]
+    for free in (False, True):
+        run = single_copy.Unpack(box.pack, box.trunk, box.out, free, 2)
+        run.load()
+        run.read_headers()
+        one, two, three = run.steps()
+        assert one[1:] == (size[0], 0, 0)
+        assert two[1] == sum(size[:2]) and three[1] == sum(size)
+        assert two[2:] == ((-blk[0], -part[0]) if free else (0, 0))
+        assert three[2:] == ((-sum(blk[:3]), -sum(part[:2])) if free else (0, 0))
+
+
+def test_an_unpack_without_room_is_refused_before_it_writes(packed, monkeypatch):
+    real = os.statvfs
+    monkeypatch.setattr(os, "statvfs", lambda p: SimpleNamespace(f_bavail=1, f_frsize=real(p).f_frsize))  # fmt: skip
+    with pytest.raises(Refused, match="GB more are needed"):
+        _call(monkeypatch, *_unpack_args(packed, "--free"))
+    assert not list(packed.out.iterdir())
+
+
+# ── a shard goes only when unpack would write it again ───────────────
+
+
+def test_padding_that_is_zero_comes_back(box, monkeypatch):
+    """With an alignment of 8,192 bytes, 6,144 no tensor claims follow every expert tensor."""
+    shutil.rmtree(box.src)
+    make_model(box.src, align=8192)
+    box.before, box.out = _digests(box.src), box.root / "out"
+    _call(monkeypatch, *_pack_args(box))
+    _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert _ggufs(box.out) == box.before
+
+
+@pytest.mark.parametrize("convert", [False, True])
+def test_a_shard_unpack_could_not_write_again_is_kept(box, monkeypatch, convert):
+    """The same padding filled with x: no file but the shard has those bytes."""
+    shutil.rmtree(box.src)
+    make_model(box.src, align=8192, pad=b"x")
+    before = _digests(box.src)
+    args = _pack_args(box)
+    if convert:
+        args = _convert_args(box, "--free")
+        box.pack.mkdir()
+        plan = single_copy.Plan([_shard(p) for p in sorted(box.src.iterdir())])
+        layers = {str(n): expert_pack.pack_layer(box.exe, box.pack, n, plan.entries(n, box.src), 24, 2, 3) for n in plan.layers}  # fmt: skip
+        m = {"model": str(box.src), "format": 3, "layers": layers}
+        expert_pack.write_manifest(box.pack / "manifest.json", m)
+    with pytest.raises(Refused, match="could not be rebuilt"):
+        _call(monkeypatch, *args)
+    assert _digests(box.src) == before
+    assert (box.src if convert else box.spool).joinpath(box.first.name).exists()
+    assert ShardState.TRUNKED not in _states(box).values()
+
+
+def test_a_shard_is_kept_when_its_saved_header_is_damaged(box, monkeypatch):
+    release = single_copy.Run.release
+
+    def damage(self, name):
+        path = box.pack / "source_headers" / f"{name}.header"
+        path.write_bytes(path.read_bytes()[:-1] + b"x")
+        release(self, name)
+
+    monkeypatch.setattr(single_copy.Run, "release", damage)
+    with pytest.raises(Refused, match="not the file that was verified"):
+        _call(monkeypatch, *_pack_args(box))
+    assert (box.spool / box.first.name).exists()
+
+
+def test_a_header_is_whole_only_with_its_padding(box):
+    """A first read that ended in the padding before the data was kept as the whole header."""
+    b, size = box.first.read_bytes(), box.first.stat().st_size
+    start = single_copy.parse_header("x", size, b).data_start
+    assert b[start - 1] == 0  # there is padding here
+    with pytest.raises(single_copy._Short):
+        single_copy.parse_header("x", size, b[: start - 1])
+
+
 # ── the readers ──────────────────────────────────────────────────────
 
 
@@ -624,7 +970,9 @@ def test_check_names_a_damaged_file(box, monkeypatch):
     b = bytearray(path.read_bytes())
     b[-1] ^= 1  # padding: no decoder would notice
     path.write_bytes(b)
-    with pytest.raises(Refused, match=r"blk\.2\.pack"):
+    header = box.pack / "source_headers" / f"{box.first.name}.header"
+    header.write_bytes(header.read_bytes()[:-1] + b"x")
+    with pytest.raises(Refused, match=r"blk\.2\.pack.*00001-of-00003\.gguf\.header"):
         _call(monkeypatch, "check", "--pack", box.pack)
 
 
