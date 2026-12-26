@@ -232,7 +232,9 @@ def plain_identical(ref: dict, ouro: dict) -> bool:
     DIFFERENT with every token the same (Muse on the box: 26 of 64 tokens, then " [end of text]"). A run that did
     not end as the tool ends one, or a side with no text, is not the same text."""
     theirs = reference_generated(ref["text"]) if "text" in ref else None
-    return theirs is not None and "text" in ouro and theirs.strip() == ouro["text"].strip()
+    return (
+        theirs is not None and "text" in ouro and theirs.strip() == ouro["text"].strip()
+    )
 
 
 def ref(a) -> dict:

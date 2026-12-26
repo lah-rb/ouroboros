@@ -502,16 +502,31 @@ def test_the_plain_arm_compares_what_the_tool_generated_not_how_it_ends_a_run():
     """llama-completion writes " [end of text]" after a text the model ended itself. The plain arm compared its whole
     stdout, so a model that ended inside --n tokens read DIFFERENT with every token the same (2026-12-26: Muse on the
     box, 26 of 64 tokens, while gating a new default bundle)."""
-    run, ended = stream_gate.END_OF_RUN, stream_gate.END_OF_TEXT + stream_gate.END_OF_RUN
-    assert stream_gate.plain_identical({"text": " abc" + ended, "rc": 0}, {"text": " abc"})
-    assert stream_gate.plain_identical({"text": " abc" + run, "rc": 0}, {"text": " abc"})
-    assert not stream_gate.plain_identical({"text": " abc" + ended, "rc": 0}, {"text": " abd"})
+    run, ended = (
+        stream_gate.END_OF_RUN,
+        stream_gate.END_OF_TEXT + stream_gate.END_OF_RUN,
+    )
+    assert stream_gate.plain_identical(
+        {"text": " abc" + ended, "rc": 0}, {"text": " abc"}
+    )
+    assert stream_gate.plain_identical(
+        {"text": " abc" + run, "rc": 0}, {"text": " abc"}
+    )
+    assert not stream_gate.plain_identical(
+        {"text": " abc" + ended, "rc": 0}, {"text": " abd"}
+    )
     # the mark is the tool's only at the end of its run: inside the text it is text
-    assert not stream_gate.plain_identical({"text": " abc" + stream_gate.END_OF_TEXT + "d" + run}, {"text": " abc"})
+    assert not stream_gate.plain_identical(
+        {"text": " abc" + stream_gate.END_OF_TEXT + "d" + run}, {"text": " abc"}
+    )
     # a run that did not end as the tool ends one is not a text to compare
     assert not stream_gate.plain_identical({"text": " abc", "rc": 1}, {"text": " abc"})
-    assert not stream_gate.plain_identical({"error": "llama-completion is missing"}, {"text": " abc"})
-    assert not stream_gate.plain_identical({"text": " abc" + run}, {"error": "the worker died"})
+    assert not stream_gate.plain_identical(
+        {"error": "llama-completion is missing"}, {"text": " abc"}
+    )
+    assert not stream_gate.plain_identical(
+        {"text": " abc" + run}, {"error": "the worker died"}
+    )
 
 
 def test_the_plain_arms_verdict_is_that_comparison(monkeypatch, tmp_path, capsys):
@@ -520,9 +535,13 @@ def test_the_plain_arms_verdict_is_that_comparison(monkeypatch, tmp_path, capsys
     a = argparse.Namespace(which="both", model_set="none", model=Path("/m/q.gguf"), bundle="b", bin_dir=tmp_path,
                            out=str(out), session_config=None)  # fmt: skip
     ended = " abc" + stream_gate.END_OF_TEXT + stream_gate.END_OF_RUN
-    monkeypatch.setattr(stream_gate, "build_parser", lambda: argparse.Namespace(parse_args=lambda: a))
+    monkeypatch.setattr(
+        stream_gate, "build_parser", lambda: argparse.Namespace(parse_args=lambda: a)
+    )
     monkeypatch.setattr(stream_gate, "resolve", lambda args: a)
-    monkeypatch.setattr(stream_gate, "ref", lambda a: {"text": ended, "rc": 0, "s": 1.0})
+    monkeypatch.setattr(
+        stream_gate, "ref", lambda a: {"text": ended, "rc": 0, "s": 1.0}
+    )
     monkeypatch.setattr(stream_gate, "child_cmd", lambda a: ["worker"])
     monkeypatch.setattr(stream_gate, "worker_env", lambda: {})
     worker = argparse.Namespace(stdout='{"text": " abc", "n_gen": 3}\n', stderr="")
