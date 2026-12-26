@@ -11,11 +11,12 @@ Gate: the generated text identical.
 A MODEL SET is a model with everything its run needs. `mimo-v2.6-pro` (the default) is the first measurements' set:
 MiMo streamed, at the best exact chat configuration of dev/moe_stream/MIMO_1T_STREAMING.md, step 43's "e16wd"
 (tensor split over both cards, context 8,192, flash attention, 512-token micro-batches, 16 expert slots, 8 I/O
-threads, O_DIRECT and its environment), on bundle moe-stream-ds41 and the tree it was built from
-(~/build/moe_stream_ds41/llama.cpp/build/bin; until 2026-12-11 the October tree, ~/build/moe_stream). `--model-set
-none` runs any GGUF with no streaming and no loader environment: --model names it, --bundle defaults to the
-machine's default bundle and --bin-dir to that bundle's tree + build/bin (build the tool there first:
-`cmake --build <tree>/build --target llama-completion`; a bundle build makes libraries only).
+threads, O_DIRECT and its environment), on the bundle its production config names. `--model-set none` runs any GGUF
+with no streaming and no loader environment: --model names it, --bundle defaults to the machine's default bundle.
+For every set --bin-dir defaults to the bundle's tree + build/bin, read from the bundle's manifest (build the tool
+there first: `cmake --build <tree>/build --target llama-completion`; a bundle build makes libraries only). Until
+2026-12-26 a streamed set's tool came from one tree named here (~/build/moe_stream_ds41); a config that moved to a
+bundle of another tree would have been compared with the wrong tool.
 
     cd llmvp && .venv/bin/python llmvp.py --stream-gate [--n 64] [--slots 16] [--ub 512] [--model <part-1.gguf>] \\
         [--packed <pack dir>] [--bin-dir <tree>/build/bin] [--bundle <its bundle>]
@@ -96,8 +97,6 @@ from onboarding.margin_rule import NEAR_TIE_EPS  # noqa: E402
 
 # On the Mac (2026-12-09, dev/moe_stream/mac_port/README.md) the streaming tree is the e5cd6e34b port: there is no
 # two-card split, no O_DIRECT, and none of the CUDA-only paths.
-# One streaming tree on every machine since 2026-12-11 (the box's MiMo left the October tree, ~/build/moe_stream).
-TREE_BIN = Path.home() / "build" / "moe_stream_ds41" / "llama.cpp" / "build" / "bin"
 #: Flash attention on both sides: llama-completion's -fa and ouro's flash_attn option take the same names.
 FLASH_ATTN = "on"
 PROMPT = (
@@ -135,13 +134,12 @@ def _config_set(name: str) -> dict:
         "stream": True,
         "split": m.split_mode,
         "bundle": m.ouro_bundle,
-        "bin_dir": TREE_BIN,
     }
 
 
-#: name -> the model, its loader environment, whether its experts stream, its split, bundle and tool directory
-#: (a streamed set's from its production config, SET_CONFIGS). "none" is the plain set: --model names the GGUF,
-#: the rest comes from the bundle.
+#: name -> the model, its loader environment, whether its experts stream, its split and bundle (a streamed set's
+#: from its production config, SET_CONFIGS). "none" is the plain set: --model names the GGUF, the rest comes from
+#: the bundle. The tool directory is the bundle's tree for every set (resolve).
 MODEL_SETS = {
     "none": {
         "model": None,
@@ -149,7 +147,6 @@ MODEL_SETS = {
         "stream": False,
         "split": None if MAC else "layer",
         "bundle": None,
-        "bin_dir": None,
     },
 }
 
@@ -163,8 +160,9 @@ SPLITS = ("none", "layer", "tensor")
 
 
 def resolve(a) -> argparse.Namespace:
-    """Fill what the command line left to the model set: the GGUF, the environment, the split, the bundle and the
-    tool directory (a plain set's tool directory comes from its bundle's manifest)."""
+    """Fill what the command line left to the model set: the GGUF, the environment, the split and the bundle; and
+    the tool directory, from the bundle's manifest (the tree the bundle was built from).
+    """
     s = model_set(a.model_set)
     a.stream = bool(s["stream"])
     a.env = dict(s["env"])
@@ -178,8 +176,6 @@ def resolve(a) -> argparse.Namespace:
         a.split = s["split"]
     if a.bundle is None:
         a.bundle = s["bundle"]
-    if a.bin_dir is None and s["bin_dir"] is not None:
-        a.bin_dir = Path(s["bin_dir"])
     if a.bin_dir is None and a.which != "ouro":
         sys.path.insert(0, str(LLMVP))
         from ouro_llama._lib import resolve_bundle
@@ -361,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--bin-dir",
         type=Path,
-        help="where the tree's llama-completion is (default: the set's; none: <bundle tree>/build/bin)",
+        help="where the tree's llama-completion is (default: <bundle tree>/build/bin)",
     )
     ap.add_argument(
         "--split",
