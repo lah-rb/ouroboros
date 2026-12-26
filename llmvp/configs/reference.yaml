@@ -1053,8 +1053,11 @@
 #   sliding layers (256/256), OvisOCR2's vision encoder (64/64). Run on a card so far: 192/128 only.
 # • NOT COVERED: 512/512 (Gemma's full layers, DeepSeek-V4.1), 576/512 (GLM-5.3), 72/72 (the vision encoders of Qwen 3.5
 #   and PaddleOCR-VL), 96/96 (Muse's). DeepSeek-V4.1 and GLM-5.3 let a query see only the keys their indexer picks (640
-#   and 2,048), too few to lose. And ATTENTION WITH A POSITION BIAS (Inkling 2) never reaches this kernel: it goes to
-#   another (fattn-tile.cuh), which also sums in half precision and which nobody has measured.
+#   and 2,048), far from where these losses begin; what a kernel does at so few has been measured at 1,024 only.
+# • ATTENTION WITH A POSITION BIAS (Inkling 2) never reaches this kernel, whatever its head shape: a batch of two rows and
+#   more goes to fattn-tile.cuh, one row to fattn-vec.cuh. Both also sum in half precision, and our change touches
+#   neither. The gate measures them since 2026-12-25 (the operator: "Yes, test inkling"), with the bias and the sink
+#   given as the model's graph gives them. Not run on a card when this was written.
 # • THE COST: the attention operation takes 11 % longer (33.4 to 37.2 ms for 512 rows over 122,880 keys). In MiMo's
 #   prompt reading it does not show: 16,384 tokens in 358 s stock, 360 s patched. Upstream measured 0.8 to 1.5 % of
 #   prompt reading on a model held whole on the card (128/128). The 256/256 kernels run out of registers and spill to
@@ -1068,22 +1071,26 @@
 # 1. READ THE SHAPES (--shapes). The kernel is compiled for each key and value length (attention.key_length,
 #    .value_length; for sliding layers .key_length_swa, .value_length_swa; without them the embedding width over the
 #    heads). The query heads that share a key head, and tensor split's halving of both, set how the work is cut. The line
-#    also says whether the attention takes a position bias.
+#    also says whether the attention takes a position bias, and over how many distances.
 # 2. HOLD THEM AGAINST THE COVERED LIST (C1). An uncovered shape is not wrong yet: over a short window it loses nothing.
 # 3. RUN IT. The gate builds a probe against the config's own bundle and measures the operation alone, without the model:
 #    every key count up to a stream's window, every row count up to the micro-batch, uniform to peaked attention.
 #      PASSED       every output is within 0.02 of the truth. Record the line, with the bundle's commit and the date, in
 #                   the config's header.
 #      FAILED       go to C3. The table stars the cells that are off.
-#      NOT SERVED   another kernel computes this attention, and the line names it. Nothing has measured it: keep that
-#                   model's window short, or treat its long-context results as suspect, and say so in the config's header.
-#      NO VERDICT   the gate could not measure, and says why.
+#      NOT SERVED   there is nothing to measure, and the line says which of two reasons: the card has no flash attention
+#                   kernel for the shape, or the bundle's tree has no flash attention that takes a position bias. (Until
+#                   2026-12-25 it was also the answer for every biased shape, which is now measured.)
+#      NO VERDICT   the gate could not measure, and says why. One reason is a position bias in an architecture whose graph
+#                   nobody has read: read how it gives the bias to the operation, and add it to BIASED_BY_DISTANCE in
+#                   onboarding/attention_gate.py.
 #    --bundle <path> measures a bundle that is not installed, which is the way to accept a new one.
 #    It measures the text model. A drafter reads 2,048 keys and is not at risk; a vision encoder is not measured.
 #
 # ── C3. WHEN IT FAILS ────────────────────────────────────────────────
-# If the covered list has the shape, the bundle was built from a tree without our change: build one that has it. If not,
-# EXTEND THE KERNEL, in both trees if both serve the shape:
+# If the covered list has the shape and it takes no position bias, the bundle was built from a tree without our change:
+# build one that has it. A biased shape needs the same change in another file, fattn-tile.cuh (and fattn-vec.cuh if one
+# row is off), which nobody has written. For any other, EXTEND THE KERNEL, in both trees if both serve the shape:
 # • WHERE: fattn_mma_use_fp32_accum in ggml/src/ggml-cuda/fattn-mma-f16.cuh. One condition names the shapes.
 # • THE REGISTERS are what limits it: a thread has 255. Float sums take
 #   <value length> / 2 of them at 16 or more columns, twice what they took: 64 for a value length of 128, 128 for 256, and

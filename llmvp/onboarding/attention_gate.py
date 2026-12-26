@@ -16,8 +16,12 @@ those four from the config and measures the operation itself, without the model:
   probe   attention_probe.cpp, compiled against the bundle's own libraries, on the first card: V = 1, whose true
           answer is 1, and random V against a double-precision sum, at key counts up to the window and row counts
           up to the micro-batch, for uniform to peaked attention;
-  gate    every output finite and within TOLERANCE of the truth. A shape whose attention takes a position bias goes
-          to another kernel (KERNEL_WITH_BIAS), which also sums in half precision and is not probed: NOT SERVED.
+  gate    every output finite and within TOLERANCE of the truth.
+
+An attention with a position bias (Inkling 2) goes to other kernels than one without: the probe gives the operation
+the bias and the sink as that model's graph does, so what is measured is the kernel that serves it (since 2026-12-25;
+until then it was NOT SERVED). NOT SERVED now means one of two things, and the line says which: the card has no flash
+attention kernel for the shape, or the bundle's tree has no flash attention that takes a position bias.
 
 Exit 0 PASSED · 1 FAILED or NOT SERVED · 2 no verdict (not a CUDA bundle, flash attention off, the probe did not run,
 or --device cpu, which proves the probe and says nothing about the card). The record goes to --out as JSON.
@@ -67,8 +71,16 @@ KEY_STRIDE = 256
 #: together. It decides no verdict: it says what a FAILED shape needs.
 COVERED = ((64, 64), (128, 128), (192, 128), (256, 256))
 
-#: The kernel an attention with a position bias takes in the trees our bundles are built from (to 2026-12-15).
-KERNEL_WITH_BIAS = "tile (fattn-tile.cuh), which sums in half precision"
+#: The kernel an attention with a position bias takes in the trees our bundles are built from (to 2026-12-15), for a
+#: batch of two rows and more (one row takes fattn-vec.cuh); COVERED is about the other one, fattn-mma-f16.cuh.
+KERNEL_WITH_BIAS = (
+    "fattn-tile.cuh, which sums in half precision and which our trees do not change"
+)
+
+#: Architectures whose position bias the probe builds as their graph does: a table over the distance, a sink's logit
+#: taken off it, a zero sink (the trees' src/models/inkling2.cpp and inkling2-loop.cpp, 2026-12-25). Another
+#: architecture with such a table gets no verdict until its graph has been read.
+BIASED_BY_DISTANCE = ("inkling2", "inkling2_loop")
 
 #: Architectures whose graph lets a query see only the keys its indexer picks (attention.indexer.top_k) and its
 #: sliding window, read in the trees' src/models/{deepseek41,glm-dsa}.cpp, 2026-12-25. Another architecture with an
@@ -82,8 +94,8 @@ class CannotRun(RuntimeError):
 
 def served_by(shape: "Shape") -> str:
     """Who computes the shape in the trees our bundles are built from, for a reader; no verdict rests on it."""
-    if shape.biased:
-        return f"served by another kernel: {KERNEL_WITH_BIAS}"
+    if shape.bias_reach:
+        return f"NOT covered: a position bias takes {KERNEL_WITH_BIAS}"
     if (shape.key_length, shape.value_length) in COVERED:
         return "covered in our patched trees"
     return "NOT covered (reference.yaml C1)"
@@ -93,7 +105,7 @@ class Verdict(str, Enum):
     PASSED = "PASSED"
     #: an output is not finite or is off by more than TOLERANCE
     FAILED = "FAILED"
-    #: the kernel this gate measures does not serve the shape: another does, or none
+    #: the card has no kernel for the shape, or the bundle's tree has no operation that takes its position bias
     NOT_SERVED = "NOT SERVED"
     #: measured on the CPU, which says nothing about the card
     NONE = "NO VERDICT"
@@ -111,12 +123,13 @@ class Shape:
     keys: int
     #: the values are a view of the keys' first dimensions (MLA)
     values_in_keys: bool
-    #: the attention takes a position bias
-    biased: bool
+    #: the distances its position bias tells apart; 0: it takes none
+    bias_reach: int
 
     def name(self) -> str:
         extra = ", values inside the keys" if self.values_in_keys else ""
-        extra += ", position bias" if self.biased else ""
+        if self.bias_reach:
+            extra += f", a position bias over {self.bias_reach:,} distances"
         return (
             f"{self.key_length}/{self.value_length}, {self.query_heads} query and {self.key_heads} key heads a card, "
             f"up to {self.keys:,} keys{extra}"
@@ -156,22 +169,23 @@ class Result:
 # ── the shapes, from the header ──────────────────────────────────────────────
 
 
-def model_header(path: str) -> tuple[dict, list[str]]:
-    """The model's keys and its tensors' names, of the whole split set (one part alone may hold only one of them)."""
+def model_header(path: str) -> tuple[dict, dict[str, list[int]]]:
+    """The model's keys and its tensors' dimensions by name, of the whole split set (one part alone may hold only one
+    of the two)."""
     kv: dict = {}
-    names: list[str] = []
+    dims: dict[str, list[int]] = {}
     for part in gguf_sizes.split_parts(path):
         part_kv, tensors = read_dims(part)
         if "general.architecture" in part_kv:
             kv = part_kv
-        names += [name for name, _type, _dims in tensors]
+        dims |= {name: shape for name, _type, shape in tensors}
     if not kv:
         raise CannotRun(f"{path}: no part names general.architecture")
-    return kv, names
+    return kv, dims
 
 
 def model_shapes(
-    kv: Mapping[str, Any], names: Sequence[str], window: int, cards: int
+    kv: Mapping[str, Any], dims: Mapping[str, Sequence[int]], window: int, cards: int
 ) -> dict[Shape, int]:
     """Every different attention in the model and how many layers have it, by the header (a hybrid's recurrent layers
     carry the same head counts and are in the number). ``cards`` is how many cards share a layer's heads (tensor
@@ -209,9 +223,17 @@ def model_shapes(
     )
     picked = key("attention.indexer.top_k") if arch in PICKS_ITS_KEYS else None
     in_keys = bool(key("attention.key_length_mla"))
-    biased = {
-        name.split(".")[1] for name in names if name.endswith(".attn_rel_bias.weight")
+    # the bias table of a layer is [numbers a distance, distances]
+    reach = {
+        int(name.split(".")[1]): int(shape[1])
+        for name, shape in dims.items()
+        if name.endswith(".attn_rel_bias.weight")
     }
+    if reach and arch not in BIASED_BY_DISTANCE:
+        raise CannotRun(
+            f"{arch}: its attention takes a position bias, and nobody has read how its graph gives it to the operation "
+            "(BIASED_BY_DISTANCE in onboarding/attention_gate.py)"
+        )
     out: Counter = Counter()
     for layer in range(layers):
         hq, hk = int(query[layer] or 0), int(keyed[layer] or 0)
@@ -229,7 +251,7 @@ def model_shapes(
         # tensor split gives each card whole key heads; one that does not divide stays whole
         part = cards if hk % cards == 0 and hq % cards == 0 else 1
         out[
-            Shape(dk, dv, hq // part, hk // part, seen, in_keys, str(layer) in biased)
+            Shape(dk, dv, hq // part, hk // part, seen, in_keys, reach.get(layer, 0))
         ] += 1
     if not out:
         raise CannotRun(f"{arch}: no layer states attention heads")
@@ -327,11 +349,11 @@ def probe_cmd(probe: Path, device: str, shape: Shape, micro_batch: int) -> list[
         return ",".join(str(v) for v in values)
 
     return [str(probe), device, str(shape.key_length), str(shape.value_length), str(shape.query_heads),
-            str(shape.key_heads), str(int(shape.values_in_keys)), joined(key_counts(shape.keys)),
-            joined(row_counts(micro_batch)), joined(SPREADS)]  # fmt: skip
+            str(shape.key_heads), str(int(shape.values_in_keys)), str(shape.bias_reach),
+            joined(key_counts(shape.keys)), joined(row_counts(micro_batch)), joined(SPREADS)]  # fmt: skip
 
 
-#: The probe's exit code for a shape the device has no kernel for (attention_probe.cpp).
+#: The probe's exit code for a shape it cannot measure; its last line says why (attention_probe.cpp).
 UNSUPPORTED = 4
 
 
@@ -385,6 +407,11 @@ def judge(
 
 def remedy(shape: Shape) -> str:
     """What a shape that failed on the card needs (reference.yaml C3)."""
+    if shape.bias_reach:
+        return (
+            f"a position bias takes {KERNEL_WITH_BIAS}: extend that one, or cap the rows until it is "
+            "(reference.yaml C3)"
+        )
     if (shape.key_length, shape.value_length) in COVERED:
         return "the kernel covers this shape in our patched trees: is this bundle built from one? (reference.yaml C1)"
     return "the kernel does not cover this shape: extend it, or cap the rows until it is (reference.yaml C3)"
@@ -401,7 +428,7 @@ def measure(
         env=worker_env(),
     )
     if r.returncode == UNSUPPORTED:
-        why = "this bundle's flash attention has no kernel for the shape, so the operation leaves the card"
+        why = json.loads(r.stdout.splitlines()[-1])["unsupported"]
         return "", Result(shape, layers, Verdict.NOT_SERVED, why)
     if r.returncode != 0:
         raise CannotRun(
@@ -485,10 +512,10 @@ def run(a: argparse.Namespace) -> int:
     window = min(m.n_ctx, m.model_max_context or m.n_ctx)
     micro_batch = a.ubatch or min(m.n_ubatch, m.n_batch, m.n_ctx)
     try:
-        kv, names = model_header(str(m.path))
+        kv, dims = model_header(str(m.path))
     except OSError as exc:
         raise CannotRun(f"{a.config}: the model's header: {exc}") from exc
-    shapes = model_shapes(kv, names, window, cards_sharing_a_layer(m))
+    shapes = model_shapes(kv, dims, window, cards_sharing_a_layer(m))
     print(
         f"{a.config}: {kv['general.architecture']}, a stream's window {window:,}, micro-batch {micro_batch}"
     )
@@ -502,13 +529,8 @@ def run(a: argparse.Namespace) -> int:
         raise CannotRun(str(exc)) from exc
     manifest = bundle_manifest(bundle)
     print(f"bundle {bundle} @ {manifest['commit'][:12]}")
-    probe, device_name, results = None, "", []
+    probe, device_name, results = build_probe(bundle), "", []
     for shape, layers in shapes.items():
-        if shape.biased:
-            why = f"the bias sends it to another kernel: {KERNEL_WITH_BIAS}; not probed (reference.yaml C1)"
-            results.append(Result(shape, layers, Verdict.NOT_SERVED, why))
-            continue
-        probe = probe or build_probe(bundle)
         name, result = measure(probe, a.device, shape, layers, micro_batch)
         device_name = name or device_name
         results.append(result)
