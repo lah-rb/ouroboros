@@ -107,7 +107,9 @@ def worker(a) -> None:
         raw["model"]["moe_stream_lean"] = a.lean
     set_config(Config(**keep_nothing(raw)))
     from core.inference import _get_backend, run_completion
+    from inference.backends.factory import this_process_is_a_gate
 
+    this_process_is_a_gate()
     peak = [0, 0]
     stop = threading.Event()
     trace: list = []

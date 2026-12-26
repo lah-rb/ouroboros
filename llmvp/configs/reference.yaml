@@ -573,7 +573,8 @@
 # The stream gate cannot see what it looks for: the tree's own tool has the same
 # kernel, so both sides lose the same attention and the texts agree. A tier arm
 # reads its long prompts at 512 rows, where the loss is largest (C1, C2). Its record lies beside the bundle, and every
-# step from here on that boots the config (S6's sweep, S7's parity, the arm) is refused without a pass in it.
+# server started on the config (the arm's) is refused without a pass in it. S6's sweep and S7's parity run without one and
+# say so.
 # State `swa_full: False`. llama.cpp's C default is TRUE (the tools default
 # it off), and full-size sliding-window caches do not fit beside the slots:
 # M5's first probe ran out of memory on exactly that.
@@ -652,7 +653,7 @@
 # • Then check the catalog (2026-12-20): `.venv/bin/python llmvp.py --check-configs`
 #   reads every live config through the loader and holds it to this
 #   checklist's mechanical items, to the variant rule above and to the
-#   output default's window (R4, R2, R1 in core/catalog_rules.py;
+#   output default's window (R4, R2, R1 in core/catalog_rules.py, where the others are too;
 #   tests/test_config_catalog_rules.py runs the same).
 #
 # ── S6. MEASURE (in place of step 6's --probe-context) ───────────────
@@ -1070,8 +1071,19 @@
 #   Its two configs state this loss as accepted (C3).
 # • ATTENTION WITH A POSITION BIAS (Inkling 2) never reaches this kernel, whatever its head shape: a batch of two rows and
 #   more goes to fattn-tile.cuh, one row to fattn-vec.cuh. Both also sum in half precision, and our change touches
-#   neither. The gate measures them since 2026-12-25 (the operator: "Yes, test inkling"), with the bias and the sink
-#   given as the model's graph gives them. Not run on a card when this was written.
+#   neither. MEASURED 2026-12-25 (the operator: "Yes, test inkling"), Inkling 2 Mini's 4 global layers (128/128, 24 query
+#   and 8 key heads, the bias over 1,024 distances) on an RTX 3090, bundle upstream-b13358-slots. FAILED, and far worse
+#   than the kernel above: 116 of 200 readings are off by more than 0.02. V = 1's worst output, 1.00 is right:
+#      keys        1 row    2 rows    4 rows    8 to 32 rows    64 rows    128 rows and more
+#       8,192     1.0000    0.9929    0.9841          0.9868     0.9841               0.9676
+#      16,384     1.0000    0.9857    0.9679          0.9753     0.9664               0.6249
+#      32,768     1.0000    0.9646    0.6249          0.8124     0.6249               0.3125
+#      65,536     1.0000    0.6249    0.3125          0.4062     0.3125               0.1562
+#     124,928     1.0000    0.3278    0.1639          0.2131     0.1639               0.0820
+#   A CAP ON THE ROWS CANNOT HELP over a long window: two rows already lose from 32,768 keys on. Only one row is right at
+#   every depth. SO GENERATION IS EXPOSED too, not only prompt reading: with two or more streams generating, their tokens
+#   are rows of one batch, and so are the drafts a drafter has verified, even with one stream. The 20 sliding layers
+#   (1,024 keys) pass, 0.0071 off at worst.
 # • THE COST: the attention operation takes 11 % longer (33.4 to 37.2 ms for 512 rows over 122,880 keys). In MiMo's
 #   prompt reading it does not show: 16,384 tokens in 358 s stock, 360 s patched. Upstream measured 0.8 to 1.5 % of
 #   prompt reading on a model held whole on the card (128/128). The 256/256 kernels run out of registers and spill to
@@ -1118,15 +1130,22 @@
 #      another's pass. A run that FAILED at 512 rows still proves the row counts that held, so C3's cap needs no new run.
 #    • A BUNDLE REBUILT in the same directory has no record: another commit or build time makes the old one void. So does
 #      another tolerance or other spreads in the gate.
-#    • EVERYTHING THAT BOOTS A CONFIG IS HELD TO IT: the server, a swap, a hot secondary, --parity (--against-bundle's
-#      too), --slot-sweep, --session-history-gate and --probe-context, whose larger rungs are refused as failed boots past
-#      the measured window. --stream-gate and --ppl-gate load a model without LLMVP's backend and are not.
+#    • ONLY A SERVER IS REFUSED: one started by hand, a swap, a hot secondary. A TOOL THAT MEASURES loads the bundle all the
+#      same and prints one line, "ATTENTION UNPROVEN", with the bundle, the shape, the window and the rows (the operator,
+#      2026-12-25: "Exempt, with a notice"): a new bundle is compared with the one it replaces, which has no record. They
+#      are --parity (both its bundles), --slot-sweep, --session-history-gate, --draft-scheme and --probe-context, and say
+#      so themselves (this_process_is_a_gate in inference/backends/factory.py); a new tool that loads a model through
+#      LLMVP's backend to measure it must too, or it is refused as a server. A tool that starts an ordinary server and
+#      measures that is held to the record. --stream-gate and --ppl-gate load a model without LLMVP's backend: nothing is
+#      asked and nothing said.
+#    • --probe-context MEASURES MEMORY ONLY: it may record a ceiling longer than the window the attention was measured to,
+#      and a server given that n_ctx is refused until the attention gate has run on it.
 #    • NOT ASKED: a config with flash attention off, and a bundle without CUDA (the Mac's).
 #
 # ── C3. WHEN IT FAILS ────────────────────────────────────────────────
 # If the covered list has the shape and it takes no position bias, the bundle was built from a tree without our change:
-# build one that has it. A biased shape needs the same change in another file, fattn-tile.cuh (and fattn-vec.cuh if one
-# row is off), which nobody has written. For any other, EXTEND THE KERNEL, in both trees if both serve the shape:
+# build one that has it. A biased shape needs its sums in float in another file, fattn-tile.cuh (one row, fattn-vec.cuh,
+# was exact), and a cap on the rows is no way out for it (C1). For any other, EXTEND THE KERNEL, in both trees if both serve the shape:
 # • WHERE: fattn_mma_use_fp32_accum in ggml/src/ggml-cuda/fattn-mma-f16.cuh. One condition names the shapes.
 # • THE REGISTERS are what limits it: a thread has 255. Float sums take
 #   <value length> / 2 of them at 16 or more columns, twice what they took: 64 for a value length of 128, 128 for 256, and
@@ -1158,7 +1177,9 @@
 #   rows, and refuses when that shows more than the statement, with both figures. State just above what was measured, with
 #   the date, the card, the figures and what the cap would cost in a comment, and ask the operator first.
 # • RUN THE GATE ON THE CONFIG ITSELF. A run for a longer window may have no reading at a shorter one, and its next is worse.
-# • A CONFIG THAT EXTENDS ANOTHER INHERITS IT: a shorter window states its own.
+# • EACH CONFIG STATES ITS OWN. A value that arrives only through `extends` is an error of `llmvp.py --check-configs`
+#   (rule R6, core/catalog_rules.py): it was measured at another window. The coordinating agent's decision, 2026-12-25,
+#   not the operator's. A variant that should accept none states null.
 # • NOT NEEDED ANY MORE (the shape passes at the ordinary 0.02): the boot warns and names the field to remove, and so does
 #   the gate. It does not refuse. That was the coordinating agent's choice, not the operator's, who has not ruled on it.
 # =============================================================================
@@ -1627,7 +1648,8 @@ model:
   # [O] Type: float, above 0.02 and below 1 — the largest error of flash attention this
   # config accepts on a CUDA card, as measured by llmvp.py --attention-gate
   # (2026-12-25; C3 above says when to state it, with whose word and what beside
-  # it). The boot wants the measurement all the same. Default: null (0.02)
+  # it). The boot wants the measurement all the same. Never inherited in
+  # silence: a config that extends one states its own (R6). Default: null (0.02)
   # attention_error_accepted: 0.34
   # [O] Type: int >= 1 — logical prefill batch. Default: 2048 (the known-good
   # multi-seat shape; 512 made a shared slot fail deterministically at its

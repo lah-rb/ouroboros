@@ -148,7 +148,9 @@ class InProcess:
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         from core.inference import _get_backend
         from core.session_manager import SessionManager
+        from inference.backends.factory import this_process_is_a_gate
 
+        this_process_is_a_gate()
         self.backend = self.call(_get_backend())
         self.mgr = SessionManager(self.backend)
 

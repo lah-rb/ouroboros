@@ -753,7 +753,9 @@ class Probe:
             # A session of its own: its process group is the server and what it
             # spawns, which stop_started signals and nothing else.
             server = self.server = subprocess.Popen(
-                [sys.executable, "api/main.py"],
+                # a measurement: an attention nobody has proven on the bundle is
+                # said and not refused (api/main.py declare_rung)
+                [sys.executable, "api/main.py", "--probe-rung", str(os.getpid())],
                 cwd=LLMVP,
                 stdout=fh,
                 stderr=subprocess.STDOUT,
@@ -776,6 +778,10 @@ class Probe:
             time.sleep(5)
 
         txt = slog.read_text(errors="ignore") if slog.exists() else ""
+        from inference.attention_record import notices
+
+        for line in notices(txt):
+            self.log(f"     {line}")
         saw_code, acted = guard_facts(health_flags() if up else {}, txt)
         kv = live_kv_mib(txt)
 

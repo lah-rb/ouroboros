@@ -450,6 +450,23 @@ def _config_tools(argv: list) -> Optional[int]:
     return 0
 
 
+def declare_rung(probe: Optional[int]) -> None:
+    """A server that --probe-context starts measures, so an attention nobody
+    has proven on its bundle is said and not refused
+    (inference/attention_record.py). Only the child of the probe it names is
+    one: given by hand the flag is refused, not a way round the refusal."""
+    if probe is None:
+        return
+    if os.getppid() != probe:
+        raise SystemExit(
+            f"--probe-rung {probe}: the process that started this server is "
+            f"{os.getppid()}. Only --probe-context starts a rung"
+        )
+    from inference.backends.factory import this_process_is_a_gate
+
+    this_process_is_a_gate()
+
+
 def main():
     """Main entry point with command-line argument handling."""
     tool = _config_tools(sys.argv[1:])
@@ -532,7 +549,16 @@ def main():
         help="Measure without recording probe_verified_* into configs",
     )
 
+    parser.add_argument(
+        "--probe-rung",
+        type=int,
+        metavar="PID",
+        help="Used by --probe-context to start its rungs: this server is a "
+        "measurement of the probe with that pid, its parent.",
+    )
+
     args = parser.parse_args()
+    declare_rung(args.probe_rung)
 
     if args.probe_context:
         from argparse import Namespace

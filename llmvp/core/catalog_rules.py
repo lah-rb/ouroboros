@@ -3,7 +3,7 @@
 The schema (core/config.py) refuses a config that is wrong on its own: an unknown key, a removed one, two keys
 that contradict each other. It cannot see a rule that spans files (a variant against its parent) or one the
 new-model guide states for a kind of model (configs/reference.yaml's streamed-model steps). The operator
-approved these rules on 2026-12-20 as a test (tests/test_config_catalog_rules.py) and a flag
+approved these rules on 2026-12-20 (R6 is the coordinating agent's, of 2026-12-25) as a test (tests/test_config_catalog_rules.py) and a flag
 (`llmvp.py --check-configs`); both run `check_catalog` here.
 
 Every config is read the way the server reads it: the loader's own chain and merge (`config_chain`,
@@ -42,6 +42,7 @@ class Rule(Enum):
     R2 = "R2"
     R4 = "R4"
     R5 = "R5"
+    R6 = "R6"
 
 
 #: The operator's ruling R1 enforces (2026-12-20), quoted in reference.yaml at generation.max_tokens_default.
@@ -70,6 +71,12 @@ RULE_RECORDS = {
     Rule.R5: (
         "the split-model checklist",
         "what every split (model.moe_stream_split) config states, from reference.yaml at model.moe_stream_split",
+    ),
+    Rule.R6: (
+        "an accepted attention error is each config's own",
+        "a config that accepts an attention error (model.attention_error_accepted) states it in its own file: it is "
+        "just above what was measured at that config's window (the coordinating agent's decision, 2026-12-25, not the "
+        "operator's; reference.yaml C3)",
     ),
 }
 
@@ -672,6 +679,32 @@ def _r5_split(cfg: C.Config, chain: list[tuple[Path, dict]], rel: str) -> list[F
     return out
 
 
+# ── R6: an accepted attention error is each config's own ─────────────────────
+
+ACCEPTED = "attention_error_accepted"
+
+
+def _r6_accepted_error(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> list[Finding]:
+    """An accepted error the config resolves to is stated in its own file."""
+    accepted = cfg.model.attention_error_accepted
+    if accepted is None or _stated(chain[0][1], "model", ACCEPTED):
+        return []
+    title, _record = RULE_RECORDS[Rule.R6]
+    source = _nearest_stating(chain, "model", ACCEPTED)
+    return [
+        Finding(
+            Rule.R6,
+            rel,
+            f"model.{ACCEPTED}",
+            (f"model.{ACCEPTED}",),
+            f"R6 ({title}): takes model.{ACCEPTED} {accepted} from {source.stem} through extends. State its own, just "
+            "above what `llmvp.py --attention-gate` measures on this config, or null for none. reference.yaml C3",
+        )
+    ]
+
+
 # ── the catalog ──────────────────────────────────────────────────────────────
 
 
@@ -699,6 +732,7 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
         findings += _r2_ouro_env(chain, rel)
         findings += _r4_streamed(cfg, raw, rel)
         findings += _r5_split(cfg, chain, rel)
+        findings += _r6_accepted_error(cfg, chain, rel)
         if cfg.model.moe_stream:
             streamed.append((rel, cfg))
     findings += _r4_packs(streamed)
@@ -731,7 +765,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         description=(
             "Check every live config (archive/ exempt) against the catalog rules: R1, the output default "
             "is the window; R2, stream settings survive a variant; R4, the streamed-model checklist; R5, the "
-            "split-model checklist. Exits 1 when a rule is broken."
+            "split-model checklist; R6, an accepted attention error is each config's own. Exits 1 when a rule is broken."
         )
     )
     ap.add_argument(

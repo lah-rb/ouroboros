@@ -47,6 +47,7 @@ from inference.llama_compat import (
 )
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference import gguf_sizes
+from inference.attention_record import Asker, hold_to_record
 from inference.load_options import ROPE_FIELDS, context_options, model_options
 from inference.batched_engine import (
     CacheProfile,
@@ -283,7 +284,17 @@ class LlamaCppBackend:
     #: The name the boot and shutdown logs give this backend.
     backend_name = "llama_cpp"
 
-    def __init__(self, config: Any, *, primary: bool = False, resident_name: str = ""):
+    def __init__(
+        self,
+        config: Any,
+        *,
+        primary: bool = False,
+        resident_name: str = "",
+        asker: Asker = Asker.SERVER,
+    ):
+        # Who loads this model: a server, or a tool that measures. Only what
+        # an unproven attention means depends on it (_hold_attention_to_record).
+        self.asker = asker
         # The process's primary model (factory.initialize_backend_async): the
         # one backend sessions are served on. A secondary
         # (core/resident_models.load) hosts none, so it plans no turn-checkpoint
@@ -851,19 +862,20 @@ class LlamaCppBackend:
                 f"only, and the config lacks {' and '.join(lacks)}"
             )
 
-    def _refuse_unproven_attention(self) -> None:
+    def _hold_attention_to_record(self) -> None:
         """A model whose attention nobody has shown to be right on this card
         over this window does not load (inference/attention_record.py; the
         operator, 2026-12-25): the record `llmvp.py --attention-gate` leaves
-        in the bundle's directory must hold a pass for it."""
-        from inference.attention_record import refuse_unproven
+        in the bundle's directory must hold a pass for it. A gate loads it and
+        is told."""
         from inference.llama_compat import ouro_module
 
         name = self._resident_name or self.config.file_stem
-        refuse_unproven(
+        hold_to_record(
             self.config.model,
             name or f"<the config of {self.config.model.name}>",
             ouro_module().loaded(),
+            self.asker,
         )
 
     def _create_primary_instance(self) -> Any:
@@ -871,7 +883,7 @@ class LlamaCppBackend:
         from inference.llama_compat import llama_class
 
         self._refuse_a_trunk_without_its_pack()
-        self._refuse_unproven_attention()
+        self._hold_attention_to_record()
         self._split_preflight()
         self._refuse_a_lean_this_bundle_cannot_serve()
         Llama = llama_class()

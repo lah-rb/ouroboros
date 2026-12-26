@@ -2158,7 +2158,9 @@ class Worker:
     async def boot(self) -> None:
         from core.inference import _get_backend
         from core.session_manager import SessionManager
+        from inference.backends.factory import this_process_is_a_gate
 
+        this_process_is_a_gate()
         self.backend = await _get_backend()
         self.mgr = SessionManager(self.backend)
         self.tap = Tap(self.backend._engine)

@@ -6,14 +6,16 @@ CUDA's flash attention loses weight over a long context at some head shapes, sil
 the card and the shape, not to a config: it is written into the bundle's directory (RECORD_NAME), and the server
 refuses to boot a config whose shapes have no pass there. The operator's decision, 2026-12-25; no variable of the
 environment gets round it, and no field of a config does without a measurement: a config may state the largest error it
-accepts (model.attention_error_accepted, his ruling of the same day), and boots where the record shows no more.
+accepts (model.attention_error_accepted, his ruling of the same day), and boots where the record shows no more. Only a
+server is refused. A tool that measures loads the bundle and says that it is unproven (his ruling again: "Exempt, with
+a notice"): a new bundle is compared with the one before it, which has no record.
 
 The gate and the boot read a model's shapes with the same functions, which are here:
 
   asked_of          the attentions a config computes, how many keys and rows each sees
   Record            a bundle's record: what was measured on it, on which card, and whether that proves a shape
   standing          how a record stands to what a config computes and accepts: the gate's line and the boot's question
-  refuse_unproven   the boot's question, asked before the model is loaded (inference/backends/llama_cpp_backend.py)
+  hold_to_record    the boot's question, answered by who asks (Asker), asked before the model is loaded (inference/backends/llama_cpp_backend.py)
 
 One record a bundle. It holds for one build of it (the tree's commit and the time it was built): a bundle rebuilt in the
 same directory has none. Within it one entry a card and shape, with one cell for each key and row count: the farthest any
@@ -30,6 +32,7 @@ import math
 import os
 from collections import Counter
 from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
@@ -64,6 +67,17 @@ PICKS_ITS_KEYS = ("deepseek41", "glm-dsa")
 #: taken off it, a zero sink (the trees' src/models/inkling2.cpp and inkling2-loop.cpp, 2026-12-25). Another
 #: architecture with such a table gets no verdict until its graph has been read.
 BIASED_BY_DISTANCE = ("inkling2", "inkling2_loop")
+
+
+class Asker(Enum):
+    """Who loads a model: a server answers people and is refused an unproven attention, a gate measures and is told."""
+
+    SERVER = "server"
+    GATE = "gate"
+
+
+#: what the line a gate is told begins with (notices)
+NOTICE = "ATTENTION UNPROVEN"
 
 
 class CannotRun(RuntimeError):
@@ -400,7 +414,7 @@ def standing(
                 worst.append(off)
             if off is None or off > bound:
                 why = record.lacks(card, shape, micro_batch, bound)
-                lacks.append(Lack(card, index, shape, why))
+                lacks.append(Lack(card, index, shape, micro_batch, why))
     return Standing(tuple(lacks), max(worst, default=None))
 
 
@@ -415,7 +429,12 @@ class Lack:
     #: the card's index among those the bundle sees
     index: int
     shape: Shape
+    #: the most rows the config reads at a time
+    micro_batch: int
     why: str
+
+    def __str__(self) -> str:
+        return f"{self.shape.name()}, at up to {self.micro_batch} rows, on {self.card}: {self.why}"
 
     def command(self, config: str) -> str:
         """What measures it. The gate runs on the first card it sees."""
@@ -425,12 +444,40 @@ class Lack:
 
 class AttentionNotProven(RuntimeError):
     """A config does not boot: on a CUDA bundle, an attention of its model over a long window has no pass in the bundle's
-    record. ``lacks`` names each; it is empty where the shapes or the cards could not be read.
+    record. ``lacks`` names each; it is empty where the shapes or the cards could not be read. ``unproven`` is what is
+    not proven, without what follows from it for a server.
     """
 
-    def __init__(self, config: str, detail: str, lacks: Sequence[Lack] = ()) -> None:
+    def __init__(
+        self, config: str, unproven: str, lacks: Sequence[Lack] = (), then: str = ""
+    ) -> None:
         self.lacks = tuple(lacks)
-        super().__init__(f"{config}: boot refused, long-context attention: {detail}")
+        self.unproven = unproven
+        super().__init__(
+            f"{config}: boot refused, long-context attention: {unproven}{then}"
+        )
+
+
+def notices(text: str) -> list[str]:
+    """The lines of a log that say a gate runs on an unproven bundle, each once, from NOTICE on."""
+    found = (ln[ln.index(NOTICE) :] for ln in text.splitlines() if NOTICE in ln)
+    return list(dict.fromkeys(found))
+
+
+def hold_to_record(model: Any, config: str, bundle: Any, asker: Asker) -> None:
+    """refuse_unproven for a server. A gate loads the bundle all the same and is told in one line."""
+    try:
+        refuse_unproven(model, config, bundle)
+    except AttentionNotProven as exc:
+        if asker is Asker.SERVER:
+            raise
+        log.warning(
+            "⚠️ %s: %s on bundle %s, measured all the same: %s",
+            NOTICE,
+            config,
+            bundle.path.name,
+            exc.unproven,
+        )
 
 
 def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
@@ -467,9 +514,7 @@ def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
         )
     stands = standing(record, cards, asked.shapes, asked.micro_batch, accepted)
     if stands.lacks:
-        named = "; ".join(
-            f"{x.shape.name()}, on {x.card}: {x.why}" for x in stands.lacks
-        )
+        named = "; ".join(str(x) for x in stands.lacks)
         commands = " ; ".join(dict.fromkeys(x.command(config) for x in stands.lacks))
         limit = (
             f"The bound is {TOLERANCE}, and the config states no other"
@@ -478,9 +523,9 @@ def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
         )
         raise AttentionNotProven(
             config,
-            f"no pass of the attention gate for {named}. {limit}. With no server running: {commands} "
-            "(configs/reference.yaml C2; C3 when it fails)",
+            f"no pass of the attention gate for {named}. {limit}",
             stands.lacks,
+            f". With no server running: {commands} (configs/reference.yaml C2; C3 when it fails)",
         )
     if accepted is None:
         return

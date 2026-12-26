@@ -512,6 +512,9 @@ def worker(a) -> None:
     )
     from core.session_manager import SessionManager
 
+    from inference.backends.factory import this_process_is_a_gate
+
+    this_process_is_a_gate()
     T = 1e-6
     out: dict = {"label": a.label, "bundle": a.bundle, "config": a.config}
 

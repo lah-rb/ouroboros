@@ -130,7 +130,9 @@ async def main(repeats: int) -> None:
 
     from core.inference import _get_backend
     from core.session_manager import SessionManager
+    from inference.backends.factory import this_process_is_a_gate
 
+    this_process_is_a_gate()
     backend = await _get_backend()
     mgr = SessionManager(backend)
     # The stand-down is gone: there must be nothing left to flip.

@@ -60,7 +60,9 @@ def main() -> None:
         logging.getLogger().setLevel(logging.DEBUG)
     set_config(Config(**raw))
     from core.inference import _get_backend, run_completion
+    from inference.backends.factory import this_process_is_a_gate
 
+    this_process_is_a_gate()
     doc = TEXT.read_text()
     q = "Write a detailed, careful essay on the history of thermodynamics, from Carnot to Boltzmann."
     rows = []

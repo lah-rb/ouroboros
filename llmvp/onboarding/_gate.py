@@ -63,11 +63,17 @@ def vram() -> list[int]:
 
 
 def run_worker(cmd: Sequence[str], log: Path, cwd: Path, env: dict) -> int:
-    """Run ``cmd`` in ``cwd`` with its stdout and stderr written to ``log``; its exit code."""
+    """Run ``cmd`` in ``cwd`` with its stdout and stderr written to ``log``; its exit code. A line there that says the
+    bundle's attention is unproven (inference/attention_record.py) is shown here too: the gate's reader must see it.
+    """
     with open(log, "w") as fh:
         r = subprocess.run(
             list(cmd), env=env, stdout=fh, stderr=subprocess.STDOUT, cwd=str(cwd)
         )
+    from inference.attention_record import notices
+
+    for line in notices(Path(log).read_text(errors="replace")):
+        print(line, flush=True)
     return r.returncode
 
 

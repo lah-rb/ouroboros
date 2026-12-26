@@ -13,12 +13,30 @@ so no request can arrive before a seat exists.
 import logging
 from typing import Any, Optional
 
+from inference.attention_record import Asker
+
 from .llama_cpp_backend import LlamaCppBackend
 
 log = logging.getLogger("llm-mvp")
 
 # Global backend instance
 _backend_instance: Optional[LlamaCppBackend] = None
+
+# Who this process is: a server until it says otherwise, once, before its first
+# backend. A process-wide fact, so a gate's swap, its secondaries and its lazily
+# made primary are the gate's too.
+_asker: Asker = Asker.SERVER
+
+
+def this_process_is_a_gate() -> None:
+    """Said by a tool that loads a bundle to measure it (the parity gate, the
+    slot sweep, the session-history gate, the draft scheme, a rung of the
+    context probe): an attention nobody has proven on the bundle is then a
+    line in its log and no refusal (the operator, 2026-12-25: "Exempt, with a
+    notice"). Never by anything that serves."""
+    global _asker
+    _asker = Asker.GATE
+
 
 # Set when a backend teardown raised. The C-level contexts (and their WIRED
 # GPU memory) may still be allocated, and the global reference is the only
@@ -76,7 +94,9 @@ def create_backend(
         Configured LlamaCppBackend instance
     """
     log.info("🔧 Creating llama.cpp backend")
-    return LlamaCppBackend(config, primary=primary, resident_name=resident_name)
+    return LlamaCppBackend(
+        config, primary=primary, resident_name=resident_name, asker=_asker
+    )
 
 
 def get_backend() -> Optional[LlamaCppBackend]:

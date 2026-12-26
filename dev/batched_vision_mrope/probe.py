@@ -2621,7 +2621,9 @@ def main() -> None:
         lcb.drops_prior_reasoning = lambda model_cfg: True
     config, sets = build_config(a)
     from core.inference import _get_backend
+    from inference.backends.factory import this_process_is_a_gate
 
+    this_process_is_a_gate()
     only = set(a.only.split(","))
     record: dict = {
         "config": a.config,

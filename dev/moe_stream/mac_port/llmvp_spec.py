@@ -146,7 +146,9 @@ def main():
     raw["logging"] = {"enabled": False}
     set_config(Config(**raw))
     from core.inference import _get_backend, run_completion
+    from inference.backends.factory import this_process_is_a_gate
 
+    this_process_is_a_gate()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     lines = TrackerLines()
     logging.getLogger().addHandler(lines)

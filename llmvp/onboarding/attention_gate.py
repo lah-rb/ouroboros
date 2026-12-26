@@ -290,8 +290,8 @@ def remedy(shape: Shape) -> str:
     """What a shape that failed on the card needs (reference.yaml C3)."""
     if shape.bias_reach:
         return (
-            f"a position bias takes {KERNEL_WITH_BIAS}: extend that one, or cap the rows until it is "
-            "(reference.yaml C3)"
+            f"a position bias takes {KERNEL_WITH_BIAS}: extend that one. A cap on the rows does not help over a long "
+            "window, two rows already lose there (reference.yaml C1, C3)"
         )
     if (shape.key_length, shape.value_length) in COVERED:
         return "the kernel covers this shape in our patched trees: is this bundle built from one? (reference.yaml C1)"

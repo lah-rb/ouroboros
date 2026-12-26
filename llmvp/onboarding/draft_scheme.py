@@ -188,8 +188,9 @@ async def _phase(a) -> dict:
     from core import inference
     from core.lifecycle import initialize_server_async, shutdown_server_async
     from core.pair_times import PairTimes
-    from inference.backends.factory import get_backend
+    from inference.backends.factory import get_backend, this_process_is_a_gate
 
+    this_process_is_a_gate()
     prompts = load_prompts(a.prompts, a.ids)
     streams = ints(a.streams)
     t0 = time.perf_counter()
@@ -602,6 +603,10 @@ def main() -> int:
         for ph in phases:
             say(f"== {ph} ({a.config})")
             rc = subprocess.run([*argv, "--phase", ph], cwd=str(ROOT)).returncode
+            from inference.attention_record import notices
+
+            for line in notices((out / (ph + ".log")).read_text()):
+                say(f"   {line}")
             if rc != 0:
                 say(f"   the {ph} phase ended with {rc}; see {out / (ph + '.log')}")
                 return rc
