@@ -4,6 +4,11 @@
     cd llmvp && .venv/bin/python llmvp.py --attention-gate --config <name> [--bundle <bundle>] [--ubatch N]
     cd llmvp && .venv/bin/python llmvp.py --attention-gate --config <name> --shapes      reads the headers, runs nothing
 
+A machine with neither a compiler nor the bundle's tree (the 3060's) takes a probe built on one that has both:
+
+    llmvp.py --attention-gate --build-probe <file> --bundle <its bundle, here> [--cxx-flags="<its recipe's>"]     here
+    llmvp.py --attention-gate --config <name> --probe <file>                                                      there
+
 llama.cpp's CUDA kernel for flash attention keeps the weighted sum of the values in half precision. With many query
 rows one block sums every key, and past some tens of thousands of keys the small terms no longer count: the attention
 comes out short (configs/reference.yaml, C1: the fault, the fix our trees carry, the shapes it covers). Whether a
@@ -13,14 +18,15 @@ those four from the config and measures the operation itself, without the model:
   shapes  each different attention in the model, from the GGUF header: key and value length, query and key heads (a
           card's part of them under tensor split), and how many keys one query can see (the window; a sliding
           window's size; for an architecture that picks its keys, the ones it picks);
-  probe   attention_probe.cpp, compiled against the bundle's own libraries, on the first card: V = 1, whose true
+  probe   attention_probe.cpp, compiled against the bundle's own libraries (it says for which build of which bundle, and
+          one that is not this bundle's is refused), on the first card: V = 1, whose true
           answer is 1, and random V against a double-precision sum, at key counts up to the window and row counts
           up to the micro-batch, for uniform to peaked attention;
   gate    every output finite and within TOLERANCE of the truth.
 
 An attention with a position bias (Inkling 2) goes to other kernels than one without: the probe gives the operation
 the bias and the sink as that model's graph does, so what is measured is the kernel that serves it (since 2026-12-25;
-until then it was NOT SERVED). NOT SERVED now means one of two things, and the line says which: the card has no flash
+until then it was NOT SERVED); our plain tree sums in float there too since 2026-12-26. NOT SERVED now means one of two things, and the line says which: the card has no flash
 attention kernel for the shape, or the bundle's tree has no flash attention that takes a position bias.
 
 Exit 0 PASSED · 1 FAILED or NOT SERVED · 2 no verdict (not a CUDA bundle, flash attention off, the probe did not run,
@@ -40,15 +46,17 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
+import shlex
 import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script
@@ -65,7 +73,7 @@ from inference.attention_record import (  # noqa: E402
     has_cuda,
     standing,
 )
-from onboarding._gate import worker_env  # noqa: E402
+from onboarding._gate import CUDA_LIBS, worker_env  # noqa: E402
 
 PROBE_SOURCE = HERE / "attention_probe.cpp"
 #: Probes and records: beside the expert packer's encoder, outside the repo.
@@ -81,19 +89,25 @@ KEY_STRIDE = 256
 #: together. It decides no verdict: it says what a FAILED shape needs.
 COVERED = ((64, 64), (128, 128), (192, 128), (256, 256))
 
-#: The kernel an attention with a position bias takes in the trees our bundles are built from (to 2026-12-15), for a
-#: batch of two rows and more (one row takes fattn-vec.cuh); COVERED is about the other one, fattn-mma-f16.cuh.
-KERNEL_WITH_BIAS = (
-    "fattn-tile.cuh, which sums in half precision and which our trees do not change"
-)
+#: The same for an attention with a position bias, which takes another kernel, fattn-tile.cuh (one row alone
+#: fattn-vec.cuh, which sums in float on NVIDIA). CUDA has it at these two shapes only. Our plain tree sums them in
+#: float since d6d55fda4 (2026-12-26); the streaming trees' bundles do not yet.
+COVERED_WITH_BIAS = ((64, 64), (128, 128))
+
+
+def covered(shape: Shape) -> bool:
+    heads = (shape.key_length, shape.value_length)
+    return heads in (COVERED_WITH_BIAS if shape.bias_reach else COVERED)
+
+
+def kernel_of(shape: Shape) -> str:
+    return "fattn-tile.cuh" if shape.bias_reach else "fattn-mma-f16.cuh"
 
 
 def served_by(shape: Shape) -> str:
     """Who computes the shape in the trees our bundles are built from, for a reader; no verdict rests on it."""
-    if shape.bias_reach:
-        return f"NOT covered: a position bias takes {KERNEL_WITH_BIAS}"
-    if (shape.key_length, shape.value_length) in COVERED:
-        return "covered in our patched trees"
+    if covered(shape):
+        return f"covered in our patched trees ({kernel_of(shape)})"
     return "NOT covered (reference.yaml C1)"
 
 
@@ -185,34 +199,105 @@ def bundle_manifest(bundle: Path) -> dict:
     return manifest
 
 
-def build_probe(bundle: Path, work: Path = WORK) -> Path:
-    """attention_probe.cpp compiled against ``bundle``: its libraries, and the headers of the commit it was built
-    from (its tree may have moved on). The bundle is only read."""
+#: What to do where no probe can be built, or the one at hand is not this bundle's.
+ELSEWHERE = (
+    "Build one on the machine that has the bundle's tree: llmvp.py --attention-gate --build-probe <file> --bundle "
+    "<the bundle there> [--cxx-flags=...]; bring the file here and give --probe <file> (reference.yaml C2)"
+)
+
+
+def source_hash() -> str:
+    """attention_probe.cpp as this gate knows it: a probe of another version answers other questions."""
+    return hashlib.sha256(PROBE_SOURCE.read_bytes()).hexdigest()
+
+
+def build_probe(
+    bundle: Path,
+    work: Path = WORK,
+    out: Optional[Path] = None,
+    flags: Sequence[str] = (),
+) -> Path:
+    """attention_probe.cpp compiled against ``bundle`` with the bundle's own compiler: its libraries, and the headers of
+    the commit it was built from (its tree may have moved on). The bundle is only read. ``out`` and ``flags`` are for a
+    bundle that runs on another machine: the file to bring there, and what the bundle's recipe adds to the compiler's
+    command line (its manifest does not say, where the tree was taken as built)."""
     manifest = bundle_manifest(bundle)
     tree, commit = Path(manifest["tree"]), manifest["commit"]
+    compiler = manifest["compilers"]["cxx"].split()[0]
     here = work / f"{bundle.name}-{commit[:12]}"
     if here.exists():
         shutil.rmtree(here)
     here.mkdir(parents=True)
-    headers = subprocess.run(
-        ["git", "-C", str(tree), "archive", "--format=tar", commit, "ggml/include"],
-        capture_output=True,
-    )
-    if headers.returncode != 0:
-        raise CannotRun(
-            f"{bundle.name}: {tree} does not give ggml/include at {commit[:12]}: {headers.stderr.decode()[-300:]}"
+    probe, lib = out or here / "attention_probe", bundle / "lib"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    said = {"COMMIT": commit, "BUILT": manifest["built"], "SOURCE": source_hash(), "FLAGS": shlex.join(flags)}  # fmt: skip
+    cmd = [compiler, "-O2", "-std=c++17", *flags, *(f'-DPROBE_{k}="{v}"' for k, v in said.items()),
+           "-I", str(here / "ggml" / "include"), str(PROBE_SOURCE), "-o", str(probe),
+           "-L", str(lib), "-lggml", "-lggml-base", "-lggml-cpu", "-lggml-cuda", "-Wl,--allow-shlib-undefined"]  # fmt: skip
+    try:
+        headers = subprocess.run(
+            ["git", "-C", str(tree), "archive", "--format=tar", commit, "ggml/include"],
+            capture_output=True,
         )
-    subprocess.run(["tar", "-x", "-C", str(here)], input=headers.stdout, check=True)
-    probe, lib = here / "attention_probe", bundle / "lib"
-    cmd = ["g++", "-O2", "-std=c++17", "-I", str(here / "ggml" / "include"), str(PROBE_SOURCE), "-o", str(probe),
-           "-L", str(lib), "-lggml", "-lggml-base", "-lggml-cpu", "-lggml-cuda", f"-Wl,-rpath,{lib}",
-           "-Wl,--disable-new-dtags", "-Wl,--allow-shlib-undefined"]  # fmt: skip
-    r = subprocess.run(cmd, capture_output=True, text=True)
+        if headers.returncode != 0:
+            raise CannotRun(
+                f"{bundle.name}: {tree} does not give ggml/include at {commit[:12]}: "
+                f"{headers.stderr.decode()[-300:].strip()}. {ELSEWHERE}"
+            )
+        subprocess.run(["tar", "-x", "-C", str(here)], input=headers.stdout, check=True)
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError as exc:
+        raise CannotRun(
+            f"this machine cannot build the probe: no {exc.filename or exc}. {ELSEWHERE}"
+        ) from exc
     if r.returncode != 0:
         raise CannotRun(
             f"the probe does not compile against {bundle.name}: {r.stderr[-1500:]}"
         )
     return probe
+
+
+def probe_env(bundle: Path) -> dict:
+    """What the probe runs in: the libraries of the bundle it measures first, then the CUDA runtime's. It holds no path
+    of its own, so one built elsewhere finds this machine's bundle."""
+    return worker_env(LD_LIBRARY_PATH=f"{bundle / 'lib'}:{CUDA_LIBS}")
+
+
+def check_probe(probe: Path, bundle: Path, manifest: Mapping[str, Any]) -> dict:
+    """What the probe says it is; CannotRun unless it was built for this build of the bundle, from the source this gate
+    has. The commit alone would not do: two builds of one commit differ by their machine.
+    """
+    try:
+        r = subprocess.run(
+            [str(probe), "identity"],
+            capture_output=True,
+            text=True,
+            env=probe_env(bundle),
+        )
+    except OSError as exc:
+        raise CannotRun(f"the probe {probe} does not run: {exc}. {ELSEWHERE}") from exc
+    if r.returncode != 0:
+        raise CannotRun(
+            f"the probe {probe} does not run here: {r.stderr.strip()[-600:]}. A library or symbol this machine lacks "
+            f"is a matter of the flags its bundle was built with (--cxx-flags). {ELSEWHERE}"
+        )
+    try:
+        said = json.loads(r.stdout)
+        was = (said["commit"], said["built"], said["source"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise CannotRun(
+            f"{probe} does not say what it was built for: it is no probe of this gate's. {ELSEWHERE}"
+        ) from exc
+    if was[:2] != (manifest["commit"], manifest["built"]):
+        raise CannotRun(
+            f"the probe {probe} was built for another bundle: {str(was[0])[:12]}, built {was[1]}; {bundle.name} is "
+            f"{manifest['commit'][:12]}, built {manifest['built']}. {ELSEWHERE}"
+        )
+    if was[2] != source_hash():
+        raise CannotRun(
+            f"the probe {probe} was built from another attention_probe.cpp than this checkout's. {ELSEWHERE}"
+        )
+    return said
 
 
 def probe_cmd(probe: Path, device: str, shape: Shape, micro_batch: int) -> list[str]:
@@ -288,25 +373,28 @@ def cells(readings: Sequence[Reading]) -> dict[tuple[int, int], float]:
 
 def remedy(shape: Shape) -> str:
     """What a shape that failed on the card needs (reference.yaml C3)."""
-    if shape.bias_reach:
+    if covered(shape):
         return (
-            f"a position bias takes {KERNEL_WITH_BIAS}: extend that one. A cap on the rows does not help over a long "
-            "window, two rows already lose there (reference.yaml C1, C3)"
+            f"{kernel_of(shape)} covers this shape in our patched trees: is this bundle built from one? "
+            "(reference.yaml C1)"
         )
-    if (shape.key_length, shape.value_length) in COVERED:
-        return "the kernel covers this shape in our patched trees: is this bundle built from one? (reference.yaml C1)"
     return "the kernel does not cover this shape: extend it, or cap the rows until it is (reference.yaml C3)"
 
 
 def measure(
-    probe: Path, device: str, shape: Shape, layers: int, micro_batch: int
+    probe: Path,
+    bundle: Path,
+    device: str,
+    shape: Shape,
+    layers: int,
+    micro_batch: int,
 ) -> tuple[str, Result]:
     """Run the probe for one shape: the device it named, and the result."""
     r = subprocess.run(
         probe_cmd(probe, device, shape, micro_batch),
         capture_output=True,
         text=True,
-        env=worker_env(),
+        env=probe_env(bundle),
     )
     if r.returncode == UNSUPPORTED:
         why = json.loads(r.stdout.splitlines()[-1])["unsupported"]
@@ -420,9 +508,11 @@ def run(a: argparse.Namespace) -> int:
     manifest = bundle_manifest(bundle)
     print(f"bundle {bundle} @ {manifest['commit'][:12]}")
     record = Record(bundle, manifest)  # one that does not read is said before the run
-    probe, device_name, results = build_probe(bundle), "", []
+    probe = a.probe or build_probe(bundle)
+    check_probe(probe, bundle, manifest)
+    device_name, results = "", []
     for shape, layers in shapes.items():
-        name, result = measure(probe, a.device, shape, layers, micro_batch)
+        name, result = measure(probe, bundle, a.device, shape, layers, micro_batch)
         device_name = name or device_name
         results.append(result)
         if a.device == "cuda" and result.readings:
@@ -461,7 +551,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--config",
-        required=True,
         help="the config whose model, bundle, window and micro-batch are measured",
     )
     ap.add_argument(
@@ -472,6 +561,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--ubatch",
         type=int,
         help="another micro-batch than the config's: which cap on the rows passes (reference.yaml C3)",
+    )
+    ap.add_argument(
+        "--build-probe",
+        type=Path,
+        metavar="FILE",
+        help="build the probe for --bundle into FILE and run nothing: for a machine that has the bundle and no compiler",
+    )
+    ap.add_argument(
+        "--cxx-flags",
+        default="",
+        help="with --build-probe: what the bundle's recipe adds to the compiler's command line, in one argument "
+        '(--cxx-flags="-fno-math-errno -include ouro_llama/shim/glibc_compat.h" for the 3060)',
+    )
+    ap.add_argument(
+        "--probe",
+        type=Path,
+        metavar="FILE",
+        help="run this probe, built elsewhere with --build-probe for the bundle this machine has",
     )
     ap.add_argument(
         "--shapes",
@@ -490,12 +597,39 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def build_for_another_machine(name: str, out: Path, flags: str) -> int:
+    from ouro_llama._lib import OuroError, resolve_bundle
+
+    try:
+        bundle = resolve_bundle(name)
+    except OuroError as exc:
+        raise CannotRun(str(exc)) from exc
+    manifest = bundle_manifest(bundle)
+    probe = build_probe(bundle, out=out, flags=shlex.split(flags))
+    check_probe(probe, bundle, manifest)
+    print(
+        f"{probe}: the probe for {bundle.name} @ {manifest['commit'][:12]}, built {manifest['built']}. On the machine "
+        f"that has that bundle: llmvp.py --attention-gate --config <cfg> --probe <this file>"
+    )
+    return 0
+
+
 def main() -> int:
-    a = build_parser().parse_args()
+    ap = build_parser()
+    a = ap.parse_args()
+    if a.build_probe:
+        if not a.bundle or a.config or a.probe:
+            ap.error("--build-probe takes --bundle, and neither --config nor --probe")
+    elif not a.config:
+        ap.error("--config is required (or --build-probe with --bundle)")
+    elif a.cxx_flags:
+        ap.error("--cxx-flags goes with --build-probe")
     if a.ubatch is not None and a.ubatch < 1:
         print("NO VERDICT: --ubatch is at least 1")
         return EXIT[Verdict.NONE]
     try:
+        if a.build_probe:
+            return build_for_another_machine(a.bundle, a.build_probe, a.cxx_flags)
         return run(a)
     except CannotRun as exc:
         print(f"NO VERDICT: {exc}")

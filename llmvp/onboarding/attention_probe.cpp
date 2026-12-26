@@ -20,6 +20,12 @@
 // Exit: 0 measured · 1 an error, said on stderr · 4 the shape cannot be measured, with the reason ({"unsupported": "..."}): the device has no
 // kernel for it, or this tree's operation takes no position bias.
 //
+//   attention_probe identity
+//
+// says which build of which bundle it was compiled against, from which source and with which extra flags, as the gate's build gave them to it
+// (PROBE_COMMIT and the others). It may have been built on another machine; the gate asks before it runs it. It holds no library path: the gate
+// puts the bundle's lib/ first on LD_LIBRARY_PATH.
+//
 // Written 2026-12-25 for MiMo's shape (~/tmp/same_text_20261225/control/fa_probe.cpp) and generalised the same day.
 #include "ggml.h"
 #include "ggml-alloc.h"
@@ -82,6 +88,10 @@ static int fail(const char * what, int keys, int rows) {
 }
 
 int main(int argc, char ** argv) {
+    if (argc == 2 && strcmp(argv[1], "identity") == 0) {
+        printf("{\"commit\": \"%s\", \"built\": \"%s\", \"source\": \"%s\", \"flags\": \"%s\"}\n", PROBE_COMMIT, PROBE_BUILT, PROBE_SOURCE, PROBE_FLAGS);
+        return 0;
+    }
     if (argc != 11) { fprintf(stderr, "attention_probe cuda|cpu DK DV HQ HK VK REACH keys rows spreads\n"); return 1; }
     const bool cpu = strcmp(argv[1], "cpu") == 0;
     if (!cpu && strcmp(argv[1], "cuda") != 0) { fprintf(stderr, "device %s: cuda or cpu\n", argv[1]); return 1; }

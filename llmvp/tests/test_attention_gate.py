@@ -770,6 +770,7 @@ def test_a_bundle_rebuilt_in_its_place_has_no_record(world, boot, rebuilt):
     with pytest.raises(ar.AttentionNotProven, match="another build"):
         boot()
     # and the next run starts a new one
+    world.identity |= rebuilt
     _stocked(world)
     world.gate("--ubatch", "4")
     assert len(_record(world)["measured"][0]["cells"]) == 3 * 3
@@ -1271,9 +1272,9 @@ def test_the_probe_is_compiled_with_the_headers_of_the_bundles_own_commit(
     assert str(ag.PROBE_SOURCE) in seen["cmd"] and ag.PROBE_SOURCE.is_file()
     # no path of this machine's in it: the bundle's libraries are named when it runs
     assert not [x for x in seen["cmd"] if "rpath" in x]
-    assert f'-DPROBE_COMMIT="{commit}"' in seen["cmd"]
+    assert '-DPROBE_COMMIT="%s"' % commit in seen["cmd"]
     assert '-DPROBE_BUILT="2026-12-25T21:00:00"' in seen["cmd"]
-    assert f'-DPROBE_SOURCE="{ag.source_hash()}"' in seen["cmd"]
+    assert '-DPROBE_SOURCE="%s"' % ag.source_hash() in seen["cmd"]
     # for another machine: to a file of its own, with what the bundle's recipe adds
     out = tmp_path / "elsewhere" / "probe"
     flags = ["-fno-math-errno", "-include", "x.h"]
@@ -1302,8 +1303,10 @@ def test_a_machine_that_cannot_build_the_probe_is_told_how(
         return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
     monkeypatch.setattr(ag.subprocess, "run", run)
-    with pytest.raises(ag.CannotRun, match=f"{re.escape(missing)}.*--build-probe.*--probe"):  # fmt: skip
+    with pytest.raises(ag.CannotRun) as err:
         ag.build_probe(bundle, tmp_path / "work")
+    said = str(err.value)
+    assert missing in said and "--build-probe" in said and "--probe" in said
 
 
 # ── a probe built on another machine ─────────────────────────────────────────
