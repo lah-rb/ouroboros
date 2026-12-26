@@ -223,6 +223,18 @@ def ouro_options(a) -> tuple[dict, dict]:
     return mo, co
 
 
+def plain_identical(ref: dict, ouro: dict) -> bool:
+    """Whether the plain arm's two runs wrote the same text: what llama-completion generated (reference_generated:
+    its stdout without the way the tool ends a run, and without its end-of-text mark when the model ended the text)
+    against ouro's, both stripped as the arm always stripped them.
+
+    Until 2026-12-26 the arm compared the tool's whole stdout, so a model that ended its text inside --n tokens read
+    DIFFERENT with every token the same (Muse on the box: 26 of 64 tokens, then " [end of text]"). A run that did
+    not end as the tool ends one, or a side with no text, is not the same text."""
+    theirs = reference_generated(ref["text"]) if "text" in ref else None
+    return theirs is not None and "text" in ouro and theirs.strip() == ouro["text"].strip()
+
+
 def ref(a) -> dict:
     exe = Path(a.bin_dir) / "llama-completion"
     if not exe.is_file():
@@ -781,9 +793,7 @@ def main() -> None:
         lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         res["ouro"] = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}
         print("ouro", json.dumps(res["ouro"])[:600], flush=True)
-        res["identical"] = "text" in res["ref"] and (
-            res["ref"].get("text", "").strip() == res["ouro"].get("text", "\0").strip()
-        )
+        res["identical"] = plain_identical(res["ref"], res["ouro"])
         print("IDENTICAL" if res["identical"] else "DIFFERENT")
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1))

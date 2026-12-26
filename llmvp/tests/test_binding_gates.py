@@ -514,6 +514,24 @@ def test_the_plain_arm_compares_what_the_tool_generated_not_how_it_ends_a_run():
     assert not stream_gate.plain_identical({"text": " abc" + run}, {"error": "the worker died"})
 
 
+def test_the_plain_arms_verdict_is_that_comparison(monkeypatch, tmp_path, capsys):
+    """The gate's own line and its record come from plain_identical, on the tool's stdout as the tool wrote it."""
+    out = tmp_path / "gate.json"
+    a = argparse.Namespace(which="both", model_set="none", model=Path("/m/q.gguf"), bundle="b", bin_dir=tmp_path,
+                           out=str(out), session_config=None)  # fmt: skip
+    ended = " abc" + stream_gate.END_OF_TEXT + stream_gate.END_OF_RUN
+    monkeypatch.setattr(stream_gate, "build_parser", lambda: argparse.Namespace(parse_args=lambda: a))
+    monkeypatch.setattr(stream_gate, "resolve", lambda args: a)
+    monkeypatch.setattr(stream_gate, "ref", lambda a: {"text": ended, "rc": 0, "s": 1.0})
+    monkeypatch.setattr(stream_gate, "child_cmd", lambda a: ["worker"])
+    monkeypatch.setattr(stream_gate, "worker_env", lambda: {})
+    worker = argparse.Namespace(stdout='{"text": " abc", "n_gen": 3}\n', stderr="")
+    monkeypatch.setattr(stream_gate.subprocess, "run", lambda *args, **kw: worker)
+    stream_gate.main()
+    assert capsys.readouterr().out.splitlines()[-1] == "IDENTICAL"
+    assert json.loads(out.read_text())["identical"] is True
+
+
 # ── --stream-gate --session-config: a session against llama-completion (design s-rollback G3) ─────────────
 
 
