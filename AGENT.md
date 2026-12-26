@@ -103,7 +103,7 @@ uv run ouroboros.py mission reopen  [--working-dir /path]  # re-activate a compl
 uv run ouroboros.py mission abort   [--working-dir /path]
 uv run ouroboros.py mission message "text" [--working-dir /path]
 uv run ouroboros.py mission history [--working-dir /path]
-uv run ouroboros.py mission clean [--working-dir /path] [--archive DIR | --delete]   # list, move away or destroy all a mission left
+uv run ouroboros.py mission clean [--working-dir /path] [--archive [DIR] | --delete]   # list, move away or destroy all a mission left
 uv run ouroboros.py mission knobs set NAME VALUE [--working-dir /path]   # a run knob, live
 uv run ouroboros.py mission fleet set-role ROLE KEY VALUE [--working-dir /path]  # a role, live
 uv run ouroboros.py knobs [--working-dir /path] [--json]  # every knob, its value now and its source
@@ -124,11 +124,13 @@ uv run ouroboros.py knobs [--working-dir /path] [--json]  # every knob, its valu
 When `--mission_config` is combined with CLI flags, CLI flags win.
 
 **`mission clean`** is the only command that removes a mission's state. With no flag it lists what the mission
-holds (workspace files, `.agent`, the server's token records and runaway captures) and what cites it, and touches
-nothing. `--archive DIR` moves all of it into one dated directory with a manifest; `--delete` destroys it. It refuses
+holds (workspace files, `.agent`, the server's token records, runaway captures and interaction-log lines) and what cites it, and touches
+nothing. `--archive [DIR]` moves all of it into one dated directory with a manifest (by default under
+`<OUROBOROS_RUNS>/mission_archive`); `--delete` destroys it. It refuses
 a running mission (never overridable), and a changed, shared or cited one until the flag it names is given. Files in
 a directory that was not empty when the mission was made in it are never taken. The receipt is
-`<OUROBOROS_RUNS>/mission_clean_receipts.jsonl`. **A store that keeps new state for a mission registers it in
+`<OUROBOROS_RUNS>/mission_clean_receipts.jsonl`. A program that needs a mission's directory free calls
+`agent/cleanup/aside.py` (the tier runner, the benchmark adapters), never `rm -rf`. **A store that keeps new state for a mission registers it in
 `agent/cleanup/holders.py`**; `tests/test_mission_clean_registry.py` fails until it does.
 
 ### Chat Server (middle manager)
@@ -202,7 +204,8 @@ tasks:
   - "Create user model in models/user.py"
 
 pre_create:                                          # shell commands before mission creation
-  - "rm -rf /tmp/project && mkdir /tmp/project"
+  - "[ ! -e /tmp/project/.agent ] || uv run ouroboros.py mission clean --working-dir /tmp/project --archive"
+  - "mkdir -p /tmp/project"
 post_create:                                         # shell commands after mission creation
   - "uv run ouroboros.py start --working-dir /tmp/project"
 ```

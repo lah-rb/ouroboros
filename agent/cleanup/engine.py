@@ -13,6 +13,13 @@ the first error stops the run. The receipt's begin line, which is on the disk
 before anything is touched, then has no end: the same command run again lists
 what remains and finishes, in the same archive.
 
+A SHARED FILE. The server's interaction log is one file for every caller, and a
+server may be appending to it. The mission's lines are overwritten with spaces
+where they stand. The file keeps its length, its name and its inode, so an append
+that lands meanwhile, at the end, is neither lost nor moved, whatever server
+writes it; a rewrite without the lines would lose it. The price is that the file
+grows no shorter. A blank line is what every reader of the log passes over.
+
 ONE LOCK. The history LOCK is held from before the inventory to the end, so no
 mission starts in the workspace meanwhile. It is the last file to go.
 """
@@ -57,7 +64,7 @@ from agent.persistence.manager import AGENT_DIR, MISSION_FILE, agent_dir_path
 from agent.persistence.models import MissionState
 
 MANIFEST = "MANIFEST.json"
-SERVER_HOLDERS = ("token records", "runaway captures")
+SERVER_HOLDERS = ("token records", "runaway captures", "interaction log")
 
 
 @dataclass(frozen=True)
@@ -73,6 +80,7 @@ class Request:
     delete: bool = False
     overrides: frozenset[Refusal] = frozenset()
     command: str = ""
+    starting: str = ""  # citations.find
 
 
 @dataclass
@@ -222,7 +230,7 @@ def survey(req: Request, *, locked: bool = False) -> Survey:
     """The inventory and what stands against taking it. Reads only. ``locked``:
     the caller holds the workspace's history lock."""
     m, looked, begun = subject(req)
-    holding, cited = inventory(m), citations.find(m)
+    holding, cited = inventory(m), citations.find(m, req.starting)
     refused = refusals(req, m, holding, cited)
     if m.workspace and not locked and mission_is_running(m.workspace):
         refused.insert(0, _running(m.workspace))
@@ -297,6 +305,36 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
+@contextmanager
+def _opened_lines(e: Entry, flags: int) -> Iterator[int]:
+    """The shared file, which must be the one that was listed."""
+    fd = os.open(e.path, flags | os.O_NOFOLLOW)
+    try:
+        if os.fstat(fd).st_ino != e.stamp[0]:
+            raise CleanError(f"{e.path} is another file since it was listed")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _lines_sha256(e: Entry) -> str:
+    """The sha256 of the entry's lines, one after another."""
+    h = hashlib.sha256()
+    with _opened_lines(e, os.O_RDONLY) as fd:
+        for at, n in e.spans:
+            line = os.pread(fd, n, at)
+            if not (line.startswith(e.head) and line.endswith(b"\n")):
+                raise CleanError(f"{e.path} changed since it was listed")
+            h.update(line)
+    return h.hexdigest()
+
+
+def _write_at(fd: int, data: bytes, at: int) -> None:
+    while data:
+        n = os.pwrite(fd, data, at)
+        data, at = data[n:], at + n
+
+
 def _same_filesystem(path: str, directory: str) -> bool:
     return os.lstat(path).st_dev == os.stat(directory).st_dev
 
@@ -317,6 +355,7 @@ class _Taker:
                     req.archive, f"{stamp}_{s.subject.mission_id}"
                 )
         self.sums: dict[str, str] = {}
+        self.rows: dict[str, dict] = {}  # the manifest's, by place
         self.done = Done(archive=self.archive, receipt=receipts.receipts_path())
 
     def run(self) -> Done:
@@ -365,6 +404,8 @@ class _Taker:
     def _read(self, item: Item) -> None:
         """Hash every file; a recorded sha256 must be the file's."""
         for e in item.entries:
+            if e.kind == "lines":
+                self.sums[e.path] = _lines_sha256(e)
             if e.kind == "file":
                 self.sums[e.path] = _sha256(e.path)
                 if item.sha256 and self.sums[e.path] != item.sha256:
@@ -388,6 +429,9 @@ class _Taker:
                     if not os.listdir(e.path):
                         raise
                 continue
+            if e.kind == "lines":
+                self._take_lines(item, e)
+                continue
             if stamp_of(os.lstat(e.path)) != e.stamp:
                 raise CleanError(f"{e.path} changed since it was listed")
             if self.archive:
@@ -397,7 +441,7 @@ class _Taker:
         files = [
             (os.path.relpath(e.path, item.path), self.sums[e.path])
             for e in item.entries
-            if e.kind == "file"
+            if e.kind in ("file", "lines")
         ]
         alone = len(files) == 1 and files[0][0] == "."
         receipts.append(
@@ -410,6 +454,45 @@ class _Taker:
             sha256=files[0][1] if alone else receipts.tree_digest(files),
         )
         self.done.items.append(item)
+
+    def _take_lines(self, item: Item, e: Entry) -> None:
+        """The mission's lines of a file it shares: copied out, then blanked where
+        they are (module doc, A SHARED FILE)."""
+        if self.archive:
+            self._extract(e, os.path.join(self.archive, self._place(item, e)))
+        if _lines_sha256(e) != self.sums[e.path]:
+            raise CleanError(f"{e.path} changed since it was listed")
+        with _opened_lines(e, os.O_RDWR) as fd:
+            # the head, by which a line is found, goes last and after the rest
+            # is on the disk: a run cut short finds the line again
+            for at, n in e.spans:
+                _write_at(fd, b" " * (n - 1 - len(e.head)), at + len(e.head))
+            os.fsync(fd)
+            for at, _n in e.spans:
+                _write_at(fd, b" " * len(e.head), at)
+            os.fsync(fd)
+
+    def _extract(self, e: Entry, to: str) -> None:
+        """Write the lines to ``to``, beside those a run that was cut short put
+        there: a line already there is not written twice."""
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        part, have = to + ".part", set()
+        with open(part, "wb") as out, _opened_lines(e, os.O_RDONLY) as fd:
+            os.chmod(part, 0o600)
+            if os.path.exists(to):
+                with open(to, "rb") as f:
+                    for line in f:
+                        have.add(hashlib.sha256(line).digest())
+                        out.write(line)
+            for at, n in e.spans:
+                line = os.pread(fd, n, at)
+                if hashlib.sha256(line).digest() not in have:
+                    out.write(line)
+            out.flush()
+            os.fsync(out.fileno())
+        os.rename(part, to)
+        row = self.rows[os.path.relpath(to, self.archive)]
+        row.update(bytes=os.path.getsize(to), sha256=_sha256(to))
 
     def _move(self, e: Entry, to: str) -> None:
         """Move one file or link. To another filesystem: a copy, checked, before
@@ -441,11 +524,11 @@ class _Taker:
         m = self.s.subject
         os.makedirs(self.archive, mode=0o700, exist_ok=True)
         path = os.path.join(self.archive, MANIFEST)
-        files: dict[str, dict] = {}
+        files = self.rows
         planned: set[str] = set()
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                files = {row["as"]: row for row in json.load(f)["files"]}
+                files.update({row["as"]: row for row in json.load(f)["files"]})
         for item in items:
             for e in item.entries:
                 if e.kind == "dir":
@@ -460,12 +543,18 @@ class _Taker:
                     row["link_to"] = os.readlink(e.path)
                 else:
                     row["sha256"] = self.sums[e.path]
+                if e.kind == "lines":
+                    row["lines"] = len(e.spans)
                 files[row["as"]] = row
                 planned.add(row["as"])
         for name, row in files.items():
-            if name not in planned and not os.path.lexists(
-                os.path.join(self.archive, name)
-            ):
+            if name in planned:
+                continue
+            at = os.path.join(self.archive, name)
+            if "lines" in row and os.path.lexists(at):
+                # copied out by a run cut short, which may not have said how much
+                row.update(bytes=os.path.getsize(at), sha256=_sha256(at))
+            elif not os.path.lexists(at):
                 # listed by the run that was cut short, and moved by neither
                 row["lost"] = True
                 self.done.lost.append(row["from"])

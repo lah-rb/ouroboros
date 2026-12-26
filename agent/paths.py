@@ -25,6 +25,17 @@ def runs_root() -> Path:
     return Path(os.path.expanduser(knob("OUROBOROS_RUNS")))
 
 
+def mission_archive_root() -> Path:
+    """Where `mission clean --archive` puts a mission when no place is named, and
+    where the tier runner puts an arm's old workspace (the machine knob
+    OUROBOROS_MISSION_ARCHIVE, <runs root>/mission_archive by default: beside the
+    receipts that name what is in it)."""
+    from agent.knobs import knob
+
+    named = knob("OUROBOROS_MISSION_ARCHIVE")
+    return Path(os.path.expanduser(named)) if named else runs_root() / "mission_archive"
+
+
 def repo_root() -> str:
     """Absolute path of the repository root (the dir containing agent/)."""
     return _REPO_ROOT

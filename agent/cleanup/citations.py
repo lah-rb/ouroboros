@@ -62,9 +62,12 @@ def tier_run_of(path: str) -> Optional[Path]:
     return next((d for d in tier_run_dirs() if inside(path, str(d))), None)
 
 
-def find(m: Subject) -> Citations:
+def find(m: Subject, starting: str = "") -> Citations:
+    """What names ``m``. ``starting``: a tier run about to make an arm in the
+    mission's workspace (agent/cleanup/aside.py). It lists the arm already, and
+    the mission there is not that arm."""
     out = Citations()
-    runs, labels = _tier_runs(m, out)
+    runs, labels = _tier_runs(m, out, starting)
     _staging_keys(m, out)
     _text(m, runs, labels, out)
     return out
@@ -73,7 +76,7 @@ def find(m: Subject) -> Citations:
 # ── recorded ──────────────────────────────────────────────────────────
 
 
-def _tier_runs(m: Subject, out: Citations) -> tuple[set[str], set[str]]:
+def _tier_runs(m: Subject, out: Citations, starting: str) -> tuple[set[str], set[str]]:
     """Notes the batches this mission is an arm of; (their names, its labels)."""
     from agent.tier import runner
 
@@ -92,7 +95,9 @@ def _tier_runs(m: Subject, out: Citations) -> tuple[set[str], set[str]]:
             here = bool(m.workspace) and inside(
                 m.workspace, str(runner.tier_work_dir(label))
             )
-            if held != m.mission_id and (held or not here):
+            if held != m.mission_id and (
+                held or not here or os.path.realpath(base) == starting
+            ):
                 continue
             finished, alive = state.get("finished"), runner.pid_alive(state.get("pid"))
             slot = runner.arm_slot(base, label)

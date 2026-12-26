@@ -4,6 +4,7 @@ inventory here and nowhere else; it never searches for files to remove.
 
   token records      LLMVP's sidecars, on the host that served the calls
   runaway captures   LLMVP's dumps of aborted generations, by the request's id
+  interaction log    the lines of LLMVP's interactions.jsonl that name the mission
   workspace          the files in a directory that was empty when the mission
                      was made there; in any other directory, none
   agent state        the entries of .agent named in AGENT_ENTRIES
@@ -100,9 +101,11 @@ AGENT_ENTRIES: dict[str, str] = {
 SERVER_STORES: dict[str, str] = {
     "token_records": "holder: token records",
     "runaway_captures": "holder: runaway captures",
-    "interactions.jsonl": "one file for every caller; a line names no request",
-    "captured_raw.jsonl": "one file for every caller; a line names no request",
-    "llmvp_server.log": "one log for every caller",
+    "interactions.jsonl": "holder: interaction log",
+    "captured_raw.jsonl": "specimens kept on purpose (--log-training), edited by "
+    "hand into the parser's corpus; an entry names no mission",
+    "llmvp_server.log": "one free-text log for every caller, which quotes the "
+    "first 100 characters of an answer",
 }
 
 #: What else a mission leaves that no record ties to it: printed, never taken.
@@ -187,6 +190,25 @@ def _token_records(m: Subject) -> Holding:
     return out
 
 
+def _server_roots(m: Subject) -> list[str]:
+    """The token_records folders on this host whose own day indexes name the
+    mission: the server's other files of it are beside them. The index decides,
+    not the turns (a model writes in the workspace they lie in), nor whether a
+    record is still there (a run cut short has taken them already)."""
+    found = {
+        os.path.dirname(os.path.dirname(r.path))
+        for r in _records(m)
+        if r.state not in (records.ELSEWHERE, records.FOREIGN)
+    }
+    lib = records.llmvp_lib("inference/token_record")
+    return sorted(
+        root
+        for root in found
+        if os.path.basename(root) == lib.DIRECTORY
+        and any(e["mission_id"] == m.mission_id for e in lib.read_index(root))
+    )
+
+
 # ── runaway captures ──────────────────────────────────────────────────
 
 
@@ -195,18 +217,11 @@ def _runaway_captures(m: Subject) -> Holding:
     request (or session) is one of the mission's."""
     out = Holding()
     ids: set[str] = set()
-    roots: set[str] = set()
-    if m.token_records:
-        roots.add(os.path.realpath(m.token_records))
-    elif m.agent_dir and reader.has_history(m.agent_dir):
+    roots = _server_roots(m)
+    if m.agent_dir and reader.has_history(m.agent_dir):
         for t in reader.load_turns(m.agent_dir, with_content=False):
             if t.get("mission_id") == m.mission_id:
                 ids |= {t.get("request_id") or "", t.get("session_id") or ""}
-        roots |= {
-            os.path.dirname(os.path.dirname(r.path))
-            for r in records.find_records(m.agent_dir, m.mission_id)
-            if r.state in (records.HERE, records.CHANGED)
-        }
     lib = records.llmvp_lib("inference/token_record")
     for root in roots:
         ids |= {
@@ -215,7 +230,7 @@ def _runaway_captures(m: Subject) -> Holding:
             if e["mission_id"] == m.mission_id
         }
     ids.discard("")
-    for root in sorted(roots):
+    for root in roots:
         folder = os.path.join(os.path.dirname(root), "runaway_captures")
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
             path = os.path.join(folder, name)
@@ -238,6 +253,49 @@ def _runaway_captures(m: Subject) -> Holding:
                         why=why,
                     )
                 )
+    return out
+
+
+# ── the interaction log ───────────────────────────────────────────────
+
+
+def _interaction_log(m: Subject) -> Holding:
+    """The log's lines that begin with the mission's id. A line is read no
+    further, and one still being written (no newline yet) is not taken."""
+    out = Holding()
+    lib = records.llmvp_lib("core/interaction_logger")
+    head = lib.line_head(m.mission_id)
+    for root in _server_roots(m):
+        path = os.path.join(os.path.dirname(root), lib.INTERACTIONS_FILE)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        spans, at, nobodys = [], 0, 0
+        with open(path, "rb") as f:
+            inode = os.fstat(f.fileno()).st_ino
+            for line in f:
+                if line.startswith(head) and line.endswith(b"\n"):
+                    spans.append((at, len(line)))
+                elif line.startswith(b"{") and not line.startswith(lib.ANY_HEAD):
+                    nobodys += 1
+                at += len(line)
+        if nobodys:
+            why = f"{nobodys:,} of its lines name no mission: not attributable"
+            out.left.append(Left(path, why))
+        if spans:
+            size = sum(n for _, n in spans)
+            lines = Entry(path, "lines", size, (inode,), tuple(spans), head)
+            state, why = _shared(m, State.HERE)
+            n = f"{len(spans)} line{'' if len(spans) == 1 else 's'} of a file shared by every caller"  # fmt: skip
+            out.items.append(
+                Item(
+                    "interaction log",
+                    path,
+                    state,
+                    _on_server(path),
+                    (lines,),
+                    why=f"{n}; {why}" if why else n,
+                )
+            )
     return out
 
 
@@ -403,6 +461,7 @@ def _without_lock(history: str, entries: tuple[Entry, ...]) -> tuple[Entry, ...]
 HOLDERS: tuple[Holder, ...] = (
     Holder("token records", "LLMVP's record of each generation", _token_records),
     Holder("runaway captures", "LLMVP's dump of an aborted one", _runaway_captures),
+    Holder("interaction log", "LLMVP's prompts and replies", _interaction_log),
     Holder("workspace", "the files the mission made", _workspace),
     Holder("agent state", "the mission's state and history", _agent_state),
 )

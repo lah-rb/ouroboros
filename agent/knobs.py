@@ -302,6 +302,11 @@ KNOBS: dict[str, Knob] = {
     "OUROBOROS_RUNS": _k(
         str, "~/ouroboros-runs", MACHINE, "Where run artefacts live (tier arms, chat state, blind panels); never /tmp."
     ),
+    "OUROBOROS_MISSION_ARCHIVE": _k(
+        str, None, MACHINE,
+        "Where archived missions go (`mission clean --archive` with no directory, a tier arm's old "
+        "workspace); unset = mission_archive under OUROBOROS_RUNS.",
+    ),
     "OUROBOROS_FLIGHTS": _k(
         str, "~/tier_flights", MACHINE,
         "Where the judging flights' packets and keys/ live; `mission clean` searches the keys.",

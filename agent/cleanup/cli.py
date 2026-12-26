@@ -1,7 +1,7 @@
 """``ouroboros.py mission clean``: list, archive or delete a mission's state.
 
 mission clean [--working-dir W]                    list it; nothing is touched
-mission clean [--working-dir W] --archive DIR      move it into DIR/<date>_<id>/
+mission clean [--working-dir W] --archive [DIR]    move it into DIR/<date>_<id>/
 mission clean [--working-dir W] --delete           destroy it
 mission clean --agent-dir DIR ...                  a preserved .agent directory
 mission clean --mission ID --token-records DIR ... on another serving host
@@ -16,6 +16,7 @@ import sys
 
 from agent.cleanup.model import CleanError, Refusal, State, total
 from agent.cli_common import resolve_working_dir
+from agent.paths import mission_archive_root
 
 #: The refusals a flag of its own overrides, and its help.
 _EVEN = {
@@ -35,8 +36,11 @@ def add_clean_parser(mission_sub, wd: argparse.ArgumentParser):
     act = p.add_mutually_exclusive_group()
     act.add_argument(
         "--archive",
+        nargs="?",
+        const="",
         metavar="DIR",
-        help="Move everything into one dated directory under DIR, with a manifest",
+        help="Move everything into one dated directory under DIR, with a manifest "
+        "(no DIR: the knob OUROBOROS_MISSION_ARCHIVE)",
     )
     act.add_argument(
         "--delete", action="store_true", help="Destroy everything listed as taken"
@@ -103,7 +107,11 @@ def _request(args: argparse.Namespace):
         mission_id=args.mission or "",
         token_records=absolute(args.token_records),
         workspace_was=args.workspace_was or "",
-        archive=absolute(args.archive),
+        archive=(
+            absolute(args.archive or mission_archive_root())
+            if args.archive is not None
+            else None
+        ),
         delete=args.delete,
         overrides=frozenset(
             r for r in _EVEN if getattr(args, r.flag[2:].replace("-", "_"))

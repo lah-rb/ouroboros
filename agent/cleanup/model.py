@@ -29,9 +29,13 @@ class Entry:
     entry comes after everything in it, so a tree is emptied in order."""
 
     path: str
-    kind: str  # "file" | "link" | "dir"
+    kind: str  # "file" | "link" | "dir" | "lines" of a file others use too
     bytes: int = 0
     stamp: tuple = ()  # (inode, size, mtime): is it still what was read?
+    #: "lines": where each is, (offset, length with its newline), and what every
+    #: one begins with, which is how it is known to be the mission's
+    spans: tuple[tuple[int, int], ...] = ()
+    head: bytes = b""
 
 
 def stamp_of(info: os.stat_result) -> tuple:
@@ -73,7 +77,7 @@ class Item:
 
     @property
     def files(self) -> int:
-        return sum(e.kind != "dir" for e in self.entries)
+        return sum(e.kind in ("file", "link") for e in self.entries)
 
     @property
     def takeable(self) -> bool:
