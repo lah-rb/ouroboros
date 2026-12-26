@@ -260,7 +260,7 @@ def _held(req: Request) -> Iterator[Optional[Refused]]:
         yield None
         return
     # The lock is what decides. A mission with `history: off` takes none, so the
-    # process table is asked too (history.store.mission_is_running), first: it
+    # kernel's process records are asked too (history.store.mission_is_running), first: it
     # tries the lock itself, and would find ours.
     if mission_is_running(req.workspace):
         yield _running(req.workspace)

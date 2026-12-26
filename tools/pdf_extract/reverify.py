@@ -34,7 +34,6 @@ import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -108,6 +107,11 @@ def _rates(
 
 
 _DATABANK = None
+_PROCESSES = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "agent",
+    "processes.py",
+)
 
 
 def _databank():
@@ -131,19 +135,15 @@ def _databank():
 
 
 def _mission_is_running(working_dir: str) -> bool:
-    """ps, NOT pgrep -fa: macOS accepts -a and silently ignores it, printing
-    bare PIDs, so a path match can never succeed. Fails CLOSED."""
+    """Whether an `ouroboros.py start` runs on this directory: agent/processes.py,
+    loaded by path as _databank is. Fails CLOSED."""
+    spec = importlib.util.spec_from_file_location("_ouroboros_processes", _PROCESSES)
+    processes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(processes)
     try:
-        out = subprocess.run(
-            ["ps", "-Ao", "command="], capture_output=True, text=True, timeout=10
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+        return processes.mission_process(working_dir) is not None
+    except processes.ProcessesUnreadable:
         return True
-    name = os.path.basename(os.path.abspath(working_dir))
-    return any(
-        "ouroboros.py start" in ln and (working_dir in ln or name in ln)
-        for ln in out.splitlines()
-    )
 
 
 def main() -> None:

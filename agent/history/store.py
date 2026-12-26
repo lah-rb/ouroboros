@@ -148,31 +148,23 @@ def is_locked(working_dir: str) -> bool:
 def mission_is_running(working_dir: str) -> bool:
     """Is a mission (or a history writer) working in `working_dir`?
 
-    True when the history lock is held (a mission's HistoryStore holds it for
-    its whole life; the history CLI writers while they write), or when the
-    process table shows `ouroboros.py start` naming the workspace or its
-    basename (a mission with history off takes no lock). Fails CLOSED: True
-    when ps cannot run. The lock is only tried when its file exists, so asking
-    creates nothing in a workspace. `ps -Ao command=`, not `pgrep -fa`: macOS
-    accepts -a and ignores it, printing bare pids, so a path never matches.
+    The history lock is the first truth: a mission's HistoryStore holds it for
+    its whole life, and the history CLI writers while they write. A mission with
+    history off takes none, so the kernel's process records are asked after it
+    for an `ouroboros.py start` on this very directory (agent/processes.py, which
+    says what that cannot tell). Fails CLOSED: True when they cannot be read. The
+    lock is only tried when its file exists, so asking creates nothing in a
+    workspace.
     """
-    import subprocess
+    from agent.processes import ProcessesUnreadable, mission_process
 
     lock = os.path.join(history_dir(str(working_dir)), LOCK_FILE)
     if os.path.exists(lock) and is_locked(str(working_dir)):
         return True
     try:
-        out = subprocess.run(
-            ["ps", "-Ao", "command="], capture_output=True, text=True, timeout=10
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+        return mission_process(str(working_dir)) is not None
+    except ProcessesUnreadable:
         return True
-    wd = str(working_dir)
-    name = os.path.basename(os.path.normpath(wd))
-    return any(
-        "ouroboros.py start" in ln and (wd in ln or name in ln)
-        for ln in out.splitlines()
-    )
 
 
 @contextmanager
