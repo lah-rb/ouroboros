@@ -192,23 +192,26 @@ class WorkspaceSnapshotter:
         self, rel: str, path: str, st: os.stat_result, repo: Repo
     ) -> Optional[tuple[str, int, int, Optional[dict]]]:
         """(sha, mode, bytes_hashed, large_stub) for one path, via the cache."""
-        if stat.S_ISLNK(st.st_mode):
-            key = [st.st_size, st.st_mtime_ns, st.st_ino]
-            cached = self._cache.get(rel)
-            if cached and cached[0] == key:
-                return cached[1], cached[2], 0, None
-            target = os.readlink(path).encode("utf-8", "surrogateescape")
-            blob = Blob.from_string(target)
-            if blob.id not in repo.object_store:
-                repo.object_store.add_object(blob)
-            self._cache[rel] = (key, blob.id.decode(), MODE_LINK)
-            return blob.id.decode(), MODE_LINK, len(target), None
-        if not stat.S_ISREG(st.st_mode):
+        if not (stat.S_ISLNK(st.st_mode) or stat.S_ISREG(st.st_mode)):
             return None  # sockets, fifos, devices
         key = [st.st_size, st.st_mtime_ns, st.st_ino]
         cached = self._cache.get(rel)
         if cached and cached[0] == key:
             return cached[1], cached[2], 0, None
+        blob, mode, nbytes, large = self._make_blob(rel, path, st)
+        if blob.id not in repo.object_store:
+            repo.object_store.add_object(blob)
+        self._cache[rel] = (key, blob.id.decode(), mode)
+        return blob.id.decode(), mode, nbytes, large
+
+    def _make_blob(
+        self, rel: str, path: str, st: os.stat_result
+    ) -> tuple[Blob, int, int, Optional[dict]]:
+        """(blob, mode, bytes hashed, large_stub) a tree carries for a link or a
+        regular file, computed from the file and stored nowhere."""
+        if stat.S_ISLNK(st.st_mode):
+            target = os.readlink(path).encode("utf-8", "surrogateescape")
+            return Blob.from_string(target), MODE_LINK, len(target), None
         mode = MODE_EXEC if (st.st_mode & 0o111) else MODE_FILE
         large: Optional[dict] = None
         if st.st_size > self.max_blob_bytes or is_stub_file(os.path.basename(rel)):
@@ -221,11 +224,30 @@ class WorkspaceSnapshotter:
         else:
             with open(path, "rb") as f:
                 data = f.read()
-        blob = Blob.from_string(data)
-        if blob.id not in repo.object_store:
-            repo.object_store.add_object(blob)
-        self._cache[rel] = (key, blob.id.decode(), mode)
-        return blob.id.decode(), mode, st.st_size, large
+        return Blob.from_string(data), mode, st.st_size, large
+
+    def differs_from_head(self) -> Optional[dict[str, str]]:
+        """{path: "changed" | "new"} for every workspace file that is not as the
+        last recorded tree has it, the mission's own state files aside; None
+        when there is no recorded tree. READS ONLY: nothing is stored and the
+        stat cache is not trusted (`mission clean` asks who touched a finished
+        mission's workspace, 2026-12-25)."""
+        if not os.path.isdir(os.path.join(self.repo_dir, "objects")):
+            return None
+        head = self.head()
+        if not head:
+            return None
+        recorded = {path: sha for path, _mode, sha in self.tree_entries(head)}
+        out: dict[str, str] = {}
+        for rel, e in self._walk():
+            st = e.stat(follow_symlinks=False)
+            if not (stat.S_ISLNK(st.st_mode) or stat.S_ISREG(st.st_mode)):
+                continue
+            if rel not in recorded:
+                out[rel] = "new"
+            elif self._make_blob(rel, e.path, st)[0].id.decode() != recorded[rel]:
+                out[rel] = "changed"
+        return out
 
     def _build_tree(self) -> tuple[bytes, dict]:
         """Hash the workspace into the object store; return (tree sha, stats)."""
