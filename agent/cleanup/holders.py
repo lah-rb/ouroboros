@@ -21,6 +21,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 from typing import Optional
 
 from agent.cleanup.model import (
@@ -180,7 +181,8 @@ def _token_records(m: Subject) -> Holding:
     for (endpoint, root), n in far.items():
         out.elsewhere.append(
             f"on the host of {endpoint} ({n} token record{'' if n == 1 else 's'}): "
-            f"ouroboros.py mission clean --mission {m.mission_id} --token-records {root}"
+            f"ouroboros.py mission clean --mission {m.mission_id} "
+            f"--token-records {shlex.quote(root)}"
         )
     return out
 

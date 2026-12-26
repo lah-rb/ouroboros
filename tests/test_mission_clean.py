@@ -608,17 +608,23 @@ def test_a_cited_mission_is_refused_until_told(world, capsys, cite, how):
     assert not (world.ws / ".agent").exists()
 
 
-def test_the_ladder_naming_a_tier_run_is_a_citation(world, capsys, monkeypatch):
+@pytest.mark.parametrize(
+    "row, cited",
+    [
+        ("| 1 | m | `tier_20261225-010101/staged/arm01` |", True),
+        ("| some-model | **0** | GUARDIAN: won |", True),  # keyed by the arm's label
+        ("| some-model-lean1 | **0** | GUARDIAN: won |", False),
+    ],
+)
+def test_a_ladder_row_of_the_arm_is_a_citation(world, capsys, monkeypatch, row, cited):
     world.mission()
     world.tier()
     repo = world.tmp / "repo"
     (repo / "dev/blind_panel").mkdir(parents=True)
-    (repo / "dev/blind_panel/LADDER.md").write_text(
-        "| 1 | m | `tier_20261225-010101/staged/arm01` |"
-    )
+    (repo / "dev/blind_panel/LADDER.md").write_text("# Ladder\n" + row)
     monkeypatch.setattr(citations, "repo_root", lambda: str(repo))
     out = clean(capsys, "--working-dir", world.ws)
-    assert "[text]" in out and "LADDER.md:1" in out
+    assert ("LADDER.md:2: the words" in out) == cited
 
 
 def test_finding_no_citation_says_what_was_searched_and_not_that_there_is_none(
@@ -627,7 +633,7 @@ def test_finding_no_citation_says_what_was_searched_and_not_that_there_is_none(
     world.mission()
     out = clean(capsys, "--working-dir", world.ws)
     said = out.split("no citation found by these searches:")[1]
-    assert world.id in said and str(world.ws) in said and "LADDER" not in said
+    assert world.id in said and str(world.ws) in said
     assert "tier runs under" in said and "which is not there" in said
 
 

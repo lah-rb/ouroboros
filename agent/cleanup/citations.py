@@ -64,19 +64,21 @@ def tier_run_of(path: str) -> Optional[Path]:
 
 def find(m: Subject) -> Citations:
     out = Citations()
-    runs = _tier_runs(m, out)
+    runs, labels = _tier_runs(m, out)
     _staging_keys(m, out)
-    _text(m, runs, out)
+    _text(m, runs, labels, out)
     return out
 
 
 # ── recorded ──────────────────────────────────────────────────────────
 
 
-def _tier_runs(m: Subject, out: Citations) -> list[str]:
+def _tier_runs(m: Subject, out: Citations) -> tuple[set[str], set[str]]:
+    """Notes the batches this mission is an arm of; (their names, its labels)."""
     from agent.tier import runner
 
-    runs = []
+    runs: set[str] = set()
+    labels: set[str] = set()
     dirs = tier_run_dirs()
     for base in dirs:
         state = runner.read_state(base)
@@ -104,14 +106,15 @@ def _tier_runs(m: Subject, out: Citations) -> list[str]:
             out.left.append(
                 Left(str(base), "the tier run and what it staged: ladder evidence")
             )
-            runs.append(base.name)
+            runs.add(base.name)
+            labels.add(label)
             if here and alive and not finished and not state.get("paused"):
                 out.batch = f"{base.name} is running (pid {state['pid']}), arm {label}"
     out.looked.append(
         f"recorded: {len(dirs)} tier runs under {runs_root()} (STATE.json, and the "
         f"mission id in each arm's .agent copy)"
     )
-    return runs
+    return runs, labels
 
 
 def _staging_keys(m: Subject, out: Citations) -> None:
@@ -149,12 +152,18 @@ def _prose() -> Iterator[Path]:
     yield from sorted(keys.glob("*"))
 
 
-def _text(m: Subject, runs: list[str], out: Citations) -> None:
-    words = [m.mission_id, *([m.workspace] if m.workspace else []), *sorted(set(runs))]
-    # whole names only: one workspace's path begins another's
-    pattern = re.compile(
+def _pattern(words: list[str]) -> re.Pattern:
+    """Any of ``words`` as a whole name: one workspace's path begins another's."""
+    return re.compile(
         r"(?<![\w-])(" + "|".join(re.escape(w) for w in words) + r")(?![\w\[-]|\.\w)"
     )
+
+
+def _text(m: Subject, runs: set[str], labels: set[str], out: Citations) -> None:
+    words = [m.mission_id, *([m.workspace] if m.workspace else []), *sorted(runs)]
+    # A ladder row is keyed by the arm's label, often with no run named. The
+    # label alone also names the config's other arms, so only there.
+    everywhere, ladder = _pattern(words), _pattern([*words, *sorted(labels)])
     n = 0
     for path in _prose():
         try:
@@ -162,18 +171,24 @@ def _text(m: Subject, runs: list[str], out: Citations) -> None:
         except OSError:
             continue
         n += 1
-        for number, line in enumerate(text.splitlines(), 1):
-            hit = pattern.search(line)
-            if hit:
-                out.found.append(
-                    Citation(f"{path}:{number}", f"the words {hit[1]!r}", "text")
-                )
-                break  # a file cites it once
+        pattern = ladder if path.name == "LADDER.md" else everywhere
+        hits = [
+            (number, hit[1])
+            for number, line in enumerate(text.splitlines(), 1)
+            if (hit := pattern.search(line))
+        ]
+        if hits:
+            number, word = hits[0]
+            more = f", and {len(hits) - 1} more lines" if len(hits) > 1 else ""
+            out.found.append(
+                Citation(f"{path}:{number}", f"the words {word!r}{more}", "text")
+            )
     flights = os.path.expanduser(knob("OUROBOROS_FLIGHTS"))
     absent = "" if os.path.isdir(flights) else " (which is not there)"
     out.looked.append(
         f"text: {n} files of dev/blind_panel, llmvp/configs/archive/TIER_JUDGEMENTS.md "
         f"and {flights}/keys{absent}, for {', '.join(words)}"
+        + (f"; LADDER.md also for {', '.join(sorted(labels))}" if labels else "")
     )
 
 
