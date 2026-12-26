@@ -29,6 +29,7 @@ from inference.vision_batched import (
     install_multimodal_prefix,
 )
 from conftest import (
+    engine_options,
     FakeCtx,
     batched_vision_rig,
     engine_with as _engine_with,
@@ -150,6 +151,8 @@ class _InlineEngine:
             return True
 
     eval_image_on_slot = BatchedEngine.eval_image_on_slot
+    _idle_lean = BatchedEngine._idle_lean
+    options = engine_options()
     empty_seat = BatchedEngine.empty_seat
     _seat_rm = BatchedEngine._seat_rm
     _drop_checkpoint = BatchedEngine._drop_checkpoint

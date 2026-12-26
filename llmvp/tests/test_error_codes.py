@@ -43,6 +43,7 @@ CLASSES = [
     (errors.ModelStopped("ovis-ocr2"), errors.MODEL_NOT_LOADED, RuntimeError),
     (SessionGone("Session s not found"), errors.SESSION_GONE, ValueError),
     (ImageIntakeError("image is empty"), errors.IMAGE_REFUSED, ValueError),
+    (errors.LeanRefused("above the range"), errors.LEAN_REFUSED, ValueError),
 ]
 
 

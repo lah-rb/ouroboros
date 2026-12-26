@@ -550,7 +550,7 @@ async def test_a_session_turn_and_a_raw_completion_carry_it_too(monkeypatch):
             return "x", 2, {"token_record": ref}
 
     async def raw(**kw):
-        return "x", 2, ref  # a reference, or the reason there is none
+        return "x", 2, ref, None  # a reference, or the reason there is none
 
     monkeypatch.setattr(gql, "_get_session_manager", lambda: Manager())
     monkeypatch.setattr(gql, "run_raw_completion", raw)
@@ -616,6 +616,9 @@ async def test_a_streams_last_chunk_says_where_its_record_is(monkeypatch):
         def last_token_record(self, session_id):
             assert session_id == "s"
             return ref
+
+        def last_lean(self, session_id):
+            return None
 
     monkeypatch.setattr(gql, "stream_completion", plain)
     monkeypatch.setattr(gql, "_get_session_manager", lambda: Manager())
@@ -790,7 +793,7 @@ async def test_every_reply_says_why_it_has_no_record(monkeypatch):
         )
 
     async def raw(**kw):
-        return "x", 1, NoRecord.FAILED
+        return "x", 1, NoRecord.FAILED, None
 
     async def vision(**kw):
         return VisionOutcome(text="x", no_token_record=NoRecord.IMAGE)
@@ -925,6 +928,9 @@ async def test_who_asked_reaches_the_generation_from_every_request(monkeypatch):
             yield "x"
 
         def last_token_record(self, session_id):
+            return None
+
+        def last_lean(self, session_id):
             return None
 
     monkeypatch.setattr(gql, "run_completion", completion)

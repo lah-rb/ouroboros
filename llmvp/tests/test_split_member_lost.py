@@ -365,7 +365,9 @@ def test_the_backend_watches_the_model_it_loaded(monkeypatch):
     model = FakeSplitModel()
     monkeypatch.setattr(b, "_kv_preflight", lambda: None)
     monkeypatch.setattr(
-        b, "_create_primary_instance", lambda: SimpleNamespace(_model=model)
+        b,
+        "_create_primary_instance",
+        lambda: SimpleNamespace(_model=model, _ctx=FakeCtx()),
     )
     monkeypatch.setattr(b, "_settle_session_strategy", lambda: 1 / 0)
     with pytest.raises(ZeroDivisionError):

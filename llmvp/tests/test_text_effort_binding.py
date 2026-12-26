@@ -349,7 +349,7 @@ async def test_raw_resolver_reports_the_serving_backends_point(active, monkeypat
     import core.inference as ci
 
     async def fake_raw(**kwargs):
-        return "x", 1, None
+        return "x", 1, None, None
 
     backend = _RecordingBackend(_laguna(default_effort=100))
     monkeypatch.setattr(gql, "run_raw_completion", fake_raw)
