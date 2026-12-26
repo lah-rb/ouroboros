@@ -1391,6 +1391,14 @@ def test_a_file_that_does_not_say_what_it_is_is_refused(
     assert not (world.bundle / ar.RECORD_NAME).exists()
 
 
+def test_another_text_of_the_source_is_another_source(tmp_path, monkeypatch):
+    now = ag.source_hash()
+    changed = tmp_path / "attention_probe.cpp"
+    changed.write_bytes(ag.PROBE_SOURCE.read_bytes() + b"\n")
+    monkeypatch.setattr(ag, "PROBE_SOURCE", changed)
+    assert ag.source_hash() != now
+
+
 def test_the_local_probe_is_asked_who_it_is_too(world):
     world.identity["source"] = "0" * 64
     assert world.gate() == 2
