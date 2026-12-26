@@ -1363,3 +1363,15 @@ one are on branch `cuda-attention`, not merged.
 **Configs.** `inkling-2-mini-26b-a3-cuda` no longer names a bundle; the two `upstream-b12902` arms of 2026-12-11
 are removed with their bundle; the archive's MiMo Flash record names `moe-stream-ds41` in place of the deleted
 `moe-stream`; muse's scheme and image cap as above.
+
+**Installed (2026-12-26, with the commit above on every machine).** The rig's `~/llmvp_backends/default` points at
+`plain-b13358` since about 02:10: the production muse config booted on it as a server (12 seats, health ok, a
+completion, stopped). The 3060's since about 02:22: its service runs `gemma-4-12b-3060` on it and answers. Before the
+3060's pointer moved, with the image caps on it: the first vision request takes 1,552 MiB for `qwen3.5-9b-3060-vl`
+(1,552 recorded) and 650 for `ovis-ocr2-3060` (656) at 4,096 image tokens; the Qwen 3.5 vision answer names the same
+eleven columns on both bundles, and ovis writes its image tags as on the rig. Deleted on the operator's word: on the
+rig `upstream-b12902`, `upstream-b13358`, `upstream-b13358-slots` and its Debian copy, `inkling-slots`, `moe-stream`,
+the older copy of `fork-b11372-gather` and the five moved-aside streaming copies of 2026-12-23; on the 3060
+`upstream-b13358-slots`. Kept: `fork-b11372` on both machines, the single prior version (no fix; the 3060's copy is the
+build with the rig's CPU instructions); `fork-b11372-gather` while the polish arm's config names it; the two Debian
+staging copies on the rig (`fork-b11372-deb13`, `plain-b13358-deb13`).
