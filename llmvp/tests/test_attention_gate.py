@@ -41,9 +41,12 @@ def _value(v) -> bytes:
 
 
 def _gguf(path: Path, kv: dict, tensors=("blk.0.attn_q.weight",)) -> Path:
+    """``tensors``: names, or names with their dimensions."""
+    dims = tensors if isinstance(tensors, dict) else dict.fromkeys(tensors, [32])
     head = b"".join(_text(k) + _value(v) for k, v in kv.items())
     table = b"".join(
-        _text(name) + struct.pack("<IQIQ", 1, 32, 0, 0) for name in tensors
+        _text(name) + struct.pack(f"<I{len(d)}QIQ", len(d), *d, 0, 0)
+        for name, d in dims.items()
     )
     path.write_bytes(
         b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kv)) + head + table
@@ -63,13 +66,18 @@ def _kv(arch: str = "llama", **keys) -> dict:
 
 
 def _shapes(tmp_path, kv, window=131072, cards=1, tensors=("blk.0.attn_q.weight",)):
-    kv, names = ag.model_header(str(_gguf(tmp_path / "m.gguf", kv, tensors)))
-    return ag.model_shapes(kv, names, window, cards)
+    kv, dims = ag.model_header(str(_gguf(tmp_path / "m.gguf", kv, tensors)))
+    return ag.model_shapes(kv, dims, window, cards)
+
+
+def _bias(layers, reach=1024) -> dict:
+    """The position-bias tables of ``layers``, as Inkling 2's file has them: 16 numbers for each distance."""
+    return {f"blk.{i}.attn_rel_bias.weight": [16, reach] for i in layers}
 
 
 def test_a_header_with_no_lengths_gives_the_width_over_the_heads(tmp_path):
     """No key_length, no value_length, no head_count_kv: llama.cpp's own defaults."""
-    assert _shapes(tmp_path, _kv()) == {Shape(128, 128, 8, 8, 131072, False, False): 4}
+    assert _shapes(tmp_path, _kv()) == {Shape(128, 128, 8, 8, 131072, False, 0): 4}
 
 
 def test_a_windowed_layer_has_its_own_shape_and_sees_its_window(tmp_path):
@@ -86,8 +94,8 @@ def test_a_windowed_layer_has_its_own_shape_and_sees_its_window(tmp_path):
         attention__sliding_window_pattern=[True, True, True, False],
     )
     assert _shapes(tmp_path, kv, window=49152) == {
-        Shape(256, 256, 16, 8, 1024, False, False): 3,
-        Shape(512, 512, 16, 1, 49152, False, False): 1,
+        Shape(256, 256, 16, 8, 1024, False, 0): 3,
+        Shape(512, 512, 16, 1, 49152, False, 0): 1,
     }
 
 
@@ -103,8 +111,8 @@ def test_mimos_header_cut_over_two_cards(tmp_path):
         attention__sliding_window_pattern=[0, 1, 1, 0],
     )
     assert _shapes(tmp_path, kv, cards=2) == {
-        Shape(192, 128, 64, 4, 131072, False, False): 2,
-        Shape(192, 128, 64, 4, 128, False, False): 2,
+        Shape(192, 128, 64, 4, 131072, False, 0): 2,
+        Shape(192, 128, 64, 4, 128, False, 0): 2,
     }
 
 
@@ -149,13 +157,20 @@ def test_an_mla_header_keeps_the_values_inside_the_keys(tmp_path):
         attention__key_length_mla=256,
         attention__indexer__top_k=2048,
     )
-    assert _shapes(tmp_path, kv) == {Shape(576, 512, 64, 1, 2048, True, False): 4}
+    assert _shapes(tmp_path, kv) == {Shape(576, 512, 64, 1, 2048, True, 0): 4}
 
 
 def test_a_layer_with_a_position_bias_is_told_from_one_without(tmp_path):
-    names = [f"blk.{i}.attn_rel_bias.weight" for i in (0, 2)] + ["blk.1.attn_q.weight"]
-    got = _shapes(tmp_path, _kv("inkling2_loop"), tensors=names)
-    assert {s.biased: n for s, n in got.items()} == {True: 2, False: 2}
+    """How far the bias tells distances apart is its table's length."""
+    tensors = _bias((0, 2), reach=512) | {"blk.1.attn_q.weight": [32]}
+    got = _shapes(tmp_path, _kv("inkling2_loop"), tensors=tensors)
+    assert {s.bias_reach: n for s, n in got.items()} == {512: 2, 0: 2}
+
+
+def test_a_position_bias_in_a_graph_nobody_has_read_gives_no_verdict(tmp_path):
+    """The probe builds the operation as Inkling 2's graph does; another architecture may bias in another way."""
+    with pytest.raises(ag.CannotRun, match="newarch.*position bias.*graph"):
+        _shapes(tmp_path, _kv("newarch"), tensors=_bias((0,)))
 
 
 def test_a_layer_that_states_no_heads_has_no_attention(tmp_path):
@@ -171,11 +186,11 @@ def test_a_split_set_is_read_whole(tmp_path):
     _gguf(
         tmp_path / "m-00002-of-00002.gguf",
         {"split.no": 1},
-        ("blk.3.attn_rel_bias.weight",),
+        _bias((3,)),
     )
-    kv, names = ag.model_header(str(tmp_path / "m-00001-of-00002.gguf"))
+    kv, dims = ag.model_header(str(tmp_path / "m-00001-of-00002.gguf"))
     assert kv["general.architecture"] == "llama"
-    assert names == ["blk.3.attn_rel_bias.weight"]
+    assert dims == {"blk.3.attn_rel_bias.weight": [16, 1024]}
 
 
 def test_a_header_too_short_for_its_layers_gives_no_verdict(tmp_path):
@@ -221,7 +236,7 @@ def test_tensor_split_with_no_proportions_gives_no_verdict():
 
 
 def test_the_probes_command_line():
-    shape = Shape(576, 512, 64, 1, 16384, True, False)
+    shape = Shape(576, 512, 64, 1, 16384, True, 0)
     cmd = ag.probe_cmd(Path("/p/attention_probe"), "cuda", shape, 4)
     assert cmd == [
         "/p/attention_probe",
@@ -231,6 +246,7 @@ def test_the_probes_command_line():
         "64",
         "1",
         "1",
+        "0",
         "8192,16384",
         "1,2,4",
         "0,1,2,4",
@@ -239,7 +255,7 @@ def test_the_probes_command_line():
 
 # ── the verdict, on canned probe output ──────────────────────────────────────
 
-MIMO = Shape(192, 128, 64, 4, 65536, False, False)
+MIMO = Shape(192, 128, 64, 4, 65536, False, 0)
 
 
 def _line(spread, keys, rows, lowest=0.9999, highest=0.9999, rel_err=0.0002):
@@ -286,7 +302,7 @@ def test_the_stock_run_fails_and_says_from_where():
 def test_a_failed_shape_is_told_what_it_needs():
     """A covered one: the bundle is the suspect. Another: the kernel is to be extended, or the rows capped."""
     assert "is this bundle built from one?" in ag.remedy(MIMO)
-    other = Shape(512, 512, 64, 1, 65536, False, False)
+    other = Shape(512, 512, 64, 1, 65536, False, 0)
     assert "does not cover this shape: extend it, or cap the rows" in ag.remedy(other)
 
 
@@ -384,8 +400,8 @@ def world(tmp_path, monkeypatch):
 
     def run(cmd, **_kw):
         w.asked.append(cmd)
-        keys, rows = ([int(x) for x in cmd[i].split(",")] for i in (7, 8))
-        shape = Shape(*(int(x) for x in cmd[2:6]), keys[-1], cmd[6] == "1", False)
+        keys, rows = ([int(x) for x in cmd[i].split(",")] for i in (8, 9))
+        shape = Shape(*(int(x) for x in cmd[2:6]), keys[-1], cmd[6] == "1", int(cmd[7]))
         return w.answer(shape, rows[-1])
 
     monkeypatch.setattr(ag.subprocess, "run", run)
@@ -404,7 +420,7 @@ def test_the_gate_takes_the_stream_window_the_micro_batch_and_the_cards(world, c
     """The window is the smaller of the pool and the trained context; two cards hold 16 query heads and 1 key head."""
     assert world.gate() == 0
     (cmd,) = world.asked
-    assert cmd[1:] == ["cuda", "128", "128", "16", "1", "0", "8192,16384,32768",
+    assert cmd[1:] == ["cuda", "128", "128", "16", "1", "0", "0", "8192,16384,32768",
                        "1,2,4,8,16,32,64,128,256,512", "0,1,2,4"]  # fmt: skip
     record = json.loads(world.out.read_text())
     assert record["verdict"] == "PASSED"
@@ -433,7 +449,7 @@ def test_another_micro_batch_finds_the_cap(world):
         returncode=0, stdout=_output(shape, n, _stock), stderr=""
     )
     assert world.gate("--ubatch", "64") == 0
-    assert world.asked[0][8] == "1,2,4,8,16,32,64"
+    assert world.asked[0][9] == "1,2,4,8,16,32,64"
     assert world.gate("--ubatch", "0") == 2
 
 
@@ -444,20 +460,44 @@ def test_a_cpu_run_is_no_verdict(world):
 
 def test_a_shape_with_no_kernel_is_not_served(world, capsys):
     world.answer = lambda shape, n: SimpleNamespace(
-        returncode=ag.UNSUPPORTED, stdout='{"unsupported": true}\n', stderr=""
+        returncode=ag.UNSUPPORTED,
+        stdout='{"device": "x"}\n{"unsupported": "the device has no kernel"}\n',
+        stderr="",
     )
     assert world.gate() == 1
-    assert "has no kernel for the shape" in capsys.readouterr().out
-
-
-def test_a_biased_attention_is_named_and_not_probed(world, capsys):
-    names = [f"blk.{i}.attn_rel_bias.weight" for i in range(4)]
-    _gguf(Path(world.model["path"]), _kv("inkling2"), names)
-    assert world.gate() == 1
-    assert world.asked == []
     out = capsys.readouterr().out
-    assert "NOT SERVED" in out and "tile (fattn-tile.cuh)" in out
-    assert "half precision" in out
+    assert "ATTENTION GATE NOT SERVED" in out and "the device has no kernel" in out
+
+
+def _inkling(world) -> None:
+    kv = _kv("inkling2", attention__head_count=24, attention__head_count_kv=8)
+    kv |= {"inkling2.attention.key_length": 128, "inkling2.attention.value_length": 128}
+    _gguf(Path(world.model["path"]), kv, _bias(range(4)))
+
+
+def test_a_biased_attention_is_measured(world, capsys):
+    """Until 2026-12-25 it was named and not probed (NOT SERVED)."""
+    _inkling(world)
+    assert world.gate() == 0
+    (cmd,) = world.asked
+    assert cmd[1:8] == ["cuda", "128", "128", "12", "4", "0", "1024"]
+    out = capsys.readouterr().out
+    assert "ATTENTION GATE PASSED" in out
+    assert "a position bias over 1,024 distances" in out
+
+
+def test_a_biased_attention_that_loses_is_told_which_kernel(world, capsys):
+    """Its head shape is on the covered list, but of the kernel it never reaches: the bundle is not the suspect."""
+    _inkling(world)
+    world.answer = lambda shape, n: SimpleNamespace(
+        returncode=0, stdout=_output(shape, n, _stock), stderr=""
+    )
+    assert world.gate() == 1
+    out = capsys.readouterr().out
+    assert "ATTENTION GATE FAILED" in out and "0.4999*" in out
+    assert "fattn-tile.cuh" in out and "is this bundle built from one?" not in out
+    assert world.gate("--shapes") == 0
+    assert "covered in our patched trees" not in capsys.readouterr().out
 
 
 def test_a_probe_that_ends_badly_gives_no_verdict(world, capsys):
