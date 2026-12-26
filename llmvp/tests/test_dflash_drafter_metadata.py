@@ -142,6 +142,7 @@ def _drafter(binding, *, meta=None, selector=0, kv_overrides=None, n_max=3):
             "type_k": "f16",
             "type_v": "f16",
             "embeddings": True,
+            "n_outputs_max": 36,  # the target's: its seats' rows and their drafts
         },
         _model=SimpleNamespace(int=lambda key: 128),
         _ctx=target,
@@ -185,6 +186,9 @@ def test_the_drafter_loads_where_the_target_is_and_attends_as_its_file_says(
         "type_k": "q8_0",
         "type_v": "q8_0",
         "embeddings": False,
+        # not the target's 36: every row of a draft batch may be an output, and a decode that asks for more
+        # logits than its context stated aborts the process
+        "n_outputs_max": 0,
         "swa_full": False,
     }
     assert target.layer_inputs == [(2, True), (14, True)]
