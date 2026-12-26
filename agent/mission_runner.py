@@ -54,10 +54,11 @@ def build_and_save_mission(
     selection stays caller-side — it is genuinely per-adapter routing.
     Returns the saved MissionState.
     """
-    from agent.persistence.manager import PersistenceManager
+    from agent.persistence.manager import PersistenceManager, workspace_before
     from agent.persistence.models import MissionConfig, MissionState
 
     pm = PersistenceManager(agent_dir)
+    config_fields.setdefault("workspace_before", workspace_before(agent_dir))
     pm.init_agent_dir()
     mission = MissionState(
         objective=objective,

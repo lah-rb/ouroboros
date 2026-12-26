@@ -69,6 +69,13 @@ class MissionConfig(BaseModel):
     # (OLMo 2026-07-23: the inference misread a greenfield arch-parse failure
     # as brownfield and functional-tested an empty repo for 80 minutes).
     origin: str = ""
+    # What the mission's directory held at the moment the mission was made in it
+    # (manager.workspace_before): "empty", so every file in it since is the
+    # mission's; "occupied", a project the mission was pointed at, whose files
+    # are not. "" = not recorded (a mission made before 2026-12-25). `origin`
+    # does not say it: `mission create` stamps "greenfield" on any directory.
+    # `mission clean` decides by it what is the mission's to archive or delete.
+    workspace_before: Literal["", "empty", "occupied"] = ""
     # Stackable-phase ceiling (a rung of flow_sets.TOP_PHASES): the highest
     # ladder phase to pursue before the mission earns 'complete'. The default
     # (DEFAULT_TOP_PHASE) is the full pipeline. Experiments set "structural"/"functional" to

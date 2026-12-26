@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.knobs import knob
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
+from agent.persistence.manager import workspace_before
 from agent.persistence.models import (
     HISTORY_MODES,
     EffectsProfile,
@@ -246,6 +247,7 @@ def mission_config_for(merged: MissionYAMLConfig, working_dir: str) -> MissionCo
         # `mission create` builds projects: greenfield by definition. The
         # ingest/adoption path stamps "ingest" via its own flow.
         origin="greenfield",
+        workspace_before=workspace_before(working_dir),
         top_phase=merged.top_phase,
         effects_profile=merged.effects_profile,
         llmvp_endpoint=merged.llmvp_endpoint,

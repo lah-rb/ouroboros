@@ -75,6 +75,17 @@ def agent_dir_path(working_dir: str) -> str:
     return os.path.join(working_dir, AGENT_DIR)
 
 
+def workspace_before(working_dir: str) -> str:
+    """MissionConfig.workspace_before for a mission about to be made in
+    ``working_dir``: call it before anything is written there. A leftover .agent
+    counts as occupied: whatever left it may have left more. "" (not recorded)
+    where the directory cannot be read."""
+    try:
+        return "occupied" if os.listdir(working_dir) else "empty"
+    except OSError:
+        return ""
+
+
 def mission_path(working_dir: str) -> str:
     """The mission's canonical state file (.agent/mission.json)."""
     return os.path.join(working_dir, AGENT_DIR, MISSION_FILE)
