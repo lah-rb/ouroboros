@@ -93,6 +93,9 @@ class _SessionManager:
     def last_token_record(self, session_id):
         return None
 
+    def last_lean(self, session_id):
+        return None
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -149,7 +152,16 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
         return backend
 
     async def _batched(
-        backend, mcfg, messages, effort, stops, resolved_max, resolved_temp, *, fsm
+        backend,
+        mcfg,
+        messages,
+        effort,
+        stops,
+        resolved_max,
+        resolved_temp,
+        *,
+        fsm,
+        lean=None,
     ):
         seen.update(max=resolved_max, temp=resolved_temp)
         return ci.VisionOutcome(text="ok")
