@@ -2,17 +2,18 @@
 """The three-tier shape on MiMo, on the cards: REHEARSAL.md's loads and arms, and its table filled in.
 
     rehearsal_cards.py plan                                                   what runs, for how long, what is expected. Runs nothing
-    rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,cards,tiers,chunk512 | follows --reference W1] [--env K=V ...]
+    rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,tiers,chunk128,onecard | follows --reference W1] [--env K=V ...]
     rehearsal_cards.py table --tag NAME                                       the analysis again, from the readings on disk
         [--reference OTHER]                                                   `today` read in another window: a later one need not load it again
     rehearsal_cards.py rehearse --tree BUILT_TREE --bundle B --placement P    the whole path with OLMoE on this machine's CPU
 
     load     GPU minutes (expected / budget)
     today      24 / 40     the served shape, exact and leaned: the reference
-    cards      23 / 38     the same store on a layer split, no member
-    tiers      58 / 95     the new shape: generation, then prompts
-    chunk512   15 / 25     tiers with the drive read in chunks of 512 KiB: exact, lean 1, one pair of prompts, on two texts
-    follows    34 / 52     tiers with the member's set following the text: a later window, never in one by default (--loads follows --reference W1)
+    cards      23 / 38     the same store on a layer split, no member (not by default: answered on 2026-12-26)
+    tiers      45 / 75     the new shape: generation, then prompts
+    chunk128   13 / 22     tiers with the drive read in the served configs' chunks of 128 KiB: exact, lean 1, one pair of prompts, on two texts
+    onecard     6 / 12     tiers with a prompt swept over its layer's own card alone: prompts of 4,096 and 2,048
+    follows    29 / 45     tiers with the member's set following the text: a later window, never in one by default (--loads follows --reference W1)
 
 THE CARDS ARE THE CALLER'S: start ``window`` through ~/tmp/kimi_shape_20261226/withgpu.sh with LLMVP stopped, from a systemd scope of its own.
 Before each load it checks that both cards are free, nothing answers on port 8008 and MemFree holds what the load pins, after dropping the page
@@ -87,17 +88,19 @@ LOADS = {
     "today": Load(TODAY, (24, 40), 104, LEANED),
     "cards": Load(TODAY, (23, 38), 104, TWICE, over={**ALONE, "split_mode": "layer", "moe_stream_slots": 17},
                   env={"LLAMA_MOE_STREAM_WAVE_SUMK": "0", "LLAMA_MOE_STREAM_WAVE_DEFER": "0"}),
-    "tiers": Load("mimo-v2.6-pro-split-tiers", (58, 95), 50, LEANED, prompts=PROMPTS, tiers=True),
-    # the loader takes its chunk at the load and has no option for it: a load of its own
-    "chunk512": Load("mimo-v2.6-pro-split-tiers", (15, 25), 50, ((EXACT, "exact"), (1.0, "1")), env={"LLAMA_MOE_STREAM_READ_CHUNK_KB": "512"},
+    "tiers": Load("mimo-v2.6-pro-split-tiers", (45, 75), 50, LEANED, prompts=PROMPTS, tiers=True),
+    # the loader takes its chunk and the sweep's cards at the load and has no option for either: loads of their own
+    "chunk128": Load("mimo-v2.6-pro-split-tiers", (13, 22), 50, ((EXACT, "exact"), (1.0, "1")), env={"LLAMA_MOE_STREAM_READ_CHUNK_KB": "128"},
                      prompts=PROMPTS[:1], tiers=True, texts=SCORED[:2]),
-    "follows": Load("mimo-v2.6-pro-split-tiers", (34, 52), 50, AGAIN, over={"moe_stream_split_follow": True}, tiers=True),
+    "onecard": Load("mimo-v2.6-pro-split-tiers", (6, 12), 50, (), over={"moe_stream_prompt_cards": 1}, prompts=PROMPTS[:2], tiers=True),
+    "follows": Load("mimo-v2.6-pro-split-tiers", (29, 45), 50, AGAIN, over={"moe_stream_split_follow": True}, tiers=True),
 }  # fmt: skip
 #: the first window
-FIRST = ("today", "cards", "tiers", "chunk512")
+FIRST = ("today", "tiers", "chunk128", "onecard")
 #: the loads read against `tiers`, text by text and arm by arm, and how
-BESIDE_TIERS = ("chunk512", "follows")
+BESIDE_TIERS = ("chunk128", "onecard", "follows")
 AGAINST_FIXED = ("tok/s, %", "misses, %")
+OUTPUTS = 64  # rows of logits one decode here asks for at most: a prompt's every 64th of 2,048, and its last
 LONE_RAW_US = 1200  # one raw expert from the drive into host memory: 1.43 ms at 128 KiB chunks, 1.14 at 512 (PACK, 2026-12-26)
 WAIT_BIN_US = 100  # the loader's histogram of a layer's wait for its loads (REHEARSAL.md, "What a lone miss costs")
 SIZES = {"prompt": 256, "warm": 128, "scored": 256}
@@ -150,7 +153,7 @@ def arms(a) -> int:
     over = dict(job["over"])
     if job["env"]:
         over["ouro_env"] = {**lean_cards.config_of(job["config"]).model.ouro_env, **job["env"]}
-    m = lean_cards.Loaded(SimpleNamespace(model=None, config=job["config"], bundle=job["bundle"], slots=None, text=job["texts"][0][1], ids=None, over=over), None)
+    m = lean_cards.Loaded(SimpleNamespace(model=None, config=job["config"], bundle=job["bundle"], slots=None, text=job["texts"][0][1], ids=None, over=over, outputs=OUTPUTS), None)
     rec = {"job": job, "arms": [], "prompts": [], "mib": lean_cards.cards_mib(), "tiers": None, "n_ctx": m.ctx.n_ctx()}
     tiers = m.backend._moe_tiers()
     rec["tiers"] = tiers.health() if tiers else None
@@ -168,7 +171,7 @@ def arms(a) -> int:
 
     n0, warm, scored = sizes["prompt"], sizes["warm"], sizes["scored"]
     end = n0 + warm + scored
-    for text, path in job["texts"]:
+    for text, path in job["texts"] if job["arms"] else ():
         m.ids = tokens(path)
         if len(m.ids) <= end:
             raise SystemExit(f"{text} has {len(m.ids)} tokens, {end + 1} are wanted")
@@ -595,7 +598,8 @@ knowledge:
         "today": Load(served, (4, 15), 0, LEANED),
         "cards": Load(served, (2, 10), 0, TWICE, over={**ALONE, "moe_stream_slots": 16}),
         "tiers": Load(config("olmoe-tiers", tiers), (6, 20), 0, LEANED, prompts=small(PROMPTS), tiers=has),
-        "chunk512": Load(str(out / "olmoe-tiers.yaml"), (2, 10), 0, LOADS["chunk512"].arms, env=LOADS["chunk512"].env, prompts=small(PROMPTS)[:1], tiers=has, texts=SCORED[:2]),
+        "chunk128": Load(str(out / "olmoe-tiers.yaml"), (2, 10), 0, LOADS["chunk128"].arms, env=LOADS["chunk128"].env, prompts=small(PROMPTS)[:1], tiers=has, texts=SCORED[:2]),
+        "onecard": Load(str(out / "olmoe-tiers.yaml"), (2, 10), 0, (), over={"moe_stream_prompt_cards": 1} if has else {}, prompts=small(PROMPTS)[:2], tiers=has),
         "follows": Load(str(out / "olmoe-tiers.yaml"), (3, 15), 0, AGAIN, over={"moe_stream_split_follow": True}, tiers=has),
     }
     sizes = {"prompt": 64, "warm": 8, "scored": 24, "every": 16}

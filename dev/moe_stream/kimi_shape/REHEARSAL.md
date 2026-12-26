@@ -23,8 +23,8 @@ From the two models' headers:
 - **The member's placement is a new, smaller file:** `llmvp/split_placements/mimo-v2.6-pro-rl-iq4xs-im.517000d07a77.32g.json`, ranked by the
   served one's rule on the same fifteen texts, on the misses that are left behind 29 slots (`replay.py place`). The Mac's member must be started again
   with it. No text measured here was ranked on.
-- **Prompts are swept through a pool of 16 slots on each card,** which its layers share (0.32 GB; for Kimi 32 slots would be 0.56 GB). How large it
-  must be is not known: the prompt arms are read with one size.
+- **Prompts are swept through a pool of 8 slots on each card,** which its layers share (0.16 GB; 0.14 GB for Kimi), over both cards' links. On MiMo a pool of 2 read as fast as one of 8.
+- **The drive is read in chunks of 512 KiB,** a third faster than the served configs' 128 with a pack. `chunk128` prices the difference.
 - **The window is 114,688 tokens,** Kimi's own working window and MiMo's served one.
 - **The loader's RAM cache is 3 GB,** the read-ahead's pool and nothing more. A 96 GiB cache would hide the drive, which is what the shape stands on.
   Reads are O_DIRECT, so the page cache does not hide it either.
@@ -43,14 +43,17 @@ From the two models' headers:
 
 ## The loads and their arms
 
-One card window, four loads, each its own process: about 120 minutes, 198 at most. A process writes its readings to disk and ends; the analysis starts when no model is in memory.
+One card window, four loads, each its own process: about 88 minutes, 149 at most. A process writes its readings to disk and ends; the analysis starts when no model is in memory.
 
 | load | what it is | settings |
 |---|---|---|
-| `today` | the served shape, and THE REFERENCE | tensor split, 19 card slots, the 96 GiB RAM cache, the 96 GiB member, micro-batches of 512 |
-| `cards` | the same store on a LAYER split, no member: what the layer split does by itself | 17 card slots, the 96 GiB RAM cache |
-| `tiers` | the new shape | the table above; the context takes micro-batches up to 4,096 |
-| `chunk512` | `tiers` with the drive read in chunks of 512 KiB in place of 128 | exact, lean 1 and the first pair of 4,096-token prompts, on code2 and prose2: 15 minutes, 25 at most |
+| `today` | the served shape, and THE REFERENCE: 24 minutes, 40 at most | tensor split, 19 card slots, the 96 GiB RAM cache, the 96 GiB member, micro-batches of 512 |
+| `tiers` | the new shape: 45, 75 | the table above; the context takes micro-batches up to 4,096 |
+| `chunk128` | `tiers` with the drive read in chunks of 128 KiB: 13, 22 | exact, lean 1 and the first pair of 4,096-token prompts, on code2 and prose2 |
+| `onecard` | `tiers` with a prompt swept over its layer's own card alone: 6, 12 | prompts of 4,096 and 2,048 |
+| `cards` (not in the window unless named: 23, 38) | the same store on a LAYER split, no member: what the layer split does by itself | 17 card slots, the 96 GiB RAM cache |
+
+`cards` was in the first plan and is out of it: the merged tree's own run answered its question ("What was measured before this window").
 
 - **Generation,** on three texts (`results/lean_quality_texts_20261129`: code2, prose2, reasoning2; the member is ranked on none): 256 tokens read as a
   prompt once, then every arm forces the same 384 tokens, one a pass, from a fork at the prompt's end. The first 128 warm up; 256 are timed and scored.
@@ -60,10 +63,9 @@ One card window, four loads, each its own process: about 120 minutes, 198 at mos
   - **The resident arm is a top speed and nothing else.** The operator, 2026-12-26: "Resident is not a usable quality, just a way to measure the absolute max speed of a streamed model.
     It should be set either temporarily for a check or on a model that is experimental in nature. Mimo stable max should be a lean of 2, though the practical resting place is a
     lean of 1 and basically exact is 0.5." The harness sets it for these arms in memory; no config here states it. What it does to the text is recorded and not judged.
-- **Prompt reading,** in `tiers` alone: the first tokens of one long text, exact, on an empty sequence: 2 micro-batches of 4,096, 2 of 2,048, 4 of 512, 2 of 4,096 again,
+- **Prompt reading,** in `tiers`: the first tokens of one long text, exact, on an empty sequence, both cards: 2 micro-batches of 4,096, 2 of 2,048, 4 of 512, 2 of 4,096 again,
   2 of 4,096 at a lean of 1. The context is made for 4,096, so the smaller sizes run in the same load.
-- **Why `chunk512` is a load of its own:** the loader takes its chunk when the model is loaded and has no option to change it. So the pair is across loads and carries 4 to 6 %
-  (S11): the exact arm can show its expected gain, lean 1 and the prompts can only show that nothing is lost.
+- **Why `chunk128` and `onecard` are loads of their own:** the loader takes both when the model is loaded and has no option to change them. So each pair is across loads and carries 4 to 6 % (S11).
 - **Distance** is against `today`'s first exact arm, token by token: KLD, the same first choice, and the change in perplexity on the text's own next token.
   768 positions tell a KLD of 0.01 from 0.02; they tell perplexity to about 1.2 points, no better.
 - **What a pair can show.** Leans are paired inside a load (0.2 to 2 %). `today` against `tiers` is across loads and carries 4 to 6 %, which does not matter at a
@@ -87,31 +89,33 @@ The band is meant to hold four times in five.
 | today.0.5 | kld | 0.010 | 0.020 | 0.035 | the lean stage: 0.018 above the split's own rounding |
 | today.1 | kld | 0.025 | 0.040 | 0.065 | the same: 0.036 |
 | today.1 | ppl | -1.0 | 1.0 | 3.0 | the lean stage: +0.96 ± 0.43 |
-| cards.exact | tok/s | 1.4 | 1.8 | 2.3 | about 4.8 loads a layer over one link at a time, 1.5 ms each |
-| cards.exact | kld | 0.002 | 0.010 | 0.030 | other sums in another order, and no member's kernels |
-| tiers.exact | tok/s | 1.6 | 2.1 | 2.6 | 3.6 of 8 experts a layer from the drive |
-| tiers.0.5 | tok/s | 2.7 | 3.5 | 4.4 | 1.4 of 8 |
-| tiers.1 | tok/s | 3.4 | 4.2 | 5.4 | 0.8 of 8 |
-| tiers.1 | tok/s, lone miss raw | 3.5 | 4.4 | 5.6 | the same with a lone miss in after 1.2 ms: +4 to +5 % |
-| chunk512.exact | tok/s, % | 0 | 9 | 18 | three or more misses in most layers: 0.99 ms each against 1.20 |
-| chunk512.1 | tok/s, % | -5 | 2.5 | 9 | a lone miss gains nothing (2.49 ms against 2.56) |
-| chunk512.prompt.4096 | tok/s, % | -4 | 0 | 5 | one card takes a sweep, at 13.1 to 13.3 GB/s with either chunk |
-| tiers.resident | tok/s | 4.3 | 5.8 | 7.5 | the top speed, nothing read: the CPU's 1.5 ms a layer is the floor |
-| tiers.exact | kld | 0.008 | 0.020 | 0.040 | the split's rounding and the CPU's (0.005 to 0.015 on OLMoE) |
-| tiers.0.5 | kld | 0.020 | 0.040 | 0.070 | a third more of the router's weight lost than today |
-| tiers.1 | kld | 0.040 | 0.070 | 0.120 | the same |
-| tiers.exact | first | 95 | 97 | 99.5 | |
-| tiers.0.5 | first | 92 | 95 | 98 | |
-| tiers.1 | first | 89 | 93 | 96 | |
+| cards.exact | tok/s | 1.5 | 1.8 | 2.1 | 1.78 measured |
+| cards.exact | kld | 0.005 | 0.018 | 0.035 | 0.023 measured on another text; these three are easier |
+| tiers.exact | tok/s | 1.9 | 2.3 | 2.6 | the clock, which gives 1.98 to 2.21 without the member where 1.98 was measured |
+| tiers.0.5 | tok/s | 3.2 | 3.8 | 4.4 | the clock |
+| tiers.1 | tok/s | 4.0 | 4.7 | 5.3 | the clock: 3.8 to 4.3 without the member, 3.79 measured |
+| tiers.1 | tok/s, lone miss raw | 4.4 | 5.2 | 6.0 | the same with a lone miss in after 1.2 ms: +11 % |
+| chunk128.exact | tok/s, % | -17 | -9 | -2 | 1.33 ms a miss against 1.10 |
+| chunk128.1 | tok/s, % | -10 | -3 | 4 | a lone miss is as slow with either chunk |
+| chunk128.prompt.4096 | tok/s, % | -27 | -19 | -9 | the drive: 16.6 GB/s against 20.6 |
+| tiers.resident | tok/s | 6.3 | 7.8 | 9.5 | the top speed: 6.27 measured without the member, which takes about a third of the experts off the CPU |
+| tiers.exact | kld | 0.010 | 0.025 | 0.045 | 0.030 measured, the model's own noise 0.026 |
+| tiers.0.5 | kld | 0.025 | 0.045 | 0.075 | between the two measured |
+| tiers.1 | kld | 0.040 | 0.065 | 0.110 | 0.072 measured |
+| tiers.exact | first | 86 | 92 | 97 | 87.5 measured, 89 for the noise; reasoning2 is nearly certain and lifts it |
+| tiers.0.5 | first | 84 | 90 | 95 | |
+| tiers.1 | first | 81 | 87 | 93 | 83.6 measured |
 | tiers.exact | ppl | -1.2 | 0 | 1.2 | |
 | tiers.0.5 | ppl | -1.2 | 0.3 | 1.8 | |
 | tiers.1 | ppl | 0 | 2.5 | 6.0 | |
-| tiers.prompt.512 | tok/s | 10 | 14 | 18 | 309 distinct experts a layer: 387 GB a sweep |
-| tiers.prompt.2048 | tok/s | 30 | 41 | 52 | 360: 451 GB |
-| tiers.prompt.4096 | tok/s | 48 | 64 | 90 | 373: 468 GB |
-| tiers.prompt.4096.lean1 | tok/s | 48 | 66 | 95 | a sweep this wide leaves a lean little to choose |
+| tiers.prompt.512 | tok/s | 20 | 25 | 28 | 26.1 measured under the tensor split, both links |
+| tiers.prompt.2048 | tok/s | 76 | 86 | 92 | 87.5 measured |
+| tiers.prompt.4096 | tok/s | 142 | 159 | 168 | 161.3 measured |
+| tiers.prompt.4096.lean1 | tok/s | 140 | 160 | 180 | a sweep this wide leaves a lean little to choose |
+| onecard.prompt.4096 | tok/s | 90 | 98 | 103 | 98.6 measured |
+| onecard.prompt.2048 | tok/s | 47 | 52 | 55 | 52.2 measured |
 
-### A later step, on its own: the member's set following the text (`--loads follows --reference <the first window>`, 34 minutes, 52 at most)
+### A later step, on its own: the member's set following the text (`--loads follows --reference <the first window>`, 29 minutes, 45 at most)
 
 The first window keeps the member's set fixed. As served, a split's set follows the text. One more load, `follows`, is `tiers` with that on: exact, 0.5, exact, 1, on the same tokens of the same texts,
 each arm a new session that starts from the placement. It is read against the first window's `tiers`, arm by arm, and only the arms both ran after the same
@@ -150,16 +154,40 @@ The member serves little: behind 29 slots, 25 experts ranked on other texts are 
 
 **What a layer costs:** the slowest of three that run side by side.
 - The member: 1.07 + 0.054 n ms.
-- The CPU: 0.08 + 0.36 n ms, over the experts it held and those that arrive. The card slots are taken to compute one of the eight.
-- The drive: F + E x misses, plus the last arrival's 0.36 ms. **From PACK's bench** (MiMo's pack, the drive and both cards doing nothing else): a lone packed expert into host memory took
-  2.56 ms, 1.41 of it the read and 1.13 the card and the way back; with three always in flight they came at 1.20 ms each, the drive's rate (16.6 GB/s of raw expert; a copy back may use
-  either card, so the layer split does not halve it). A layer's misses are sent together into an idle pipeline, so they are in after n reads and one tail: **F 1.3, E 1.2.** Fast: F 0.7, the
-  read-ahead hiding half the tail. Slow: 1.6 and 1.5, a quarter longer beside the CPU's experts. In chunks of 512 KiB: 1.5 and 0.99.
-- What is not experts: 40, 50, 62 ms a token (37 under tensor split; a layer split has the cards one after the other). A guess.
+- **The CPU: 0.08 + 0.30 n ms for the experts it holds, and that is the memory's bandwidth, not the cores'.** Resident only and without the member, MiMo's host slots evaluated 469 experts a token (9.4 GB) in
+  136 ms, 69 GB/s; all 552 (11.1 GB) in 153 ms, 72 GB/s. A bare read loop on this machine reaches 78.6 GB/s with 8 threads and no more with 16. So no kernel and no thread count makes the store faster:
+  only fewer bytes of expert on it do (card slots, the member, a smaller expert). The card slots are taken to compute one of the eight.
+- The drive: F + E x misses, plus the last arrival's evaluation. PACK's bench at 512 KiB: a lone packed expert into host memory took 2.49 ms (1.10 to read, 1.37 on the card and back), and three always in
+  flight came at 0.99 ms each. A layer's misses go together into an idle pipeline, so they are in after n reads and one tail: **F 1.5, E 1.1,** a tenth over the bench beside the CPU's experts.
+- **What is not experts: 22 ms a token** (505 ms a token measured, 485 of them in the layers' experts).
 
-**Re-registered before any run, and why.** The first registration had E at 1.30, 1.67 and 2.2 ms, F at 0.4, 0.7 and 1.2, from link rates and arithmetic, with the copy back over one link as the wall. PACK
-measured both the same morning: the drive is the wall, not the copy back, and the tail is longer than guessed. That moved tiers.exact from 1.9 (1.4 to 2.5) to 2.1, tiers.0.5 from 3.3 (2.5 to 4.4) to 3.5,
-and tiers.1's band from 3.2 to 3.4 at its low end. The prompts stay: one card into its own slots measured 13.1 to 13.3 GB/s, 1.52 ms an expert, where 1.51 was assumed.
+### What was measured before this window (2026-12-26, pre-registration)
+
+On MiMo without the Mac's member, by the tree agents' own drivers, not through LLMVP:
+
+| the merged tree, from the pack at 512 KiB, 128 tokens scored | tok/s | KLD from today | same first choice |
+|---|---|---|---|
+| today's shape (19 card slots, tensor split) | 3.31, 3.38 | | |
+| the same, the prompt read in micro-batches of 128: THE MODEL'S OWN NOISE | 3.34 | 0.026 | 89 % |
+| a layer split, 17 card slots, no tiers | 1.78 | 0.023 | 93 % |
+| 27 host slots, the cards' unused | 1.95 | 0.033 | 87.5 % |
+| 2 card slots and 27 host slots, three times, the same bits | 1.98, 1.99, 1.99 | 0.030 | 87.5 % |
+| the same at a lean of 1 | 3.79 | 0.072 | 83.6 % |
+| the same, resident only; and without the card slots | 6.27; 5.64 | | |
+| from the raw GGUF on one drive: exact, lean 1 | 1.00, 2.54 | | |
+
+- **The tiers add nothing to the distance that can be told from the model's own noise.** Reading the prompt in another micro-batch size moves today's own shape as far (0.026) as the tiers do (0.030).
+- **Prompts** (4,096 tokens of text, the sweep): a layer split over one card's link 52.2 and 98.6 tok/s at 2,048 and 4,096, over both 87.5 and 161.3, the same bits; under the tensor split
+  26.1, 86.9 and 160.6 at 512, 2,048 and 4,096, where the served waves read 25.1, 78.0 and 117.9.
+
+So this window's own questions are what the member adds, the three texts, leans of 0.5 and 1 on them, the lone miss, and whether LLMVP loads and runs the shape as those drivers do.
+
+**Registered three times, each before any run of this window.** First from link rates and arithmetic (tiers.exact 1.9 tok/s, lean 1 4.2, prompts 14 / 41 / 64). Then on PACK's bench of the same morning
+(2.1, 4.2): the drive is the wall and not the copy back. Now on the figures above. What moved, and why:
+- **tiers.exact 2.1 to 2.3, 0.5 3.5 to 3.8, 1 4.2 to 4.7, resident 5.8 to 7.8:** what is not experts takes 22 ms a token and not 50, the CPU 0.30 ms an expert and not 0.36, and the drive is read at 512 KiB.
+- **The prompts 14 / 41 / 64 to 25 / 86 / 159:** both cards' links, and a sweep that computes each pair once.
+- **The distances** widened to the noise as measured. The first registration expected 97 % equal first choices from an exact arm; the model does not give that to itself.
+- **"Lone miss raw" from +4 to +11 %:** with less of a token outside the layers, a layer's wait weighs more.
 
 ### What a lone miss costs, and what the loader has to count for it
 
@@ -171,29 +199,30 @@ A lone miss from the pack takes 2.5 ms; the raw expert would take 1.1 to 1.4. Un
 | 0.5 | 32 to 42 % | 22 to 24 | 17 to 19 | 9 to 13 | 7 to 13 |
 | 1 | 49 to 63 % | 21 to 25 | 9 to 15 | 4 to 7 | 2 to 5 |
 
-The window prices it from its own arms. The table prints that share, what each kind waited, and **the speed at most if a lone miss came in 1.2 ms.** The replay says +4 to +5 % at lean 1 and +1 % exact, for some
-530 GB of raw experts on the stripe. It takes one thing the loader does not count yet, in `llama_moe_stream_counters`, over one-token passes since the load:
+The window prices it from its own arms. The table prints that share, what each kind waited, and **the speed at most if a lone miss came in 1.2 ms.** The replay says +11 % at lean 1 and +2 % exact, for some
+530 GB of raw experts on the stripe. The loader counts for it (`llama_moe_stream_counters`, one-token passes of layers with host slots since the load):
 
     "layer_waits": [ {"visits": n, "load_us": n, "stall_us": n, "hist": [128 counts]}, ... five of them, for 0, 1, 2, 3 and 4 or more missed experts ]
 
 `load_us`: from the layer's routing being known to its last missed expert lying in its slot. `stall_us`: of that, what the layer stood still for it, everything else of the layer (the experts at hand, the cards',
-the member's answer) being done. `hist`: the visits by `load_us`, 100 us a bin, the last bin open. Without it the harness runs all the same and says NOT PRICED.
+the member's answer) being done. `hist`: the visits by `load_us`, 100 us a bin, the last bin open. `today` has no host slots and is not priced.
 
 **Quality.** Perplexity follows the router's weight lost by a power of about 2.1 (two measured points: 1.76 % lost for 0.13 %, 5.79 % for 1.61 %). At lean 1 the
 tiers lose 4.3 to 4.9 % against today's 3.5 to 4.0 %, so 1.5 to 1.7 times today's cost.
 
-**Prompts.** Nearly every expert of a layer is wanted once a micro-batch is large, so a micro-batch is one sweep of the layer's experts whatever its size:
-distinct x 69 x 18.17 MB, over one link at 12 GB/s in a layer split, plus 5 to 6 ms a token of the cards' work.
-4,096 tokens: 39 s + 25 s. The tiers save a sweep almost nothing (29 of 384).
+**Prompts.** Nearly every expert of a layer is wanted once a micro-batch is large (309, 360 and 373 of 384 at 512, 2,048 and 4,096), so a micro-batch is one sweep of the experts whatever its size: 523 GB of raw
+expert at 4,096, at 20.6 GB/s over both links (12.6 over one). The tiers save a sweep almost nothing (29 of 384).
 
 ### What would change the plan
-- **tiers.exact under 1.6 or tiers.1 under 3.4 tok/s:** the read, decode and copy back do not overlap. Find which of the three waits before anything else.
-- **tiers.exact's KLD over 0.04 with `cards` in its band:** a tier computes something else, not the same thing in other roundings.
+- **tiers.exact under 1.9 or tiers.1 under 3.8 tok/s:** the shape is no faster with the member than it was without. Then the Mac is not worth its turn here: read `stall_us` and the member's round trip.
+- **tiers.exact's KLD over 0.045:** farther than the tiers alone and the model's noise. The member is what this window adds, so look there first.
 - **"lone miss raw" 8 % or more above tiers.1:** the host slots are worth feeding from raw files, or the pack's tail worth shortening. Under 4 %, the pack stays as it is.
-- **chunk512.exact 6 % or more faster, and nothing slower beyond a load's noise:** the served configs should be tried at 512 KiB too.
+- **chunk128.exact 6 % or more slower:** the served configs should be tried at 512 KiB too.
 - **tiers.1's cost against today's** says what lean Kimi could bear. **tiers.resident's speed** is the most the shape could give with every read avoided: if it is hardly
   above tiers.1, the CPU is the wall and no better guess of the next expert will help.
 
 ### What it would say of Kimi, by the same clock
-With MiMo's miss rates, F and E scaled to a 17.55 MB expert (1.14 and 1.06 ms) and 80 ms of other work: about 1.1 tok/s exact and 2.5 at a lean of 1, where the CPU's 16 experts a layer are the wall.
-A sweep of 1.3 TB takes 100 to 110 s, so prompts read at about 5, 17 and 31 tok/s at 512, 2,048 and 4,096. Extrapolated; Kimi's routing may be flatter or steeper.
+**The floor is memory bandwidth.** A Kimi token uses 25.8 GB of expert. If all of it ran on this machine's CPU it would take 0.33 s at the 78.6 GB/s a bare read reaches, 0.37 s at the 69 GB/s the store reached: at
+most 2.7 to 3.0 tok/s, whatever is read or not, less what the cards and the Mac take off it.
+With MiMo's miss rates, F and E scaled to a 17.55 MB expert (1.3 and 0.96 ms) and 50 ms of other work: about 1.2 tok/s exact and 3 at a lean of 1, where the CPU and the drive weigh alike.
+A sweep of 1.4 TB takes about 70 s over both cards' links, so prompts read at about 8, 29 and 56 tok/s at 512, 2,048 and 4,096. Extrapolated; Kimi's routing may be flatter or steeper.

@@ -115,7 +115,7 @@ def test_the_table_fails_on_a_check_and_only_says_a_band_was_missed(
     assert tool.table(SimpleNamespace(out=tmp_path, tag="w", reference=None)) == fails
     said = capsys.readouterr().out
     assert "| today.exact | tok/s | 2 | 5.1 (4.6 to 5.6) | UNDER |" in said
-    assert "| tiers.exact | tok/s | 2 | 2.1 (1.6 to 2.6) | in the band |" in said
+    assert "| tiers.exact | tok/s | 2 | 2.3 (1.9 to 2.6) | in the band |" in said
     assert "| tiers.exact | first | 100 |" in said
 
 
@@ -162,7 +162,7 @@ def test_what_resident_does_to_the_text_is_recorded_and_not_judged(
     _load(tmp_path / "w", "tiers", ("x", "y"), rows[:, ::-1], names=("exact", "resident"))  # fmt: skip
     assert tool.table(SimpleNamespace(out=tmp_path, tag="w", reference=None)) == 0
     said = capsys.readouterr().out
-    assert "| tiers.resident | tok/s | 2 | 5.8 (4.3 to 7.5) | UNDER |" in said
+    assert "| tiers.resident | tok/s | 2 | 7.8 (6.3 to 9.5) | UNDER |" in said
     assert "| tiers.resident | first | 50 | recorded, not judged | |" in said
 
 

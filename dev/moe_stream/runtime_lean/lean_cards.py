@@ -109,6 +109,8 @@ class Loaded:
             C.set_config(cfg)
             self.n_batch = cfg.model.n_batch
             self.backend = B.LlamaCppBackend(cfg, primary=True, asker=Asker.GATE)  # it measures: an unproven attention is a line in the log
+            if getattr(a, "outputs", 0):  # a decode that asks logits of more rows than the context was made for aborts
+                self.backend._outputs_a_decode = lambda: a.outputs
             self.backend._kv_preflight()
             B._install_ggml_log_forwarding()
             self.inst = self.backend._create_primary_instance()

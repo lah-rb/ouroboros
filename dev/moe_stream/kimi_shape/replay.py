@@ -12,11 +12,11 @@ whether the drive is read. The lean is open loop: the logged inputs are the exac
 
 THE CLOCK (``layer_ms``), from the measured facts in PLAN.md. A layer's three tiers work side by side, so a layer costs the slowest:
     the member       0.76 + 0.31 + 0.054 n ms (rung 2b, at a pace of a few ms between layers)
-    the host's CPU   0.08 + 0.36 n ms for the experts it holds, and for each it waits for
+    the host's CPU   0.08 + 0.30 n ms for the experts it holds: its memory's bandwidth (MiMo from its host slots, resident only: 469 experts, 9.4 GB, in 136 ms)
     the drive        FIRST + EACH x misses ms: read, decoded on a card, copied back
-and a token adds REST ms for what is not experts. FIRST and EACH are read off PACK's bench of 2026-12-26 (moe-pack-bench on MiMo's pack): what a load
-costs when the drive and both cards do nothing else. In this shape the CPU computes beside them and REST is a guess, so SPEEDS has a fast, a middle and a
-slow set, and the registered band is what they span.
+and a token adds REST ms for what is not experts. FIRST and EACH are read off PACK's bench of 2026-12-26 (moe-pack-bench on MiMo's pack, chunks of 512 KiB) and REST off
+the merged tree's run on MiMo without a member the same day (mimo_tiers.sh, 14:38): 505 ms a token of which 485 in the layers' experts. ``tiers`` prints the shape
+without the member too, so that the clock can be held to that run: 1.98 tok/s exact, 3.79 at lean 1, 6.27 resident.
 """
 
 from __future__ import annotations
@@ -38,13 +38,11 @@ RIG = CARD + HOST
 #: texts no placement was ranked on: rung1d.TESTS that have logits and are long enough to score
 TEXTS = ("lean_code2", "lean_prose2", "wiki", "mineral_long")
 WARM = 256  # tokens that fill the slots before anything is counted
-#: name -> (FIRST, EACH, REST) in ms. A lone packed expert into a host slot took 2.56 ms: 1.41 to read, 1.13 on the card and back. With three
-#: always in flight they came at 1.20 ms each, the drive's rate (16.6 GB/s of raw expert). So a layer's n misses, sent together into an idle
-#: pipeline, are in after n reads and one tail: 1.3 + 1.2 n. fast: the read-ahead hides half the tail. slow: a quarter longer beside the CPU's
-#: experts. REST: 37 under tensor split; a layer split has the cards' 24 ms one after the other.
-SPEEDS = {"fast": (0.7, 1.2, 40.0), "middle": (1.3, 1.2, 50.0), "slow": (1.6, 1.5, 62.0)}
-#: the same at read chunks of 512 KiB: a lone one 2.49 (1.10 and 1.37), three in flight 0.99 each
-CHUNK_512 = (1.5, 0.99, 50.0)
+#: name -> (FIRST, EACH, REST) in ms. A lone packed expert into a host slot took 2.49 ms (1.10 to read, 1.37 on the card and back), and with three always in
+#: flight they came at 0.99 each. A layer's n misses go together into an idle pipeline: n reads and one tail. middle: a tenth more beside the CPU's experts
+SPEEDS = {"fast": (1.3, 0.95, 20.0), "middle": (1.5, 1.1, 22.0), "slow": (1.8, 1.35, 28.0)}
+#: the served configs' chunks of 128 KiB: a lone one 2.56 (1.41 and 1.13), three in flight 1.20 each
+CHUNK_128 = (1.3, 1.33, 22.0)
 LONE_RAW = 1.2  # ms: one raw expert read into host memory took 1.43 at 128 KiB and 1.14 at 512
 #: today's shape by the same clock: a load from the RAM cache or the drive is 0.725 ms of link (rung1d.WINDOW)
 _ROUTER = None
@@ -52,7 +50,7 @@ _ROUTER = None
 
 def layer_ms(misses, member, host, first, each, lone=None):
     turn = np.where(member > 0, 1.07 + 0.054 * member, 0.0)
-    cpu = np.where(host + misses > 0, 0.08 + 0.36 * (host + misses), 0.0)
+    cpu = np.where(host > 0, 0.08 + 0.30 * host, 0.0)
     drive = np.where(misses > 0, first + each * misses + 0.36, 0.0)  # its last expert is computed after it arrives
     if lone is not None:
         drive = np.where(misses == 1, lone + 0.36, drive)
@@ -90,7 +88,7 @@ def replay(job) -> dict:
         host = np.maximum(h - 1, 0)
         row["tok_s"] = {k: 1000 / (rest + layer_ms(m, r, host, f, e).mean() * n_l) for k, (f, e, rest) in SPEEDS.items()}
         first, each, rest = SPEEDS["middle"]
-        row["tok_s"]["chunks of 512"] = 1000 / (CHUNK_512[2] + layer_ms(m, r, host, *CHUNK_512[:2]).mean() * n_l)
+        row["tok_s"]["chunks of 128"] = 1000 / (CHUNK_128[2] + layer_ms(m, r, host, *CHUNK_128[:2]).mean() * n_l)
         row["tok_s"]["a lone miss raw"] = 1000 / (rest + layer_ms(m, r, host, first, each, LONE_RAW).mean() * n_l)
         row["share of layers by misses"] = [float((m == k).mean()) for k in range(4)] + [float((m >= 4).mean())]
     return row
@@ -136,11 +134,12 @@ def cmd_tiers(a) -> None:
     paths = [a.logs / f"{t}.routing" for t in TEXTS]
     leans = (0.0, 0.5, 1.0, "resident")
     jobs = [(p, a.model, held, RIG, lean, 0) for lean in leans for p in paths]
+    jobs += [(p, a.model, {}, RIG, lean, 0) for lean in leans[:3] for p in paths]
     jobs += [(p, a.model, today, 19, lean, 5278) for lean in leans for p in paths]
     with ProcessPoolExecutor(a.workers) as pool:
         rows = list(pool.map(replay, jobs))
     for r, j in zip(rows, jobs):
-        r["shape"] = "today" if j[3] == 19 else "tiers"
+        r["shape"] = "today" if j[3] == 19 else "tiers" if j[2] else "tiers, no member"
         print(json.dumps(r, default=float), flush=True)
     a.out.write_text(json.dumps(rows, indent=1, default=float) + "\n")
 
