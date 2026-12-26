@@ -59,6 +59,15 @@ model:
   # rig (the operator, that day). Its tree holds every commit of the older one, plus the split, the attention fix and
   # the runtime lean. On it, the attention gate passes and the plain stream gate is identical.
   ouro_bundle: moe-stream-split
+  # A request may state its own routing lean, up to "resident" (only experts already at hand, nothing loaded): since
+  # 2026-12-26, for this file and every variant that extends it, the split ones included. The operator, 2026-12-25: "I
+  # would make it adjustable during missions including tier placements", and of the top of the range "Probably at least
+  # the max level forcing no eviction". On the cards that day and the next (dev/moe_stream/runtime_lean): a lean changed
+  # on the loaded model and set back to 0 gives the exact model's output bit for bit, alone and on the split; over a
+  # session, stepping back to exact is no worse than staying leaned on every count, and stepping up costs the written
+  # tokens 0.060 nats where staying leaned costs 0.023 (the rule read CANNOT SAY; he allowed both directions
+  # "unless there is a technical reason it won't work", and none was found).
+  moe_stream_lean_max: resident
   moe_stream: true
   moe_stream_slots: 12  # 16 measured best; a slot (~570 / 660 MiB on card 0 / 1) buys ~20-25k context
   moe_stream_io_threads: 8
