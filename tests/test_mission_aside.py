@@ -24,7 +24,7 @@ from agent.mission_config import load_mission_config
 from agent.tier import cli as tier_cli
 from agent.tier import runner
 from agent.tier.runner import TierRun
-from tests.test_mission_clean import World, clean, files, only, receipts, tree
+from tests._mission_world import World, clean, files, only, receipts, tree
 
 REPO = Path(__file__).resolve().parents[1]
 LABEL = "asided-model"
