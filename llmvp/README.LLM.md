@@ -44,6 +44,7 @@ gated before it serves:
 uv run llmvp.py --ppl-gate --bundle NEW            # perplexity equal to the tree's llama-perplexity
 uv run llmvp.py --stream-gate --model-set none --model X.gguf --bundle NEW   # greedy text equal to llama-completion
 uv run llmvp.py --parity --config CFG --bundle NEW --against-bundle TRUSTED --no-judge
+uv run llmvp.py --attention-gate --config CFG --bundle NEW   # CUDA: long-context attention loses nothing (reference.yaml C1-C3)
 ```
 
 ## BENCHMARKING / DEMONSTRATION TESTING

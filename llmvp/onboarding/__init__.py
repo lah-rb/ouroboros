@@ -5,6 +5,8 @@
     llmvp.py --single-copy   ...   single_copy.py  the same, and the pack is the only copy: the rest is a trunk GGUF
     llmvp.py --build-bundle  ...   ../ouro_llama/build_bundle.py  a llama.cpp tree + the ouro_llama shim -> a bundle
     llmvp.py --stream-gate   ...   stream_gate.py  the streaming tree's own tool vs ouro_llama: the text identical
+    llmvp.py --attention-gate ...  attention_gate.py  a CUDA bundle's flash attention at a config's head shapes, window
+                                   and micro-batch, against the exact sum (attention_probe.cpp; reference.yaml C2)
     llmvp.py --parity        ...   parity.py       the scenario set through LLMVP's backend, per binding
     llmvp.py --slot-sweep    ...   slot_sweep.py   expert slots against context, VRAM and speed
     llmvp.py --draft-scheme  ...   draft_scheme.py how many tokens each stream drafts, by streams writing

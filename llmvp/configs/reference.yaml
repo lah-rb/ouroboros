@@ -300,6 +300,15 @@
 # purpose — it is architecture-determined and a strategy-level guess would be
 # wrong for half this fleet.
 #
+# ── 4b. ON A CUDA MACHINE: THE ATTENTION GATE ────────────────────────
+#   .venv/bin/python llmvp.py --attention-gate --config <name>
+# The CUDA kernel can lose attention over a long context, silently, depending on
+# the model's head shape (since 2026-12-25; C1 below says how). The gate reads
+# the shape from the header and measures the operation at this config's window
+# and micro-batch, on its bundle, in a few minutes and without loading the
+# model. It must PASS before a long prompt is trusted; C2 is the step in full,
+# C3 what to do when it fails. A Mac config skips it.
+#
 # ── 5. BOOT ONCE AND READ THE VERDICT ────────────────────────────────
 # `cache_strategy: batched` asks for the resident cache: a REQUEST. Watch for:
 #   🧩 session strategy: resident (resident_requested=True, memory_can_shift=True, …)
@@ -558,6 +567,11 @@
 # unstreamed (--model-set none --model <gguf>); it and --ppl-gate are the
 # binding's reference since the llama-cpp-python fork left LLMVP (2026-12-11;
 # see the llama.cpp binding block below).
+# THEN THE ATTENTION GATE, once the config exists (S5), on the CUDA machines:
+#   .venv/bin/python llmvp.py --attention-gate --config <cfg>
+# The stream gate cannot see what it looks for: the tree's own tool has the same
+# kernel, so both sides lose the same attention and the texts agree. A tier arm
+# reads its long prompts at 512 rows, where the loss is largest (C1, C2).
 # State `swa_full: False`. llama.cpp's C default is TRUE (the tools default
 # it off), and full-size sliding-window caches do not fit beside the slots:
 # M5's first probe ran out of memory on exactly that.
@@ -898,6 +912,8 @@
 # • Tests without a card, in <checkout>/build/bin: `test-split-wire dev/moe_stream/split/wire_vectors.txt` (the wire
 #   format), `test-moe-slots`, and `test-moe-follow` through rung1e_follow.py check. S3's stream gate takes this bundle
 #   with the switch off: --bin-dir <checkout>/build/bin --bundle moe-stream-split.
+# • On the primary, `llmvp.py --attention-gate --config <the split config>` (C2) after every build: the member works out
+#   experts only, so all of the attention is the primary's.
 #
 # ── M3. THE MODEL'S FILES ON BOTH ────────────────────────────────────
 # The member reads its experts from a whole GGUF of its own (a trunk, S2, is refused under a split). Copy it and compare
@@ -992,6 +1008,99 @@
 #   prompt reading included, 20.06 million exchanges with no timeout and no turn taken back; about 10.5 at lean 1.
 # • Measure by S11: a leaned run does not repeat to the last digit, an exact one does with the set fixed or following.
 # • Record what S9 asks in dev/moe_stream/split/RESULTS.md, with both commits, the fingerprint and the placement's hash.
+# =============================================================================
+#
+# =============================================================================
+# A MODEL ON A CUDA BUNDLE (NVIDIA cards): what is true there only
+# =============================================================================
+# The steps above hold on every machine. These entries are about llama.cpp's CUDA backend, so about the bundles of the two
+# CUDA machines; the Mac's Metal bundles need none of them. The operator, 2026-12-25: "I say we take the rejected
+# upstream fix and maintain extensions as we come across different shapes. Put it as a step for onboarding in
+# reference.yaml under a CUDA specific reference." C1 is the fault and what we carry against it, C2 the step, C3 what to
+# do when it fails.
+#
+# ── C1. A LONG PROMPT READ IN BIG BATCHES LOSES ATTENTION ────────────
+# CUDA's flash attention adds up the values a query attends to in HALF precision. When a decode has many query rows, one
+# such sum takes every key of the context, and a half-precision sum that has grown large no longer takes small terms. So
+# past some tens of thousands of keys the attention comes out short, silently: the model reads the far context through
+# attention at a half, a quarter or less of its strength, most of all where it is spread over many keys.
+# MEASURED on an RTX 3090, 2026-12-25: MiMo's shape on one card (192/128, 64 query and 4 key heads), uniform attention,
+# every value 1, so 1.00 is right. Stock kernel; the patched one gives 1.00 (0.9998 or more) in every cell:
+#      keys       8 rows   16 rows   32 rows   64 rows   512 rows
+#      32,768       1.00      1.00      1.00      1.00       0.50
+#      65,536       1.00      1.00      1.00      0.72       0.25
+#     122,880       1.00      1.00      0.67      0.40       0.13
+#     150,016       1.00      1.00      0.55      0.33       0.11
+# Less even attention loses less and starts earlier: at a spread of 1, 512 rows read 0.88 / 0.60 / 0.39 / 0.33 down the
+# column; at a spread of 4, 16 rows are off by more than 0.02 from 65,536 keys on, and 8 rows at 150,016. So no row count
+# above a handful is safe on the stock kernel at every depth. The worst of all patched readings is 0.9986.
+# The row count matters in steps, not smoothly: the kernel cuts the keys over the card's blocks while it has blocks to
+# spare (fattn-common.cuh, should_use_stream_k). Other shapes and other cards step elsewhere, which is why C2 measures.
+# • WHO MEETS IT: every decode of many rows over a long context. Prompt reading at the micro-batch (n_ubatch, 512 by
+#   default), a session's replay, head reads, image tokens. GENERATION TOO, when another stream's prompt is read in the
+#   same batch: the generated token's row is then one of many. One stream generating alone is exact.
+# • UPSTREAM KNOWS AND HAS NOT FIXED IT: llama.cpp issue #35562 (2026-12-22, open). Pull request #35767 ("CUDA :
+#   accumulate FlashAttention VKQ tile sums in FP32", 2026-12-24) fixes it, and the CUDA maintainer closed it unmerged
+#   the same day: "Perplexity shows no diff." That perplexity ran at 2,048 tokens, where the fault does not show. On
+#   the issue (2026-12-25, an RTX 3090, Muse Glimmer 30B) stock finds 65 of 200 lines of a 262,144-token list and the
+#   patch 189. A newer upstream does not help: read the kernel again before believing that one does.
+# • SO WE CARRY IT, as a local change to every tree a CUDA bundle is built from, with our own extensions: one tile of
+#   keys is summed in half precision, and the tiles in float. Branch fattn-f32-sums on the streaming tree (e9fb228fd is
+#   upstream's change, c12dbd4bf our 192/128); fork-fattn-f32-sums on the default bundle's older tree. A bundle built
+#   from a tree without them has the fault: C2 says which one you have.
+# COVERED (key/value): 64/64, 128/128, 192/128, 256/256
+#   MiMo (192/128, ours), Muse, PaddleOCR-VL and the DFlash drafters (128/128), Qwen 3.5 / 3.8, OvisOCR2 and Gemma's
+#   sliding layers (256/256), OvisOCR2's vision encoder (64/64). Run on a card so far: 192/128 only.
+# • NOT COVERED: 512/512 (Gemma's full layers, DeepSeek-V4.1), 576/512 (GLM-5.3), 72/72 (the vision encoders of Qwen 3.5
+#   and PaddleOCR-VL), 96/96 (Muse's). DeepSeek-V4.1 and GLM-5.3 let a query see only the keys their indexer picks (640
+#   and 2,048), too few to lose. And ATTENTION WITH A POSITION BIAS (Inkling 2) never reaches this kernel: it goes to
+#   another (fattn-tile.cuh), which also sums in half precision and which nobody has measured.
+# • THE COST: the attention operation takes 11 % longer (33.4 to 37.2 ms for 512 rows over 122,880 keys). In MiMo's
+#   prompt reading it does not show: 16,384 tokens in 358 s stock, 360 s patched. Upstream measured 0.8 to 1.5 % of
+#   prompt reading on a model held whole on the card (128/128). The 256/256 kernels run out of registers and spill to
+#   memory; their cost is not measured yet.
+#
+# ── C2. THE STEP: THE ATTENTION GATE ─────────────────────────────────
+# For every config that serves a model on a CUDA bundle, once the config exists and before its first long prompt; again
+# when its model, its window (n_ctx), its micro-batch or its bundle's tree changes.
+#   .venv/bin/python llmvp.py --attention-gate --config <cfg> --shapes      reads the GGUF header, runs nothing
+#   .venv/bin/python llmvp.py --attention-gate --config <cfg>               on the card; stop LLMVP first
+# 1. READ THE SHAPES (--shapes). The kernel is compiled for each key and value length (attention.key_length,
+#    .value_length; for sliding layers .key_length_swa, .value_length_swa; without them the embedding width over the
+#    heads). The query heads that share a key head, and tensor split's halving of both, set how the work is cut. The line
+#    also says whether the attention takes a position bias.
+# 2. HOLD THEM AGAINST THE COVERED LIST (C1). An uncovered shape is not wrong yet: over a short window it loses nothing.
+# 3. RUN IT. The gate builds a probe against the config's own bundle and measures the operation alone, without the model:
+#    every key count up to a stream's window, every row count up to the micro-batch, uniform to peaked attention.
+#      PASSED       every output is within 0.02 of the truth. Record the line, with the bundle's commit and the date, in
+#                   the config's header.
+#      FAILED       go to C3. The table stars the cells that are off.
+#      NOT SERVED   another kernel computes this attention, and the line names it. Nothing has measured it: keep that
+#                   model's window short, or treat its long-context results as suspect, and say so in the config's header.
+#      NO VERDICT   the gate could not measure, and says why.
+#    --bundle <path> measures a bundle that is not installed, which is the way to accept a new one.
+#    It measures the text model. A drafter reads 2,048 keys and is not at risk; a vision encoder is not measured.
+#
+# ── C3. WHEN IT FAILS ────────────────────────────────────────────────
+# If the covered list has the shape, the bundle was built from a tree without our change: build one that has it. If not,
+# EXTEND THE KERNEL, in both trees if both serve the shape:
+# • WHERE: fattn_mma_use_fp32_accum in ggml/src/ggml-cuda/fattn-mma-f16.cuh. One condition names the shapes.
+# • THE REGISTERS, which are the reason upstream did not cover them all: a thread has 255. Float sums take
+#   <value length> / 2 of them at 16 or more columns, twice what they took: 64 for a value length of 128, 128 for 256, and
+#   256 for 512, which cannot fit. A 512 shape needs another way than one more condition. After the build read what the
+#   compiler made of it and compare with the build before:
+#     cuobjdump -res-usage <build>/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-*.o
+#   REG at 255 is full; a STACK larger than before is a spill, which is slower and still right (192/128 went from 230 to
+#   255 with no spill). Shared memory does not change: the result is written back in stages of half the size.
+# • THE TESTS: in the tree's test-backend-ops, the sum test (test_flash_attn_ext_accum) at the shape, with a mask and its
+#   grouped heads, random values at each tile width, large logits and a sink; 192/128 has them all. They must fail before
+#   the change where they test the sum, and pass after it on the card.
+# • THEN: rebuild the bundle, run C2 on it before it is installed, then its own gates (S3's stream gate, --ppl-gate), add
+#   the shape to the list in C1 and to COVERED in onboarding/attention_gate.py (a test holds the two together).
+# OR CAP THE ROWS until it is extended: model.n_ubatch bounds every path. --attention-gate --config <cfg> --ubatch 8
+# says whether 8 pass. On MiMo's shape and the stock kernel 8 pass to 122,880 keys and not to 150,016, and 16 only to
+# 32,768, so the price is high: a prompt read in batches of 8. resources.batched_prefill_chunk bounds the streams'
+# prompts only, not head reads or images. A streamed config cannot take the cap: S5 (rule R4) holds its n_ubatch at 512.
 # =============================================================================
 #
 # =============================================================================

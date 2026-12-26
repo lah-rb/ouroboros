@@ -80,12 +80,15 @@ def run_tests():
 # Each flag hands every OTHER argument to its module's own parser, so
 # `llmvp.py --slot-sweep --help` lists the tool's options. Each value is the tool's module,
 # imported from llmvp/.
+# 2026-12-25: --attention-gate (onboarding/attention_gate.py) measures a CUDA bundle's flash attention at a config's
+# head shapes, window and micro-batch (configs/reference.yaml C1-C3).
 # 2026-12-22: --split-check runs a split config's boot preflight alone (inference/split_link.py).
 TOOL_FLAGS = {
     "--pack-experts": "onboarding.expert_pack",
     "--single-copy": "onboarding.single_copy",
     "--stream-gate": "onboarding.stream_gate",
     "--ppl-gate": "onboarding.ppl_gate",
+    "--attention-gate": "onboarding.attention_gate",
     "--parity": "onboarding.parity",
     "--slot-sweep": "onboarding.slot_sweep",
     "--gguf-geometry": "onboarding.gguf_geometry",

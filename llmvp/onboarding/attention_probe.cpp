@@ -1,0 +1,178 @@
+// attention_probe: CUDA's flash attention operation alone, no model (llmvp.py --attention-gate builds and runs it; configs/reference.yaml C2).
+//
+//   attention_probe cuda|cpu <key length> <value length> <query heads> <key heads> <values in keys: 0|1> <keys,...> <rows,...> <spread,...>
+//
+// The same first query over the same keys, computed in batches of every row count asked for. Two runs a line:
+//   V = 1: the true answer is exactly 1 whatever the attention weights are, so what is missing from 1 is weight the sum lost.
+//   V random (half of the dimensions have a mean, half have none): held against a double-precision sum worked out here.
+// "spread" is the standard deviation of the attention logits: 0 is uniform attention, 4 is peaked.
+// "values in keys" gives the operation a V that is a view of K's first dimensions, as an MLA model's graph does (key 576 / value 512).
+// K and V are F16, as LLMVP's KV cache is. K/V are read through a row list where the tree has the operation for it (ggml_flash_attn_ext_rows,
+// 2026-11-02 upstream): that is what its server graph asks for. An older tree gets the plain operation, as its graph does.
+//
+// Output: one JSON object a line, the device first. No verdict here: the gate judges (onboarding/attention_gate.py).
+// Exit: 0 measured · 1 an error, said on stderr · 4 the device has no kernel for the shape ({"unsupported": true}).
+//
+// Written 2026-12-25 for MiMo's shape (~/tmp/same_text_20261225/control/fa_probe.cpp) and generalised the same day.
+#include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml-cpu.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+// the row-list operation, where this tree's ggml.h declares it (found by its argument types when the template is used)
+template <typename C, typename T>
+static auto attention(C * c, T * q, T * k, T * v, T * m, T * rows, float scale, int) -> decltype(ggml_flash_attn_ext_rows(c, q, k, v, m, rows, scale, 0.0f, 0.0f)) {
+    return ggml_flash_attn_ext_rows(c, q, k, v, m, rows, scale, 0.0f, 0.0f);
+}
+template <typename C, typename T>
+static T * attention(C * c, T * q, T * k, T * v, T * m, T *, float scale, long) {
+    return ggml_flash_attn_ext(c, q, k, v, m, scale, 0.0f, 0.0f);
+}
+
+template <typename N>
+static std::vector<N> list(const char * s) {
+    std::vector<N> out;
+    for (const char * p = s; *p;) {
+        char * end;
+        const double x = strtod(p, &end);
+        if (end == p || (*end && *end != ',')) { fprintf(stderr, "not a list of numbers: %s\n", s); exit(1); }
+        out.push_back((N) x);
+        p = *end ? end + 1 : end;
+    }
+    return out;
+}
+
+static int fail(const char * what, int keys, int rows) {
+    fprintf(stderr, "%s (%d keys, %d rows)\n", what, keys, rows);
+    return 1;
+}
+
+int main(int argc, char ** argv) {
+    if (argc != 10) { fprintf(stderr, "attention_probe cuda|cpu DK DV HQ HK VK keys rows spreads\n"); return 1; }
+    const bool cpu = strcmp(argv[1], "cpu") == 0;
+    if (!cpu && strcmp(argv[1], "cuda") != 0) { fprintf(stderr, "device %s: cuda or cpu\n", argv[1]); return 1; }
+    const int DK = atoi(argv[2]), DV = atoi(argv[3]), HQ = atoi(argv[4]), HK = atoi(argv[5]);
+    const bool v_in_k = atoi(argv[6]) != 0;
+    const auto keys = list<int>(argv[7]), rows = list<int>(argv[8]);
+    const auto spreads = list<float>(argv[9]);
+    if (DK < 1 || DV < 1 || HK < 1 || HQ < HK || HQ % HK || (v_in_k && DV > DK) || keys.empty() || rows.empty() || spreads.empty()) { fprintf(stderr, "not a shape: %d/%d, %d query and %d key heads\n", DK, DV, HQ, HK); return 1; }
+    const int G = HQ/HK; // query heads a key head
+
+    ggml_backend_load_all();
+    ggml_backend_dev_t dev = cpu ? ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU) : ggml_backend_dev_by_name("CUDA0");
+    ggml_backend_t be = dev ? ggml_backend_dev_init(dev, nullptr) : nullptr;
+    if (!be) { fprintf(stderr, "no %s device\n", cpu ? "CPU" : "CUDA"); return 1; }
+    if (cpu) ggml_backend_cpu_set_n_threads(be, 4);
+    printf("{\"device\": \"%s\"}\n", ggml_backend_dev_description(dev));
+
+    for (const float spread : spreads) for (const int n : keys) {
+        std::mt19937 g(7);
+        std::normal_distribution<float> N(0, 1);
+        // Q.K/sqrt(DK) has the standard deviation `spread`. In half precision there and back: what the kernel reads is what the reference sums.
+        std::vector<ggml_fp16_t> K((size_t) DK*HK*n), V((size_t) DV*HK*n);
+        std::vector<float> kf(K.size()), vf(V.size()), q0((size_t) DK*HQ);
+        for (auto & x : kf) x = N(g);
+        if (v_in_k) for (size_t i = 0; i < kf.size(); i++) if ((int) (i % DK) < DV && (i % DK) % 2) kf[i] += 1.0f;
+        ggml_fp32_to_fp16_row(kf.data(), K.data(), K.size()); ggml_fp16_to_fp32_row(K.data(), kf.data(), K.size());
+        for (size_t i = 0; i < vf.size(); i++) vf[i] = v_in_k ? kf[i/DV*DK + i % DV] : N(g) + ((i % DV) % 2 ? 1.0f : 0.0f);
+        ggml_fp32_to_fp16_row(vf.data(), V.data(), V.size()); ggml_fp16_to_fp32_row(V.data(), vf.data(), V.size());
+        for (auto & x : q0) x = ggml_fp16_to_fp32(ggml_fp32_to_fp16(spread*N(g)));
+
+        const float scale = 1.0f/std::sqrt((float) DK);
+        std::vector<double> exact((size_t) DV*HQ, 0.0);
+        for (int h = 0; h < HQ; h += G) { // one query head of each key head
+            const int kh = h/G;
+            std::vector<double> logit(n);
+            double top = -1e300, sum = 0;
+            for (int i = 0; i < n; i++) {
+                double s = 0;
+                const float * k = &kf[((size_t) i*HK + kh)*DK];
+                for (int d = 0; d < DK; d++) s += (double) k[d]*q0[(size_t) h*DK + d];
+                logit[i] = s*scale; top = std::max(top, logit[i]);
+            }
+            for (int i = 0; i < n; i++) {
+                const double w = std::exp(logit[i] - top);
+                sum += w;
+                const float * v = &vf[((size_t) i*HK + kh)*DV];
+                for (int d = 0; d < DV; d++) exact[(size_t) h*DV + d] += w*v[d];
+            }
+            for (int d = 0; d < DV; d++) exact[(size_t) h*DV + d] /= sum;
+        }
+
+        for (const int r : rows) {
+            double mean = 0, low = 1e300, high = -1e300, rel_err = 0, ms = 1e300;
+            bool finite = true;
+            for (const bool ones : { true, false }) {
+                ggml_init_params ip = { ggml_tensor_overhead()*64 + ggml_graph_overhead(), nullptr, true };
+                ggml_context * c = ggml_init(ip);
+                ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, DK, r, HQ, 1);
+                ggml_tensor * k = ggml_new_tensor_3d(c, GGML_TYPE_F16, DK, HK, n);
+                ggml_tensor * v = v_in_k ? ggml_view_3d(c, k, DV, HK, n, k->nb[1], k->nb[2], 0) : ggml_new_tensor_3d(c, GGML_TYPE_F16, DV, HK, n);
+                ggml_tensor * m = ggml_new_tensor_4d(c, GGML_TYPE_F16, n, r, 1, 1), * list = ggml_new_tensor_2d(c, GGML_TYPE_I32, n, 1);
+                ggml_tensor * o = attention(c, q, ggml_permute(c, k, 0, 2, 1, 3), ggml_permute(c, v, 0, 2, 1, 3), m, list, scale, 0);
+                ggml_prec_set_acc(o, GGML_PREC_F32);
+                if (!ggml_backend_supports_op(be, o)) {
+                    printf("{\"unsupported\": true, \"keys\": %d, \"rows\": %d}\n", n, r);
+                    return 4;
+                }
+                ggml_cgraph * gf = ggml_new_graph(c);
+                ggml_build_forward_expand(gf, o);
+                ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+                if (!buf) return fail("no memory on the device", n, r);
+
+                std::vector<float> Q((size_t) DK*r*HQ);
+                for (int h = 0; h < HQ; h++) for (int j = 0; j < r; j++) for (int d = 0; d < DK; d++) Q[((size_t) h*r + j)*DK + d] = q0[(size_t) ((h + j*G) % HQ)*DK + d];
+                std::vector<ggml_fp16_t> k_run = K, v_run = V;
+                const ggml_fp16_t one = ggml_fp32_to_fp16(1.0f);
+                if (ones && v_in_k) { for (size_t i = 0; i < k_run.size(); i++) if ((int) (i % DK) < DV) k_run[i] = one; }
+                else if (ones) std::fill(v_run.begin(), v_run.end(), one);
+                std::vector<int32_t> id(n);
+                for (int i = 0; i < n; i++) id[i] = i;
+                std::vector<ggml_fp16_t> visible((size_t) n*r, ggml_fp32_to_fp16(0.0f));
+                ggml_backend_tensor_set(q, Q.data(), 0, ggml_nbytes(q));
+                ggml_backend_tensor_set(k, k_run.data(), 0, ggml_nbytes(k));
+                if (!v_in_k) ggml_backend_tensor_set(v, v_run.data(), 0, ggml_nbytes(v));
+                ggml_backend_tensor_set(m, visible.data(), 0, ggml_nbytes(m));
+                if (list->buffer) ggml_backend_tensor_set(list, id.data(), 0, ggml_nbytes(list));
+
+                if (ggml_backend_graph_compute(be, gf) != GGML_STATUS_SUCCESS) return fail("the operation failed", n, r);
+                for (int i = 0; !ones && i < 5; i++) { // the fastest of five, after the run above
+                    ggml_backend_synchronize(be);
+                    const auto t0 = std::chrono::steady_clock::now();
+                    if (ggml_backend_graph_compute(be, gf) != GGML_STATUS_SUCCESS) return fail("the operation failed", n, r);
+                    ggml_backend_synchronize(be);
+                    ms = std::min(ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                }
+                std::vector<float> out((size_t) DV*HQ*r); // [DV, HQ, rows]
+                ggml_backend_tensor_get(o, out.data(), 0, ggml_nbytes(o));
+                for (const float x : out) finite = finite && std::isfinite(x);
+                if (ones) {
+                    for (const float x : out) { mean += x; low = std::min(low, (double) x); high = std::max(high, (double) x); }
+                    mean /= out.size();
+                } else {
+                    double a = 0, b = 0;
+                    for (int h = 0; h < HQ; h += G) for (int d = 0; d < DV; d++) { const double e = exact[(size_t) h*DV + d], x = out[(size_t) h*DV + d]; a += (x - e)*(x - e); b += e*e; }
+                    rel_err = std::sqrt(a/b);
+                }
+                ggml_backend_buffer_free(buf);
+                ggml_free(c);
+            }
+            // a value that is not finite is said by name: JSON has no NaN
+            if (finite) printf("{\"spread\": %g, \"keys\": %d, \"rows\": %d, \"finite\": true, \"mean\": %.6f, \"lowest\": %.6f, \"highest\": %.6f, \"rel_err\": %.6f, \"ms\": %.3f}\n", spread, n, r, mean, low, high, rel_err, ms);
+            else printf("{\"spread\": %g, \"keys\": %d, \"rows\": %d, \"finite\": false}\n", spread, n, r);
+            fflush(stdout);
+        }
+    }
+    ggml_backend_free(be);
+    return 0;
+}
