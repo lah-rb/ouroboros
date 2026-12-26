@@ -4,6 +4,7 @@
     rehearsal_cards.py plan                                                   what runs, for how long, what is expected. Runs nothing
     rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,cards,tiers] [--env K=V ...]
     rehearsal_cards.py table --tag NAME                                       the analysis again, from the readings on disk
+        [--reference OTHER]                                                   `today` read in another window: a later one need not load it again
     rehearsal_cards.py rehearse --tree BUILT_TREE --bundle B --placement P    the whole path with OLMoE on this machine's CPU
 
     load     GPU minutes (expected / budget)
@@ -112,13 +113,12 @@ def arms(a) -> int:
     job = json.loads(a.job.read_text())
     sys.path[:0] = [str(LLMVP), str(HERE.parent / "runtime_lean")]
     import lean_cards
-    from core.config import load_named_config
     from core.routing_lean import lean_word, parse_lean
 
     out, sizes = a.job.parent, job["sizes"]
     over = dict(job["over"])
     if job["env"]:
-        over["ouro_env"] = {**load_named_config(job["config"]).model.ouro_env, **job["env"]}
+        over["ouro_env"] = {**lean_cards.config_of(job["config"]).model.ouro_env, **job["env"]}
     m = lean_cards.Loaded(SimpleNamespace(model=None, config=job["config"], bundle=job["bundle"], slots=None, text=job["texts"][0][1], ids=None, over=over), None)
     rec = {"job": job, "arms": [], "prompts": [], "mib": lean_cards.cards_mib(), "tiers": None, "n_ctx": m.ctx.n_ctx()}
     tiers = m.backend._moe_tiers()
@@ -225,8 +225,15 @@ def table(a) -> int:
     loads = {n: json.loads((out / n / "load.json").read_text()) for n in LOADS if (out / n / "load.json").exists()}
     if not loads:
         raise Stop(f"no load was read under {out}")
-    want, readings, checks = expected(), {}, {}
-    base = {x["text"]: out / "today" / x["rows"] for x in loads.get("today", {"arms": []})["arms"] if x["arm"] == "exact"}
+    # MiMo's figures say nothing of a small model's
+    want = expected() if all(doc["job"]["registered"] for doc in loads.values()) else {}
+    readings, checks = {}, {}
+    where = (a.out / a.reference if a.reference else out) / "today"
+    base = {}
+    if (where / "load.json").exists():
+        base = {x["text"]: where / x["rows"] for x in json.loads((where / "load.json").read_text())["arms"] if x["arm"] == "exact"}
+    elif a.reference:
+        raise Stop(f"--reference: no load `today` was read under {where}")
     for name, doc in loads.items():
         checks[f"{name}: the load ran to its end"] = bool(doc.get("complete"))
         texts: dict = {}
@@ -262,6 +269,11 @@ def table(a) -> int:
                 row |= {"kld against the smallest": float(np.mean(d["kld"])), "first against it": 100 * float(np.mean(d["same"]))}
             readings[f"{name}.prompt.{arm}"] = row
     lines = ["| arm | reading | read | registered | |", "|---|---|---|---|---|"]
+    if not want:
+        lines = ["| arm | tok/s | misses a token | KLD | first choice, % |", "|---|---|---|---|---|"]
+        for arm, r in readings.items():
+            cells = [r["tok/s"], r.get("misses a token"), r.get("kld", r.get("kld against the smallest")), r.get("first", r.get("first against it"))]
+            lines.append(f"| {arm} | " + " | ".join("" if c is None else f"{c:.4g}" for c in cells) + " |")
     for (arm, what), (low, mid, high) in want.items():
         got = readings.get(arm, {}).get(what)
         if got is not None:
@@ -289,6 +301,8 @@ def meminfo(key: str) -> float:
 
 
 class Window:
+    registered = True  # REHEARSAL.md's bands are of these loads
+
     def __init__(self, a, loads: dict, sizes: dict, texts: list) -> None:
         self.a, self.loads, self.sizes, self.texts = a, loads, sizes, texts
         self.out = a.out / a.tag
@@ -341,7 +355,7 @@ class Window:
         self.guard(load)
         job = {
             "config": load.config, "bundle": self.a.bundle, "over": load.over, "env": {**load.env, **self.env}, "arms": load.arms, "prompts": load.prompts,
-            "sizes": self.sizes, "texts": self.texts, "commit": self.commit(),
+            "sizes": self.sizes, "texts": self.texts, "commit": self.commit(), "registered": self.registered,
         }  # fmt: skip
         (there / "job.json").write_text(json.dumps(job, indent=1))
         print(f"\n== {name}: {load.config}, {load.minutes[0]} minutes expected, {load.minutes[1]} at most; switches {job['env'] or 'the config’s'}", flush=True)
@@ -391,7 +405,7 @@ class Window:
         except Stop as exc:
             stopped = str(exc)
         # in a process of its own, after every model's has ended
-        done = subprocess.run([sys.executable, str(Path(__file__).resolve()), "table", "--tag", self.a.tag, "--out", str(self.a.out)], check=False).returncode
+        done = subprocess.run([sys.executable, str(Path(__file__).resolve()), "table", "--tag", self.a.tag, "--out", str(self.a.out), *(["--reference", self.a.reference] if self.a.reference else [])], check=False).returncode
         if stopped:
             print(f"STOPPED: {stopped}", flush=True)
         return 1 if stopped else done
@@ -401,7 +415,7 @@ class Rehearsal(Window):
     """OLMoE on this machine's CPU, the cards hidden, a real split-member on the loopback: every line of the window's path but the guards and the
     Mac. A bundle whose loader has the tiers runs them; on any other the third load is the card slots alone, and says so."""
 
-    PORT = 47719
+    PORT, registered = 47719, False
 
     def guard(self, load: Load) -> None:
         if meminfo("MemAvailable") < 8:
@@ -507,6 +521,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--tag", default="", help="this window's name: its folder under --out")
     ap.add_argument("--loads", default=",".join(LOADS))
+    ap.add_argument("--reference", help="another window's tag, whose `today` the distances are taken from (default: this one's)")
     ap.add_argument("--bundle", help="the side bundle, a name or a path: every load runs on it")
     ap.add_argument("--env", action="append", default=[], metavar="K=V", help="a loader's switch on top of the config's; repeat")
     ap.add_argument("--mac-sh", type=Path, help="the ssh wrapper to the Mac")

@@ -65,6 +65,13 @@ CLOSE, FALL, SURPRISE, GROWTH, P_OPEN, BLOCK, DRAWS = 1.1, 0.02, 1 / 200, 1.5, 0
 # ---- the model ----------------------------------------------------------------------------------------------------------------------
 
 
+def config_of(name: str):
+    """A config by its name in the catalog, or a file's own path (a rehearsal's)."""
+    from core import config as C
+
+    return C.load_config(Path(name)) if name.endswith(".yaml") else C.load_named_config(name)
+
+
 class Loaded:
     """The streamed model at lean 0, a context of three sequences or more, and the text."""
 
@@ -89,7 +96,7 @@ class Loaded:
             from core import config as C
             from inference.backends import llama_cpp_backend as B
 
-            cfg = C.load_named_config(a.config)
+            cfg = config_of(a.config)
             over = {"moe_stream_lean": None, "moe_stream_lean_max": float("inf"), "ouro_bundle": a.bundle or cfg.model.ouro_bundle}
             over |= {"moe_stream_split_follow": False} if cfg.model.moe_stream_split else {}
             over |= {"n_ctx": n_ctx} if n_ctx else {}
