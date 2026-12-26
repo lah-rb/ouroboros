@@ -873,6 +873,7 @@ def test_a_stated_error_boots_what_was_measured_within_it(
             assert boot(attention_error_accepted=bound) == [boot.path]
         said = [r.getMessage() for r in caplog.records if ar.STATED_BY in r.getMessage()]  # fmt: skip
         assert len(said) == 1 and "0.5001" in said[0] and f"{bound}" in said[0]
+        assert "remove" not in said[0]  # it is needed
         return
     with pytest.raises(ar.AttentionNotProven) as err:
         boot(attention_error_accepted=bound)
@@ -939,6 +940,21 @@ def test_a_statement_nobody_needs_is_warned_of_and_boots(world, boot, caplog):
     said = [r for r in caplog.records if ar.STATED_BY in r.getMessage()]
     assert [r.levelname for r in said] == ["WARNING"] * 3
     assert all("remove" in r.getMessage() for r in said)
+
+
+def test_one_shape_of_two_that_needs_the_statement_is_enough(world, boot, caplog):
+    """The sliding layers pass; the others do not: the statement is needed, and the figure is the worst one's."""
+    kv = _kv(
+        attention__sliding_window=2048,
+        attention__sliding_window_pattern=[True, True, True, False],
+    )
+    _gguf(Path(world.model["path"]), kv)
+    _stocked(world)
+    world.gate()
+    with caplog.at_level("INFO", logger="llm-mvp"):
+        assert boot(attention_error_accepted=0.51) == [boot.path]
+    (said,) = [r.getMessage() for r in caplog.records if ar.STATED_BY in r.getMessage()]  # fmt: skip
+    assert "0.5001" in said and "remove" not in said
 
 
 def test_the_mac_is_told_nothing_of_a_statement(world, boot, caplog):
