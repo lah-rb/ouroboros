@@ -457,13 +457,22 @@ def _resolved(*argv):
 
 
 @pytest.mark.skipif(stream_gate.MAC, reason="the box's MiMo line")
-def test_the_mimo_set_runs_the_line_the_gate_always_ran():
+def test_the_mimo_set_runs_the_line_the_gate_always_ran(monkeypatch, tmp_path):
     """The default is the first measurements' set, unchanged: the same tool line and the same ouro options as
-    before the gate was generalised (2026-12-11)."""
+    before the gate was generalised (2026-12-11). The tool is the one of the tree the set's bundle was built from: the
+    gate carried the path of one streaming tree until 2026-12-26, when MiMo's config moved to a bundle of another tree
+    and the gate would have compared that bundle with the old tree's tool."""
+    import ouro_llama._lib as lib
+
+    asked = []
+    b = _bundle(tmp_path, _MIMO.ouro_bundle, "adc0")
+    monkeypatch.setattr(lib, "resolve_bundle", lambda name: asked.append(name) or b)
     a = _resolved()
-    assert a.bundle == "moe-stream-ds41" and a.bin_dir == stream_gate.TREE_BIN
+    bin_dir = tmp_path / "trees" / _MIMO.ouro_bundle / "build" / "bin"
+    assert a.bundle == _MIMO.ouro_bundle == "moe-stream-split" and asked == [a.bundle]
+    assert a.bin_dir == bin_dir
     assert stream_gate.tool_cmd(a) == [
-        str(stream_gate.TREE_BIN / "llama-completion"), "-m", str(_MIMO.path), "-ngl", "99",
+        str(bin_dir / "llama-completion"), "-m", str(_MIMO.path), "-ngl", "99",
         "-sm", "tensor", "-ts", "1,1", "-c", "8192", "-fa", "on", "-ub", "512", "-b", "512",
         "--moe-stream-cache", "16s", "--moe-stream-io-threads", "8", "--moe-stream-direct",
         "-no-cnv", "--temp", "0", "-n", "64", "--no-display-prompt", "-p", stream_gate.PROMPT,
