@@ -1254,3 +1254,112 @@ bundle's. Not run there: the stream gate (the tree and its `llama-completion` ar
 **Defaults unchanged.** Each machine's `~/llmvp_backends/default` points where it did (rig and 3060 `fork-b11372`,
 the Mac `fork-b12625`); a config reaches the new bundle by naming it (`model.ouro_bundle`) or through
 `$OURO_LLAMA_BUNDLE`. MiMo and GLM-5.3 stay on the streaming tree (`moe-stream-ds41`): its patches are not on b13358.
+
+## One plain bundle: `plain-b13358` replaces the October default on the rig and the 3060 (2026-12-26)
+
+The operator (2026-12-25), about the bundles that had gathered beside the default: "I think we are picking up moss with
+the some of the bins. Aside from the streaming bin, which has more custom code, do we have reason to keep more than a
+single prior version?" There was none: each newer build had been installed beside the default and the default had never
+moved. The default, `fork-b11372`, was plain upstream of 2026-10-03 with no code of ours; all our code on plain trees
+was three commits. He decided: one plain bundle on the 2026-12-15 snapshot, the October one kept as the single prior
+version, the rest deleted.
+
+**Why now.** On 2026-12-25 the CUDA flash-attention kernels were found to sum the attention-weighted values in half
+precision: with many query rows over a long context the far context is read at a fraction of its weight (the fix is a
+change to the tree; upstream closed its own, pull request #35767). The fix applies to the December trees as it is and
+needed a hand port on October's. And the measurement of 2026-12-11 (above) had already found the newer tree faster
+for muse, "a bundle bump for the box, to be gated".
+
+**The bundle.** Upstream `08c00f2be` (tag b13358) plus nine commits of ours, branch `plain-b13358` at `4f72ceabe`
+(tree `/mnt/rockolmo2/build/ouro_trees/plain-b13358`): the slot placement for Inkling 2 Mini (`upstream-b13358-slots`'
+one commit); the meta backend's gather for row-split sources and its test (the two commits of `fork-b11372-gather`,
+carried over: the code applied, the test list needed one line); float sums of the key tiles in the matrix kernel
+(upstream's closed pull request and our 192/128); the same in the tile kernel, the one attention with a position
+bias takes; and a three-line change to the meta backend with two test commits (below). Built by hand with the targets
+named, as on 2026-12-15 (`gcc-13`, CUDA arch `86-real`, tests on), then `llmvp.py --build-bundle --name plain-b13358
+--tree <tree> --no-build-tree`.
+
+**Two faults found while carrying the patches over, both fixed in the bundle.**
+- *The tile kernel.* Inkling 2 Mini's four global layers take `fattn-tile.cuh`, which the first fix did not touch. On
+  the card (128/128, 24 query and 8 key heads, a bias over 1,024 distances): one row is exact at every depth, and TWO
+  rows already lose: 0.96 of the right answer at 32,768 keys, 0.33 at 124,928; 128 rows and more read 0.08 there. A
+  cap on the rows cannot help, and two streams generating together are exposed. With one tile of keys summed in half
+  precision and the tiles joined in float, every reading is within 0.0021 of the truth, at 0 to 1.4 % more time
+  (3.4 % at 128 rows); its sum tests fail on the unchanged kernel and pass on the changed one.
+- *The gather test's abort.* On b13358 the test's selector case aborted where one device has a share of zero
+  (`GGML_ASSERT(src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_NONE)`). The check is upstream's (dc8e7ebf5, "can assign
+  data to single device"): a copy from a tensor one device holds whole must go to such a tensor. `ggml_cast` makes a
+  copy node whose destination is itself, which the check read as a destination of unknown state; upstream's own
+  backend aborts there without our commits. The check now lets a self-referencing copy through. On the cards the
+  case then differed bitwise from the one-card reference: upstream turns the product of two such tensors back into a
+  mirrored one through an AllReduce, and CUDA's AllReduce rounds F32 through BF16 by default (f3c3e0e9a). With
+  `GGML_CUDA_AR_BF16_THRESHOLD=0` the strict test passes 90/90; the test now holds a zero share to an exact second
+  reference, the scores rounded through BF16, and passes 90/90 with the defaults and with `GGML_CUDA_P2P=1`. The
+  production config splits 1:1, where no score is reduced.
+
+**Gates on the rig** (two RTX 3090, the final build; records `~/tmp/default_advance_20261226/final/`, the first round
+on the build before the two fixes in `g1`-`g5` beside it). The candidate against the bundle each config ran on.
+
+| Gate | Result |
+|---|---|
+| The tree's flash-attention operator tests, the gather test | 4,822 pass; 90/90 |
+| Attention probe at each config's shapes, window and micro-batch (branch `cuda-attention`'s gate) | within 0.02 of the truth for all ten configs: muse (131,072 keys; worst 0.0009), qwen3.8 (262,144; 0.0013), its tensor and translate variants, ovis, paddle (two), Inkling 2 Mini (two; the biased shape too) |
+| The same probe on `fork-b11372`, muse's shape | 39 of 200 readings off: 0.50 of the right answer at 32,768 keys and 512 rows, 0.125 at 131,072; already 0.974 at 8,192 |
+| `--ppl-gate` (ouro computes what the tree's own tool computes) | equal on every digit, four models. Against `fork-b11372`: perplexity -0.28 % to +0.65 %; one stream reads 2,048 tokens +3 % to +17 % faster (muse -1.9 %) and writes +1 % to +7 % faster |
+| `--stream-gate` | plain arms identical (muse, qwen3.8); muse's and Inkling's session arms identical over 64 tokens; drafted against undrafted passes |
+| `--parity` muse, qwen3.8 tensor (against `fork-b11372-gather`) | pass; every functional check holds on both sides |
+| `--parity` qwen3.8 | the candidate's side has no failed check in two runs; the old bundle's side failed `rollback.history_growth` in one of them, where the provoked degenerate retry happened to complete |
+| `--parity` ovis, paddle, Inkling 2 Mini | FAILED, by the same checks on the old bundle's side: the two OCR models cannot do the chat scenarios (no needle; paddle degenerates on text), Inkling's grammar scenario degenerates on both. Their full-page vision answers are byte-identical between the bundles (1,738 and 879 characters); Inkling's sequential texts were all identical before the tile fix |
+| `--session-history-gate` muse, qwen3.8 | pass (muse's state arm (b) not run, by design, as before) |
+| `--session-history-gate` Inkling 2 Mini | the state arm FAILS, and fails the same way, to the digit, on `upstream-b13358-slots` with today's main line: not the bundle's. It passed on 2026-12-16; owed its own look |
+| `--draft-scheme` muse, old then new, the machine quiet | end to end 84.6 -> 90.4 tok/s at one stream, 120.0 -> 134.6 at 2, 200.5 -> 238.9 at 4, 263.3 -> 300.0 at 6, 297.8 -> 339.2 at 8, 360.2 -> 406.4 at 12; plain decoding at 8 streams 217.3 -> 303.0. The tool chose `[2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 1]` with `n_max` 2, as it had on the tree of 2026-12-01 |
+
+**What the gates found that is not the kernel.**
+- *The stream gate's plain arm* compared llama-completion's whole stdout, so a model that ended its text inside `--n`
+  tokens read DIFFERENT with every token the same (muse, 26 of 64 tokens, then the tool's " [end of text]"). It
+  reads the tool's output as the session arm does now (`plain_identical`).
+- *Image sizes.* Between the two snapshots upstream lowered the default image cap of two projectors: muse's from
+  3,211,264 pixels (4,096 image tokens) to 802,816 (1,024), and `qwen3vl_merger`'s (OvisOCR2, Qwen 3.5's) from
+  4,194,304 (4,096 tokens) to 2,166,784 (2,116); paddle's is unchanged and gemma's is stated. Unstated, muse read the
+  test page at 1,036 x 756 px and 999 tokens in place of 1,764 x 1,260 and 2,835. `vision_image_max_tokens: 4096` is
+  now stated in `muse-glimmer-30b-cuda`, `ovis-ocr2` (its 3060 variant inherits it) and `qwen3.5-9b-3060-vl`; with it
+  both bundles read the page at the same size. At that size the first vision request on the new bundle takes
+  2,930 MiB on muse's CUDA1 (3,492 recorded on October's) and 650 MiB for ovis (654): the recorded figures stand. The
+  texts at one size still differ between the trees: muse in wording (both name the eleven columns), and ovis writes
+  `<img src="images/bbox_...">` for three small figures where October's tree wrote a sentence about each.
+
+**The 3060** (Debian 13, a Ryzen 9 5900X, no build tools). Built on the rig as before, tree
+`/mnt/rockolmo2/build/ouro_trees/plain-b13358-deb13`, with ONE CHANGE TO THE RECIPE: `-DGGML_NATIVE=OFF` with
+`GGML_SSE42`, `AVX`, `AVX2`, `FMA`, `F16C` and `BMI2` on. The recipe had compiled the CPU library for the machine it
+is built on, a 13900KF, whose AVX-VNNI and GFNI the Ryzen lacks: the tree's test binary died there with "Illegal
+instruction". The two Debian bundles in service hold the same instructions (`vpdpbusd` and `gf2p8affineqb`, 379 uses
+in `fork-b11372-deb13`, 519 in `upstream-b13358-slots-deb13`) and have run only because every layer is on the card.
+The new libraries have none, need at most GLIBC_2.38 and GLIBCXX_3.4.32, and are installed as
+`~/llmvp_backends/plain-b13358`. On its card (records `~/tmp/default_advance_20261226/` there):
+- the tree's flash-attention operator tests pass (132 s);
+- the attention probe is within 0.001 of the truth for Qwen 3.5 (to 73,728 keys), paddle, ovis and gemma's sliding
+  layers; on `fork-b11372` Qwen 3.5's shape is off in 75 of 240 readings (0.33 of the right answer at its 49,152
+  window from 256 rows), paddle's in 39, ovis's in 13. Gemma's full layers (512/512) are not covered by the fix and
+  read as before (0.67 at 49,152 keys from 128 rows); the operator declined a cap on the rows there, 2026-12-25: "I
+  don't think the speed loss is worth the relatively small difference in attention correctness";
+- the plain stream gate is identical for gemma and Qwen 3.5. It had never run there (the gate gives the tree's tool
+  only its own directory as a library path): the CUDA runtime's libraries were linked beside the tool for the run;
+- parity passes for `gemma-4-12b-3060`, its vision variant (the vision answer identical), `qwen3.5-9b-3060` and its
+  vision variant (whose answer differs: the image came in smaller, the cap not yet stated there); the session-history
+  gate passes for gemma and Qwen 3.5; ovis's vision answer is identical; paddle's differs in one table token, where
+  the new bundle writes the header's empty span as OvisOCR2 reads it on the same page;
+- 40,960 prompt tokens: gemma 42.0 -> 40.1 s, Qwen 3.5 28.4 -> 25.8 s; 128 tokens written at that depth: 32.7 ->
+  36.8 and 39.3 -> 41.2 tok/s. The attention operation alone costs more with float sums (Qwen 3.5's 256/256:
+  +26 % at 73,728 keys and 512 rows); the newer tree more than pays for it;
+- the first vision request stays within every recorded figure.
+The gates there need `OURO_CUDA_LIBS` set to the two runtime directories (the service only sets `LD_LIBRARY_PATH`).
+
+**Not moved.** `qwen3.8-27b-cuda-tensor` still names `fork-b11372-gather`: it is the paused polish arm's config, and
+the operator's word on that arm was "no intervention"; its parity and attention gate on the new bundle pass. The Mac
+keeps its own default (Metal sums in float, and the 2026-12-15 build ran Inkling's attention on the CPU there). The
+streaming bundles are a separate rebuild. The attention gate's record beside a bundle and the boot's refusal without
+one are on branch `cuda-attention`, not merged.
+
+**Configs.** `inkling-2-mini-26b-a3-cuda` no longer names a bundle; the two `upstream-b12902` arms of 2026-12-11
+are removed with their bundle; the archive's MiMo Flash record names `moe-stream-ds41` in place of the deleted
+`moe-stream`; muse's scheme and image cap as above.

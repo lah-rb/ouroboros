@@ -97,6 +97,11 @@ model:
   # unlogged, the encoder's growth at the image: 318 MiB alone) and 654 after the second, nothing on CUDA1
   # (the 3060 measured 650 / 656). Record: dev/vision_cost/results_rig_20261221/ovis-ocr2.json.
   vision_first_request_bytes: {batched: {0: 685768704}}
+  # THE IMAGE CAP IS STATED since 2026-12-26, when the rig's default bundle moved to a newer llama.cpp (plain-b13358,
+  # upstream of 2026-12-15): that tree's default for this projector is 2,166,784 pixels (2,116 image tokens), where the
+  # tree before it (fork-b11372, 2026-10-03) read up to 4,194,304 (4,096 tokens). With 4,096 stated both trees read
+  # the test page at 1,760 x 1,280 px, 2,200 tokens (dev/llama_bindings/RESULTS.md, "One plain bundle").
+  vision_image_max_tokens: 4096
   vision_image_roots:
     - "~/corpora"
     - "~/ouroboros-runs"

@@ -248,7 +248,12 @@ model:
   # The variant's own stem (configs/README.md, Per-machine settings).
   name: "inkling-2-mini-26b-a3-cuda"
   path: /mnt/rockolmo2/inkling-2-mini/Inkling-2-Mini-APEX-I-Balanced.gguf
-  ouro_bundle: upstream-b13358-slots
+  # No ouro_bundle since 2026-12-26: the machine's default bundle serves this file. Until then it named
+  # upstream-b13358-slots (upstream b13358 plus the slot-placement commit), the one bundle that knew the architecture.
+  # The rig's default is now built from that same snapshot with that commit (plain-b13358; dev/llama_bindings/RESULTS.md,
+  # "One plain bundle"), and its tile kernel joins the key tiles' sums in float: on upstream-b13358-slots the four
+  # global layers read 0.33 of the right answer at 124,928 keys from two rows on, 0.08 from 128. Before that change
+  # parity against upstream-b13358-slots gave every sequential text identical.
   # The shared pool, and one stream may use all of it (SIZING above).
   n_ctx: 114688
   # The base's probe ceiling was measured on the Mac (unified memory, 2026-12-20); it says nothing about these

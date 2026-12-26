@@ -47,7 +47,10 @@ model:
   n_ubatch: 512
   swa_full: false
   llama_backend: ouro
-  ouro_bundle: moe-stream
+  # Measured on bundle moe-stream, the first streaming bundle (2026-12-01), which was deleted on 2026-12-26 with the
+  # other superseded bundles (the operator). The line names its successor so that the file still names a bundle that
+  # exists; nothing above was measured on it.
+  ouro_bundle: moe-stream-ds41
   moe_stream: true
   moe_stream_slots: 58  # S6: 32 -> 9.6, 48 -> 12.2, 58 -> 13.1 tok/s generation at 112k
   moe_stream_io_threads: 8
