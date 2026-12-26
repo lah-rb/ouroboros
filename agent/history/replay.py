@@ -74,6 +74,11 @@ def plan_replay(agent_dir: str, ref: str, *, flatten_session: bool = False) -> d
         raise ValueError(
             f"turn {turn['turn_id']} has no recorded prompt (its run recorded metrics only)"
         )
+    if turn.get("purpose") == "vision_inference":
+        raise ValueError(
+            f"turn {turn['turn_id']} is a vision call: its row holds the prompt and "
+            "not the image, and the prompt alone asks something else"
+        )
     is_session = (
         bool(turn.get("session_id")) or turn.get("purpose") == "session_inference"
     )

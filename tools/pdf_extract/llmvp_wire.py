@@ -135,6 +135,8 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
         imageCount
         visionModel
         decodeMs
+        tokenRecord { path sha256 tokens }
+        noTokenRecord
     }
 }
 """

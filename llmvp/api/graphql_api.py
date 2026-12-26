@@ -999,8 +999,9 @@ class VisionCompletionResponse:
     # 2026-12-04), and 0 when the content channel was forced.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
-    # Why there is no token record: an image's rows have no token id, so an
-    # image request never has one.
+    # See CompletionResponse. An image's rows have no token id, so an image
+    # request has the reason, never the reference.
+    token_record: Optional[TokenRecord] = None
     no_token_record: Optional[NoTokenRecord] = None
 
 
@@ -1972,6 +1973,8 @@ class Mutation:
             # mutation was the odd one out; both 2026-08-16 head-swap probes
             # ran through it and measured the default head at every "level".
             effort=effort,
+            request_id=request.request_id,
+            asked_by=_asked_by(request),
         )
         return _completion_response(outcome, request.max_tokens)
 
@@ -2018,6 +2021,7 @@ class Mutation:
             vision_model=outcome.vision_model,
             handler=outcome.handler,
             decode_ms=outcome.decode_ms,
+            token_record=_token_record(outcome.token_record),
             no_token_record=outcome.no_token_record,
             requested_effort=getattr(outcome, "requested_effort", None),
             effort_point=getattr(outcome, "effort_point", None),

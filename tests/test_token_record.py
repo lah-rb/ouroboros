@@ -288,7 +288,8 @@ def test_a_vision_call_is_a_turn_that_says_why_it_has_no_record(tmp_path):
         raise AssertionError("another request's thinking")
 
     fx._get_inference = lambda domain="": Server()
-    fx.emit_trace, fx.fetch_thinking, fx.capture_thinking = emit, no_thinking, True
+    fx.emit_trace, fx.fetch_thinking = emit, no_thinking
+    assert fx.capture_thinking
 
     async def ask():
         return await fx.run_vision(
@@ -308,6 +309,9 @@ def test_a_vision_call_is_a_turn_that_says_why_it_has_no_record(tmp_path):
         "purpose": "vision_inference", "mission_id": "m1", "step": "look", "prompt_content": "What is this?",
         "response_content": "a map", "model": "m", "effort": 0, "max_tokens": 50, "generated_tokens": 3,
         "token_record_absent": "IMAGE", "token_record_path": None}  # fmt: skip
+    # the row has no image, so the call cannot be asked again from it
+    with pytest.raises(ValueError, match="vision call"):
+        replay(str(tmp_path / "ws"), row["turn_id"])
 
 
 # ── who asked ────────────────────────────────────────────────────────────────

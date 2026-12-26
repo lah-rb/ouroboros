@@ -355,7 +355,10 @@ class LocalEffects:
                 or getattr(result, "tokens_generated", 0)
                 or 0
             )
-            if self.capture_thinking and generated > 0:
+            # A vision call carries no id to ask by (_request_identity), and the
+            # server's most recent generation may be another request's.
+            asked_by_id = purpose != "vision_inference"
+            if self.capture_thinking and generated > 0 and asked_by_id:
                 # Correlate on the session id for session turns and the
                 # client-minted request id for stateless calls; fall back to
                 # "the most recent generation" only when the id yields nothing.
@@ -1742,6 +1745,24 @@ class LocalEffects:
                 else f"{len(result.text or '')} chars"
             ),
             start,
+        )
+        await self._record_turn(
+            result,
+            prompt=prompt,
+            wall_ms=(time.monotonic() - start) * 1000,
+            config_overrides={
+                k: v
+                for k, v in (
+                    ("model", model),
+                    ("max_tokens", max_tokens),
+                    ("temperature", temperature),
+                    ("effort", effort),
+                )
+                if v is not None
+            },
+            purpose="vision_inference",
+            endpoint=self._endpoint_for(domain),
+            domain=domain,
         )
         return result
 

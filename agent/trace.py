@@ -317,7 +317,8 @@ class InferenceCall(TraceEvent):
     # What the step asked for, verbatim ("t*0.1", "0.3"); "" = nothing asked.
     temperature_requested: str = ""
     max_tokens: int = 0
-    # "step_inference" | "session_inference" | "action_inference" | "replay"
+    # "step_inference" | "session_inference" | "action_inference" |
+    # "vision_inference" (the image is not in the row) | "replay"
     purpose: str = ""
     thinking_content: str = ""  # Chain-of-thought from thinking models
     prompt_content: str = ""  # Full rendered prompt (when --trace-prompts)

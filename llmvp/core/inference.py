@@ -2961,6 +2961,7 @@ async def _run_vision_batched(
                     vision_model=mcfg.name,
                     handler="batched-engine",
                     decode_ms=round((_time.time() - t0) * 1000.0, 1),
+                    token_record=getattr(instance, "_last_token_record", None),
                     no_token_record=getattr(instance, "_last_no_record", None),
                 )
             except DegenerateGenerationError:
@@ -3032,7 +3033,8 @@ class VisionOutcome:
     # CompletionOutcome). None/None when the request asked for no effort.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
-    # Why there is no token record: an image request never has one.
+    # See CompletionOutcome: an image request's is always the reason.
+    token_record: Optional[TokenRecordRef] = None
     no_token_record: Optional[NoRecord] = None
 
 
