@@ -302,6 +302,10 @@ KNOBS: dict[str, Knob] = {
     "OUROBOROS_RUNS": _k(
         str, "~/ouroboros-runs", MACHINE, "Where run artefacts live (tier arms, chat state, blind panels); never /tmp."
     ),
+    "OUROBOROS_FLIGHTS": _k(
+        str, "~/tier_flights", MACHINE,
+        "Where the judging flights' packets and keys/ live; `mission clean` searches the keys.",
+    ),
     "OURO_LLMVP": _k(
         str, None, MACHINE, "The LLMVP GraphQL endpoint the benchmark adapters use; unset = the agent's default."
     ),

@@ -44,8 +44,8 @@ NOT RECORDED. A request without a record writes no file. NoRecord says why, in t
 count by reason in health. An image's rows are embeddings: they have no token id, so a prompt that holds one cannot be
 told, and its request is not recorded.
 
-NOTHING DELETES A RECORD but the operator's own command, at a mission's clean-up: `ouroboros.py history records
---delete`, on the serving host (agent/history/records.py). The server never does (the operator, 2026-12-25: "deleted
+NOTHING REMOVES A RECORD but the operator's own command, at a mission's clean-up: `ouroboros.py mission clean`, on
+the serving host (agent/cleanup/). The server never does (the operator, 2026-12-25: "deleted
 alongside and mission clean up, not reaped in anyway").
 
 THE COUNT. ``generated`` is the reply's generated token count, and it equals the rows, less the end-of-generation

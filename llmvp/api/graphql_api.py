@@ -832,7 +832,7 @@ class TokenRecords:
     """The token records under this server's logging.directory: the files and
     bytes there and the day of the oldest (YYYYMMDD, null with no file), as
     found at boot plus those written since; the server deletes none
-    (`ouroboros.py history records --delete` does, a mission at a time). And
+    (`ouroboros.py mission clean --delete` does, a mission at a time). And
     the requests this server kept no record of since boot, by reason. ``bytes``
     is a float: a GraphQL Int ends at 2 GB."""
 

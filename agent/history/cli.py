@@ -5,7 +5,7 @@
     history show <turn> --tokens [--range A:B] [--rank-above N] [--prob-below P] [--top K]
     history diff <turn|commit>
     history rollback --to <turn> [--to-commit SHA] [--dry-run] [--keep-mission-state]
-    history records [--mission ID] [--delete [--even-changed]]
+    history records [--mission ID] [--agent-dir DIR]
     history replay <turn> [--model M] [--n K] [--flatten-session]
     history compact [--run R]
     history gc
@@ -21,7 +21,6 @@ import argparse
 import asyncio
 import os
 import sys
-from contextlib import nullcontext
 from typing import Any
 
 from agent.cli_common import resolve_working_dir, working_dir_parser
@@ -157,33 +156,18 @@ def _show_tokens(turn: dict, args: argparse.Namespace) -> None:
 
 
 def _records(args: argparse.Namespace) -> None:
-    """The mission's token records on the serving host: listed, and with
-    --delete deleted (agent/history/records.py)."""
+    """The mission's token records on the serving host, listed
+    (agent/history/records.py); `mission clean` is what removes them."""
     from agent.history import records as R
 
-    kept = getattr(args, "agent_dir", None)
-    agent_dir = kept or _agent_dir(args)
+    agent_dir = getattr(args, "agent_dir", None) or _agent_dir(args)
     if not reader.has_history(agent_dir):
         print(f"No history at {agent_dir}/history/")
         sys.exit(1)
-    delete = bool(getattr(args, "delete", False))
-    even_changed = bool(getattr(args, "even_changed", False))
-    if even_changed and not delete:
-        print("--even-changed goes with --delete")
-        sys.exit(1)
-    # a preserved .agent has no mission running in it
-    lock = cli_lock(_working_dir(args)) if delete and not kept else nullcontext()
-    try:
-        with lock:
-            found = R.find_records(agent_dir, getattr(args, "mission", None))
-            print(R.format_records(found))
-            if delete:
-                print(R.format_deletion(*R.delete_records(found, even_changed)))
-            elif found:
-                print(R.format_dry_run(found))
-    except HistoryLocked as e:
-        print(f"Error: {e}")
-        sys.exit(1)
+    found = R.find_records(agent_dir, getattr(args, "mission", None))
+    print(R.format_records(found))
+    if found:
+        print("this only lists; `ouroboros.py mission clean` archives or deletes them")
 
 
 # ── diff ──────────────────────────────────────────────────────────────
@@ -444,7 +428,7 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
     rec = sub.add_parser(
         "records",
         parents=wd,
-        help="A mission's token records on the serving host: list them; --delete deletes them",
+        help="List a mission's token records on the serving host (`mission clean` removes them)",
     )
     rec.add_argument("--mission", help="Only this mission id (default: every one here)")
     rec.add_argument(
@@ -452,18 +436,6 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
         dest="agent_dir",
         help="A preserved .agent directory, in place of a workspace's",
     )
-    rec.add_argument(
-        "--delete",
-        action="store_true",
-        help="Delete the files listed as here (without it nothing is deleted)",
-    )
-    rec.add_argument(
-        "--even-changed",
-        dest="even_changed",
-        action="store_true",
-        help="With --delete: also the files that no longer match their sha256",
-    )
-
     diff = sub.add_parser(
         "diff", parents=wd, help="Files a turn (or one commit) changed"
     )

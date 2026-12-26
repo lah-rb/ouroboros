@@ -1,22 +1,22 @@
-"""A mission's token records: found, and deleted when the operator cleans the
-mission up (`ouroboros.py history records`, 2026-12-25).
+"""A mission's token records: found and listed (`ouroboros.py history records`,
+2026-12-25).
 
 The records are LLMVP's files on the host that served the calls
-(llmvp/inference/token_record.py), and THIS IS THE ONE THING THAT DELETES THEM:
-the server never does ("deleted alongside and mission clean up, not reaped in
-anyway"). So it runs on that host, at the operator's word, and by default only
-lists.
+(llmvp/inference/token_record.py). NOTHING HERE DELETES ONE, and the server never
+does ("deleted alongside and mission clean up, not reaped in anyway"): the one
+thing that removes them is `ouroboros.py mission clean`, whose token-record
+holder reads this listing (agent/cleanup/holders.py).
 
 A mission's records are the ones its turns refer to, and beside them the ones no
 turn does: a cancelled call's, whose reply never said where its file is. Those
 are found in the day indexes of the same folders, by the mission's id.
 
-WHAT MAY BE DELETED. The history lies in the workspace a model writes in, so a
+WHAT MAY BE REMOVED. The history lies in the workspace a model writes in, so a
 reference is not trusted to name a record: only a regular file (no link) with
 the name the server gives one, in a day's folder of a token_records folder, and
 readable as a record of this mission. Everything else is "foreign" and is never
 touched. A file whose sha256 is not its reference's is "changed", and stays
-unless the operator says otherwise. Folders, indexes and turns stay as they are.
+unless the operator says otherwise. Folders and indexes stay as they are.
 """
 
 from __future__ import annotations
@@ -120,22 +120,26 @@ def find_records(agent_dir: str, mission: Optional[str] = None) -> list[Record]:
     return list(found.values())
 
 
-def delete_records(found: list[Record], even_changed: bool = False) -> tuple:
-    """Delete the files ``found`` lists as here (and the changed ones, when told
-    to): (deleted, refused with why)."""
-    deleted, refused = [], []
-    for r in found:
-        if r.state == HERE or (r.state == CHANGED and even_changed):
-            try:
-                os.unlink(r.path)
-                deleted.append(r)
-            except OSError as e:
-                refused.append((r, str(e)))
-        elif r.state == CHANGED:
-            refused.append((r, "its sha256 is not the turn's; --even-changed takes it"))
-        elif r.state == FOREIGN:
-            refused.append((r, "not a token record of this mission"))
-    return deleted, refused
+def records_by_index(root: str, mission: str) -> list[Record]:
+    """The records of ``mission`` that the day indexes under ``root`` (a
+    token_records folder) name: what the serving host knows by itself, without
+    the mission's history."""
+    found = []
+    for e in llmvp_lib("inference/token_record").read_index(root):
+        if e["mission_id"] == mission:
+            state, size = _state(e["path"], e["sha256"], "", {mission})
+            found.append(
+                Record(
+                    e["path"],
+                    e["sha256"],
+                    e["tokens"],
+                    state,
+                    size,
+                    f"turn {e['turn_id']}" if e["turn_id"] else "no turn",
+                    "",
+                )
+            )
+    return found
 
 
 # ── text ──────────────────────────────────────────────────────────────
@@ -171,17 +175,6 @@ def format_records(found: list[Record]) -> str:
                 f"{state}: {_files(mine) if mine[0].bytes else len(mine)}"
                 + (f", served by {', '.join(hosts)}: list them there" if hosts else "")
             )
-    return "\n".join(lines)
-
-
-def format_dry_run(found: list[Record]) -> str:
-    here = [r for r in found if r.state == HERE]
-    return f"nothing deleted; --delete would delete {_files(here)}: the ones listed as here"
-
-
-def format_deletion(deleted: list, refused: list) -> str:
-    lines = [f"deleted {_files(deleted)}"]
-    lines += [f"refused {r.path}: {why}" for r, why in refused]
     return "\n".join(lines)
 
 

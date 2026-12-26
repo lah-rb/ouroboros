@@ -29,7 +29,7 @@ def llmvp_endpoint() -> str:
 
 def _say_what_records_stay(agent_dir: str) -> None:
     """The mission's workspace is about to be removed, and its token records are
-    files of the server's: say what is left there and what lists and deletes it.
+    files of the server's: say what is left there and what lists and removes it.
     Nothing here deletes one (the operator, 2026-12-25)."""
     from agent.history.records import summary
 
@@ -40,7 +40,7 @@ def _say_what_records_stay(agent_dir: str) -> None:
         return
     if left:
         log.info(
-            "%s; list or delete them: ouroboros.py history records --agent-dir %s",
+            "%s; list, archive or delete them: ouroboros.py mission clean --agent-dir %s",
             left,
             agent_dir,
         )

@@ -2045,9 +2045,9 @@ generation:
   # and the texts of the ids used. Health's tokenRecords says how many files
   # and bytes there are and how old the oldest is.
   # NOTHING DELETES THEM BUT ONE COMMAND, the operator's, at a mission's
-  # clean-up: `ouroboros.py history records --working-dir <mission>` lists the
-  # mission's records and `--delete` deletes them, on the serving host. The
-  # server never does.
+  # clean-up: `ouroboros.py mission clean --working-dir <mission>` lists all the
+  # mission left, its records on this host among it, and archives (--archive
+  # DIR) or deletes (--delete) them. The server never does.
   # COVERS text completions and session turns, drafted and grammar-held ones,
   # and each round of a tool reply. An image request is not recorded (its rows
   # have no token id): no file, a count in health, and the reply says why

@@ -55,6 +55,7 @@ These norms apply to AI-directed changes as much as to human ones. If a change a
 | Resolver logic (rule resolver) | `agent/resolvers/` | |
 | The agent loop / tail calls | `agent/loop.py`, `agent/tail_call.py` | |
 | Mission CLI commands | `ouroboros.py` | |
+| What a mission leaves and its removal (`mission clean`) | `agent/cleanup/` | `agent/cleanup/holders.py` (the registry) |
 | Mission YAML config | `agent/mission_config.py` | `ouroboros.py` |
 | Chat server (middle-manager chat) | `agent/chat_server.py` + `chat.html` | `flows/chat/`, `missions/chat_demo.yaml` |
 | Runtime tracing / trace events | `agent/trace.py`, `agent/trace_cli.py` | |
@@ -102,6 +103,7 @@ uv run ouroboros.py mission reopen  [--working-dir /path]  # re-activate a compl
 uv run ouroboros.py mission abort   [--working-dir /path]
 uv run ouroboros.py mission message "text" [--working-dir /path]
 uv run ouroboros.py mission history [--working-dir /path]
+uv run ouroboros.py mission clean [--working-dir /path] [--archive DIR | --delete]   # list, move away or destroy all a mission left
 uv run ouroboros.py mission knobs set NAME VALUE [--working-dir /path]   # a run knob, live
 uv run ouroboros.py mission fleet set-role ROLE KEY VALUE [--working-dir /path]  # a role, live
 uv run ouroboros.py knobs [--working-dir /path] [--json]  # every knob, its value now and its source
@@ -120,6 +122,14 @@ uv run ouroboros.py knobs [--working-dir /path] [--json]  # every knob, its valu
 | `--llmvp-endpoint` | LLMVP GraphQL endpoint URL |
 
 When `--mission_config` is combined with CLI flags, CLI flags win.
+
+**`mission clean`** is the only command that removes a mission's state. With no flag it lists what the mission
+holds (workspace files, `.agent`, the server's token records and runaway captures) and what cites it, and touches
+nothing. `--archive DIR` moves all of it into one dated directory with a manifest; `--delete` destroys it. It refuses
+a running mission (never overridable), and a changed, shared or cited one until the flag it names is given. Files in
+a directory that was not empty when the mission was made in it are never taken. The receipt is
+`<OUROBOROS_RUNS>/mission_clean_receipts.jsonl`. **A store that keeps new state for a mission registers it in
+`agent/cleanup/holders.py`**; `tests/test_mission_clean_registry.py` fails until it does.
 
 ### Chat Server (middle manager)
 

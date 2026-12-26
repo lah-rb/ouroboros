@@ -10,6 +10,7 @@ Usage:
     uv run ouroboros.py mission abort [--working-dir /path]
     uv run ouroboros.py mission message "text" [--working-dir /path]
     uv run ouroboros.py mission history [--working-dir /path]
+    uv run ouroboros.py mission clean [--working-dir /path] [--archive DIR | --delete]
 """
 
 from __future__ import annotations
@@ -106,12 +107,15 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
 
     if pm.mission_exists():
         print(f"Error: Mission already exists at {pm.agent_dir}/mission.json")
-        print("  Use 'mission abort' first, or delete .agent/ to start fresh.")
+        print(
+            "  To start fresh, move it away first: "
+            f"ouroboros.py mission clean --working-dir {working_dir} --archive DIR"
+        )
         sys.exit(1)
 
-    pm.init_agent_dir()
-
+    # before .agent is made: the config records what the directory held
     config = mission_config_for(merged, working_dir)
+    pm.init_agent_dir()
 
     mission = MissionState(objective=objective, principles=principles, config=config)
 
@@ -1311,6 +1315,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         _here("cmd_mission_history"),
     )
+
+    # mission clean (agent/cleanup/)
+    from agent.cleanup.cli import add_clean_parser
+
+    add_clean_parser(mission_sub, wd)
 
     # ── history subcommand ────────────────────────────────────────
     from agent.history.cli import add_history_parser
