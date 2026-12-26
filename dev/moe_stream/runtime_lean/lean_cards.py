@@ -94,6 +94,7 @@ class Loaded:
             over |= {"moe_stream_split_follow": False} if cfg.model.moe_stream_split else {}
             over |= {"n_ctx": n_ctx} if n_ctx else {}
             over |= {"moe_stream_slots": a.slots} if a.slots else {}
+            over |= getattr(a, "over", None) or {}  # another script's own (kimi_shape/rehearsal_cards.py)
             for k, v in over.items():
                 print(f"override (in memory): model.{k}: {getattr(cfg.model, k)} -> {v}")
             cfg = cfg.model_copy(update={"model": cfg.model.model_copy(update=over)})

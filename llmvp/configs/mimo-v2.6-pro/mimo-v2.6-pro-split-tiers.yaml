@@ -1,0 +1,43 @@
+# A MEASUREMENT, NOT A SERVED MODEL: MiMo-V2.6-Pro with its experts in the tiers Kimi K3.1 Pro would have them in, and in
+# Kimi's proportions (the operator, 2026-12-26: "test Mimo on this plan"). It is slower than every other MiMo config on
+# purpose. Do not run an arm on it. dev/moe_stream/kimi_shape/REHEARSAL.md has the figures, where they come from and what is
+# expected; rehearsal_cards.py beside it runs them.
+#
+# A layer's 384 experts: 2 slots on the cards, 27 in the rig's memory (34.8 GiB, evaluated by its CPU, following the
+# text), 25 on average on the Mac (32.2 GiB: a placement file of its own, so the member is started again for it), and the
+# other 330 on the drive. Split by layers over the cards, since Kimi's architecture is refused tensor split.
+#
+# NOT RUN when this was written (2026-12-26): no bundle has the tiers yet, and the boot refuses every other by name.
+extends: mimo-v2.6-pro-split-iq4xs-lean05
+model:
+  name: "mimo-v2.6-pro-split-tiers"
+  split_mode: layer
+  tensor_split: [1.0, 1.0]
+  moe_stream_slots: 2
+  moe_stream_host_gib: 34.8  # 27 slots a layer are 34.79
+  moe_stream_prompt_slots: 2  # they are the layer's own card slots, lent for a micro-batch
+  # one micro-batch sweeps a layer's experts once whatever its size
+  n_batch: 4096
+  n_ubatch: 4096
+  moe_stream_split_placement: ./split_placements/mimo-v2.6-pro-rl-iq4xs-im.517000d07a77.32g.json
+  # the base's 19 knobs (`extends` replaces the map whole), three of them changed
+  ouro_env:
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
+    GGML_META_PARALLEL_SET: "1"
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "3"  # the read-ahead's pool; 96 would hide the drive, which this shape stands on
+    LLAMA_MOE_STREAM_PACKED: "/mnt/stream/mimo-v2.6-pro-rl-pack3"
+    LLAMA_MOE_STREAM_PREFETCH: "2"
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    LLAMA_MOE_STREAM_HINT_ONECOPY: "1"
+    LLAMA_MOE_STREAM_HINT_TOPK: "1"
+    GGML_META_GRAPH_CACHE: "1"
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "0"  # both are for two cards' partial sums, which a layer split does not have
+    LLAMA_MOE_STREAM_WAVE_DEFER: "0"

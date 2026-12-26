@@ -515,6 +515,7 @@ SPLIT_VARIANTS = (
     "mimo-v2.6-pro/mimo-v2.6-pro-split-iq4xs-lean1.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-split-lean1.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-split-iq4xs-lean1-196k.yaml",
+    "mimo-v2.6-pro/mimo-v2.6-pro-split-tiers.yaml",
     "mimo-v2.6-pro/mimo-v2.6-pro-split-lean1-164k.yaml",
 )
 #: the example's placement file, relative to the LLMVP directory (core.config.BASE_DIR): both machines' checkouts

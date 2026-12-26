@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""The arithmetic behind REHEARSAL.md: MiMo's logged routing replayed through the rehearsal's tiers. CPU only, no model is loaded.
+
+    replay.py place  --logs DIR --model GGUF --out P.json          the member's smaller placement, ranked at the rig's slots together
+    replay.py tiers  --logs DIR --model GGUF --placement P.json --today T.json [--out tiers.json]
+    replay.py sweep  --logs DIR --placement P.json                 distinct experts a layer in a micro-batch
+
+What is replayed is split/placement.py's ``simulate`` (the loader's own slot rule, held to the rig's counters on 2026-12-22): the card
+and host slots are ONE store of CARD + HOST slots here, because which of the two holds an expert changes who computes it and not
+whether the drive is read. The lean is open loop: the logged inputs are the exact run's.
+
+THE CLOCK (``layer_ms``), from the measured facts in PLAN.md. A layer's three tiers work side by side, so a layer costs the slowest:
+    the member       0.76 + 0.31 + 0.054 n ms (rung 2b, at a pace of a few ms between layers)
+    the host's CPU   0.08 + 0.36 n ms for the experts it holds, and for each it waits for
+    the drive        FIRST + EACH x misses ms: read, decoded on a card, copied back
+and a token adds REST ms for what is not experts. FIRST, EACH and REST are not measured in this shape: SPEEDS gives a low, a middle and a
+high guess of them, and the registered band is what they span.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "split"))
+import placement as P  # noqa: E402
+import rung1d as D  # noqa: E402
+
+CARD, HOST, MEMBER = 2, 27, 25
+RIG = CARD + HOST
+#: texts no placement was ranked on: rung1d.TESTS that have logits and are long enough to score
+TEXTS = ("lean_code2", "lean_prose2", "wiki", "mineral_long")
+WARM = 256  # tokens that fill the slots before anything is counted
+#: name -> (FIRST, EACH, REST) in ms. EACH: 18.17 MB packed at 14 GB/s is 1.30 (the drive alone, both cards decoding); 20.05 MB raw
+#: back over one card's link at 12 GB/s is 1.67 (a layer split, one card at a time). REST: 37 under tensor split; a layer split has
+#: the cards' 24 ms one after the other.
+SPEEDS = {"fast": (0.4, 1.30, 40.0), "middle": (0.7, 1.67, 50.0), "slow": (1.2, 2.2, 62.0)}
+#: today's shape by the same clock: a load from the RAM cache or the drive is 0.725 ms of link (rung1d.WINDOW)
+_ROUTER = None
+
+
+def layer_ms(misses, member, host, first, each):
+    turn = np.where(member > 0, 1.07 + 0.054 * member, 0.0)
+    cpu = np.where(host + misses > 0, 0.08 + 0.36 * (host + misses), 0.0)
+    drive = np.where(misses > 0, first + each * misses + 0.36, 0.0)  # its last expert is computed after it arrives
+    return np.maximum.reduce([turn, cpu, drive])
+
+
+def replay(job) -> dict:
+    global _ROUTER
+    path, model, held, slots, lean, ram = job
+    log = P.read_log(path)
+    n_l = len(log.layers)
+    kw = {}
+    raw = np.memmap(path.with_suffix(".logits"), np.float16, "r").reshape(-1, log.n_expert)[-len(log.layer) :]
+    if _ROUTER is None:
+        _ROUTER = P.read_router(P.read_model(model), log.layers)
+    if lean == "resident":
+        return resident(log, raw, held, slots)
+    if lean:
+        kw = dict(lean=lean, logits=raw.astype(np.float32), router=_ROUTER)
+    rep = P.simulate(log, slots, remote=held, ram_slots=ram, **kw)
+    at = slice(WARM * n_l, None)
+    m, r = rep.loads[at].astype(float), rep.remote[at].astype(float)
+    h = 8 - m - r
+    row = {
+        "text": path.stem, "slots": slots, "lean": lean, "misses": m.mean(), "member": r.mean(), "rig": h.mean(),
+        "drive_a_token": (rep.loads[at].astype(float) - rep.ram_hits[at]).sum() / (len(m) / n_l),
+        "layers_without_a_miss": float((m == 0).mean()),
+    }  # fmt: skip
+    if lean:
+        row["swapped"] = float(rep.swapped[at].mean() / 8)
+        row["kept"] = float(rep.kept[at].sum() / rep.own[at].sum())
+    if ram:  # today's shape
+        row["tok_s"] = {"middle": 1000 / (37 + D.layer_ms(m, r).mean() * n_l)}
+    else:  # the card slots compute one of the rig's hits on average (the two hottest experts); the host the rest
+        host = np.maximum(h - 1, 0)
+        row["tok_s"] = {k: 1000 / (rest + layer_ms(m, r, host, f, e).mean() * n_l) for k, (f, e, rest) in SPEEDS.items()}
+    return row
+
+
+def resident(log, raw, held, slots) -> dict:
+    """The set at hand frozen after WARM exact tokens: what the router is left with."""
+    n_l = len(log.layers)
+    state = {}
+
+    def look(r, li, s):
+        if r == WARM * n_l:
+            state["slots"] = [set(x) for x in s.slot_of]
+
+    P.simulate(log, slots, remote=held, move=look)
+    kept = own = 0.0
+    swapped, n = 0, 0
+    for li, b in enumerate(log.layers):
+        lg = np.asarray(raw[li::n_l][WARM:], np.float32)
+        p = _ROUTER.probs(lg)
+        sel = p + _ROUTER.bias.get(b, 0)
+        mask = np.full(log.n_expert, -np.inf, np.float32)
+        mask[list(state["slots"][li] | set(held.get(b, ())))] = 0
+        a, c = np.argsort(-sel, 1)[:, :8], np.argsort(-(sel + mask), 1)[:, :8]
+        own += np.take_along_axis(p, a, 1).sum()
+        kept += np.take_along_axis(p, c, 1).sum()
+        swapped += sum(len(set(x) - set(y)) for x, y in zip(c.tolist(), a.tolist()))
+        n += a.size
+    return {"text": log.path.stem, "slots": slots, "lean": "resident", "misses": 0.0, "kept": float(kept / own), "swapped": swapped / n}
+
+
+def cmd_place(a) -> None:
+    """rung1d's rule for the served placement, at this shape's slots and budget."""
+    model = P.read_model(a.model)
+    cost = model.expert_bytes()
+    D.SLOTS, D.BUDGET = RIG, MEMBER * sum(cost.values())
+    a.allocation = "uneven"
+    D.cmd_place(a)
+
+
+def cmd_tiers(a) -> None:
+    held, today = D.held_of(a.placement), D.held_of(a.today)
+    paths = [a.logs / f"{t}.routing" for t in TEXTS]
+    leans = (0.0, 0.5, 1.0, "resident")
+    jobs = [(p, a.model, held, RIG, lean, 0) for lean in leans for p in paths]
+    jobs += [(p, a.model, today, 19, lean, 5278) for lean in leans for p in paths]
+    with ProcessPoolExecutor(a.workers) as pool:
+        rows = list(pool.map(replay, jobs))
+    for r, j in zip(rows, jobs):
+        r["shape"] = "today" if j[3] == 19 else "tiers"
+        print(json.dumps(r, default=float), flush=True)
+    a.out.write_text(json.dumps(rows, indent=1, default=float) + "\n")
+
+
+def cmd_sweep(a) -> None:
+    held = {b: set(v) for b, v in D.held_of(a.placement).items()}
+    for ub in (512, 2048, 4096):
+        got = []
+        for path in sorted(a.logs.glob("*.routing")):
+            log = P.read_routing(path, whole=True)
+            n_l = len(log.layers)
+            ids = log.ids.reshape(-1, n_l, log.n_used)
+            for lo in range(0, len(ids) - ub + 1, ub):
+                got.append(np.mean([len(np.unique(ids[lo : lo + ub, li])) for li in range(n_l)]))
+        print(f"{ub}: {len(got)} micro-batches, distinct experts a layer {np.mean(got):.0f} ({min(got):.0f} to {max(got):.0f}) of {log.n_expert}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=("place", "tiers", "sweep"))
+    ap.add_argument("--logs", type=Path, required=True)
+    ap.add_argument("--model", type=Path)
+    ap.add_argument("--placement", type=Path)
+    ap.add_argument("--today", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--workers", type=int, default=8)
+    a = ap.parse_args()
+    {"place": cmd_place, "tiers": cmd_tiers, "sweep": cmd_sweep}[a.what](a)
+
+
+if __name__ == "__main__":
+    main()
