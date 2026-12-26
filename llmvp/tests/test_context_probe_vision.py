@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import struct
+import sys
 import zlib
 from types import SimpleNamespace
 
@@ -171,6 +173,13 @@ def test_a_rung_of_a_projector_model_sends_its_vision_request_first(
     q, sent = _answers(_ANSWERED)
     monkeypatch.setattr(cp, "q", q)
     cfg_path = _config(tmp_path)
+    started: list = []
+
+    def popen(args, **_k):
+        started.append(args)
+        return _Server()
+
+    monkeypatch.setattr(cp.subprocess, "Popen", popen)
     # a name the server resolves to the file stem (model_registry.active_name)
     rung = probe.rung("vis-model.yaml", cfg_path, 4096, vision=True)
     assert (rung.verdict, rung.vision_ok, rung.gens_ok) == ("pass", True, 2)
@@ -179,6 +188,29 @@ def test_a_rung_of_a_projector_model_sends_its_vision_request_first(
     assert 'model: "vis-model"' in work[0], "named as the server names it: the stem"
     assert sum("visionCompletion" in s for s in work) == 1
     assert "n_ctx: 4096" in cfg_path.read_text(), "the rung's n_ctx was written"
+    # the rung's server measures: an attention nobody has proven is said, not refused (2026-12-25)
+    assert started == [
+        [sys.executable, "api/main.py", "--probe-rung", str(os.getpid())]
+    ]
+
+
+def test_a_rung_says_what_its_server_says_of_the_attention(
+    probe, monkeypatch, tmp_path
+):
+    from inference.attention_record import NOTICE
+
+    said: list = []
+    probe.log = said.append
+
+    def popen(args, stdout=None, **_k):
+        stdout.write(f"WARNING ⚠️ {NOTICE}: c: unproven\n")
+        return _Server()
+
+    monkeypatch.setattr(cp.subprocess, "Popen", popen)
+    monkeypatch.setattr(cp, "q", _answers(_ANSWERED)[0])
+    rung = probe.rung("vis-model.yaml", _config(tmp_path), 4096, vision=True)
+    assert rung.verdict == "pass"
+    assert sum(NOTICE in line for line in said) == 1
 
 
 @pytest.mark.parametrize(

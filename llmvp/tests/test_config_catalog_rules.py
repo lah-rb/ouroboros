@@ -15,7 +15,10 @@ files or comes from the new-model guide:
     folder a measurement's mode belongs in). tests/fixtures/mimo-v2.6-pro-split.yaml, the
     example with documentation addresses, takes the served one's place in a copy of the catalog.
 
-The live catalog must break neither. Each rule is shown catching a config built or mutated to break it, on a
+  * R6, each config states its own accepted attention error: model.attention_error_accepted never arrives through
+    `extends` alone (2026-12-25; the coordinating agent's decision, not the operator's).
+
+The live catalog must break none. Each rule is shown catching a config built or mutated to break it, on a
 copy of the catalog in a temporary folder (the real loader reads it: `check_catalog(root)`). archive/ is
 exempt. `llmvp.py --check-configs` runs the same function.
 """
@@ -818,6 +821,48 @@ def test_every_rule_quotes_reference_yaml():
 
 
 # ── what the rules do not read ───────────────────────────────────────────────
+
+
+# ── R6: an accepted attention error is each config's own ─────────────────────
+
+
+def test_r6_catches_an_accepted_error_that_arrives_through_extends(tmp_path):
+    root = tmp_path / "configs"
+    accepts = {"attention_error_accepted": 0.34}
+    base = _local("fam")
+    base["model"] |= accepts
+    _write(root, "fam/fam.yaml", base)
+    _write(root, "fam/fam-inherits.yaml", {"extends": "fam", "model": {"name": "x"}})
+    _write(root, "fam/fam-states.yaml", {"extends": "fam", "model": {"attention_error_accepted": 0.03}})  # fmt: skip
+    _write(root, "fam/fam-repeats.yaml", {"extends": "fam", "model": accepts})
+    _write(root, "fam/fam-none.yaml", {"extends": "fam", "model": {"attention_error_accepted": None}})  # fmt: skip
+    _write(root, "fam/fam-leaf.yaml", {"extends": "fam-states", "generation": {}})
+    _write(root, "experiments/e.yaml", {"extends": "fam", "generation": {}})
+    _write(root, "archive/old.yaml", {"extends": "fam", "generation": {}})
+    _write(root, "plain.yaml", _local("plain"))
+    findings = [f for f in check_catalog(root) if f.rule is Rule.R6]
+    key = "model.attention_error_accepted"
+    assert _found(findings) == {
+        (Rule.R6, rel, key, (key,))
+        for rel in ("fam/fam-inherits.yaml", "fam/fam-leaf.yaml", "experiments/e.yaml")
+    }
+    said = {f.config: f.message for f in findings}
+    assert "0.34" in said["fam/fam-inherits.yaml"] and "from fam" in said["fam/fam-inherits.yaml"]  # fmt: skip
+    assert "from fam-states" in said["fam/fam-leaf.yaml"]
+
+
+def test_r6_catches_the_live_vision_config_without_its_own(tmp_path):
+    root = _copy_live(tmp_path, "gemma-4-12b-3060")
+    assert not [f for f in check_catalog(root) if f.rule is Rule.R6]
+    rel = "gemma-4-12b-3060/gemma-4-12b-3060-vl.yaml"
+    _edit(root / rel, lambda d: d["model"].pop("attention_error_accepted"))
+    assert [f.config for f in check_catalog(root) if f.rule is Rule.R6] == [rel]
+
+
+def test_r6_is_documented_with_whose_decision_it_is():
+    text = " ".join(REFERENCE.read_text().replace("#", " ").split())
+    at = text.index("(rule R6")
+    assert "not the operator's" in text[at : at + 300]
 
 
 def test_archive_is_exempt(tmp_path):

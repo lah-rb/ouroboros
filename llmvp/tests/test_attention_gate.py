@@ -585,7 +585,7 @@ def boot(world, monkeypatch, ouro_test_binding):
     bundle = ouro_test_binding.bundle
     bundle.path = world.bundle
 
-    def load(resident_name="", **model) -> list:
+    def load(resident_name="", asker=ar.Asker.SERVER, **model) -> list:
         loads.clear()
         bundle.manifest = json.loads((world.bundle / "manifest.json").read_text())
         bundle.gpu_devices = lambda: [
@@ -593,7 +593,9 @@ def boot(world, monkeypatch, ouro_test_binding):
             for i, card in enumerate(load.cards)
         ]
         cfg = make_config(model_extra=world.model | model)
-        LlamaCppBackend(cfg, resident_name=resident_name)._create_primary_instance()
+        LlamaCppBackend(
+            cfg, resident_name=resident_name, asker=asker
+        )._create_primary_instance()
         return loads
 
     load.cards = [CARD, CARD]
@@ -957,6 +959,12 @@ def test_one_shape_of_two_that_needs_the_statement_is_enough(world, boot, caplog
     assert "0.5001" in said and "remove" not in said
 
 
+def test_a_biased_failure_is_not_sent_to_a_cap_that_does_not_help():
+    """Measured 2026-12-25: at two rows the kernel already loses."""
+    text = ag.remedy(Shape(128, 128, 24, 8, 124928, False, 1024))
+    assert "extend that one" in text and "two rows already lose" in text
+
+
 def test_the_mac_is_told_nothing_of_a_statement(world, boot, caplog):
     """A config both machines read may need it on the other one."""
     (world.bundle / "lib" / "libggml-cuda.so").unlink()
@@ -1013,6 +1021,123 @@ def test_a_shape_with_no_kernel_is_not_accepted(world, capsys):
     world.set(attention_error_accepted=0.9)
     assert world.gate() == 1
     assert "NOT ACCEPTED" in capsys.readouterr().out
+
+
+# ── who asks: a server or a gate ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def undeclared(monkeypatch):
+    """The process as it starts, and put back: whatever a test declares stays its own."""
+    from inference.backends import factory
+
+    monkeypatch.setattr(factory, "_asker", ar.Asker.SERVER)
+    return factory
+
+
+def test_a_gate_loads_an_unproven_bundle_and_says_so(world, boot, caplog):
+    """The operator, 2026-12-25: "Exempt, with a notice". One line: the bundle, the shape, the window, the rows."""
+    assert boot(asker=ar.Asker.GATE) == [boot.path]
+    (said,) = [r for r in caplog.records if ar.NOTICE in r.getMessage()]
+    assert said.levelname == "WARNING"
+    text = said.getMessage()
+    for word in (
+        "patched",
+        "128/128, 16 query and 1 key heads a card, up to 32,768 keys",
+        "up to 512 rows",
+        CARD,
+        "there is no",
+    ):
+        assert word in text, word
+    assert "\n" not in text and "refused" not in text
+
+
+def test_a_gate_says_nothing_of_a_proven_bundle(world, boot, caplog):
+    world.gate()
+    assert boot(asker=ar.Asker.GATE) == [boot.path]
+    assert not [r for r in caplog.records if ar.NOTICE in r.getMessage()]
+
+
+@pytest.mark.parametrize("why", ["no card", "no shapes", "no record that reads"])
+def test_a_gate_is_told_whatever_it_is_that_is_not_known(world, boot, caplog, why):
+    if why == "no card":
+        boot.cards = []
+    elif why == "no shapes":
+        _gguf(Path(world.model["path"]), _kv("newarch"), _bias((0,)))
+    else:
+        (world.bundle / ar.RECORD_NAME).write_text("{")
+    assert boot(asker=ar.Asker.GATE) == [boot.path]
+    assert len([r for r in caplog.records if ar.NOTICE in r.getMessage()]) == 1
+
+
+def test_a_process_serves_until_it_says_it_measures(undeclared):
+    """What is not declared is a server; a gate's swap and its secondaries are the gate's."""
+    from conftest import make_config
+
+    assert undeclared.create_backend(make_config()).asker is ar.Asker.SERVER
+    undeclared.this_process_is_a_gate()
+    assert undeclared.create_backend(make_config()).asker is ar.Asker.GATE
+    named = undeclared.create_backend(make_config(), resident_name="second")
+    assert named.asker is ar.Asker.GATE
+
+
+@pytest.mark.parametrize(
+    "path, before",
+    [
+        ("onboarding/parity.py", "backend = await _get_backend()"),
+        ("onboarding/slot_sweep.py", "backend = await _get_backend()"),
+        ("onboarding/session_history_gate.py", "self.backend = await _get_backend()"),
+        ("onboarding/draft_scheme.py", "await initialize_server_async()"),
+        ("../dev/batched_vision_mrope/probe.py", "backend = await _get_backend()"),
+        ("../dev/moe_stream/glm53_port/depth_probe.py", "backend = await _get_backend()"),
+        ("../dev/llama_bindings/m4_soak.py", "self.backend = self.call(_get_backend())"),
+        ("../dev/moe_stream/mac_port/llmvp_spec.py", "backend = await _get_backend()"),
+        ("../dev/effort_line/head_swap_session_probe.py", "backend = await _get_backend()"),
+    ],
+)  # fmt: skip
+def test_every_tool_that_measures_in_its_own_process_declares_itself(path, before):
+    """Before its first backend."""
+    source = (LLMVP / path).read_text()
+    assert -1 < source.find("    this_process_is_a_gate()\n") < source.index(before)
+
+
+def test_no_server_path_declares_itself_a_gate():
+    """Only api/main.py may, for a rung of the context probe."""
+    hits = [
+        p.relative_to(LLMVP).as_posix()
+        for d in ("api", "core", "inference", "preprocessing", "training")
+        for p in (LLMVP / d).rglob("*.py")
+        if "this_process_is_a_gate()" in p.read_text()
+    ]
+    assert sorted(hits) == ["api/main.py", "inference/backends/factory.py"]
+
+
+def test_only_the_probe_that_started_it_makes_a_server_a_rung(undeclared, monkeypatch):
+    """`--probe-rung <pid>` holds for the process whose child this server is, so it is no way round the refusal."""
+    import os
+
+    from api import main
+
+    main.declare_rung(None)
+    assert undeclared._asker is ar.Asker.SERVER
+    with pytest.raises(SystemExit, match="--probe-context"):
+        main.declare_rung(os.getppid() + 1)
+    assert undeclared._asker is ar.Asker.SERVER
+    main.declare_rung(os.getppid())
+    assert undeclared._asker is ar.Asker.GATE
+
+
+def test_a_gate_shows_its_workers_notice(tmp_path, capfd):
+    """The worker writes into a log; the line must reach whoever runs the gate, once."""
+    from onboarding._gate import run_worker
+
+    line = f"WARNING ⚠️ {ar.NOTICE}: c: the bundle b is unproven"
+    script = f"print('other'); print({line!r}); print({line!r})"
+    log = tmp_path / "w.log"
+    assert run_worker([sys.executable, "-c", script], log, tmp_path, {}) == 0
+    out = capfd.readouterr().out
+    assert out.count(ar.NOTICE) == 1 and "other" not in out
+    assert log.read_text().count(ar.NOTICE) == 2
 
 
 GEMMA_3060 = {  # keys -> the worst of the four spreads, 128 rows and up, the stock kernel on the 3060, 2026-12-25
