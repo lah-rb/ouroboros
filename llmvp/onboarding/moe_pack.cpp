@@ -56,6 +56,10 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <signal.h>
+#include <sys/prctl.h>
+#endif
 
 static const int    BLOCK = 17, MAXLEN = 12, N_PIECES = 2, GROUP = 32;
 static int          CHUNK_BLOCKS = 32, FORMAT = 1;
@@ -437,6 +441,10 @@ static int read_back(const char * path, bool write, uint32_t layer, uint32_t n_e
 }
 
 int main(int argc, char ** argv) {
+#ifdef __linux__
+    // killed with the run that started it: its files are written again by the next run, which must be alone on them
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
     const bool verify = argc > 1 && strcmp(argv[1], "--verify") == 0, unpack = argc > 1 && strcmp(argv[1], "--unpack") == 0;
     if (verify || unpack) { argv++; argc--; }
     if (argc < 12 || (argc - 8) % 4 != 0) {
