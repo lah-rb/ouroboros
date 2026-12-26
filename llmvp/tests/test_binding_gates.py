@@ -498,6 +498,22 @@ def test_any_gguf_runs_plain_on_the_default_bundles_tree(monkeypatch, tmp_path):
         _resolved("--model-set", "none")
 
 
+def test_the_plain_arm_compares_what_the_tool_generated_not_how_it_ends_a_run():
+    """llama-completion writes " [end of text]" after a text the model ended itself. The plain arm compared its whole
+    stdout, so a model that ended inside --n tokens read DIFFERENT with every token the same (2026-12-26: Muse on the
+    box, 26 of 64 tokens, while gating a new default bundle)."""
+    run, ended = stream_gate.END_OF_RUN, stream_gate.END_OF_TEXT + stream_gate.END_OF_RUN
+    assert stream_gate.plain_identical({"text": " abc" + ended, "rc": 0}, {"text": " abc"})
+    assert stream_gate.plain_identical({"text": " abc" + run, "rc": 0}, {"text": " abc"})
+    assert not stream_gate.plain_identical({"text": " abc" + ended, "rc": 0}, {"text": " abd"})
+    # the mark is the tool's only at the end of its run: inside the text it is text
+    assert not stream_gate.plain_identical({"text": " abc" + stream_gate.END_OF_TEXT + "d" + run}, {"text": " abc"})
+    # a run that did not end as the tool ends one is not a text to compare
+    assert not stream_gate.plain_identical({"text": " abc", "rc": 1}, {"text": " abc"})
+    assert not stream_gate.plain_identical({"error": "llama-completion is missing"}, {"text": " abc"})
+    assert not stream_gate.plain_identical({"text": " abc" + run}, {"error": "the worker died"})
+
+
 # ── --stream-gate --session-config: a session against llama-completion (design s-rollback G3) ─────────────
 
 
