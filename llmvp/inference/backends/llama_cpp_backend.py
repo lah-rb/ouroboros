@@ -762,6 +762,17 @@ class LlamaCppBackend:
 
         return plan(self.config.model)
 
+    def _refuse_a_shape_that_cannot_load(self) -> None:
+        """A streamed shape the loader refuses, said before the load (inference/moe_tiers.py has the conditions)."""
+        if not self.config.model.moe_stream:
+            return
+        from core.resident_models import gpu_devices
+        from inference.moe_tiers import refuse_a_shape_that_cannot_load
+
+        refuse_a_shape_that_cannot_load(
+            self.config.model, [str(d["name"]) for d in gpu_devices()]
+        )
+
     def _refuse_tiers_this_bundle_cannot_make(self) -> None:
         """A config with expert tiers, on a bundle whose loader does not read their switches: refused before the load. It
         would load another shape without a word."""
@@ -829,7 +840,21 @@ class LlamaCppBackend:
             n_seq_max=self._batched_seq_map().n_seq_max,
             n_threads=self.config.resources.cpu_threads,
             n_rs_seq=self._rs_ring(),
+            n_outputs=self._outputs_a_decode(),
         )
+
+    def _outputs_a_decode(self) -> int:
+        """The most rows one decode of this backend asks logits of (llama.cpp
+        n_outputs_max; more aborts the process). Every working seat is one
+        stream, which either writes (its last token, and with a drafter up to
+        speculative_n_max drafts to verify, a row each) or reads its prompt (the
+        last token's row); heads, images and spliced bodies ask for at most one.
+        Not under n_seq_max, for which llama.cpp keeps room at every decode. Left
+        at 0, the card with the output layer reserves logits for a whole
+        micro-batch: 2.5 GB on MiMo at 4,096 tokens (2026-12-26)."""
+        m = self.config.model
+        drafts = int(m.speculative_n_max) if m.speculative_type is not None else 0
+        return max(self._pool_size * (1 + drafts), self._batched_seq_map().n_seq_max)
 
     def _split_preflight(self) -> None:
         """A split config (model.moe_stream_split) loads only on a bundle that
@@ -931,6 +956,7 @@ class LlamaCppBackend:
         self._hold_attention_to_record()
         self._split_preflight()
         self._refuse_a_lean_this_bundle_cannot_serve()
+        self._refuse_a_shape_that_cannot_load()
         self._refuse_tiers_this_bundle_cannot_make()
         Llama = llama_class()
         self._apply_bundle_env()

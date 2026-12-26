@@ -118,11 +118,19 @@ SPLIT_FIXED_REMEDY = "state model.moe_stream_split_follow: false for the fixed s
 HOST_SLOTS_SWITCH = "LLAMA_MOE_STREAM_HOST_SLOTS"
 CARD_SLOTS_SWITCH = "LLAMA_MOE_STREAM_CARD_SLOTS"
 PROMPT_SLOTS_SWITCH = "LLAMA_MOE_STREAM_PROMPT_SLOTS"
+PROMPT_SUM_SWITCH = "LLAMA_MOE_STREAM_PROMPT_SUM"
+PROMPT_CARDS_SWITCH = "LLAMA_MOE_STREAM_PROMPT_CARDS"
 MOE_TIER_SWITCHES = {
     HOST_SLOTS_SWITCH: "moe_stream_host_gib",
     CARD_SLOTS_SWITCH: "moe_stream_slots",
     PROMPT_SLOTS_SWITCH: "moe_stream_prompt_slots",
+    PROMPT_SUM_SWITCH: "moe_stream_prompt_sum",
+    PROMPT_CARDS_SWITCH: "moe_stream_prompt_cards",
 }
+#: What a sweep over two cards needs beside its own switch: without it what the
+#: cards send each other goes by way of the host, over the links the experts are
+#: loaded through. moe_stream_prompt_cards: 2 sets both.
+CUDA_P2P = "GGML_CUDA_P2P"
 #: What a store in host memory reads a batch with (the loader refuses it otherwise).
 SKIP_WAVES = "LLAMA_MOE_STREAM_SKIP_WAVES"
 #: Where the primary listens for its members ("<its own IP address>:<port>").
@@ -534,6 +542,17 @@ class ModelConfig(_StrictSection):
     # micro-batches (n_batch = n_ubatch, up to 4,096) are for them: each sweeps
     # a layer's experts once. None = in waves over the layers' own slots.
     moe_stream_prompt_slots: Optional[int] = None
+    # How a prompt's sweep adds a layer's experts: "arriving", as each is
+    # computed, in whole numbers (the same bits whatever the order, the pool or
+    # the cards; at most 16 experts a token; no Metal version), or "ordered", as
+    # the model adds them (every expert's rows kept until the layer's end: 0.8 GB
+    # more of a card for Kimi at 4,096 tokens). None = the loader's default,
+    # arriving (the operator ruled for it, 2026-12-26).
+    moe_stream_prompt_sum: Optional[Literal["arriving", "ordered"]] = None
+    # The cards a layer's sweep loads over: 1, its own, or 2 under a layer split
+    # (MiMo at 4,096 tokens: 98.6 tok/s over one link, 161.3 over both, the same
+    # bits). 2 also sets GGML_CUDA_P2P. A tensor split uses both anyway. None = 1.
+    moe_stream_prompt_cards: Optional[Literal[1, 2]] = None
     # The ROUTING LEAN (NOT exact): the router favours experts already in the
     # slots, by this many logits, in both the routing and the read-ahead's guess
     # (LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN); on a split it favours the
@@ -2063,6 +2082,8 @@ class Config(_StrictSection):
         for field, value in (
             ("moe_stream_host_gib", host),
             ("moe_stream_prompt_slots", prompt),
+            ("moe_stream_prompt_sum", m.moe_stream_prompt_sum),
+            ("moe_stream_prompt_cards", m.moe_stream_prompt_cards),
         ):
             if value is not None and not m.moe_stream:
                 raise ValueError(
@@ -2074,6 +2095,26 @@ class Config(_StrictSection):
             raise ValueError(f"model.moe_stream_slots must be >= {least}")
         if prompt is not None and prompt < 1:
             raise ValueError("model.moe_stream_prompt_slots must be >= 1")
+        for field, value in (
+            ("moe_stream_prompt_sum", m.moe_stream_prompt_sum),
+            ("moe_stream_prompt_cards", m.moe_stream_prompt_cards),
+        ):
+            if value is not None and prompt is None:
+                raise ValueError(
+                    f"model.{field} needs model.moe_stream_prompt_slots: it says how "
+                    "a prompt is swept through them"
+                )
+        if m.moe_stream_prompt_cards == 2:
+            if m.split_mode != "layer":
+                raise ValueError(
+                    "model.moe_stream_prompt_cards: 2 needs model.split_mode: layer, "
+                    f"not {m.split_mode}: a tensor split sweeps on every card already"
+                )
+            if CUDA_P2P in m.ouro_env:
+                raise ValueError(
+                    f"model.ouro_env states {CUDA_P2P}, which LLMVP sets from "
+                    "model.moe_stream_prompt_cards: 2"
+                )
         if host is None:
             return
         if not host > 0:

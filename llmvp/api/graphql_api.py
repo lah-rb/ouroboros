@@ -175,9 +175,14 @@ class MoeTiersHealth:
     # A CARD, not a layer: the pool a prompt's micro-batch is swept through
     # (model.moe_stream_prompt_slots); 0: it is read in waves over card_slots
     prompt_slots: int
+    # the cards a layer's prompt sweep loads over, and how it adds the experts:
+    # arriving or ordered (model.moe_stream_prompt_cards, _sum); 0 and null
+    # without prompt slots
+    prompt_cards: int
     # a layer's experts, and those a token uses
     experts: int
     experts_used: int
+    prompt_sum: Optional[str] = None
 
 
 def _tiers_health(status: dict) -> Optional[MoeTiersHealth]:

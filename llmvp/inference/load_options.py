@@ -26,8 +26,11 @@ from typing import Any, Mapping, Optional
 
 from core.config import (
     CARD_SLOTS_SWITCH,
+    CUDA_P2P,
     HOST_SLOTS_SWITCH,
+    PROMPT_CARDS_SWITCH,
     PROMPT_SLOTS_SWITCH,
+    PROMPT_SUM_SWITCH,
     ModelConfig,
     endpoint_text,
 )
@@ -84,6 +87,15 @@ def model_options(model: Any, *, vocab_only: bool = False) -> dict:
     return mo
 
 
+def cuda_environment(model: Any) -> dict:
+    """What CUDA reads once, when the bundle brings it up, for ``model`` (a config's model section): set before the bundle
+    is loaded (inference/llama_compat.py), since by the time a model loads it is too late and nothing says so.
+    """
+    if _field(model, "moe_stream_prompt_cards") == 2:
+        return {CUDA_P2P: "1"}
+    return {}
+
+
 def tier_environment(plan: Any) -> dict:
     """The loader's switches for a config's expert tiers (``plan``: inference/moe_tiers.plan's; None: none), slots a
     layer. They are environment variables because the loader reads them so; the backend sets them before the load.
@@ -96,6 +108,8 @@ def tier_environment(plan: Any) -> dict:
         env[CARD_SLOTS_SWITCH] = str(plan.card)
     if plan.prompt is not None:
         env[PROMPT_SLOTS_SWITCH] = str(plan.prompt)
+        env[PROMPT_SUM_SWITCH] = "ordered" if plan.prompt_ordered else "arriving"
+        env[PROMPT_CARDS_SWITCH] = str(plan.prompt_cards)
     return env
 
 
@@ -137,10 +151,16 @@ def context_options(
     n_seq_max: int = 1,
     n_threads: Optional[int] = None,
     n_rs_seq: int = 0,
+    n_outputs: int = 0,
 ) -> dict:
     """ouro context options for ``model``: ``n_seq_max`` sequences (the batched
-    seq map's), ``n_threads`` decode threads (None: half the CPUs) and a
-    recurrent rollback ring of ``n_rs_seq`` snapshots a sequence."""
+    seq map's), ``n_threads`` decode threads (None: half the CPUs), a
+    recurrent rollback ring of ``n_rs_seq`` snapshots a sequence, and
+    ``n_outputs``, the most rows one decode asks logits of. 0 is llama.cpp's
+    own: every row of n_batch, so the compute buffer of the card with the output
+    layer reserves vocabulary x n_ubatch x 4 bytes for them. A decode that asks
+    for more than was stated ABORTS the process, so only a caller that knows its
+    batches states it (LlamaCppBackend._outputs_a_decode)."""
     n_ctx = int(_field(model, "n_ctx"))
     n_batch = min(n_ctx, int(_field(model, "n_batch")))
     rope_scaling = _field(model, "rope_scaling_type")
@@ -151,7 +171,7 @@ def context_options(
         "n_ubatch": min(n_batch, int(_field(model, "n_ubatch"))),
         "n_seq_max": max(1, int(n_seq_max)),
         "n_rs_seq": max(int(n_rs_seq), 0),
-        "n_outputs_max": 0,
+        "n_outputs_max": int(n_outputs),
         "n_outputs_max_per_seq": 1,
         "n_threads": int(n_threads or max(multiprocessing.cpu_count() // 2, 1)),
         "n_threads_batch": multiprocessing.cpu_count(),

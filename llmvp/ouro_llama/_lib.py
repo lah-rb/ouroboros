@@ -429,6 +429,8 @@ class Bundle:
                 fn.argtypes = args
         self.build_info = json.loads(self.lib.ouro_build_info().decode())
         self._log_cb = None  # keeps the ctypes callback alive
+        # CUDA asks for the cards' access to each other here, once, if the variable is set: a later one does nothing
+        self.cuda_p2p = "GGML_CUDA_P2P" in os.environ
         self.lib.ouro_backend_init()
 
     def has(self, cap: str) -> bool:

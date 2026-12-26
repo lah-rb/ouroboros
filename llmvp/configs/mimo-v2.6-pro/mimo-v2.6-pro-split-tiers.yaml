@@ -7,7 +7,8 @@
 # text), 25 on average on the Mac (32.2 GiB: a placement file of its own, so the member is started again for it), and the
 # other 330 on the drive. Split by layers over the cards, since Kimi's architecture is refused tensor split.
 #
-# NOT RUN when this was written (2026-12-26): no bundle has the tiers yet, and the boot refuses every other by name.
+# NOT RUN through LLMVP when this was written (2026-12-26). It needs a bundle of the tree `kimi-mix`; the boot refuses every
+# other by name.
 extends: mimo-v2.6-pro-split-iq4xs-lean05
 model:
   name: "mimo-v2.6-pro-split-tiers"
@@ -15,14 +16,15 @@ model:
   tensor_split: [1.0, 1.0]
   moe_stream_slots: 2
   moe_stream_host_gib: 34.8  # 27 slots a layer are 34.79
-  moe_stream_prompt_slots: 16  # a pool a card, 0.32 GB: twice what a token uses, as 32 of 0.56 GB would be for Kimi
+  moe_stream_prompt_slots: 8  # a pool a card, 0.16 GB; 2 read a prompt as fast (2026-12-26)
+  moe_stream_prompt_cards: 2  # both cards' links: 161 tok/s at 4,096 against 99, the same bits
   # one micro-batch sweeps a layer's experts once whatever its size
   n_batch: 4096
   n_ubatch: 4096
   moe_stream_split_placement: ./split_placements/mimo-v2.6-pro-rl-iq4xs-im.517000d07a77.32g.json
-  # the base's 19 knobs (`extends` replaces the map whole), three of them changed
+  # the base's 19 knobs (`extends` replaces the map whole), four of them changed
   ouro_env:
-    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "512"  # a third more of the drive than 128 with a pack (2026-12-26); the served configs have 128
     LLAMA_MOE_STREAM_READ_THREADS: "32"
     LLAMA_MOE_STREAM_OVERLAP: "1"
     LLAMA_MOE_STREAM_PINNED: "1"

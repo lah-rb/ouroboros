@@ -611,7 +611,10 @@
 #   512 or more, S5c)
 #   ouro_env: the loader's 19 knobs, copied. LLAMA_MOE_STREAM_PACKED is
 #   THIS model's pack; RAM_CACHE_GB (96) is the host footprint the KV
-#   preflight counts.
+#   preflight counts. Under split_mode: tensor SKIP_WAVES, WAVE_SUMK and
+#   WAVE_DEFER are "1": without SUMK a tree before 2026-12-26 read a prompt as
+#   another model there (each card's part of a wave was taken for the whole),
+#   and said nothing.
 #   cache_strategy: windowed_batched (SWA, with swa_full: false) or
 #   hybrid_batched (recurrent) · flow_kv_cache: false
 #   max_concurrent_requests: 1 · app.backend_timeout ≥ 1800
@@ -668,7 +671,13 @@
 #   The first needs the other two and LLAMA_MOE_STREAM_SKIP_WAVES: "1"; the loader's three switches
 #   (LLAMA_MOE_STREAM_HOST_SLOTS, _CARD_SLOTS, _PROMPT_SLOTS) are LLMVP's to set and are refused in ouro_env.
 #   A bundle that does not know them is refused before the load, one that made other tiers after it. Health:
-#   `moeTiers`. NOT the cards' arithmetic to the last bit, as a split's member is not.
+#   `moeTiers`. How a prompt is swept: moe_stream_prompt_sum (arriving, the default, at most 16 experts a token and not on
+#   Metal; or ordered) and moe_stream_prompt_cards (2: over both cards' links under a layer split, with GGML_CUDA_P2P set
+#   for it; MiMo at 4,096 tokens 98.6 to 161.3 tok/s, the same bits).
+#   REFUSED AT BOOT from the header, as the loader would: experts in F32, F16 or BF16 on a CUDA card with SKIP_WAVES, a
+#   split, or card slots beside a store; experts with biases (gpt-oss) under split_mode: tensor with a store or in waves;
+#   a split with fewer card slots than a token uses and no store.
+#   NOT the cards' arithmetic to the last bit, as a split's member is not.
 # • config_league follows `extends`: the nearest file in the chain stating
 #   `tier.league` decides. A variant's own `tier:` stub records that
 #   variant's own runs.
@@ -1824,6 +1833,10 @@ model:
   #                                          #     every layer; counted by the KV preflight
   # moe_stream_prompt_slots: null            # [O] int >= 1; slots A CARD (not a layer) that prompts are swept
   #                                          #     through, one expert's bytes each. null = waves over moe_stream_slots
+  # moe_stream_prompt_sum: null              # [O] arriving | ordered; how a sweep adds a layer's experts. null = arriving: at
+  #                                          #     most 16 experts a token, and not on Metal (state ordered there)
+  # moe_stream_prompt_cards: null            # [O] 1 | 2; the cards a layer's sweep loads over. 2 needs split_mode: layer and sets
+  #                                          #     GGML_CUDA_P2P. null = 1; both need moe_stream_prompt_slots
   # moe_stream_lean: null                    # [O] float or "resident"; routing lean in logits (NOT exact); null = exact.
   #                                          #     On a split it favours the member's experts as the slots'.
   #                                          #     What a request takes that states no lean of its own

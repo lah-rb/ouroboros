@@ -382,7 +382,8 @@ def test_r2_catches_the_record_a_lean_that_restates_ouro_env(tmp_path):
         (Rule.R2, lean1, "model.ouro_env", tuple(sorted(base_env)))
     }
     assert {(f.rule, f.config, f.item) for f in findings if f.rule is Rule.R4} == {
-        (Rule.R4, lean1, "ram_cache")
+        (Rule.R4, lean1, "ram_cache"),
+        (Rule.R4, lean1, "waves"),
     }
 
 
@@ -443,6 +444,9 @@ R4_MUTANTS = [
     ("moe_stream_io_threads", _set("model", "moe_stream_io_threads", value=16)),
     ("flash_attn_type", _set("model", "flash_attn_type", value="auto")),
     ("n_batch", _set("model", "n_batch", value=2048)),
+    ("waves", _drop("model", "ouro_env", "LLAMA_MOE_STREAM_SKIP_WAVES")),
+    ("waves", _set("model", "ouro_env", "LLAMA_MOE_STREAM_WAVE_SUMK", value="0")),
+    ("waves", _drop("model", "ouro_env", "LLAMA_MOE_STREAM_WAVE_DEFER")),
     ("ram_cache", _drop("model", "ouro_env", "LLAMA_MOE_STREAM_RAM_CACHE_GB")),
     ("swa_full_stated", _drop("model", "swa_full")),
     ("windowed_swa_full", _set("model", "swa_full", value=True)),

@@ -358,6 +358,8 @@ class DFlashDrafter:
         co["embeddings"] = False
         co["n_batch"] = min(int(co["n_batch"]), DRAFT_BATCH)
         co["n_ubatch"] = min(int(co["n_ubatch"]), DRAFT_BATCH)
+        # the target's number is of the target's batches: here every row may be one
+        co["n_outputs_max"] = 0
         co["swa_full"] = DRAFT_SWA_FULL
         self.ctx = ol.Context(self.model, co, other=target_ctx)
         # The nextn slot is UNMASKED for a drafter that walks a lattice, whose

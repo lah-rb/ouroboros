@@ -317,6 +317,23 @@ def _batch(cfg: C.Config, raw: dict) -> Optional[str]:
     return None
 
 
+#: What a prompt's waves are summed right by on two cards (reference.yaml S5).
+WAVES_ON_TWO_CARDS = (
+    C.SKIP_WAVES,
+    "LLAMA_MOE_STREAM_WAVE_SUMK",
+    "LLAMA_MOE_STREAM_WAVE_DEFER",
+)
+
+
+def _waves(cfg: C.Config, raw: dict) -> Optional[str]:
+    if cfg.model.split_mode != "tensor":
+        return None
+    off = [k for k in WAVES_ON_TWO_CARDS if cfg.model.ouro_env.get(k) != "1"]
+    if off:
+        return f"model.split_mode is tensor and model.ouro_env does not state {', '.join(off)}: \"1\""
+    return None
+
+
 def _ram_cache(cfg: C.Config, raw: dict) -> Optional[str]:
     # the KV preflight counts a missing knob as 0 bytes (llama_cpp_backend.py, the expert-streaming preflight)
     if "LLAMA_MOE_STREAM_RAM_CACHE_GB" not in cfg.model.ouro_env:
@@ -393,6 +410,13 @@ STREAMED_CHECKLIST: tuple[ChecklistItem, ...] = (
         "S5",
         ("model.n_batch", "model.n_ubatch"),
         _batch,
+    ),
+    ChecklistItem(
+        "waves",
+        'Under split_mode: tensor SKIP_WAVES, WAVE_SUMK and WAVE_DEFER are "1"',
+        "S5",
+        ("model.split_mode", *(f"model.ouro_env.{k}" for k in WAVES_ON_TWO_CARDS)),
+        _waves,
     ),
     ChecklistItem(
         "ram_cache",

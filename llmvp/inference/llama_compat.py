@@ -118,12 +118,26 @@ def _configured() -> Optional[str]:
         return None
 
 
+def _set_cuda_environment() -> None:
+    """The installed config's variables that CUDA reads once, as the bundle is loaded."""
+    try:
+        from core.config import get_config
+
+        model = get_config().model
+    except Exception:  # no config yet (unit tests)
+        return
+    from inference.load_options import cuda_environment
+
+    os.environ.update(cuda_environment(model))
+
+
 def _fix_bundle() -> None:
     """On first use, fix the process's bundle from the config installed then (model.ouro_bundle)."""
     global _bundle_fixed, _bundle
     with _lock:
         if not _bundle_fixed:
             _bundle, _bundle_fixed = _configured(), True
+            _set_cuda_environment()
 
 
 def ouro_module():

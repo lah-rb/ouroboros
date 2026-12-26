@@ -205,11 +205,14 @@ def streamed_expert_bytes(path: str, split_count: Any = None) -> int:
 
 class ExpertGeometry(NamedTuple):
     """A mixture-of-experts model's routed experts: how many a layer has, how many a token uses, and what one weighs in
-    each layer that has them (``{block: bytes}``)."""
+    each layer that has them (``{block: bytes}``), the types its weights have, and whether they have biases.
+    """
 
     n_expert: int
     n_used: int
     layer_bytes: dict
+    types: frozenset = frozenset()
+    biases: bool = False
 
 
 _EXPERT_TENSOR = re.compile(r"^blk\.(\d+)\.\w*_exps\.\w+$")
@@ -220,7 +223,7 @@ def expert_geometry(path: str) -> ExpertGeometry:
     """The routed experts of ``path``, every part of a split model read, headers only (kept while the first part's size and
     mtime stay). No layer when the model has none in its parts. Raises what the reader raises, and ValueError for a
     tensor that is not a whole number of experts."""
-    from gguf.constants import GGML_QUANT_SIZES
+    from gguf.constants import GGML_QUANT_SIZES, GGMLQuantizationType
 
     from onboarding.gguf_geometry import read_dims
 
@@ -237,6 +240,8 @@ def expert_geometry(path: str) -> ExpertGeometry:
         arch = keys.get("general.architecture")
         n_expert = int(keys.get(f"{arch}.expert_count") or 0)
         layers: dict = {}
+        types: set = set()
+        biases = False
         for name, ttype, dims in rows:
             m = _EXPERT_TENSOR.match(name)
             if not m:
@@ -247,10 +252,14 @@ def expert_geometry(path: str) -> ExpertGeometry:
                 raise ValueError(
                     f"{name}: dimensions {list(dims)} are not {n_expert} experts"
                 )
+            if name.endswith(".bias"):
+                biases = True
+            else:
+                types.add(GGMLQuantizationType(ttype).name)
             il = int(m[1])
             layers[il] = layers.get(il, 0) + n_bytes // n_expert
         used = int(keys.get(f"{arch}.expert_used_count") or 0)
-        _EXPERTS[key] = ExpertGeometry(n_expert, used, layers)
+        _EXPERTS[key] = ExpertGeometry(n_expert, used, layers, frozenset(types), biases)
     return _EXPERTS[key]
 
 
