@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -379,7 +378,7 @@ def test_a_replay_asks_as_the_turn_it_replays(tmp_path):
     assert (seen[0]["mission_id"], seen[0]["flow"]) == ("m1", "f")
 
 
-# ── a mission's records, listed and deleted ──────────────────────────────────
+# ── a mission's records, listed ───────────────────────────────────
 
 
 def _record(root, rid, mission="m1", turn="t", tokens=(0, 1)) -> TokenRecordRef:
@@ -441,6 +440,7 @@ def _state(out, ref) -> str:
 
 
 def test_the_listing_says_where_each_record_stands_and_touches_nothing(tmp_path, capsys):  # fmt: skip
+    """`mission clean` is what removes them (tests/test_mission_clean.py)."""
     refs = _mission(tmp_path)
     before = _left(refs)
     out = _records(tmp_path, capsys)
@@ -452,67 +452,8 @@ def test_the_listing_says_where_each_record_stands_and_touches_nothing(tmp_path,
     assert str(size) in line.replace(",", "").split()
     lost = next(ln for ln in out.splitlines() if ln.endswith(refs["lost"].path))
     assert "no turn" in lost
-    assert "far.example" in out and "nothing deleted" in out and "--delete" in out
+    assert "far.example" in out and "mission clean" in out
     assert _left(refs) == before == {"here", "changed", "lost", "other"}
-
-
-def test_delete_removes_what_it_listed_and_refuses_a_changed_file(tmp_path, capsys):
-    refs = _mission(tmp_path)
-    keep = Path(refs["here"].path).parent
-    (keep / "a_note.txt").write_text("the operator's")
-    out = _records(tmp_path, capsys, "--delete")
-    assert _left(refs) == {"changed", "other"}
-    assert "deleted 2 files" in out and "refused" in out
-    assert refs["changed"].path in out.split("refused", 1)[1]
-    assert (keep / "a_note.txt").exists() and (keep / "index.jsonl").exists()
-    # told to, it takes the changed one as well; the turns keep their references
-    out = _records(tmp_path, capsys, "--delete", "--even-changed")
-    assert _left(refs) == {"other"} and "deleted 1 file" in out
-    out = _records(tmp_path, capsys)
-    assert _state(out, refs["here"]) == "gone" and refs["lost"].path not in out
-
-
-def test_delete_takes_only_token_records(tmp_path, capsys):
-    """The history is a file of the workspace a model writes in: a reference is not trusted to name a record. What is
-    not a record in a token_records day folder is never touched, its sha256 right or not, asked to or not; nor is what
-    a link points at."""
-    import hashlib
-
-    victim = tmp_path / "precious.npz"
-    victim.write_bytes(b"precious")
-    fake = tmp_path / "token_records" / "20261225" / "fake.npz"
-    fake.parent.mkdir(parents=True)
-    fake.write_bytes(b"not a record")
-    link = fake.parent / "120000-link.npz"
-    real = _record(tmp_path / "elsewhere", "r")
-    link.symlink_to(real.path)
-    others = [_record(tmp_path, r, mission="m2") for r in ("theirs", "theirs-too")]
-    calls = []
-    for ref in (others[0], TokenRecordRef(others[1].path, "00", 1)):
-        with step_context("m1", 1, "f", "s"):
-            calls.append(_call(_result(ref)))
-    for path in (victim, fake, link):
-        ref = TokenRecordRef(str(path), hashlib.sha256(path.read_bytes()).hexdigest(), 1)  # fmt: skip
-        with step_context("m1", 1, "f", "s"):
-            calls.append(_call(_result(ref)))
-    _store(tmp_path, *calls)
-    out = _records(tmp_path, capsys, "--delete", "--even-changed")
-    assert victim.exists() and fake.exists() and link.is_symlink()
-    assert os.path.exists(real.path) and "deleted 0 files" in out
-    assert all(os.path.exists(r.path) for r in others), "another mission's records"
-    assert _state(out, TokenRecordRef(str(victim), "", 1)) == "foreign"
-
-
-def test_delete_is_refused_while_the_mission_runs(tmp_path, capsys):
-    refs = _mission(tmp_path)
-    store = HistoryStore(str(tmp_path), "m1", "full")
-    try:
-        assert _state(_records(tmp_path, capsys), refs["here"]) == "here"
-        with pytest.raises(SystemExit):
-            _records(tmp_path, capsys, "--delete")
-    finally:
-        asyncio.run(store.close("ended"))
-    assert "here" in _left(refs)
 
 
 def test_one_mission_of_a_workspace_and_a_preserved_agent_directory(tmp_path, capsys):
@@ -540,7 +481,7 @@ def test_removing_a_missions_workspace_says_what_records_stay(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         assert preserve_agent_dir(str(tmp_path), kept)
     said = " ".join(r.getMessage() for r in caplog.records)
-    assert "3 token records" in said and f"history records --agent-dir {kept}" in said
+    assert "3 token records" in said and f"mission clean --agent-dir {kept}" in said
     assert _left(refs) == before
     caplog.clear()
     empty = tmp_path / "empty"

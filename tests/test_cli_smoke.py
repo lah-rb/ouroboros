@@ -28,6 +28,7 @@ def test_every_command_in_the_parser_is_walked():
         ("mission", "fleet", "show"),
         ("mission", "set-top-phase"),
         ("mission", "reopen"),
+        ("mission", "clean"),
         ("llmvp", "peek"),
     ]:
         assert path in paths, path

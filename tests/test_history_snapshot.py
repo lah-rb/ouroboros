@@ -338,3 +338,38 @@ async def test_a_snapshot_failure_never_fails_the_write(tmp_path):
     res = await eff.write_file("ok.py", "fine")
     assert res.success and (tmp_path / "ok.py").read_text() == "fine"
     await eff.history_close()
+
+
+def test_differs_from_head_names_what_changed_and_stores_nothing(tmp_path):
+    """`mission clean` asks who touched a workspace since the last tree; it is
+    a listing, so the store must be the same after it, and the stat cache (which
+    an edit that keeps size and mtime would satisfy) is not believed."""
+    ws = _ws(tmp_path)
+    (tmp_path / "paper.pdf").write_bytes(b"%PDF")  # recorded as a stub
+    snap = _snap(ws)
+    assert snap.differs_from_head() is None and not os.path.exists(snap.repo_dir)
+    snap.snapshot(message="run_start", source="run_start")
+    snap.close()
+
+    def stored():
+        return {
+            os.path.join(d, f): os.stat(os.path.join(d, f)).st_mtime_ns
+            for d, _, files in os.walk(snap.repo_dir)
+            for f in files
+        }
+
+    before = stored()
+    assert _snap(ws).differs_from_head() == {}
+    at = os.stat(tmp_path / "main.py")
+    (tmp_path / "main.py").write_text("print('ho')\n")
+    os.utime(tmp_path / "main.py", ns=(at.st_atime_ns, at.st_mtime_ns))
+    (tmp_path / "pkg" / "b.py").write_text("B = 1\n")
+    (tmp_path / "paper.pdf").write_bytes(b"%PDG")
+    (tmp_path / ".venv" / "new").write_text("never recorded")
+    (tmp_path / ".agent" / "mission.json").write_text("{}")
+    assert _snap(ws).differs_from_head() == {
+        "main.py": "changed",
+        "paper.pdf": "changed",
+        "pkg/b.py": "new",
+    }
+    assert stored() == before
