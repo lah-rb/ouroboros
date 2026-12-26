@@ -240,14 +240,19 @@ def _history(tmp_path, *calls) -> str:
 
 def test_a_turns_row_says_the_lean_served_and_the_one_asked_for(tmp_path):
     agent_dir = _history(
-        tmp_path, _call(0.5), _call(0.0, 0), _call("resident", "resident"), _call(None)
+        tmp_path,
+        _call(0.5),
+        _call(0.0, 0),
+        _call("resident", "resident"),
+        _call(None, 0),
     )
     rows = reader.load_turns(agent_dir)
+    # the last: a model that is not streamed, asked for its own routing
     assert [r.get("lean") for r in rows] == ["0.5", "0", "resident", None]
-    assert [r.get("lean_requested") or "" for r in rows] == ["", "0", "resident", ""]
+    assert [r.get("lean_requested") or "" for r in rows] == ["", "0", "resident", "0"]
     # a replay asks for what the turn asked for, never for what the server chose
     asked = [_config(r, None, None, None).get("lean") for r in rows]
-    assert asked == [None, 0.0, "resident", None]
+    assert asked == [None, 0.0, "resident", 0.0]
 
 
 def test_the_tiers_row_counts_an_arms_turns_by_lean(tmp_path):

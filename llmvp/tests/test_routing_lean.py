@@ -517,6 +517,7 @@ def test_the_backend_follows_the_context_it_loaded_and_the_one_it_rebuilds(monke
     monkeypatch.setattr(be, "_demote_batched_snapshots", lambda: None)
     be._rebuild_batched_context()
     assert pinned_at == [1.0], "a head pinned again is the config's lean's"
+    assert lean.cells.runs(0, 1) == [LeanRun(1, None)], "the new context is empty"
     primary._ctx.decode(b)
     assert lean.cells.runs(0, 1) == [LeanRun(1, 1.0)]
 
