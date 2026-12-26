@@ -3,6 +3,7 @@
 
     replay.py place  --logs DIR --model GGUF --out P.json          the member's smaller placement, ranked at the rig's slots together
     replay.py tiers  --logs DIR --model GGUF --placement P.json --today T.json [--out tiers.json]
+    replay.py follow --logs DIR --model GGUF --placement P.json    the member's set following the text against the set fixed, exact routing
     replay.py sweep  --logs DIR --placement P.json                 distinct experts a layer in a micro-batch
 
 What is replayed is split/placement.py's ``simulate`` (the loader's own slot rule, held to the rig's counters on 2026-12-22): the card
@@ -133,6 +134,42 @@ def cmd_tiers(a) -> None:
     a.out.write_text(json.dumps(rows, indent=1, default=float) + "\n")
 
 
+def follow_one(job) -> dict:
+    """One text with the member's set fixed and following (FOLLOW.md's rule, split/rung1e_follow.py), exact, over stretches of the text."""
+    from rung1e_follow import Follow
+
+    path, held, prior = job
+    log = P.read_log(path)
+    n_l = len(log.layers)
+    start = np.zeros(prior.shape, bool)
+    for i, b in enumerate(log.layers):
+        start[i, held.get(b, [])] = True
+    alone = P.simulate(log, RIG, keep_loaded=True)
+    move = Follow(log, alone.loaded, start, prior)
+    first, each, rest = SPEEDS["middle"]
+    row = {"text": path.stem, "tokens": log.n_tokens}
+    for name, rep in (("fixed", P.simulate(log, RIG, remote=held)), ("follows", P.simulate(log, RIG, remote=held, move=move))):
+        m, r = rep.loads.astype(float), rep.remote.astype(float)
+        ms = rest + layer_ms(m, r, np.maximum(8 - m - r - 1, 0), first, each).reshape(-1, n_l).sum(1)
+        cut = {"128-384": slice(128, 384), "768-1280": slice(768, 1280), "all from 128": slice(128, None)}
+        row[name] = {k: {"tok_s": 1000 / ms[v].mean(), "member": r.reshape(-1, n_l)[v].mean(), "misses": m.reshape(-1, n_l)[v].mean()} for k, v in cut.items() if log.n_tokens > (v.stop or 0)}
+    row["swaps a token"] = len(move.named) / log.n_tokens
+    return row
+
+
+def cmd_follow(a) -> None:
+    doc = json.loads(a.placement.read_text())
+    prior = np.array([doc["follow"]["misses"][str(b)] for b in doc["model"]["expert_layers"]])
+    held = D.held_of(a.placement)
+    names = [*TEXTS, "build_b_think", "design_b"]  # the last two are in the ranking: the workload's own long turns
+    with ProcessPoolExecutor(a.workers) as pool:
+        for row in pool.map(follow_one, [(a.logs / f"{t}.routing", held, prior) for t in names]):
+            print(f"{row['text']} ({row['tokens']} tokens), {row['swaps a token']:.1f} swaps a token")
+            for k, x in row["fixed"].items():
+                y = row["follows"][k]
+                print(f"   tokens {k}: member {x['member']:.2f} to {y['member']:.2f}, misses {x['misses']:.2f} to {y['misses']:.2f}, tok/s {x['tok_s']:.2f} to {y['tok_s']:.2f}, {100 * (y['tok_s'] / x['tok_s'] - 1):+.1f} %")
+
+
 def cmd_sweep(a) -> None:
     held = {b: set(v) for b, v in D.held_of(a.placement).items()}
     for ub in (512, 2048, 4096):
@@ -148,7 +185,7 @@ def cmd_sweep(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("place", "tiers", "sweep"))
+    ap.add_argument("what", choices=("place", "tiers", "follow", "sweep"))
     ap.add_argument("--logs", type=Path, required=True)
     ap.add_argument("--model", type=Path)
     ap.add_argument("--placement", type=Path)
@@ -156,7 +193,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
-    {"place": cmd_place, "tiers": cmd_tiers, "sweep": cmd_sweep}[a.what](a)
+    {"place": cmd_place, "tiers": cmd_tiers, "follow": cmd_follow, "sweep": cmd_sweep}[a.what](a)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 """The three-tier shape on MiMo, on the cards: REHEARSAL.md's loads and arms, and its table filled in.
 
     rehearsal_cards.py plan                                                   what runs, for how long, what is expected. Runs nothing
-    rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,cards,tiers] [--env K=V ...]
+    rehearsal_cards.py window --tag NAME --mac-sh SH --bundle B [--loads today,cards,tiers | follows --reference W1] [--env K=V ...]
     rehearsal_cards.py table --tag NAME                                       the analysis again, from the readings on disk
         [--reference OTHER]                                                   `today` read in another window: a later one need not load it again
     rehearsal_cards.py rehearse --tree BUILT_TREE --bundle B --placement P    the whole path with OLMoE on this machine's CPU
@@ -11,6 +11,7 @@
     today      24 / 40     the served shape, exact and leaned: the reference
     cards      23 / 38     the same store on a layer split, no member
     tiers      58 / 95     the new shape: generation, then prompts
+    follows    28 / 45     tiers with the member's set following the text: a later window, never in one by default (--loads follows --reference W1)
 
 THE CARDS ARE THE CALLER'S: start ``window`` through ~/tmp/kimi_shape_20261226/withgpu.sh with LLMVP stopped, from a systemd scope of its own.
 Before each load it checks that both cards are free, nothing answers on port 8008 and MemFree holds what the load pins, after dropping the page
@@ -59,6 +60,7 @@ SPARE_GIB = 3.0
 READS = ("/mnt/stream", "/mnt/rockolmo/models")
 EXACT = 0.0
 LEANED = ((EXACT, "exact"), (0.5, "0.5"), (EXACT, "exact.2"), (1.0, "1"), (EXACT, "exact.3"), ("resident", "resident"))  # fmt: skip
+AGAIN = ((EXACT, "exact"), (1.0, "1"), (EXACT, "exact.2"))
 TWICE = ((EXACT, "exact"), (EXACT, "exact.2"))
 #: (tokens a micro-batch, micro-batches, lean, name): every one from an empty sequence
 PROMPTS = ((4096, 2, EXACT, "4096"), (2048, 2, EXACT, "2048"), (512, 4, EXACT, "512"), (4096, 2, EXACT, "4096.2"), (4096, 2, 1.0, "4096.lean1"))  # fmt: skip
@@ -84,7 +86,12 @@ LOADS = {
     "cards": Load(TODAY, (23, 38), 104, TWICE, over={**ALONE, "split_mode": "layer", "moe_stream_slots": 17},
                   env={"LLAMA_MOE_STREAM_WAVE_SUMK": "0", "LLAMA_MOE_STREAM_WAVE_DEFER": "0"}),
     "tiers": Load("mimo-v2.6-pro-split-tiers", (58, 95), 50, LEANED, prompts=PROMPTS, tiers=True),
+    "follows": Load("mimo-v2.6-pro-split-tiers", (28, 45), 50, AGAIN, over={"moe_stream_split_follow": True}, tiers=True),
 }  # fmt: skip
+#: the first window
+FIRST = ("today", "cards", "tiers")
+#: a reading of `follows` against the fixed set's arm of the same name -> that arm's own reading
+AGAINST_FIXED = {"tok/s, %": "tok/s", "misses, %": "misses a token"}
 SIZES = {"prompt": 256, "warm": 128, "scored": 256}
 
 
@@ -97,7 +104,7 @@ def expected() -> dict:
     out = {}
     for line in (HERE / "REHEARSAL.md").read_text().splitlines():
         cells = [c.strip() for c in line.strip("| ").split("|")]
-        if len(cells) >= 5 and cells[0].split(".")[0] in LOADS and cells[1] in ("tok/s", "kld", "first", "ppl"):
+        if len(cells) >= 5 and cells[0].split(".")[0] in LOADS and cells[1] in ("tok/s", "kld", "first", "ppl", *AGAINST_FIXED):
             out[cells[0], cells[1]] = tuple(float(c) for c in cells[2:5])
     return out
 
@@ -154,6 +161,8 @@ def arms(a) -> int:
                 # an exact text repeats bit for bit only from the same start (the tree's note, 2026-12-26)
                 m.model.moe_stream_option("card_reset", 1)
             m.fork(0, 1, n0)
+            if over.get("moe_stream_split_follow"):
+                m.model.split_follow_start(1)  # a forked sequence does not begin at 0: the tree cannot tell it is a new session
             c0, split0, sha, ms = None, m.model.split_report() if m.split else {}, hashlib.sha256(), []
             stem = f"{text}.{name}"
             with (out / f"{stem}.f16").open("wb") as rows:
@@ -267,6 +276,9 @@ def table(a) -> int:
             readings[f"{name}.{arm}"] = row
             if arm == "resident":
                 checks[f"{name}: resident only loads nothing"] = all(not x["counted"].get(k) for x in mine for k in ("misses", "ahead", "preloads", "reads"))
+        if name == "follows":
+            moved_ = [(x["split"]["after"].get("follow") or {}).get("swaps", 0) for x in doc["arms"]]
+            checks["follows: the member's set moved"] = bool(moved_) and moved_[-1] > 0
         late = [m["timeouts"] for x in doc["arms"] for m in _members(x["split"]["after"])]
         if late:
             checks[f"{name}: no reply was late"] = not any(late)
@@ -278,6 +290,14 @@ def table(a) -> int:
                 d = distance(out / name / smallest["rows"], out / name / x["rows"], x["n_vocab"], x["written"])
                 row |= {"kld against the smallest": float(np.mean(d["kld"])), "first against it": 100 * float(np.mean(d["same"]))}
             readings[f"{name}.prompt.{arm}"] = row
+    fixed = readings
+    if "follows" in loads and "tiers" not in loads and a.reference and (a.out / a.reference / "table.json").exists():
+        fixed = json.loads((a.out / a.reference / "table.json").read_text())["readings"]
+    for arm in [k for k in readings if k.startswith("follows.")]:
+        other = fixed.get("tiers." + arm.split(".", 1)[1])
+        for what, plain in AGAINST_FIXED.items():
+            if other and other.get(plain):
+                readings[arm][what] = 100 * (readings[arm][plain] / other[plain] - 1)
     lines = ["| arm | reading | read | registered | |", "|---|---|---|---|---|"]
     if not want:
         lines = ["| arm | tok/s | misses a token | KLD | first choice, % |", "|---|---|---|---|---|"]
@@ -288,6 +308,10 @@ def table(a) -> int:
         got = readings.get(arm, {}).get(what)
         if got is not None:
             lines.append(f"| {arm} | {what} | {got:.4g} | {mid:g} ({low:g} to {high:g}) | {'in the band' if low <= got <= high else 'UNDER' if got < low else 'OVER'} |")
+    if want:  # a top speed, not a quality anybody would serve (the operator, 2026-12-26)
+        for arm, r in readings.items():
+            if arm.endswith(".resident"):
+                lines += [f"| {arm} | {what} | {r[what]:.4g} | recorded, not judged | |" for what in ("kld", "first", "ppl") if what in r]
     text = "\n".join(lines + ["", *(f"- [{'ok' if ok else 'FAILED'}] {what}" for what, ok in checks.items())])
     (out / "table.json").write_text(json.dumps({"readings": readings, "checks": checks}, indent=1, default=float))
     (out / "table.md").write_text(text + "\n")
@@ -507,6 +531,7 @@ knowledge:
         "today": Load(served, (4, 15), 0, LEANED),
         "cards": Load(served, (2, 10), 0, TWICE, over={**ALONE, "moe_stream_slots": 16}),
         "tiers": Load(config("olmoe-tiers", tiers), (6, 20), 0, LEANED, prompts=small(PROMPTS), tiers=has),
+        "follows": Load(str(out / "olmoe-tiers.yaml"), (3, 15), 0, AGAIN, over={"moe_stream_split_follow": True}, tiers=has),
     }
     sizes = {"prompt": 64, "warm": 8, "scored": 24, "every": 16}
     return Rehearsal(a, {n: loads[n] for n in a.loads.split(",")}, sizes, texts()).go()
@@ -533,7 +558,7 @@ def main() -> int:
     ap.add_argument("what", choices=("plan", "window", "table", "rehearse", "arms"))
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--tag", default="", help="this window's name: its folder under --out")
-    ap.add_argument("--loads", default=",".join(LOADS))
+    ap.add_argument("--loads", help=f"default: {','.join(FIRST)}; rehearse: every one")
     ap.add_argument("--reference", help="another window's tag, whose `today` the distances are taken from (default: this one's)")
     ap.add_argument("--bundle", help="the side bundle, a name or a path: every load runs on it")
     ap.add_argument("--env", action="append", default=[], metavar="K=V", help="a loader's switch on top of the config's; repeat")
@@ -547,6 +572,7 @@ def main() -> int:
     ap.add_argument("--placement", type=Path, help="rehearse: the small model's placement")
     a = ap.parse_args()
     a.out = a.out.expanduser().resolve()
+    a.loads = a.loads or ",".join(LOADS if a.what == "rehearse" else FIRST)
     unknown = [n for n in a.loads.split(",") if n not in LOADS]
     if unknown:
         ap.error(f"no load {unknown}: {list(LOADS)}")

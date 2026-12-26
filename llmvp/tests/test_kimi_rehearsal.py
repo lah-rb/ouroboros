@@ -33,11 +33,14 @@ def test_every_arm_has_a_registered_speed_and_every_registered_arm_runs(tool):
         runs |= {f"{name}.{arm}" for _, arm in load.arms if not arm.startswith("exact.")}  # fmt: skip
         runs |= {f"{name}.prompt.{arm}" for *_, arm in load.prompts}
     want = tool.expected()
-    speeds = {arm for arm, what in want if what == "tok/s"}
+    speeds = {arm for arm, what in want if what in ("tok/s", "tok/s, %")}
     assert (
         speeds | {"tiers.prompt.4096.2"} == runs
     )  # the repeat is read against its first
     assert {arm for arm, _ in want} <= runs
+    # a top speed and no quality (the operator, 2026-12-26)
+    assert {what for arm, what in want if arm.endswith(".resident")} == {"tok/s"}
+    assert "follows" not in tool.FIRST and set(tool.FIRST) < set(tool.LOADS)
     assert all(low <= mid <= high for low, mid, high in want.values())
 
 
@@ -68,13 +71,24 @@ def test_the_distance_is_from_the_reference_to_the_arm(tool, tmp_path):
         tool.distance(tmp_path / "a", tmp_path / "b", 3, [1])
 
 
-def _load(root: Path, name: str, shas: tuple, rows: np.ndarray, **more) -> None:
+def _load(
+    root: Path,
+    name: str,
+    shas: tuple,
+    rows: np.ndarray,
+    *,
+    names=("exact", "exact.2"),
+    counted=None,
+    ms=(500.0, 500.0),
+    swaps=0,
+    **more,
+) -> None:
     (root / name).mkdir(parents=True)
     arms = []
-    for arm, sha in zip(("exact", "exact.2"), shas):
+    for arm, sha in zip(names, shas):
         rows.astype(np.float16).tofile(root / name / f"t.{arm}.f16")
-        arms.append({"text": "t", "arm": arm, "sha256": sha, "ms": [500.0, 500.0], "tok_s": 2.0, "counted": {}, "written": [0, 1],
-                     "split": {"before": {}, "after": {}}, "rows": f"t.{arm}.f16", "n_vocab": 3})  # fmt: skip
+        arms.append({"text": "t", "arm": arm, "sha256": sha, "ms": list(ms), "tok_s": 2.0, "counted": counted or {}, "written": [0, 1],
+                     "split": {"before": {}, "after": {"follow": {"swaps": swaps}}}, "rows": f"t.{arm}.f16", "n_vocab": 3})  # fmt: skip
     doc = {
         "arms": arms,
         "prompts": [],
@@ -118,3 +132,29 @@ def test_a_later_window_is_read_against_an_earlier_ones_reference(
     a.reference = "none"
     with pytest.raises(tool.Stop, match="--reference"):
         tool.table(a)
+
+
+def test_the_following_set_is_read_against_the_first_windows_fixed_one(
+    tool, tmp_path, capsys
+):
+    rows = np.array([[3.0, 1, 0], [0, 2.0, 1]])
+    _load(tmp_path / "one", "today", ("x", "x"), rows)
+    _load(tmp_path / "one", "tiers", ("x", "x"), rows, counted={"misses": 200})
+    _load(tmp_path / "two", "follows", ("x", "x"), rows, counted={"misses": 190}, ms=[250.0, 250.0], swaps=3)  # fmt: skip
+    assert tool.table(SimpleNamespace(out=tmp_path, tag="one", reference=None)) == 0
+    assert tool.table(SimpleNamespace(out=tmp_path, tag="two", reference="one")) == 0
+    said = capsys.readouterr().out
+    assert "| follows.exact | misses, % | -5 | -1 (-8 to 2) | in the band |" in said
+    assert "| follows.exact | tok/s, % | 100 | 1 (-5 to 8) | OVER |" in said
+
+
+def test_what_resident_does_to_the_text_is_recorded_and_not_judged(
+    tool, tmp_path, capsys
+):
+    rows = np.array([[3.0, 1, 0], [0, 2.0, 1]])
+    _load(tmp_path / "w", "today", ("x", "x"), rows)
+    _load(tmp_path / "w", "tiers", ("x", "y"), rows[:, ::-1], names=("exact", "resident"))  # fmt: skip
+    assert tool.table(SimpleNamespace(out=tmp_path, tag="w", reference=None)) == 0
+    said = capsys.readouterr().out
+    assert "| tiers.resident | tok/s | 2 | 5.8 (4.3 to 7.5) | UNDER |" in said
+    assert "| tiers.resident | first | 50 | recorded, not judged | |" in said

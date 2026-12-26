@@ -30,7 +30,7 @@ From the two models' headers:
   Reads are O_DIRECT, so the page cache does not hide it either.
 - **The cards are split by LAYERS,** as Kimi's must be (its architecture is refused tensor split), and `WAVE_SUMK` and `WAVE_DEFER` are off.
 - **The always-on part is the 4-bit one** (`iq4xs-im`), as Kimi's would be.
-- **The member's set is fixed** in every arm, so that exact arms repeat bit for bit. The host store follows the text by itself.
+- **The member's set is fixed** in every arm of the first window, so that exact arms repeat bit for bit. The host store follows the text by itself.
 
 **What the proportions cannot mimic:**
 - **How concentrated the routing is.** MiMo's hottest experts take a known share of the uses; nobody has logged Kimi's routing. Every miss rate here is
@@ -56,6 +56,9 @@ One card window, three loads, each its own process. A process writes its reading
   - `today` and `tiers`: exact, 0.5, exact, 1, exact, resident. Each leaned arm follows an exact one, so all start with the same store (S11), and
     the three exact arms are the baseline and its spread.
   - `cards`: exact twice.
+  - **The resident arm is a top speed and nothing else.** The operator, 2026-12-26: "Resident is not a usable quality, just a way to measure the absolute max speed of a streamed model.
+    It should be set either temporarily for a check or on a model that is experimental in nature. Mimo stable max should be a lean of 2, though the practical resting place is a
+    lean of 1 and basically exact is 0.5." The harness sets it for these arms in memory; no config here states it. What it does to the text is recorded and not judged.
 - **Prompt reading,** in `tiers` alone: the first tokens of one long text, exact, on an empty sequence: 2 micro-batches of 4,096, 2 of 2,048, 4 of 512, 2 of 4,096 again,
   2 of 4,096 at a lean of 1. The context is made for 4,096, so the smaller sizes run in the same load.
 - **Distance** is against `today`'s first exact arm, token by token: KLD, the same first choice, and the change in perplexity on the text's own next token.
@@ -77,33 +80,46 @@ The band is meant to hold four times in five.
 | today.exact | tok/s | 4.6 | 5.1 | 5.6 | replay 4.8 to 5.0; 4.7 measured at 12 slots |
 | today.0.5 | tok/s | 7.6 | 8.6 | 9.6 | replay 7.0, which reads 15 to 20 % low under a lean; 8.41 measured through LLMVP |
 | today.1 | tok/s | 9.3 | 10.6 | 12.0 | 10.5 measured over an arm |
-| today.resident | tok/s | 11 | 14 | 18 | no load; the member's 0.5 ms and the cards |
+| today.resident | tok/s | 11 | 14 | 18 | the top speed: no load; the member's 0.5 ms and the cards |
 | today.0.5 | kld | 0.010 | 0.020 | 0.035 | the lean stage: 0.018 above the split's own rounding |
 | today.1 | kld | 0.025 | 0.040 | 0.065 | the same: 0.036 |
 | today.1 | ppl | -1.0 | 1.0 | 3.0 | the lean stage: +0.96 ± 0.43 |
-| today.resident | kld | 0.3 | 0.8 | 2.0 | 14 to 30 % of the router's weight is lost |
 | cards.exact | tok/s | 1.4 | 1.8 | 2.3 | about 4.8 loads a layer over one link at a time, 1.5 ms each |
 | cards.exact | kld | 0.002 | 0.010 | 0.030 | other sums in another order, and no member's kernels |
 | tiers.exact | tok/s | 1.4 | 1.9 | 2.5 | 3.6 of 8 experts a layer from the drive |
 | tiers.0.5 | tok/s | 2.5 | 3.3 | 4.4 | 1.4 of 8 |
 | tiers.1 | tok/s | 3.2 | 4.2 | 5.4 | 0.8 of 8 |
-| tiers.resident | tok/s | 4.3 | 5.8 | 7.5 | nothing read: the CPU's 1.5 ms a layer is the floor |
+| tiers.resident | tok/s | 4.3 | 5.8 | 7.5 | the top speed, nothing read: the CPU's 1.5 ms a layer is the floor |
 | tiers.exact | kld | 0.008 | 0.020 | 0.040 | the split's rounding and the CPU's (0.005 to 0.015 on OLMoE) |
 | tiers.0.5 | kld | 0.020 | 0.040 | 0.070 | a third more of the router's weight lost than today |
 | tiers.1 | kld | 0.040 | 0.070 | 0.120 | the same |
-| tiers.resident | kld | 0.5 | 1.3 | 3.0 | 19 to 35 % of the weight lost |
 | tiers.exact | first | 95 | 97 | 99.5 | |
 | tiers.0.5 | first | 92 | 95 | 98 | |
 | tiers.1 | first | 89 | 93 | 96 | |
-| tiers.resident | first | 40 | 60 | 75 | |
 | tiers.exact | ppl | -1.2 | 0 | 1.2 | |
 | tiers.0.5 | ppl | -1.2 | 0.3 | 1.8 | |
 | tiers.1 | ppl | 0 | 2.5 | 6.0 | |
-| tiers.resident | ppl | 25 | 90 | 300 | |
 | tiers.prompt.512 | tok/s | 10 | 14 | 18 | 309 distinct experts a layer: 387 GB a sweep |
 | tiers.prompt.2048 | tok/s | 30 | 41 | 52 | 360: 451 GB |
 | tiers.prompt.4096 | tok/s | 48 | 64 | 90 | 373: 468 GB |
 | tiers.prompt.4096.lean1 | tok/s | 48 | 66 | 95 | a sweep this wide leaves a lean little to choose |
+
+### A later step, on its own: the member's set following the text (`--loads follows --reference <the first window>`, 28 minutes, 45 at most)
+
+The first window keeps the member's set fixed. As served, a split's set follows the text. One more load, `follows`, is `tiers` with that on: exact, 1, exact, on the same tokens of the same texts,
+each arm a new session that starts from the placement. It is read against the first window's `tiers`, arm by arm.
+
+| arm | reading | low | expected | high | from |
+|---|---|---|---|---|---|
+| follows.exact | misses, % | -8 | -1 | 2 | replay of these tokens: 3.64 to 3.60 a layer (code2), 3.58 to 3.57 (prose2) |
+| follows.exact | tok/s, % | -5 | 1 | 8 | the same: +1.0 and +0.2 % |
+| follows.1 | tok/s, % | -6 | 0 | 8 | a guess: a lean already sends the routing to what the member holds |
+
+- **Little is expected.** On four held-out texts to 2,048 tokens the replay gives +4, +2, +8 and +7 %; on two of the workload's own long turns, which the placement was ranked on, +0.4 and -0.7 %.
+  In today's shape following gave +3 to +12 %. Behind 29 slots that follow the text themselves, the member is left with the experts nobody asks for twice: following lifts what it serves
+  from 0.6 to 1.2 of a token's eight experts to 1.0 to 1.3.
+- **The misses decide, not the speed.** Two loads differ by 4 to 6 % (S11), more than the gain; the exact arms' misses repeat from load to load. A speed under 6 % is not claimed.
+- Worth its minutes only if the first window makes the shape worth serving.
 
 ### The arithmetic
 
@@ -120,7 +136,7 @@ The band is meant to hold four times in five.
 | today | 1 | 3.6 to 4.9 | 2.5 to 3.6 | 0.4 to 0.8, 0.1 to 0.2 | 54 to 71 % | 96.0 to 96.5 % |
 | today | resident | | | 0 | all | 70 to 86 % |
 
-The member serves little: behind 29 slots, 25 experts ranked on other texts are asked for less than one use in eight. The host store is what carries the shape.
+The member serves little: behind 29 slots, 25 experts ranked on other texts are asked for about one use in ten. The host store is what carries the shape.
 
 **What a layer costs:** the slowest of three that run side by side.
 - The member: 1.07 + 0.054 n ms.
@@ -132,7 +148,7 @@ The member serves little: behind 29 slots, 25 experts ranked on other texts are 
 NONE OF E, F AND THE LAST LINE IS MEASURED IN THIS SHAPE. The three sets give the bands; the middle one the expectation.
 
 **Quality.** Perplexity follows the router's weight lost by a power of about 2.1 (two measured points: 1.76 % lost for 0.13 %, 5.79 % for 1.61 %). At lean 1 the
-tiers lose 4.3 to 4.9 % against today's 3.5 to 4.0 %, so 1.5 to 1.7 times today's cost. Resident is far off the curve's end (it says 47 to 62 %) and is a guess.
+tiers lose 4.3 to 4.9 % against today's 3.5 to 4.0 %, so 1.5 to 1.7 times today's cost.
 
 **Prompts.** Nearly every expert of a layer is wanted once a micro-batch is large, so a micro-batch is one sweep of the layer's experts whatever its size:
 distinct x 69 x 18.17 MB, over one link at 12 GB/s in a layer split, plus 5 to 6 ms a token of the cards' work.
@@ -141,7 +157,8 @@ distinct x 69 x 18.17 MB, over one link at 12 GB/s in a layer split, plus 5 to 6
 ### What would change the plan
 - **tiers.exact under 1.4 or tiers.1 under 3.2 tok/s:** the read, decode and copy back do not overlap. Find which of the three waits before anything else.
 - **tiers.exact's KLD over 0.04 with `cards` in its band:** a tier computes something else, not the same thing in other roundings.
-- **tiers.resident at 60 % first choices or fewer** says that resident only is no way to serve this shape. Lean 1's cost against today's says what lean Kimi could bear.
+- **tiers.1's cost against today's** says what lean Kimi could bear. **tiers.resident's speed** is the most the shape could give with every read avoided: if it is hardly
+  above tiers.1, the CPU is the wall and no better guess of the next expert will help.
 
 ### What it would say of Kimi, by the same clock
 With MiMo's miss rates, E = 1.46 ms (17.55 MB raw over one link) and 80 ms of other work: about 0.9 tok/s exact and 2.5 at a lean of 1.
