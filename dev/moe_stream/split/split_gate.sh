@@ -4,7 +4,7 @@
 #
 #   systemd-run --user --scope -q split_gate.sh <mac.sh>             about 42 GPU minutes, 123 at most (the first four took 22)
 #
-#   ab      5 / 25   rung4.py 4a, 4b: the member's sum joins once under tensor split; the switch off is the live tree's text
+#   ab      5 / 25   rung4.py 4a, 4b: the member's sum joins once under tensor split; the switch off is its own tree's text
 #   short   6 / 14   follow_cards.py: the fixed set and the one that follows on one turn, following twice, bit for bit
 #   packs   4 / 10   the single-copy pack's own gate, on this bundle (single_copy/card_gate.sh)
 #   serve  10 / 28   serve_cards.py: LLMVP on mimo-v2.6-pro-split-lean05, sessions, a rewind, the read-back, health after each

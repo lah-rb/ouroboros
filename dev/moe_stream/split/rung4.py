@@ -12,7 +12,7 @@ Run with llmvp's venv, from the checkout whose config is served. Everything is r
 
     step              GPU minutes (expected / budget)   what
     4a                  1 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces
-    4b                  4 / 15   MiMo on the split bundle, the switch off: the stream gate against moe-stream-ds41
+    4b                  4 / 15   MiMo on the split bundle, the switch off: the stream gate against its own tree's tool
     4c                 19 / 32   MiMo split, exact routing, the real member: ARMS_4C
     4g                  3 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's block, stop
     lean-code2         91 / 125  what a lean costs with the member in reach, one text a step: LEAN_ARMS
@@ -63,8 +63,15 @@ if str(LLMVP) not in sys.path:
 
 CONFIG = "mimo-v2.6-pro-split"
 BASE = "mimo-v2.6-pro"
-LIVE_BUNDLE = "moe-stream-ds41"
-LIVE_BIN = Path.home() / "build/moe_stream_ds41/llama.cpp/build/bin"
+
+
+def own_bin(bundle: str) -> Path:
+    """Where a bundle's own tree keeps its tools: the tree its manifest names, build/bin."""
+    from ouro_llama._lib import resolve_bundle
+
+    return Path(json.loads((resolve_bundle(bundle) / "manifest.json").read_text())["tree"]) / "build" / "bin"
+
+
 GPT_OSS = Path("/mnt/rockolmo/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf")
 #: a card is free under this much in use (the desktop holds about 1 GB of card 0: stripe_window.py's figure)
 FREE_MIB = 2000
@@ -260,7 +267,7 @@ class Window(r3r.RealRung):
         tokens = LLMVP / "data" / f"{BASE}.tokens.bin"
         needed = [
             self.a.bin / "driver-cuda", self.a.bin / "driver-cpu", self.a.experts, self.a.gpt_oss_placement,
-            GPT_OSS, pack, tokens, LIVE_BIN / "llama-completion",
+            GPT_OSS, pack, tokens, own_bin(self.config.model.ouro_bundle) / "llama-completion",
         ]  # fmt: skip
         missing = [str(p) for p in needed if not p.exists()]
         self.must("prep", "every file is there", not missing, missing or len(needed))
@@ -402,30 +409,31 @@ class Window(r3r.RealRung):
     # ---------------------------------------------------------------- 4b
 
     def step_4b(self) -> None:
+        """The split bundle with the switch off writes what its OWN tree's tool writes.
+
+        Until 2026-12-26 the reference was the older streaming tree (moe-stream-ds41: its llama-completion, and ouro_llama on its
+        bundle), three texts that had to be one. That held while the two trees differed only by the split. Since the split tree sums
+        flash attention's key tiles in float (the attention fix), it and the older tree part where two tokens are near: on the gate's
+        prompt after 29 generated tokens ("a powerful technique for identifying" here, "a powerful tool for identifying" there), each
+        tree agreeing with its own tool. The older bundle is retired with that change, so the bundle's own tree is the reference."""
         from onboarding._gate import worker_env
 
-        out = {}
-        for name, args in (
-            ("split", ("--which", "both", "--bundle", self.config.model.ouro_bundle, "--bin-dir", str(LIVE_BIN))),
-            ("live", ("--which", "ouro", "--bundle", LIVE_BUNDLE)),
-        ):  # fmt: skip
-            path = self.runs / f"4b.{name}.json"
-            done = subprocess.run(
-                [sys.executable, "llmvp.py", "--stream-gate", "--model", str(self.a.model), "--n", "64",
-                 "--out", str(path), *args],
-                cwd=LLMVP, capture_output=True, text=True, env=worker_env(), timeout=self.left(), check=False,
-            )  # fmt: skip
-            (self.runs / f"4b.{name}.log").write_text(done.stdout + done.stderr)
-            out[name] = done
+        bundle = self.config.model.ouro_bundle
+        path = self.runs / "4b.split.json"
+        done = subprocess.run(
+            [sys.executable, "llmvp.py", "--stream-gate", "--model", str(self.a.model), "--n", "64", "--out", str(path),
+             "--which", "both", "--bundle", bundle, "--bin-dir", str(own_bin(bundle))],
+            cwd=LLMVP, capture_output=True, text=True, env=worker_env(), timeout=self.left(), check=False,
+        )  # fmt: skip
+        (self.runs / "4b.split.log").write_text(done.stdout + done.stderr)
         texts = {
-            "the live tree's tool": self.gate_text("split", "ref"),
+            "its own tree's tool": self.gate_text("split", "ref"),
             "ouro_llama on the split bundle": self.gate_text("split", "ouro"),
-            f"ouro_llama on {LIVE_BUNDLE}": self.gate_text("live", "ouro"),
         }
-        same = len(set(texts.values())) == 1 and bool(texts["the live tree's tool"])
+        same = len(set(texts.values())) == 1 and bool(texts["its own tree's tool"])
         self.must(
-            "4b", "the switch off: IDENTICAL", same and out["split"].returncode == 0,
-            {"gate": out["split"].stdout.strip().splitlines()[-2:], "texts": texts if not same else "one text, three ways"},
+            "4b", "the switch off: IDENTICAL", same and done.returncode == 0,
+            {"gate": done.stdout.strip().splitlines()[-2:], "texts": texts if not same else "one text, two ways"},
         )  # fmt: skip
 
     def gate_text(self, run: str, side: str) -> str | None:

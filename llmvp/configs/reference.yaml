@@ -964,7 +964,7 @@
 #   systemd-run --user --scope -q dev/moe_stream/split/split_gate.sh <mac.sh>        PARTS="short serve" runs some
 # <mac.sh> is a script of yours that runs its arguments as a command on the member over ssh and passes stdin through.
 #   ab       the member's sum joins once a layer (no all-reduce added; two runs bit for bit), and with the switch off the
-#            text is the unsplit bundle's
+#            text is its own tree's tool's (the older streaming bundle's until 2026-12-26: the attention fix parts the two)
 #   short    on one turn the fixed set and the one that follows; following twice is bit for bit
 #   packs    the single-copy pack's own gate on this bundle (single_copy/card_gate.sh; its test models: SINGLE_COPY_TESTS)
 #   serve    LLMVP on the lean config: sessions, a turn taken back, the set put back between sessions, health after each
