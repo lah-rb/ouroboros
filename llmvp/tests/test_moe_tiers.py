@@ -20,8 +20,7 @@ from inference.backends import llama_cpp_backend as B
 from inference.load_options import model_options, tier_environment
 from inference.moe_tiers import TierPlan, TiersRefused
 
-from tests.conftest import make_config
-from tests.test_context_split import TWO_3090S, _machine
+from tests.conftest import TWO_3090S, machine_with, make_config
 
 GIB = 1024**3
 N_EXPERT, N_USED = 32, 4
@@ -206,7 +205,7 @@ def test_the_store_and_the_ram_cache_are_counted_together(monkeypatch, gguf, car
     monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
     big = {il: 96 * GIB // 1000 for il in range(100)}
     monkeypatch.setattr(gguf_sizes, "expert_geometry", lambda p: gguf_sizes.ExpertGeometry(N_EXPERT, N_USED, big))  # fmt: skip
-    _machine(monkeypatch, physical_gb=123.4 * GIB / 1e9, cards=cards)
+    machine_with(monkeypatch, physical_gb=123.4 * GIB / 1e9, cards=cards)
 
     def boot(cache: str):
         env = {"LLAMA_MOE_STREAM_SKIP_WAVES": "1", "LLAMA_MOE_STREAM_RAM_CACHE_GB": cache}  # fmt: skip

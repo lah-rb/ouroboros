@@ -2333,3 +2333,39 @@ class Rig:
         """The spare's sequence copied back onto the seat, so far."""
         seat = self.seat
         return self.ctx.ops.count(("cp", seat.spare_seq, seat.seq, -1, -1))
+
+
+# ── the machine a KV preflight reads (test_context_split.py, test_moe_tiers.py) ──
+
+#: What a card machine's bundle enumerates (resident_models.gpu_devices): (name, total GiB, free GiB).
+TWO_3090S = [("CUDA0", 23.5, 23.0), ("CUDA1", 23.5, 23.5)]
+
+
+def machine_with(monkeypatch, *, physical_gb, cards=(), unified=False):
+    """The platform facts the preflight reads: host RAM (decimal GB), unified
+    memory or not, and the cards the bundle enumerates. Returns the list each
+    reading of the cards appends to. Nothing is hot (factory.get_backend):
+    the primary's own boot."""
+    from core import resident_models
+    from inference.backends import factory, llama_cpp_backend
+
+    table = [
+        {
+            "index": i,
+            "name": name,
+            "total_bytes": int(total * 1024**3),
+            "free_bytes": int(free * 1024**3),
+        }
+        for i, (name, total, free) in enumerate(cards)
+    ]
+    reads: list = []
+
+    def gpu_devices():
+        reads.append(len(table))
+        return [dict(d) for d in table]
+
+    monkeypatch.setattr(llama_cpp_backend, "_physical_memory_gb", lambda: physical_gb)
+    monkeypatch.setattr(resident_models, "is_unified_memory", lambda: unified)
+    monkeypatch.setattr(resident_models, "gpu_devices", gpu_devices)
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
+    return reads

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from core.config import ModelConfig  # noqa: E402
 from inference import gguf_sizes  # noqa: E402
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
-from conftest import schema_config  # noqa: E402
+from conftest import TWO_3090S, machine_with, schema_config  # noqa: E402
 
 
 def _model_cfg(n_ctx, model_max_context=None):
@@ -560,38 +560,7 @@ def test_a_streamed_model_is_priced_by_what_sits_in_host_memory(
 # (name, total GiB, free GiB).
 GIB = 1024**3
 THE_3060 = [("CUDA0", 11.75, 11.5)]
-TWO_3090S = [("CUDA0", 23.5, 23.0), ("CUDA1", 23.5, 23.5)]
 GEMMA_3060_WEIGHTS = 6_975_879_296  # gemma-4-12b-it-qat-q4_0.gguf
-
-
-def _machine(monkeypatch, *, physical_gb, cards=(), unified=False):
-    """The platform facts the preflight reads: host RAM (decimal GB), unified
-    memory or not, and the cards the bundle enumerates. Returns the list each
-    reading of the cards appends to. Nothing is hot (factory.get_backend):
-    the primary's own boot."""
-    from core import resident_models
-    from inference.backends import factory, llama_cpp_backend
-
-    table = [
-        {
-            "index": i,
-            "name": name,
-            "total_bytes": int(total * GIB),
-            "free_bytes": int(free * GIB),
-        }
-        for i, (name, total, free) in enumerate(cards)
-    ]
-    reads: list = []
-
-    def gpu_devices():
-        reads.append(len(table))
-        return [dict(d) for d in table]
-
-    monkeypatch.setattr(llama_cpp_backend, "_physical_memory_gb", lambda: physical_gb)
-    monkeypatch.setattr(resident_models, "is_unified_memory", lambda: unified)
-    monkeypatch.setattr(resident_models, "gpu_devices", gpu_devices)
-    monkeypatch.setattr(factory, "get_backend", lambda: None)
-    return reads
 
 
 def _card_backend(tmp_path, monkeypatch, *, weights, n_ctx, per_tok, **model):
@@ -632,7 +601,7 @@ def test_a_load_that_fits_its_card_is_not_held_to_host_ram(tmp_path, monkeypatch
     the card (12 GB, 1 GiB of headroom). Its layers are on the card, so the
     card decides and the load is admitted."""
     be = _gemma_3060(tmp_path, monkeypatch)
-    _machine(monkeypatch, physical_gb=10.4, cards=THE_3060)
+    machine_with(monkeypatch, physical_gb=10.4, cards=THE_3060)
     be._kv_preflight()
 
 
@@ -659,7 +628,7 @@ def test_unified_memory_holds_the_whole_load_to_host_ram(tmp_path, monkeypatch, 
             ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "20"},
         )
         physical_gb = 137.4
-    reads = _machine(
+    reads = machine_with(
         monkeypatch, physical_gb=physical_gb, cards=TWO_3090S, unified=True
     )
     with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
@@ -673,7 +642,7 @@ def test_a_load_that_does_not_fit_its_card_is_refused_naming_it(tmp_path, monkey
     be = _card_backend(
         tmp_path, monkeypatch, weights=12 * 10**9, n_ctx=4096, per_tok=1024
     )
-    _machine(monkeypatch, physical_gb=137.4, cards=THE_3060)
+    machine_with(monkeypatch, physical_gb=137.4, cards=THE_3060)
     with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
         be._kv_preflight()
     assert "CUDA0" in str(exc.value)
@@ -688,11 +657,11 @@ def test_a_card_another_process_holds_is_checked_by_its_free_memory(
     be = _card_backend(
         tmp_path, monkeypatch, weights=10 * 10**9, n_ctx=4096, per_tok=1024
     )
-    _machine(monkeypatch, physical_gb=137.4, cards=[("CUDA0", 23.5, 5.0)])
+    machine_with(monkeypatch, physical_gb=137.4, cards=[("CUDA0", 23.5, 5.0)])
     with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
         be._kv_preflight()
     assert "CUDA0" in str(exc.value)
-    _machine(monkeypatch, physical_gb=137.4, cards=[("CUDA0", 23.5, 23.0)])
+    machine_with(monkeypatch, physical_gb=137.4, cards=[("CUDA0", 23.5, 23.0)])
     be._kv_preflight()
 
 
@@ -716,7 +685,7 @@ def test_a_measured_first_vision_request_replaces_its_price_on_the_card(
     with open(mmproj, "wb") as f:
         f.truncate(9 * 10**8)
     be.config.model.mmproj_path = mmproj
-    _machine(monkeypatch, physical_gb=10.4, cards=[("CUDA0", 11.75, 8.0)])
+    machine_with(monkeypatch, physical_gb=10.4, cards=[("CUDA0", 11.75, 8.0)])
     with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
         be._kv_preflight()
     assert "vision_first_request_bytes" in str(exc.value)
@@ -744,7 +713,7 @@ def test_a_split_load_is_checked_card_by_card(
         split_mode="tensor",
         tensor_split=tensor_split,
     )
-    _machine(monkeypatch, physical_gb=137.4, cards=TWO_3090S)
+    machine_with(monkeypatch, physical_gb=137.4, cards=TWO_3090S)
     if refused is None:
         be._kv_preflight()
         return
@@ -791,10 +760,10 @@ def test_host_side_bytes_still_meet_the_host_rule(tmp_path, monkeypatch, case):
         with open(mmproj, "wb") as f:
             f.truncate(10 * 10**9)
         be.config.model.mmproj_path = mmproj
-    _machine(monkeypatch, physical_gb=10.4, cards=cards)
+    machine_with(monkeypatch, physical_gb=10.4, cards=cards)
     with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
         be._kv_preflight()
-    _machine(monkeypatch, physical_gb=137.4, cards=cards)
+    machine_with(monkeypatch, physical_gb=137.4, cards=cards)
     be._kv_preflight()
 
 
@@ -813,12 +782,12 @@ def test_cards_that_cannot_be_read_hold_the_load_to_host_ram(
     import logging
 
     be = _gemma_3060(tmp_path, monkeypatch)
-    _machine(monkeypatch, physical_gb=10.4, cards=cards)
+    machine_with(monkeypatch, physical_gb=10.4, cards=cards)
     with caplog.at_level(logging.WARNING):
         with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
             be._kv_preflight()
     assert [r for r in caplog.records if r.levelno == logging.WARNING]
-    _machine(monkeypatch, physical_gb=137.4, cards=cards)
+    machine_with(monkeypatch, physical_gb=137.4, cards=cards)
     be._kv_preflight()
 
 
@@ -849,6 +818,6 @@ def test_where_a_loads_layers_live(
     be = _card_backend(
         tmp_path, monkeypatch, weights=1024, n_ctx=4096, per_tok=1024, n_gpu_layers=ngl
     )
-    _machine(monkeypatch, physical_gb=137.4, cards=cards, unified=unified)
+    machine_with(monkeypatch, physical_gb=137.4, cards=cards, unified=unified)
     placement = be._preflight_placement(gguf_sizes.header(str(be.config.model.path)))
     assert bool(placement.cards) is on_cards
