@@ -183,6 +183,18 @@ class Model:
     def flag(self, key: str) -> bool:
         return bool(self.lib.ouro_model_flag(self.h, _b(key)))
 
+    # ---- a streamed model's routing lean (OURO_CAP_MOE_STREAM_LEAN; only on a bundle that has it) -----------------
+
+    def moe_stream_set_lean(self, lean: float) -> None:
+        """The routing lean from the next decode on, in logits (math.inf: resident only), for every sequence. Between
+        two decodes, on the thread that decodes."""
+        if not self.lib.ouro_moe_stream_set_lean(self.h, lean):
+            raise ValueError(f"the loader does not take a routing lean of {lean!r}")
+
+    def moe_stream_counters(self) -> dict:
+        """The leans in force and the loader's counters since the load (the tree's llama_moe_stream::counters)."""
+        return json.loads(self.lib.ouro_moe_stream_counters(self.h).decode())
+
     # ---- a model split across machines (OURO_CAP_MOE_SPLIT; only on a bundle that has it) -------------------------
 
     def split_lost(self) -> bool:

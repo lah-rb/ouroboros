@@ -307,6 +307,8 @@ class LlamaCppBackend:
         self._primary_instance: Any = None  # Owns the model weights
         # the live split of a split model (inference/split_link.SplitWatch)
         self._split_watch: Any = None
+        # A streamed model's routing lean (core/routing_lean.RoutingLean).
+        self._routing_lean: Any = None
         # The idle seats (SeqSlot), handed out by acquire_instance. None until
         # initialize() has warmed the engine, and again after shutdown().
         self._pool_queue: Optional[asyncio.Queue] = None
@@ -785,6 +787,47 @@ class LlamaCppBackend:
         answer = preflight(self.config, bundle_with_the_split(self.config.model))
         log.info("🔗 %s", answer.line())
 
+    def _refuse_a_lean_this_bundle_cannot_serve(self) -> None:
+        """A config that lets a request state its lean, or is served resident
+        only, on a bundle that cannot: refused here, by name."""
+        m = self.config.model
+        if m.moe_stream_lean_max is None and m.moe_stream_lean is None:
+            return
+        from core.routing_lean import refuse_a_bundle_that_cannot
+        from inference.llama_compat import ouro_module
+
+        refuse_a_bundle_that_cannot(
+            m.name, m.moe_stream_lean, m.moe_stream_lean_max, ouro_module().loaded()
+        )
+
+    def _make_routing_lean(self, primary: Any) -> Any:
+        """The lean of the streamed model just loaded, following its context;
+        None for a model that is not streamed."""
+        m = self.config.model
+        if not m.moe_stream:
+            return None
+        from core.routing_lean import CAPABILITY, RoutingLean, lean_word
+        from inference.llama_compat import ouro_module
+
+        lean = RoutingLean(
+            m.name,
+            primary._model,
+            m.moe_stream_lean,
+            m.moe_stream_lean_max,
+            ouro_module().loaded().has(CAPABILITY),
+        )
+        lean.cells.attach(primary._ctx)
+        log.info(
+            "🎚️ routing lean: %s (0 is exact); a request may state %s",
+            lean_word(lean.config),
+            (
+                f"its own, up to {lean_word(lean.maximum)}"
+                if lean.maximum is not None
+                else "no other (model.moe_stream_lean_max)"
+            ),
+        )
+        return lean
+
     def _refuse_a_trunk_without_its_pack(self) -> None:
         """A trunk (llmvp.py --single-copy) holds no expert: they are in its
         pack only. A config that does not stream them from a pack is refused
@@ -814,6 +857,7 @@ class LlamaCppBackend:
 
         self._refuse_a_trunk_without_its_pack()
         self._split_preflight()
+        self._refuse_a_lean_this_bundle_cannot_serve()
         Llama = llama_class()
         self._apply_bundle_env()
 
@@ -1613,6 +1657,10 @@ class LlamaCppBackend:
                 log.exception("⚠️ DFlash drafter release FAILED during rebuild")
         # the compat Llama drops and rebuilds its context + batch from the same options
         primary.rebuild_context()
+        if self._routing_lean is not None:
+            # a new context holds nothing, and its heads are the config's lean's
+            self._routing_lean.cells.attach(primary._ctx)
+            self._routing_lean.use(self._routing_lean.config)
         if _memwatch is not None:
             _memwatch.mark("allocated")
         if self._spec is not None:
@@ -1840,6 +1888,7 @@ class LlamaCppBackend:
                 extra_occupancy=self._batched_band_occupancy,
                 extra_occupancy_by_key=self._batched_band_by_key,
                 token_records=self._token_records,
+                lean=self._routing_lean,
             ),
         )
         if engine.options.count_shared_head_once:
@@ -3466,6 +3515,8 @@ class LlamaCppBackend:
             from inference.split_link import SplitWatch
 
             self._split_watch = SplitWatch(self._primary_instance._model, split)
+        # before a head is pinned: its cells have a lean too
+        self._routing_lean = self._make_routing_lean(self._primary_instance)
         self._check_projector_device()
         self._settle_session_strategy()
         await run_in_threadpool(self._warm_batched)
@@ -3546,6 +3597,9 @@ class LlamaCppBackend:
         if self._split_watch is not None:
             self._split_watch.detach()
             self._split_watch = None
+        if self._routing_lean is not None:
+            self._routing_lean.detach()
+            self._routing_lean = None
         if self._primary_instance is not None:
             try:
                 self._primary_instance.close()
@@ -4766,6 +4820,14 @@ class LlamaCppBackend:
 
         tracker = get_tracker()
 
+        # Refused before anything is done for the request. A model that is not
+        # streamed routes exactly whatever is asked: nothing to refuse, and the
+        # reply's lean is null.
+        lean = (
+            self._routing_lean.resolve(options.lean)
+            if self._routing_lean is not None
+            else None
+        )
         static_in_prompt = options.static_in_prompt
         # Stateless flow cache under batched (2026-07-30; was a documented
         # pool-only deferral). HIT = install the pinned [static + flow head]
@@ -4941,6 +5003,7 @@ class LlamaCppBackend:
             flow_key=str(flow_key or "") if (flow_build or flow_hit) else "",
             checkpoint_at=checkpoint_at,
             asked_by=options.asked_by,
+            lean=lean,
         )
         stream_id = self._engine.submit(req)
         log.info(
@@ -5101,6 +5164,10 @@ class LlamaCppBackend:
                     info["split"] = self._split_watch.health()
                 except Exception:  # noqa: BLE001 — health must never fail on telemetry
                     log.warning("health: the split is unreadable", exc_info=True)
+            try:
+                info["routing_lean"] = self._engine.lean_health()
+            except Exception:  # noqa: BLE001 — as above
+                log.warning("health: the lean is unreadable", exc_info=True)
             # SEAT INTEGRITY (2026-10-10): a doubly-issued seat ran 5.5 h
             # with health "ok". Refused clears and dropped stale releases
             # are its fingerprints -- both stay near zero on a sound pool.

@@ -65,6 +65,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_SEQ_CP_TAIL    (1ull << 15) // ouro_memory_seq_cp_tail_ok is exported: a tail copy between two streams
 #define OURO_CAP_MOE_SPLIT      (1ull << 16) // moe_stream_split_* options and ouro_split_*: a streamed model split across machines
 #define OURO_CAP_MOE_SPLIT_FOLLOW (1ull << 17) // moe_stream_split_follow and ouro_split_follow_start: the member's set follows a session
+#define OURO_CAP_MOE_STREAM_LEAN (1ull << 18) // ouro_moe_stream_set_lean / _counters: the routing lean of a loaded model
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -119,6 +120,15 @@ OURO_API int32_t      ouro_model_meta_val(const ouro_model * m, int32_t i, char 
 OURO_API const char * ouro_model_chat_template(const ouro_model * m, const char * name); // NULL if absent
 // DFlash / MTP targets (OURO_CAP_LLAMA_EXT): the layer ids a drafter reads; returns the count, copies up to n
 OURO_API int32_t      ouro_model_target_layer_ids(const ouro_model * m, int32_t * out, int32_t n);
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_set_lean
+// OURO_CAP_MOE_STREAM_LEAN (exported only with it): the routing lean of a loaded streamed model (the tree's
+// llama_moe_stream_set_lean), in logits: 0 the model's own routing, INFINITY resident only (nothing is loaded that is not
+// at hand). For every sequence decoded from here on; between two decodes, on their thread. false: the model is not
+// streamed, or that is not a lean.
+OURO_API bool         ouro_moe_stream_set_lean(const ouro_model * m, float lean);
+OURO_API const char * ouro_moe_stream_counters(const ouro_model * m); // JSON: the leans in force, the loads since the load; the calling thread's, valid until its next call
+#endif
 
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report
 // OURO_CAP_MOE_SPLIT (exported only with it): a streamed model split across machines (the model options

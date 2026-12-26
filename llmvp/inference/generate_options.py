@@ -73,6 +73,9 @@ class GenerateOptions:
 
     ``asked_by``: whose generation it is (token_record.AskedBy: the agent's
     mission and turn), for its token record; nothing decides on it.
+
+    ``lean``: the routing lean the request states (core/routing_lean.py, parsed),
+    None for the config's. The batched engine's only.
     """
 
     session: bool = False
@@ -89,6 +92,7 @@ class GenerateOptions:
     nested_guard: bool = False
     checkpoint_at: Optional[int] = None
     asked_by: Optional[AskedBy] = None
+    lean: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.stop_texts is not None and not isinstance(self.stop_texts, tuple):

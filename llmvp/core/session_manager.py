@@ -616,6 +616,7 @@ class SessionManager:
         sampling_overrides: dict | None = None,
         effort: int | None = None,
         asked_by: Any = None,
+        lean: float | None = None,
     ) -> AsyncGenerator[str, None]:
         """Execute a turn within a memoryful session (streaming).
 
@@ -630,6 +631,10 @@ class SessionManager:
         sticky head under a default gate). On a gated family a non-thinking
         point keeps the current head and the gate closes the turn (until
         2026-12-04 gate families never swapped heads in a session at all).
+
+        ``lean`` is THIS turn's routing lean (core/routing_lean.py; None = the
+        config's). A session may span leans: the head and the earlier turns
+        keep the cells they have, written at theirs.
 
         1. Establish the turn's KV base: resident keeps seq 0 live;
            full replay restores the pristine static and re-prefills the
@@ -971,6 +976,7 @@ class SessionManager:
                 # count on 2026-07-28.
                 request_id=session_id,
                 asked_by=asked_by,
+                lean=lean,
                 # Degeneration-retry recipe (session_turn_complete):
                 # per-request sampler settings (SamplingParams' names), merged
                 # over the config's in the backend.
@@ -1506,6 +1512,11 @@ class SessionManager:
         session = self._sessions.get(session_id)
         return getattr(getattr(session, "instance", None), "_last_token_record", None)
 
+    def last_lean(self, session_id: str) -> Any:
+        """The routing lean the session's last turn ran at, likewise."""
+        session = self._sessions.get(session_id)
+        return getattr(getattr(session, "instance", None), "_last_lean", None)
+
     async def session_turn_complete(
         self,
         session_id: str,
@@ -1515,6 +1526,7 @@ class SessionManager:
         grammar: str | None = None,
         effort: int | None = None,
         asked_by: Any = None,
+        lean: float | None = None,
     ) -> tuple[str, int, dict]:
         """Non-streaming session turn — returns full response.
 
@@ -1565,6 +1577,7 @@ class SessionManager:
                     effort=effort,
                     sampling_overrides=overrides,
                     asked_by=asked_by,
+                    lean=lean,
                 ):
                     raw_parts.append(chunk)
                 break

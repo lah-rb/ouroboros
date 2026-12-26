@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.7.0"
+#define OURO_SHIM_VERSION "0.8.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -117,6 +117,9 @@ uint64_t ouro_caps(void) {
 #endif
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_follow_start
     if constexpr (has_moe_stream_split_follow<llama_model_params>) c |= OURO_CAP_MOE_SPLIT_FOLLOW;
+#endif
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_set_lean
+    c |= OURO_CAP_MOE_STREAM_LEAN;
 #endif
     return c;
 }
@@ -688,6 +691,17 @@ int32_t ouro_model_target_layer_ids(const ouro_model * m, int32_t * out, int32_t
     return OURO_ERR_UNSUPPORTED;
 #endif
 }
+
+// ---- a streamed model's routing lean (OURO_CAP_MOE_STREAM_LEAN) -----------------------------------------------------
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_set_lean
+bool ouro_moe_stream_set_lean(const ouro_model * m, float lean) { return m != nullptr && llama_moe_stream_set_lean(m->m, lean); }
+const char * ouro_moe_stream_counters(const ouro_model * m) {
+    static thread_local std::string s;
+    s = m != nullptr ? llama_moe_stream_counters(m->m) : "{}";
+    return s.c_str();
+}
+#endif
 
 // ---- a model split across machines (OURO_CAP_MOE_SPLIT) -----------------------------------------------------------
 

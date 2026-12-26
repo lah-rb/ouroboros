@@ -12,15 +12,18 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple, Union
+from typing import Annotated, Any, Dict, Iterable, List, Literal, Optional, Tuple, Union
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     field_validator,
     model_validator,
 )
+
+from core.routing_lean import lean_word, parse_lean
 
 # --------------------------------------------------------------------
 # 1️⃣ Configuration Models (Pydantic)
@@ -55,6 +58,10 @@ def _strict_default_effort(v: Any) -> Optional[int]:
     if not 0 <= v <= 100:
         raise ValueError(f"default_effort must be within 0-100, got {v}")
     return v
+
+
+#: A routing lean as a config states it: a number of logits or "resident" (core/routing_lean.py).
+Lean = Annotated[Optional[float], BeforeValidator(parse_lean)]
 
 
 #: The paths a vision request is served on: the serving model's batched
@@ -470,8 +477,18 @@ class ModelConfig(_StrictSection):
     # (LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN); on a split it favours the
     # member's experts too. None = exact. Its own field
     # so a lean config extends the base without restating its ouro_env (extends
-    # replaces a nested map, it does not merge it).
-    moe_stream_lean: Optional[float] = None
+    # replaces a nested map, it does not merge it). Since 2026-12-25 it is what
+    # a request takes that states no lean of its own.
+    moe_stream_lean: Lean = None
+    # THE MOST A REQUEST MAY STATE, and the switch that lets one state a lean at
+    # all (core/routing_lean.py; the operator, 2026-12-25: per request, missions
+    # included, the range "at least the max level forcing no eviction"): a
+    # number of logits, or "resident", under which no expert is loaded that is
+    # not at hand (no number promises that). It needs moe_stream, a boot lean
+    # within it, and a bundle that can change the lean of a loaded model (the
+    # boot refuses any other by name). None = every request is served at
+    # moe_stream_lean, and one that states another is refused.
+    moe_stream_lean_max: Lean = None
     # THE SPLIT (2026-12-22, being built; see the block above SplitMode): a
     # second machine evaluates a fixed set of this streamed model's experts.
     # moe_stream_split is THE SWITCH: unset, the model runs here alone and no
@@ -1890,6 +1907,18 @@ class Config(_StrictSection):
             self.model.moe_stream and self.model.moe_stream_lean >= 0
         ):
             raise ValueError("model.moe_stream_lean needs moe_stream and a value >= 0")
+        most = self.model.moe_stream_lean_max
+        if most is not None:
+            if not self.model.moe_stream:
+                raise ValueError(
+                    "model.moe_stream_lean_max needs moe_stream: only a streamed "
+                    "model has a routing lean"
+                )
+            if (self.model.moe_stream_lean or 0) > most:
+                raise ValueError(
+                    f"model.moe_stream_lean {lean_word(self.model.moe_stream_lean)} is "
+                    f"above model.moe_stream_lean_max {lean_word(most)}"
+                )
         if self.model.speculative_type is not None:
             if self.model.speculative_type != "dflash":
                 raise ValueError(

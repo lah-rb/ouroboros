@@ -175,6 +175,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from core import resident_models
 from core.errors import DEGENERATE, CodedError, PromptTooLarge, RetryShortly
+from core.routing_lean import lean_word
 from inference import chaos
 from inference.capacity import PRIMARY
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
@@ -680,6 +681,8 @@ class SeqSlot:
     _last_decode_s: float = 0.0
     # The temperature the last stream actually sampled at (None until one ran).
     _last_temperature: Optional[float] = None
+    # The routing lean it ran at (core/routing_lean.py); None: not streamed.
+    _last_lean: Optional[float] = None
     # The last stream's token record as it is kept (token_record.TokenRecorder),
     # or why there is none (token_record.NoRecord). The recorder, not its reference: the
     # writer's thread sets that one, and an abandoned stream's may come after
@@ -828,6 +831,9 @@ class StreamRequest:
     checkpoint_at: Optional[int] = None
     # Whose generation this is (token_record.AskedBy), for its token record.
     asked_by: Any = None
+    # The routing lean it is served at (core/routing_lean.py), resolved by the
+    # backend; None on a model that is not streamed (EngineOptions.lean None).
+    lean: Optional[float] = None
 
 
 #: Whether the think-shut line has been logged in this process.
@@ -1119,7 +1125,8 @@ class EngineOptions:
     held on the backend's snapshot band, in all and per pin key (cached ints
     only: they run on the decode thread). ``token_records``: where each
     generation's token record goes (inference/token_record.TokenRecordStore;
-    generation.token_record), None to keep none."""
+    generation.token_record), None to keep none. ``lean``: a streamed model's
+    routing lean (core/routing_lean.RoutingLean), None for any other model."""
 
     family: str
     count_shared_head_once: bool
@@ -1133,6 +1140,7 @@ class EngineOptions:
     extra_occupancy: Optional[Callable[[], int]] = None
     extra_occupancy_by_key: Optional[Callable[[], Dict[str, dict]]] = None
     token_records: Any = None
+    lean: Any = None
 
 
 class _AdmitVerdict(Enum):
@@ -1554,7 +1562,7 @@ class BatchedEngine:
                 self._park_member_lost(joiners)
                 continue
             for req in joiners:
-                self._admit(req)
+                self._join(req)
             self._sweep_closed_bridges()
             # Capacity may have freed since the last pass (a stream retired, a
             # session released its seat) — retry anything parked for room.
@@ -1863,15 +1871,63 @@ class BatchedEngine:
         )
         return usable, _AdmitVerdict.ADMIT
 
+    # -- one routing lean a pass (core/routing_lean.py, 2026-12-25) ----------
+    #
+    # Streams that generate together share the lean, so a request with another
+    # one is admitted when they have ended. In the order they arrived: from the
+    # moment one waits for that, every newcomer goes behind it, those of the
+    # lean in force too, or a steady flow of them would keep it waiting for
+    # ever. The cost, on a config of many streams: at every change of lean
+    # along the queue the pool runs empty down to its longest stream, so
+    # requests that alternate leans are served one lean's group at a time. With
+    # one stream (every split, and the streamed configs served so far) nothing
+    # waits that would not have.
+
+    def _waits_for_the_lean(self, req: StreamRequest) -> bool:
+        lean = self.options.lean
+        return lean is not None and req.lean != lean.now and self._has_active_streams()
+
+    def _join(self, req: StreamRequest) -> None:
+        """A request that has just arrived: admitted, or queued behind a
+        change of lean (_drain_waiting takes it from there)."""
+        lean = self.options.lean
+        if lean is not None and (
+            self._waits_for_the_lean(req)
+            or any(r.lean != lean.now for r in self._waiting)
+        ):
+            self._waiting.append(req)
+            logger.info(
+                "⏳ stream queued: it runs at a routing lean of %s, the streams "
+                "writing at %s (%d ahead of it)",
+                lean_word(req.lean),
+                lean_word(lean.now),
+                len(self._waiting) - 1,
+            )
+            return
+        self._admit(req)
+
+    def _idle_lean(self) -> None:
+        """Before a decode that no request asked for (a head read, an image
+        installed): at the config's lean while nothing generates, else at the
+        one in force, which the streams need."""
+        lean = self.options.lean
+        if lean is not None and not self._has_active_streams():
+            lean.use(lean.config)
+
     def _drain_waiting(self) -> None:
         """Retry queued admissions once capacity may have freed. FIFO, and it
         stops at the first request that still does not fit so a large job is
-        not starved by a queue of small ones behind it."""
+        not starved by a queue of small ones behind it, and at the first that
+        waits for the lean in force to be free."""
         while self._waiting:
             req = self._waiting[0]
             if req.out.closed:
                 self._waiting.pop(0)
                 continue
+            if self._waits_for_the_lean(req):
+                req.stalled_since = None
+                self._queue_stalled = False
+                return
             slot = req.slot
             n_ctx = (slot._n_ctx if slot else 0) or getattr(self._llama, "_n_ctx", 0)
             total = (int(slot.n_tokens) if slot else 0) + len(req.prompt_tokens)
@@ -2026,6 +2082,11 @@ class BatchedEngine:
         if not req.prompt_tokens:
             req.out.finish(ValueError("empty dynamic prompt"))
             return
+        lean = self.options.lean
+        if lean is not None:
+            # nothing else generates, or it is theirs already (_join)
+            lean.use(req.lean)
+            slot._last_lean = req.lean
         if self.options.token_records is not None:
             kept = slot._last_record = self._open_record(s)
             s.record = None if isinstance(kept, NoRecord) else kept
@@ -2489,6 +2550,7 @@ class BatchedEngine:
 
     def _open_record(self, s: "StreamState") -> Any:
         slot, req, store = s.slot, s.req, self.options.token_records
+        lean = self.options.lean
         try:
             params = getattr(s.sampling, "params", None)
             return store.open(
@@ -2505,6 +2567,12 @@ class BatchedEngine:
                     else dict(req.sampling_kwargs)
                 ),
                 asked_by=req.asked_by,
+                lean=lean_word(req.lean),
+                cached_leans=(
+                    [r.as_dict() for r in lean.cells.runs(slot.seq, slot.n_tokens)]
+                    if lean is not None
+                    else None
+                ),
             )
         except Exception as exc:  # noqa: BLE001 — never the decode thread's end
             return store.failed(str(req.request_id or ""), exc)
@@ -3118,6 +3186,7 @@ class BatchedEngine:
         """Decode plain text tokens onto ``seq`` from position ``pos``, in
         passes of n_batch at most, outside every stream (DECODE THREAD).
         Returns the position after the last one."""
+        self._idle_lean()
         batch = self._ensure_batch()
         i = 0
         while i < len(tokens):
@@ -3439,6 +3508,7 @@ class BatchedEngine:
         seconds at this size (2.6M floats per 512-row sub-batch)."""
         from inference.llama_compat import fill_embd_batch, make_batch
 
+        self._idle_lean()
         if self._embd_batch is None or self._embd_batch_width != int(n_embd):
             if self._embd_batch is not None:
                 self._embd_batch.close()
@@ -3491,6 +3561,7 @@ class BatchedEngine:
         falls back), not left for a later cut to miscount."""
         from inference.vision_batched import VisionInstallError
 
+        self._idle_lean()
         ctx = self._llama._ctx
         before = int(slot.n_tokens)
         new_past = int(decode(before))
@@ -4305,6 +4376,37 @@ class BatchedEngine:
             BUS.publish(self.capacity_fields(), model=self.options.model_name)
         except Exception:  # noqa: BLE001 — see docstring
             pass
+
+    def lean_health(self) -> Optional[dict]:
+        """A streamed model's routing lean (core/routing_lean.py), with the
+        leans each seat's cells and each pinned head were written at, and the
+        one each seat generates at; None for any other model."""
+        lean = self.options.lean
+        if lean is None:
+            return None
+        writing = {
+            int(s.slot.seq): s.req.lean
+            for s in list(self._streams.values())
+            if s.phase is not StreamPhase.DONE
+        }
+        heads = [*self._persona_heads.values(), *self._reasoning_heads.values()]
+        return {
+            **lean.health(),
+            "waiting": sum(1 for r in list(self._waiting) if r.lean != lean.now),
+            "seats": [
+                {
+                    "seat": int(seat.seq),
+                    "generating_at": writing.get(int(seat.seq)),
+                    "cells": lean.cells.runs(seat.seq, seat.n_tokens),
+                }
+                for seat in self._seats
+            ],
+            "heads": [
+                {"name": h.name, "cells": lean.cells.runs(h.seq, h.n_tokens)}
+                for h in heads
+                if h.pinned
+            ],
+        }
 
     def health(self) -> dict:
         return {

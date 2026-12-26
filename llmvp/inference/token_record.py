@@ -33,8 +33,14 @@ it holds the prompt. An uncompressed numpy ``.npz`` (``np.load``, no pickle) of
 
 The header: ``layout`` (LAYOUT), ``created``, ``request_id``, ``stream_id``, ``model`` (what was served), ``n_vocab``,
 ``top_k``, ``always`` ([{name, text, id, why}]), ``prompt`` ({tokens, cached, head}), ``max_tokens``, ``sampler`` (the
-request's chain: batched_engine.sampling_settings), ``asked_by``, ``generated`` and ``end`` ({reason, error,
+request's chain: batched_engine.sampling_settings), ``lean`` and ``cached_leans`` (below), ``asked_by``, ``generated`` and ``end`` ({reason, error,
 by_end_token}).
+
+THE ROUTING LEAN (2026-12-25; core/routing_lean.py). A request of a streamed model states its own, so the header says it a
+generation: ``lean``, the one every row was written at and the prefilled prompt read at (a number of logits, or
+"resident"), and ``cached_leans``, the ones the cached cells before it were written at ([{tokens, lean}], in order, their
+tokens adding up to header.prompt.cached; a lean of null: not known). Both null for a model that is not streamed.
+``model.moe_stream_lean`` is the config's, what a request takes that states none.
 
 WHO ASKED. ``asked_by`` is the caller's AskedBy (the agent's mission, turn and step) or null. Each day's folder has an
 ``index.jsonl``, a line a file in the order written (``read_index``: path, sha256, bytes, tokens, request_id,
@@ -400,10 +406,13 @@ class TokenRecordStore:
         max_tokens: int,
         sampler: dict,
         asked_by: Optional[AskedBy] = None,
+        lean: Union[None, float, str] = None,
+        cached_leans: Optional[List[dict]] = None,
     ) -> Union[TokenRecorder, NoRecord]:
         """A generation's record, begun at its admission, or why none is kept (counted). ``cached_ids``: the ids the
         seat holds, ``cached`` its position (the two must agree, or the prompt's ids are not known); ``head`` how many
-        are its pinned head."""
+        are its pinned head. ``lean``, ``cached_leans``: the module doc's, as JSON says them.
+        """
         ids = np.array([*cached_ids, *prompt_ids], dtype=np.int32)
         if ids.size and ids.min() < 0:
             # BatchedEngine.MEDIA_SENTINEL stands where an image's rows are
@@ -423,6 +432,8 @@ class TokenRecordStore:
             },
             "max_tokens": int(max_tokens),
             "sampler": sampler,
+            "lean": lean,
+            "cached_leans": cached_leans,
             "asked_by": asdict(asked_by) if asked_by is not None else None,
         }
         recorder = TokenRecorder(self, header, ids)

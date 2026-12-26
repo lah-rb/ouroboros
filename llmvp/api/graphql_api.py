@@ -13,10 +13,11 @@ import json
 import logging
 import os
 import time
-from typing import Any, AsyncGenerator, List, Optional
+from typing import Any, AsyncGenerator, List, NewType, Optional
 
 import strawberry
 from strawberry.fastapi import GraphQLRouter
+from strawberry.schema.config import StrawberryConfig
 from strawberry.extensions import (
     DisableIntrospection,
     MaxAliasesLimiter,
@@ -40,6 +41,7 @@ from core.inference import (
     stream_tool_completion,
     get_health_status,
 )
+from core.routing_lean import lean_word, parse_lean
 from inference.token_record import AskedBy, NoRecord
 from core.lifecycle import initialize_server_async, shutdown_server_async
 from core.session_manager import (
@@ -76,6 +78,86 @@ class Machine:
     unified_memory: bool
     host_memory_mib: int
     gpus: List[MachineGpu]
+
+
+#: A streamed model's routing lean (core/routing_lean.py): logits, or "resident" (an expert that is not at hand is
+#: never loaded). A string of digits is no lean: the number is.
+RoutingLean = NewType("RoutingLean", object)
+SCALARS = StrawberryConfig(
+    scalar_map={
+        RoutingLean: strawberry.scalar(
+            name="RoutingLean",
+            description='Logits (0: the model\'s own routing) or "resident".',
+            parse_value=parse_lean,
+            serialize=lean_word,
+        )
+    }
+)
+
+
+@strawberry.type
+class LeanRun:
+    """So many cells in a row, written at one lean; null: not known."""
+
+    tokens: int
+    lean: Optional[RoutingLean] = None
+
+
+@strawberry.type
+class LeanSeat:
+    """One seat: the lean it generates at now (null: it does not), and the
+    leans its cells were written at, from its head on."""
+
+    seat: int
+    cells: List[LeanRun]
+    generating_at: Optional[RoutingLean] = None
+
+
+@strawberry.type
+class LeanHead:
+    """A pinned head, and the leans its cells were written at."""
+
+    name: str
+    cells: List[LeanRun]
+
+
+@strawberry.type
+class RoutingLeanHealth:
+    """A streamed model's routing lean (core/routing_lean.py)."""
+
+    # in force: what the next decode runs at
+    now: RoutingLean
+    # what a request takes that states none (model.moe_stream_lean)
+    config: RoutingLean
+    changes: int
+    # requests that wait for the streams of the lean in force to end
+    waiting: int
+    seats: List[LeanSeat]
+    heads: List[LeanHead]
+    # the most a request may state (model.moe_stream_lean_max); null: none may
+    maximum: Optional[RoutingLean] = None
+    # experts loaded since the model was; null on a bundle that cannot say
+    loads: Optional[float] = None
+    # whether a lean favours the member's experts; null without a split
+    favours_member: Optional[bool] = None
+
+
+def _lean_health(status: dict) -> Optional[RoutingLeanHealth]:
+    """The health dict's lean block (BatchedEngine.lean_health)."""
+    block = status.get("routing_lean")
+    if block is None:
+        return None
+
+    def cells(of: dict) -> dict:
+        return {**of, "cells": [LeanRun(**r._asdict()) for r in of["cells"]]}
+
+    return RoutingLeanHealth(
+        **{
+            **block,
+            "seats": [LeanSeat(**cells(s)) for s in block["seats"]],
+            "heads": [LeanHead(**cells(h)) for h in block["heads"]],
+        }
+    )
 
 
 @strawberry.type
@@ -279,6 +361,9 @@ class HealthStatus:
     # split. A lost member parks the engine: status "error", capacity.serving
     # false, capacity.engineFatal naming the member and the reason.
     split: Optional[SplitHealth] = None
+    # A streamed model's routing lean, and which cells were written at which.
+    # Null for a model that is not streamed.
+    routing_lean: Optional[RoutingLeanHealth] = None
     # Seat integrity (2026-10-10): clears the engine refused because a live
     # stream held the seat, and releases dropped for that reason. A
     # doubly-issued seat shows as both climbing while status stays "ok".
@@ -909,6 +994,9 @@ class CompletionResponse:
     # inside a range. LLMVP owns the mapping, so this is the number to record.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # The routing lean it was SERVED at (core/routing_lean.py), the number to
+    # record; null on a model that is not streamed.
+    lean: Optional[RoutingLean] = None
     # Session turns only: the effort point whose system head the seat held
     # while the turn ran (the reasoning head swap, model.reasoning_head_swap;
     # 2026-12-15). With the swap it is the turn's own point unless the turn
@@ -961,6 +1049,9 @@ class RawCompletionResponse:
     # See CompletionResponse.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # The routing lean it was SERVED at (core/routing_lean.py), the number to
+    # record; null on a model that is not streamed.
+    lean: Optional[RoutingLean] = None
     token_record: Optional[TokenRecord] = None
     no_token_record: Optional[NoTokenRecord] = None
 
@@ -974,6 +1065,9 @@ class CompletionChunk:
     # The closing chunk's alone: the reply's token record (see
     # CompletionResponse). Null on a tool stream: ask tokenRecords.
     token_record: Optional[TokenRecord] = None
+    # A session turn's closing chunk: the routing lean it was served at. Any
+    # other stream's is in its token record.
+    lean: Optional[RoutingLean] = None
 
 
 @strawberry.type
@@ -999,6 +1093,9 @@ class VisionCompletionResponse:
     # 2026-12-04), and 0 when the content channel was forced.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # The routing lean it was SERVED at (core/routing_lean.py), the number to
+    # record; null on a model that is not streamed.
+    lean: Optional[RoutingLean] = None
     # See CompletionResponse. An image's rows have no token id, so an image
     # request has the reason, never the reference.
     token_record: Optional[TokenRecord] = None
@@ -1046,6 +1143,12 @@ class VisionCompletionRequest:
     # DEPRECATED alias (low/medium/high/xhigh/max, or a digit string): mapped
     # through formats.effort.LEGACY_NAMES; `effort` wins when both are set.
     reasoning: Optional[str] = strawberry.field(default=None)
+    # THE ROUTING LEAN of a streamed model (core/routing_lean.py; 2026-12-25):
+    # logits by which the router favours the experts already loaded, 0 (exact)
+    # to the config's model.moe_stream_lean_max, or "resident". None = the
+    # config's lean. Refused (LEAN_REFUSED) where the config does not allow it;
+    # on a model that is not streamed routing is exact whatever is asked.
+    lean: Optional[RoutingLean] = strawberry.field(default=None)
 
 
 @strawberry.input(name="AskedBy")
@@ -1104,6 +1207,12 @@ class CompletionRequest:
     request_id: Optional[str] = strawberry.field(default=None)
     # Whose generation it is, for its token record.
     asked_by: Optional[AskedByInput] = strawberry.field(default=None)
+    # THE ROUTING LEAN of a streamed model (core/routing_lean.py; 2026-12-25):
+    # logits by which the router favours the experts already loaded, 0 (exact)
+    # to the config's model.moe_stream_lean_max, or "resident". None = the
+    # config's lean. Refused (LEAN_REFUSED) where the config does not allow it;
+    # on a model that is not streamed routing is exact whatever is asked.
+    lean: Optional[RoutingLean] = strawberry.field(default=None)
 
 
 @strawberry.type
@@ -1192,6 +1301,12 @@ class SessionTurnRequest:
     reasoning: Optional[str] = strawberry.field(default=None)
     # Whose turn it is, for its token record.
     asked_by: Optional[AskedByInput] = strawberry.field(default=None)
+    # THE ROUTING LEAN of a streamed model (core/routing_lean.py; 2026-12-25):
+    # logits by which the router favours the experts already loaded, 0 (exact)
+    # to the config's model.moe_stream_lean_max, or "resident". None = the
+    # config's lean. Refused (LEAN_REFUSED) where the config does not allow it;
+    # on a model that is not streamed routing is exact whatever is asked.
+    lean: Optional[RoutingLean] = strawberry.field(default=None)
 
 
 @strawberry.type
@@ -1415,6 +1530,7 @@ def _completion_response(outcome, max_tokens: Optional[int]) -> CompletionRespon
         temperature=outcome.temperature,
         requested_effort=getattr(outcome, "requested_effort", None),
         effort_point=getattr(outcome, "effort_point", None),
+        lean=getattr(outcome, "lean", None),
         token_record=_token_record(outcome.token_record),
         no_token_record=outcome.no_token_record,
     )
@@ -1474,6 +1590,7 @@ class Query:
             unhealed_decode_failures=status.get("unhealed_decode_failures", 0),
             unservable=bool(status.get("unservable", False)),
             split=_split_health(status),
+            routing_lean=_lean_health(status),
             request_id=tracker_status.get("request_id", "") or "",
             thinking_complete=tracker_status.get("thinking_complete"),
             mem_process_rss_mb=status.get("mem_process_rss_mb"),
@@ -1688,6 +1805,7 @@ class Query:
             grammar=request.grammar,
             effort=effort,
             asked_by=_asked_by(request),
+            lean=request.lean,
         )
         return CompletionResponse(
             text=text,
@@ -1708,6 +1826,7 @@ class Query:
             temperature=cache.get("temperature"),
             requested_effort=cache.get("requested_effort"),
             effort_point=cache.get("effort_point"),
+            lean=cache.get("lean"),
             head_effort_point=cache.get("head_effort_point"),
             reasoning_tokens=cache.get("reasoning_tokens", 0),
             history_tokens_dropped=cache.get("history_tokens_dropped", 0),
@@ -1762,6 +1881,7 @@ class Query:
                 grammar=request.grammar,
                 request_id=request.request_id,
                 asked_by=_asked_by(request),
+                lean=request.lean,
                 **extra,
             ),
         )
@@ -1791,7 +1911,7 @@ class Query:
             RawCompletionResponse with unprocessed model output
         """
         effort = _request_effort(request)
-        raw_text, tokens_generated, record = await run_raw_completion(
+        raw_text, tokens_generated, record, lean = await run_raw_completion(
             prompt=request.prompt,
             max_tokens=request.max_tokens,
             temperature=request.temperature,
@@ -1803,6 +1923,7 @@ class Query:
             # were comparing identical generations.
             effort=effort,
             asked_by=_asked_by(request),
+            lean=request.lean,
         )
         from core.inference import _effort_report, _serving_model_cfg
 
@@ -1819,6 +1940,7 @@ class Query:
             finished=tokens_generated < resolve_max_tokens(request.max_tokens),
             requested_effort=_req,
             effort_point=_point,
+            lean=lean,
             **_record_or_why(record),
         )
 
@@ -1975,6 +2097,7 @@ class Mutation:
             effort=effort,
             request_id=request.request_id,
             asked_by=_asked_by(request),
+            lean=request.lean,
         )
         return _completion_response(outcome, request.max_tokens)
 
@@ -2007,6 +2130,7 @@ class Mutation:
                 max_tokens=request.max_tokens,
                 temperature=request.temperature,
                 model=request.model,
+                lean=request.lean,
             )
         except ImageIntakeError as exc:
             # Caller error (bad path, outside the allowlist, oversize) — the
@@ -2025,6 +2149,7 @@ class Mutation:
             no_token_record=outcome.no_token_record,
             requested_effort=getattr(outcome, "requested_effort", None),
             effort_point=getattr(outcome, "effort_point", None),
+            lean=getattr(outcome, "lean", None),
         )
 
     @strawberry.mutation
@@ -2324,6 +2449,7 @@ class Subscription:
             grammar=request.grammar,
             request_id=request.request_id,
             asked_by=_asked_by(request),
+            lean=request.lean,
             on_record=kept.append,
             **extra,
         ):
@@ -2364,12 +2490,14 @@ class Subscription:
             # streaming path previously dropped the reasoning HEAD-SWAP level.
             effort=effort,
             asked_by=_asked_by(request),
+            lean=request.lean,
         ):
             yield CompletionChunk(text=chunk, is_complete=False)
         yield CompletionChunk(
             text="",
             is_complete=True,
             token_record=_token_record(mgr.last_token_record(request.session_id)),
+            lean=mgr.last_lean(request.session_id),
         )
 
     @strawberry.subscription
@@ -2453,6 +2581,7 @@ schema = Schema(
     mutation=Mutation,
     subscription=Subscription,
     extensions=extensions,
+    config=SCALARS,
 )
 
 # What is SERVED at /graphql. On the public face (app.public) that is not the

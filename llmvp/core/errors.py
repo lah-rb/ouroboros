@@ -33,6 +33,8 @@ The codes and what travels with them:
                     own (2026-12-21)
   SESSION_GONE      the request names a session this server does not hold
   IMAGE_REFUSED     the server refused an image of the request
+  LEAN_REFUSED      the request states a routing lean this server does not serve
+                    (core/routing_lean.py); the same request can only fail again
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ MODEL_NOT_LOADED = "MODEL_NOT_LOADED"
 MODEL_UNLOADED = "MODEL_UNLOADED"
 SESSION_GONE = "SESSION_GONE"
 IMAGE_REFUSED = "IMAGE_REFUSED"
+LEAN_REFUSED = "LEAN_REFUSED"
 
 CODES = (
     BUSY,
@@ -57,6 +60,7 @@ CODES = (
     MODEL_UNLOADED,
     SESSION_GONE,
     IMAGE_REFUSED,
+    LEAN_REFUSED,
 )
 
 
@@ -159,3 +163,10 @@ class SessionGone(CodedError, ValueError):
     """The request names a session this server does not hold."""
 
     code = SESSION_GONE
+
+
+class LeanRefused(CodedError, ValueError):
+    """The request states a routing lean this server does not serve
+    (core/routing_lean.py RoutingLean.resolve)."""
+
+    code = LEAN_REFUSED

@@ -84,6 +84,9 @@ class CompletionOutcome:
     # the native value inside a range (DeepSeek-V4.1). None when unresolved.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # The routing lean it ran at (core/routing_lean.py); None on a model that
+    # is not streamed.
+    lean: Optional[float] = None
     # The generation's token record (generation.token_record): a sidecar file
     # on this host. None when the config keeps none, when it could not be
     # written (an ERROR in the log), and for a tool reply, whose rounds have one
@@ -817,6 +820,7 @@ def stash_telemetry(target: Any) -> dict:
         "flow_key": str(getattr(target, "_last_flow_key", "") or ""),
         "end_reason": str(getattr(target, "_last_end_reason", "") or ""),
         "temperature": getattr(target, "_last_temperature", None),
+        "lean": getattr(target, "_last_lean", None),
         "prefill_ms": _ms("_last_prefill_s", "eval_duration"),
         "decode_ms": _ms("_last_decode_s", "generation_duration"),
         "token_record": getattr(target, "_last_token_record", None),
@@ -957,6 +961,7 @@ async def run_completion(
     effort: Optional[int] = None,
     times: Optional[PairTimes] = None,
     asked_by: Optional[AskedBy] = None,
+    lean: Optional[float] = None,
 ) -> "CompletionOutcome":
     """
     Run a non-streaming completion.
@@ -973,6 +978,8 @@ async def run_completion(
             tracker cannot otherwise tell a polling client whose numbers it
             is reading. None -> "" (unknown), the pre-existing behavior.
         asked_by: Whose generation it is, for its token record.
+        lean: The routing lean it states, parsed (core/routing_lean.py); None =
+            the config's. A streamed model's; on any other nothing is leaned.
 
     Returns:
         CompletionOutcome (the text and the request's token telemetry)
@@ -1044,6 +1051,7 @@ async def run_completion(
             flow_prefix_len=plan.flow_prefix_len,
             request_id=str(request_id or ""),
             asked_by=asked_by,
+            lean=lean,
         )
 
         # The seat is where the backend stashes per-request cache telemetry
@@ -1159,7 +1167,8 @@ async def run_raw_completion(
     grammar: Optional[str] = None,
     effort: Optional[int] = None,
     asked_by: Optional[AskedBy] = None,
-) -> Tuple[str, int, Union[TokenRecordRef, NoRecord, None]]:
+    lean: Optional[float] = None,
+) -> Tuple[str, int, Union[TokenRecordRef, NoRecord, None], Optional[float]]:
     """
     Run a non-streaming completion that returns raw model output.
 
@@ -1191,7 +1200,8 @@ async def run_raw_completion(
 
     Returns:
         Tuple of (raw_text, generated token count: the engine's, else the
-        characters/4 estimate, the token record's reference or why there is none)
+        characters/4 estimate, the token record's reference or why there is none,
+        the routing lean it ran at)
     """
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
@@ -1219,6 +1229,7 @@ async def run_raw_completion(
                         plan.point, plan.renderer, effort=effort, grammar=grammar
                     ),
                     asked_by=asked_by,
+                    lean=lean,
                 ),
             )
             _whole_generation_over(times, backend, instance, answer, started)
@@ -1233,7 +1244,7 @@ async def run_raw_completion(
             )
             kept = stash_telemetry(instance)
             record = kept["token_record"] or kept["no_token_record"]
-            return answer, tokens_generated, record
+            return answer, tokens_generated, record, kept["lean"]
         finally:
             await backend.release_instance(instance)
 
@@ -1247,6 +1258,7 @@ def stream_completion(
     times: Optional[PairTimes] = None,
     request_id: Optional[str] = None,
     asked_by: Optional[AskedBy] = None,
+    lean: Optional[float] = None,
     on_record: Optional[Callable[[TokenRecordRef], None]] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
@@ -1288,6 +1300,7 @@ def stream_completion(
             times,
             request_id,
             asked_by,
+            lean,
             on_record,
         ),
         times,
@@ -1304,6 +1317,7 @@ async def _stream_plain(
     times: PairTimes,
     request_id: Optional[str],
     asked_by: Optional[AskedBy],
+    lean: Optional[float],
     on_record: Optional[Callable[[TokenRecordRef], None]],
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_completion's stream, before the pair's line is seen to.
@@ -1344,6 +1358,7 @@ async def _stream_plain(
                 _gen_options(plan.point, plan.renderer, effort=effort, grammar=grammar),
                 request_id=str(request_id or ""),
                 asked_by=asked_by,
+                lean=lean,
             ),
         ):
             if wrote_from is None:
@@ -1819,6 +1834,7 @@ async def run_tool_completion(
     request_id: Optional[str] = None,
     times: Optional[PairTimes] = None,
     asked_by: Optional[AskedBy] = None,
+    lean: Optional[float] = None,
 ) -> "CompletionOutcome":
     """
     Run a completion with tool-call support.
@@ -1844,6 +1860,7 @@ async def run_tool_completion(
             request_id=request_id,
             times=times,
             asked_by=asked_by,
+            lean=lean,
         )
     _refuse_tool_grammar(grammar)
 
@@ -1857,7 +1874,7 @@ async def run_tool_completion(
     seat = _ToolSeat(times)
     try:
         outcome = await _run_tool_rounds(
-            prompt, messages, seat, max_tokens, temperature, request_id, asked_by
+            prompt, messages, seat, max_tokens, temperature, request_id, asked_by, lean
         )
         if outcome.text.strip():
             times.text()
@@ -1882,6 +1899,7 @@ async def _run_tool_rounds(
     temperature: float,
     request_id: Optional[str],
     asked_by: Optional[AskedBy],
+    lean: Optional[float],
 ) -> "CompletionOutcome":
     """run_tool_completion's rounds, on one seat (see _ToolSeat)."""
     from tools.protocol import (
@@ -1916,6 +1934,7 @@ async def _run_tool_rounds(
             static_in_prompt=static_in_prompt,
             request_id=str(request_id or ""),
             asked_by=asked_by,
+            lean=lean,
         )
 
         # The round's prompt fits, and so does its generation beside it.
@@ -2054,6 +2073,7 @@ def stream_tool_completion(
     times: Optional[PairTimes] = None,
     request_id: Optional[str] = None,
     asked_by: Optional[AskedBy] = None,
+    lean: Optional[float] = None,
     on_record: Optional[Callable[[TokenRecordRef], None]] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
@@ -2091,6 +2111,7 @@ def stream_tool_completion(
             times,
             request_id,
             asked_by,
+            lean,
             on_record,
         ),
         times,
@@ -2106,6 +2127,7 @@ async def _stream_tool(
     times: PairTimes,
     request_id: Optional[str],
     asked_by: Optional[AskedBy],
+    lean: Optional[float],
     on_record: Optional[Callable[[TokenRecordRef], None]],
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_tool_completion's stream, before the pair's line is seen to."""
@@ -2119,6 +2141,7 @@ async def _stream_tool(
             times=times,
             request_id=request_id,
             asked_by=asked_by,
+            lean=lean,
             on_record=on_record,
         )
         try:
@@ -2135,7 +2158,7 @@ async def _stream_tool(
     messages: list = [{"role": "user", "content": _with_question_notes(prompt)}]
     seat = _ToolSeat(times)
     rounds = _stream_tool_rounds(
-        prompt, messages, seat, max_tokens, temperature, request_id, asked_by
+        prompt, messages, seat, max_tokens, temperature, request_id, asked_by, lean
     )
     try:
         async for piece in rounds:
@@ -2158,6 +2181,7 @@ async def _stream_tool_rounds(
     temperature: float,
     request_id: Optional[str],
     asked_by: Optional[AskedBy],
+    lean: Optional[float],
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_tool_completion's rounds, on one seat (see _ToolSeat)."""
     from tools.protocol import (
@@ -2197,6 +2221,7 @@ async def _stream_tool_rounds(
             static_in_prompt=static_in_prompt,
             request_id=str(request_id or ""),
             asked_by=asked_by,
+            lean=lean,
         )
 
         # The round's prompt fits, and so does its generation beside it.
@@ -2712,7 +2737,9 @@ def _vision_intake(
     return system_text, " ".join(user_text_parts), images
 
 
-def _vision_options(stops: list, *, nested_guard: bool = False) -> GenerateOptions:
+def _vision_options(
+    stops: list, *, nested_guard: bool = False, lean: Optional[float] = None
+) -> GenerateOptions:
     """The generate options of a vision request: its prompt is appended
     after the media install, and it stops on the family's vision stop strings
     (none: the renderer's completion stops). A vision request is not a
@@ -2722,6 +2749,7 @@ def _vision_options(stops: list, *, nested_guard: bool = False) -> GenerateOptio
         static_in_prompt=False,
         stop_texts=tuple(stops) if stops else None,
         nested_guard=nested_guard,
+        lean=lean,
     )
 
 
@@ -2759,6 +2787,7 @@ async def _run_vision_batched(
     resolved_temp: float,
     *,
     fsm: bool = True,
+    lean: Optional[float] = None,
 ):
     """The engine-resident vision path, the only one (every model with a
     projector, model.mmproj_path): returns the request's VisionOutcome, or
@@ -2948,7 +2977,7 @@ async def _run_vision_batched(
                         prompt_tokens=text2,
                         max_tokens=resolved_max,
                         temperature=resolved_temp,
-                        options=_vision_options(stops, nested_guard=True),
+                        options=_vision_options(stops, nested_guard=True, lean=lean),
                     )
                 phases.end()
                 text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=fsm)
@@ -2972,6 +3001,7 @@ async def _run_vision_batched(
                     vision_model=mcfg.name,
                     handler="batched-engine",
                     decode_ms=round((_time.time() - t0) * 1000.0, 1),
+                    lean=getattr(instance, "_last_lean", None),
                     token_record=getattr(instance, "_last_token_record", None),
                     no_token_record=getattr(instance, "_last_no_record", None),
                 )
@@ -3044,6 +3074,9 @@ class VisionOutcome:
     # CompletionOutcome). None/None when the request asked for no effort.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # See CompletionOutcome. The image's own rows are read before the request
+    # generates, at the config's lean or the one in force (BatchedEngine._idle_lean).
+    lean: Optional[float] = None
     # See CompletionOutcome: an image request's is always the reason.
     token_record: Optional[TokenRecordRef] = None
     no_token_record: Optional[NoRecord] = None
@@ -3055,6 +3088,7 @@ async def run_vision_completion(
     temperature: Optional[float] = None,
     model: Optional[str] = None,
     effort: Optional[int] = None,
+    lean: Optional[float] = None,
 ) -> VisionOutcome:
     """Run one image+text completion on the serving model's batched engine
     (_run_vision_batched: a failure there is the request's error; since
@@ -3192,5 +3226,6 @@ async def run_vision_completion(
         resolved_max,
         resolved_temp,
         fsm=is_primary,
+        lean=lean,
     )
     return _stamp(outcome, "batched")
