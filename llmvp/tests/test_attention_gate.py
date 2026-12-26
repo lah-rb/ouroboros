@@ -962,7 +962,7 @@ def test_one_shape_of_two_that_needs_the_statement_is_enough(world, boot, caplog
 def test_a_biased_failure_is_not_sent_to_a_cap_that_does_not_help():
     """Measured 2026-12-25: at two rows the kernel already loses."""
     text = ag.remedy(Shape(128, 128, 24, 8, 124928, False, 1024))
-    assert "extend that one" in text and "two rows already lose" in text
+    assert "extend that one" in text and "does not help" in text and "two rows" in text
 
 
 def test_the_mac_is_told_nothing_of_a_statement(world, boot, caplog):
@@ -1042,7 +1042,7 @@ def test_a_gate_loads_an_unproven_bundle_and_says_so(world, boot, caplog):
     assert said.levelname == "WARNING"
     text = said.getMessage()
     for word in (
-        "patched",
+        "on bundle patched",
         "128/128, 16 query and 1 key heads a card, up to 32,768 keys",
         "up to 512 rows",
         CARD,
@@ -1101,6 +1101,15 @@ def test_every_tool_that_measures_in_its_own_process_declares_itself(path, befor
     assert -1 < source.find("    this_process_is_a_gate()\n") < source.index(before)
 
 
+def test_a_process_starts_as_a_server():
+    """Read in a process of its own: the fixture above sets what it tests."""
+    code = "from inference.backends import factory; print(factory._asker.value)"
+    r = subprocess.run(
+        [sys.executable, "-c", code], cwd=LLMVP, capture_output=True, text=True
+    )
+    assert r.stdout.split() == ["server"], r.stderr[-500:]
+
+
 def test_no_server_path_declares_itself_a_gate():
     """Only api/main.py may, for a rung of the context probe."""
     hits = [
@@ -1125,6 +1134,31 @@ def test_only_the_probe_that_started_it_makes_a_server_a_rung(undeclared, monkey
     assert undeclared._asker is ar.Asker.SERVER
     main.declare_rung(os.getppid())
     assert undeclared._asker is ar.Asker.GATE
+
+
+def test_the_servers_command_line_checks_the_rung(undeclared, monkeypatch):
+    from api import main
+
+    monkeypatch.setattr(main, "init_config", main.get_config)
+    monkeypatch.setattr(sys, "argv", ["api/main.py", "--probe-rung", "1"])
+    with pytest.raises(SystemExit, match="--probe-context"):
+        main.main()
+
+
+def test_the_draft_scheme_shows_its_phases_notice(tmp_path, monkeypatch, capsys):
+    from onboarding import draft_scheme
+
+    def phase(cmd, **_kw):
+        name = cmd[cmd.index("--phase") + 1]
+        (tmp_path / f"{name}.log").write_text(f"x WARNING {ar.NOTICE}: c\n")
+        return SimpleNamespace(returncode=3)
+
+    monkeypatch.setattr(draft_scheme, "_server_running", lambda: None)
+    monkeypatch.setattr(draft_scheme.subprocess, "run", phase)
+    argv = ["draft_scheme", "c", "--out", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert draft_scheme.main() == 3
+    assert capsys.readouterr().out.count(ar.NOTICE) == 1
 
 
 def test_a_gate_shows_its_workers_notice(tmp_path, capfd):
