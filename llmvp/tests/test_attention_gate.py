@@ -754,10 +754,20 @@ def test_another_card_needs_its_own_run(world, boot):
     assert "CUDA_VISIBLE_DEVICES=1 .venv/bin/python llmvp.py" in str(err.value)
 
 
-def test_a_cuda_bundle_that_sees_no_card_is_refused(world, boot):
-    world.gate()
+@pytest.mark.parametrize("asker", [ar.Asker.SERVER, ar.Asker.GATE])
+def test_a_cuda_bundle_that_sees_no_card_boots_and_says_so(world, boot, caplog, asker):
+    """The record is a card's: with no card in sight no CUDA kernel runs, and there is nothing to hold to it. Refused
+    until 2026-12-26, which stopped a server that runs on the CPU with the cards hidden (the suite's own small server,
+    tests/test_token_record_real.py, the first time the two were verified together). No record is needed, and the
+    bundle is not called unproven to a gate: it is said once that no card is seen."""
     boot.cards = []
-    with pytest.raises(ar.AttentionNotProven, match="sees no card"):
+    assert boot(asker=asker) == [boot.path]
+    (said,) = [r for r in caplog.records if "sees no card" in r.getMessage()]
+    assert said.levelname == "WARNING" and world.bundle.name in said.getMessage()
+    assert not [r for r in caplog.records if ar.NOTICE in r.getMessage()]
+    # a card in sight is held to the record as before
+    boot.cards = [CARD]
+    with pytest.raises(ar.AttentionNotProven):
         boot()
 
 
@@ -1075,11 +1085,9 @@ def test_a_gate_says_nothing_of_a_proven_bundle(world, boot, caplog):
     assert not [r for r in caplog.records if ar.NOTICE in r.getMessage()]
 
 
-@pytest.mark.parametrize("why", ["no card", "no shapes", "no record that reads"])
+@pytest.mark.parametrize("why", ["no shapes", "no record that reads"])
 def test_a_gate_is_told_whatever_it_is_that_is_not_known(world, boot, caplog, why):
-    if why == "no card":
-        boot.cards = []
-    elif why == "no shapes":
+    if why == "no shapes":
         _gguf(Path(world.model["path"]), _kv("newarch"), _bias((0,)))
     else:
         (world.bundle / ar.RECORD_NAME).write_text("{")
