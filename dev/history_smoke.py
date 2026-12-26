@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -159,7 +158,9 @@ def main() -> int:
         from agent.history.excludes import is_excluded_dir
 
         after = [
-            p for p in os.listdir(wd) if not p.startswith(".") and not is_excluded_dir(p)
+            p
+            for p in os.listdir(wd)
+            if not p.startswith(".") and not is_excluded_dir(p)
         ]
         check(not after, f"workspace empty after rollback (left: {after})")
         r = run(["start", "--working-dir", wd, "--max-cycles", "1"], env=env)
@@ -191,7 +192,12 @@ def finish(wd: str, keep: bool) -> int:
     else:
         print("\nall checks passed")
     if not keep and not FAILS:
-        shutil.rmtree(wd, ignore_errors=True)
+        # its own scratch mission, destroyed by the one command that may
+        r = run(["mission", "clean", "--working-dir", wd, "--delete"])
+        if r.returncode:
+            print(f"the workspace stays at {wd}:\n{r.stdout[-600:]}")
+        elif not os.listdir(wd):
+            os.rmdir(wd)
     return 1 if FAILS else 0
 
 

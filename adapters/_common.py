@@ -11,9 +11,11 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from typing import Optional
 
 from agent.knobs import knob
-from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.paths import DEFAULT_LLMVP_ENDPOINT, runs_root
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +63,35 @@ def preserve_agent_dir(host_dir: str, dst: str) -> bool:
     except Exception:
         pass
     return False
+
+
+def benchmark_workspace(name: str) -> str:
+    """A new directory for one benchmark mission: under the runs root, not /tmp
+    (a tmpfs), because one whose mission cannot be archived stays there."""
+    root = runs_root() / name
+    root.mkdir(parents=True, exist_ok=True)
+    return tempfile.mkdtemp(prefix=f"ouro-{name}-", dir=root)
+
+
+def archive_workspace(workspace: str, archive: Optional[str] = None) -> str:
+    """The mission in a benchmark_workspace is over: archive it whole, through
+    `mission clean` (the operator, 2026-12-25: no runner removes a mission's
+    state by itself). ``archive``: under which directory; None: the default. The
+    archive's path, "" when it stays where it is, which is logged with why.
+    Never raises: the run's own outcome is already there."""
+    from agent.cleanup.aside import Held, set_aside
+
+    try:
+        kept = set_aside(workspace, archive=archive)
+        os.rmdir(workspace)
+        return kept
+    except Held as held:
+        log.warning(
+            "%s stays: %s; settle it: %s", workspace, "; ".join(held.why), held.command
+        )
+    except Exception:  # noqa: BLE001 — see above
+        log.warning("%s stays: it could not be archived", workspace, exc_info=True)
+    return ""
 
 
 def seed_workspace_venv(workspace: str, timeout: int = 120) -> None:

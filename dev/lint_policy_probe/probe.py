@@ -374,8 +374,8 @@ def run_case(case: Case, args, canned_replies: list[str] | None) -> dict:
     from agent.mission_runner import run_mission_isolated
 
     root = Path(args.work_dir).expanduser().resolve() / args.run / case.id
-    if root.exists():
-        shutil.rmtree(root)
+    if root.exists():  # an earlier run's mission: never removed here
+        sys.exit(f"{root} exists: give this run another --run")
     root.mkdir(parents=True)
     write_program(root, case)
     before_program = program_checks(root, case)

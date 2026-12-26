@@ -509,8 +509,8 @@ def main() -> int:
     passed = 0
     for n in range(1, args.repeat + 1):
         root = out / f"attempt-{n}"
-        if root.exists():
-            shutil.rmtree(root)
+        if root.exists():  # an earlier run's mission: never removed here
+            sys.exit(f"{root} exists: give this run another --run")
         root.mkdir()
         row = asyncio.run(run_attempt(root, args.endpoint))
         with (out / "results.jsonl").open("a") as fh:

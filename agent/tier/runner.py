@@ -158,8 +158,8 @@ def tier_work_dir(label: str, *, for_create: bool = False) -> Path:
     """Workspace for ``label``, preferring the durable root.
 
     ``for_create`` is the safety half: the run path passes it so a fresh arm
-    ALWAYS resolves to the new root. Without it the caller's ``rm -rf`` could
-    resolve onto a legacy workspace and delete an arm that is still running.
+    ALWAYS resolves to the new root. Without it the caller, which clears what
+    this names, could resolve onto a legacy workspace of an arm still running.
     Read-only callers (status, extend eligibility, resume) omit it so an
     in-flight legacy arm is still found rather than reported as vanished.
     """
@@ -978,6 +978,8 @@ class ArmResult:
       skipped                   `tier skip` / `tier force-stop` abandoned it
       paused                    `tier pause` parked it; `tier resume` continues
       unsupported | create_failed | resume_lost   it never ran (``detail``)
+      workspace_held            nor did this: its label's last workspace holds a
+                                mission `mission clean` refuses to archive
 
     Rows written before 2026-12-12 may read ``wall_killed``: under the hard
     wall the runner killed an arm that had not parked 10 minutes past its
@@ -1152,7 +1154,12 @@ class TierRun:
     # An arm whose re-entry FAILED must not overwrite the good record of its
     # earlier run — STATE.json would then deny an artifact that is still on
     # disk and cited in LADDER.md.
-    NON_CLOBBERING = ("resume_lost", "unsupported", "create_failed")
+    NON_CLOBBERING = (
+        "resume_lost",
+        "unsupported",
+        "create_failed",
+        "workspace_held",
+    )
 
     def _record(self, res: "ArmResult") -> None:
         """One entry per arm label, replacing on re-entry. Every row carries
@@ -1789,7 +1796,27 @@ class TierRun:
             return ArmResult(config, "unsupported", detail=why.reason), None
         work = tier_work_dir(config, for_create=resume is None)
         if resume is None:
-            subprocess.run(["rm", "-rf", str(work)])
+            # The label's last workspace is archived, never removed (the
+            # operator, 2026-12-25), before the server is touched. What
+            # `mission clean` refuses to take stays, and the arm does not start:
+            # another arm's mission is not lost for this one.
+            from agent.cleanup.aside import Held, set_aside
+
+            try:
+                archived = set_aside(work, starting=self.base)
+            except Held as held:
+                self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
+                self.log(f"  NOT STARTED — {work} holds an earlier mission:")
+                for why in held.why:
+                    self.log(f"     {why}")
+                self.log(f"     settle it, then run the arm again: {held.command}")
+                self._manifest("-", config, "WORKSPACE_HELD", 0, [])
+                return (
+                    ArmResult(config, "workspace_held", detail=str(held)[:300]),
+                    None,
+                )
+            if archived:
+                self.log(f"  {config}: its last workspace is archived in {archived}")
             work.mkdir(parents=True, exist_ok=True)
         elif not (work / ".agent").is_dir():
             # /tmp is not durable. If the workspace is gone the arm cannot be

@@ -71,7 +71,9 @@ c3=$(tail -n +$((mark+1)) "$SRVLOG" | grep -ci "code -3"); log "  warm code-3 er
 # Build the -i include flags.
 INC=(); for t in "${TASKS[@]}"; do INC+=(-i "$t"); done
 log "  running ${#TASKS[@]}-task canary -> $RUNID (n-concurrent 1; per-task caps from task.toml)"
-rm -rf "$OUT" "/tmp/$RUNID.log" 2>/dev/null
+# the last run holds its missions' state: set aside, never removed (2026-12-25)
+[ ! -e "$OUT" ] || mv "$OUT" "$OUT.$(date +%Y%m%d-%H%M%S)" || exit 1
+rm -f "/tmp/$RUNID.log"
 .venv/bin/harbor run -d terminal-bench@2.0 \
   --agent-import-path adapters.tb.harbor_agent:OuroborosHarborAgent \
   -m "openai/$MODEL" -n 1 "${INC[@]}" -o "$OUT" > "/tmp/$RUNID.log" 2>&1

@@ -13,12 +13,12 @@ import logging
 import os
 import shutil
 import sys
-import tempfile
 
 from adapters.gaia.loader import GaiaQuestion
 from adapters._common import (
     llmvp_endpoint,
-    preserve_agent_dir,
+    archive_workspace,
+    benchmark_workspace,
     seed_workspace_venv,
 )  # noqa: E402
 from agent.mission_runner import (  # noqa: E402
@@ -155,6 +155,9 @@ def build_mission(question: GaiaQuestion, workspace: str):
         web_research=True,  # GAIA IS a web-research benchmark
         vision=vision,
         audio=audio,
+        # the runner made the directory for this one question: the venv and the
+        # attachment it put there are the mission's, not a project's
+        workspace_before="empty",
     )
     return mission, get_flow_set("ops").entry_flow
 
@@ -174,16 +177,17 @@ def extract_answer(workspace: str) -> str:
 
 
 def _preserve(workspace: str, logs_dir: str, task_id: str) -> None:
-    """Copy the mission .agent (mission.json + traces) + answer.txt for audit."""
+    """Archive the mission's workspace under the question's logs, answer.txt
+    beside it."""
     dst = os.path.join(logs_dir, task_id)
     try:
-        preserve_agent_dir(workspace, os.path.join(dst, "ouroboros-mission"))
         ans = os.path.join(workspace, "answer.txt")
         if os.path.isfile(ans):
             os.makedirs(dst, exist_ok=True)
             shutil.copy2(ans, os.path.join(dst, "answer.txt"))
     except Exception:
         logger.warning("%s: preservation failed", task_id)
+    archive_workspace(workspace, dst)
 
 
 def run_question(
@@ -200,7 +204,7 @@ def run_question(
     wall = wall_clock_s if wall_clock_s is not None else _WALL_CLOCK_S
     cycles = max_cycles if max_cycles is not None else _MAX_CYCLES
 
-    workspace = tempfile.mkdtemp(prefix="ouro-gaia-")
+    workspace = benchmark_workspace("gaia")
     answer = ""
     try:
         # ISOLATION: give the workspace its own venv. Without one, LocalEffects'
@@ -241,7 +245,6 @@ def run_question(
     finally:
         answer = extract_answer(workspace)
         _preserve(workspace, logs_dir, question.task_id)
-        shutil.rmtree(workspace, ignore_errors=True)
 
     return {
         "task_id": question.task_id,

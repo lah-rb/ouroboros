@@ -18,8 +18,9 @@ effects_profile: local
 llmvp_endpoint: "http://localhost:8008/graphql"
 
 pre_create:
-  - "rm -rf /tmp/ouroboros-challenge && mkdir /tmp/ouroboros-challenge"
-  - "touch ~/Repos/ouroboros/llmvp/logs/interactions.jsonl && rm ~/Repos/ouroboros/llmvp/logs/interactions.jsonl"
+  # The last run is archived, its lines of the server's log with it, never removed. A refusal stops the create.
+  - "[ ! -e /tmp/ouroboros-challenge/.agent ] || uv run ouroboros.py mission clean --working-dir /tmp/ouroboros-challenge --archive"
+  - "mkdir -p /tmp/ouroboros-challenge"
   - "uv run ouroboros.py cue-compile"
 
 post_create:

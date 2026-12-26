@@ -140,6 +140,23 @@ def _refuse_batch(verb: str, refusals: list) -> None:
     raise SystemExit(1)
 
 
+def _held_workspaces(arms: list[str]) -> list[str]:
+    """What keeps a fresh arm of each label from starting, as lines: its last
+    workspace holds a mission `mission clean` refuses to archive. The worker
+    asks again at the arm's turn, which may be a night away; this asks while
+    the operator is here to answer."""
+    from agent.cleanup.aside import Held, reasons
+
+    lines = []
+    for arm in arms:
+        work = tier_runner.tier_work_dir(arm, for_create=True)
+        if why := reasons(work):
+            lines += [f"  {arm}: {work} holds an earlier mission:"]
+            lines += [f"     {line}" for line in why]
+            lines += [f"     settle it first: {Held(str(work), why).command}"]
+    return lines
+
+
 def _contemplator_flags(cycles, wall) -> list[str]:
     """The per-run contemplator overrides as worker flags (none when unset)."""
     return (["--contemplator-cycles", str(cycles)] if cycles else []) + (
@@ -258,6 +275,10 @@ def _resume(args) -> None:
     if serve:
         print(f"  served : by {serve} from here on (its earlier legs keep theirs)")
     print(f"  queue  : {', '.join(queue)}")
+    if held := _held_workspaces(queue[1:]):
+        # the paused arm goes on whatever stands in a later one's way
+        print("  WARNING: these will not start until it is settled:")
+        print("\n".join(held))
 
     # Continue INTO THE SAME run directory: one batch, one record, so the
     # manifest and logs stay contiguous across the interruption.
@@ -375,6 +396,12 @@ def _run(args) -> None:
     if (existing := _active_run()) is not None:
         print(f"a tier batch is already running: {existing}")
         print("  end it first:  ouroboros.py tier stop")
+        raise SystemExit(1)
+
+    if held := _held_workspaces(arms):
+        print("REFUSED: tier run — an arm's last workspace cannot be archived:")
+        print("\n".join(held))
+        print("nothing was started")
         raise SystemExit(1)
 
     base = RUNS / f"tier_{time.strftime('%Y%m%d-%H%M%S')}"

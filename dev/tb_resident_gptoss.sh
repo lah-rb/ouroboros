@@ -39,7 +39,9 @@ log "  warming flows (pre-warm)…"
 c3=$(tail -n +$((mark+1)) "$SRVLOG" | grep -ci "code -3"); log "  warm code-3 errors: ${c3:-0}"
 
 log "  running tb 8-set -> $RUNID"
-rm -rf "runs/$RUNID" "/tmp/$RUNID.log" 2>/dev/null
+# the last run holds its missions' state: set aside, never removed (2026-12-25)
+[ ! -e "runs/$RUNID" ] || mv "runs/$RUNID" "runs/$RUNID.$(date +%Y%m%d-%H%M%S)" || exit 1
+rm -f "/tmp/$RUNID.log"
 OURO_TRACE=1 .venv/bin/tb run -d terminal-bench-core==0.1.1 \
   --agent-import-path adapters.tb.agent:OuroborosAgent $TASKS \
   --n-concurrent 1 --run-id "$RUNID" --output-path runs > "/tmp/$RUNID.log" 2>&1

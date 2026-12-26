@@ -59,7 +59,9 @@ log "  warming flows (pre-warm)…"
 c3=$(tail -n +$((mark+1)) "$SRVLOG" | grep -ci "code -3"); log "  warm code-3 errors: ${c3:-0}"
 
 log "  running TB2 89-set -> $RUNID (n-concurrent 1; per-task caps from task.toml)"
-rm -rf "$OUT" "/tmp/$RUNID.log" 2>/dev/null
+# the last run holds its missions' state: set aside, never removed (2026-12-25)
+[ ! -e "$OUT" ] || mv "$OUT" "$OUT.$(date +%Y%m%d-%H%M%S)" || exit 1
+rm -f "/tmp/$RUNID.log"
 .venv/bin/harbor run -d terminal-bench@2.0 \
   --agent-import-path adapters.tb.harbor_agent:OuroborosHarborAgent \
   -m "openai/$MODEL" -n 1 -o "$OUT" > "/tmp/$RUNID.log" 2>&1
