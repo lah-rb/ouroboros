@@ -1727,6 +1727,7 @@ class SessionManager:
             response=text,
             mode=f"session:{session_id}:turn{_sess.turn_count if _sess else '?'}",
             extra=_extra,
+            asked_by=asked_by,
         )
 
         return text, generated_tokens, cache

@@ -1097,6 +1097,7 @@ async def run_completion(
             response=answer,
             mode="non-stream",
             extra={"thinking": _think[:200_000]} if _think else None,
+            asked_by=asked_by,
         )
 
         # ── CoT vs AGENT-TURN SPLIT ──────────────────────────────────
@@ -1227,7 +1228,9 @@ async def run_raw_completion(
             # NO delimiter stripping — return raw output
             tokens_generated = _generated_count(instance, answer)
 
-            log_interaction(prompt=prompt, response=answer, mode="raw-capture")
+            log_interaction(
+                prompt=prompt, response=answer, mode="raw-capture", asked_by=asked_by
+            )
             kept = stash_telemetry(instance)
             record = kept["token_record"] or kept["no_token_record"]
             return answer, tokens_generated, record
@@ -1415,6 +1418,7 @@ async def _stream_plain(
                 response="".join(captured_chunks),
                 mode="stream",
                 extra={"thinking": _think[:200_000]} if _think else None,
+                asked_by=asked_by,
             )
         record = getattr(instance, "_last_token_record", None)
         if on_record is not None and record is not None:
@@ -1964,7 +1968,9 @@ async def _run_tool_rounds(
                 log.warning("⚠️ Unreadable tool call (no tags) — answering without it")
                 log.info("🔧 unreadable call as written: %r", answer[cut:][-360:])
                 answer = answer[:cut].rstrip()
-            log_interaction(prompt=prompt, response=answer, mode="tool")
+            log_interaction(
+                prompt=prompt, response=answer, mode="tool", asked_by=asked_by
+            )
             return CompletionOutcome(
                 text=answer,
                 tokens_generated=total_tokens,
@@ -1991,6 +1997,7 @@ async def _run_tool_rounds(
                 prompt=prompt,
                 response=answer,
                 mode="tool" if tc is None else "tool-max-iter",
+                asked_by=asked_by,
             )
             return CompletionOutcome(
                 text=answer,
@@ -2492,7 +2499,10 @@ async def _stream_tool_rounds(
                 if remaining:
                     yield (remaining, False)
             log_interaction(
-                prompt=prompt, response=accumulated.strip(), mode="stream-tool"
+                prompt=prompt,
+                response=accumulated.strip(),
+                mode="stream-tool",
+                asked_by=asked_by,
             )
             yield ("", True)
             return
@@ -2516,6 +2526,7 @@ async def _stream_tool_rounds(
                 prompt=prompt,
                 response=strip_tool_calls(accumulated),
                 mode="stream-tool",
+                asked_by=asked_by,
             )
             yield ("", True)
             return

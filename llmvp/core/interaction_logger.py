@@ -7,6 +7,13 @@ Writes two log streams under ``logging.directory``:
   2. captured_raw.jsonl — raw model output, one JSON object a line, for
      annotating FSM regression examples
 
+WHO ASKED. A line of the first whose caller said which mission it is for begins
+with that mission's id and the turn's, before everything else (line_head): so
+`ouroboros.py mission clean` finds a mission's lines without reading them, and
+takes those (agent/cleanup/holders.py, 2026-12-25, which loads this file by path:
+nothing of LLMVP's is imported at its top). The capture names no mission: it is
+specimens collected on purpose, which a reviewer edits.
+
 The capture is written by ``--log-training`` (every raw response while
 serving, through log_raw_generation) and by ``llmvp.py --collect-training``
 (a prompt suite run against a server's rawCompletion); both build their
@@ -19,6 +26,10 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from inference.token_record import AskedBy
 
 log = logging.getLogger("llm-mvp")
 
@@ -28,6 +39,20 @@ _training_log_mode: bool = False
 _model_family: str = ""
 _model_name: str = ""
 _infield_counter: int = 0
+
+#: The interaction log, under logging.directory.
+INTERACTIONS_FILE = "interactions.jsonl"
+
+#: What a line that names a mission begins with, whichever it is.
+ANY_HEAD = b'{"mission_id": '
+
+
+def line_head(mission_id: str) -> bytes:
+    """What every line of ``mission_id`` begins with, and no other line: a
+    newline inside a prompt is escaped, so no text can begin one."""
+    head = json.dumps({"mission_id": mission_id}, ensure_ascii=False)
+    return head[:-1].encode() + b", "
+
 
 #: The capture file, under logging.directory.
 CAPTURE_FILE = "captured_raw.jsonl"
@@ -65,6 +90,8 @@ def log_interaction(
     response: str,
     mode: str,
     extra: dict | None = None,
+    *,
+    asked_by: "AskedBy | None" = None,
 ) -> None:
     """
     Append an interaction record to the standard JSONL log.
@@ -74,6 +101,7 @@ def log_interaction(
         response: Model response text (post-stripping)
         mode: "stream", "non-stream", or "session:..." for session turns
         extra: Optional diagnostic metadata merged into the log entry
+        asked_by: Whose request it is, as the caller said (module doc)
     """
     from core.config import get_config
 
@@ -85,7 +113,13 @@ def log_interaction(
         directory = config.logging.directory
         _ensure_directory(directory)
 
+        who = (
+            {"mission_id": asked_by.mission_id, "turn_id": asked_by.turn_id}
+            if asked_by is not None and asked_by.mission_id
+            else {}
+        )
         record = {
+            **who,  # first: line_head
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "prompt": prompt,
             "response": response,
@@ -94,7 +128,7 @@ def log_interaction(
         if extra:
             record.update(extra)
 
-        log_path = directory / "interactions.jsonl"
+        log_path = directory / INTERACTIONS_FILE
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     except Exception as exc:
