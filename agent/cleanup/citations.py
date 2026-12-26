@@ -28,9 +28,9 @@ from agent.persistence.manager import AGENT_DIR, MISSION_FILE
 
 
 @dataclass(frozen=True)
-class OwnBatch:
-    """The finished tier batch a mission was an arm of, and where that batch
-    keeps the evidence of it."""
+class Evidence:
+    """What a finished tier batch keeps of a mission that was an arm of it: what
+    the records that cite the mission are about."""
 
     batch: str
     arm: str
@@ -43,8 +43,18 @@ class Citation:
     where: str
     what: str
     how: str  # "recorded" | "text"
-    #: of a tier batch that is finished and has all its evidence of the mission
-    own: Optional[OwnBatch] = None
+
+
+@dataclass(frozen=True)
+class Batch:
+    """A tier batch that names the mission, or the arm whose workspace it is in."""
+
+    path: str
+    arm: str
+    finished: bool
+    cites: bool  # it is a batch of this mission, and not only of the label
+    evidence: Optional[Evidence] = None
+    lacks: str = ""  # why there is no evidence
 
 
 @dataclass
@@ -57,13 +67,30 @@ class Citations:
     #: why the mission is running although no process holds its history
     batch: str = ""
 
-    def only_own_batch(self, arm: str) -> Optional[OwnBatch]:
-        """The batch, when ``arm``'s own finished one is ALL that cites the
-        mission and it holds what the arm staged and its copy of .agent. Then
-        the tier runner may archive the arm's old workspace (2026-12-25): the
-        evidence is the batch's, and stays."""
-        own = self.found[0].own if len(self.found) == 1 else None
-        return own if own and own.arm == arm else None
+    batches: list[Batch] = field(default_factory=list)
+
+    @property
+    def evidence(self) -> list[Evidence]:
+        return [b.evidence for b in self.batches if b.evidence]
+
+    def holds(self, arm: str) -> str:
+        """Why the tier runner may not archive ``arm``'s last workspace, "" when
+        it may. What cites an arm (a ladder row, a flight key, another batch) is
+        about what its batch staged, not about the directory it worked in, and
+        the directory is moved, not destroyed: so with that evidence in place no
+        citation holds it (the operator, 2026-12-25: "Wider shape looks good.").
+        """
+        named = [b for b in self.batches if b.cites or b.arm == arm]
+        for b in named:
+            if not b.finished:
+                return f"the batch {b.path} names the arm and is not finished"
+        cites = [b for b in named if b.cites]
+        for b in cites:
+            if b.lacks:
+                return f"the batch {b.path} does not hold its evidence: {b.lacks}"
+        if (named or self.found) and not any(b.arm == arm for b in cites):
+            return f"no batch of {arm} holds the evidence of this mission"
+        return ""
 
 
 def tier_run_dirs() -> list[Path]:
@@ -116,27 +143,21 @@ def _tier_runs(m: Subject, out: Citations, starting: str) -> tuple[set[str], set
             here = bool(m.workspace) and inside(
                 m.workspace, str(runner.tier_work_dir(label))
             )
-            if held != m.mission_id and (
-                held or not here or os.path.realpath(base) == starting
-            ):
-                continue
             finished, alive = state.get("finished"), runner.pid_alive(state.get("pid"))
+            if held != m.mission_id:
+                if not here or os.path.realpath(base) == starting:
+                    continue
+                if held:  # a batch of the label, and of another mission
+                    out.batches.append(Batch(str(base), label, bool(finished), False))
+                    continue
             slot = runner.arm_slot(base, label)
             staged = f", staged/arm{slot:02d}" if slot is not None else ""
-            own = None
-            if finished and held == m.mission_id and slot is not None:
-                kept = base / "staged" / f"arm{slot:02d}"
-                if kept.is_dir() and any(kept.iterdir()):
-                    # held is the id: the copy of .agent is there, and this mission's
-                    copy = base / f"{label}_agent"
-                    own = OwnBatch(str(base), label, str(kept), str(copy))
+            out.batches.append(_batch(base, label, bool(finished), slot, bool(held)))
             how = (
                 "finished" if finished else "paused" if state.get("paused") else "open"
             )
             out.found.append(
-                Citation(
-                    str(base), f"arm {label} of a {how} batch{staged}", "recorded", own
-                )
+                Citation(str(base), f"arm {label} of a {how} batch{staged}", "recorded")
             )
             out.left.append(
                 Left(str(base), "the tier run and what it staged: ladder evidence")
@@ -150,6 +171,26 @@ def _tier_runs(m: Subject, out: Citations, starting: str) -> tuple[set[str], set
         f"mission id in each arm's .agent copy)"
     )
     return runs, labels
+
+
+def _batch(
+    base: Path, label: str, finished: bool, slot: Optional[int], copied: bool
+) -> Batch:
+    """A batch of the mission; ``copied``: its copy of .agent is there, and is
+    this mission's."""
+    kept = base / "staged" / (f"arm{slot:02d}" if slot is not None else "-")
+    lacks = ""
+    if slot is None:
+        lacks = f"it staged nothing for {label}"
+    elif not kept.is_dir() or not any(kept.iterdir()):
+        lacks = f"{kept} is gone or empty"
+    elif not copied:
+        lacks = f"it has no copy of {label}'s .agent"
+    evidence = None
+    if finished and not lacks:
+        copy = base / f"{label}_agent"
+        evidence = Evidence(str(base), label, str(kept), str(copy))
+    return Batch(str(base), label, finished, True, evidence, lacks)
 
 
 def _staging_keys(m: Subject, out: Citations) -> None:

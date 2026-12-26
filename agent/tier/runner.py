@@ -1816,7 +1816,13 @@ class TierRun:
                     None,
                 )
             if archived:
-                self.log(f"  {config}: its last workspace is archived in {archived}")
+                self.log(
+                    f"  {config}: its last workspace is archived in {archived.archive}"
+                )
+                for c in archived.cited.found:
+                    self.log(f"     cited by [{c.how}] {c.where}: {c.what}")
+                for e in archived.cited.evidence:
+                    self.log(f"     the evidence stays: {e.staged}, {e.agent_copy}")
             work.mkdir(parents=True, exist_ok=True)
         elif not (work / ".agent").is_dir():
             # /tmp is not durable. If the workspace is gone the arm cannot be

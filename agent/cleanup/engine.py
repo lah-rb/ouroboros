@@ -82,7 +82,7 @@ class Request:
     command: str = ""
     starting: str = ""  # citations.find
     #: the tier arm whose last workspace this is, when the tier runner asks:
-    #: Citations.only_own_batch. No flag of the command sets it
+    #: Citations.holds. No flag of the command sets it
     arm: str = ""
 
 
@@ -108,6 +108,7 @@ class Done:
     receipt: str = ""
     #: files a cut-short run listed that are now in neither place
     lost: list[str] = field(default_factory=list)
+    cited: citations.Citations = field(default_factory=citations.Citations)
 
 
 # ── the mission ───────────────────────────────────────────────────────
@@ -222,7 +223,10 @@ def refusals(
             f"{', '.join(m.copies)} as well"
         )
         out.append(Refused(Refusal.SHARED, why))
-    if cited.found and not cited.only_own_batch(req.arm):
+    if req.arm:
+        if why := cited.holds(req.arm):
+            out.append(Refused(Refusal.CITED, why))
+    elif cited.found:
         n = len(cited.found)
         why = f"{n} citation{'' if n == 1 else 's'}, in all"
         out.append(Refused(Refusal.CITED, why))
@@ -345,8 +349,11 @@ def _same_filesystem(path: str, directory: str) -> bool:
 class _Taker:
     def __init__(self, req: Request, s: Survey):
         self.req, self.s = req, s
-        own = s.cited.only_own_batch(req.arm)
-        self.own = asdict(own) if own else None
+        # both records say what cites the mission, and where what they cite is
+        self.cited = {
+            "cited_by": [asdict(c) for c in s.cited.found],
+            "evidence": [asdict(e) for e in s.cited.evidence],
+        }
         begun = s.unfinished
         self.id = uuid.uuid4().hex[:12]
         self.archive = ""
@@ -361,7 +368,9 @@ class _Taker:
                 )
         self.sums: dict[str, str] = {}
         self.rows: dict[str, dict] = {}  # the manifest's, by place
-        self.done = Done(archive=self.archive, receipt=receipts.receipts_path())
+        self.done = Done(
+            archive=self.archive, receipt=receipts.receipts_path(), cited=s.cited
+        )
 
     def run(self) -> Done:
         m, items = self.s.subject, self.s.takeable
@@ -383,7 +392,7 @@ class _Taker:
                 items=len(items),
                 bytes=sum(i.bytes for i in items),
                 elsewhere=self.s.holding.elsewhere,
-                cited_by_own_batch=self.own,
+                **self.cited,
             )
             manifest = self._manifest(items) if self.archive else {}
             for item in items:
@@ -574,7 +583,7 @@ class _Taker:
             "agent_dir": m.agent_dir,
             "command": self.req.command,
             "elsewhere": self.s.holding.elsewhere,
-            "cited_by_own_batch": self.own,
+            **self.cited,
             "files": [files[k] for k in sorted(files)],
         }
         atomic_write_json(path, manifest, mode=0o600)

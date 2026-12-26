@@ -6,8 +6,8 @@ workspace through that command instead of removing it).
 NOTHING HERE REMOVES OR OVERRIDES. Every refusal of `mission clean` stands: a
 program may not say --even-anything, which is the operator's word. What cannot be
 set aside stays where it is, whole, and `Held` says why and which command settles
-it. One citation is no refusal here: a tier arm's own finished batch, which keeps
-the evidence itself (citations.only_own_batch); the archive says so.
+it. What cites a tier arm does not hold its workspace while its finished batches
+keep the evidence the citations are about (Citations.holds); the archive says so.
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ def reasons(
     """Why ``work`` cannot be set aside; [] when it can, or is free already.
     Reads only. ``starting``: the tier run that asks, about to make an arm in
     ``work``, so not yet a batch the mission in it belongs to. ``arm``: the arm
-    whose last workspace this is, for the tier runner alone: its own finished
-    batch, when nothing else cites the mission, does not hold it."""
+    whose last workspace this is, for the tier runner alone: with the evidence
+    in its finished batches, no citation holds it (Citations.holds)."""
     if os.path.islink(work):
         return [f"{work} is a link"]
     if not os.path.isdir(work) or not os.listdir(work):
@@ -95,14 +95,14 @@ def set_aside(
     archive: Optional[Where] = None,
     starting: Optional[Where] = None,
     arm: str = "",
-) -> str:
-    """Archive the mission in ``work``, leaving the directory empty: the archive's
-    path, "" when there was nothing in it. Raises Held."""
+) -> Optional[engine.Done]:
+    """Archive the mission in ``work``, leaving the directory empty: what was
+    done, None when there was nothing in it. Raises Held."""
     why = reasons(work, archive=archive, starting=starting, arm=arm)
     if why:
         raise Held(str(work), why)
     if not os.path.isdir(work) or not os.listdir(work):
-        return ""
+        return None
     try:
         s, done = engine.take(_request(work, archive, starting, arm))
     except CleanError as e:
@@ -112,4 +112,4 @@ def set_aside(
     if left := sorted(os.listdir(work)):
         came = ", ".join(left[:6])
         raise Held(str(work), [f"archived in {done.archive}, and {came} came since"])
-    return done.archive
+    return done
