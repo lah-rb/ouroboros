@@ -484,9 +484,22 @@ def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
     """Raise AttentionNotProven unless every attention of ``model`` (a config's model section) that sees more than
     FLOOR_KEYS keys was measured on ``bundle`` (ouro_llama's Bundle), on every different card it sees, over the config's
     window and micro-batch, with no output farther off than TOLERANCE, or than the config states it accepts. Flash
-    attention off and a bundle without CUDA are not asked. A statement nothing here needs is warned of, not refused.
+    attention off and a bundle without CUDA are not asked. Nor is a CUDA bundle that sees no card: the record is a
+    card's, and with none in sight no CUDA kernel runs (said in one line: a server that was to run on cards runs on
+    the CPU). A statement nothing here needs is warned of, not refused.
     """
     if not has_cuda(bundle.path):
+        return
+    cards: dict[str, int] = {}
+    for card in bundle.gpu_devices():
+        cards.setdefault(card["description"], card["index"])
+    if not cards:
+        log.warning(
+            "⚠️ %s: the CUDA bundle %s sees no card: nothing runs on CUDA, and its attention is not held to the "
+            "record",
+            config,
+            bundle.path.name,
+        )
         return
     accepted = model.attention_error_accepted
     not_needed = f"{config}: {STATED_BY} {accepted} is not needed, remove it"
@@ -505,13 +518,6 @@ def refuse_unproven(model: Any, config: str, bundle: Any) -> None:
         record = Record(bundle.path, bundle.manifest)
     except CannotRun as exc:
         raise AttentionNotProven(config, str(exc)) from exc
-    cards: dict[str, int] = {}
-    for card in bundle.gpu_devices():
-        cards.setdefault(card["description"], card["index"])
-    if not cards:
-        raise AttentionNotProven(
-            config, f"the CUDA bundle {bundle.path.name} sees no card to hold it to"
-        )
     stands = standing(record, cards, asked.shapes, asked.micro_batch, accepted)
     if stands.lacks:
         named = "; ".join(str(x) for x in stands.lacks)
