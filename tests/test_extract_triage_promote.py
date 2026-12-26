@@ -131,32 +131,19 @@ def test_the_gate_is_a_sidecar_field(tmp_path):
     assert side["failure_gate"] == "rates" and "failure_gate" not in papers
 
 
-def test_mission_is_running_reads_the_history_lock_then_the_process_table(
-    tmp_path, monkeypatch
-):
-    """agent.history.store.mission_is_running: the history lock held -> running;
-    else a `ouroboros.py start` naming the workspace in ps; fails closed."""
+def test_mission_is_running_reads_the_history_lock_first(tmp_path, monkeypatch):
+    """agent.history.store.mission_is_running: the history lock held -> running,
+    whatever the processes are (tests/test_mission_process.py has those)."""
     import fcntl
     import os
-    import subprocess
 
+    from agent import processes
     from agent.history import store
 
+    monkeypatch.setattr(processes, "processes", lambda: iter(()))
     ws = tmp_path / "ws"
     ws.mkdir()
-    ps = {"out": "python ouroboros.py start --working-dir /elsewhere\n"}
-
-    def fake_run(argv, **kw):
-        if ps["out"] is None:
-            raise OSError("no ps")
-        return subprocess.CompletedProcess(argv, 0, stdout=ps["out"], stderr="")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
     assert store.mission_is_running(str(ws)) is False
-    assert not (ws / ".agent").exists(), "asking creates nothing"
-    ps["out"] = f"python ouroboros.py start --working-dir {ws}\n"
-    assert store.mission_is_running(str(ws)) is True
-    ps["out"] = ""
     lock = os.path.join(store.history_dir(str(ws)), store.LOCK_FILE)
     os.makedirs(os.path.dirname(lock))
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
@@ -167,8 +154,6 @@ def test_mission_is_running_reads_the_history_lock_then_the_process_table(
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
     assert store.mission_is_running(str(ws)) is False
-    ps["out"] = None
-    assert store.mission_is_running(str(ws)) is True, "fails closed"
 
 
 # ── a person's rejection: extract_failed, failure_gate operator ──────────

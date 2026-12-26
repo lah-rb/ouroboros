@@ -140,16 +140,20 @@ def test_a_dry_run_writes_nothing(tmp_path, monkeypatch):
     assert open(os.path.join(ws, "databank", "extraction.jsonl")).read() == before
 
 
-def test_a_mission_check_that_cannot_run_ps_refuses(monkeypatch):
-    """Fails closed: without ps the tool cannot tell a running mission, whose
+def test_the_mission_check_is_the_agents_and_fails_closed(tmp_path, monkeypatch):
+    """One definition (agent/processes.py), loaded by path into the tool's venv.
+    With no process records the tool cannot tell a running mission, whose
     bookings its full-row appends would overwrite."""
     tool = _load_tool()
+    assert tool._PROCESSES == os.path.join(_ROOT, "agent", "processes.py")
+    assert tool._mission_is_running(str(tmp_path)) is False
 
-    def no_ps(*a, **kw):
-        raise OSError("ps: not found")
+    def no_records(path):
+        raise OSError(f"{path}: not there")
 
-    monkeypatch.setattr(tool.subprocess, "run", no_ps)
-    assert tool._mission_is_running("/tmp/ws") is True
+    monkeypatch.setattr(os, "listdir", no_records)
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert tool._mission_is_running(str(tmp_path)) is True
 
 
 def test_reverify_appends_only_extraction_owned_fields(tmp_path, monkeypatch):

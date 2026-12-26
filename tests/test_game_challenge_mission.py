@@ -105,19 +105,14 @@ def test_its_hooks_name_its_own_directory_and_no_tier_arms():
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """A home of its own, and a `uv` that runs this interpreter and only writes a `start` down: no server is asked. And
-    a process table with nothing in it: `mission clean` refuses while any command line names `ouroboros.py start` and
-    this directory's name, and a shell that merely held this file's text did (2026-12-25).
-    """
+    """A home of its own, and a `uv` that runs this interpreter and only writes a `start` down: no server is asked."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     (bin_ / "uv").write_text(
         f'#!/bin/sh\nshift\nif [ "$2" = start ]; then echo "$@" >> {tmp_path}/started; exit 0; fi\n'
         f'exec {sys.executable} "$@"\n'
     )
-    (bin_ / "ps").write_text("#!/bin/sh\n")
-    for tool in bin_.iterdir():
-        tool.chmod(0o755)
+    (bin_ / "uv").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("OUROBOROS_RUNS", str(tmp_path / "ouroboros-runs"))
