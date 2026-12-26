@@ -153,6 +153,7 @@ def install_turns(mgr, monkeypatch, outcomes):
         raw=False,
         sampling_overrides=None,
         effort=None,
+        asked_by=None,
     ):
         outcome = outcomes[len(calls)]
         calls.append((temperature, sampling_overrides))
