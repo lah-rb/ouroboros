@@ -573,6 +573,9 @@ def _tier_workspaces_under_tmp(monkeypatch, tmp_path_factory, request):
     from agent.tier import runner
 
     root = tmp_path_factory.getbasetemp() / "tier_roots" / request.node.name[:80]
+    # nor is anything archived, receipted or looked for there
+    monkeypatch.setenv("OUROBOROS_RUNS", str(root / "runs"))
+    monkeypatch.setenv("OUROBOROS_FLIGHTS", str(root / "flights"))
     monkeypatch.setattr(runner, "TIER_WORK_ROOT", root / "tier_work")
     monkeypatch.setattr(runner, "_LEGACY_TIER_WORK_ROOT", root / "legacy_tier")
 

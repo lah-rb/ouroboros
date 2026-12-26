@@ -13,17 +13,23 @@ as "the model reasons in the open content channel" on the strength of a
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import core.interaction_logger as il  # noqa: E402
 from conftest import SessionTurnRenderer, session_turn_stubs  # noqa: E402
 from core.config import GenerationConfig  # noqa: E402
+from inference.token_record import AskedBy  # noqa: E402
+
+ASKED = AskedBy(mission_id="m1", turn_id="t1")
 
 
 class _Renderer(SessionTurnRenderer):
@@ -74,14 +80,14 @@ def _logged_turn(
     monkeypatch.setattr(
         sm,
         "log_interaction",
-        lambda prompt, response, mode, extra=None: records.append(
-            dict(extra or {}, mode=mode, response=response)
+        lambda prompt, response, mode, extra=None, asked_by=None: records.append(
+            dict(extra or {}, mode=mode, response=response, asked_by=asked_by)
         ),
     )
     mgr = SessionManager(_Backend(chunks))
     mgr._sessions["s1"] = SessionState(instance=SimpleNamespace(cells_lost=None))
     text, _n, _cache = asyncio.run(
-        mgr.session_turn_complete("s1", "which one?", max_tokens, 0.7)
+        mgr.session_turn_complete("s1", "which one?", max_tokens, 0.7, asked_by=ASKED)
     )
     (record,) = records
     return text, record
@@ -96,6 +102,7 @@ def test_a_session_turn_logs_its_thinking_beside_the_content(monkeypatch):
     assert text == rec["response"] == "Take the first."
     assert rec["thinking"].endswith("weigh the two options")
     assert rec["mode"] == "session:s1:turn1"
+    assert rec["asked_by"] == ASKED
     assert rec["raw_length"] == len(rec["raw_text"])
     assert rec["extracted_length"] == len(text)
     assert rec["truncated"] is False
@@ -145,3 +152,56 @@ def test_logger_merges_extra_into_the_record(tmp_path, monkeypatch):
     )
     rec = json.loads((tmp_path / "interactions.jsonl").read_text().strip())
     assert rec["thinking"] == "abc" and rec["mode"] == "session:x:turn1"
+
+
+@pytest.mark.parametrize(
+    "asked_by, who",
+    [
+        (AskedBy(mission_id="m1", turn_id="t1"), {"mission_id": "m1", "turn_id": "t1"}),
+        (AskedBy(), {}),
+        (None, {}),
+    ],
+)
+def test_a_line_begins_with_the_mission_that_asked(
+    tmp_path, monkeypatch, asked_by, who
+):
+    """`mission clean` finds a mission's lines by how they begin (line_head) and takes those (2026-12-25). A line whose
+    caller named no mission has no such field, and no prompt can make one look as if it had.
+    """
+
+    class _Cfg:
+        class logging:  # noqa: N801
+            enabled = True
+            directory = tmp_path
+
+    monkeypatch.setattr("core.config.get_config", lambda: _Cfg)
+    prompt = 'x\n{"mission_id": "m1", "turn_id": "t1"}'
+    il.log_interaction(prompt, "r", "stream", {"thinking": "t"}, asked_by=asked_by)
+    (line,) = (tmp_path / il.INTERACTIONS_FILE).read_bytes().splitlines()
+    rec = json.loads(line)
+    assert {k: v for k, v in rec.items() if k in ("mission_id", "turn_id")} == who
+    assert rec["prompt"] == prompt and rec["thinking"] == "t"
+    assert line.startswith(il.line_head("m1")) is bool(who)
+    assert line.startswith(il.ANY_HEAD) is bool(who)
+    assert not line.startswith(il.line_head("m"))
+
+
+def test_every_request_path_that_knows_who_asked_says_so_in_the_log():
+    """Eight sites write the log. One that drops the caller leaves lines nobody can attribute."""
+    core = Path(__file__).parent.parent / "core"
+    told = []
+    for name in ("inference.py", "session_manager.py"):
+        for fn in ast.walk(ast.parse((core / name).read_text())):
+            if not isinstance(fn, ast.AsyncFunctionDef):
+                continue
+            args = {a.arg for a in [*fn.args.args, *fn.args.kwonlyargs]}
+            for call in ast.walk(fn):
+                if (
+                    isinstance(call, ast.Call)
+                    and ast.unparse(call.func) == "log_interaction"
+                ):
+                    passed = {k.arg for k in call.keywords}
+                    told.append((fn.name, "asked_by" in args, "asked_by" in passed))
+    assert len(told) == 9
+    # chat: the OpenAI-style call, which no mission makes and which has no such field
+    assert [t for t in told if not t[2]] == [("run_chat_completion", False, False)]

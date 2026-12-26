@@ -72,6 +72,17 @@ class World:
         self.records[rid] = Path(rec.ref.path)
         return rec.ref.as_dict()
 
+    def log(self, *who: str) -> list[bytes]:
+        """Append a line of the server's interaction log a mission named ("" = a caller that named none)."""
+        head = llmvp_lib("core/interaction_logger").line_head
+        lines = []
+        for n, mission in enumerate(who):
+            body = json.dumps({"turn_id": f"t{n}", "prompt": f"secret {mission} \u00e9\n" * 9, "response": "r"})[1:]  # fmt: skip
+            lines.append((head(mission) if mission else b"{") + body.encode() + b"\n")
+        with open(self.logs / "interactions.jsonl", "ab") as f:
+            f.write(b"".join(lines))
+        return lines
+
     def capture(self, name: str, rid: str) -> Path:
         path = self.logs / "runaway_captures" / f"{name}.json"
         path.parent.mkdir(exist_ok=True)
@@ -689,6 +700,8 @@ def test_a_run_cut_short_anywhere_is_finished_by_the_next(
 ):
     """The n-th file system change fails (a full disk): the same command again finishes, in the same archive."""
     world.mission()
+    capture = world.capture("a", "ouro-1")
+    lines = world.log(world.id, "", world.id)
     had = files(world.ws)
     argv = ("--working-dir", world.ws, act, *([world.store] if act == "--archive" else []))  # fmt: skip
     real = {n: getattr(os, n) for n in ("rename", "unlink", "rmdir")}
@@ -720,6 +733,10 @@ def test_a_run_cut_short_anywhere_is_finished_by_the_next(
         assert json.loads((one / "MANIFEST.json").read_text())["complete"] is True
         had.pop(".agent/history/LOCK")
         assert files(one / "workspace") == had
+        (log,) = (one / "server").rglob("interactions.jsonl")
+        assert log.read_bytes() == lines[0] + lines[2]
+    assert not capture.exists()
+    assert (world.logs / "interactions.jsonl").read_bytes().split() == lines[1].split()
 
 
 def test_a_run_cut_short_after_mission_json_went_is_finished(
@@ -782,3 +799,124 @@ def test_history_records_only_lists():
     add_history_parser(p.add_subparsers())
     with pytest.raises(SystemExit):
         p.parse_args(["history", "records", "--delete"])
+
+
+# ── the server's interaction log ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("act", ["--archive", "--delete"])
+def test_the_missions_lines_leave_the_shared_log_and_no_other_line_does(
+    world, capsys, act
+):
+    world.mission()
+    lines = world.log(world.id, "", "0123456789ab", world.id, world.id + "0")
+    quoting = json.dumps({"timestamp": "x", "prompt": f'{{"mission_id": "{world.id}", '}).encode() + b"\n"  # fmt: skip
+    log = world.logs / "interactions.jsonl"
+    with open(log, "ab") as f:
+        f.write(quoting)
+    size, inode = log.stat().st_size, log.stat().st_ino
+    out = clean(capsys, "--working-dir", world.ws)
+    row = out.splitlines().index(next(x for x in out.splitlines() if x.endswith(f"  {log}")))  # fmt: skip
+    assert "2 lines of a file shared by every caller" in out.splitlines()[row + 1]
+    assert f"{len(lines[0]) + len(lines[3]):,}" in out.splitlines()[row]
+    assert f"{log}: 2 of its lines name no mission: not attributable" in out
+    clean(capsys, "--working-dir", world.ws, act, *([world.store] if act == "--archive" else []))  # fmt: skip
+    after = log.read_bytes()
+    assert (len(after), log.stat().st_ino) == (size, inode), "in place"
+    kept = [x + b"\n" for x in after.split(b"\n") if x.strip()]
+    assert kept == [lines[1], lines[2], lines[4], quoting]
+    if act == "--archive":
+        (copy,) = only(world.store).rglob("interactions.jsonl")
+        assert copy.read_bytes() == lines[0] + lines[3]
+        assert copy.stat().st_mode & 0o777 == 0o600
+        rows = json.loads((only(world.store) / "MANIFEST.json").read_text())["files"]
+        row = next(r for r in rows if r.get("lines"))
+        assert row["lines"] == 2 and row["bytes"] == copy.stat().st_size
+        assert row["sha256"] == hashlib.sha256(copy.read_bytes()).hexdigest()
+    receipt = next(r for r in receipts(world) if r.get("holder") == "interaction log")
+    assert receipt["sha256"] == hashlib.sha256(lines[0] + lines[3]).hexdigest()
+
+
+def test_a_server_that_appends_meanwhile_loses_nothing(world, capsys, monkeypatch):
+    """The server opens the log by name and appends, and takes no lock: its line lands at any moment of the clean."""
+    world.mission()
+    first = world.log(world.id, "", world.id)
+    appended = []
+    real = engine._write_at
+
+    def write(fd, data, at):
+        appended.extend(world.log(""))
+        real(fd, data, at)
+        appended.extend(world.log("0123456789ab"))
+
+    monkeypatch.setattr(engine, "_write_at", write)
+    clean(capsys, "--working-dir", world.ws, "--delete")
+    after = (world.logs / "interactions.jsonl").read_bytes()
+    assert len(appended) == 8, "two lines, a body and a head each"
+    kept = [x + b"\n" for x in after.split(b"\n") if x.strip()]
+    assert kept == [first[1], *appended]
+
+
+def test_a_line_still_being_written_is_not_taken(world, capsys):
+    world.mission()
+    line = world.log(world.id)[0]
+    log = world.logs / "interactions.jsonl"
+    log.write_bytes(line[:-9])
+    assert "file shared by every" not in clean(capsys, "--working-dir", world.ws)
+
+
+def test_a_log_that_was_replaced_since_the_listing_is_not_written(
+    world, capsys, monkeypatch
+):
+    world.mission()
+    world.log(world.id)
+    log = world.logs / "interactions.jsonl"
+    real = engine._Taker._take
+
+    def take(self, item):
+        if item.holder == "interaction log":
+            log.rename(log.with_suffix(".old"))
+            log.write_bytes(b"x" * 4000 + b"\n")
+        real(self, item)
+
+    monkeypatch.setattr(engine._Taker, "_take", take)
+    out = clean(capsys, "--working-dir", world.ws, "--delete", code=1)
+    assert "another file since it was listed" in out
+    assert log.read_bytes() == b"x" * 4000 + b"\n"
+
+
+@pytest.mark.parametrize("act", ["--archive", "--delete"])
+@pytest.mark.parametrize("at", range(4))
+def test_blanking_cut_short_anywhere_is_finished(world, capsys, monkeypatch, act, at):
+    """Until a line's head goes, last, the line is found again; what was copied out already is not copied twice."""
+    world.mission()
+    lines = world.log(world.id, "", world.id)
+    argv = ("--working-dir", world.ws, act, *([world.store] if act == "--archive" else []))  # fmt: skip
+    real, count = engine._write_at, 0
+
+    def write(fd, data, where):
+        nonlocal count
+        count += 1
+        if count > at:
+            raise OSError(5, "Input/output error")
+        real(fd, data, where)
+
+    monkeypatch.setattr(engine, "_write_at", write)
+    assert "stopped" in clean(capsys, *argv, code=1)
+    monkeypatch.setattr(engine, "_write_at", real)
+    clean(capsys, *argv)
+    log = (world.logs / "interactions.jsonl").read_bytes()
+    assert [x for x in log.split(b"\n") if x.strip()] == [lines[1][:-1]]
+    if act == "--archive":
+        (copy,) = only(world.store).rglob("interactions.jsonl")
+        assert copy.read_bytes().startswith(lines[0] + lines[2])
+
+
+def test_archive_with_no_directory_uses_the_machines(world, capsys, monkeypatch):
+    world.mission()
+    clean(capsys, "--working-dir", world.ws, "--archive")
+    assert only(world.runs / "mission_archive").name.endswith(world.id)
+    world.mission()
+    monkeypatch.setenv("OUROBOROS_MISSION_ARCHIVE", str(world.store))
+    clean(capsys, "--working-dir", world.ws, "--archive")
+    assert only(world.store).name.endswith(world.id)

@@ -33,6 +33,7 @@ from pathlib import Path
 
 import pytest
 
+from agent.paths import mission_archive_root
 from agent.tier import runner as tr
 from agent.tier.runner import ArmResult, TierRun
 
@@ -606,8 +607,8 @@ class TestTheWorkerGetsTheArmBack:
     flags (--resume-consumed-s, --_extend) that the worker's branch of
     `tier run` turns back into a resume. If that round trip loses them (a
     renamed flag or attribute), the worker starts the arm FRESH, and a fresh
-    arm begins with `rm -rf` of its workspace: the paused arm's hours of work
-    are gone and nothing says so. agent/tier/cli.py was 24 % covered when the
+    arm begins with an empty workspace: the paused arm's hours of work were
+    removed, and nothing said so (archived since 2026-12-25). agent/tier/cli.py was 24 % covered when the
     2026-12-13 audit found no test that would see it.
 
     Each case drives ouroboros.main, the commands' own entry point: the
@@ -875,9 +876,14 @@ class TestTheWorkerGetsTheArmBack:
 
     def test_tier_run_starts_both_leagues_fresh(self, cli, tmp_path):
         """A league:both model runs as two labelled arms; a fresh arm starts
-        from an empty workspace (here, one a previous batch left)."""
+        from an empty workspace: the mission that was in it is archived
+        (tests/test_mission_aside.py)."""
+        from agent.mission_runner import build_and_save_mission
+
         (cli.configs / "h.yaml").write_text("tier:\n  league: both\n")
-        stale = self._workspace("h[c]", "OLD")
+        stale = tr.tier_work_dir("h[c]", for_create=True)
+        stale.mkdir(parents=True)
+        old = build_and_save_mission(str(stale), "the last batch's")
 
         cli.main("tier", "run", "--models", "h")
         cmd = cli.worker()
@@ -885,6 +891,8 @@ class TestTheWorkerGetsTheArmBack:
         assert cmd[cmd.index("--models") + 1] == "h[c],h[g]"
         assert cli.seen == [("h[c]", None)]
         assert stale.is_dir() and not any(stale.iterdir())
+        (kept,) = mission_archive_root().iterdir()
+        assert kept.name.endswith(old.id)
 
     def test_a_variant_of_a_both_model_runs_both_leagues(self, cli):
         """The expansion reads the league through the chain: a variant that
