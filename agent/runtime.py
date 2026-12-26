@@ -157,7 +157,7 @@ def _run_step_pre_compute(
 
 
 # The step-config keys an inference call passes through as sampling settings.
-_SAMPLING_KEYS = ("temperature", "max_tokens")
+_SAMPLING_KEYS = ("temperature", "max_tokens", "lean")
 
 
 def _session_id(context: dict[str, Any]) -> Any:

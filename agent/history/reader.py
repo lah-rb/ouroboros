@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections import Counter
 from typing import Optional
 
 import pyarrow as pa
@@ -22,6 +23,7 @@ from agent.history.schema import (
     PRIMARY_KEY,
     RUNS_SCHEMA,
     TABLES,
+    TURNS_SCHEMA,
     event_dict_from_row,
     turn_dict_from_row,
 )
@@ -140,6 +142,17 @@ def load_commits(agent_dir: str, run_id: Optional[str] = None) -> list[dict]:
 
 def _head_by_run(agent_dir: str) -> dict[str, str]:
     return {r["run_id"]: (r.get("head_sha") or "") for r in list_runs(agent_dir)}
+
+
+def turns_by_lean(agent_dir: str) -> dict[str, int]:
+    """How many turns of every run LLMVP served at each routing lean
+    (turns.lean, agent/lean.py), the most common first; a turn of a model that
+    is not streamed has none and is not counted. Reads two columns: an arm's
+    turns are hundreds of megabytes of text."""
+    columns = pa.schema([TURNS_SCHEMA.field("turn_id"), TURNS_SCHEMA.field("lean")])
+    files = _files(agent_dir, "turns", None)
+    rows = _dedupe(_read_table(files, columns).to_pylist(), "turn_id")
+    return dict(Counter(r["lean"] for r in rows if r["lean"]).most_common())
 
 
 def load_turns(

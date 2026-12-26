@@ -39,6 +39,18 @@ def _prob(logprob: float) -> str:
     return f"{p:.4f}" if p >= 0.00005 else f"{p:.1e}"
 
 
+def _leans(header: dict) -> list[str]:
+    """The routing lean the rows were written at, and those of the cells
+    before them; nothing for a model that is not streamed."""
+    if header.get("lean") is None:
+        return []
+    cached = " · ".join(
+        f"{run['tokens']} at {'?' if run['lean'] is None else run['lean']}"
+        for run in header["cached_leans"]
+    )
+    return [f"routing lean {header['lean']}  ·  cached cells: {cached or 'none'}"]
+
+
 def format_record(
     record: Any,
     *,
@@ -60,6 +72,7 @@ def format_record(
         f"{record.generated} generated  ·  ended {end['reason']}"
         + (", on the end token (the last row)" if end["by_end_token"] else "")
         + (f": {end['error']}" if end["error"] else ""),
+        *_leans(h),
         "always recorded: "
         + " · ".join(
             (

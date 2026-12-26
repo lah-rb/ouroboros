@@ -23,7 +23,9 @@ import pyarrow as pa
 # 3 (2026-12-04, dev/effort_line): turns.effort, the integer 0-100 the call asked
 #   for; turns.reasoning stays for the named levels rows before it carry
 # 4 (2026-12-25): turns.token_record_*, the reference of LLMVP's token record
-SCHEMA_VERSION = 4
+# 5 (2026-12-25): turns.lean and turns.lean_requested, the routing lean served and
+#   the one asked for
+SCHEMA_VERSION = 5
 
 # Columns the STORE owns on every table. A trace event field with one of these
 # names (CapacitySample has its own ``seq``) is preserved in the JSON column
@@ -103,6 +105,11 @@ TURNS_SCHEMA = pa.schema(
         pa.field("max_tokens", pa.int64()),
         pa.field("reasoning", pa.string()),  # the retired level name (v<=2 rows)
         pa.field("effort", pa.int64()),
+        # The routing lean of a streamed model ("0", "0.5", "resident":
+        # agent/lean.py), the server's word; null on any other. A tier row's
+        # ``leans`` counts these.
+        pa.field("lean", pa.string()),
+        pa.field("lean_requested", pa.string()),
         pa.field("model", pa.string()),
         pa.field("endpoint", pa.string()),
         pa.field("domain", pa.string()),

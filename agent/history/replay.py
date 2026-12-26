@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from agent.effort import coerce_effort
+from agent.lean import read_lean
 from agent.history import reader
 from agent.history.store import HistoryStore, cli_lock, new_run_id
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
@@ -147,6 +148,10 @@ def _config(
             effort = None
     if effort is not None:
         cfg["effort"] = int(effort)
+    # What the turn asked for; one that asked for none takes the lean of the
+    # config that serves the replay, as it did then.
+    if turn.get("lean_requested"):
+        cfg["lean"] = read_lean(turn["lean_requested"])
     if model or turn.get("model"):
         cfg["model"] = model or turn["model"]
     return cfg

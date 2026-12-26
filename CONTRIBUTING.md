@@ -40,6 +40,12 @@ For test philosophy and structure rules, see `TESTING.md`.*
      retired (2026-12-04) and fail `cue-compile`; the record behind each step's
      value is `dev/REASONING_DEPTH_POLICY_2026-08-16.md` and
      `dev/effort_line/DESIGN.md`.
+   - On a streamed mixture-of-experts model a step may also state its routing `lean`
+     (`agent/lean.py`, `#Lean` in `flows/shared/flow.cue`; 2026-12-25), beside its `effort`
+     and under the same rules: `0` is the model's own routing, a higher number is faster and
+     further from it, `"resident"` never loads an expert. Unset, the serving config's applies.
+     LLMVP refuses one above the config's `model.moe_stream_lean_max`; a model that is not
+     streamed routes exactly whatever is asked. No shipped flow states one.
 4. Create prompt templates in `prompts/<flow_name>/<step>.yaml` for inference steps.
 5. Rebuild: `uv run ouroboros.py cue-compile` (validates CUE and exports `flows/compiled.json`).
 6. Ensure `design_and_plan`'s planning prompt knows about the new flow (it selects flows by name).

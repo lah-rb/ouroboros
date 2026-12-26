@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 
 from agent.effort import coerce_effort
+from agent.lean import coerce_lean, lean_text
 
 
 def trace_enabled(effects) -> bool:
@@ -359,6 +360,11 @@ class InferenceCall(TraceEvent):
     # 0-100 the call ASKED for (None = server default; 0 = no thinking).
     # History rows written before then carry the old name in `reasoning`.
     effort: int | None = None
+    # The routing lean of a streamed model, as text (agent/lean.py lean_text):
+    # the one LLMVP served (None: the model is not streamed, or no reply), and
+    # the one the call asked for ("" = the serving config's).
+    lean: str | None = None
+    lean_requested: str = ""
     # ── Identity and outcome (history store columns) ──────────────────
     # Where in the run this call sat: the step's visit count, the retry
     # index within the step, and the goal it served.
@@ -436,6 +442,15 @@ def _call_effort(cfg: dict) -> int | None:
         return coerce_effort(value)
     except ValueError:
         return None
+
+
+def _call_lean(cfg: dict) -> str:
+    """The lean a call asked for ("" = none asked, or nothing that could be
+    sent), as the row holds it."""
+    try:
+        return lean_text(coerce_lean(cfg.get("lean"))) or ""
+    except ValueError:
+        return ""
 
 
 def prefix_digest(text: str) -> str:
@@ -527,6 +542,8 @@ def build_inference_call(
         prefill_ms=_safe_float(getattr(result, "prefill_ms", 0.0)),
         decode_ms=_safe_float(getattr(result, "decode_ms", 0.0)),
         effort=_call_effort(cfg),
+        lean=lean_text(getattr(result, "lean", None)),
+        lean_requested=_call_lean(cfg),
         request_id=str(getattr(result, "request_id", "") or ""),
         session_id=session_id or "",
         session_turn_id=getattr(result, "session_turn_id", None),

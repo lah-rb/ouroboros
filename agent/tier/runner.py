@@ -420,6 +420,18 @@ def config_base(config: str) -> Path:
     return llmvp_config_chain(config)[-1][0]
 
 
+def _leans(work: Path) -> dict[str, int]:
+    """ArmResult.leans of the arm in ``work``, from its history. A store that
+    cannot be read is said and counts nothing: a row is never lost to it."""
+    from agent.history import reader
+
+    try:
+        return reader.turns_by_lean(str(work / ".agent"))
+    except Exception as exc:  # noqa: BLE001 — see the docstring
+        print(f"  !! the turns' leans are unreadable: {exc}", file=sys.stderr)
+        return {}
+
+
 def serve_refusal(arm: str, serve: str) -> str:
     """Why ``serve`` cannot serve ``arm``'s next leg; "" when it can.
 
@@ -1006,6 +1018,13 @@ class ArmResult:
     variant (`tier resume --serve`). Empty for a row whose arm never reached
     a server, and for a row written before the field, whose legs all ran the
     arm's own config: nothing else could serve an arm then.
+
+    ``leans`` (since 2026-12-25) is how many of the arm's turns LLMVP served at
+    each routing lean, every leg included: {"0.5": 412, "0": 3}. A config of
+    ``served`` states the lean a turn takes that asks for none; a flow step may
+    ask for its own (agent/lean.py), so the config's name alone no longer says
+    it. Which turn ran at which is the history's (turns.lean). Empty for a
+    model that is not streamed, and for a row written before the field.
     """
 
     config: str
@@ -1042,6 +1061,7 @@ class ArmResult:
     judgements: list = field(default_factory=list)
     machines: list = field(default_factory=list)
     served: list = field(default_factory=list)
+    leans: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -2064,6 +2084,7 @@ class TierRun:
                     judgements=watch.judgements,
                     machines=watch.machines,
                     served=watch.served,
+                    leans=_leans(work),
                 ),
                 control,
             )
@@ -2084,6 +2105,7 @@ class TierRun:
         self.log(
             f"  done {res.minutes}min files={res.files} "
             f"py_ok={res.py_ok} py_fail={res.py_fail} degen={res.degenerations} "
+            f"{'leans=' + str(res.leans) + ' ' if res.leans else ''}"
             f"| {res.cycles} cyc ({rate:.1f} cyc/h) | {res.goals}"
         )
         if (
@@ -2189,6 +2211,7 @@ class TierRun:
             py_fail=bad,
             goals=goals,
             degenerations=degen,
+            leans=_leans(work),
         )
 
     def _heartbeat(

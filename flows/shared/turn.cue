@@ -401,6 +401,8 @@ package ouroboros
 		// flow.cue for what the numbers mean. This is where a turn step's
 		// effort is read (the runtime merges flow defaults under turn.config).
 		effort?: #Effort
+		// The routing lean of a streamed model — see #Lean in flow.cue.
+		lean?: #Lean
 		// Retired 2026-12-04 — the named levels became `effort`.
 		reasoning?: _|_
 		[string]: _

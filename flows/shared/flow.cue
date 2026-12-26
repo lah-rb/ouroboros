@@ -227,6 +227,18 @@ import "list"
 // values: dev/REASONING_DEPTH_POLICY_2026-08-16.md.
 #Effort: int & >=0 & <=100
 
+// ── Routing lean ────────────────────────────────────────────────────
+//
+// For a streamed mixture-of-experts model alone (2026-12-25, agent/lean.py):
+// by how many logits its router favours the experts already loaded. 0 is the
+// model's own routing, a higher one is faster and further from it, "resident"
+// never loads an expert. A step states one to step back from the serving
+// config's for confidence, or to go beyond it for speed. Unset = the config's.
+// LLMVP refuses one above the config's model.moe_stream_lean_max, so a flow
+// that states one runs on streamed configs that allow it, and on any model that
+// is not streamed (its routing is exact). No shipped flow states one.
+#Lean: (number & >=0) | "resident"
+
 // ── Pre-compute formatters ──────────────────────────────────────────
 //
 // A step's pre_compute entries run registered Python formatters before
@@ -294,6 +306,9 @@ import "list"
 		// step's config on prompt_template steps; a TURN step's effort lives
 		// in turn.config (a step-level one beside a turn is refused, below).
 		effort?: #Effort
+		// The routing lean of a streamed model — see #Lean. Beside `effort`,
+		// under the same rule: a TURN step's lives in turn.config.
+		lean?: #Lean
 		// The named levels are retired (2026-12-04): a leftover
 		// `reasoning: "high"` fails here instead of silently serving the
 		// default. Migrate it to `effort` by the #Effort table.
@@ -375,10 +390,11 @@ import "list"
 		resolver?: _|_
 	}
 
-	// A turn step states its effort in turn.config, where the runtime reads
-	// it; a step-level effort beside a turn is refused.
+	// A turn step states its effort and its lean in turn.config, where the
+	// runtime reads them; a step-level one beside a turn is refused.
 	if turn != _|_ {
 		config: effort?: _|_
+		config: lean?:   _|_
 	}
 }
 
@@ -394,6 +410,7 @@ import "list"
 		temperature?: #Temperature
 		max_tokens?:  int & > 0
 		effort?:      #Effort // the floor turn steps merge under turn.config
+		lean?:        #Lean
 		reasoning?:   _|_     // retired 2026-12-04: use effort
 		[string]:     _
 	} | *{}

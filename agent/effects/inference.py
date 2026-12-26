@@ -29,6 +29,7 @@ from agent.effects.protocol import (
 )
 from agent.effort import coerce_effort, reasoning_off
 from agent.formatters import bound_head_tail
+from agent.lean import coerce_lean
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, pdf_extract_lib
 from agent.trace import new_turn_id, step_fields
 
@@ -54,6 +55,7 @@ _COMPLETION_FIELDS = """
         prefillMs
         decodeMs
         temperature
+        lean
         tokenRecord { path sha256 tokens }
         noTokenRecord"""
 
@@ -618,7 +620,7 @@ class InferenceEffect:
     def _sampling_vars(self, config_overrides: dict | None) -> dict[str, Any]:
         """The request variables a call's config asks for: temperature
         (relative values resolved against the model default), maxTokens,
-        grammar and the reasoning effort."""
+        grammar, the reasoning effort and the routing lean."""
         out: dict[str, Any] = {}
         overrides = config_overrides or {}
         if "temperature" in overrides:
@@ -636,6 +638,14 @@ class InferenceEffect:
         # pinned head on head-swap families (spliced mid-session), the think
         # gate on gate families. None/absent -> the config's default_effort.
         self._put_effort(out, _requested_effort(config_overrides))
+        # The routing lean of a streamed model (agent/lean.py). None/absent ->
+        # the config's; 0 is a request, the model's own routing.
+        try:
+            lean = coerce_lean(overrides.get("lean"))
+        except ValueError as e:
+            raise InferenceError(str(e)) from e
+        if lean is not None:
+            out["lean"] = lean
         return out
 
     async def _post(
@@ -1015,7 +1025,7 @@ class InferenceEffect:
             prompt: The prompt text.
             config_overrides: Optional dict with 'temperature', 'max_tokens',
                 'effort' (int 0-100; 0 = no thinking, absent = the server's
-                default_effort), etc.
+                default_effort), 'lean' (agent/lean.py), etc.
 
         Returns:
             InferenceResult with the model's response.
@@ -1387,6 +1397,7 @@ class InferenceEffect:
                     session_turn_id=completion.get("sessionTurnId"),
                     end_reason=completion.get("endReason", "") or "",
                     temperature=completion.get("temperature"),
+                    lean=completion.get("lean"),
                     token_record=_token_record(completion.get("tokenRecord")),
                     no_token_record=completion.get("noTokenRecord"),
                 )

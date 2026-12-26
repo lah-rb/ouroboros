@@ -155,6 +155,9 @@ class FailureKind(str, Enum):
     MODEL_UNLOADED = "model_unloaded"
     SESSION_GONE = "session_gone"
     IMAGE_REFUSED = "image_refused"
+    # The request states a routing lean outside the serving config's range
+    # (agent/lean.py): refused the same way again.
+    LEAN_REFUSED = "lean_refused"
     OTHER = "other"
 
     @classmethod
@@ -203,6 +206,7 @@ _READINGS: dict = {
     FailureKind.MODEL_UNLOADED: _Reading(coded=True, server_side=True, retried=False),
     FailureKind.SESSION_GONE: _Reading(coded=True, server_side=True, retried=False),
     FailureKind.IMAGE_REFUSED: _Reading(coded=True, server_side=False, retried=False),
+    FailureKind.LEAN_REFUSED: _Reading(coded=True, server_side=False, retried=False),
     FailureKind.OTHER: _Reading(coded=False, server_side=False, retried=False),
 }
 if set(_READINGS) != set(FailureKind):
@@ -339,6 +343,9 @@ class InferenceResult:
     # parameters; the client only requests one. None = not reported (a
     # remote provider, or a failed call).
     temperature: float | None = None
+    # The routing lean LLMVP served it at (agent/lean.py): a number of logits or
+    # "resident". None on a model that is not streamed.
+    lean: float | str | None = None
     # The generation's token record on the serving host; None when the served
     # config turns them off (generation.token_record: false). An aborted generation has
     # one too: it comes in the error's extensions.

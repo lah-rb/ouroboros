@@ -52,7 +52,9 @@ SERVER_SIDE_CODES = frozenset(
 #: LLMVP's other codes: a refusal of the request itself. Every code LLMVP sends is in
 #: exactly one of the two sets (tests/test_llmvp_code_readers.py), so a new code is
 #: placed here or above, never read by default.
-REQUEST_SIDE_CODES = frozenset({"OVERSIZE", "DEGENERATE", "IMAGE_REFUSED"})
+REQUEST_SIDE_CODES = frozenset(
+    {"OVERSIZE", "DEGENERATE", "IMAGE_REFUSED", "LEAN_REFUSED"}
+)
 
 
 class LLMVPError(RuntimeError):
@@ -135,6 +137,7 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
         imageCount
         visionModel
         decodeMs
+        lean
         tokenRecord { path sha256 tokens }
         noTokenRecord
     }
