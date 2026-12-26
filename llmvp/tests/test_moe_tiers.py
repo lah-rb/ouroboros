@@ -1,0 +1,299 @@
+"""The tiers of a streamed model's experts (inference/moe_tiers.py; 2026-12-26): card slots, a store in this machine's memory, short-lived
+prompt slots. A config states intent (GiB of memory, slots a layer), Python turns it into what the loader takes and refuses what cannot be.
+
+The GGUF is written here: two expert layers, one of them wider, so that an expert's bytes are counted and not assumed.
+"""
+
+from __future__ import annotations
+
+import os
+import struct
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import core.config as C
+from core.catalog_rules import Rule, check_catalog
+from inference import gguf_sizes, llama_compat, moe_tiers
+from inference.backends import llama_cpp_backend as B
+from inference.load_options import model_options, tier_environment
+from inference.moe_tiers import TierPlan, TiersRefused
+
+from tests.conftest import make_config
+from tests.test_context_split import TWO_3090S, _machine
+
+GIB = 1024**3
+N_EXPERT, N_USED = 32, 4
+F32, MXFP4 = 0, 39
+#: an expert: 3 tensors of 64 x 32 elements, MXFP4 at 17 bytes per 32
+EXPERT = 3 * 64 * 32 // 32 * 17
+SWITCHES = ("LLAMA_MOE_STREAM_HOST_SLOTS", "LLAMA_MOE_STREAM_CARD_SLOTS", "LLAMA_MOE_STREAM_PROMPT_SLOTS")  # fmt: skip
+
+
+def _s(x: str) -> bytes:
+    return struct.pack("<Q", len(x)) + x.encode()
+
+
+def write_moe(path: Path, *, layers=(1, 2), shape=(64, 32), n_expert=N_EXPERT) -> Path:
+    """A header alone: nothing here reads a weight. Layer 0 is dense."""
+    kv = [("general.architecture", 8, _s("toymoe"))] + [
+        (f"toymoe.{k}", 4, struct.pack("<I", v))
+        for k, v in (("block_count", 3), ("expert_count", n_expert), ("expert_used_count", N_USED), ("embedding_length", 128))
+    ]  # fmt: skip
+    a, b = shape
+    rows = [("blk.0.ffn_up.weight", F32, (128, 256))]
+    for il in layers:
+        rows += [(f"blk.{il}.ffn_{w}_exps.weight", MXFP4, (*d, n_expert)) for w, d in (("gate", (a, b)), ("up", (a, b)), ("down", (b, a)))]  # fmt: skip
+        rows += [(f"blk.{il}.ffn_up_shexp.weight", F32, (128, 256))]
+    head = b"GGUF" + struct.pack("<IQQ", 3, len(rows), len(kv))
+    for k, t, v in kv:
+        head += _s(k) + struct.pack("<I", t) + v
+    for name, t, dims in rows:
+        head += _s(name) + struct.pack(f"<I{len(dims)}Q", len(dims), *dims) + struct.pack("<IQ", t, 0)  # fmt: skip
+    path.write_bytes(head + b"\0" * 64)
+    return path
+
+
+@pytest.fixture
+def gguf(tmp_path):
+    return write_moe(tmp_path / "toy.gguf")
+
+
+def slots_gib(n: float) -> float:
+    """The GiB that hold ``n`` experts in each of the two layers."""
+    return n * 2 * EXPERT / GIB
+
+
+def stated(gguf, host=10, card=2, prompt=3, **more) -> dict:
+    return {
+        "path": str(gguf), "moe_stream": True, "moe_stream_slots": card, "moe_stream_host_gib": slots_gib(host + 0.5),
+        "moe_stream_prompt_slots": prompt, "ouro_env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1"}, **more,
+    }  # fmt: skip
+
+
+# ── the header: what an expert weighs ────────────────────────────────────────
+
+
+def test_an_experts_bytes_are_read_from_the_header(gguf):
+    got = gguf_sizes.expert_geometry(str(gguf))
+    assert (got.n_expert, got.n_used) == (N_EXPERT, N_USED)
+    assert got.layer_bytes == {1: EXPERT, 2: EXPERT}
+
+
+def test_every_part_of_a_split_model_is_counted(tmp_path):
+    write_moe(tmp_path / "m-00001-of-00002.gguf", layers=(1,))
+    write_moe(tmp_path / "m-00002-of-00002.gguf", layers=(2,), shape=(128, 32))
+    got = gguf_sizes.expert_geometry(str(tmp_path / "m-00001-of-00002.gguf"))
+    assert got.layer_bytes == {1: EXPERT, 2: 2 * EXPERT}
+
+
+# ── the config's statement becomes counts a layer ────────────────────────────
+
+
+def test_gib_become_whole_slots_a_layer(gguf):
+    plan = moe_tiers.plan(make_config(model_extra=stated(gguf)).model)
+    assert plan == TierPlan(card=2, host=10, prompt=3, n_expert=N_EXPERT, n_used=N_USED, host_bytes=10 * 2 * EXPERT)  # fmt: skip
+
+
+def test_a_config_without_tiers_has_no_plan_and_no_header_is_read():
+    m = make_config(model_extra={"moe_stream": True, "moe_stream_slots": 12}).model
+    assert moe_tiers.plan(m) is None
+    assert tier_environment(None) == {}
+
+
+def test_prompt_slots_alone_are_a_plan_without_a_store(gguf):
+    m = make_config(model_extra={"path": str(gguf), "moe_stream": True, "moe_stream_slots": 6, "moe_stream_prompt_slots": 3}).model  # fmt: skip
+    plan = moe_tiers.plan(m)
+    assert (plan.card, plan.host, plan.prompt, plan.host_bytes) == (6, 0, 3, 0)
+    assert tier_environment(plan) == {"LLAMA_MOE_STREAM_PROMPT_SLOTS": "3"}
+    assert model_options(m)["moe_stream_slots"] == 6
+
+
+def test_the_loader_is_told_counts_a_layer(gguf):
+    m = make_config(model_extra=stated(gguf, card=0)).model
+    assert tier_environment(moe_tiers.plan(m)) == dict(zip(SWITCHES, ("10", "0", "3")))
+    # said once: the card slots of a model with a store go by their own switch
+    assert "moe_stream_slots" not in model_options(m)
+
+
+# ── what the schema refuses ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "change, why",
+    [
+        ({"moe_stream": False}, "moe_stream_host_gib needs model.moe_stream"),
+        ({"moe_stream": False, "moe_stream_host_gib": None}, "moe_stream_prompt_slots needs model.moe_stream"),
+        ({"moe_stream_host_gib": 0}, "moe_stream_host_gib must be above 0"),
+        ({"moe_stream_slots": None}, "moe_stream_host_gib needs model.moe_stream_slots"),
+        ({"moe_stream_prompt_slots": None}, "moe_stream_host_gib needs model.moe_stream_prompt_slots"),
+        ({"moe_stream_prompt_slots": 0}, "moe_stream_prompt_slots must be >= 1"),
+        ({"moe_stream_slots": -1}, "moe_stream_slots must be >= 0"),
+        ({"moe_stream_slots": 0, "moe_stream_host_gib": None}, "moe_stream_slots must be >= 1"),
+        ({"ouro_env": {}}, "LLAMA_MOE_STREAM_SKIP_WAVES"),
+        ({"ouro_env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "0"}}, "LLAMA_MOE_STREAM_SKIP_WAVES"),
+    ],
+)  # fmt: skip
+def test_a_config_whose_tiers_do_not_hold_together_does_not_load(gguf, change, why):
+    make_config(model_extra=stated(gguf))
+    with pytest.raises(ValueError, match=why):
+        make_config(model_extra={**stated(gguf), **change})
+
+
+@pytest.mark.parametrize("switch", SWITCHES)
+def test_a_tier_is_stated_by_its_field_and_not_in_ouro_env(gguf, switch):
+    with pytest.raises(ValueError, match=f"{switch}.*model.moe_stream_"):
+        make_config(model_extra={"moe_stream": True, "ouro_env": {switch: "4"}})
+
+
+# ── what the model's header refuses ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "host, why",
+    [(3, "3 slots a layer.*4 experts a token"), (33, "33 slots a layer.*32 experts")],
+)
+def test_a_store_that_cannot_serve_a_token_or_holds_every_expert_is_refused(
+    gguf, host, why
+):
+    with pytest.raises(TiersRefused, match=why):
+        moe_tiers.plan(make_config(model_extra=stated(gguf, host=host)).model)
+
+
+def test_more_card_or_prompt_slots_than_experts_are_refused(gguf):
+    for extra in ({"card": 33}, {"prompt": 33}):
+        with pytest.raises(TiersRefused, match="33 .*32 experts"):
+            moe_tiers.plan(make_config(model_extra=stated(gguf, **extra)).model)
+
+
+def test_a_header_that_cannot_be_read_refuses_the_tiers_and_not_silently(tmp_path):
+    m = make_config(model_extra=stated(tmp_path / "gone.gguf")).model
+    with pytest.raises(TiersRefused, match="gone.gguf"):
+        moe_tiers.plan(m)
+    dense = write_moe(tmp_path / "dense.gguf", layers=())
+    with pytest.raises(TiersRefused, match="no routed expert"):
+        moe_tiers.plan(make_config(model_extra=stated(dense)).model)
+
+
+# ── the machine's memory ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("cards", [TWO_3090S, ()], ids=["on-the-cards", "cards-unread"])
+def test_the_store_and_the_ram_cache_are_counted_together(monkeypatch, gguf, cards):
+    """123.4 GiB of memory less the 13 % the preflight keeps for everything else is 107.4 GiB: 96 of experts and a cache of
+    8 fit, a cache of 12 does not. The header's bytes are stood in for: the file has none."""
+    monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
+    big = {1: 48 * GIB // 10, 2: 48 * GIB // 10}
+    monkeypatch.setattr(gguf_sizes, "expert_geometry", lambda p: gguf_sizes.ExpertGeometry(N_EXPERT, N_USED, big))  # fmt: skip
+    _machine(monkeypatch, physical_gb=123.4 * GIB / 1e9, cards=cards)
+
+    def boot(cache: str):
+        env = {"LLAMA_MOE_STREAM_SKIP_WAVES": "1", "LLAMA_MOE_STREAM_RAM_CACHE_GB": cache}  # fmt: skip
+        extra = stated(gguf, ouro_env=env) | {"moe_stream_host_gib": 96.0, "n_gpu_layers": -1, "kv_bytes_per_token_measured": 1}  # fmt: skip
+        B.LlamaCppBackend(make_config(model_extra=extra))._kv_preflight()
+
+    monkeypatch.setattr(gguf_sizes, "header", lambda p: {**gguf_sizes._facts({"general.architecture": "toymoe", "toymoe.block_count": 3, "toymoe.attention.head_count": 1, "toymoe.embedding_length": 8}.get)})  # fmt: skip
+    boot("8")
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
+        boot("12")
+
+
+def test_an_unreadable_model_refuses_before_the_preflight_gives_up_on_it(tmp_path):
+    """The preflight lets a load through that it cannot size; a store whose slots cannot be counted is not one."""
+    be = B.LlamaCppBackend(make_config(model_extra=stated(tmp_path / "gone.gguf")))
+    with pytest.raises(TiersRefused):
+        be._kv_preflight()
+
+
+# ── the bundle: one that would not see the switches ──────────────────────────
+
+
+def backend(monkeypatch, gguf, tmp_path, *, library: bytes, counters: dict, **extra):
+    """A backend whose bundle's libllama holds ``library`` and whose loader then reports ``counters``."""
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "libllama.so.0").write_bytes(library)
+    monkeypatch.setattr(B, "bundle_lib_dir", lambda: str(tmp_path / "lib"))
+    monkeypatch.setattr(llama_compat.ouro_module().loaded(), "caps", {"moe_stream_lean"})  # fmt: skip
+    for k in (*SWITCHES, "LLAMA_MOE_STREAM_SKIP_WAVES"):
+        monkeypatch.setenv(k, "before")
+    seen: dict = {}
+
+    def load(*a, **k):
+        seen.update({s: os.environ.get(s) for s in SWITCHES})
+        return SimpleNamespace(_model=SimpleNamespace(moe_stream_counters=lambda: counters), close=lambda: seen.update(closed=True))  # fmt: skip
+
+    monkeypatch.setattr(llama_compat, "llama_class", lambda: load)
+    return B.LlamaCppBackend(make_config(model_extra=stated(gguf, **extra))), seen
+
+
+KNOWS = b"\0".join(s.encode() for s in SWITCHES)
+LOADED = {"card_slots": 2, "host_slots": 10, "prompt_slots": 3}
+
+
+def test_the_switches_are_in_place_at_the_load(monkeypatch, gguf, tmp_path):
+    be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters=LOADED)
+    be._create_primary_instance()
+    assert seen == dict(zip(SWITCHES, ("10", "2", "3")))
+
+
+def test_a_bundle_that_does_not_know_a_switch_is_refused_before_the_load(
+    monkeypatch, gguf, tmp_path
+):
+    from ouro_llama import UnsupportedOption
+
+    be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS.replace(b"PROMPT", b"POMPT_"), counters=LOADED)  # fmt: skip
+    with pytest.raises(UnsupportedOption, match="LLAMA_MOE_STREAM_PROMPT_SLOTS"):
+        be._create_primary_instance()
+    assert seen == {}
+
+
+@pytest.mark.parametrize("reports", [{**LOADED, "host_slots": 9}, {}], ids=["fewer", "says-nothing"])  # fmt: skip
+def test_a_loader_that_made_other_tiers_is_refused_after_the_load(
+    monkeypatch, gguf, tmp_path, reports
+):
+    be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters=reports)
+    with pytest.raises(TiersRefused, match="host_slots"):
+        be._create_primary_instance()
+    assert seen["closed"]
+
+
+def test_a_streamed_model_without_tiers_is_not_asked(monkeypatch, gguf, tmp_path):
+    none = {"moe_stream_host_gib": None, "moe_stream_prompt_slots": None}
+    be, seen = backend(monkeypatch, gguf, tmp_path, library=b"", counters={}, **none)
+    be._create_primary_instance()
+    assert set(seen.values()) == {"before"}
+
+
+# ── health ───────────────────────────────────────────────────────────────────
+
+
+def test_health_says_the_tiers(gguf):
+    from api.graphql_api import _tiers_health
+
+    be = B.LlamaCppBackend(make_config(model_extra=stated(gguf)))
+    got = _tiers_health(be.get_health_status())
+    assert (got.card_slots, got.host_slots, got.prompt_slots) == (2, 10, 3)
+    assert (got.experts, got.experts_used) == (N_EXPERT, N_USED)
+    assert got.host_gib == pytest.approx(slots_gib(10))
+    plain = B.LlamaCppBackend(make_config())
+    assert _tiers_health(plain.get_health_status()) is None
+
+
+# ── the catalog: large micro-batches belong to prompt slots ──────────────────
+
+
+@pytest.mark.parametrize(
+    "batch, ubatch, prompt, fine",
+    [(4096, 4096, 4, True), (4096, 512, 4, False), (256, 256, 4, False), (4096, 4096, None, False)],
+)  # fmt: skip
+def test_a_streamed_config_reads_prompts_in_512_or_through_prompt_slots(
+    tmp_path, batch, ubatch, prompt, fine
+):
+    import yaml
+
+    raw = C._merge_chain(C.config_chain(C.CONFIGS_DIR / "mimo-v2.6-pro" / "mimo-v2.6-pro.yaml"))  # fmt: skip
+    raw["model"] |= {"n_batch": batch, "n_ubatch": ubatch, "moe_stream_prompt_slots": prompt}  # fmt: skip
+    (tmp_path / "m.yaml").write_text(yaml.safe_dump(raw))
+    found = [f for f in check_catalog(tmp_path) if f.rule is Rule.R4]
+    assert [f.item for f in found] == ([] if fine else ["n_batch"])
