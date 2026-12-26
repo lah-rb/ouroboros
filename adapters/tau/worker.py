@@ -18,14 +18,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import List
+import shutil
+import tempfile
+from typing import List, Optional
 
 from agent.chat.env import WorkerReport
 from adapters.tau.bridge import TAU_CLI_TEMPLATE
 from adapters._common import (
     llmvp_endpoint as llmvp_endpoint_default,
-    archive_workspace,
-    benchmark_workspace,
+    preserve_agent_dir,
     seed_workspace_venv,
 )  # noqa: E402
 from agent.mission_runner import (  # noqa: E402
@@ -75,7 +76,7 @@ class MissionWorker:
         self.llmvp_endpoint = llmvp_endpoint or llmvp_endpoint_default()
         self.max_cycles = max_cycles
         self.wall_clock_s = wall_clock_s
-        self.workspace = benchmark_workspace("tau")
+        self.workspace = tempfile.mkdtemp(prefix="ouro-tau-")
         self._seed_workspace(policy, tools_info, bridge_url)
         self.mission_runs = 0
 
@@ -152,7 +153,6 @@ class MissionWorker:
             task_profile="task",
             llmvp_endpoint=self.llmvp_endpoint,
             web_research=False,
-            workspace_before="empty",  # this worker made the directory
         )
         effects = LocalEffects(
             working_directory=self.workspace, llmvp_endpoint=self.llmvp_endpoint
@@ -194,11 +194,13 @@ class MissionWorker:
     def _tool_note(self) -> str:
         return "operator completed the directive"
 
-    def cleanup(self) -> None:
-        """Archive the workspace. One that ran several missions (a directive
-        each) holds them in one history: `mission clean` refuses that, and the
-        workspace stays for the operator (archive_workspace says so)."""
-        archive_workspace(self.workspace)
+    def cleanup(self, preserve_to: Optional[str] = None) -> None:
+        if preserve_to:
+            if not preserve_agent_dir(
+                self.workspace, os.path.join(preserve_to, "mission-agent")
+            ):
+                log.debug("mission .agent preserve failed")
+        shutil.rmtree(self.workspace, ignore_errors=True)
 
 
 def _render_tools(tools_info: List[dict]) -> str:
