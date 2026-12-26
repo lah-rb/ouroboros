@@ -405,10 +405,18 @@ def world(tmp_path, monkeypatch):
     )
     w.set = m.update  # another setting of the config's
     monkeypatch.setattr(ag, "build_probe", lambda b: Path("/probe"))
+    w.identity = {"commit": manifest["commit"], "built": manifest["built"], "source": ag.source_hash(), "flags": ""}  # fmt: skip
+    w.env = []
     assert _lib.resolve_bundle("patched") == bundle.resolve()
 
-    def run(cmd, **_kw):
+    def run(cmd, env=None, **_kw):
+        if cmd[1:] == ["identity"]:
+            w.who = cmd[0]
+            if isinstance(w.identity, Exception):
+                raise w.identity
+            return SimpleNamespace(returncode=0, stdout=json.dumps(w.identity) + "\n", stderr="")  # fmt: skip
         w.asked.append(cmd)
+        w.env.append(env)
         keys, rows = ([int(x) for x in cmd[i].split(",")] for i in (8, 9))
         shape = Shape(*(int(x) for x in cmd[2:6]), keys[-1], cmd[6] == "1", int(cmd[7]))
         return w.answer(shape, rows[-1])
@@ -496,7 +504,8 @@ def test_a_biased_attention_is_measured(world, capsys):
 
 
 def test_a_biased_attention_that_loses_is_told_which_kernel(world, capsys):
-    """Its head shape is on the covered list, but of the kernel it never reaches: the bundle is not the suspect."""
+    """Our plain tree mended that kernel on 2026-12-26: the bundle is the suspect, and it is another kernel's change
+    than plain attention's that it lacks."""
     _inkling(world)
     world.answer = lambda shape, n: SimpleNamespace(
         returncode=0, stdout=_output(shape, n, _stock), stderr=""
@@ -504,9 +513,9 @@ def test_a_biased_attention_that_loses_is_told_which_kernel(world, capsys):
     assert world.gate() == 1
     out = capsys.readouterr().out
     assert "ATTENTION GATE FAILED" in out and "0.4999*" in out
-    assert "fattn-tile.cuh" in out and "is this bundle built from one?" not in out
+    assert "fattn-tile.cuh" in out and "is this bundle built from one?" in out
     assert world.gate("--shapes") == 0
-    assert "covered in our patched trees" not in capsys.readouterr().out
+    assert "covered in our patched trees (fattn-tile.cuh)" in capsys.readouterr().out
 
 
 def test_a_probe_that_ends_badly_gives_no_verdict(world, capsys):
@@ -960,9 +969,16 @@ def test_one_shape_of_two_that_needs_the_statement_is_enough(world, boot, caplog
 
 
 def test_a_biased_failure_is_not_sent_to_a_cap_that_does_not_help():
-    """Measured 2026-12-25: at two rows the kernel already loses."""
+    """Measured 2026-12-25 on the kernel before our change: at two rows it already loses."""
     text = ag.remedy(Shape(128, 128, 24, 8, 124928, False, 1024))
-    assert "extend that one" in text and "does not help" in text and "two rows" in text
+    assert "cap" not in text and "fattn-tile.cuh" in text
+
+
+def test_a_biased_shape_is_covered_where_its_own_kernel_sums_in_float():
+    """The other kernel's list has 256/256 and 192/128; the one a bias takes has 64 and 128 only."""
+    assert ag.COVERED_WITH_BIAS == ((64, 64), (128, 128))
+    other = Shape(256, 256, 24, 8, 124928, False, 1024)
+    assert "NOT covered" in ag.served_by(other)
 
 
 def test_the_mac_is_told_nothing_of_a_statement(world, boot, caplog):
@@ -1236,12 +1252,13 @@ def test_the_probe_is_compiled_with_the_headers_of_the_bundles_own_commit(
     (bundle / "lib").mkdir(parents=True)
     (bundle / "lib" / "libggml-cuda.so").write_text("")
     (bundle / "manifest.json").write_text(
-        json.dumps({"tree": str(tree), "commit": commit, "dirty": False})
+        json.dumps({"tree": str(tree), "commit": commit, "dirty": False, "built": "2026-12-25T21:00:00",
+                    "compilers": {"cxx": "g++-13 (Ubuntu 13.4.0) 13.4.0"}})  # fmt: skip
     )
     seen, real = {}, subprocess.run
 
     def run(cmd, **kw):
-        if cmd[0] != "g++":
+        if cmd[0] != "g++-13":
             return real(cmd, **kw)
         seen["cmd"] = cmd
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -1252,7 +1269,167 @@ def test_the_probe_is_compiled_with_the_headers_of_the_bundles_own_commit(
     include = Path(seen["cmd"][seen["cmd"].index("-I") + 1])
     assert (include / "ggml.h").read_text() == "// the bundle's\n"
     assert str(ag.PROBE_SOURCE) in seen["cmd"] and ag.PROBE_SOURCE.is_file()
-    assert f"-Wl,-rpath,{bundle / 'lib'}" in seen["cmd"]
+    # no path of this machine's in it: the bundle's libraries are named when it runs
+    assert not [x for x in seen["cmd"] if "rpath" in x]
+    assert f'-DPROBE_COMMIT="{commit}"' in seen["cmd"]
+    assert '-DPROBE_BUILT="2026-12-25T21:00:00"' in seen["cmd"]
+    assert f'-DPROBE_SOURCE="{ag.source_hash()}"' in seen["cmd"]
+    # for another machine: to a file of its own, with what the bundle's recipe adds
+    out = tmp_path / "elsewhere" / "probe"
+    flags = ["-fno-math-errno", "-include", "x.h"]
+    assert ag.build_probe(bundle, tmp_path / "work", out, flags) == out
+    at = seen["cmd"].index("-include")
+    assert seen["cmd"][at - 1 : at + 2] == flags
+    assert seen["cmd"][seen["cmd"].index("-o") + 1] == str(out) and out.parent.is_dir()
+    assert '-DPROBE_FLAGS="-fno-math-errno -include x.h"' in seen["cmd"]
+
+
+@pytest.mark.parametrize("missing", ["g++-13", "git"])
+def test_a_machine_that_cannot_build_the_probe_is_told_how(
+    tmp_path, monkeypatch, missing
+):
+    """The 3060's has no compiler and no tree (2026-12-26)."""
+    bundle = tmp_path / "b"
+    (bundle / "lib").mkdir(parents=True)
+    (bundle / "lib" / "libggml-cuda.so").write_text("")
+    manifest = {"tree": "/nowhere", "commit": "a" * 40, "dirty": False, "built": "x",
+                "compilers": {"cxx": "g++-13 (Ubuntu) 13.4.0"}}  # fmt: skip
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+
+    def run(cmd, **_kw):
+        if cmd[0] == missing:
+            raise FileNotFoundError(cmd[0])
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(ag.subprocess, "run", run)
+    with pytest.raises(ag.CannotRun, match=f"{re.escape(missing)}.*--build-probe.*--probe"):  # fmt: skip
+        ag.build_probe(bundle, tmp_path / "work")
+
+
+# ── a probe built on another machine ─────────────────────────────────────────
+
+
+@pytest.fixture
+def brought(world, tmp_path, monkeypatch):
+    """A probe file brought to this machine, where none can be built."""
+
+    def never(*_a, **_k):
+        raise AssertionError("built here")
+
+    monkeypatch.setattr(ag, "build_probe", never)
+    probe = tmp_path / "brought_probe"
+    probe.write_text("")
+    return probe
+
+
+def test_a_brought_probe_gives_the_record_a_local_build_gives(
+    world, brought, monkeypatch
+):
+    assert world.gate("--probe", str(brought)) == 0
+    assert world.asked[0][0] == world.who == str(brought)
+    theirs = _record(world)
+    (world.bundle / ar.RECORD_NAME).unlink()
+    monkeypatch.setattr(ag, "build_probe", lambda b: Path("/probe"))
+    assert world.gate() == 0
+    ours = _record(world)
+    for record in (theirs, ours):
+        for cell in record["measured"][0]["cells"]:
+            cell.pop("at")
+    assert theirs == ours
+
+
+def test_a_probe_runs_on_the_libraries_of_the_bundle_it_measures(world, brought):
+    """First on the path, before the CUDA runtime's: the probe holds no path itself."""
+    world.gate("--probe", str(brought))
+    (env,) = world.env
+    first, *rest = env["LD_LIBRARY_PATH"].split(":")
+    assert first == str((world.bundle / "lib").resolve())
+    assert ":".join(rest) == str(ag.CUDA_LIBS)
+
+
+@pytest.mark.parametrize(
+    "change, says",
+    [
+        ({"commit": "e" * 40}, "another bundle"),
+        ({"built": "2026-12-26T09:00:00"}, "another bundle"),
+        ({"source": "0" * 64}, "another attention_probe.cpp"),
+        ({"commit": None}, "another bundle"),
+    ],
+)
+def test_a_probe_that_is_not_this_bundles_is_refused(
+    world, brought, capsys, change, says
+):
+    world.identity |= change
+    assert world.gate("--probe", str(brought)) == 2
+    out = capsys.readouterr().out
+    assert says in out and "--build-probe" in out
+    assert world.asked == [] and not (world.bundle / ar.RECORD_NAME).exists()
+
+
+@pytest.mark.parametrize("why", ["not executable", "not json", "does not start", "missing"])  # fmt: skip
+def test_a_file_that_does_not_say_what_it_is_is_refused(
+    world, brought, capsys, monkeypatch, why
+):
+    said = SimpleNamespace(returncode=1, stdout="", stderr="version `GLIBC_2.43' not found")  # fmt: skip
+    if why == "not executable":
+        world.identity = PermissionError("Permission denied")
+    elif why == "missing":
+        brought = brought.with_name("nothing")
+        world.identity = FileNotFoundError("No such file")
+    else:
+        if why == "not json":
+            said = SimpleNamespace(returncode=0, stdout="hello\n", stderr="")
+        monkeypatch.setattr(ag.subprocess, "run", lambda *a, **k: said)
+    assert world.gate("--probe", str(brought)) == 2
+    out = capsys.readouterr().out
+    assert "NO VERDICT" in out and str(brought) in out
+    if why == "does not start":
+        assert "GLIBC_2.43" in out and "--cxx-flags" in out
+    assert not (world.bundle / ar.RECORD_NAME).exists()
+
+
+def test_the_local_probe_is_asked_who_it_is_too(world):
+    world.identity["source"] = "0" * 64
+    assert world.gate() == 2
+
+
+def test_the_command_that_builds_a_probe_for_another_machine(
+    world, monkeypatch, capsys
+):
+    """It needs the bundle and no config: the model is on the other machine."""
+    built = []
+
+    def build(bundle, work=None, out=None, flags=()):
+        built.append((bundle, out, list(flags)))
+        return out
+
+    monkeypatch.setattr(ag, "build_probe", build)
+    out = world.bundle.parent.parent / "p"
+    flags = "-fno-math-errno -include ouro_llama/shim/glibc_compat.h"
+    argv = ["gate", "--build-probe", str(out), "--bundle", "patched", f"--cxx-flags={flags}"]  # fmt: skip
+    monkeypatch.setattr(sys, "argv", argv)
+    assert ag.main() == 0
+    assert built == [(world.bundle.resolve(), out, flags.split())]
+    said = capsys.readouterr().out
+    assert str(out) in said and world.manifest["commit"][:12] in said
+    assert world.asked == [] and world.who == str(out)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--build-probe", "p"],
+        ["--build-probe", "p", "--bundle", "patched", "--config", "c"],
+        ["--build-probe", "p", "--bundle", "patched", "--probe", "q"],
+        ["--config", "c", "--cxx-flags=-O3"],
+        [],
+    ],
+)
+def test_flags_that_do_not_go_together_are_refused(world, monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", ["gate", *argv])
+    with pytest.raises(SystemExit) as err:
+        ag.main()
+    assert err.value.code == 2 and world.asked == []
 
 
 def test_a_commit_the_tree_no_longer_has_gives_no_verdict(tmp_path):
@@ -1261,7 +1438,8 @@ def test_a_commit_the_tree_no_longer_has_gives_no_verdict(tmp_path):
     (bundle / "lib" / "libggml-cuda.so").write_text("")
     subprocess.run(["git", "init", "-q", str(tmp_path / "tree")], check=True)
     (bundle / "manifest.json").write_text(
-        json.dumps({"tree": str(tmp_path / "tree"), "commit": "0" * 40, "dirty": False})
+        json.dumps({"tree": str(tmp_path / "tree"), "commit": "0" * 40, "dirty": False, "built": "x",
+                    "compilers": {"cxx": "g++-13 (Ubuntu 13.4.0) 13.4.0"}})  # fmt: skip
     )
     with pytest.raises(ag.CannotRun, match="does not give ggml/include"):
         ag.build_probe(bundle, tmp_path / "work")
@@ -1277,6 +1455,12 @@ def test_the_reference_lists_the_shapes_the_gate_calls_covered():
         for pair in re.findall(r"(\d+)/(\d+)", line.group(1))
     )
     assert listed == ag.COVERED
+
+
+def test_the_reference_lists_the_biased_shapes_the_gate_calls_covered():
+    line = re.search(r"^# COVERED WITH A POSITION BIAS \(key/value\): (.+)$", REFERENCE, re.M)  # fmt: skip
+    pairs = re.findall(r"(\d+)/(\d+)", line.group(1))
+    assert tuple((int(k), int(v)) for k, v in pairs) == ag.COVERED_WITH_BIAS
 
 
 def test_the_reference_says_where_the_record_is_and_from_how_many_keys():
