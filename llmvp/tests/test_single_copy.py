@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import importlib.util
 import json
 import os
 import random
@@ -80,8 +81,12 @@ def _dense(rng: random.Random, name: str, n: int) -> tuple:
     return name, F32, (n,), rng.randbytes(4 * n)
 
 
-def make_model(root: Path, kind: int = MXFP4, n_ff: int = 256, **layout) -> Path:
-    """Three shards; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3."""
+def make_model(
+    root: Path, kind: int = MXFP4, n_ff: int = 256, dense_last: bool = False, **layout
+) -> Path:
+    """Three shards; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3. ``dense_last``: every expert before every
+    always-on tensor, as Kimi K3.1 Pro has it, so that two shards hold no always-on tensor at all.
+    """
     rng = random.Random(5)
     root.mkdir(parents=True)
     e = lambda layer, which: _exps(rng, layer, which, kind, n_ff)  # noqa: E731
@@ -102,6 +107,10 @@ def make_model(root: Path, kind: int = MXFP4, n_ff: int = 256, **layout) -> Path
         ],
         [e(3, "up"), _dense(rng, "output.weight", 33)],
     ]
+    if dense_last:
+        dense = [t for s in shards for t in s if "_exps." not in t[0]]
+        shards = [[t for t in s if "_exps." in t[0]] for s in shards]
+        shards[-1] += dense
     for i, tensors in enumerate(shards):
         kvs = [_s("split.no") + struct.pack("<IH", 2, i)]
         kvs += [_s("split.count") + struct.pack("<IH", 2, 3)]
@@ -1031,6 +1040,243 @@ def test_a_header_is_whole_only_with_its_padding(box):
     assert b[start - 1] == 0  # there is padding here
     with pytest.raises(single_copy._Short):
         single_copy.parse_header("x", size, b[: start - 1])
+
+
+# ── a trunk in other types beside the same pack ──────────────────────
+
+DEV = LLMVP.parent / "dev" / "moe_stream"
+
+
+def _tool(path: Path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+#: llama-quantize's place taken: every tensor to F16, its bytes the first half of what they were
+QUANTIZE = """#!{python}
+import struct, sys
+from pathlib import Path
+sys.path[:0] = [{llmvp!r}, {requant!r}]
+import make_trunk as M
+source, dest = Path(sys.argv[-4]), Path(sys.argv[-3])
+h = M.header(source)
+if M.ELIDED_NAMES.encode() in h.kv:
+    sys.exit("a trunk")
+M.write(dest, h.kv_count, h.kv, [(t.info[:-4] + struct.pack("<I", 1), t.ne[0] * 2, source, t.offset) for t in h.tensors])
+"""
+
+
+@pytest.fixture
+def kimi(box, monkeypatch):
+    """A single copy in Kimi's order, whose whole GGUF is gone but for the test's own ``original``."""
+    shutil.rmtree(box.src)
+    make_model(box.src, dense_last=True)
+    box.before, box.out = _digests(box.src), box.root / "out"
+    _call(monkeypatch, *_pack_args(box))
+    box.src = box.src.rename(box.root / "original")
+    box.work, box.bin = box.root / "work", box.root / "bin"
+    box.bin.mkdir()
+    tool = box.bin / "llama-quantize"
+    tool.write_text(
+        QUANTIZE.format(
+            python=sys.executable, llmvp=str(LLMVP), requant=str(DEV / "requant")
+        )
+    )
+    tool.chmod(0o755)
+    (box.root / "types").write_text(".*=f16\n")
+    box.variant = box.work / "f16"
+    return box
+
+
+def _make_trunk(box, monkeypatch, *more) -> None:
+    mod = _tool(DEV / "requant" / "make_trunk.py")
+    args = ["--pack", box.pack, "--work", box.work, "--name", "f16", "--types", box.root / "types",
+            "--base", "F16", "--bin", box.bin, *more]  # fmt: skip
+    monkeypatch.setattr(sys, "argv", ["make_trunk.py", *map(str, args)])
+    mod.main()
+
+
+def _variants(box) -> dict:
+    return json.loads((box.pack / "manifest.json").read_text()).get("variants", {})
+
+
+def test_shards_without_an_always_on_tensor_come_back(kimi, monkeypatch):
+    """Kimi's first 30 shards of 33: their trunk parts hold metadata only."""
+    _call(monkeypatch, *_unpack_args(kimi, "--free"))
+    assert _ggufs(kimi.out) == kimi.before
+
+
+def test_a_variant_trunk_is_made_from_a_single_copy(kimi, monkeypatch):
+    """No whole GGUF is on the machine: the always-on tensors come from the copy's own trunk."""
+    box, trunk = kimi, _digests(kimi.trunk)
+    _make_trunk(box, monkeypatch)
+    assert _digests(box.trunk) == trunk
+    for name in box.before:
+        old, new = _read(box.trunk / name), _read(box.variant / name)
+        assert old[0] == new[0]  # the metadata, and the pack's heads in it
+        assert [t[0] for t in old[1]] == [t[0] for t in new[1]]
+    shard, body = "toy-00003-of-00003.gguf", {}
+    for d in (box.trunk, box.variant):
+        at = dict(_read(d / shard)[1])["output.weight"]
+        body[d] = (d / shard).read_bytes()[at : at + 66]
+    assert body[box.trunk] == body[box.variant]  # what the tool here writes
+    # the pack's manifest knows it, by its files' sha256
+    files = _variants(box)[str(box.variant)]["files"]
+    assert {n: f["sha256"] for n, f in files.items()} == _digests(box.variant)
+
+
+def test_a_variant_needs_a_source_or_a_single_copy(kimi, monkeypatch):
+    m = json.loads((kimi.pack / "manifest.json").read_text())
+    del m["single_copy"]
+    expert_pack.write_manifest(kimi.pack / "manifest.json", m)
+    with pytest.raises(Refused, match="--source"):
+        _make_trunk(kimi, monkeypatch)
+    assert not kimi.variant.exists()
+
+
+def test_a_variant_made_from_a_whole_gguf_is_recorded_too(kimi, monkeypatch):
+    _make_trunk(kimi, monkeypatch, "--source", kimi.src)
+    assert list(_variants(kimi)) == [str(kimi.variant)]
+
+
+def test_a_damaged_trunk_is_not_requantised(kimi, monkeypatch):
+    path = kimi.trunk / "toy-00003-of-00003.gguf"
+    os.utime(path, ns=(1, 1))
+    with pytest.raises(Refused, match="not the file that was verified"):
+        _make_trunk(kimi, monkeypatch)
+
+
+def test_unpack_free_keeps_a_pack_that_a_variant_needs(kimi, monkeypatch, capsys):
+    box = kimi
+    _make_trunk(box, monkeypatch)
+    pack = _digests(box.pack)
+    with pytest.raises(Refused, match=str(box.variant)):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
+    assert _digests(box.pack) == pack and not box.out.exists()
+    _call(monkeypatch, *_unpack_args(box, "--free", "--plan"))  # a plan may be read
+    assert str(box.variant) in capsys.readouterr().out
+    _call(monkeypatch, *_unpack_args(box))  # deletes nothing: nothing to refuse
+    capsys.readouterr()
+    _call(monkeypatch, *_unpack_args(box, "--free", "--and-variants"))
+    assert f"{box.variant}: will hold no model" in capsys.readouterr().out
+    assert _ggufs(box.out) == box.before
+    record = json.loads((box.out / single_copy.UNPACKED).read_text())
+    assert record["variants_without_a_pack"] == [str(box.variant)]
+    assert _ggufs(box.variant)  # its own files are not touched
+
+
+def test_a_variant_made_earlier_is_recorded_and_a_deleted_one_forgotten(
+    kimi, monkeypatch
+):
+    box = kimi
+    _make_trunk(box, monkeypatch)
+    there = ["--pack", box.pack, "--variant", box.variant]
+    with pytest.raises(Refused, match="still there"):
+        _call(monkeypatch, "forget", *there)
+    moved = box.variant.rename(box.root / "moved")
+    # not at its place: perhaps deleted, perhaps on a drive that is not mounted. It is asked about, not assumed
+    with pytest.raises(Refused, match="forget"):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
+    _call(monkeypatch, "forget", *there)
+    assert _variants(box) == {}
+    with pytest.raises(Refused, match="no such variant"):
+        _call(monkeypatch, "forget", *there)
+    _call(monkeypatch, "record", "--pack", box.pack, "--variant", moved)
+    assert list(_variants(box)) == [str(moved)]
+    with pytest.raises(Refused, match="moved"):
+        _call(monkeypatch, *_unpack_args(box, "--free"))
+
+
+def test_only_a_trunk_of_this_pack_is_recorded(kimi, monkeypatch):
+    box = kimi
+    _make_trunk(box, monkeypatch)
+    before = _variants(box)
+    other, part = box.root / "other", "toy-00001-of-00003.gguf"
+    shutil.copytree(box.variant, other)
+    b = (other / part).read_bytes()
+    head = struct.pack("<Q", single_copy.pack_head(box.pack / "blk.0.pack"))
+    assert head in b
+    (other / part).write_bytes(b.replace(head, b"another!"))
+    args = ["record", "--pack", box.pack, "--variant"]
+    with pytest.raises(Refused, match=r"blk\.0\.ffn_\w+_exps\.weight.*another pack"):
+        _call(monkeypatch, *args, other)
+    (other / part).unlink()  # a trunk that lacks a part cannot be loaded
+    with pytest.raises(Refused, match="does not name"):
+        _call(monkeypatch, *args, other)
+    with pytest.raises(Refused, match="its own trunk"):
+        _call(monkeypatch, *args, box.trunk)
+    with pytest.raises(Refused, match="no trunk"):
+        _call(monkeypatch, *args, box.root)
+    assert _variants(box) == before
+
+
+def test_check_reads_the_variants_too(kimi, monkeypatch):
+    _make_trunk(kimi, monkeypatch)
+    _call(monkeypatch, "check", "--pack", kimi.pack)
+    path = kimi.variant / "toy-00003-of-00003.gguf"
+    _flip(path, path.stat().st_size - 40)
+    with pytest.raises(Refused, match=str(path)):
+        _call(monkeypatch, "check", "--pack", kimi.pack)
+
+
+def _split_variant(box, monkeypatch, trunk: Path) -> Path:
+    whole = box.root / "whole"
+    args = ["--pack", box.pack, "--trunk", trunk, "--out", whole, "--threads", 2]
+    monkeypatch.setattr(sys, "argv", ["variant.py", *map(str, args)])
+    _tool(DEV / "split" / "variant.py").main()
+    return whole
+
+
+def test_a_whole_gguf_of_the_variant_is_written_from_the_pack(kimi, monkeypatch):
+    """What a split's member reads: the experts decoded at the source's places, the rest the variant trunk's."""
+    box, last = kimi, "toy-00003-of-00003.gguf"
+    _make_trunk(box, monkeypatch)
+    pack = _digests(box.pack)
+    whole = _split_variant(box, monkeypatch, box.variant)
+    assert _digests(box.pack) == pack
+    made = _ggufs(whole)
+    assert {n for n in made if made[n] == box.before[n]} == set(box.before) - {last}
+    assert (whole / "SHA256SUMS").read_text().splitlines() == [
+        f"{h}  {n}" for n, h in sorted(made.items())
+    ]
+    plan = single_copy.Plan([_shard(p) for p in sorted(whole.glob("*.gguf"))])
+    for n in plan.layers:  # the original's pack serves it
+        expert_pack.verify_layer(box.exe, box.pack, n, plan.entries(n, whole), 2, 3)
+    new, trunk = (dict(_read(d / last)[1]) for d in (whole, box.variant))
+    for name, at in trunk.items():
+        assert (whole / last).read_bytes()[new[name] :][:14] == (box.variant / last).read_bytes()[at:][:14]  # fmt: skip
+
+
+def test_a_whole_variant_from_a_damaged_pack_takes_no_name(kimi, monkeypatch):
+    _make_trunk(kimi, monkeypatch)
+    path = kimi.pack / "blk.0.pack"
+    _flip(path, struct.unpack_from("<Q", path.read_bytes(), 8192)[0] + 200)
+    with pytest.raises(Refused, match="toy-00001"):
+        _split_variant(kimi, monkeypatch, kimi.variant)
+    assert not _ggufs(kimi.root / "whole")
+
+
+# ── the encoder's binary ─────────────────────────────────────────────
+
+
+def test_two_sources_get_two_encoders(tmp_path, monkeypatch):
+    """Two worktrees with different moe_pack.cpp shared one path, and a run could pick up the other's binary."""
+    monkeypatch.setattr(expert_pack, "BUILD", tmp_path / "build")
+    said = {}
+    for one in ("a", "b"):
+        here = tmp_path / one
+        here.mkdir()
+        (here / "moe_pack.cpp").write_text(f'#include <cstdio>\nint main() {{ puts("{one}"); }}\n')  # fmt: skip
+        monkeypatch.setattr(expert_pack, "HERE", here)
+        said[one] = expert_pack.build_encoder()
+    for one, exe in said.items():
+        assert subprocess.run([exe], capture_output=True, text=True).stdout == f"{one}\n"  # fmt: skip
+    assert sorted(p.name for p in (tmp_path / "build").iterdir()) == sorted(p.name for p in said.values())  # fmt: skip
+    # the same source again: the binary that is there, not a new one
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("compiled again"))  # fmt: skip
+    assert expert_pack.build_encoder() == said["b"]
 
 
 # ── the readers ──────────────────────────────────────────────────────
