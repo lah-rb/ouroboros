@@ -521,17 +521,18 @@ class ModelConfig(_StrictSection):
     # (2026-12-26; inference/moe_tiers.py, dev/moe_stream/kimi_shape/): the
     # switch, in GiB. For a model whose always-on part fills the cards (the
     # operator, 2026-12-26: "So far our best evidence points to experts off the
-    # cards on cpu lanes"). Set, moe_stream_slots (the few on the cards)
-    # and moe_stream_prompt_slots are required. LLMVP makes whole slots
+    # cards on cpu lanes"). Set, moe_stream_slots (the few on the cards, 0
+    # allowed) and moe_stream_prompt_slots are required. LLMVP makes whole slots
     # a layer of it from the header, counts it in the KV preflight beside the
     # loader's RAM cache, and refuses a bundle that cannot. NOT bit for bit the
     # cards' arithmetic: a CPU kernel rounds otherwise.
     moe_stream_host_gib: Optional[float] = None
-    # HOW MANY OF A LAYER'S CARD SLOTS A PROMPT'S MICRO-BATCH BORROWS to be read
-    # through (so at most moe_stream_slots): the sweep loads every expert it
-    # touches there in turn, and a prompt never goes to the CPU. Large
+    # SLOTS A PROMPT'S MICRO-BATCH IS SWEPT THROUGH: one pool A CARD, which all its
+    # layers use in turn, beside the layers' own slots (not a count a layer, and
+    # free of moe_stream_slots). Each takes one expert's bytes on every card. A
+    # prompt then never goes to the CPU. Large
     # micro-batches (n_batch = n_ubatch, up to 4,096) are for them: each sweeps
-    # a layer's experts once. None = in waves over all the card slots.
+    # a layer's experts once. None = in waves over the layers' own slots.
     moe_stream_prompt_slots: Optional[int] = None
     # The ROUTING LEAN (NOT exact): the router favours experts already in the
     # slots, by this many logits, in both the routing and the read-ahead's guess
@@ -2068,25 +2069,21 @@ class Config(_StrictSection):
                     f"model.{field} needs model.moe_stream: true: it places a "
                     "streamed model's experts"
                 )
-        if slots is not None and slots < 1:
-            raise ValueError("model.moe_stream_slots must be >= 1")
+        least = 1 if host is None else 0
+        if slots is not None and slots < least:
+            raise ValueError(f"model.moe_stream_slots must be >= {least}")
         if prompt is not None and prompt < 1:
             raise ValueError("model.moe_stream_prompt_slots must be >= 1")
-        if prompt is not None and slots is not None and prompt > slots:
-            raise ValueError(
-                f"model.moe_stream_prompt_slots {prompt} is above "
-                f"model.moe_stream_slots {slots}: a prompt borrows the layer's own"
-            )
         if host is None:
             return
         if not host > 0:
             raise ValueError("model.moe_stream_host_gib must be above 0")
         for field, value, why in (
-            ("moe_stream_slots", slots, "the slots on the cards"),
+            ("moe_stream_slots", slots, "the slots on the cards, 0 for none"),
             (
                 "moe_stream_prompt_slots",
                 prompt,
-                "the card slots a prompt borrows: the CPU would read it "
+                "the card slots a prompt is swept through: the CPU would read it "
                 "at about 2 tokens a second",
             ),
         ):

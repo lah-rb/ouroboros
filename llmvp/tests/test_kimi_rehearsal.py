@@ -43,7 +43,7 @@ def test_every_arm_has_a_registered_speed_and_every_registered_arm_runs(tool):
 
 def test_the_loads_are_the_catalogs_configs_in_the_proportions_of_the_design(tool):
     tiers = C.load_named_config(tool.LOADS["tiers"].config).model
-    assert (tiers.moe_stream_slots, tiers.moe_stream_prompt_slots) == (2, 2)
+    assert (tiers.moe_stream_slots, tiers.moe_stream_prompt_slots) == (2, 16)
     # 27 slots a layer of 69 layers, 20,054,016 bytes an expert
     assert int(tiers.moe_stream_host_gib * 1024**3 // (69 * 20_054_016)) == 27
     held = json.loads(tiers.split.placement.read_text())["members"][0]["experts"]

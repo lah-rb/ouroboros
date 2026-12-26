@@ -15,7 +15,7 @@ model:
   tensor_split: [1.0, 1.0]
   moe_stream_slots: 2
   moe_stream_host_gib: 34.8  # 27 slots a layer are 34.79
-  moe_stream_prompt_slots: 2  # they are the layer's own card slots, lent for a micro-batch
+  moe_stream_prompt_slots: 16  # a pool a card, 0.32 GB: twice what a token uses, as 32 of 0.56 GB would be for Kimi
   # one micro-batch sweeps a layer's experts once whatever its size
   n_batch: 4096
   n_ubatch: 4096

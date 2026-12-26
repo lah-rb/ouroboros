@@ -5,13 +5,13 @@ module every slot was on a card (model.moe_stream_slots). A model whose always-o
 two more kinds:
 
     host slots     in this machine's memory, evaluated by its CPU (model.moe_stream_host_gib, the switch): the store that follows the text
-    prompt slots   the card slots a prompt's micro-batch borrows (model.moe_stream_prompt_slots, at most the layer's own): a prompt wants
-                   nearly every expert of a layer, swept through them, and the CPU would read it at about 2 tokens a second
+    prompt slots   a pool on each card that a prompt's micro-batch is swept through, a layer at a time (model.moe_stream_prompt_slots):
+                   a prompt wants nearly every expert of a layer, and the CPU would read it at about 2 tokens a second
 
 A split's member (model.moe_stream_split) holds experts beside them all and is stated by its own fields.
 
 THE CONFIG STATES INTENT: GiB of memory for the store, since that is what a machine has. ``plan`` reads what an expert weighs from the
-GGUF's header and makes whole slots of it, the same number in every layer. What one config can get wrong by itself the schema refuses
+GGUF's header and makes whole slots of it, the same number in every layer (the prompts' pool alone is a count a card, shared by its layers). What one config can get wrong by itself the schema refuses
 (core/config.py); what takes the header is refused here, by name; whether the memory exists is the KV preflight's
 (llama_cpp_backend._kv_preflight), which counts ``host_bytes`` with the loader's RAM cache.
 
@@ -37,14 +37,15 @@ class TiersRefused(RuntimeError):
 
 @dataclass(frozen=True)
 class TierPlan:
-    """Slots a layer in each tier, and what the store takes of this machine's memory."""
+    """Slots in each tier (a layer's; the prompts' are a card's), and the bytes of what is sized from them."""
 
     card: int
     host: int
     prompt: Optional[int]  # None: prompts are read through the card slots
     n_expert: int
     n_used: int
-    host_bytes: int
+    host_bytes: int  # the store, in this machine's memory
+    prompt_bytes: int = 0  # the prompts' pool, on EACH card
 
     def health(self) -> dict:
         return {
@@ -89,11 +90,15 @@ def plan(model: Any) -> Optional[TierPlan]:
             f"{g.n_expert * a_slot / GIB:.2f} GiB hold them all"
         )
     card = model.moe_stream_slots
-    if card is not None and card > g.n_expert:
-        raise TiersRefused(
-            f"{model.name}: model.moe_stream_slots {card} is more than a layer's {g.n_expert} experts"
-        )
-    return TierPlan(card or 0, host, prompt, g.n_expert, g.n_used, host * a_slot)
+    for field, n in (("moe_stream_slots", card), ("moe_stream_prompt_slots", prompt)):
+        if n is not None and n > g.n_expert:
+            raise TiersRefused(
+                f"{model.name}: model.{field} {n} is more than a layer's {g.n_expert} experts"
+            )
+    pool = (prompt or 0) * max(
+        g.layer_bytes.values()
+    )  # a slot takes any layer's expert
+    return TierPlan(card or 0, host, prompt, g.n_expert, g.n_used, host * a_slot, pool)
 
 
 def refuse_a_bundle_that_cannot(

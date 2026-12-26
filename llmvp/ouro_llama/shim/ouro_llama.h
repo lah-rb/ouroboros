@@ -66,6 +66,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_MOE_SPLIT      (1ull << 16) // moe_stream_split_* options and ouro_split_*: a streamed model split across machines
 #define OURO_CAP_MOE_SPLIT_FOLLOW (1ull << 17) // moe_stream_split_follow and ouro_split_follow_start: the member's set follows a session
 #define OURO_CAP_MOE_STREAM_LEAN (1ull << 18) // ouro_moe_stream_set_lean / _counters: the routing lean of a loaded model
+#define OURO_CAP_MOE_STREAM_OPTION (1ull << 19) // ouro_moe_stream_option: a loader switch changed between two decodes, to measure
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -128,6 +129,13 @@ OURO_API int32_t      ouro_model_target_layer_ids(const ouro_model * m, int32_t 
 // streamed, or that is not a lean.
 OURO_API bool         ouro_moe_stream_set_lean(const ouro_model * m, float lean);
 OURO_API const char * ouro_moe_stream_counters(const ouro_model * m); // JSON: the leans in force, the loads since the load; the calling thread's, valid until its next call
+#endif
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_option
+// OURO_CAP_MOE_STREAM_OPTION (exported only with it): a named switch of the streaming loader (the tree's llama_moe_stream_option
+// lists them), so that one load serves several arms of a measurement. Between two decodes, on their thread. false: not a
+// streamed model, a name the tree does not know, or a value it cannot take as it was started.
+OURO_API bool ouro_moe_stream_option(const ouro_model * m, const char * name, int64_t value);
 #endif
 
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_split_report

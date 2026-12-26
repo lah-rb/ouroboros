@@ -3836,6 +3836,8 @@ class LlamaCppBackend:
         resident = 0
         if on_host:
             resident = file_bytes - gguf_sizes.streamed_expert_bytes(path, split_count)
+            # one memory for all: the prompts' pool is in it too
+            resident += tiers.prompt_bytes if tiers is not None else 0
         log.info(
             "🧮 KV preflight (expert streaming): host = loader RAM cache %.1f GB%s%s",
             ram_cache / 1e9,
@@ -3952,6 +3954,12 @@ class LlamaCppBackend:
                 "cards NOT checked (expert streaming: no price covers its slot "
                 "cache, and the governor's counts the whole file)"
             )
+            tiers = self._moe_tiers()
+            if tiers is not None and tiers.prompt_bytes:
+                card_line += (
+                    f", {tiers.prompt} prompt slots of them "
+                    f"{tiers.prompt_bytes / 1e9:.1f} GB a card"
+                )
         else:
             ok, why, facts = resident_models.cards_check(self.config)
             if not ok:

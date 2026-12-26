@@ -195,6 +195,13 @@ class Model:
         """The leans in force and the loader's counters since the load (the tree's llama_moe_stream::counters)."""
         return json.loads(self.lib.ouro_moe_stream_counters(self.h).decode())
 
+    def moe_stream_option(self, name: str, value: int) -> None:
+        """A switch of the loader changed between two decodes, for a measurement's arms in one load (the tree's
+        llama_moe_stream_option names them; OURO_CAP_MOE_STREAM_OPTION; only on a bundle that has it). Nothing served uses it.
+        """
+        if not self.lib.ouro_moe_stream_option(self.h, _b(name), value):
+            raise ValueError(f"the loader does not take the option {name!r} = {value}")
+
     # ---- a model split across machines (OURO_CAP_MOE_SPLIT; only on a bundle that has it) -------------------------
 
     def split_lost(self) -> bool:

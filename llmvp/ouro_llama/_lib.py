@@ -52,6 +52,7 @@ CAPS = {
     "moe_split": 1 << 16,
     "moe_split_follow": 1 << 17,
     "moe_stream_lean": 1 << 18,
+    "moe_stream_option": 1 << 19,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
@@ -320,6 +321,9 @@ CAP_SIGNATURES: dict[str, dict[str, tuple]] = {
     "moe_stream_lean": {
         "ouro_moe_stream_set_lean": (c_bool, [c_void_p, c_float]),
         "ouro_moe_stream_counters": (c_char_p, [c_void_p]),
+    },
+    "moe_stream_option": {
+        "ouro_moe_stream_option": (c_bool, [c_void_p, c_char_p, c_int64]),
     },
 }
 

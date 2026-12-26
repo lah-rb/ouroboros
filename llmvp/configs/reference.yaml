@@ -660,8 +660,9 @@
 #                              the text. In GiB: LLMVP makes whole slots a layer of it from the header, and the KV
 #                              preflight counts it WITH the loader's RAM cache (S10's arithmetic is for the two
 #                              together, so the cache shrinks to the read-ahead's pool, about 3 GB)
-#     moe_stream_slots         the few slots on the cards
-#     moe_stream_prompt_slots  how many of those a prompt's micro-batch borrows. A micro-batch sweeps a layer's experts once
+#     moe_stream_slots         the few slots on the cards; 0 is allowed here
+#     moe_stream_prompt_slots  a pool A CARD, shared by its layers, that a prompt is swept through: that many experts'
+#                              bytes on each card, beside the layers' own slots (nothing checks the cards: S6). A micro-batch sweeps a layer's experts once
 #                              whatever its size, so n_batch = n_ubatch is as large as the cards' room allows
 #   The first needs the other two and LLAMA_MOE_STREAM_SKIP_WAVES: "1"; the loader's three switches
 #   (LLAMA_MOE_STREAM_HOST_SLOTS, _CARD_SLOTS, _PROMPT_SLOTS) are LLMVP's to set and are refused in ouro_env.
@@ -1817,11 +1818,11 @@ model:
   # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
   # moe_stream_direct: false                 # [O] bool; O_DIRECT expert reads
   # moe_stream_host_gib: null                # [O] float > 0; GiB of this machine's memory for experts its CPU evaluates
-  #                                          #     (S5c above). Needs moe_stream_slots and
+  #                                          #     (S5c above). Needs moe_stream_slots (0 allowed) and
   #                                          #     moe_stream_prompt_slots; at least the experts a token uses in
   #                                          #     every layer; counted by the KV preflight
-  # moe_stream_prompt_slots: null            # [O] int, 1 to moe_stream_slots; card slots a layer that a prompt's
-  #                                          #     micro-batch borrows. null = waves over all of them
+  # moe_stream_prompt_slots: null            # [O] int >= 1; slots A CARD (not a layer) that prompts are swept
+  #                                          #     through, one expert's bytes each. null = waves over moe_stream_slots
   # moe_stream_lean: null                    # [O] float or "resident"; routing lean in logits (NOT exact); null = exact.
   #                                          #     On a split it favours the member's experts as the slots'.
   #                                          #     What a request takes that states no lean of its own

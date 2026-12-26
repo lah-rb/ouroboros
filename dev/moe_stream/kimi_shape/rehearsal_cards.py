@@ -126,6 +126,9 @@ def arms(a) -> int:
     rec = {"job": job, "arms": [], "prompts": [], "mib": lean_cards.cards_mib(), "tiers": None, "n_ctx": m.ctx.n_ctx()}
     tiers = m.backend._moe_tiers()
     rec["tiers"] = tiers.health() if tiers else None
+    both = tiers is not None and tiers.card > 0 and tiers.host > 0
+    if both and not m.om.loaded().has("moe_stream_option"):
+        raise SystemExit("this bundle has no capability moe_stream_option: build it with LLMVP's own shim, or no exact arm can repeat")
 
     def save() -> None:
         tmp = out / "load.json.tmp"
@@ -146,6 +149,10 @@ def arms(a) -> int:
         m.feed(0, 0, n0)
         for lean, name in job["arms"]:
             m.set(parse_lean(lean))
+            if both:
+                # an expert in both tiers is the card's to compute, by the uses before it, and a card rounds otherwise than the CPU:
+                # an exact text repeats bit for bit only from the same start (the tree's note, 2026-12-26)
+                m.model.moe_stream_option("card_reset", 1)
             m.fork(0, 1, n0)
             c0, split0, sha, ms = None, m.model.split_report() if m.split else {}, hashlib.sha256(), []
             stem = f"{text}.{name}"

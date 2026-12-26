@@ -23,6 +23,8 @@ From the two models' headers:
 - **The member's placement is a new, smaller file:** `llmvp/split_placements/mimo-v2.6-pro-rl-iq4xs-im.517000d07a77.32g.json`, ranked by the
   served one's rule on the same fifteen texts, on the misses that are left behind 29 slots (`replay.py place`). The Mac's member must be started again
   with it. No text measured here was ranked on.
+- **Prompts are swept through a pool of 16 slots on each card,** which its layers share (0.32 GB; for Kimi 32 slots would be 0.56 GB). How large it
+  must be is not known: the prompt arms are read with one size.
 - **The window is 114,688 tokens,** Kimi's own working window and MiMo's served one.
 - **The loader's RAM cache is 3 GB,** the read-ahead's pool and nothing more. A 96 GiB cache would hide the drive, which is what the shape stands on.
   Reads are O_DIRECT, so the page cache does not hide it either.
@@ -61,7 +63,8 @@ One card window, three loads, each its own process. A process writes its reading
 - **What a pair can show.** Leans are paired inside a load (0.2 to 2 %). `today` against `tiers` is across loads and carries 4 to 6 %, which does not matter at a
   factor of two to three.
 
-**Checked, not measured.** In every load the exact arms are the same bits. `tiers` loads the slots it was asked for (the loader's own counters say so), and resident only
+**Checked, not measured.** In every load the exact arms are the same bits. In `tiers` that takes the loader's `card_reset` before every arm: an expert may be in a card slot
+and a host slot, the uses before it decide which computes it, and the two round differently, so a text repeats only from the same start. `tiers` loads the slots it was asked for (the loader's own counters say so), and resident only
 loads nothing. No member's reply is late.
 
 ## Expectations

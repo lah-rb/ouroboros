@@ -83,7 +83,7 @@ foreach(fn
         llama_sampler_init_grammar_lazy_patterns llama_sampler_init_dry llama_sampler_init_infill
         llama_sampler_init_adaptive_p llama_memory_update llama_memory_seq_cp_tail_ok
         llama_moe_split_report llama_moe_split_follow_start
-        llama_moe_stream_set_lean llama_moe_stream_counters)
+        llama_moe_stream_set_lean llama_moe_stream_counters llama_moe_stream_option)
     ouro_have_fn(${fn})
 endforeach()
 

@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.8.0"
+#define OURO_SHIM_VERSION "0.9.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -120,6 +120,9 @@ uint64_t ouro_caps(void) {
 #endif
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_set_lean
     c |= OURO_CAP_MOE_STREAM_LEAN;
+#endif
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_option
+    c |= OURO_CAP_MOE_STREAM_OPTION;
 #endif
     return c;
 }
@@ -700,6 +703,12 @@ const char * ouro_moe_stream_counters(const ouro_model * m) {
     static thread_local std::string s;
     s = m != nullptr ? llama_moe_stream_counters(m->m) : "{}";
     return s.c_str();
+}
+#endif
+
+#if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_moe_stream_option
+bool ouro_moe_stream_option(const ouro_model * m, const char * name, int64_t value) {
+    return m != nullptr && name != nullptr && llama_moe_stream_option(m->m, name, value);
 }
 #endif
 
