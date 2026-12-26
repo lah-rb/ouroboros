@@ -844,6 +844,7 @@ def test_what_was_measured_before_a_run_broke_off_is_kept(world):
 def test_a_write_that_breaks_off_leaves_the_record_as_it_was(world, monkeypatch):
     world.gate()
     before = (world.bundle / ar.RECORD_NAME).read_text()
+    _stocked(world)  # the second run reads something else
 
     def full(*_a):
         raise OSError("no space")
@@ -851,7 +852,7 @@ def test_a_write_that_breaks_off_leaves_the_record_as_it_was(world, monkeypatch)
     with monkeypatch.context() as mp:
         mp.setattr(ar.os, "replace", full)
         with pytest.raises(OSError, match="no space"):
-            world.gate("--ubatch", "4")
+            world.gate()
     assert (world.bundle / ar.RECORD_NAME).read_text() == before
 
 
