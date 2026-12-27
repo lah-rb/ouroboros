@@ -8035,3 +8035,15 @@ operator asked for on 2026-12-20 for this artifact; he has been told. It places 
 
 **Found on the way.** The FLOOR anchor's `world.yaml` was never in the repository (its own `.gitignore`); restored
 from the Mac's original staged tree, sha256 `e2b81084a76e…`, with a test.
+
+---
+
+## 2026-12-27 — FLIGHT 47, a validation of the sandboxed judge driver: the GUARDIAN over Inkling 2 Small, the morning's card again
+
+Not a placement. A judge run as its own headless Claude Code process in a sandbox that shows it only its packet
+(`dev/blind_panel/judge_cc/`), on the pair flown in flight 41 and in the prototype. The card: the GUARDIAN COMPLETES,
+Inkling BLOCKED at the winning step, gate ONLY the GUARDIAN and deciding, Delivery 2–2, Character 5–1 to Inkling,
+overall the GUARDIAN at "far", not CLOSE: every direction and nine margin steps of ten as the three subagent judges
+of round 2 wrote them. 131.7 seconds, 1.28 USD, `claude-opus-5-6`, no tool call outside the packet. Record:
+`dev/blind_panel/records/flight_20261227_judge_driver_validation.md`. How flights are dispatched is unchanged until
+the operator rules.

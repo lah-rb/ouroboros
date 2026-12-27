@@ -134,3 +134,12 @@ and carried its card. A second run on the same seat was refused.
   during a run (its settings, for example) becomes readable inside. Directories stay masked.
 - Claude Code tells the judge which model the judge is, and offers its stock tools and skills, subagents included.
 - Linux only (bubblewrap, `ldd`).
+
+## The first real flight (2026-12-27, flight 47)
+
+GUARDIAN against Inkling 2 Small's artifact on the v2.2 card: exit 0, 131.7 seconds, 23 turns, 19 Bash calls and 3
+Read calls, no permission denial, 1.28 USD by the CLI's estimate, the stream naming `claude-opus-5-6`. No tool call
+named a path outside the packet. The card matched the three cards subagent judges had written on the same pair
+that morning: every direction, and nine steps of ten. Record:
+`dev/blind_panel/records/flight_20261227_judge_driver_validation.md`. Flights are still dispatched as METHODS.md
+section 3a says until the operator rules otherwise.
