@@ -226,3 +226,33 @@ expert at 4,096, at 20.6 GB/s over both links (12.6 over one). The tiers save a 
 most 2.7 to 3.0 tok/s, whatever is read or not, less what the cards and the Mac take off it.
 With MiMo's miss rates, F and E scaled to a 17.55 MB expert (1.3 and 0.96 ms) and 50 ms of other work: about 1.2 tok/s exact and 3 at a lean of 1, where the CPU and the drive weigh alike.
 A sweep of 1.4 TB takes about 70 s over both cards' links, so prompts read at about 8, 29 and 56 tok/s at 512, 2,048 and 4,096. Extrapolated; Kimi's routing may be flatter or steeper.
+
+## What window W1 read (2026-12-26, 15:13 to 16:25, 73 minutes)
+
+Through LLMVP on the side bundle `moe-stream-mix` (tree `kimi-mix` at `c8afa8537`: the tiers, the pack decoded on a card, the
+prompt sweep with the arriving sum over both cards), the Mac's member built from the same commit, three texts, 768 scored positions.
+The whole table and its checks: `results/W1_table.md` (`W1_table.json` has every reading).
+
+| tok/s | exact | lean 0.5 | lean 1 | resident (top speed) |
+|---|---|---|---|---|
+| `today` (tensor split, 19 card slots, a 96 GiB cache, the 96 GiB member) | 4.93 | 8.85 | 10.72 | 12.56 |
+| `tiers` (2 card and 27 host slots a layer, the member's 25) | 2.39 | 4.00 | 5.06 | 8.23 |
+
+- **Every `tiers` speed is in its band**, at 45 to 48 % of `today`'s at the same lean.
+- **Distance from `today`'s exact arm:** `tiers` exact KLD 0.017, the same first choice 95.4 %; at 0.5: 0.036, 92.7 %; at 1: 0.054,
+  91.3 %. `today` itself at 0.5: 0.035, at 1: 0.047. The perplexity changes are -1.5 to -2.0 % for `tiers` and -0.3 % for `today` at 1:
+  no cost shown, and under their bands (768 positions tell it to about 1.2 points).
+- **Prompts, both cards:** 29.2, 97.0 and 174.8 tok/s at micro-batches of 512, 2,048 and 4,096 (210.5 at 4,096 under a lean of 1), each
+  above its band; one card 53.9 and 100.0 at 2,048 and 4,096, in theirs.
+- **Read chunks of 128 KiB against 512:** exact -0.9 %, a 4,096-token prompt -0.2 %. The chunk size does not matter here; the bands
+  (-9 and -19 %) came from a bench of 32 reads in flight.
+- **A lone miss from the pack:** at a lean of 1, 61 % of the layers miss nothing, 24 % one expert, 10 % two. With a lone miss at 1.2 ms
+  the arm would read 5.24 tok/s for 5.06 (+3.6 %; exact +1.7 %). The pack stays for the host slots.
+- **Two checks failed, the same one in both shapes: "resident only loads nothing".** One expert was loaded in a 256-token resident arm, in
+  four of six arms, `today`'s among them. Not traced. Resident is a top-speed row (the operator, above), so nothing waits for it.
+
+**Beside the window, the same day** (the trees' own drivers, no LLMVP, no member; `~/tmp/kimi_shape_20261226/`): on the merged tree from
+the pack, `today` 3.31 tok/s exact, the model's own noise (the prompt read in 128s) KLD 0.026 with 114 of 128 first choices, a layer split
+with 17 card slots 1.78 (KLD 0.023, 119), the tiers 1.98 (KLD 0.030, 112), at a lean of 1 3.79, resident 6.27. The tiers' distance is the
+model's own noise. Resident with host slots only moves 11.1 GB of expert a token at about 62 GB/s: this machine's memory bandwidth is
+the host tier's floor.
