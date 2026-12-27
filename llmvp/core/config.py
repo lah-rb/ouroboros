@@ -147,6 +147,10 @@ SPLIT_FIELDS = (
     "moe_stream_split_follow",
 )
 SPLIT_REQUIRED = SPLIT_FIELDS[:4]
+#: How a member's entry in moe_stream_split_member_models names a MEMBER FILE
+#: (onboarding/member_file.py: its own experts and no more of the model) and
+#: not a whole GGUF's first part. Its placement says what the file holds.
+SPLIT_MEMBER_FILE = ".member.gguf"
 #: Member machines a split may name: more than one is not built.
 SPLIT_MEMBERS_BUILT = 1
 #: model.moe_stream_split_deadline_ms unstated, and the least it may state.
@@ -231,6 +235,10 @@ class SplitMember:
     index: int  # its place in moe_stream_split_members, member_models and the placement file's members
     address: IPAddress  # what it connects from
     model: Path  # its own copy of the weights, a path on that machine
+
+    @property
+    def runs_from_a_member_file(self) -> bool:
+        return self.model.name.endswith(SPLIT_MEMBER_FILE)
 
 
 class SplitMembershipError(ValueError):
@@ -590,7 +598,8 @@ class ModelConfig(_StrictSection):
     # "<IP address>" a member machine, in order: what it connects from
     # (split_member_address).
     moe_stream_split_members: Optional[List[str]] = None
-    # Each member's own copy of the weights (its GGUF's first part), an
+    # Each member's own copy of the weights (its GGUF's first part, or a member
+    # file, SPLIT_MEMBER_FILE, whose placement says what it holds), an
     # absolute path on THAT machine, in the members' order. model.path is the
     # primary's: both machines read this one config.
     moe_stream_split_member_models: Optional[List[Path]] = None

@@ -4,6 +4,10 @@ them (inference/split_link.py) before any member is asked.
 The formats are the placement tool's (dev/moe_stream/split/placement.py, "moe-split-placement/1" and
 "gguf-model-fingerprint/1"), which writes the file and describes both; the streaming tree computes both again at load
 (src/llama-moe-split.cpp). tests/test_split_link.py holds this reading to the tool's own on a file it wrote.
+
+THE FINGERPRINT IS ONE VALUE, whatever this machine holds of the model: of a single copy (a trunk and its pack,
+onboarding/single_copy.py) the experts' first bytes are decoded from the pack, so it is the whole GGUF's; a member file
+(onboarding/member_file.py) carries the text it is the sha256 of.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from inference import gguf_sizes
 
@@ -44,6 +48,15 @@ class Placement:
     n_embd: int
     n_expert_used: int
     member_experts: tuple[int, ...]  # how many experts each member holds
+    # how many each member's FILE holds, where the members run from files of their own experts; None: from whole GGUFs
+    file_experts: Optional[tuple[int, ...]] = None
+
+
+def _layers(entries: list) -> list[dict]:
+    return [
+        {int(b): sorted(int(e) for e in ids) for b, ids in m["layers"].items()}
+        for m in entries
+    ]
 
 
 def _sha256(text: str) -> str:
@@ -59,22 +72,21 @@ def read_placement(path: Path) -> Placement:
                 f"split placement {path}: format {doc['format']!r} is not {FORMAT}"
             )
         model = doc["model"]
-        members = [
-            {int(b): sorted(int(e) for e in ids) for b, ids in m["layers"].items()}
-            for m in doc["members"]
-        ]
+        members = _layers(doc["members"])
+        files = _layers(doc["files"]) if "files" in doc else None
         lines = [
             FORMAT,
             f"fingerprint {model['fingerprint']}",
             f"mode {doc['mode']}",
             f"budget_bytes {int(doc['budget']['bytes'])}",
         ]
-        for i, layers in enumerate(members):
-            lines.append(f"member {i}")
-            lines += [
-                " ".join(["layer", str(b), *map(str, layers[b])])
-                for b in sorted(layers)
-            ]
+        for what, sets in (("member", members), ("file", files or [])):
+            for i, layers in enumerate(sets):
+                lines.append(f"{what} {i}")
+                lines += [
+                    " ".join(["layer", str(b), *map(str, layers[b])])
+                    for b in sorted(layers)
+                ]
         content = _sha256("\n".join(lines) + "\n")
         placement = Placement(
             hash=str(doc["hash"]),
@@ -83,6 +95,11 @@ def read_placement(path: Path) -> Placement:
             n_embd=int(model["n_embd"]),
             n_expert_used=int(model["n_expert_used"]),
             member_experts=tuple(sum(map(len, m.values())) for m in members),
+            file_experts=(
+                None
+                if files is None
+                else tuple(sum(map(len, m.values())) for m in files)
+            ),
         )
     except PlacementUnreadable:
         raise
@@ -98,6 +115,19 @@ def read_placement(path: Path) -> Placement:
             f"split placement {path} states {placement.hash} and its content is "
             f"{content}"
         )
+    if files is not None:
+        if len(files) != len(members):
+            raise PlacementUnreadable(
+                f"split placement {path}: {len(files)} member file(s) for "
+                f"{len(members)} member(s)"
+            )
+        for i, (held, has) in enumerate(zip(members, files)):
+            for b, ids in held.items():
+                if lacks := sorted(set(ids) - set(has.get(b, []))):
+                    raise PlacementUnreadable(
+                        f"split placement {path}: layer {b}, expert {lacks[0]} is "
+                        f"member {i}'s and not in its file"
+                    )
     return placement
 
 
@@ -146,26 +176,57 @@ def read_follow_prior(path: Path, n_expert: int) -> None:
     check_follow_prior(json.loads(Path(path).read_text(encoding="utf-8")), n_expert)
 
 
-def model_fingerprint(path: Path) -> str:
-    """The fingerprint of the GGUF ``path`` names (every part of its set): the headers and up to 64 KiB a tensor are
-    read, a few seconds for the largest models."""
+def fingerprint_text(path: Path, pack: Optional[Path] = None) -> str:
+    """The text whose sha256 is the fingerprint of the GGUF ``path`` names (every part of its set): the headers and up
+    to 64 KiB a tensor are read, a few seconds for the largest models. Of a trunk the experts' bytes are decoded from
+    ``pack``; ValueError when it is not given, or is not the trunk's own."""
     from gguf import GGUFReader
 
     arch = ""
-    tensors = {}
+    rows = {}
+    absent = []
     for i, part in enumerate(gguf_sizes.split_parts(str(path))):
         reader = GGUFReader(part)
         if i == 0:
             arch = reader.get_field("general.architecture").contents()
+        if reader.get_field(gguf_sizes.ELIDED_NAMES) is not None:
+            absent += gguf_sizes.elided(
+                {
+                    k: f.contents()
+                    for k, f in reader.fields.items()
+                    if k.startswith("moe_pack.elided.")
+                }
+            )
         with open(part, "rb") as f:
             for t in reader.tensors:
                 n_bytes = int(t.n_bytes)
                 f.seek(int(t.data_offset))
-                head = hashlib.sha256(f.read(min(n_bytes, FINGERPRINT_SAMPLE)))
-                dims = ",".join(str(int(d)) for d in t.shape)
-                tensors[t.name] = (
-                    f"tensor {t.name} {int(t.tensor_type)} {dims} {n_bytes} "
-                    f"{head.hexdigest()}"
-                )
-    lines = [FINGERPRINT_METHOD, f"arch {arch}", *(tensors[n] for n in sorted(tensors))]
-    return _sha256("\n".join(lines) + "\n")
+                head = f.read(min(n_bytes, FINGERPRINT_SAMPLE))
+                rows[t.name] = (int(t.tensor_type), t.shape, n_bytes, head)
+    if absent:
+        if pack is None:
+            raise ValueError(
+                f"{path} is a trunk, whose experts are in their pack only, and no pack "
+                "is named (model.ouro_env.LLAMA_MOE_STREAM_PACKED)"
+            )
+        from onboarding import expert_pack
+
+        try:
+            heads = expert_pack.first_bytes(Path(pack), absent, FINGERPRINT_SAMPLE)
+        except SystemExit as exc:  # how that module, a command, refuses
+            raise ValueError(str(exc)) from exc
+        for t in absent:
+            rows[t.name] = (t.type, t.dims, t.n_bytes, heads[t.name])
+    lines = [FINGERPRINT_METHOD, f"arch {arch}"]
+    for name in sorted(rows):
+        ttype, shape, n_bytes, head = rows[name]
+        dims = ",".join(str(int(d)) for d in shape)
+        lines.append(
+            f"tensor {name} {ttype} {dims} {n_bytes} {hashlib.sha256(head).hexdigest()}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def model_fingerprint(path: Path, pack: Optional[Path] = None) -> str:
+    """The sha256 of fingerprint_text: which model this is, whatever of it this machine holds."""
+    return _sha256(fingerprint_text(path, pack))

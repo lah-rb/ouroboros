@@ -171,7 +171,9 @@ def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello,
             f"model.moe_stream_split_members {len(split.members)}",
         )
     try:
-        mine = split_placement.model_fingerprint(model.path)
+        mine = split_placement.model_fingerprint(
+            model.path, model.ouro_env.get("LLAMA_MOE_STREAM_PACKED")
+        )
     except Exception as exc:  # the reader raises what a damaged file makes it raise
         raise SplitBootRefused(
             model.name, f"cannot fingerprint {model.path}: {exc}"
@@ -184,7 +186,25 @@ def _hello(config: Config, split: Split, bundle: Any) -> tuple[split_wire.Hello,
             f"{model.path} is {mine}",
             Check.MODEL_FINGERPRINT,
         )
+    if placement.file_experts is None:
+        for member in split.members:
+            if member.runs_from_a_member_file:
+                raise SplitBootRefused(
+                    model.name,
+                    f"split member {member.address} runs from a member file, "
+                    f"{member.model}, and the split placement {split.placement} does "
+                    "not say what it holds, so this machine could ask for an expert "
+                    "that is not in it: name the placement the file was made for",
+                )
     if split.follow:
+        if placement.file_experts == placement.member_experts:
+            raise SplitBootRefused(
+                model.name,
+                f"{SPLIT_FOLLOWS}, and by the placement {split.placement} the member's "
+                "file holds its set and no other expert, so the set could never move. "
+                "Make a file that holds more (placement.py --with-file, a larger "
+                f"--file-mib), or {SPLIT_FIXED_REMEDY}",
+            )
         _follow_prior(config, split)
     hello = split_wire.Hello(
         tree_commit=bytes.fromhex(commit),

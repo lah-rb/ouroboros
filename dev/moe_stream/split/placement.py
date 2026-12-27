@@ -7,6 +7,9 @@ placement file both machines read (rig + Mac split, rung 1, 2026-12-22; PLAN.md 
         [--policy misses|uses] [--allocation even|uneven] [--rank-tokens A:B] --out <placement.json>
     python dev/moe_stream/split/placement.py --model <the GGUF> --counts <matrix>.experts.tsv --budget-mib 98304 --allocation uneven --out <placement.json>
     python dev/moe_stream/split/placement.py --verify <placement.json> [--model <the GGUF>]
+    python dev/moe_stream/split/placement.py --with-file <placement.json> --file-mib 380000 --out <placement.json>
+
+``--model`` may be a trunk (llmvp.py --single-copy); then ``--pack`` names its pack, from which the fingerprint's part of the experts is decoded.
 
 THE RULE (PLAN.md 3a as corrected on 12-22). What the split saves is a LOAD: the PCIe upload, which a RAM-cache
 hit pays as much as a drive read does. So the member holds the most-used experts that are NOT in card slots: each
@@ -37,6 +40,9 @@ THE PLACEMENT FILE (JSON, keys sorted, written the same way every time: the same
                 expert_bytes (one expert's bytes in each layer)
     budget      bytes (the member's budget), bytes_used, experts
     members     one entry a member: member (its index), experts, bytes, layers {"<block>": [expert ids, ascending]}
+    files       only when the member runs from a MEMBER FILE (llmvp.py --member-file) and not from a whole GGUF: one entry a member,
+                experts, bytes, layers: every expert in its file, its own set and the next-ranked by the follow table up to
+                ``--file-mib`` (of experts; the file's header adds some MB). A set that follows the text moves among these only
     follow      misses {"<block>": [one number an expert]}: its card misses a token, averaged over the ranked texts. What a
                 member whose set follows the text starts from (FOLLOW.md); the member does not read it; NOT hashed
     provenance  how it was made (tool, policy, allocation, slots, the logs with their sha256, the tokens ranked
@@ -52,6 +58,8 @@ this text, one line each, ``\\n`` after every line, ASCII::
     member 0
     layer <block> <expert id> <expert id> ...        every expert layer, ascending; ids ascending
     member 1 ...
+    file 0                                           only with ``files``: as a member's lines, for each member's file
+    layer <block> <expert id> <expert id> ...
 
 so a C++ member can recompute it without a JSON library.
 
@@ -63,7 +71,7 @@ parts, or with other metadata, has the same one. It is the sha256 of::
     tensor <name> <ggml type id> <ne0>,<ne1>,... <bytes> <sha256 hex of the tensor's first min(bytes, 65536) bytes>
 
 one tensor line a tensor of every part, sorted by name; ``\\n`` after every line. It reads the header and 64 KiB
-a tensor (about 44 MB for a 700-tensor model), never the whole of the weights: the member's copy is verified once,
+a tensor (about 44 MB for a 700-tensor model; a trunk's experts are decoded from their pack, and the value is the whole GGUF's), never the whole of the weights: the member's copy is verified once,
 in full, when it is made (PLAN.md M1); the fingerprint says, at every boot, that both machines hold that model.
 """
 
@@ -117,8 +125,10 @@ class Tensor:
     ggml_type: int
     dims: tuple  # ggml's order, ne0 first
     part: Path
-    offset: int  # from the start of its part
+    offset: int  # from the start of its part; means nothing with ``elided``
     n_bytes: int
+    #: what inference.gguf_sizes.elided says of a tensor that a trunk names and only its pack holds
+    elided: object = None
 
 
 @dataclass
@@ -156,6 +166,8 @@ class Model:
         widths = set()
         for ts in self.expert_tensors().values():
             for t in ts:
+                if not t.name.endswith(".weight"):
+                    continue  # gpt-oss's biases, [width or hidden, experts]
                 # ggml's order: gate and up take [width, hidden], down gives [hidden, width]
                 widths.add(t.dims[1 if "ffn_down" in t.name else 0])
         if len(widths) != 1:
@@ -238,6 +250,23 @@ def _read_value(f, t: int):
     raise ValueError(f"unknown GGUF value type {t}")
 
 
+def _llmvp() -> None:
+    """LLMVP's modules, which only a trunk needs: this tool reads whole GGUFs on a machine without them."""
+    here = str(Path(__file__).resolve().parents[3] / "llmvp")
+    if here not in sys.path:
+        sys.path.insert(0, here)
+
+
+def _absent(kv: dict) -> list:
+    """The tensors a trunk's part names and only the pack holds."""
+    if "moe_pack.elided.name" not in kv:
+        return []
+    _llmvp()
+    from inference import gguf_sizes
+
+    return gguf_sizes.elided(kv)
+
+
 def _read_part(path: Path, model: Model, keep_kv: bool) -> None:
     with path.open("rb") as f:
         if f.read(4) != b"GGUF":
@@ -256,12 +285,13 @@ def _read_part(path: Path, model: Model, keep_kv: bool) -> None:
             (nd,) = struct.unpack("<I", f.read(4))
             dims = struct.unpack(f"<{nd}Q", f.read(8 * nd))
             ttype, off = struct.unpack("<IQ", f.read(12))
-            infos.append((name, ttype, dims, off))
+            infos.append((name, ttype, dims, off, None))
+        infos += [(t.name, t.type, t.dims, 0, t) for t in _absent(kv)]
         align = int(kv.get("general.alignment", 32))
         start = (f.tell() + align - 1) // align * align
     if keep_kv:
         model.kv = kv
-    for name, ttype, dims, off in infos:
+    for name, ttype, dims, off, absent in infos:
         if ttype not in GGML_BLOCKS:
             raise ValueError(
                 f"{path}: tensor {name} has ggml type {ttype}, not in this tool's table"
@@ -277,8 +307,8 @@ def _read_part(path: Path, model: Model, keep_kv: bool) -> None:
         if name in model.tensors:
             raise ValueError(f"tensor {name} is in two parts")
         model.tensors[name] = Tensor(
-            name, ttype, tuple(int(d) for d in dims), path, start + off, n // per * nb
-        )
+            name, ttype, tuple(int(d) for d in dims), path, start + off, n // per * nb, absent
+        )  # fmt: skip
 
 
 def read_model(path: Path) -> Model:
@@ -289,14 +319,27 @@ def read_model(path: Path) -> Model:
     return model
 
 
-def fingerprint(model: Model) -> str:
-    """The model's fingerprint (the module docstring says how it is made)."""
+def fingerprint(model: Model, pack: Path | None = None) -> str:
+    """The model's fingerprint (the module docstring says how it is made). ``pack``: a trunk's."""
+    absent = [t.elided for t in model.tensors.values() if t.elided]
+    if absent and pack is None:
+        raise ValueError(
+            f"{model.parts[0]} is a trunk: --pack names the pack that holds its experts"
+        )
+    if absent:
+        _llmvp()
+        from onboarding import expert_pack
+
+        decoded = expert_pack.first_bytes(Path(pack), absent, FINGERPRINT_SAMPLE)
     lines = [FINGERPRINT_METHOD, f"arch {model.arch}"]
     for name in sorted(model.tensors):
         t = model.tensors[name]
-        with t.part.open("rb") as f:
-            f.seek(t.offset)
-            head = f.read(min(t.n_bytes, FINGERPRINT_SAMPLE))
+        if t.elided:
+            head = decoded[name]
+        else:
+            with t.part.open("rb") as f:
+                f.seek(t.offset)
+                head = f.read(min(t.n_bytes, FINGERPRINT_SAMPLE))
         dims = ",".join(str(d) for d in t.dims)
         lines.append(
             f"tensor {name} {t.ggml_type} {dims} {t.n_bytes} {hashlib.sha256(head).hexdigest()}"
@@ -528,7 +571,8 @@ def simulate(
     Open loop: the logged inputs are those of the exact run. ``tally`` (first token, end token): count card misses
     and uses per expert over those tokens. ``move(record, layer index, state)``, called before each
     record, may change what the member holds (``state.held``: a set of expert ids a layer) and sees the card slots
-    (``state.slot_of``) and the loads and member's shares of the records before; ``keep_loaded`` keeps which experts each record loaded."""
+    (``state.slot_of``) and the loads and member's shares of the records before; ``keep_loaded`` keeps which experts each record loaded.
+    """
     layers = log.layers
     li_of = np.full(max(layers) + 1, -1, dtype=np.int64)
     li_of[layers] = np.arange(len(layers))
@@ -592,8 +636,8 @@ def simulate(
         for e in uniq:
             h[e] += 1
         if (
-            (r + 1) % decay_every == 0
-        ):  # the loader's call counter: every 64 tokens' worth of calls
+            r + 1
+        ) % decay_every == 0:  # the loader's call counter: every 64 tokens' worth of calls
             for hh in hot:
                 for e in range(n_e):
                     hh[e] >>= 1
@@ -744,26 +788,28 @@ def choose(counts: dict, cost: dict, budget_bytes: int, allocation: str) -> dict
     return {b: sorted(int(e) for e in order[b][: take[b]]) for b in blocks}
 
 
-def canonical_text(fp: str, mode: str, budget_bytes: int, members: list) -> str:
+def canonical_text(
+    fp: str, mode: str, budget_bytes: int, members: list, files: list | None = None
+) -> str:
     lines = [
         FORMAT,
         f"fingerprint {fp}",
         f"mode {mode}",
         f"budget_bytes {int(budget_bytes)}",
     ]
-    for i, layers in enumerate(members):
-        lines.append(f"member {i}")
-        for b in sorted(layers, key=int):
-            lines.append(
-                " ".join(
-                    ["layer", str(int(b))] + [str(int(e)) for e in sorted(layers[b])]
-                )
-            )
+    for what, sets in (("member", members), ("file", files or [])):
+        for i, layers in enumerate(sets):
+            lines.append(f"{what} {i}")
+            for b in sorted(layers, key=int):
+                ids = [str(int(e)) for e in sorted(layers[b])]
+                lines.append(" ".join(["layer", str(int(b)), *ids]))
     return "\n".join(lines) + "\n"
 
 
-def placement_hash(fp: str, mode: str, budget_bytes: int, members: list) -> str:
-    text = canonical_text(fp, mode, budget_bytes, members)
+def placement_hash(
+    fp: str, mode: str, budget_bytes: int, members: list, files: list | None = None
+) -> str:
+    text = canonical_text(fp, mode, budget_bytes, members, files)
     return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
@@ -904,6 +950,45 @@ def document(
     }
 
 
+def file_layers(doc: dict) -> list | None:
+    """Each member file's {"<block>": ids}, or None for members that run from whole GGUFs."""
+    return [f["layers"] for f in doc["files"]] if "files" in doc else None
+
+
+def with_file(doc: dict, file_bytes: int) -> dict:
+    """``doc`` for a member that runs from a file of ``file_bytes`` bytes of experts: its set, and then the experts the follow
+    table ranks next, over all the layers it holds any of. Those the table never saw missed come last, a round of one a layer at a time.
+    """
+    cost = {int(b): c for b, c in doc["model"]["expert_bytes"].items()}
+    (member,) = doc["members"]
+    held = {int(b): ids for b, ids in member["layers"].items()}
+    if file_bytes < member["bytes"]:
+        raise ValueError(
+            f"a file of {file_bytes} bytes does not hold the member's own set of {member['bytes']}"
+        )
+    counts = {}
+    for b, ids in held.items():
+        if ids:
+            misses = np.array(doc["follow"]["misses"][str(b)], dtype=np.float64)
+            order = np.lexsort((np.arange(len(misses)), -misses))
+            place = np.empty(len(misses))
+            place[order] = np.arange(len(misses))
+            # under the table's last digit (1e-6): it orders the layers' tails and nothing else
+            counts[b] = misses + 1e-7 * (1 - place / len(misses))
+            counts[b][ids] = np.inf
+    chosen = choose(counts, cost, file_bytes, "uneven")
+    layers = {str(b): chosen.get(b, []) for b in held}
+    parts = (doc["mode"], doc["budget"]["bytes"], [member["layers"]], [layers])
+    n = sum(map(len, layers.values()))
+    used = sum(cost[int(b)] * len(ids) for b, ids in layers.items())
+    return {
+        **doc,
+        "hash": placement_hash(doc["model"]["fingerprint"], *parts),
+        "files": [{"member": 0, "experts": n, "bytes": used, "layers": layers}],
+        "provenance": {**doc["provenance"], "file_bytes_asked": int(file_bytes)},
+    }
+
+
 def dumps(placement: dict) -> str:
     return json.dumps(placement, indent=1, sort_keys=True) + "\n"
 
@@ -918,6 +1003,7 @@ def verify(placement: dict, model: Model | None = None, fp: str | None = None) -
         placement["mode"],
         placement["budget"]["bytes"],
         members,
+        file_layers(placement),
     )
     if h != placement["hash"]:
         errs.append(f"hash {placement['hash']} is not the content's {h}")
@@ -934,6 +1020,12 @@ def verify(placement: dict, model: Model | None = None, fp: str | None = None) -
             ):
                 errs.append(
                     f"member {m['member']}, layer {b}: ids repeated or out of range"
+                )
+    for m, layers in zip(placement["members"], file_layers(placement) or []):
+        for b, v in m["layers"].items():
+            if lacks := sorted(set(v) - set(layers.get(b, []))):
+                errs.append(
+                    f"member {m['member']}, layer {b}: expert {lacks[0]} is not in its file"
                 )
     if model is not None:
         fp = fp or fingerprint(model)
@@ -957,7 +1049,7 @@ def file_name(name: str, placement: dict) -> str:
 def restamped(doc: dict, model: Model, fp: str, source: str) -> dict:
     """``doc``'s experts for another model of the same shape, whose own routing nobody has ranked: its provenance says so. ``doc``'s
     own hash must hold first."""
-    parts = (doc["mode"], doc["budget"]["bytes"], [m["layers"] for m in doc["members"]])
+    parts = (doc["mode"], doc["budget"]["bytes"], [m["layers"] for m in doc["members"]], file_layers(doc))  # fmt: skip
     if placement_hash(doc["model"]["fingerprint"], *parts) != doc["hash"]:
         raise ValueError(f"its content is not what its hash {doc['hash']} names")
     ranked = {
@@ -969,6 +1061,21 @@ def restamped(doc: dict, model: Model, fp: str, source: str) -> dict:
         "model": {**doc["model"], "fingerprint": fp, "name": str(model.kv.get("general.name", ""))},
         "provenance": {**doc["provenance"], "ranked_on": ranked},
     }  # fmt: skip
+
+
+def write(placement: dict, out: Path) -> int:
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(dumps(placement))
+    os.replace(tmp, out)
+    m, b = placement["model"], placement["budget"]
+    print(f"wrote {out}\n  hash {placement['hash']}\n  model {m['architecture']} {m['fingerprint']}")  # fmt: skip
+    rows = [("the member", placement["members"][0])]
+    rows += [("its file", f) for f in placement.get("files", [])]
+    for what, x in rows:
+        per = [len(v) for v in x["layers"].values()]
+        print(f"  {what}: {x['experts']} experts, {x['bytes']} bytes; a layer {min(per)}-{max(per)}")  # fmt: skip
+    print(f"  budget {b['bytes']} bytes")
+    return 0
 
 
 def main(argv: list | None = None) -> int:
@@ -1005,6 +1112,19 @@ def main(argv: list | None = None) -> int:
         type=Path,
         help="llama-imatrix's <matrix>.experts.tsv, in place of --log",
     )
+    ap.add_argument(
+        "--pack", type=Path, help="with a trunk as --model: its expert pack"
+    )
+    ap.add_argument(
+        "--file-mib",
+        type=float,
+        help="the member runs from a file of its own experts (llmvp.py --member-file) of at most this many MiB of them",
+    )
+    ap.add_argument(
+        "--with-file",
+        type=Path,
+        help="give this placement a member file of --file-mib and write it to --out; its set stays, its hash is another one",
+    )
     ap.add_argument("--mode", choices=MODES, default="activations")
     ap.add_argument("--out", type=Path)
     ap.add_argument(
@@ -1022,14 +1142,24 @@ def main(argv: list | None = None) -> int:
         "--name", help="--restamp: the model's name, as its directory has it"
     )
     a = ap.parse_args(argv)
+    file_bytes = None if a.file_mib is None else int(round(a.file_mib * 1024 * 1024))
+    if a.with_file:
+        if not a.out or file_bytes is None:
+            ap.error("--with-file needs --file-mib and --out")
+        doc = json.loads(a.with_file.read_text())
+        errs = verify(doc)
+        for e in errs:
+            print(f"FAIL: {e}")
+        return 1 if errs else write(with_file(doc, file_bytes), a.out)
     if a.restamp:
         if not (a.model and a.out and a.name):
             ap.error("--restamp needs --model, --name and --out")
         model = read_model(a.model)
+        fp = fingerprint(model, a.pack)
         placement = restamped(
-            json.loads(a.restamp.read_text()), model, fingerprint(model), a.restamp.name
+            json.loads(a.restamp.read_text()), model, fp, a.restamp.name
         )
-        errs = verify(placement, model)
+        errs = verify(placement, model, fp)
         for e in errs:
             print(f"FAIL: {e}")
         if not errs:
@@ -1041,7 +1171,8 @@ def main(argv: list | None = None) -> int:
         return 1 if errs else 0
     if a.verify:
         placement = json.loads(a.verify.read_text())
-        errs = verify(placement, read_model(a.model) if a.model else None)
+        model = read_model(a.model) if a.model else None
+        errs = verify(placement, model, fingerprint(model, a.pack) if model else None)
         for e in errs:
             print(f"FAIL: {e}")
         if not errs:
@@ -1064,13 +1195,10 @@ def main(argv: list | None = None) -> int:
     model = read_model(a.model)
     if a.counts:
         placement = build_from_counts(
-            model, fingerprint(model), a.counts, budget, a.allocation
+            model, fingerprint(model, a.pack), a.counts, budget, a.allocation
         )
-        a.out.write_text(dumps(placement))
-        print(
-            f"wrote {a.out}: {placement['hash']}, {placement['budget']['experts']} experts, {placement['provenance']['in_sample_share']:.3f} of the counted uses"
-        )
-        return 0
+        print(f"{placement['provenance']['in_sample_share']:.3f} of the counted uses")
+        return write(placement if file_bytes is None else with_file(placement, file_bytes), a.out)  # fmt: skip
     logs = [read_log(p) for p in a.log]
     if a.rank_tokens and len(a.rank_tokens) != len(logs):
         ap.error("--rank-tokens: one a log, in the logs' order")
@@ -1083,21 +1211,15 @@ def main(argv: list | None = None) -> int:
          "tokens": lg.n_tokens}
         for lg in logs
     ]  # fmt: skip
-    fp = fingerprint(model)
+    fp = fingerprint(model, a.pack)
     placement = build(
         model, fp, logs, budget_bytes=budget, slots=a.slots, policy=a.policy, allocation=a.allocation,
         ranges=ranges, mode=a.mode, log_meta=meta,
     )  # fmt: skip
-    tmp = a.out.with_name(a.out.name + ".tmp")
-    tmp.write_text(dumps(placement))
-    os.replace(tmp, a.out)
-    per = [len(v) for v in placement["members"][0]["layers"].values()]
     print(
-        f"wrote {a.out}\n  hash {placement['hash']}\n  model {model.arch} {fp}\n  {placement['budget']['experts']} "
-        f"experts, {placement['budget']['bytes_used']} of {budget} bytes; a layer {min(per)}-{max(per)}\n"
-        f"  in-sample share of the ranked {a.policy}: {placement['provenance']['in_sample_share']:.3f}"
+        f"in-sample share of the ranked {a.policy}: {placement['provenance']['in_sample_share']:.3f}"
     )
-    return 0
+    return write(placement if file_bytes is None else with_file(placement, file_bytes), a.out)  # fmt: skip
 
 
 if __name__ == "__main__":

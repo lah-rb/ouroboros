@@ -96,7 +96,7 @@ def plan(model: Any) -> Optional[TierPlan]:
     a_slot = sum(g.layer_bytes.values())  # one expert in every layer
     if not a_slot:
         raise TiersRefused(
-            f"{model.name}: {path} has no routed expert to place: a dense model, or a trunk, whose experts are in its pack only"
+            f"{model.name}: {path} has no routed expert to place: a dense model"
         )
     host = int(gib * GIB // a_slot) if gib is not None else 0
     if gib is not None and host < g.n_used:

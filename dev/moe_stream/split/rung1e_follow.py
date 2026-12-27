@@ -27,10 +27,11 @@ import rung1e as E
 class Follow:
     """placement.simulate's ``move``. events: which uses count (the card misses of a replay without a member)."""
 
-    def __init__(self, log, events, held, prior, every=16, half=512, weight=256.0, margin=1.0, most=256, within=True):  # fmt: skip
+    def __init__(self, log, events, held, prior, every=16, half=512, weight=256.0, margin=1.0, most=256, within=True, in_file=None):  # fmt: skip
         self.log, self.events, self.held = log, events, held.copy()
         self.prior, self.every, self.fade = weight * prior, every, 0.5 ** (every / half)
         self.margin, self.most, self.within = margin, most, within
+        self.can = np.ones(held.shape, bool) if in_file is None else in_file  # what the member's file holds
         self.n_l, self.n_e = prior.shape
         self.seen = np.zeros(prior.shape)
         self.coming: list = []
@@ -59,7 +60,7 @@ class Follow:
         out = []
         if self.within:
             for i in range(self.n_l):
-                has, lacks = np.flatnonzero(self.held[i]), np.flatnonzero(~self.held[i])
+                has, lacks = np.flatnonzero(self.held[i]), np.flatnonzero(~self.held[i] & self.can[i])
                 worst = has[np.argsort(score[i, has], kind="stable")]
                 best = lacks[np.argsort(-score[i, lacks], kind="stable")]
                 n = min(len(worst), len(best))
@@ -67,7 +68,7 @@ class Follow:
                 out += [(float(gain[j]), i, int(best[j]), i, int(worst[j])) for j in range(int((gain > self.margin).sum()))]  # fmt: skip
         else:
             flat = score.ravel()
-            has, lacks = np.flatnonzero(self.held), np.flatnonzero(~self.held)
+            has, lacks = np.flatnonzero(self.held), np.flatnonzero(~self.held & self.can)
             worst = has[np.argsort(flat[has], kind="stable")]
             best = lacks[np.argsort(-flat[lacks], kind="stable")][: len(worst)]
             gain = flat[best] - flat[worst[: len(best)]]
@@ -141,10 +142,10 @@ def cmd_grid(a) -> None:
         a.out.write_text("\n".join(lines) + "\n")
 
 
-def named_by(path: Path, held: dict, prior: np.ndarray) -> list:
+def named_by(path: Path, held: dict, prior: np.ndarray, in_file: dict | None) -> list:
     log = P.read_routing(path)
     events = P.simulate(log, D.SLOTS, keep_loaded=True).loaded
-    move = Follow(log, events, E.held_matrix(held, prior.shape), prior)
+    move = Follow(log, events, E.held_matrix(held, prior.shape), prior, in_file=None if in_file is None else E.held_matrix(in_file, prior.shape))  # fmt: skip
     P.simulate(log, D.SLOTS, remote=held, move=move)
     return [(t, log.layers[i], out, into) for t, i, out, into in move.named]
 
@@ -154,10 +155,12 @@ def cmd_check(a) -> int:
     held = D.held_of(a.placement)
     table = doc["follow"]["misses"]
     prior = np.array([table[str(b)] for b in sorted(held)])
+    files = P.file_layers(doc)
+    in_file = {int(b): v for b, v in files[0].items()} if files else None
     names = a.texts.split(",") if a.texts else D.available(a.logs)
     paths = [a.logs / f"{n}.routing" for n in names]
     with ProcessPoolExecutor(a.workers) as pool:
-        mine = list(pool.map(partial(named_by, held=held, prior=prior), paths))
+        mine = list(pool.map(partial(named_by, held=held, prior=prior, in_file=in_file), paths))
     bad = 0
     for n, path, want in zip(names, paths, mine):
         said = subprocess.run([str(a.test), str(a.placement), str(path), str(D.SLOTS)], capture_output=True, text=True, check=True).stdout  # fmt: skip

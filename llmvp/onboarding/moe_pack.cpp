@@ -3,11 +3,15 @@
 //   moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format> (<gguf part> <data offset> <axis> <col bytes>){n_weights}
 //   moe_pack --verify <the same arguments>        in both, a gguf part named - is a weight to pass over
 //   moe_pack --unpack <the same arguments>
+//   moe_pack --pick <dest> <expert,expert,...> <offset,offset,...> <the same arguments>
+//   moe_pack --check-pick <dest> <expert,expert,...> <offset,offset,...> <the same arguments>
 //
 // --verify writes nothing: it reads the pack FILE back, decodes every piece of every expert and compares it with the
 // GGUF's bytes. The encoder's own check runs on the pieces in memory, before they are written; this one is what must
 // pass before the GGUF's experts are given up (single_copy.py). --unpack is the same reading of the pack file, but it
-// WRITES each expert's bytes at their place in the gguf part, which must exist; the pack file is only read.
+// WRITES each expert's bytes at their place in the gguf part, which must exist; the pack file is only read. --pick writes
+// some experts only, and into another file: weight w of the i-th expert named goes to offset[w] + i * nb_expert of dest,
+// which must exist (a split member's file, member_file.py). --check-pick compares them there. Every gguf part is then -.
 //
 // Every weight's slab of every expert is cut into N_PIECES equal pieces, the parts the two cards hold under
 // -sm tensor -ts 1,1. A weight split on axis 1 (gate, up) gives each card a contiguous half of the slab. A weight
@@ -339,9 +343,10 @@ static void need(bool ok, const char * path, const char * what) {
 }
 
 // the pack FILE back into the GGUF's bytes, every expert of it: compared with the GGUF, or written into it. One function, so
-// that what --unpack writes is what --verify has compared. A weight whose fd is -1 is not touched.
+// that what --unpack writes is what --verify has compared. A weight whose fd is -1 is not touched. Expert which[i] is written
+// at (compared with) place i from dst_off on.
 static int read_back(const char * path, bool write, uint32_t layer, uint32_t n_expert, uint64_t nb_expert, int n_threads, const std::vector<int> & fd,
-                     const std::vector<uint64_t> & src_off, const std::vector<uint32_t> & axis, const std::vector<uint32_t> & col) {
+                     const std::vector<uint32_t> & which, const std::vector<uint64_t> & dst_off, const std::vector<uint64_t> & src_off, const std::vector<uint32_t> & axis, const std::vector<uint32_t> & col) {
     const uint32_t n_w = (uint32_t) fd.size();
     const size_t start = data_start(n_expert, n_w), nb_piece = nb_expert / N_PIECES, n_blocks = nb_piece / BLOCK;
     const int in = open(path, O_RDONLY);
@@ -405,8 +410,9 @@ static int read_back(const char * path, bool write, uint32_t layer, uint32_t n_e
     for (int t = 0; t < n_threads; t++) th.emplace_back([&]() {
         std::vector<uint8_t> slab(nb_expert), want(write ? 0 : nb_expert), part(nb_piece), piece;
         for (;;) {
-            const uint32_t e = next.fetch_add(1);
-            if (e >= n_expert) break;
+            const uint32_t i = next.fetch_add(1);
+            if (i >= which.size()) break;
+            const uint32_t e = which[i];
             for (uint32_t w = 0; w < n_w; w++) {
                 if (fd[w] < 0) continue;
                 for (int j = 0; j < N_PIECES; j++) {
@@ -422,14 +428,14 @@ static int read_back(const char * path, bool write, uint32_t layer, uint32_t n_e
                         for (size_t c = 0; c < nb_expert / col[w]; c++) memcpy(slab.data() + c * col[w] + (size_t) j * half, part.data() + c * half, half);
                     }
                 }
-                const uint64_t at = src_off[w] + (uint64_t) e * nb_expert;
+                const uint64_t at = dst_off[w] + (uint64_t) i * nb_expert;
                 if (write) {
                     pwrite_all(fd[w], slab.data(), nb_expert, at);
                     continue;
                 }
                 pread_all(fd[w], want.data(), nb_expert, at);
                 if (memcmp(slab.data(), want.data(), nb_expert) != 0) {
-                    fprintf(stderr, "%s: layer %u expert %u weight %u does not decode to the GGUF's bytes\n", path, layer, e, w);
+                    fprintf(stderr, "%s: layer %u expert %u weight %u does not decode to the file's bytes\n", path, layer, e, w);
                     exit(1);
                 }
             }
@@ -447,8 +453,26 @@ int main(int argc, char ** argv) {
 #endif
     const bool verify = argc > 1 && strcmp(argv[1], "--verify") == 0, unpack = argc > 1 && strcmp(argv[1], "--unpack") == 0;
     if (verify || unpack) { argv++; argc--; }
+    const bool pick = argc > 1 && strcmp(argv[1], "--pick") == 0, check_pick = argc > 1 && strcmp(argv[1], "--check-pick") == 0;
+    std::vector<uint64_t> which_arg, dst_off;
+    const char * dest = nullptr;
+    if ((pick || check_pick) && argc > 4) {
+        const auto numbers = [](const char * s) {
+            std::vector<uint64_t> out;
+            for (char * end = nullptr; *s != 0; s = *end == ',' ? end + 1 : end) {
+                out.push_back(strtoull(s, &end, 10));
+                if (end == s) { fprintf(stderr, "'%s' is not a list of numbers\n", s); exit(1); }
+            }
+            return out;
+        };
+        dest      = argv[2];
+        which_arg = numbers(argv[3]);
+        dst_off   = numbers(argv[4]);
+        argv += 4;
+        argc -= 4;
+    }
     if (argc < 12 || (argc - 8) % 4 != 0) {
-        fprintf(stderr, "usage: moe_pack [--verify | --unpack] <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format 1|2> (<gguf part> <data offset> <axis> <col bytes>)...\n");
+        fprintf(stderr, "usage: moe_pack [--verify | --unpack | (--pick | --check-pick) <dest> <experts> <offsets>] <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format 1|2> (<gguf part> <data offset> <axis> <col bytes>)...\n");
         return 1;
     }
     FORMAT       = atoi(argv[7]);
@@ -466,7 +490,7 @@ int main(int argc, char ** argv) {
     std::vector<uint32_t> axis(n_w), col(n_w);
     for (uint32_t w = 0; w < n_w; w++) {
         const char * part = argv[8 + 4 * w];
-        const bool pass = (verify || unpack) && strcmp(part, "-") == 0;
+        const bool pass = (verify || unpack || pick || check_pick) && strcmp(part, "-") == 0;
         fd[w] = pass ? -1 : open(part, unpack ? O_WRONLY : O_RDONLY);
         if (fd[w] < 0 && !pass) die(part);
         src_off[w] = strtoull(argv[9 + 4 * w], nullptr, 10);
@@ -478,7 +502,21 @@ int main(int argc, char ** argv) {
         }
     }
 
-    if (verify || unpack) return read_back(out_path, unpack, layer, n_expert, nb_expert, n_threads, fd, src_off, axis, col);
+    std::vector<uint32_t> which(which_arg.begin(), which_arg.end());
+    if (pick || check_pick) {
+        const int d = open(dest, pick ? O_WRONLY : O_RDONLY);
+        if (d < 0) die(dest);
+        if (dst_off.size() != n_w || std::any_of(which_arg.begin(), which_arg.end(), [&](uint64_t e) { return e >= n_expert; })) {
+            fprintf(stderr, "an offset a weight and experts under %u are needed\n", n_expert);
+            return 1;
+        }
+        fd.assign(n_w, d);
+        return read_back(out_path, pick, layer, n_expert, nb_expert, n_threads, fd, which, dst_off, src_off, axis, col);
+    }
+    if (verify || unpack) {
+        for (uint32_t e = 0; e < n_expert; e++) which.push_back(e);
+        return read_back(out_path, unpack, layer, n_expert, nb_expert, n_threads, fd, which, src_off, src_off, axis, col);
+    }
 
     // the tables, from every sample_step-th expert
     std::vector<table> te(n_w), tc(n_w);

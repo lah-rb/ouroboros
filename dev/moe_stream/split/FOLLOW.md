@@ -39,6 +39,13 @@ A name that changes is changed here first.
 one number an expert, its card misses a token averaged over the ranked texts, six decimals; every layer the member holds experts of has its list. The rig reports a sha256 of the table in health.
 `placement.py` and `rung1d.py` write it. A missing table, a missing layer or a list of another length is refused by name, by the tree and by the preflight.
 
+And one that IS in the hash, for a member that runs from a member file (`llmvp.py --member-file`; 2026-12-26):
+
+    "files": [{"member": 0, "experts": n, "bytes": n, "layers": {"<layer>": [expert ids]}}]
+
+every expert in its file, the member's own set among them. The rig names swaps among these only (`llama_moe_follow`'s `in_file`), and the member answers NOT_PLACED to any other. A file of the set alone cannot follow: the preflight refuses it and names `false`.
+`placement.py --file-mib` and `--with-file` write it.
+
 ## The shim (0.7.0)
 
 | | |

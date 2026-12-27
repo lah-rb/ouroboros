@@ -79,6 +79,7 @@ from typing import Iterator, Protocol
 
 from inference.gguf_sizes import ELIDED_NAMES, SHARD, split_parts
 from onboarding import expert_pack
+from onboarding.expert_pack import pack_head
 from onboarding.gguf_geometry import R, read_kv
 
 FORMAT = 3
@@ -458,20 +459,6 @@ def refuse_links(paths: Iterator[Path]) -> None:
             raise Refused(
                 f"{path}: a link; deleting it would free nothing. Name the files' own directory"
             )
-
-
-def pack_head(path: Path) -> int:
-    """FNV-1a 64 of a pack file's head, as the loader takes it (llama-moe-stream.cpp, moe_pack_head_hash): the code
-    tables and every piece's place and size, so no two models' packs share it."""
-    with open(path, "rb") as f:
-        n_expert, n_w, n_pieces = struct.unpack_from("<3I", f.read(64), 12)
-        end = 8192 + n_expert * n_w * n_pieces * 16
-        f.seek(0)
-        head = f.read(max(65536, (end + 4095) // 4096 * 4096))
-    h = 0xCBF29CE484222325
-    for b in head:
-        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
-    return h
 
 
 def _string(s: str) -> bytes:

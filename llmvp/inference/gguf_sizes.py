@@ -203,6 +203,41 @@ def streamed_expert_bytes(path: str, split_count: Any = None) -> int:
         return 0
 
 
+class Elided(NamedTuple):
+    """A tensor a trunk (onboarding/single_copy.py) names and does not hold: its bytes are in its layer's pack file."""
+
+    name: str
+    type: int
+    dims: tuple  # ggml's order, ne0 first
+    offset: int  # in the source GGUF: how the pack knows it
+    pack_head: int  # names the pack file
+
+    @property
+    def n_bytes(self) -> int:
+        from gguf.constants import GGML_QUANT_SIZES
+
+        per, size = GGML_QUANT_SIZES[self.type]
+        return math.prod(self.dims) // per * size
+
+
+def elided(kv: Mapping[str, Any]) -> list[Elided]:
+    """What a part's header keys say of the tensors it does not hold; [] for an ordinary part."""
+    key = ELIDED_NAMES.removesuffix("name")
+    names = kv.get(ELIDED_NAMES, [])
+    ne = [int(d) for d in kv.get(f"{key}ne", [])]
+    rows = zip(
+        names,
+        kv.get(f"{key}type", []),
+        kv.get(f"{key}offset", []),
+        kv.get(f"{key}pack_head", []),
+    )
+    # four dimensions a tensor; an expert tensor has three
+    return [
+        Elided(str(n), int(t), tuple(ne[4 * i : 4 * i + 3]), int(at), int(head))
+        for i, (n, t, at, head) in enumerate(rows)
+    ]
+
+
 class ExpertGeometry(NamedTuple):
     """A mixture-of-experts model's routed experts: how many a layer has, how many a token uses, and what one weighs in
     each layer that has them (``{block: bytes}``), the types its weights have, and whether they have biases.
@@ -215,12 +250,12 @@ class ExpertGeometry(NamedTuple):
     biases: bool = False
 
 
-_EXPERT_TENSOR = re.compile(r"^blk\.(\d+)\.\w*_exps\.\w+$")
+EXPERT_TENSOR = re.compile(r"^blk\.(\d+)\.\w*_exps\.\w+$")
 _EXPERTS: dict = {}
 
 
 def expert_geometry(path: str) -> ExpertGeometry:
-    """The routed experts of ``path``, every part of a split model read, headers only (kept while the first part's size and
+    """The routed experts of ``path``, a trunk's too, every part of a split model read, headers only (kept while the first part's size and
     mtime stay). No layer when the model has none in its parts. Raises what the reader raises, and ValueError for a
     tensor that is not a whole number of experts."""
     from gguf.constants import GGML_QUANT_SIZES, GGMLQuantizationType
@@ -237,13 +272,14 @@ def expert_geometry(path: str) -> ExpertGeometry:
             if "general.architecture" in kv and not keys:
                 keys = kv
             rows += tensors
+            rows += [(t.name, t.type, t.dims) for t in elided(kv)]
         arch = keys.get("general.architecture")
         n_expert = int(keys.get(f"{arch}.expert_count") or 0)
         layers: dict = {}
         types: set = set()
         biases = False
         for name, ttype, dims in rows:
-            m = _EXPERT_TENSOR.match(name)
+            m = EXPERT_TENSOR.match(name)
             if not m:
                 continue
             per, size = GGML_QUANT_SIZES[ttype]

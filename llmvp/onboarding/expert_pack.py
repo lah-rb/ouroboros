@@ -18,9 +18,12 @@ import argparse
 import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
+import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # The streaming tree whose gguf-py reads the headers. 2026-12-04: DeepSeek-V4.1's engram is F8_E4M3 (type 43),
@@ -30,8 +33,6 @@ MOE_STREAM_TREE = Path(
         "MOE_STREAM_TREE", str(Path.home() / "build/moe_stream_ds41/llama.cpp")
     )
 )
-sys.path.insert(0, str(MOE_STREAM_TREE / "gguf-py"))
-from gguf import GGUFReader  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 BUILD = Path.home() / "tmp/moe_stripe/moe_pack"
@@ -63,6 +64,10 @@ def layer_entry(name: str, part: str, offset: int, ne: tuple, n_bytes: int) -> t
 
 def tensors(model: Path) -> dict:
     """{layer: [layer_entry, ...] in name order}."""
+    # here and not above: a server that reads a trunk's pack imports this module, and keeps its own gguf
+    sys.path.insert(0, str(MOE_STREAM_TREE / "gguf-py"))
+    from gguf import GGUFReader
+
     out: dict = {}
     parts = sorted(model.glob("*.gguf")) if model.is_dir() else [model]
     for part in parts:
@@ -175,6 +180,74 @@ def verify_part(
 
 def _only(ts: list, dest: Path) -> list:
     return [(name, part if part == str(dest) else "-", *r) for name, part, *r in ts]
+
+
+def pack_head(path: Path) -> int:
+    """FNV-1a 64 of a pack file's head, as the loader takes it (llama-moe-stream.cpp, moe_pack_head_hash): the code
+    tables and every piece's place and size, so no two models' packs share it."""
+    with open(path, "rb") as f:
+        n_expert, n_w, n_pieces = struct.unpack_from("<3I", f.read(64), 12)
+        end = 8192 + n_expert * n_w * n_pieces * 16
+        f.seek(0)
+        head = f.read(max(65536, (end + 4095) // 4096 * 4096))
+    h = 0xCBF29CE484222325
+    for b in head:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def pick(
+    exe: Path,
+    pack: Path,
+    layer: int,
+    ts: list,
+    threads: int,
+    experts: list,
+    dest: Path,
+    offsets: list,
+    check: bool = False,
+) -> None:
+    """Write some of the layer's experts into ``dest``, which exists, or compare them there (``check``): weight w
+    of the i-th of ``experts`` at offsets[w] + i times one expert's bytes. ``ts`` is the whole layer, as unpack_layer's.
+    """
+    mode = ["--check-pick" if check else "--pick", str(dest)]
+    mode += [",".join(map(str, v)) for v in (experts, offsets)]
+    ts = [(name, "-", *rest) for name, _part, *rest in ts]
+    _encoder(exe, mode, pack / f"blk.{layer}.pack", layer, ts, 1, threads, 3)
+
+
+def first_bytes(pack: Path, elided: list, n: int) -> dict:
+    """{name: its first min(n, its size) bytes} of the tensors a trunk names and does not hold (``elided``:
+    inference.gguf_sizes.Elided), decoded from the pack that has them: what a reader of the whole GGUF finds there.
+    Exits, naming the file, on a pack that is not the trunk's own or does not decode.
+    """
+    layers: dict = {}
+    for t in elided:
+        layers.setdefault(int(t.name.split(".")[1]), []).append(t)
+    exe = build_encoder()
+
+    def one(item: tuple) -> dict:
+        layer, tensors = item
+        path = pack / f"blk.{layer}.pack"
+        if not path.exists():
+            sys.exit(f"{path}: missing: the trunk's experts are in it only")
+        head = pack_head(path)
+        if any(t.pack_head != head for t in tensors):
+            sys.exit(f"{path}: is not the pack this trunk was made with")
+        ts = sorted(layer_entry(t.name, "-", t.offset, t.dims, t.n_bytes) for t in tensors)  # fmt: skip
+        each, experts = ts[0][3], ts[0][4]
+        some = list(range(min(experts, -(-n // each))))
+        size = len(some) * each
+        with tempfile.NamedTemporaryFile(prefix="moe_pack_first.") as f:
+            pick(exe, pack, layer, ts, 1, some, Path(f.name), [i * size for i in range(len(ts))])  # fmt: skip
+            out = {}
+            for i, t in enumerate(ts):
+                f.seek(i * size)
+                out[t[0]] = f.read(min(n, size))
+        return out
+
+    with ThreadPoolExecutor(8) as pool:
+        return {k: v for part in pool.map(one, sorted(layers.items())) for k, v in part.items()}  # fmt: skip
 
 
 def write_manifest(path: Path, manifest: dict) -> None:
