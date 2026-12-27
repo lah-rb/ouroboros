@@ -22,8 +22,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from agent.cleanup.model import Left, Subject, inside
-from agent.knobs import knob
-from agent.paths import repo_root, runs_root
+from agent.paths import flights_root, repo_root, runs_root
 from agent.persistence.manager import AGENT_DIR, MISSION_FILE
 
 
@@ -224,7 +223,7 @@ def _prose() -> Iterator[Path]:
     yield from sorted(panel.glob("*.md"))
     yield from sorted((panel / "records").glob("*"))
     yield repo / "llmvp/configs/archive/TIER_JUDGEMENTS.md"
-    keys = Path(os.path.expanduser(knob("OUROBOROS_FLIGHTS"))) / "keys"
+    keys = flights_root() / "keys"
     yield from sorted(keys.glob("*"))
 
 
@@ -259,7 +258,7 @@ def _text(m: Subject, runs: set[str], labels: set[str], out: Citations) -> None:
             out.found.append(
                 Citation(f"{path}:{number}", f"the words {word!r}{more}", "text")
             )
-    flights = os.path.expanduser(knob("OUROBOROS_FLIGHTS"))
+    flights = flights_root()
     absent = "" if os.path.isdir(flights) else " (which is not there)"
     out.looked.append(
         f"text: {n} files of dev/blind_panel, llmvp/configs/archive/TIER_JUDGEMENTS.md "

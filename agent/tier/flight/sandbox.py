@@ -1,6 +1,6 @@
 """The bubblewrap sandbox one blind judge runs in: what it shows, and nothing else.
 
-Modelled on ../frontier_cc/run_one.sh, with two differences that a judge needs and a builder did not:
+Modelled on dev/blind_panel/frontier_cc/run_one.sh, with two differences that a judge needs and a builder did not:
 
   * The masks are the rule and the binds are the list. Every directory where this machine keeps the user's work
     (`HIDDEN`) is replaced by an empty one, and what the judge needs is bound back by name. In Claude Code's own

@@ -1,4 +1,4 @@
-"""dev/blind_panel/judge_cc: a judge's walls are facts, and a run that is no judgment says so.
+"""agent/tier/flight/judge.py and sandbox.py: a judge's walls are facts, and a run that is no judgment says so.
 
 The pure tests hold the argument lists, the reading of a prompt and a stream, each reason a run is void, and the
 rule that a record is never overwritten. The last tests run real sandboxes: the driver against a stand-in for
@@ -15,15 +15,13 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-JUDGE_CC = ROOT / "dev" / "blind_panel" / "judge_cc"
-sys.path.insert(0, str(JUDGE_CC))
+from agent.tier.flight import judge as run_judge
+from agent.tier.flight import probe_inside
+from agent.tier.flight import sandbox as judge_sandbox
+from agent.tier.flight.judge import Outputs, Void
+from agent.tier.flight.sandbox import Interpreter, Refused
 
-import judge_sandbox  # noqa: E402
-import probe_inside  # noqa: E402
-import run_judge  # noqa: E402
-from judge_sandbox import Interpreter, Refused  # noqa: E402
-from run_judge import Outputs, Void  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 CARD = "A wins.\n\nCARD\nOVERALL | A | near | decided by: A1\nEND CARD"
 INIT = {
@@ -162,7 +160,7 @@ def test_a_seat_cannot_leave_or_blur_its_file_name(text):
 
 
 def test_the_canonical_prompts_own_line_is_the_one_read():
-    canonical = (JUDGE_CC.parent / "FLIGHT_PROMPT.md").read_text()
+    canonical = (ROOT / "dev/blind_panel/FLIGHT_PROMPT.md").read_text()
     filled = canonical.replace("{INTERPRETER}", "/venv/bin/python")
     assert judge_sandbox.interpreter_named_in(filled) == Path("/venv/bin/python")
 
@@ -304,6 +302,17 @@ def test_a_void_run_leaves_its_reason_and_its_stream_and_no_verdict(
     assert json.loads(outputs.run.read_text())["void"] == reason
 
 
+def test_a_packet_named_for_its_seat_is_not_named_for_it_twice(tmp_path):
+    assert Outputs.of(tmp_path, "f_j2", "j2").verdict.name == "f_j2.VERDICT.md"
+    assert Outputs.of(tmp_path, "f_j2", "j3").verdict.name == "f_j2_j3.VERDICT.md"
+
+
+def test_a_judge_needs_its_model_named(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        run_judge.main([str(tmp_path), "j1"])
+    assert "--model" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("kind", ["verdict", "run", "void", "stream", "live"])
 def test_a_record_is_never_overwritten(tmp_path, kind):
     outputs = Outputs.of(tmp_path, "f", "j1")
@@ -336,13 +345,18 @@ def packet(tmp_path) -> Path:
 
 @needs_bwrap
 def test_records_inside_the_packet_are_refused(packet, capsys):
-    assert run_judge.main([str(packet), "j1", "--out", str(packet / "keys")]) == 2
+    assert (
+        run_judge.main(
+            [str(packet), "j1", "--model", "m", "--out", str(packet / "keys")]
+        )
+        == 2
+    )
     assert "inside the packet" in capsys.readouterr().err
 
 
 @needs_bwrap
 def test_a_directory_without_a_brief_is_refused(tmp_path, capsys):
-    assert run_judge.main([str(tmp_path), "j1"]) == 2
+    assert run_judge.main([str(tmp_path), "j1", "--model", "m"]) == 2
     assert "not a packet" in capsys.readouterr().err
 
 

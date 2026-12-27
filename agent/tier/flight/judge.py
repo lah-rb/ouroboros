@@ -1,8 +1,9 @@
-#!/usr/bin/env python3
 """Run ONE blind judge as a headless Claude Code process that can see nothing but its packet.
 
-    run_judge.py <packet-root> <seat> [--model ID] [--budget USD] [--wall 3h] [--out DIR]
-    run_judge.py --probe <packet-root>
+    python -m agent.tier.flight.judge <packet-root> <seat> --model ID [--budget USD] [--wall 3h] [--out DIR]
+    python -m agent.tier.flight.judge --probe <packet-root>
+
+`ouroboros.py tier flight` runs this once per seat; it is a command of its own because each seat is a process.
 
 Exit codes: 0 a verdict was written (or the probe passed), 1 the run is void (or a wall is missing),
 2 refused before starting. README.md beside this file says what is shown, hidden and written.
@@ -24,24 +25,21 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
-sys.path[:0] = [str(HERE), str(REPO)]
-
-from agent.actions.cloud_limits import is_provider_limit  # noqa: E402
-from judge_sandbox import (  # noqa: E402
+from agent.actions.cloud_limits import is_provider_limit
+from agent.paths import flights_root, repo_root, runs_root
+from agent.tier.flight import DEFAULT_BUDGET_USD, DEFAULT_WALL
+from agent.tier.flight.sandbox import (
     BWRAP,
     SIGN_IN,
     Interpreter,
     Refused,
     claude_binary,
     interpreter_named_in,
+    is_hidden,
     resolve_interpreter,
     sandbox_argv,
 )
 
-DEFAULT_MODEL = "claude-opus-5-6"
-DEFAULT_OUT = Path("~/tier_flights/keys")
 PROMPT_FILE = "FLIGHT_PROMPT.txt"
 PROMPT = (
     "Read the file {packet}/FLIGHT_PROMPT.txt and follow it exactly. It is your whole brief; "
@@ -72,7 +70,9 @@ class Outputs:
 
     @classmethod
     def of(cls, out: Path, flight: str, seat: str) -> Outputs:
-        stem = f"{flight}_{seat}"
+        """`flight` is a packet directory's name. A panel's later seats have packets named for their seat, and
+        those are not named for it twice: packet f_j2, seat j2, record f_j2."""
+        stem = f"{flight.removesuffix(f'_{seat}')}_{seat}"
         return cls(
             out / f"{stem}.VERDICT.md",
             out / f"{stem}.run.json",
@@ -81,13 +81,17 @@ class Outputs:
             out / f"{stem}.stream.jsonl",
         )
 
+    def existing(self) -> Path | None:
+        """A file this seat has already left, if it ever started."""
+        files = (self.verdict, self.run, self.void, self.stream, self.live)
+        return next((path for path in files if path.exists()), None)
+
     def claim(self) -> None:
         """Take this flight and seat, or refuse: a judge's record is never overwritten."""
-        for path in (self.verdict, self.run, self.void, self.stream, self.live):
-            if path.exists():
-                raise Refused(
-                    f"this flight and seat already have a record: {path}. Use another seat."
-                )
+        if path := self.existing():
+            raise Refused(
+                f"this flight and seat already have a record: {path}. Use another seat."
+            )
         self.live.parent.mkdir(parents=True, exist_ok=True)
         try:
             # Exclusive, so of two drivers started together on one seat only one runs.
@@ -97,7 +101,7 @@ class Outputs:
 
 
 def claude_argv(claude: Path, packet: Path, model: str, budget: float) -> list[str]:
-    """frontier_cc/run_one.sh's flags; the reasons for them are in that directory's README."""
+    """dev/blind_panel/frontier_cc/run_one.sh's flags; the reasons for them are in that directory's README."""
     return [
         str(claude),
         "-p",
@@ -251,11 +255,11 @@ def judge(argv: list[str], outputs: Outputs, wall: float, asked: dict) -> int:
     return 0
 
 
-def sibling_packets(packet: Path, home: Path) -> list[Path]:
-    """Every other directory beside this packet and in ~/tier_flights. Listed by name, never opened."""
+def sibling_packets(packet: Path) -> list[Path]:
+    """Every other directory beside this packet and in the flights' root. Listed by name, never opened."""
     siblings = {
         entry
-        for parent in (home / "tier_flights", packet.parent)
+        for parent in (flights_root(), packet.parent)
         if parent.is_dir()
         for entry in parent.iterdir()
         if entry.is_dir() and not packet.is_relative_to(entry)
@@ -263,17 +267,17 @@ def sibling_packets(packet: Path, home: Path) -> list[Path]:
     return sorted(siblings)
 
 
-def forbidden_paths(home: Path) -> list[Path]:
-    """What no judge may be able to read, whatever its packet."""
-    flights = home / "tier_flights"
-    repo = home / "Repos" / "ouroboros"
+def forbidden_paths(interpreter: Path, home: Path) -> list[Path]:
+    """What no judge may be able to read, whatever its packet. An environment inside a checkout names a second
+    repository when this code runs from another worktree."""
+    repos = {Path(repo_root())}
+    if len(interpreter.parents) > 2 and is_hidden(interpreter.parents[2]):
+        repos.add(interpreter.parents[2])
     return [
-        repo / "dev",
-        repo / "llmvp",
-        repo,
-        home / "ouroboros-runs",
-        flights / "keys",
-        flights,
+        *(repo / part for repo in sorted(repos) for part in ("dev", "llmvp", "")),
+        runs_root(),
+        flights_root() / "keys",
+        flights_root(),
         home / ".claude" / "projects",
         Path("/tmp/claude-1000"),
         Path("/mnt/rockolmo2"),
@@ -283,7 +287,9 @@ def forbidden_paths(home: Path) -> list[Path]:
 
 def probe(argv: list[str], packet: Path, interpreter: Interpreter, home: Path) -> int:
     """Report what the sandbox `argv` lets a judge reach. 0 only if every wall holds."""
-    forbidden, siblings = forbidden_paths(home), sibling_packets(packet, home)
+    forbidden, siblings = forbidden_paths(interpreter.path, home), sibling_packets(
+        packet
+    )
     ask = {
         "packet": str(packet),
         "interpreter": str(interpreter.path),
@@ -291,7 +297,7 @@ def probe(argv: list[str], packet: Path, interpreter: Interpreter, home: Path) -
         "bound": [str(p) for p in (packet, *interpreter.binds)],
         "home": str(home),
     }
-    inside = (HERE / "probe_inside.py").read_text(encoding="utf-8")
+    inside = Path(__file__).with_name("probe_inside.py").read_text(encoding="utf-8")
     run = subprocess.run(
         [*argv, "/usr/bin/python3", "-I", "-c", inside, json.dumps(ask)],
         stdin=subprocess.DEVNULL,
@@ -326,42 +332,63 @@ def probe(argv: list[str], packet: Path, interpreter: Interpreter, home: Path) -
     return 0 if all(ok for ok, _ in checks) else 1
 
 
+def sandbox_for(packet: Path) -> tuple[list[str], Interpreter, Path]:
+    """The sandbox's command line for this packet, its interpreter, and the CLI."""
+    if not Path(BWRAP).exists():
+        raise Refused(f"bubblewrap is not installed at {BWRAP}")
+    prompt = packet / PROMPT_FILE
+    if not prompt.is_file():
+        raise Refused(f"not a packet, it has no {PROMPT_FILE}: {packet}")
+    interpreter = resolve_interpreter(
+        interpreter_named_in(prompt.read_text(encoding="utf-8"))
+    )
+    claude = claude_binary(Path.home())
+    return sandbox_argv(packet, interpreter, claude, Path.home()), interpreter, claude
+
+
+def probe_packet(packet: Path) -> int:
+    packet = packet.expanduser().resolve()
+    argv, interpreter, _ = sandbox_for(packet)
+    return probe(argv, packet, interpreter, Path.home())
+
+
 def main(args: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("packet", type=Path, help="the packet's root directory")
     parser.add_argument("seat", type=seat_label, nargs="?", help="a label such as j1")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--budget", type=float, default=20.0, metavar="USD")
-    parser.add_argument("--wall", type=wall_seconds, default="3h", metavar="DURATION")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, metavar="DIR")
+    parser.add_argument("--model", metavar="ID", help="the judging model (required)")
+    parser.add_argument(
+        "--budget", type=float, default=DEFAULT_BUDGET_USD, metavar="USD"
+    )
+    parser.add_argument(
+        "--wall", type=wall_seconds, default=DEFAULT_WALL, metavar="DURATION"
+    )
+    parser.add_argument(
+        "--out", type=Path, metavar="DIR", help="default: the flights' keys/"
+    )
     parser.add_argument("--probe", action="store_true", help="test the walls, no judge")
     ns = parser.parse_args(args)
-    if not ns.probe and not ns.seat:
-        parser.error("a judge needs a seat, e.g. j1")
+    if not ns.probe and not (ns.seat and ns.model):
+        parser.error("a judge needs a seat, e.g. j1, and --model")
     try:
-        if not Path(BWRAP).exists():
-            raise Refused(f"bubblewrap is not installed at {BWRAP}")
-        packet, out = ns.packet.expanduser().resolve(), ns.out.expanduser().resolve()
-        prompt = packet / PROMPT_FILE
-        if not prompt.is_file():
-            raise Refused(f"not a packet, it has no {PROMPT_FILE}: {packet}")
+        if ns.probe:
+            return probe_packet(ns.packet)
+        out = (ns.out or flights_root() / "keys").expanduser().resolve()
+        packet = ns.packet.expanduser().resolve()
         if out.is_relative_to(packet):
             raise Refused(
                 f"--out is inside the packet, where a judge would read it: {out}"
             )
-        home = Path.home()
-        interpreter = resolve_interpreter(
-            interpreter_named_in(prompt.read_text(encoding="utf-8"))
-        )
-        claude = claude_binary(home)
-        argv = sandbox_argv(packet, interpreter, claude, home)
-        if ns.probe:
-            return probe(argv, packet, interpreter, home)
+        argv, _, claude = sandbox_for(packet)
         return judge(
             [*argv, *claude_argv(claude, packet, ns.model, ns.budget)],
             Outputs.of(out, packet.name, ns.seat),
             ns.wall,
-            {"flight": packet.name, "seat": ns.seat, "model_asked": ns.model},
+            {
+                "flight": packet.name.removesuffix(f"_{ns.seat}"),
+                "seat": ns.seat,
+                "model_asked": ns.model,
+            },
         )
     except Refused as e:
         print(f"REFUSED: {e}", file=sys.stderr)

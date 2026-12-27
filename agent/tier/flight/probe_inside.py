@@ -1,4 +1,4 @@
-"""Runs INSIDE the judge's sandbox (run_judge.py --probe) and prints, as JSON, what a judge could reach.
+"""Runs INSIDE the judge's sandbox (judge.py --probe) and prints, as JSON, what a judge could reach.
 
 Standalone on purpose: the repository is not visible in there, so this file's text is handed to the system's Python.
 argv[1] is JSON: packet, interpreter, forbidden (paths), bound (paths the sandbox shows on purpose), home.

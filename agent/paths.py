@@ -36,6 +36,14 @@ def mission_archive_root() -> Path:
     return Path(os.path.expanduser(named)) if named else runs_root() / "mission_archive"
 
 
+def flights_root() -> Path:
+    """Where the blind flights' packets and their keys/ live (the machine knob
+    OUROBOROS_FLIGHTS, ~/tier_flights by default)."""
+    from agent.knobs import knob
+
+    return Path(os.path.expanduser(knob("OUROBOROS_FLIGHTS")))
+
+
 def repo_root() -> str:
     """Absolute path of the repository root (the dir containing agent/)."""
     return _REPO_ROOT
@@ -82,6 +90,14 @@ def llmvp_lib(module: str):
     if name in sys.modules:
         return sys.modules[name]
     return _load_by_path(name, os.path.join(_REPO_ROOT, "llmvp", f"{module}.py"))
+
+
+def blind_panel_lib(name: str):
+    """dev/blind_panel/<name>.py, loaded by path: a script there that also runs
+    under a bare python3, with no package around it."""
+    return _load_by_path(
+        name, os.path.join(_REPO_ROOT, "dev", "blind_panel", f"{name}.py")
+    )
 
 
 def _load_by_path(name: str, path: str):
