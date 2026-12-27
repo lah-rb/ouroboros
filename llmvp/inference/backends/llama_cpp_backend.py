@@ -851,8 +851,18 @@ class LlamaCppBackend:
         last token's row); heads, images and spliced bodies ask for at most one.
         Not under n_seq_max, for which llama.cpp keeps room at every decode. Left
         at 0, the card with the output layer reserves logits for a whole
-        micro-batch: 2.5 GB on MiMo at 4,096 tokens (2026-12-26)."""
+        micro-batch: 2.5 GB on MiMo at 4,096 tokens (2026-12-26).
+
+        ONLY A STREAMED MODEL STATES IT: its expert slots are what the memory is
+        won for. Every other model keeps llama.cpp's 0, because its config's
+        memory was measured as it loads, and less of it can be worse: Inkling 2
+        Mini boots on the rig because its parallel compute buffers do NOT fit
+        (llama.cpp then drops pipeline parallelism); with the logits stated they
+        fit, the cards filled, and the server aborted (2026-12-26, the parity
+        gate). A streamed model never has pipeline parallelism."""
         m = self.config.model
+        if not m.moe_stream:
+            return 0
         drafts = int(m.speculative_n_max) if m.speculative_type is not None else 0
         return max(self._pool_size * (1 + drafts), self._batched_seq_map().n_seq_max)
 
