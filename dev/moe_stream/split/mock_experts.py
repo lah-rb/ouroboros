@@ -21,7 +21,7 @@ import numpy as np
 import placement as pl
 
 #: the expert FFN's activation, per architecture this gate has been run on (llama.cpp's build_moe_ffn type_op)
-ACTIVATION = {"olmoe": "silu", "gpt-oss": "swiglu_oai"}
+ACTIVATION = {"olmoe": "silu", "gpt-oss": "swiglu_oai", "qwen3moe": "silu"}
 
 
 def expert_rows(model: pl.Model, name: str, ids: list) -> np.ndarray:

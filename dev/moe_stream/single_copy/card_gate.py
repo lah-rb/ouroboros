@@ -32,6 +32,10 @@ PART, OLD_PART = (
 )
 TRUNK, TWO, PACK = T / "trunk" / PART, T / "src" / PART, T / "pack"
 N, SLOTS = 64, 16
+# gpt-oss-20b's experts have biases, for which the tree refuses a prompt's waves under a tensor split (they computed another model:
+# until 2026-12-26 case 6 passed on its text). 4 experts a token: a micro-batch of 4 tokens never touches more than the 16 slots
+# hold, so there are no waves. (A slot for every expert is no way out: nothing is streamed then, and no pack is opened)
+OLD_UB = 4
 os.chdir(L)
 sys.path.insert(0, str(L))
 from onboarding import stream_gate as sg  # noqa: E402
@@ -49,7 +53,9 @@ def verdict(ok: bool, what: str, detail: str = "") -> None:
         failed.append(what)
 
 
-def direct(label: str, model: Path, pack: Path = PACK, **env) -> tuple[int, str, str]:
+def direct(
+    label: str, model: Path, pack: Path = PACK, ub: int = 512, **env
+) -> tuple[int, str, str]:
     """The gate's own llama-completion line and environment, its whole log kept. A None in env unsets a variable."""
     a = sg.resolve(
         sg.build_parser().parse_args(
@@ -66,6 +72,8 @@ def direct(label: str, model: Path, pack: Path = PACK, **env) -> tuple[int, str,
                 str(N),
                 "--slots",
                 str(SLOTS),
+                "--ub",
+                str(ub),
             ]
         )
     )
@@ -228,7 +236,9 @@ verdict(
     f"exit {rc}",
 )
 # 6. a pack whose halves are not the cards' is refused when it is opened (2026-12-23: it aborted at the first load)
-rc, text, err = direct("wrong_cut_trunk", OLD / "trunk" / OLD_PART, OLD / "pack")
+rc, text, err = direct(
+    "wrong_cut_trunk", OLD / "trunk" / OLD_PART, OLD / "pack", OLD_UB
+)
 verdict(
     rc == 1
     and not text
@@ -237,9 +247,12 @@ verdict(
     "6 a trunk whose pack the cards do not halve is refused by name",
     f"exit {rc}",
 )
-rc, text, err = direct(
-    "wrong_cut_two_copies", OLD / "src_gate" / OLD_PART, OLD / "pack"
+whole = OLD / "src_gate" / OLD_PART
+rc, old_plain, _ = direct(
+    "wrong_cut_no_pack", whole, ub=OLD_UB, LLAMA_MOE_STREAM_PACKED=None
 )
+verdict(rc == 0 and len(old_plain) > 50, "6 that model's GGUF generates without a pack")
+rc, text, err = direct("wrong_cut_two_copies", whole, OLD / "pack", OLD_UB)
 verdict(
     rc == 0
     and len(text) > 50
@@ -249,6 +262,7 @@ verdict(
     "6 with two copies the GGUF is read instead, and the log says so",
     f"exit {rc}",
 )
+same("6 its text is the one without a pack", text, old_plain)
 
 print(("CARD GATE FAIL: " + "; ".join(failed)) if failed else "CARD GATE PASS")
 sys.exit(1 if failed else 0)

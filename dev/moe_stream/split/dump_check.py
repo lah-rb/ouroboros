@@ -3,7 +3,7 @@
 split a cut after a partial sum leaves it unreduced: what follows is wrong, silently (tree adaf5feeb). rung4.py's 4a dumps l_out-0
 and compares logits computed after it.
 
-    dump_check.py cards              gpt-oss-20b on both cards, no member: about a minute; refuses if a card or port 8008 is busy
+    dump_check.py cards              4a's model on both cards, no member: about a minute; refuses if a card or port 8008 is busy
     dump_check.py cpu --rpc-server B the same on two CPU devices
 
 One continuation, forced: without the callback, again, with 4a's dump, and with a dump of layer 0's MoE output, which is a partial
@@ -45,10 +45,10 @@ def devices(server: Path | None):
 
 def compare(w: R.Window) -> bool:
     text = ("--text", str(w.text("code", R.CODE)))
-    row = {"free": w.cuda("free.0", *text, "--predict", "96")}
+    row = {"free": w.cuda("free.0", *text, "--predict", "96", env=w.waves())}
     forced = (*text, "--forced", str(w.runs / "free.0.ids"))
     for name, extra in ARMS:
-        row[name] = w.cuda(f"{name}.0", *forced, *extra)
+        row[name] = w.cuda(f"{name}.0", *forced, *extra, env=w.waves())
         w.must(
             "dump",
             f"{name} completes",
@@ -75,13 +75,13 @@ def main() -> int:
     if (a.what == "cpu") != (a.rpc_server is not None):
         ap.error("--rpc-server goes with cpu")
     a.tag, a.prompt = f"dump_{a.what}_{time.strftime('%Y%m%d_%H%M%S')}", []
-    a.experts = a.out / "inputs/gptoss.experts.npz"
+    a.experts = a.out / "inputs/qwen3.experts.npz"
     a.what = "rehearse" if a.what == "cpu" else "window"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped by a signal"))
     try:
         with R.Lock(a.out / "window.lock"), devices(a.rpc_server) as rpc:
             w = R.Window(a)
-            w.a.model, w.a.threads, w.rehearsal = R.GPT_OSS, 8, rpc
+            w.a.model, w.a.threads, w.rehearsal = R.GATE_MODEL, 8, rpc
             w.deadline = time.time() + 600
             w.guard()
             try:

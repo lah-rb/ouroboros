@@ -1031,14 +1031,23 @@
 #   dev/moe_stream/split/gate_inputs.sh <checkout>        once a build, CPU: the drivers and the small model's inputs
 #   systemd-run --user --scope -q dev/moe_stream/split/split_gate.sh <mac.sh>        PARTS="short serve" runs some
 # <mac.sh> is a script of yours that runs its arguments as a command on the member over ssh and passes stdin through.
-#   ab       the member's sum joins once a layer (no all-reduce added; two runs bit for bit), and with the switch off the
+#   ab       the member's sum joins once a layer (Qwen3-30B-A3B with a mock member on the primary: no all-reduce added, two
+#            runs bit for bit, the prompt's waves near the prompt read a token a pass); and with the switch off the
 #            text is its own tree's tool's (the older streaming bundle's until 2026-12-26: the attention fix parts the two)
 #   short    on one turn the fixed set and the one that follows; following twice is bit for bit
 #   packs    the single-copy pack's own gate on this bundle (single_copy/card_gate.sh; its test models: SINGLE_COPY_TESTS)
 #   serve    LLMVP on the lean config: sessions, a turn taken back, the set put back between sessions, health after each
 #   variant  the same on a requantised model (S12); each model's member refuses the other's rig; the slots that fit; the
 #            first MoE layer against the primary alone
-# 2026-12-26, tree adc0811df: all five passed. Step 4b (the bundle with the switch off against a tree's tool) failed
+# 2026-12-26, 18:50, tree c8afa8537: `short`, `serve` and `variant` passed; `ab` (4a) and `packs` (its last case) FAILED on the
+# gate's own test model, not on the bundle. Both ran gpt-oss-20b, whose experts have BIASES, under a tensor split. The trees before
+# read such a model's prompt in waves as another model, silently, so both cases had passed on wrong text; this one refuses the
+# shape. MiMo and Kimi have no such biases. Changed: 4a runs Qwen3-30B-A3B in MXFP4 (no biases, 8 experts a token, MiMo's
+# waves), and compares its prompt with one read a token a pass, which wrong waves fail; `packs` keeps gpt-oss, the one
+# model whose pack two cards do not halve, 4 tokens a micro-batch, so without waves. Run gate_inputs.sh again: 4a's inputs
+# are new files. The same evening 4a alone and all of `packs` passed on the bundle; 4b and the two parts as split_gate.sh
+# runs them had not been run again when this was written.
+# 2026-12-26, tree adc0811df: all five passed (4a and the last case of `packs` on the wrong text above). Step 4b (the bundle with the switch off against a tree's tool) failed
 # first, at one word, against the OLD streaming tree's tool: that tree lacks the attention fix. It compares with the
 # tree the bundle was built from now (rung4.py, own_bin).
 # 2026-12-23, tree bade45310: all five passed, in about 35 minutes on the cards. The second step of `ab`

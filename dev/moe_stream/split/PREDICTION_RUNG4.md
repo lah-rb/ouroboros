@@ -16,6 +16,9 @@ The last line may breach with nothing wrong: the member's arithmetic differs fro
 floats), and PLAN.md section 9 rejected reorder-only controls for that reason. So a breach there with the first three clean is recorded as a
 reading, and does not stop the window. The first three do.
 
+**Since 2026-12-26 the model is Qwen3-30B-A3B** (MXFP4 experts, no biases): gpt-oss-20b's prompt was read as another model under a tensor split, by every run
+alike, and the tree now refuses it (`rung4.py`, `step_4a`). A line was added: the prompt read in waves is the same model as read one token a pass.
+
 ## 4b. MiMo, the split bundle, the switch off
 
 The stream gate reads IDENTICAL over 64 tokens: `moe-stream-split`'s ouro_llama against the live tree's llama-completion, and against

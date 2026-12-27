@@ -11,7 +11,7 @@ Run with llmvp's venv, from the checkout whose config is served. Everything is r
 --out/NAME and its record to --out/NAME.json. Without --steps a window is the next one, NEXT.
 
     step              GPU minutes (expected / budget)   what
-    4a                  1 / 10   gpt-oss-20b under tensor split, the CPU mock as member: the join, the all-reduces
+    4a                  1 / 10   Qwen3-30B-A3B under tensor split, the CPU mock as member: the join, the all-reduces
     4b                  4 / 15   MiMo on the split bundle, the switch off: the stream gate against its own tree's tool
     4c                 19 / 32   MiMo split, exact routing, the real member: ARMS_4C
     4g                  3 / 10   LLMVP boots mimo-v2.6-pro-split on port 8018, one completion, health's block, stop
@@ -72,7 +72,13 @@ def own_bin(bundle: str) -> Path:
     return Path(json.loads((resolve_bundle(bundle) / "manifest.json").read_text())["tree"]) / "build" / "bin"
 
 
-GPT_OSS = Path("/mnt/rockolmo/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf")
+#: 4a's model, small enough to run beside a mock on this machine, in the served model's shape: MXFP4 experts without biases, 8 a token
+GATE_MODEL = Path(os.environ.get("SINGLE_COPY_TESTS", "/mnt/rockolmo2/single_copy_test")) / "qwen3/src/qwen3-30b-a3b-MXFP4-00001-of-00006.gguf"  # fmt: skip
+#: how a prompt's waves are built. 4a takes these two from the served config: without the first, 12 slots are too few for its waves
+WAVES = ("LLAMA_MOE_STREAM_SKIP_WAVES", "LLAMA_MOE_STREAM_WAVE_SUMK")
+#: 4a: mean KLD between a prompt read in waves and one token a pass. Rounding: 0.0009 on the cards (2026-12-26), 0.0005
+#: on two CPU devices. gpt-oss-20b's biased experts, on a tree that did not refuse them yet: 1.21
+SAME_MODEL_KLD = 0.1
 #: a card is free under this much in use (the desktop holds about 1 GB of card 0: stripe_window.py's figure)
 FREE_MIB = 2000
 #: MemFree, not MemAvailable: every run pins 96 GiB at once, and reclaiming them from the page cache meanwhile got a window killed (2026-12-23)
@@ -266,8 +272,8 @@ class Window(r3r.RealRung):
         pack = Path(self.env["LLAMA_MOE_STREAM_PACKED"])
         tokens = LLMVP / "data" / f"{BASE}.tokens.bin"
         needed = [
-            self.a.bin / "driver-cuda", self.a.bin / "driver-cpu", self.a.experts, self.a.gpt_oss_placement,
-            GPT_OSS, pack, tokens, own_bin(self.config.model.ouro_bundle) / "llama-completion",
+            self.a.bin / "driver-cuda", self.a.bin / "driver-cpu", self.a.experts, self.a.gate_placement,
+            GATE_MODEL, pack, tokens, own_bin(self.config.model.ouro_bundle) / "llama-completion",
         ]  # fmt: skip
         missing = [str(p) for p in needed if not p.exists()]
         self.must("prep", "every file is there", not missing, missing or len(needed))
@@ -318,18 +324,35 @@ class Window(r3r.RealRung):
 
     # ---------------------------------------------------------------- 4a
 
+    def waves(self) -> dict:
+        return {k: self.env[k] for k in WAVES}
+
     def step_4a(self) -> None:
+        """The member's sum joins once under a tensor split, and adds no all-reduce.
+
+        Until 2026-12-26 the model was gpt-oss-20b, whose experts have biases. Under a tensor split a prompt's waves computed a wrong
+        model for such experts, so every run here started from the same wrong prompt and they agreed with each other; the tree refuses
+        that shape now. Qwen3-30B has no such biases, so its one-token passes also take the join a served model's take (a biased
+        model's local weights are zeroed for the member's experts first). And the run without a split is held to the same model with its
+        prompt read one token a pass, which has no waves: runs that are wrong alike no longer pass.
+        """
+        waves = self.waves()
         keep = self.a.model, self.a.placement, self.a.threads
-        self.a.model, self.a.placement, self.a.threads = GPT_OSS, self.a.gpt_oss_placement, 8  # fmt: skip
+        self.a.model, self.a.placement, self.a.threads = GATE_MODEL, self.a.gate_placement, 8  # fmt: skip
         replies = self.runs / "4a.replies.bin"
         replies.unlink(missing_ok=True)
         try:
             common = ("--text", str(self.text("4a.code", CODE)), "--dump", "l_out-0")
-            local = self.cuda("4a.local.0", *common, "--predict", "96")
+            local = self.cuda("4a.local.0", *common, "--predict", "96", env=waves)
             if local["end"] != "complete":
                 raise Stop(f"4a: the run without a split: {local}")
             forced = (*common, "--forced", str(self.runs / "4a.local.0.ids"))
-            self.cuda("4a.floor.0", *forced, env={"GGML_CUDA_AR_BF16_THRESHOLD": "0"})
+            self.cuda("4a.floor.0", *forced, env={**waves, "GGML_CUDA_AR_BF16_THRESHOLD": "0"})  # fmt: skip
+            one = self.cuda("4a.one.0", *forced, "--read-one", env=waves)
+            if one["end"] != "complete":
+                raise Stop(f"4a: the prompt read one token a pass: {one}")
+            far = r3.brief(self.agreement("4a.one", "4a.local"))
+            self.must("4a", "the prompt's waves read the model they stand for", far["kld_mean"] < SAME_MODEL_KLD, far)  # fmt: skip
             rows = {}
             for name, extra in (
                 ("split", ("--log-replies", str(replies))),
@@ -339,7 +362,7 @@ class Window(r3r.RealRung):
                 m = self.mock(f"4a.{name}", *extra)
                 try:
                     rows[name] = self.cuda(
-                        f"4a.{name}.0", *forced, split=True, mock=True
+                        f"4a.{name}.0", *forced, env=waves, split=True, mock=True
                     )
                 finally:
                     m.stop()
@@ -369,7 +392,7 @@ class Window(r3r.RealRung):
             self.a.model, self.a.placement, self.a.threads = keep
 
     def mock(self, name: str, *extra: str):
-        """The CPU mock on this machine, with gpt-oss's own experts."""
+        """The CPU mock on this machine, with the gate model's own experts."""
         keep = self.a.member_addr, self.a.rig_addr, self.port
         self.a.member_addr = self.a.rig_addr = "127.0.0.1"
         self.port = MOCK_PORT
@@ -619,8 +642,10 @@ class Window(r3r.RealRung):
             self.settle()
 
     def settle(self) -> None:
-        """Wait for the last run's memory to leave the cards, and give back what it left of the model's files in the page cache."""
-        for part in self.a.model.parent.glob("*.gguf") if self.cards else ():
+        """Wait for the last run's memory to leave the cards, and give back what it left of the models' files in the page cache:
+        4a's too, or the next step's guard finds 100 GiB free of the 104 it wants."""
+        read = [*self.a.model.parent.glob("*.gguf"), *GATE_MODEL.parent.glob("*.gguf"), self.a.experts]  # fmt: skip
+        for part in read if self.cards else ():
             fd = os.open(part, os.O_RDONLY)
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
             os.close(fd)
@@ -884,8 +909,8 @@ def main() -> int:
     ap.add_argument("--olmoe-model", type=Path, help="OLMoE's GGUF (rehearse)")
     ap.add_argument("--rpc-server", type=Path, help="the CPU build's ggml-rpc-server (rehearse)")  # fmt: skip
     a = ap.parse_args()
-    a.experts = a.out / "inputs" / "gptoss.experts.npz"
-    a.gpt_oss_placement = a.out / "inputs" / "gptoss.split-900m.json"
+    a.experts = a.out / "inputs" / "qwen3.experts.npz"
+    a.gate_placement = a.out / "inputs" / "qwen3.split-600m.json"
     a.prompt = []
     steps = a.steps.split(",")
     if a.what == "plan":

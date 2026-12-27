@@ -7,14 +7,16 @@
 # `llmvp.py --single-copy pack` from a Qwen3-30B-A3B whose experts were requantised to MXFP4, and {src_gate,pack,trunk} of
 # gpt-oss-20b, which the packer has refused since (its experts are not halved by two cards). BUNDLE: moe-stream-split.
 #
-# BOTH CARDS, 86 s on 2026-12-23, allow 10 minutes (six loads and two refused ones).
+# BOTH CARDS, 89 s on 2026-12-26, allow 10 minutes (seven loads and two refused ones).
 # Refuses to start if a card holds more than 2,000 MiB, port 8008 answers, or less than 104 GiB of memory are free (MemFree).
 #
 # PASS means: (2) every expert the cards decoded from the pack files that are now the only copy is byte for byte the
 # original GGUF's; (3, 4) the trunk + pack writes the same 64 greedy tokens as the original GGUF read without any pack,
 # in the tree's llama-completion and through ouro_llama on the bundle (llmvp.py --stream-gate --packed); (5) without its
-# pack the trunk is refused by name; (6) so is a pack whose halves are not the cards'. (0) looks at the pack's own cut
-# before anything loads. The settings are the gate's own: MiMo's served streaming environment, tensor split.
+# pack the trunk is refused by name; (6) so is a pack whose halves are not the cards',
+# and where the whole GGUF is there too, that is read instead and writes the text it writes without a pack. (0) looks at the
+# pack's own cut before anything loads. The settings are the gate's own: MiMo's served streaming environment, tensor split; gpt-oss-20b
+# reads its prompt 4 tokens at a time, since its experts have biases (card_gate.py, OLD_UB).
 # A FAIL of a text comparison with (2) passing is not a decode fault: read where the two part before blaming the pack.
 set -u
 cd "$(dirname "$0")" || exit 1
