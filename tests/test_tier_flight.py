@@ -398,6 +398,16 @@ def test_a_missing_wall_stops_the_flight(world, monkeypatch):
     assert not list((world / "flights").iterdir())
 
 
+def test_a_past_score_that_survives_fails_the_build(world, monkeypatch):
+    builder = flights.blind_panel_lib("make_judge_packet")
+    source, out = str(world / "std/well"), str(world / "out")
+    monkeypatch.setattr(sys, "argv", ["builder", source, "--out", out])
+    assert builder.main() == 0
+    real = builder.redact
+    monkeypatch.setattr(builder, "redact", lambda *a: real(*a) + "\nIt had 54/100.\n")
+    assert builder.main() == 1
+
+
 def test_the_builders_own_edits_are_no_difference(tmp_path):
     builder = flights.blind_panel_lib("make_judge_packet")
     source, built = tmp_path / "s", tmp_path / "b"
