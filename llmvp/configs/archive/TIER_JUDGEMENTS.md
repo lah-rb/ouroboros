@@ -8041,9 +8041,38 @@ from the Mac's original staged tree, sha256 `e2b81084a76e…`, with a test.
 ## 2026-12-27 — FLIGHT 47, a validation of the sandboxed judge driver: the GUARDIAN over Inkling 2 Small, the morning's card again
 
 Not a placement. A judge run as its own headless Claude Code process in a sandbox that shows it only its packet
-(`dev/blind_panel/judge_cc/`), on the pair flown in flight 41 and in the prototype. The card: the GUARDIAN COMPLETES,
+(`dev/blind_panel/judge_cc/` that afternoon, `agent/tier/flight/` since), on the pair flown in flight 41 and in the
+prototype. The card: the GUARDIAN COMPLETES,
 Inkling BLOCKED at the winning step, gate ONLY the GUARDIAN and deciding, Delivery 2–2, Character 5–1 to Inkling,
 overall the GUARDIAN at "far", not CLOSE: every direction and nine margin steps of ten as the three subagent judges
 of round 2 wrote them. 131.7 seconds, 1.28 USD, `claude-opus-5-6`, no tool call outside the packet. Record:
-`dev/blind_panel/records/flight_20261227_judge_driver_validation.md`. How flights are dispatched is unchanged until
-the operator rules.
+`dev/blind_panel/records/flight_20261227_judge_driver_validation.md`.
+
+---
+
+## 2026-12-27 — FLIGHTS ARE A COMMAND, AND A JUDGE IS ITS OWN SANDBOXED PROCESS (operator's ruling)
+
+**The operator**, shown flight 47: "The cost you mention is worth the separation. If this could be merged into the
+tier function with options to specify the challenger, the standard (FLOOR, GUARDIAN, FRONTIER, etc), and the judging
+model that would be a win for consistancy. With what I see, I think it is right to switch and integrate in to the
+framework and instruction."
+
+**What changes for every flight after this entry.**
+- A flight is flown with `ouroboros.py tier flight prepare --challenger … --standard … --judge-model …`, the
+  expectation written into the flight's record, then `tier flight fly <flight>` (and `tier flight panel <flight>`
+  when a panel is owed). The command builds the packet, draws the side, writes the key, probes the sandbox, launches
+  both artifacts for the dispatcher to see, refuses to start a judge before the expectation is written, and reads
+  the card.
+- The judge is a headless Claude Code process in a sandbox that shows it its packet and the interpreter and nothing
+  else of the machine's user. Until this date it was a subagent of the dispatching session, which started with
+  that session's memory notes in its context (found on flight 41).
+- Each card's entry here names the judging model as the stream reported it.
+- The standards a flight can be flown against are in `dev/blind_panel/anchors/v2.0/standards.yaml`.
+
+**What does not change.** The rubric's card (v2.2), the tiers, the anchors, and the dispatcher's duty to write this
+file, LADDER.md and `records/` by hand. Judgements above this entry were made by subagent judges; none is re-opened
+on that ground (the memory index named no artifact and no title, and flight 47 gave the subagents' card).
+
+**A later idea of his, not started:** "At some point it would be interesting to develope an Ouroboros local judge
+flow attending to the same rubric and see how close some models work to claude, but I would characterize that as
+becoming more interesting work when a fast model demonstrates intellegence closer to opus 5.5."

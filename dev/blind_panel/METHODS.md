@@ -63,27 +63,67 @@ which is the direction people forget to check for.
    judges is the reliability signal; when three strangers name the same
    decisive defect, that is the finding.
 
-3a. **A JUDGE IS A FRESHLY SPAWNED SUBAGENT, NOT THE OPERATOR.** This is the
-   mechanism that makes TIER_RUBRIC §5's "the operator of a batch cannot judge
-   it" enforceable rather than aspirational. The operator has watched the arm
-   run and knows the model, the config, the degeneration events and the goal
-   counters — every single thing a judge is forbidden to see — and cannot
-   un-know them by resolving to be fair. Established 2026-07-31, after the
-   operator began playing arm 1's artifact personally and was stopped.
+3a. **A JUDGE IS ITS OWN PROCESS IN A SANDBOX, STARTED BY `ouroboros.py tier
+   flight` — NOT THE OPERATOR, AND NOT AN AGENT OF THE DISPATCHING SESSION.**
+   This is the mechanism that makes TIER_RUBRIC §5's "the operator of a batch
+   cannot judge it" enforceable rather than aspirational. The operator has
+   watched the arm run and knows the model, the config, the degeneration events
+   and the goal counters — every single thing a judge is forbidden to see — and
+   cannot un-know them by resolving to be fair. Established 2026-07-31, after
+   the operator began playing arm 1's artifact personally and was stopped. From
+   then until 2026-12-27 the judge was a subagent spawned by the dispatching
+   session.
 
-   Concretely, per judge:
-   - build a packet: `python make_judge_packet.py <staged>/armNN --out <packet>`
-   - spawn ONE subagent whose prompt contains the packet path, the protocol,
-     and an explicit wall: read ONLY inside the packet; do not read
-     `~/ouroboros-runs/`, the repo, `~/.lmstudio/`, any config, log or trace;
-     no git. Give each judge its OWN packet and its OWN scratch dir for play,
-     so mutated world state and save files cannot collide.
-   - the subagent's final message IS the record. It never sees another judge's
-     verdict, the operator's notes, the pre-registered expectation, or `observed`.
+   **Why the subagent was replaced (2026-12-27).** A judge of that day
+   disclosed that its session had opened with the dispatching session's memory
+   notes and repository status already in its context. A probe confirmed it
+   for every subagent that session could spawn (an index naming models and
+   past results), and that nothing the dispatcher did removed it. Twenty of the
+   day's twenty-seven judges also disclosed that their tool harness had saved
+   over-long output outside the packet. The walls were instructions, kept by
+   good behaviour. The operator, shown the first flight flown the new way: *"The
+   cost you mention is worth the separation. If this could be merged into the
+   tier function with options to specify the challenger, the standard (FLOOR,
+   GUARDIAN, FRONTIER, etc), and the judging model that would be a win for
+   consistancy. With what I see, I think it is right to switch and integrate
+   in to the framework and instruction."* A judge is now a headless Claude Code
+   process in a bubblewrap sandbox that shows it its packet and the
+   interpreter, and nothing else of the machine's user: not the repository, the
+   runs, the keys, the other packets or the dispatcher's working files.
+   `agent/tier/flight/README.md` says what the sandbox shows and hides, and
+   where its walls end (the judge can read the Claude Code sign-in, and can
+   reach the network and localhost). That first flight returned the card three
+   subagent judges had written on the same pair that morning
+   (`records/flight_20261227_judge_driver_validation.md`).
 
-   A subagent is blind in a way the operator cannot be: it has no fleet model
-   list, so even an identifier that survives the scan is usually meaningless to
-   it. That is a backstop, not a licence to skip the scan.
+   Concretely:
+   - `ouroboros.py tier flight prepare --challenger <run>:<arm> --standard
+     <guardian|floor|frontier|...> --judge-model <id>` numbers the flight,
+     builds both sides of the packet (a leak blocks it), draws the side, writes
+     the key outside the packet, fills the flight prompt, probes the sandbox's
+     walls, and launches both artifacts to show the dispatcher that each
+     starts. No judge starts. The standards are named in
+     `anchors/v2.0/standards.yaml`, the one place a role is tied to a directory.
+   - The dispatcher writes the pre-registered expectation into the flight's
+     record under the keys directory. `ouroboros.py tier flight fly <flight>`
+     refuses until it is written; then it runs the judge, reads its card and
+     prints it unblinded, and says what is owed: a panel (`tier flight panel
+     <flight>`: seats 2 and 3 in their own packets, the sides flipped, at the
+     same time), a halt for the operator on a split, or nothing.
+   - One packet a seat, always: a judge leaves save files and notes behind.
+   - The judge's final message IS the record. It is kept verbatim beside the
+     key with the run's own record: the exact model the stream reported, the
+     time, the tokens, any permission denial. A run that ends in a provider's
+     limit notice, an error, or a message with no card leaves a void marker and
+     no verdict. A judge never sees another judge's verdict, the dispatcher's
+     notes, the pre-registered expectation, or `observed`.
+   - The judging model is an option of the flight and never a default in code.
+     A judge of an artifact's own family carries TIER_RUBRIC §5's caveat on its
+     card.
+
+   The sandbox is the wall around the packet; the leak scan stays the backstop
+   for what is INSIDE it, and the repository record of a flight (LADDER.md,
+   TIER_JUDGEMENTS.md, `records/`) stays the dispatcher's own writing.
 
 3b. **Redactions must not read as defects.** Anything the packet rewrites to
    protect blinding must look like ordinary content. The workdir redaction
@@ -114,12 +154,14 @@ which is the direction people forget to check for.
    for every decisive finding, and the concrete furthest point reached.
 
 6a. **The flight prompt is a file, not a retype.** `FLIGHT_PROMPT.md` in this
-   directory is the canonical judge prompt; fill its placeholders and send it
-   verbatim. Prompts composed fresh per flight drift silently — the v2.0
+   directory is the canonical judge prompt; `tier flight prepare` fills its
+   placeholders into the packet, and the judge is told only to read that file. Prompts composed fresh per flight drift silently — the v2.0
    campaign's eight flights were prompted from chat and none of them carried
    the documentation change the rubric had already scheduled.
 
-7. **Unblind once, at the end**, after all judges report.
+7. **Unblind once, at the end**, after all judges report: `tier flight fly`
+   and `tier flight panel` print a card unblinded only when every seat they
+   started has reported.
 
 8. **RECORD THE RESULT — the run is not finished until this is done.** A verdict
    that lives only in a chat log or a RESULTS file is lost the moment the session

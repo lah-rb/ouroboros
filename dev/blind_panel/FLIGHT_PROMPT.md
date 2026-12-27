@@ -1,11 +1,11 @@
 # FLIGHT_PROMPT — the canonical blind comparative judge prompt
 
-Fill `{PACKET_ROOT}` and `{INTERPRETER}` and send the block below **verbatim** to one
-freshly spawned subagent (the current Opus, its exact model string recorded).
-`{INTERPRETER}` is the dispatching machine's root venv python: on the Mac
-`/Users/lah-rb/Repos/ouroboros/.venv/bin/python`, on the box
-`/home/lah-rb/Repos/ouroboros/.venv/bin/python` (it was hard-coded to the Mac's
-until the first box-run flight, 2026-12-03). Do not
+`ouroboros.py tier flight prepare` fills `{PACKET_ROOT}` and `{INTERPRETER}` (the python of
+the environment the command runs in) into the packet's `FLIGHT_PROMPT.txt`, and
+`tier flight fly` starts the judge as its own process in a sandbox, told only to
+read that file (METHODS.md 3a; until 2026-12-27 the block was sent to a freshly
+spawned subagent). The judging model is the flight's `--judge-model`, and the
+exact string its stream reports is kept in the run's record. Do not
 compose a flight prompt from memory: the v2.0 campaign's eight flights were
 prompted from chat, and every one of them silently omitted the documentation
 change `TIER_RUBRIC_v2.md` had already scheduled.
@@ -40,13 +40,10 @@ Sixteen prototype flights stand behind the wording (`~/tier_flights/keys/2026122
 `20261227_proto2.RECORD.md`); what the judges asked for beyond it, and the operator's rulings on each, are in the rubric's v2.2
 changelog entry.
 
-Build the two packets first, one per artifact:
-
-    python3 dev/blind_panel/make_judge_packet.py <staged>/alpha --out {PACKET_ROOT}/A
-    python3 dev/blind_panel/make_judge_packet.py <other>/alpha  --out {PACKET_ROOT}/B
-
-Keep the A/B key OUTSIDE the packet root, and vary which side the candidate
-sits on across flights — the assignment is also the position-bias check.
+`tier flight prepare` builds the two sides of the packet with
+`make_judge_packet.py`, draws the side the challenger sits on (the draw is also
+the position-bias check; a panel's later seats flip it) and writes the A/B key
+OUTSIDE the packet root, where no judge's sandbox can read it.
 
 ---
 

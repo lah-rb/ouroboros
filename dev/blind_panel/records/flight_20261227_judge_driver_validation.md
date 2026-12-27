@@ -3,8 +3,9 @@
 The operator, on judges that start with the dispatching session's memory in their context: "would scripting claude
 -p similar to how the claude bosses work or did you have a different direction in mind?" The direction taken is
 `claude -p` in the sandboxed form of the Claude Code build driver of 2026-12-19: a judge needs Bash, and it must
-not be able to see the repository. `dev/blind_panel/judge_cc/` (branch `judge-cc`) is that driver; its README has
-the method, the probe and the limits. This flight is its first real packet. **It places nothing, and it does not
+not be able to see the repository. `dev/blind_panel/judge_cc/` (branch `judge-cc`) was that driver when this flight
+flew; the same day it moved to `agent/tier/flight/` under the `tier flight` command, whose README has the method,
+the probe and the limits. This flight is its first real packet. **It places nothing, and it does not
 change how flights are dispatched: that is the operator's decision.**
 
 **The flight.** GUARDIAN (`anchors/v2.0/guardian-gptoss-20261219`) against Inkling 2 Small's artifact
@@ -59,3 +60,12 @@ It is ONE flight: it does not show how the driver behaves at a usage limit, with
 with several judges at once (two probes ran together; two judges have not). The limits in the driver's README
 stand, the first of them that the judge and any artifact code it runs can read the sign-in file with the network
 open.
+
+## What followed (the same day)
+
+The operator: "The cost you mention is worth the separation. If this could be merged into the tier function with
+options to specify the challenger, the standard (FLOOR, GUARDIAN, FRONTIER, etc), and the judging model that would
+be a win for consistancy. With what I see, I think it is right to switch and integrate in to the framework and
+instruction." The driver became `ouroboros.py tier flight prepare | fly | panel | show`; METHODS.md 3a, the flight
+prompt's preface and the rubric's section 6 say a judge is its own sandboxed process. This flight was run with the
+driver directly, by hand, before that command existed.

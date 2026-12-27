@@ -10,6 +10,22 @@ reference, not ladder members.
 
 ## Changelog
 
+- **v2.2 §rulings (2026-12-27) — a judge is its own process in a sandbox,
+  and a flight is a command.** A judge of that day disclosed that its session
+  had opened with the dispatcher's memory notes in its context, and most
+  disclosed output their tools had saved outside the packet: the walls of
+  METHODS.md 3a were instructions. The operator, shown one flight flown by a
+  headless process that can see only its packet: *"The cost you mention is
+  worth the separation. If this could be merged into the tier function with
+  options to specify the challenger, the standard (FLOOR, GUARDIAN, FRONTIER,
+  etc), and the judging model that would be a win for consistancy. With what
+  I see, I think it is right to switch and integrate in to the framework and
+  instruction."* `ouroboros.py tier flight` now prepares a flight (packet,
+  side, key, prompt, the sandbox's probe, a launch of both artifacts), refuses
+  to start a judge before the expectation is written (§9), runs each seat in
+  its own packet, and reads the card. Nothing about the card, the axes or a
+  tier changes, which is why the version does not move; §6 and METHODS.md 3a
+  say who a judge is.
 - **v2.2 (2026-12-27) — more specific, in the same form. The card: the main
   job and a gate line replace the completability class; a margin on every
   axis; what decided the overall. Ruled by the operator.**
@@ -478,7 +494,8 @@ epoch open. **Two in-ladder, one out-of-band:**
 
 Frontier caveats, stamped on every Frontier verdict:
 
-1. **Family bias.** Flight judges are Opus; same-family judges systematically
+1. **Family bias.** Flight judges have been Opus (the judging model is an
+   option of the flight since v2.2 and is recorded on every card); same-family judges systematically
    favour family outputs, and self-preference operates through style
    recognition, so blinding does not cure it. The tailwind's direction is
    known and recorded.
@@ -503,8 +520,8 @@ smoke → facts → **flight vs GUARDIAN (always first, every candidate)** →
 - **loser** (tier 2): flight vs **FLOOR** to separate low from near-boundary;
   optional nearest-neighbour flight only at a standing boundary.
 
-**Flights:** one blind judge (subagent, packet, read-wall — METHODS.md is the
-engine), plays both artifacts, records a premise line for each, then makes a
+**Flights:** one blind judge (its own process in a sandbox that shows it only
+its packet, started by `ouroboros.py tier flight` — METHODS.md is the engine), plays both artifacts, records a premise line for each, then makes a
 **forced choice on every axis of both panels** with a one-line justification
 each (per-axis ties forbidden), then an overall forced choice (overall tie
 allowed, recorded as a tied cluster).
