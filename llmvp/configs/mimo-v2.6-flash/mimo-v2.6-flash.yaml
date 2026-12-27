@@ -9,6 +9,15 @@
 # expert load is the pack's, so the GGUF serves only the ~6.5 GB of dense weights at load (checked on Pro that day:
 # stream gate identical and as fast with its GGUF read from one drive).
 #
+# A SINGLE COPY since 2026-12-27 (the operator: "Keep the packed Mimo flash weights, after all the set to unpack
+# them is built and ready, and delete the raw weights"). `llmvp.py --single-copy convert --free` wrote a trunk of
+# 6.5 GB (the dense weights, in the GGUF's own two parts) to /mnt/rockolmo2/mimo-v2.6-flash-rl-trunk, verified all
+# 47 layers of the pack against the GGUF, proved each shard could be rebuilt, and released the 167.4 GB of shards.
+# The pack is now the only copy of the experts; `model.path` below is the trunk. After it: `--single-copy check`
+# every file as recorded, and the stream gate on the trunk IDENTICAL, writing the text the whole GGUF wrote the day
+# before. The original shards come back byte for byte with `llmvp.py --single-copy unpack` (trunk + pack + the
+# headers kept in the pack), or from ggml-org/MiMo-V2.6-Flash-RL-GGUF at revision 1220766716ad.
+#
 # 47 MoE layers x 256 experts, 8 used; one slot 13.37 MB a layer (~300 MiB a card), 12.0 MiB per 1k context a card.
 # Measured 2026-12-03 on the October tree (dev/llama_bindings/RESULTS.md): 58 slots at 114,688 read 97.7 and
 # generate 13.05 tok/s exact; leans 0.5 / 1 / 2 generate 21.3 / 29.2 / 43.8 tok/s and cost +1.3 / +2.0 / +5.4 %
@@ -26,7 +35,7 @@ cache_strategy: windowed_batched
 model:
   name: "mimo-v2.6-flash"
   family: "mimo2"
-  path: /mnt/rockolmo2/mimo-v2.6-flash-rl/MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf  # read at load for the dense weights only: with a pack every expert load is the pack's
+  path: /mnt/rockolmo2/mimo-v2.6-flash-rl-trunk/MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf  # the TRUNK of a single copy (2026-12-27): the dense weights only; every expert load is the pack's, and the whole GGUF is no longer on disk
   n_ctx: 114688
   model_max_context: 1048576
   n_gpu_layers: -1
