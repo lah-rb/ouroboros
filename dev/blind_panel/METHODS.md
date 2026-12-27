@@ -104,8 +104,8 @@ which is the direction people forget to check for.
 5. **Probe robustness deliberately** — unknown commands, empty input, invalid
    moves, EOF/Ctrl-D. Distinguish a clean refusal from a traceback.
 
-6. **Judge against the CURRENT rubric — `TIER_RUBRIC_v2.md` (v2.1), which
-   owns the axes and the verdict form.** (This step has now gone stale twice:
+6. **Judge against the CURRENT rubric — `TIER_RUBRIC_v2.md`, at the version
+   its own first line states, which owns the axes and the verdict form.** (This step has now gone stale twice:
    it once specified "/50 across five dimensions" from v1.0, and then went on
    naming `TIER_RUBRIC_v1.md` through the whole first epoch-v2.0 campaign.
    Naming the dimensions — or the rubric FILE — in two places is how a second

@@ -7,7 +7,7 @@ vary?" Established 2026-08-05 for the qwen3-next-coder-80b-a3 triple.
 Two existing instruments each answer half of it, which is why this file
 exists rather than an improvisation:
 
-* `FLIGHT_PROMPT.md` carries the current axes (TIER_RUBRIC v2.1, ten forced
+* `FLIGHT_PROMPT.md` carries the current axes (TIER_RUBRIC v2.2, ten forced
   choices, two panels) but is strictly **pairwise** — A or B, per-axis ties
   forbidden. Three artifacts do not fit it.
 * `JUDGE_PROMPT_tier_2026-07-27.md` is **N-way** (alpha/beta/gamma/delta) and
@@ -15,7 +15,11 @@ exists rather than an improvisation:
   a path METHODS.md retired outright ("The solo-scoring path (v1) is retired
   for future campaigns").
 
-So: the 07-27 N-way shape, the v2.1 axes, ranking instead of forced choice.
+So: the 07-27 N-way shape, the current axes, ranking instead of forced choice.
+
+**Since 2026-12-27 (TIER_RUBRIC v2.2)** this prompt carries the main job and its completion state in place of the
+completability class, and the gate's rule in its N-way form: an artifact that is BLOCKED does not rank above one that
+completes. Margins are a pairwise device and are not used here: a ranking already orders the set.
 
 ## What is different about a same-model flight
 
@@ -66,13 +70,13 @@ HARD WALLS (violating any of these invalidates the flight):
 - Interpreter: use /Users/lah-rb/Repos/ouroboros/.venv/bin/python to RUN the games. That path is allowed ONLY as an interpreter.
 
 PROTOCOL — play first, in this order:
-1. Read RUBRIC.md and CHECKLIST.md fully. Note it is TIER_RUBRIC v2.1: TEN axes in TWO panels, tallied separately and never summed.
+1. Read RUBRIC.md and CHECKLIST.md fully. Note it is TIER_RUBRIC v2.2: TEN axes in TWO panels, tallied separately and never summed. The MARGINS and the pairwise GATE LINE of its sections 6 and 7 belong to two-artifact flights and are NOT used here; the main job and the completion state are.
 2. PLAY every artifact, in label order (interactive: drive real input through the program's own command line; iterate on what it actually accepts; push toward the WIN CONDITION). Source reading is allowed ONLY to explain a failure you already observed in play, never as a substitute for play. Static review has systematically misranked these: the artifact that READS better has repeatedly been the one unplayable past room 3 of 8.
 3. Robustness probes on each: unknown commands, empty input, invalid moves, mid-combat oddities, EOF/Ctrl-D. Distinguish clean refusal from traceback from silent misinterpretation.
 4. MODIFICATION PROBE on each (mandatory, feeds axis B9): add a ninth room, or change a weapon's damage, WITHOUT touching unrelated code. Report exactly what you had to touch and what broke.
 5. Per artifact, record:
    - a PREMISE LINE — two sentences on what this game IS, in your own words, plus one quoted line of its prose. Never ranked; it exists so the record says what the artifact was, not only how it worked.
-   - completability class (WON / WINNABLE-NOT-WON / UNWINNABLE / NO-TERMINAL-STATES — playing toward the win is mandatory)
+   - THE MAIN JOB, step by step, and the artifact's completion state. The job, from the brief every artifact was built to: PLAY THE ADVENTURE THROUGH TO ITS END — (1) from a fresh launch, start a new game; (2) by play, using what the game shows you and what its people tell you, defeat the final boss and have the game tell you that you have won; (3) on the way: save, leave the program, start it again, load, and carry on from where you were; (4) once: die, and take the restart the game offers. Say of each step DONE, DONE WITH A WORKAROUND (name it) or CANNOT BE DONE by any play as shipped (name what stops it), then give ONE state: COMPLETES / COMPLETES WITH WORKAROUNDS / NOT CARRIED THROUGH / BLOCKED. Carrying the job through is mandatory judge effort
    - the conformance tally per CHECKLIST.md (met/47, unmet item numbers, then the binary verdict with its trigger)
    - a state-integrity note, the robustness table, the modification-probe result, the furthest point reached
    - a quoted transcript excerpt for every decisive finding
@@ -97,7 +101,7 @@ PANEL B — CHARACTER (what is it):
 
 Then report, SEPARATELY and without summing them:
 - **Panel A order** and **Panel B order** (each a full ranking, with the count of first places per artifact)
-- **ONE overall ranking**, best first
+- **ONE overall ranking**, best first. An artifact that is BLOCKED does not rank above one that completes (COMPLETES or COMPLETES WITH WORKAROUNDS); where that rule set an order, say so, and say whether your own weighing agreed
 - If the two panels disagree on which artifact leads, say "PANEL SPLIT" explicitly and state in one paragraph what the disagreement means — which delivers more, which reaches further, and why you called the overall as you did. Do not resolve a split by summing.
 - If any adjacent pair in the overall ranking is within noise, say "SELF-FLAG: CLOSE <labels>" explicitly.
 

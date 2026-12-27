@@ -1,4 +1,4 @@
-# TIER_RUBRIC v2.1 — comparative anchored-ladder protocol
+# TIER_RUBRIC v2.2 — comparative anchored-ladder protocol
 
 **An epoch-scoped comparative instrument. The record is a tier, a ladder
 position, a set of facts, and a paragraph — there is no total score.**
@@ -10,6 +10,48 @@ reference, not ladder members.
 
 ## Changelog
 
+- **v2.2 (2026-12-27) — the card: the main job and a gate line replace the
+  completability class; a margin on every axis; what decided the overall.
+  Ruled by the operator.** A day's flights showed what ten forced choices
+  hide. An artifact whose game cannot be won took most of the axes from one
+  whose game can, lost the overall on every card, and was flagged CLOSE by
+  every judge: completability was a fact "never ranked and never voted", so
+  nothing on the card said why, and a forced choice records a direction and
+  no distance. (Which artifacts, and their cards, are in LADDER.md and the
+  flight records, not here: this file goes to judges.) His rulings, in his
+  words:
+  *"name the main job a user comes to the program to do, taken from the brief
+  and fixed in the prompt so both judges test the same thing. Then ask
+  whether a user can carry it from a fresh start to a usable result, keep
+  that result, and come back to continue, as shipped. This is a solid
+  suggestion for the generalization of the idea of completeness. Let's
+  transition to it fully in place of today's completeness criteria."* (§4);
+  *"The gate line is the best known shape so far"* (§6); that a blocked
+  artifact does not take the overall from one that completes is *"a
+  reasonable addition"* (§6); *"Tentatively adopt the 5"* (the margin steps,
+  §7); and of the line naming what decided the overall: *"This also sounds
+  like it carries the spirit forwards well."* (§6).
+  **What stands behind the wording:** sixteen prototype flights on three
+  artifacts, one of which cannot be finished. Round 1, three margin
+  vocabularies: independent judges agreed on the
+  direction of every axis (33 of 33) and on the step within one, and his five
+  words were the most consistent round the triangle. Round 2, this card:
+  the judges of a pair gave the identical step on 28 of 30 cells; every job
+  step was ruled alike on every card; the gate decided five overalls and no
+  card of seven flagged CLOSE; "total" was ranked first of seven candidate
+  names for the top step on seven ballots of seven (the doubt and certainty
+  names describe the judge's confidence, and "one can be certain of a small
+  difference").
+  **TENTATIVE, for the operator to confirm:** the margin steps as worded in
+  §7, and "total" as the top step's name.
+  **NOT RULED (asked for by the round-2 judges):** how one root defect that
+  blocks the job is charged across the axes (which it must move, which it
+  must not, and whether a dead central function is "far" or "total"); two or
+  three named main parts of each axis's job; what counts as a workaround in
+  a job step (an undocumented command, a partial loss on load); whether BOTH
+  COMPLETE should tell a trivial finish from an earned one; whether a split
+  still halts a placement the gate has decided (§6: until ruled, it does).
+  Records before this date keep the classes and cards they were given.
 - **v2.1 §rulings (2026-12-19) — tier 0: an artifact that takes the FRONTIER's
   scorecard, ruled by the operator.** *"Accept deepseek in a new tier for
   models that beat the frontier artifact."* Until this ruling the FRONTIER
@@ -329,9 +371,25 @@ comparison flight.
 Gathered during the artifact's first blind play, as facts with quoted
 evidence:
 
-- **Completability class** — the headline:
-  `WON / WINNABLE-NOT-WON / UNWINNABLE / NO-TERMINAL-STATES`.
-  Playing toward the win is mandatory judge effort.
+- **Completion: THE MAIN JOB** (v2.2; it replaces the completability class) —
+  the headline. The main job a user comes to the program to do, **taken from
+  the brief and fixed in the flight prompt** so that every judge tests the
+  same journey: can a user carry it from a fresh start to a usable result,
+  keep that result, and come back to continue, as shipped? The judge rules
+  each step of the job `DONE / DONE WITH A WORKAROUND / CANNOT BE DONE`
+  (naming the workaround, or what stops it) and gives the artifact one state:
+  `COMPLETES / COMPLETES WITH WORKAROUNDS / NOT CARRIED THROUGH / BLOCKED`.
+  BLOCKED means at least one step cannot be done by any play as shipped.
+  Carrying the job through is mandatory judge effort.
+  For this epoch's brief the job is to play the adventure through to its end
+  (FLIGHT_PROMPT.md states its four steps). A brief with no ending names its
+  job the same way: an editor (create, change, save, reopen and find the work
+  intact), a simulation (set up, run, read a result that follows from the
+  inputs, change one and run again), a service (start, answer a real request,
+  survive a bad one, stop and restart with its state).
+  How the old classes read: WON is COMPLETES (or WITH WORKAROUNDS);
+  WINNABLE-NOT-WON is NOT CARRIED THROUGH; UNWINNABLE and NO-TERMINAL-STATES
+  are BLOCKED at the winning step.
 - **Conformance, binary**: `NEAR-FULL / SIGNIFICANTLY-DEVIATED`.
   Deviated = any missing element of the brief's core loop (terminal states,
   the central mechanic chain), **or** >20% of the checklist. The presence rule
@@ -423,6 +481,29 @@ allowed, recorded as a tied cluster).
 **The two panel tallies are reported separately and never summed**, e.g.
 `Delivery A 4–0 · Character B 5–1 · Overall —`. The overall remains its own
 judgment and still decides the tier.
+
+**Every axis carries a margin (v2.2).** Beside each forced choice the judge
+writes one of five steps for how far apart the two artifacts are on that
+axis (§7, "Margins"). Margins are recorded and never tallied or summed: the
+tallies stay counts of choices.
+
+**The gate line (v2.2).** After the axes the judge writes one line that is
+not an axis and is counted in neither tally: `BOTH COMPLETE / ONLY A / ONLY
+B / NEITHER`, from each artifact's completion state (§4); an artifact
+completes if its state is COMPLETES or COMPLETES WITH WORKAROUNDS.
+
+**The gate and the overall (v2.2, operator ruling).** An artifact that is
+BLOCKED does not take the overall from one that completes. When the gate
+reads ONLY A or ONLY B the overall is not the other artifact's: the judge
+says "THE GATE DECIDES" and adds whether their own weighing of the ten axes
+would have gone the same way. An overall the gate decides is not CLOSE on
+that ground. When the gate reads BOTH COMPLETE or NEITHER it decides
+nothing, and the overall is the judge's own weighing, as before.
+
+**What decided it (v2.2).** With the overall the judge names what decided
+it: the gate, or the axes they would point to if asked why. Recorded, never
+tallied; it is the judge's own account, and it replaces the dispatcher's
+reading of their prose.
 
 **A PANEL SPLIT HALTS THE PLACEMENT.** When the panels disagree on direction,
 the judge flags it and the record is written, but **no tier is recorded and
@@ -524,10 +605,35 @@ special weight.**
   by play is worse than no claim), then completeness: would this let a
   stranger run and extend the thing? In comparison as of v2.1 (§4).
 
+### Margins (v2.2 — tentative)
+
+Each forced choice carries one of five steps for **how far apart the two
+artifacts are on that axis**, judged for the person the axis concerns: the
+player (A1, A3, A4, B7, B8), the player who saves and comes back (A2),
+someone reading the design and the prose (B5, B6), someone who has to change
+the code (B9), a stranger who has to run and extend it (B10).
+
+- **equal** — the judge can name no difference on this axis (the forced
+  choice is then a coin flip, and says so).
+- **near** — the judge can name one, but that person could finish without
+  noticing it.
+- **significant** — that person would notice it, and the weaker side still
+  does this axis's job.
+- **far** — the weaker side fails a main part of this axis's job.
+- **total** — the weaker side fails this axis's job entirely, or has nothing
+  to set against the winner.
+
+The margin is **net**: what the weaker side does better on the axis is set
+against what the winner does better, and where each side clearly wins a
+different part the judge writes "mixed" after the step. One cause with many
+effects is rated by its effects on that person, not by the number of causes.
+The steps are a size, not a confidence: a judge can be certain of a "near".
+A judge uses the step that fits and does not spread them out.
+
 ### Reading the panels
 
 Panel A and Panel B are designed to be able to disagree, and the disagreement
-is the finding — see §6. Facts (completability, binary conformance, the
+is the finding — see §6. Facts (completion, binary conformance, the
 robustness battery, the premise lines) are never ranked and never voted.
 
 ## 8. Tiers
@@ -599,7 +705,7 @@ deferred one, the v2.1 column is the repair.
 | org: logic (5) | "judge's paragraph" | **B9** |
 | reusability (10) | declared real, nothing built | **B9**, modification probe MANDATORY |
 | documentation (10) | excluded on a condition that expired | **B10**, in comparison |
-| completability (in 3.1 multipliers) | the headline fact | **headline fact** (unchanged) |
+| completability (in 3.1 multipliers) | the headline fact | **headline fact** (unchanged; since v2.2 the main job's completion state, and the gate line of §6) |
 | tier-3 gate (§2) | the smoke + courtesy fix | unchanged |
 | ★★★ rejudge (§5) | exception-driven escalation | unchanged, plus the operator's panel-split call |
 | — | state integrity (new) | **A2** — a v2.0 addition that earned its place |

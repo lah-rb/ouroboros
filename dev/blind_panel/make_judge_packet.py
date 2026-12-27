@@ -195,7 +195,8 @@ produced here would be invented, and invented numbers read as data later.
 So return the **§4 facts pass**, which is single-artifact by design:
 
 - premise line, in one sentence, with a quoted phrase
-- completability class, and the exact point play stops
+- the main job of RUBRIC.md section 4, step by step (done / done with a workaround / cannot
+  be done), the completion state, and the exact point play stops
 - conformance tally against CHECKLIST.md, unmet items listed by number
 - state integrity: does a save round-trip
 - attribution label per finding (model-innate | interaction | framework)
