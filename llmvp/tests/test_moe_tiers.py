@@ -491,6 +491,14 @@ def test_an_unreadable_header_is_the_loaders_to_refuse(tmp_path):
 
 # ── the rows of logits a context is made for ─────────────────────────────────
 
+#: a streamed model read in large micro-batches: where the logits of a whole micro-batch cost a card slots
+STREAMED_4096 = {
+    "n_batch": 4096,
+    "n_ubatch": 4096,
+    "moe_stream": True,
+    "moe_stream_slots": 4,
+}
+
 
 @pytest.mark.parametrize(
     "seats, spec, want",
@@ -500,12 +508,27 @@ def test_a_context_is_made_for_the_logits_its_seats_ask_for(monkeypatch, seats, 
     """At 0 llama.cpp reserves the logits of a whole micro-batch on the card with the output layer; a decode that asks for more
     than was stated aborts the process, and one never asks for less than a row a sequence.
     """
-    be = B.LlamaCppBackend(make_config(model_extra={"n_batch": 4096, "n_ubatch": 4096}))
+    be = B.LlamaCppBackend(make_config(model_extra=STREAMED_4096))
     for k, v in spec.items():
         monkeypatch.setattr(be.config.model, k, v)
     monkeypatch.setattr(be, "_pool_size", seats)
     monkeypatch.setattr(be, "_batched_seq_map", lambda: SimpleNamespace(n_seq_max=seats + 16))  # fmt: skip
     assert be._load_options()[1]["n_outputs_max"] == want
+
+
+def test_a_model_that_is_not_streamed_keeps_llama_cpps_own_logit_rows(monkeypatch):
+    """Stated for every model at first (2026-12-26), it took 2 GiB of card from one that never asked: Inkling 2 Mini's
+    config boots on the rig BECAUSE its parallel compute buffers do not fit (llama.cpp then retries without pipeline
+    parallelism, "the intended path" in that config's own words). With fewer logit rows they fit, the retry never came,
+    its drafter found no room and the server aborted on the card (the parity gate, the same evening). A model with
+    no streamed experts has no slots to win the memory for, and its config's memory table was measured as it loads.
+    """
+    be = B.LlamaCppBackend(make_config(model_extra={"n_batch": 4096, "n_ubatch": 4096}))
+    monkeypatch.setattr(be.config.model, "speculative_type", "dflash")
+    monkeypatch.setattr(be.config.model, "speculative_n_max", 2)
+    monkeypatch.setattr(be, "_pool_size", 12)
+    monkeypatch.setattr(be, "_batched_seq_map", lambda: SimpleNamespace(n_seq_max=28))
+    assert be._load_options()[1]["n_outputs_max"] == 0
 
 
 @pytest.mark.parametrize("off", [{"prompt_cards": 2}, {"prompt_sum_ordered": 1}], ids=["cards", "sum"])  # fmt: skip
