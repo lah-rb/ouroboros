@@ -311,6 +311,11 @@ KNOBS: dict[str, Knob] = {
         str, "~/tier_flights", MACHINE,
         "Where the judging flights' packets and keys/ live; `mission clean` searches the keys.",
     ),
+    "OUROBOROS_TIER_STANDARDS": _k(
+        str, None, MACHINE,
+        "The YAML file naming the standards `tier flight` flies against; unset = "
+        "dev/blind_panel/anchors/v2.0/standards.yaml.",
+    ),
     "OURO_LLMVP": _k(
         str, None, MACHINE, "The LLMVP GraphQL endpoint the benchmark adapters use; unset = the agent's default."
     ),

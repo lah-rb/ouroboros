@@ -4,6 +4,7 @@
     tier status
     tier judge continue | stop      # answer an inspection of an arm past its wall
     tier skip | stop | force-stop
+    tier flight prepare | fly | panel | show    # a blind flight: agent/tier/flight/cli.py
 
 `run` DETACHES by default. A tier batch outlives the session that started it —
 the 2026-07-29 batch ran eleven hours — and a background job started from an
@@ -188,7 +189,7 @@ def cmd_tier(args) -> None:
     else:
         print(
             "usage: ouroboros.py tier "
-            "{run,status,list,judge,extend,pause,resume,skip,stop,force-stop}"
+            "{run,status,list,judge,extend,pause,resume,skip,stop,force-stop,flight}"
         )
 
 

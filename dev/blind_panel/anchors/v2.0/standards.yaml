@@ -1,0 +1,28 @@
+# The standards a blind flight can be flown against: what `ouroboros.py tier flight prepare --standard` accepts.
+#
+# directory  the artifact, beside this file (or an absolute path)
+# config     the model that made it, as the packet's leak scan must know it: its own name blocks the packet
+#
+# The three anchor roles name the directories LADDER.md's "Anchors" table gives as current
+# (tests/test_tier_flight.py holds the two together). Retiring an anchor changes both.
+
+guardian:
+  directory: guardian-gptoss-20261219
+  config: gpt-oss-120b-a5
+floor:
+  directory: floor-devstral-20260820
+  config: devstral-2-small-24b
+frontier:
+  directory: frontier-sonnet-20260803
+  config: claude-sonnet-5
+
+# Perspective, not anchors: a flight against one gates no tier and moves no ladder row (../../frontier_cc/README.md).
+cc-haiku55:
+  directory: frontier-candidate-cc-haiku55-20261219
+  config: claude-haiku-5-5
+cc-sonnet55:
+  directory: frontier-candidate-cc-sonnet55-20261219
+  config: claude-sonnet-5-5
+cc-opus55:
+  directory: frontier-candidate-cc-opus55-20261219
+  config: claude-opus-5-5

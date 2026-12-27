@@ -1175,6 +1175,72 @@ def build_parser() -> argparse.ArgumentParser:
     for tier_leaf in _subparsers(tier_parser).values():
         _leaf(tier_leaf, "agent.tier.cli:cmd_tier")
 
+    # A blind flight (agent/tier/flight/README.md). Not `tier judge`, which
+    # answers an inspection. Preparing and flying are two commands because the
+    # dispatcher's expectation is written between them.
+    from agent.tier.flight import DEFAULT_BUDGET_USD, DEFAULT_WALL
+
+    tier_flight = tier_sub.add_parser(
+        "flight", help="Fly an artifact blind against a standard, before a judge"
+    )
+    flight_sub = _group(tier_flight, "flight_command")
+    flight_prepare = flight_sub.add_parser(
+        "prepare", help="Build the packets, show how each side starts; no judge"
+    )
+    flight_prepare.add_argument(
+        "--challenger",
+        required=True,
+        help="<run>:<arm> of a tier run, a staged/armNN path, another artifact's "
+        "directory (with --challenger-config), or a standard's name",
+    )
+    flight_prepare.add_argument(
+        "--standard",
+        required=True,
+        help="guardian, floor, frontier, or another role of the standards file",
+    )
+    flight_prepare.add_argument(
+        "--judge-model", required=True, metavar="ID", help="The judging Claude model"
+    )
+    flight_prepare.add_argument(
+        "--challenger-config",
+        metavar="NAME",
+        help="The model that made the challenger, when no run manifest says",
+    )
+    flight_prepare.add_argument(
+        "--side", choices=("A", "B"), help="The challenger's side (default: drawn)"
+    )
+    flight_prepare.add_argument(
+        "--seats", type=int, choices=(1, 3), default=1, help="Judges (default: 1)"
+    )
+    flight_prepare.add_argument(
+        "--budget",
+        type=float,
+        default=DEFAULT_BUDGET_USD,
+        metavar="USD",
+        help="Cap per judge, at list price (default: %(default)s)",
+    )
+    flight_prepare.add_argument(
+        "--wall",
+        default=DEFAULT_WALL,
+        help="Limit per judge: 90s, 10m, 3h (default: %(default)s)",
+    )
+    flight_fly = flight_sub.add_parser(
+        "fly", help="Run the prepared judges, once the expectation is written"
+    )
+    flight_panel = flight_sub.add_parser(
+        "panel", help="Seat judges 2 and 3 on a CLOSE flight, or replace a void one"
+    )
+    flight_panel.add_argument(
+        "--because",
+        metavar="REASON",
+        help="Why a panel is owed when the judge did not flag CLOSE",
+    )
+    flight_show = flight_sub.add_parser("show", help="Print the cards again")
+    for flight_verb in (flight_fly, flight_panel, flight_show):
+        flight_verb.add_argument("flight", help="The flight's name")
+    for flight_leaf in _subparsers(tier_flight).values():
+        _leaf(flight_leaf, "agent.tier.flight.cli:cmd_flight")
+
     # ── mission subcommand ────────────────────────────────────────
     mission_parser = subparsers.add_parser("mission", help="Mission management")
     mission_sub = _group(mission_parser, "mission_command")
