@@ -605,6 +605,17 @@ def _weights_outside_experiments(root, llmvp, monkeypatch):
     (llmvp / PLACEMENT).write_text(_placement(mode="weights"))
 
 
+def _from_a_member_file(root, llmvp, monkeypatch):
+    _edit(
+        root / SPLIT,
+        _set(
+            "model",
+            "moe_stream_split_member_models",
+            value=["/models/mimo.b17072674360.0123456789ab.member.gguf"],
+        ),
+    )
+
+
 def _follows(**keys):
     """The set follows, as a split's does unless told not to, on a placement with ``keys`` over the example's."""
     return lambda root, llmvp, monkeypatch: (llmvp / PLACEMENT).write_text(
@@ -677,6 +688,11 @@ R5_MUTANTS = [
         "names 100.64.0.1, neither private nor link-local",
     ),
     (
+        "member_file",
+        _from_a_member_file,
+        f"a member runs from the member file mimo.b17072674360.0123456789ab.member.gguf, and the placement file {PLACEMENT} has no files",
+    ),
+    (
         "weights_mode",
         _weights_outside_experiments,
         f"model.moe_stream_split is 'weights', a measurement, in {SPLIT}",
@@ -713,6 +729,17 @@ def test_r5_asks_a_fixed_set_for_no_table(tmp_path, monkeypatch):
     root = _split_catalog(tmp_path, monkeypatch)
     _follows(follow=None)(root, tmp_path / "llmvp", monkeypatch)
     _edit(root / SPLIT, _set("model", "moe_stream_split_follow", value=False))
+    assert check_catalog(root) == []
+
+
+def test_r5_takes_a_member_file_whose_placement_says_what_it_holds(
+    tmp_path, monkeypatch
+):
+    root = _split_catalog(tmp_path, monkeypatch)
+    _from_a_member_file(root, tmp_path / "llmvp", monkeypatch)
+    (tmp_path / "llmvp" / PLACEMENT).write_text(
+        _placement(files=[{"member": 0, "layers": {"3": [1]}}])
+    )
     assert check_catalog(root) == []
 
 
