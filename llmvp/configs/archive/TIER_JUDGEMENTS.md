@@ -7978,3 +7978,31 @@ won and keep their tiers; the rows not re-flown still rest on the retired anchor
 **What he asked next.** "I am now suspiscious of inkling having taken the frontier axis as reported earlier. Can
 you refly that artifact against the frontier and compare the original results to the new flight results?" Flight
 45, recorded below.
+
+---
+
+## 2026-12-27 — FLIGHT 45: Inkling 2 Small's artifact against the FRONTIER again. The same card as flight 13, axis for axis
+
+**The operator:** "I am now suspiscious of inkling having taken the frontier axis as reported earlier. Can you refly
+that artifact against the frontier and compare the original results to the new flight results?"
+
+**The flight.** The same two trees as flight 13 (both packet directories compare equal to that packet's), the sides
+flipped, one blind Opus judge (Opus 5.6 now, `claude-opus-5-5` then), the canonical prompt (one wall added since),
+the expectation written before dispatch (the identical card: ~35 %).
+
+**The card. OVERALL: the FRONTIER. Delivery 3–1 · Character 4–2. No PANEL SPLIT, no CLOSE flag.** Inkling took A3
+robustness, B6 imagination and B9 workability, the three it took on 2026-12-18, with the same reasons and the same
+"narrow" on B9. Ten votes of ten agree between the two flights. Inkling's game UNWINNABLE, the FRONTIER's WON, both
+47/47, both times.
+
+**What the agreement is worth.** The second judge's context held this model's earlier tallies (the memory index
+every judge of the dispatching session carries: "lost to the FRONTIER 1-3 / 2-4"), so the tallies alone are not a
+clean replication; the index names no axis, and 1–3 / 2–4 can be made in sixty ways, of which the judge returned
+the first judge's. The facts under A3 and B9 were reproduced by the dispatcher on copies, with no judge: the
+record has them. So the report of 2026-12-18 stands.
+
+**What it means beside flight 41.** The three axes are properties a game can have while no fight in it can end.
+An axis from the FRONTIER says nothing about completability; the GUARDIAN panel turned on completability alone.
+
+**Nothing moves.** Record: `dev/blind_panel/records/flight_20261227_inkling_vs_frontier_reflight.md`; LADDER.md has
+the row in the FRONTIER scorecard table.
