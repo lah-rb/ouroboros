@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import random
 import re
+import struct
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +38,113 @@ import pytest
 from core import model_registry  # noqa: F401
 from core.config import SPLIT_LISTEN, Config, get_config, set_config
 from inference import llama_compat
+
+# ── a small GGUF with MXFP4 experts (test_single_copy.py, test_member_file.py) ──
+
+F32, MXFP4 = 0, 39
+N_EXPERT = 8
+
+
+def toy_string(x: str) -> bytes:
+    return struct.pack("<Q", len(x)) + x.encode()
+
+
+def write_toy_gguf(
+    path: Path,
+    kvs: list[bytes],
+    tensors: list[tuple],
+    align: int = 32,
+    pad: bytes = b"\0",
+) -> None:
+    """tensors: (name, ggml type, ne, bytes); ``pad`` fills what lies between two of them."""
+    infos, data = b"", b""
+    if align != 32:
+        kvs = [*kvs, toy_string("general.alignment") + struct.pack("<II", 4, align)]
+    for name, kind, ne, body in tensors:
+        infos += toy_string(name) + struct.pack(f"<I{len(ne)}Q", len(ne), *ne)
+        infos += struct.pack("<IQ", kind, len(data))
+        data += body + pad * (-len(body) % align)
+    head = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kvs))
+    head += b"".join(kvs) + infos
+    path.write_bytes(head + b"\0" * (-len(head) % align) + data)
+
+
+def toy_experts(
+    rng: random.Random, layer: int, which: str, kind: int = MXFP4, n_ff: int = 256
+) -> tuple:
+    # n_ff x 32 weights an expert, the feed-forward width where each weight has it: down's rows, gate's and up's columns
+    ne = (n_ff, 32, N_EXPERT) if which == "down" else (32, n_ff, N_EXPERT)
+    body = b"".join(
+        bytes([rng.choice((120, 121, 122))]) + rng.randbytes(16)
+        for _ in range(n_ff * N_EXPERT)
+    )
+    return f"blk.{layer}.ffn_{which}_exps.weight", kind, ne, body
+
+
+def toy_dense(rng: random.Random, name: str, n: int) -> tuple:
+    return name, F32, (n,), rng.randbytes(4 * n)
+
+
+def make_toy_moe(
+    root: Path,
+    kind: int = MXFP4,
+    n_ff: int = 256,
+    dense_last: bool = False,
+    keys: dict | None = None,
+    **layout,
+) -> Path:
+    """A mixture-of-experts model of a few KB in three shards, with 8 experts in each of 4 layers; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3. ``dense_last``: every expert before every
+    always-on tensor, as Kimi K3.1 Pro has it, so that two shards hold no always-on tensor at all. ``keys``: numbers
+    under the model's own architecture.
+    """
+    rng = random.Random(5)
+    root.mkdir(parents=True)
+    e = lambda layer, which: toy_experts(rng, layer, which, kind, n_ff)  # noqa: E731
+    shards = [
+        [
+            toy_dense(rng, "token_embd.weight", 50),
+            *(e(0, w) for w in ("down", "gate", "up")),
+            toy_dense(rng, "blk.0.attn_norm.weight", 7),
+            e(1, "down"),
+        ],
+        [
+            e(1, "gate"),
+            e(1, "up"),
+            toy_dense(rng, "blk.1.ffn_gate_inp.weight", 9),
+            *(e(2, w) for w in ("down", "gate", "up")),
+            e(3, "down"),
+            e(3, "gate"),
+        ],
+        [e(3, "up"), toy_dense(rng, "output.weight", 33)],
+    ]
+    if dense_last:
+        dense = [t for s in shards for t in s if "_exps." not in t[0]]
+        shards = [[t for t in s if "_exps." in t[0]] for s in shards]
+        shards[-1] += dense
+    for i, tensors in enumerate(shards):
+        kvs = [toy_string("split.no") + struct.pack("<IH", 2, i)]
+        kvs += [toy_string("split.count") + struct.pack("<IH", 2, 3)]
+        if i == 0:
+            kvs += [
+                toy_string("general.architecture")
+                + struct.pack("<I", 8)
+                + toy_string("toy")
+            ]
+            kvs += [
+                toy_string(f"toy.{k}") + struct.pack("<II", 4, v)
+                for k, v in (keys or {}).items()
+            ]
+        write_toy_gguf(root / f"toy-{i + 1:05d}-of-00003.gguf", kvs, tensors, **layout)
+    return root / "toy-00001-of-00003.gguf"
+
+
+@pytest.fixture(scope="session")
+def encoder(tmp_path_factory) -> Path:
+    exe = tmp_path_factory.mktemp("moe_pack") / "moe_pack"
+    src = Path(__file__).resolve().parents[1] / "onboarding" / "moe_pack.cpp"
+    subprocess.run(["g++", "-O1", "-std=c++17", "-o", exe, src, "-lpthread"], check=True)  # fmt: skip
+    return exe
+
 
 #: What cache_strategy batched (the full profile) needs on the model
 #: (core/config.py's validator).

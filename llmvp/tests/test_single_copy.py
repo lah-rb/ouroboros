@@ -28,6 +28,8 @@ import pytest
 LLMVP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LLMVP))
 
+from conftest import make_toy_moe as make_model  # noqa: E402
+
 from inference import gguf_sizes  # noqa: E402
 from onboarding import expert_pack, single_copy  # noqa: E402
 from onboarding.gguf_geometry import read_kv  # noqa: E402
@@ -36,96 +38,6 @@ from onboarding.single_copy import Refused, ShardState  # noqa: E402
 pytestmark = pytest.mark.skipif(
     shutil.which("g++") is None, reason="the encoder needs g++"
 )
-
-F32, MXFP4 = 0, 39
-N_EXPERT = 8
-
-
-def _s(x: str) -> bytes:
-    return struct.pack("<Q", len(x)) + x.encode()
-
-
-def _gguf(
-    path: Path,
-    kvs: list[bytes],
-    tensors: list[tuple],
-    align: int = 32,
-    pad: bytes = b"\0",
-) -> None:
-    """tensors: (name, ggml type, ne, bytes); ``pad`` fills what lies between two of them."""
-    infos, data = b"", b""
-    if align != 32:
-        kvs = [*kvs, _s("general.alignment") + struct.pack("<II", 4, align)]
-    for name, kind, ne, body in tensors:
-        infos += _s(name) + struct.pack(f"<I{len(ne)}Q", len(ne), *ne)
-        infos += struct.pack("<IQ", kind, len(data))
-        data += body + pad * (-len(body) % align)
-    head = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kvs))
-    head += b"".join(kvs) + infos
-    path.write_bytes(head + b"\0" * (-len(head) % align) + data)
-
-
-def _exps(
-    rng: random.Random, layer: int, which: str, kind: int = MXFP4, n_ff: int = 256
-) -> tuple:
-    # n_ff x 32 weights an expert, the feed-forward width where each weight has it: down's rows, gate's and up's columns
-    ne = (n_ff, 32, N_EXPERT) if which == "down" else (32, n_ff, N_EXPERT)
-    body = b"".join(
-        bytes([rng.choice((120, 121, 122))]) + rng.randbytes(16)
-        for _ in range(n_ff * N_EXPERT)
-    )
-    return f"blk.{layer}.ffn_{which}_exps.weight", kind, ne, body
-
-
-def _dense(rng: random.Random, name: str, n: int) -> tuple:
-    return name, F32, (n,), rng.randbytes(4 * n)
-
-
-def make_model(
-    root: Path, kind: int = MXFP4, n_ff: int = 256, dense_last: bool = False, **layout
-) -> Path:
-    """Three shards; layer 1 spans shards 1 and 2, layer 3 shards 2 and 3. ``dense_last``: every expert before every
-    always-on tensor, as Kimi K3.1 Pro has it, so that two shards hold no always-on tensor at all.
-    """
-    rng = random.Random(5)
-    root.mkdir(parents=True)
-    e = lambda layer, which: _exps(rng, layer, which, kind, n_ff)  # noqa: E731
-    shards = [
-        [
-            _dense(rng, "token_embd.weight", 50),
-            *(e(0, w) for w in ("down", "gate", "up")),
-            _dense(rng, "blk.0.attn_norm.weight", 7),
-            e(1, "down"),
-        ],
-        [
-            e(1, "gate"),
-            e(1, "up"),
-            _dense(rng, "blk.1.ffn_gate_inp.weight", 9),
-            *(e(2, w) for w in ("down", "gate", "up")),
-            e(3, "down"),
-            e(3, "gate"),
-        ],
-        [e(3, "up"), _dense(rng, "output.weight", 33)],
-    ]
-    if dense_last:
-        dense = [t for s in shards for t in s if "_exps." not in t[0]]
-        shards = [[t for t in s if "_exps." in t[0]] for s in shards]
-        shards[-1] += dense
-    for i, tensors in enumerate(shards):
-        kvs = [_s("split.no") + struct.pack("<IH", 2, i)]
-        kvs += [_s("split.count") + struct.pack("<IH", 2, 3)]
-        if i == 0:
-            kvs += [_s("general.architecture") + struct.pack("<I", 8) + _s("toy")]
-        _gguf(root / f"toy-{i + 1:05d}-of-00003.gguf", kvs, tensors, **layout)
-    return root / "toy-00001-of-00003.gguf"
-
-
-@pytest.fixture(scope="session")
-def encoder(tmp_path_factory) -> Path:
-    exe = tmp_path_factory.mktemp("moe_pack") / "moe_pack"
-    src = LLMVP / "onboarding" / "moe_pack.cpp"
-    subprocess.run(["g++", "-O1", "-std=c++17", "-o", exe, src, "-lpthread"], check=True)  # fmt: skip
-    return exe
 
 
 @pytest.fixture
