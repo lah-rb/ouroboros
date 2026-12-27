@@ -7878,3 +7878,46 @@ provisional and stays so, and it takes no league position (`dev/blind_panel/LADD
 
 **What stays.** The configs (`llmvp/configs/glm-5.3/`), as the record of the onboarding; the tree's `glm-dsa`
 architecture; the chat template; the flights' records and keys.
+
+---
+
+## 2026-12-27 — FLIGHT 38, anchor against anchor: the GUARDIAN of 2026-12-19 takes no axis from the FRONTIER (Delivery 0–4 · Character 0–6, one judge, not close)
+
+**The operator:** "Has the modern guardian been flown against the frontier artifact? If not we should fly it with
+opus 5.6 as the judge. I expect it to win very few catagories if any. Depending on the results, it could make
+interpreting models that score a catagory win against the frontier more justified in provisional tier 1
+determination."
+
+**It had not been flown.** The two GUARDIAN-against-FRONTIER results above (2026-08-03) are the retired anchor's.
+The anchor since 2026-12-19 (`guardian-gptoss-20261219`, "The Ancient Temple") had flown only the anchor it
+replaced (flights 23, 24) and two candidates (25, 35).
+
+**The flight.** Out of band: no tier, no row. One blind Opus judge (Opus 5.6, the `opus` alias of the dispatching
+session), the canonical prompt, the side drawn (the GUARDIAN sat A), packets from the frozen trees, the key and
+the expectation outside the packet and written before dispatch. Expected by the operator: "very few catagories if
+any"; by the dispatcher: none or one of ten, B9 workability if one. Both held.
+
+**The card. OVERALL: the FRONTIER. Delivery 4–0 · Character 6–0. No PANEL SPLIT, no CLOSE flag.**
+- Both WON with the judge, both 47 of 47, nine of nine rooms each.
+- Against the GUARDIAN on every axis: a dropped sword stays equipped, a promised priest is in no room and the key's
+  room is empty (A1); the boss grows stronger with each restart, a load forgets monster health and the opened
+  wall (A2); Ctrl-C raises in play and it fails from another directory (A3); nothing guards anything and the boss
+  falls in two blows (A4, B7); one-line rooms (B6); no inventory command, exact names only (B8); monster and item
+  cases hard-coded in the engine (B9); a thin README with one wrong command (B10).
+- The nearest axis was B9: "A's YAML rooms are slightly easier to extend."
+- New against the FRONTIER: a save file holding `[]` raises `AttributeError` at the title's Load (reproduced by
+  the dispatcher after the verdict). Its known faults were found again.
+- Walls: the judge's harness saved oversized command outputs outside the packet by itself; the judge disclosed it
+  and did not open them. The card stands under the reading of 2026-12-20, above.
+- Section 5's caveats apply as on every FRONTIER card: a judge of the FRONTIER's family, and a FRONTIER that
+  never ran the decomposed write path.
+
+**What it is evidence of (the dispatcher's reading; the rule is the operator's to make).** The artifact that is
+the tier-1 boundary takes nothing from the FRONTIER on one card. No artifact on record has taken an axis from the
+FRONTIER and lost a GUARDIAN flight, though only two of those GUARDIAN flights were against today's anchor. The
+reading does not run the other way (artifacts past the GUARDIAN have taken no axis), one axis is inside the step
+between two judges of one panel, and A3 robustness is the cheap axis. The full reading, with the counts, is in
+`dev/blind_panel/records/flight_20261227_guardian_vs_frontier.md`.
+
+**Nothing moves.** No tier, no row, no anchor. LADDER.md carries the card in the scorecard table and under the
+GUARDIAN's promotion; the anchor's PROVENANCE.md carries it and three defects the judge added.

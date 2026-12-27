@@ -43,3 +43,12 @@ framework. Record: `dev/blind_panel/records/flight_20261219_gptoss_survey_vs_gua
   directory (`world.yaml` is looked up in the current one).
 - The shrine's description promises a priest who is in no room; the Secret Chamber is empty.
 - README: `talk <npc>` is refused (`talk to`), and it says `world.yaml` holds the items, people and monsters.
+- Found by flight 38's judge (2026-12-27): the treasury is described as "locked behind a riddle" and has neither
+  riddle nor lock; a new game overwrites the old save after one command; `attack <anything>` ignores the name it
+  is given.
+
+## Its FRONTIER card (flight 38, 2026-12-27)
+One Opus judge, the side drawn: **the FRONTIER, Delivery 4–0 · Character 6–0, no split, not close.** Both WON at 47
+of 47. This is the card of the artifact that is the tier-1 boundary: it takes no axis from the FRONTIER. The
+nearest was B9 workability (its YAML rooms are the easier to extend). Record:
+`dev/blind_panel/records/flight_20261227_guardian_vs_frontier.md`.
