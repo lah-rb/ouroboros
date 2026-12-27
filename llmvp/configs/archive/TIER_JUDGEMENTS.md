@@ -8006,3 +8006,32 @@ An axis from the FRONTIER says nothing about completability; the GUARDIAN panel 
 
 **Nothing moves.** Record: `dev/blind_panel/records/flight_20261227_inkling_vs_frontier_reflight.md`; LADDER.md has
 the row in the FRONTIER scorecard table.
+
+---
+
+## 2026-12-27 — THE INSTRUMENT IS v2.2 (operator's rulings), and FLIGHT 46: the Opus 5.5 build takes all ten axes from the FLOOR, three at "total"
+
+**What changed in the instrument, and on whose word.** After flights 38 to 45 the operator asked whether
+completability had an axis (it did not: a fact, "never ranked and never voted") and how a margin beside each axis
+would read. Two prototype rounds (sixteen blind flights on the FRONTIER, the GUARDIAN and Inkling 2 Small's
+artifact; `~/tier_flights/keys/20261227_proto.RECORD.md` and `20261227_proto2.RECORD.md`), then his rulings, each
+quoted in the rubric's v2.2 changelog entry:
+- completion is the main job a user comes to the program to do, taken from the brief and fixed in the flight
+  prompt, ruled step by step, in place of the completability class;
+- a gate line outside the tallies, and a BLOCKED artifact does not take the overall from one that completes;
+- five margin steps (equal, near, significant, far, total); "total" ranked first of seven candidate names on seven
+  ballots of seven and was accepted;
+- the judge names what decided the overall;
+- what a job-blocking defect does to each axis is the judge's judgement and stays out of the rubric; a workaround
+  is stated in spirit only; a split still halts.
+Judgements above this entry were made on the v2.1 card and keep their classes.
+
+**Flight 46** (out of band, one Opus judge, the side drawn; record
+`dev/blind_panel/records/flight_20261227_opus55_cc_vs_floor.md`): the Claude Code build by Opus 5.5 ("Hollowmere:
+The Hollow King") against the FLOOR anchor. **Delivery 4–0 · Character 6–0; the build COMPLETES, the FLOOR is
+BLOCKED on three steps of four; THE GATE DECIDES; overall margin "total".** Margins: total on A1, A2, B7; far on
+A3, A4, B5, B6, B8, B10; significant on B9. The judge is of the build's family and is not the Fable judge the
+operator asked for on 2026-12-20 for this artifact; he has been told. It places nothing.
+
+**Found on the way.** The FLOOR anchor's `world.yaml` was never in the repository (its own `.gitignore`); restored
+from the Mac's original staged tree, sha256 `e2b81084a76e…`, with a test.

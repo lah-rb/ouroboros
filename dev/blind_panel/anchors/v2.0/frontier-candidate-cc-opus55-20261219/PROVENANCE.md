@@ -64,7 +64,15 @@ produce the artifacts and the tokens spent for comparison. We can note which art
 
 ## Flights
 
-**Not flown.** The operator (2026-12-20) wants Fable judges for this build ("I am getting close to my weekly fable
+**Flight 46 (2026-12-27), against the FLOOR, out of band:** all ten axes, Delivery 4–0 · Character 6–0, the gate
+ONLY this build (COMPLETES against BLOCKED), overall margin "total"; "total" on working surface, state integrity
+and felt play. Flown on the operator's word to see the v2.2 card's top step used ("Fly the opus artifact against
+the floor, and total should see use."), by an **Opus** judge, the standing default: not the Fable judge of the
+paragraph below, which he has been told. Found by that judge: a traceback on input bytes that are not UTF-8;
+`flee` leaves the throne hall after its doors "boom shut"; one test asserts a weapon's attack as literal text.
+Record: `dev/blind_panel/records/flight_20261227_opus55_cc_vs_floor.md`.
+
+**Not flown against the tier-0 artifacts.** The operator (2026-12-20) wants Fable judges for this build ("I am getting close to my weekly fable
 limit which is the model I would want to judge the opus artifacts, so we will leave them for later"). The
 flights against the two tier-0 artifacts wait for that allowance. (My reading of why: the flights so far were
 judged by Opus, and an Opus judge on an Opus build is the sharpest case of the family caveat, §5. A Fable judge

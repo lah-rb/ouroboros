@@ -36,6 +36,13 @@ the rig) met it on the launch check before dispatch.
 - The artifact's `.gitignore` stays as shipped (an anchor is charged as it ships); any file added to this tree
   needs `git add -f`.
 
+## Flight 46 (2026-12-27), the first on the restored tree and on the v2.2 card
+Against the Claude Code build by Opus 5.5, out of band: lost all ten axes, three at the margin "total"; BLOCKED on
+three of the main job's four steps (no win is told, `save` and `load` end the program, death offers no restart);
+36/47, SIGNIFICANTLY-DEVIATED on both triggers. Added by that judge to the defects below: dying removes the
+monster (`if "defeated" in result` matches "You have been defeated."); `status` and `flee` are in the README and
+not in the parser; end of input raises. Record: `dev/blind_panel/records/flight_20261227_opus55_cc_vs_floor.md`.
+
 ## Why it is the floor
 Blind flight vs `floor-devstral-20260803`: **Delivery 1-3 · Character
 3-3 · OVERALL this artifact, SELF-FLAG: CLOSE.** The judge rested the
