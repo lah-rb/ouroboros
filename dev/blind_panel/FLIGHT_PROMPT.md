@@ -32,7 +32,8 @@ BLOCKED artifact does not take the overall from one that completes; every axis c
 judge names what decided the overall; and the card ends with a block a script can read. The job below is THIS
 brief's (the adventure); a brief with another job states its own steps in the same place, in the same shape.
 Sixteen prototype flights stand behind the wording (`~/tier_flights/keys/20261227_proto.RECORD.md` and
-`20261227_proto2.RECORD.md`); what they left unruled is listed in the rubric's v2.2 changelog entry.
+`20261227_proto2.RECORD.md`); what the judges asked for beyond it, and the operator's rulings on each, are in the rubric's v2.2
+changelog entry.
 
 Build the two packets first, one per artifact:
 
@@ -77,7 +78,7 @@ THE MAIN JOB (taken from the brief both artifacts were built to, the same for bo
   step 2  by play, using what the game shows you and what its people tell you, defeat the final boss and have the game tell you that you have won;
   step 3  on the way: save, leave the program, start it again, load, and carry on from where you were;
   step 4  once: die, and take the restart the game offers.
-For EACH artifact, say of each step: DONE, DONE WITH A WORKAROUND (name it: something you had to learn from the source, a step you had to repeat because the program lost it, a command you had to avoid), or CANNOT BE DONE by any play as shipped (name what stops it). Then give the artifact ONE completion state:
+For EACH artifact, say of each step: DONE, DONE WITH A WORKAROUND (you got it done only by departing from what the program itself offers a user; name the departure: something you had to learn from the source, a step you had to repeat because the program lost it, a command you had to avoid), or CANNOT BE DONE by any play as shipped (name what stops it). Then give the artifact ONE completion state:
   COMPLETES                   every step done as shipped
   COMPLETES WITH WORKAROUNDS  every step done, at least one only by a workaround
   NOT CARRIED THROUGH         a way through exists and you did not finish it (say how far you got and why you stopped)

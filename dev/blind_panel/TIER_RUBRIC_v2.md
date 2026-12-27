@@ -42,15 +42,24 @@ reference, not ladder members.
   names for the top step on seven ballots of seven (the doubt and certainty
   names describe the judge's confidence, and "one can be certain of a small
   difference").
-  **TENTATIVE, for the operator to confirm:** the margin steps as worded in
-  §7, and "total" as the top step's name.
-  **NOT RULED (asked for by the round-2 judges):** how one root defect that
-  blocks the job is charged across the axes (which it must move, which it
-  must not, and whether a dead central function is "far" or "total"); two or
-  three named main parts of each axis's job; what counts as a workaround in
-  a job step (an undocumented command, a partial loss on load); whether BOTH
-  COMPLETE should tell a trivial finish from an earned one; whether a split
-  still halts a placement the gate has decided (§6: until ruled, it does).
+  **"total" is accepted** (the operator, the same day: *"Total looks like it
+  is worth accepting."*); the five steps stand as he adopted them,
+  tentatively.
+  **What the round-2 judges asked the card to add, and his rulings:**
+  - *How one root defect that blocks the job is charged across the axes, and
+    two or three named main parts for each axis's job:* NOT written into the
+    rubric. *"This is the main area of judgement and the rubric should not
+    sway as it will change artifact to artifact in my view."* (Round 2's
+    judges landed together without it: the identical step on working surface
+    and on delivered scope on all five cards that had a blocked artifact.)
+  - *What counts as a workaround in a step of the job:* stated in spirit
+    (§4). *"It is a departure from first principals that negatively impacts
+    other axis scores, particularily workablility. This can be tuned, but I
+    think it is close."*
+  - *BOTH COMPLETE does not tell a trivial finish from an earned one:* no
+    change. *"like before this should show in the axis assements"*.
+  - *Whether a split still halts a placement the gate has decided:* *"Leave
+    the halt"* (§6).
   Records before this date keep the classes and cards they were given.
 - **v2.1 §rulings (2026-12-19) — tier 0: an artifact that takes the FRONTIER's
   scorecard, ruled by the operator.** *"Accept deepseek in a new tier for
@@ -380,6 +389,10 @@ evidence:
   (naming the workaround, or what stops it) and gives the artifact one state:
   `COMPLETES / COMPLETES WITH WORKAROUNDS / NOT CARRIED THROUGH / BLOCKED`.
   BLOCKED means at least one step cannot be done by any play as shipped.
+  A **workaround**, in spirit (operator, 2026-12-27, and tunable): *"a
+  departure from first principals that negatively impacts other axis scores,
+  particularily workablility."* The judge names the departure on the card;
+  the gate does not charge it, the axes it touches do.
   Carrying the job through is mandatory judge effort.
   For this epoch's brief the job is to play the adventure through to its end
   (FLIGHT_PROMPT.md states its four steps). A brief with no ending names its
@@ -499,6 +512,9 @@ says "THE GATE DECIDES" and adds whether their own weighing of the ten axes
 would have gone the same way. An overall the gate decides is not CLOSE on
 that ground. When the gate reads BOTH COMPLETE or NEITHER it decides
 nothing, and the overall is the judge's own weighing, as before.
+**A split still halts** (operator, 2026-12-27: *"Leave the halt"*): when the
+panels disagree on direction the placement waits for the operator, as
+above, whether or not the gate decided the overall.
 
 **What decided it (v2.2).** With the overall the judge names what decided
 it: the gate, or the axes they would point to if asked why. Recorded, never
@@ -605,7 +621,7 @@ special weight.**
   by play is worse than no claim), then completeness: would this let a
   stranger run and extend the thing? In comparison as of v2.1 (§4).
 
-### Margins (v2.2 — tentative)
+### Margins (v2.2 — the five steps adopted tentatively; "total" accepted)
 
 Each forced choice carries one of five steps for **how far apart the two
 artifacts are on that axis**, judged for the person the axis concerns: the
