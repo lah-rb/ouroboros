@@ -28,7 +28,15 @@ MARGIN_STEPS = {
     "far": "the weaker side fails a main part of this axis's job",
     "total": "the weaker side fails this axis's job entirely, or has nothing to set against the winner",
 }
-COMPLETION_STATES = ("COMPLETES", "COMPLETES WITH WORKAROUNDS", "NOT CARRIED THROUGH", "BLOCKED")
+# Each state and the words the card defines it by. A state's NAME also occurs in the gate's rule and in the
+# card's last block, so its presence somewhere proves nothing: the definition line is what is held.
+COMPLETION_STATES = {
+    "COMPLETES": "every step done as shipped",
+    "COMPLETES WITH WORKAROUNDS": "every step done, at least one only by a workaround",
+    "NOT CARRIED THROUGH": "a way through exists and you did not finish it",
+    "BLOCKED": "at least one step cannot be done by any play as shipped",
+}
+STATES_IN_ORDER = " / ".join(COMPLETION_STATES)
 RETIRED = ("WINNABLE-NOT-WON", "NO-TERMINAL-STATES", "completability class (")
 
 
@@ -74,15 +82,15 @@ def test_no_text_a_judge_receives_asks_for_the_completability_class():
 
 
 def test_every_judge_is_given_the_main_job_and_its_four_states():
-    for path in (PAIRWISE, N_WAY):
-        block = _flat(_judge_block(path))
-        assert "THE MAIN JOB" in block, path.name
-        for state in COMPLETION_STATES:
-            assert state in block, f"{path.name} lacks the completion state {state}"
+    card = _flat(_judge_block(PAIRWISE))
+    assert "THE MAIN JOB" in card
+    for state, meaning in COMPLETION_STATES.items():
+        assert f"{state} {meaning}" in card, f"the card no longer defines {state} as: {meaning}"
+    n_way = _flat(_judge_block(N_WAY))
+    assert "THE MAIN JOB" in n_way
+    assert STATES_IN_ORDER in n_way, "the N-way prompt names other completion states than the card"
     assert "main job" in _flat(_packet_instructions())
-    rubric = _flat(RUBRIC.read_text())
-    for state in COMPLETION_STATES:
-        assert state in rubric, f"the rubric lacks the completion state {state}"
+    assert f"`{STATES_IN_ORDER}`" in _flat(RUBRIC.read_text()), "the rubric names other completion states than the card"
 
 
 def test_the_margin_steps_mean_the_same_in_the_rubric_and_on_the_card():
