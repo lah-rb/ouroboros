@@ -16,8 +16,9 @@ placeholders filled. One blind judge, Opus 5.6 (the `opus` alias of the dispatch
 - **The judge is not the one the operator asked for on 2026-12-20** ("fable ... is the model I would want to judge
   the opus artifacts"). He named no judge for this flight and the standing default (an Opus subagent) was used. An
   Opus judge on an Opus build is the family caveat of section 5 at its sharpest. Against the FLOOR the direction
-  was not in question; the margins are what a same-family judge could inflate. He has been told and can have it
-  flown again.
+  was not in question; the margins are what a same-family judge could inflate. **Told, he ruled (2026-12-27): "You
+  ran the correct judge in this case. As you stated, the direction was not in question and the bias if anything
+  highlighted how the judge could apply 'total'."** The card stands as flown.
 - Every judge spawned from the dispatching session carries its memory index in context
   (`flight_20261227_six_vs_todays_guardian.md`).
 

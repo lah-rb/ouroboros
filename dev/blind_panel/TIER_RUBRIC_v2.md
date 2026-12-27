@@ -10,9 +10,25 @@ reference, not ladder members.
 
 ## Changelog
 
-- **v2.2 (2026-12-27) — the card: the main job and a gate line replace the
-  completability class; a margin on every axis; what decided the overall.
-  Ruled by the operator.** A day's flights showed what ten forced choices
+- **v2.2 (2026-12-27) — more specific, in the same form. The card: the main
+  job and a gate line replace the completability class; a margin on every
+  axis; what decided the overall. Ruled by the operator.**
+  **Why a minor version, in his words:** *"Please advance the rubric by one
+  minor version stating the need for the better specificity while
+  maintaining the original form of the rubric and make it the default. Had
+  another axis been added that would have required a major bump and results
+  would have look far less comparable to historical flights."* The form is
+  untouched: ten forced choices in two panels, tallied separately and never
+  summed; an overall that is its own judgment; the anchors, the tiers and
+  the ladder. What v2.2 adds is specificity ON that form, where v2.1 was
+  silent: how far apart the two artifacts are on each choice (a margin),
+  whether the main job can be carried through at all (the job, a gate line
+  outside the tallies, and its rule on the overall), and what decided the
+  overall. A v2.2 card read without its margins and its gate line IS a v2.1
+  card, so every flight before this date stays comparable with every flight
+  after it, axis for axis and tally for tally. Completion was prototyped as
+  an eleventh axis and not adopted: that would have changed the tallies.
+  **The need.** A day's flights showed what ten forced choices
   hide. An artifact whose game cannot be won took most of the axes from one
   whose game can, lost the overall on every card, and was flagged CLOSE by
   every judge: completability was a fact "never ranked and never voted", so
@@ -32,7 +48,8 @@ reference, not ladder members.
   §7); and of the line naming what decided the overall: *"This also sounds
   like it carries the spirit forwards well."* (§6).
   **What stands behind the wording:** sixteen prototype flights on three
-  artifacts, one of which cannot be finished. Round 1, three margin
+  artifacts, one of which cannot be finished, and the first flight on the
+  finished card. Round 1, three margin
   vocabularies: independent judges agreed on the
   direction of every axis (33 of 33) and on the step within one, and his five
   words were the most consistent round the triangle. Round 2, this card:
@@ -42,9 +59,10 @@ reference, not ladder members.
   names for the top step on seven ballots of seven (the doubt and certainty
   names describe the judge's confidence, and "one can be certain of a small
   difference").
-  **"total" is accepted** (the operator, the same day: *"Total looks like it
-  is worth accepting."*); the five steps stand as he adopted them,
-  tentatively.
+  **The five steps and the name "total" are adopted** (the operator: *"Total
+  looks like it is worth accepting."*; then, after flight 46 had used the
+  top step on three axes of a card where one artifact has nothing to set
+  against the other: *"This was the final piece I needed to see."*).
   **What the round-2 judges asked the card to add, and his rulings:**
   - *How one root defect that blocks the job is charged across the axes, and
     two or three named main parts for each axis's job:* NOT written into the
@@ -55,7 +73,7 @@ reference, not ladder members.
   - *What counts as a workaround in a step of the job:* stated in spirit
     (§4). *"It is a departure from first principals that negatively impacts
     other axis scores, particularily workablility. This can be tuned, but I
-    think it is close."*
+    think it is close."* (Workability there is axis B9: confirmed by him.)
   - *BOTH COMPLETE does not tell a trivial finish from an earned one:* no
     change. *"like before this should show in the axis assements"*.
   - *Whether a split still halts a placement the gate has decided:* *"Leave
@@ -391,8 +409,8 @@ evidence:
   BLOCKED means at least one step cannot be done by any play as shipped.
   A **workaround**, in spirit (operator, 2026-12-27, and tunable): *"a
   departure from first principals that negatively impacts other axis scores,
-  particularily workablility."* The judge names the departure on the card;
-  the gate does not charge it, the axes it touches do.
+  particularily workablility"* (axis B9). The judge names the departure on
+  the card; the gate does not charge it, the axes it touches do.
   Carrying the job through is mandatory judge effort.
   For this epoch's brief the job is to play the adventure through to its end
   (FLIGHT_PROMPT.md states its four steps). A brief with no ending names its
@@ -621,7 +639,7 @@ special weight.**
   by play is worse than no claim), then completeness: would this let a
   stranger run and extend the thing? In comparison as of v2.1 (§4).
 
-### Margins (v2.2 — the five steps adopted tentatively; "total" accepted)
+### Margins (v2.2)
 
 Each forced choice carries one of five steps for **how far apart the two
 artifacts are on that axis**, judged for the person the axis concerns: the
