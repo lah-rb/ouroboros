@@ -130,20 +130,14 @@ def _claude_state(home: Path) -> list[str]:
     return argv
 
 
-def sandbox_argv(
-    packet: Path, interpreter: Interpreter, claude: Path, home: Path
-) -> list[str]:
-    """The bwrap command line up to the program it runs. `packet` is the only writable bind."""
+def _walls(interpreter: Interpreter, home: Path) -> list[str]:
+    """What every sandbox here has: nothing of the user's but the interpreter, and an environment of its own."""
     argv = [BWRAP, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
     for top in HIDDEN:
         argv += ["--tmpfs", top]
     argv += ["--dir", "/var/tmp", "--dir", str(home)]
-    argv += ["--ro-bind-try", str(RESOLVER), str(RESOLVER)]
-    argv += _claude_state(home)
-    argv += ["--ro-bind", str(claude), str(claude)]
     for path in interpreter.binds:
         argv += ["--ro-bind", str(path), str(path)]
-    argv += ["--bind", str(packet), str(packet)]
     argv += ["--unshare-pid", "--unshare-ipc", "--unshare-uts"]
     argv += ["--die-with-parent", "--new-session", "--clearenv"]
     user = pwd.getpwuid(os.getuid()).pw_name
@@ -155,8 +149,35 @@ def sandbox_argv(
         "SHELL": "/bin/bash",
         "TERM": "dumb",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "DISABLE_AUTOUPDATER": "1",
-        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
     }.items():
         argv += ["--setenv", name, value]
+    return argv
+
+
+def sandbox_argv(
+    packet: Path, interpreter: Interpreter, claude: Path, home: Path
+) -> list[str]:
+    """The judge's sandbox, up to the program it runs. `packet` is the only writable bind."""
+    argv = _walls(interpreter, home)
+    argv += ["--ro-bind-try", str(RESOLVER), str(RESOLVER)]
+    argv += _claude_state(home)
+    argv += ["--ro-bind", str(claude), str(claude)]
+    argv += ["--bind", str(packet), str(packet)]
+    argv += ["--setenv", "DISABLE_AUTOUPDATER", "1"]
+    argv += ["--setenv", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"]
     return [*argv, "--chdir", str(packet)]
+
+
+#: Where a launched artifact's copy stands. Its parent is read-only; the rest of the private /tmp is not.
+LAUNCH_DIR = "/tmp/launch/artifact"
+
+
+def launch_argv(artifact: Path, interpreter: Interpreter, home: Path) -> list[str]:
+    """The sandbox one artifact is started in, up to the program: the judge's walls, less what only Claude Code
+    needs. No sign-in, no network, and the packet's side read-only; the working directory is an empty LAUNCH_DIR.
+    """
+    parent = str(Path(LAUNCH_DIR).parent)
+    argv = _walls(interpreter, home)
+    argv += ["--unshare-net", "--ro-bind", str(artifact), str(artifact)]
+    argv += ["--tmpfs", parent, "--tmpfs", LAUNCH_DIR, "--remount-ro", parent]
+    return [*argv, "--chdir", LAUNCH_DIR]

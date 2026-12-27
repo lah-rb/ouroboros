@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,14 @@ import ouroboros
 from agent.tier.flight import card as cards
 from agent.tier.flight import flights, sides
 from agent.tier.flight.card import UnreadableCard
-from agent.tier.flight.sandbox import Refused
+from agent.tier.flight.sandbox import (
+    BWRAP,
+    LAUNCH_DIR,
+    Interpreter,
+    Refused,
+    launch_argv,
+    resolve_interpreter,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -245,7 +253,20 @@ def world(tmp_path, monkeypatch) -> Path:
         "OUROBOROS_TIER_STANDARDS", str(tmp_path / "std" / "standards.yaml")
     )
     monkeypatch.setattr(flights, "probe_packet", lambda packet: 0)
+    monkeypatch.setattr(flights, "launch_argv", unwalled(tmp_path))
     return tmp_path
+
+
+def unwalled(tmp_path: Path):
+    """In place of launch_argv where the walls are not what is tested: an empty working directory, as there."""
+
+    def argv(artifact, interpreter, home):
+        return ["/usr/bin/env", "-C", tempfile.mkdtemp(dir=tmp_path)]
+
+    return argv
+
+
+PYTHON = Interpreter(Path(sys.executable), ())
 
 
 def test_a_staged_arm_is_found_by_name_and_by_path_with_its_model(world):
@@ -441,18 +462,126 @@ def test_the_ways_an_artifact_starts(tmp_path, files, ways):
         (tmp_path / name).write_text("")
     assert flights.entry_points(tmp_path) == ways
     if not ways:
-        report = flights.launch_check(tmp_path, Path(sys.executable))
+        report = flights.launch_check(tmp_path, PYTHON)
         assert report.startswith("NO ENTRY POINT FOUND")
 
 
-def test_a_launch_leaves_the_packet_as_it_was_and_does_not_hang(tmp_path, monkeypatch):
+def test_a_launch_that_waits_or_prints_for_ever_is_timed_out(tmp_path, monkeypatch):
     monkeypatch.setattr(flights, "LAUNCH_TIMEOUT_S", 0.5)
-    (tmp_path / "main.py").write_text(
-        "import time\nopen('save.json', 'w')\nprint('up', flush=True)\ntime.sleep(60)\n"
+    monkeypatch.setattr(flights, "launch_argv", unwalled(tmp_path))
+    game = tmp_path / "game"
+    game.mkdir()
+    timed_out = "main.py: TIMED OUT, still running after 0.5 s"
+    (game / "main.py").write_text(
+        "import time\nopen('save', 'w')\nprint('up', flush=True)\ntime.sleep(60)\n"
     )
-    report = flights.launch_check(tmp_path, Path(sys.executable))
-    assert report == "main.py: still running after 0.5 s\nup"
-    assert [p.name for p in tmp_path.iterdir()] == ["main.py"]
+    assert flights.launch_check(game, PYTHON) == f"{timed_out}\nup"
+    (game / "main.py").write_text("while True:\n    print('> ' * 500)\n")
+    lines = flights.launch_check(game, PYTHON).splitlines()
+    assert lines[0] == timed_out
+    assert len(lines) == flights.LAUNCH_LINES + 3
+    assert max(map(len, lines)) <= flights.LAUNCH_WIDTH
+
+
+def test_a_sandbox_that_fails_is_not_reported_as_the_artifacts_exit(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "main.py").write_text("")
+    monkeypatch.setattr(
+        flights, "launch_argv", lambda *a: ["/bin/sh", "-c", "echo no >&2; exit 1"]
+    )
+    with pytest.raises(Refused, match="could not be started in the sandbox: no"):
+        flights.launch_check(tmp_path, PYTHON)
+
+
+def test_a_launch_has_the_judges_walls_and_less_in_reach(tmp_path):
+    python = Interpreter(Path("/home/x/venv/bin/python"), (Path("/home/x/venv"),))
+    artifact, home = tmp_path / "A/artifact", tmp_path / "home"
+    argv = launch_argv(artifact, python, home)
+    assert argv[0] == BWRAP
+    for top in ("/tmp", "/home", "/mnt", "/media", "/run", "/var"):
+        assert argv[argv.index(top) - 1] == "--tmpfs"
+        assert argv.index(top) < argv.index("/home/x/venv")
+    bound = [argv[i + 1] for i, word in enumerate(argv) if word == "--ro-bind"]
+    assert bound == ["/", "/home/x/venv", str(artifact)]
+    assert not {"--bind", "--ro-bind-try", "--dev-bind"} & set(argv)
+    assert {"--unshare-net", "--unshare-pid", "--die-with-parent", "--clearenv"} < set(
+        argv
+    )
+    assert argv[argv.index("--remount-ro") + 1] == str(Path(LAUNCH_DIR).parent)
+    assert argv[-2:] == ["--chdir", LAUNCH_DIR]
+
+
+def test_the_launch_runs_behind_that_sandbox(tmp_path, monkeypatch):
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "main.py").write_text("print('hi')")
+    seen = []
+    real = flights.subprocess.Popen
+
+    def popen(argv, **options):
+        seen.append(argv)
+        return real(argv[1:], **options)
+
+    prefix = unwalled(tmp_path)(None, None, None)
+    monkeypatch.setattr(flights, "launch_argv", lambda *a: ["WALLS", *prefix])
+    monkeypatch.setattr(flights.subprocess, "Popen", popen)
+    assert flights.launch_check(game, PYTHON) == "main.py: exit status 0\nhi"
+    assert len(seen) == 1 and seen[0][0] == "WALLS"
+
+
+def test_a_packet_changed_by_a_launch_stops_the_flight(world, monkeypatch):
+    def launch(artifact, interpreter):
+        if artifact.parent.name == "A":
+            (artifact.parents[1] / "B/artifact/main.py").write_text("print('ruined')")
+            (artifact / "note.txt").write_text("I was here")
+        return "main.py: exit status 0"
+
+    monkeypatch.setattr(flights, "launch_check", launch)
+    why = "changed while its artifacts were launched: A/artifact/note.txt, B/artifact/main.py"
+    with pytest.raises(Refused, match=why):
+        prepared()
+    assert not [p for p in (world / "flights").rglob("*") if p.is_file()]
+
+
+@pytest.mark.skipif(not Path(BWRAP).exists(), reason=f"bubblewrap is not at {BWRAP}")
+def test_a_launched_artifact_reaches_nothing_but_its_copy(tmp_path):
+    artifact = tmp_path / "f1" / "A" / "artifact"
+    artifact.mkdir(parents=True)
+    keys = Path.home() / "tier_flights" / "keys"
+    sign_in = Path.home() / ".claude" / ".credentials.json"
+    (artifact / "main.py").write_text(f"""\
+import os, socket
+
+def attempt(name, act):
+    try:
+        act()
+        print(name, "DONE")
+    except OSError as e:
+        print(name, type(e).__name__)
+
+attempt("own", lambda: open("save.json", "w").write("x"))
+attempt("parent", lambda: open("../escaped", "w").write("x"))
+attempt("packet", lambda: open({str(artifact / "escaped")!r}, "w").write("x"))
+attempt("keys", lambda: os.listdir({str(keys)!r}))
+attempt("sign-in", lambda: os.stat({str(sign_in)!r}))
+attempt("network", lambda: socket.create_connection(("1.1.1.1", 53), 2))
+input()
+""")
+    report = flights.launch_check(artifact, resolve_interpreter(Path(sys.executable)))
+    lines = report.splitlines()
+    assert lines[:7] == [
+        "main.py: exit status 1",
+        "own DONE",
+        "parent OSError",
+        "packet OSError",
+        "keys FileNotFoundError",
+        "sign-in FileNotFoundError",
+        "network OSError",
+    ]
+    assert lines[-1].startswith("EOFError")
+    assert [p.name for p in artifact.iterdir()] == ["main.py"]
+    assert [p.name for p in artifact.parent.iterdir()] == ["artifact"]
 
 
 # ── flying ────────────────────────────────────────────────────────────

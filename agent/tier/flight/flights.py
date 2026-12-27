@@ -15,14 +15,17 @@ a judge. Everything that names an artifact is in the flights' keys/, outside eve
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +34,12 @@ from agent.fsio import atomic_write_json
 from agent.paths import blind_panel_lib, flights_root, repo_root
 from agent.tier.flight import card as cards
 from agent.tier.flight.judge import PROMPT_FILE, Outputs, probe_packet, wall_seconds
-from agent.tier.flight.sandbox import Refused
+from agent.tier.flight.sandbox import (
+    Interpreter,
+    Refused,
+    launch_argv,
+    resolve_interpreter,
+)
 from agent.tier.flight.sides import Side, find_sides
 
 PANEL_DIR = Path(repo_root()) / "dev" / "blind_panel"
@@ -46,6 +54,8 @@ _WRITE_HERE = (
 )
 LAUNCH_TIMEOUT_S = 20
 LAUNCH_LINES = 12
+LAUNCH_WIDTH = 200
+LAUNCH_KEEP = 65536
 
 
 def _keys() -> Path:
@@ -144,34 +154,102 @@ def entry_points(artifact: Path) -> list[list[str]]:
     )
 
 
-def launch_check(artifact: Path, interpreter: Path) -> str:
-    """How the artifact starts, from a throwaway copy, with nothing on its input. A report and not a gate: a
+#: Runs in the sandbox's empty working directory: $1 the packet's artifact, $2 the mark, then the program. The mark
+#: says the copy was made, so that a sandbox that failed is never reported as the artifact's own exit.
+_LAUNCH = 'cp -a "$1"/. . || exit 1; echo "$2"; shift 2; exec "$@" 2>&1'
+
+
+def _bounded_output(pipe) -> tuple[bytes, bytes, int]:
+    """The first and last bytes of a stream and its newlines, reading it all: a program that prints for ever must
+    fill neither the pipe nor the memory."""
+    head, tail, newlines = b"", b"", 0
+    while chunk := pipe.read1(65536):
+        newlines += chunk.count(b"\n")
+        room = LAUNCH_KEEP - len(head)
+        head += chunk[:room]
+        tail = (tail + chunk[room:])[-LAUNCH_KEEP:] if len(chunk) > room else tail
+    return head, tail, newlines
+
+
+def launch_check(artifact: Path, interpreter: Interpreter) -> str:
+    """How the artifact starts, on a copy inside a sandbox, with nothing on its input. A report and not a gate: a
     traceback at end of input is a defect some artifacts ship."""
     ways = entry_points(artifact)
     if not ways:
         return "NO ENTRY POINT FOUND (looked for main.py, play.py, a package with __main__.py, one lone .py)"
-    with tempfile.TemporaryDirectory(prefix="launch_") as scratch:
-        copy = Path(scratch) / "artifact"
-        shutil.copytree(artifact, copy)
+    mark = f"launched {secrets.token_hex(8)}"
+    with (
+        tempfile.TemporaryFile() as errors,
+        subprocess.Popen(
+            [*launch_argv(artifact, interpreter, Path.home())]
+            + ["/bin/sh", "-c", _LAUNCH, "sh", str(artifact), mark]
+            + [str(interpreter.path), *ways[0]],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+        ) as process,
+        ThreadPoolExecutor(1) as reader,
+    ):
+        output = reader.submit(_bounded_output, process.stdout)
         try:
-            run = subprocess.run(
-                [str(interpreter), *ways[0]],
-                cwd=copy,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=LAUNCH_TIMEOUT_S,
-            )
-            status, raw = f"exit status {run.returncode}", run.stdout
-        except subprocess.TimeoutExpired as e:
-            status, raw = f"still running after {LAUNCH_TIMEOUT_S} s", e.stdout or b""
-    lines = raw.decode(errors="replace").splitlines()
+            process.wait(timeout=LAUNCH_TIMEOUT_S)
+            status = f"exit status {process.returncode}"
+        except subprocess.TimeoutExpired:
+            status = f"TIMED OUT, still running after {LAUNCH_TIMEOUT_S} s"
+        finally:
+            # Everything in the sandbox goes with bwrap, so the pipe closes and the reader ends.
+            process.kill()
+        head, tail, newlines = output.result()
+        errors.seek(0)
+        failure = errors.read().decode(errors="replace").strip()
+    first, _, rest = head.decode(errors="replace").partition("\n")
+    if first != mark:
+        raise Refused(f"an artifact could not be started in the sandbox: {failure}")
+    lines = rest.splitlines()
     shown = lines[:LAUNCH_LINES]
     if len(lines) > LAUNCH_LINES:
         # A traceback names its error last.
-        shown += [f"... ({len(lines)} lines)", lines[-1]]
+        last = (tail.decode(errors="replace").splitlines() or lines)[-1]
+        shown += [f"... ({newlines} lines)", last]
+    # One endless line is kept short too.
+    shown = [line[:LAUNCH_WIDTH] for line in shown]
     more = f"; also {', '.join(' '.join(w) for w in ways[1:])}" if ways[1:] else ""
     return "\n".join([f"{' '.join(ways[0])}: {status}{more}", *shown])
+
+
+def _contents(packet: Path) -> dict[str, str]:
+    """Every entry of the packet's two sides, with what it holds."""
+    held = {}
+    for side in "AB":
+        for path in (packet / side).rglob("*"):
+            if path.is_symlink():
+                what = f"link to {path.readlink()}"
+            elif path.is_file():
+                what = hashlib.sha256(path.read_bytes()).hexdigest()
+            else:
+                what = "directory"
+            held[str(path.relative_to(packet))] = what
+    return held
+
+
+def _launch_both(packet: Path, sides: dict[str, str], interpreter: Path) -> dict:
+    """The launch report of each role, from a packet that is the same afterwards."""
+    before, resolved = _contents(packet), resolve_interpreter(interpreter)
+    reports = {
+        role: launch_check(packet / letter / "artifact", resolved)
+        for role, letter in sides.items()
+    }
+    after = _contents(packet)
+    changed = sorted(
+        name
+        for name in before.keys() | after.keys()
+        if before.get(name) != after.get(name)
+    )
+    if changed:
+        raise Refused(
+            f"the packet changed while its artifacts were launched: {', '.join(changed)}"
+        )
+    return reports
 
 
 def _indented(text: str) -> str:
@@ -256,10 +334,11 @@ def prepare(
             reports = _build_packet(state, seat)
             built.append(seat)
         packet = root / flight
-        launches = {
-            role: launch_check(packet / letter / "artifact", Path(sys.executable))
-            for role, letter in (("challenger", first), ("standard", other(first)))
-        }
+        launches = _launch_both(
+            packet,
+            {"challenger": first, "standard": other(first)},
+            Path(state["interpreter"]),
+        )
         record_path(flight).write_text(
             _new_record(state, reports, launches), encoding="utf-8"
         )

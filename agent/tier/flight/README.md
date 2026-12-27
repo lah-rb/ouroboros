@@ -76,6 +76,10 @@ The root is `~/tier_flights`, or the knob `OUROBOROS_FLIGHTS`. The standards fil
 - A side whose packet carries its model's name, a past score, or anything its source does not have stops
   `prepare`, which then leaves nothing behind.
 - So does a sandbox wall that does not hold.
+- **An artifact is never started outside a sandbox.** The launch check starts a copy behind the judge's walls, with
+  less in reach than a judge has: no sign-in, no network, and the packet's side read-only. It is stopped after 20
+  seconds and reported as `TIMED OUT`. If anything in the packet's `A/` or `B/` differs afterwards, `prepare` refuses
+  the flight and names the files.
 - A challenger that is the standard, an unknown role, an arm that was never staged, and a challenger no manifest
   names are refused.
 - A record is never overwritten, a flown seat is not flown again, and a packet with a `scratch/` is not flown.
@@ -170,7 +174,6 @@ anything else is in it. A path the machine does not have is marked as such, sinc
   hand does not check.
 - **A driver that is killed** (not interrupted) leaves `<flight>_<seat>.stream.jsonl` behind, writes no VOID file,
   and its seat stays taken. `show` says so. There is no command that frees it: prepare a new flight.
-- **The launch check runs the artifacts outside the sandbox,** as this user, from a throwaway copy.
 - **The environment is visible whole:** the judge can list the packages in the repository's `.venv`, and the
   directory names on the way to it. No source of the repository is in it.
 - **Masks are set at the start.** A file at the top of `~/.claude` that Claude Code creates or replaces outside
