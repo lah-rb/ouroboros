@@ -77,6 +77,7 @@ def run_tests():
 # 2026-12-20 (operator: a catalog-rules test plus a flag): --check-configs runs the catalog rules
 # (core/catalog_rules.py) over every live config, the same function tests/test_config_catalog_rules.py runs.
 # 2026-12-22: --single-copy (onboarding/single_copy.py) packs a model's experts and keeps no second copy of them.
+# 2026-12-26: --member-file (onboarding/member_file.py) writes the file a split's member runs from without a whole GGUF.
 # Each flag hands every OTHER argument to its module's own parser, so
 # `llmvp.py --slot-sweep --help` lists the tool's options. Each value is the tool's module,
 # imported from llmvp/.
@@ -86,6 +87,7 @@ def run_tests():
 TOOL_FLAGS = {
     "--pack-experts": "onboarding.expert_pack",
     "--single-copy": "onboarding.single_copy",
+    "--member-file": "onboarding.member_file",
     "--stream-gate": "onboarding.stream_gate",
     "--ppl-gate": "onboarding.ppl_gate",
     "--attention-gate": "onboarding.attention_gate",

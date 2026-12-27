@@ -116,7 +116,9 @@ class FileRung(Rung):
         finally:
             self.env = env
 
-    def refused_start(self, model: Path, placement: Path, *extra: str) -> tuple[int, str]:
+    def refused_start(
+        self, model: Path, placement: Path, *extra: str
+    ) -> tuple[int, str]:
         p = subprocess.run(
             [str(self.bin / "split-member"), "--model", str(model), "--placement", str(placement), "--rig", f"127.0.0.1:{PORT}", "--address", "127.0.0.1",
              "--refuse-if-port", "0", "--margin-mib", "0", "--device", "CPU", *extra],
@@ -224,7 +226,9 @@ class FileRung(Rung):
         refused("a file cut short", "truncated", bad, self.placement)
         shutil.copy(file, bad)
         with bad.open("r+b") as f:
-            f.seek(-4096 * 5, 2)  # the last tensor's last expert: one of the next-ranked, or padding's neighbour
+            f.seek(
+                -4096 * 5, 2
+            )  # the last tensor's last expert: one of the next-ranked, or padding's neighbour
             at = f.tell()
             b = f.read(1)
             f.seek(at)

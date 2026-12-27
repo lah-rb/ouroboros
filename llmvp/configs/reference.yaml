@@ -545,7 +545,7 @@
 # every expert load back to the GGUF with ONE warning line: read the load's log.
 # A model that does not fit twice: llmvp.py --single-copy keeps the experts in
 # the pack only and the rest in a trunk GGUF (its --help; the tree's patch and
-# what does not work on a trunk yet: dev/moe_stream/single_copy/README.md).
+# what was tried: dev/moe_stream/single_copy/README.md). It serves a split too (M3).
 # Such a pack is NOT superseded or rebuildable from disk: its manifest says so.
 # The way back needs no download: --single-copy unpack writes the original shards
 # again, byte for byte (each held to its source's sha256), beside the pack or,
@@ -968,9 +968,21 @@
 #   aside, and the split config does not boot on the new one until this has passed.
 #
 # ── M3. THE MODEL'S FILES ON BOTH ────────────────────────────────────
-# The member reads its experts from a whole GGUF of its own (a trunk, S2, is refused under a split). Copy it and compare
-# sha256 file by file. The handshake compares a FINGERPRINT: the architecture and every tensor's name, type, shape, size
-# and first 64 KiB. It cannot see two experts exchanged inside a file; the full checksum can.
+# The member reads its experts from a whole GGUF of its own, or from a MEMBER FILE that holds them and nothing else of the
+# model. The primary runs from a whole GGUF or from a single copy (S2: model.path the trunk's part 1,
+# LLAMA_MOE_STREAM_PACKED its pack). Any of the four go together: the handshake compares a FINGERPRINT, which is one value on
+# all of them: the architecture and every tensor's name, type, shape, size and first 64 KiB (a trunk's experts are decoded
+# from the pack for it; a member file carries the text it is the hash of).
+# • A WHOLE GGUF: copy it and compare sha256 file by file. The fingerprint cannot see two experts exchanged inside a file;
+#   the full checksum can.
+# • A MEMBER FILE, for a model the member has no room for (Kimi K3.1 Pro: 1,509 GB). Its placement (M4) must say what the file
+#   holds: --file-mib with M4's command, or --with-file for a placement there is. Then, on the primary:
+#     llmvp.py --member-file --placement <the placement> --out <dir> (--model <part 1> | --pack <pack> --trunk <trunk>)
+#   writes <model>.<fingerprint>.<placement hash>.member.gguf. --plan first: it says the size and writes nothing. Copy it, and
+#   on the member run `split-member --model <the file> --placement <its copy> --check`, which reads all of it and compares
+#   every expert with its hash; a start compares what it loads, and a swap what it reads.
+#   It is made for ONE placement and ONE model: another placement (more experts, a new ranking) or a requantised always-on
+#   part (S12) needs another file, and the member refuses this one by name.
 #
 # ── M4. THE PLACEMENT: WHICH EXPERTS THE MEMBER HOLDS ────────────────
 #   python dev/moe_stream/split/placement.py --model <part 1> --log <routing log> [--log ...] --slots <S> \
@@ -986,6 +998,10 @@
 # • The budget is the member's memory: it keeps a margin of 10 GiB under its wired limit (iogpu.wired_limit_mb).
 # • The file carries the follow table, is committed, and is read by both machines; its hash is in the handshake.
 #   `placement.py --verify <file> --model <part 1>` checks it.
+# • ROOM FOR A SET THAT FOLLOWS: with a member file the set moves among the experts in the file only. --file-mib <MiB of
+#   experts> takes the set and then the next-ranked by the follow table, up to that size. A file of the set alone needs
+#   moe_stream_split_follow: false. The section is in the placement's hash, so both machines know what may be asked for.
+# • FROM A SINGLE COPY: --model is the trunk's part 1, and --pack names its pack.
 #
 # ── M5. THE CONFIG ───────────────────────────────────────────────────
 #   extends: <the exact streamed config> · ouro_bundle: moe-stream-split
@@ -1012,6 +1028,7 @@
 # • ONCE, BY THE PERSON AT THE MAC: System Settings > Privacy & Security > Local Network > split-member. A rebuilt member
 #   may ask again. Without the grant it loads and every dial fails.
 # • Keep the Mac awake while it serves: `caffeinate -i -s -w <the member's pid>`.
+# • FROM A MEMBER FILE the command is the same, --model naming the file and --placement the placement it was made for.
 # • It refuses to start beside a model server on the Mac's port 8008, under another holder of the lock, or without the
 #   memory. It looks at port 8008 only as it starts: do not start the Mac's server after it.
 # • MiMo's 96 GiB load in 15 to 20 s. It dials every 100 ms, so it may be started before the primary or left up between
@@ -1904,7 +1921,9 @@ model:
   #                                          #     No host name; no wildcard address; no address twice.
   # moe_stream_split_member_models: ["/models/<model>/<part 1>.gguf"]  # [O] list; required with the
   #                                          #     switch. Each member's own copy of the weights: an
-  #                                          #     absolute path on THAT machine, in the members' order.
+  #                                          #     absolute path on THAT machine, in the members' order. A
+  #                                          #     whole GGUF's part 1, or a member file (*.member.gguf,
+  #                                          #     M3), whose placement has `files`.
   # moe_stream_split_placement: ./split_placements/<model>.<fingerprint>.<budget>.json  # [O] path; required with the
   #                                          #     switch. The placement tool's file: which experts each
   #                                          #     member holds, and the hash the boot handshake
@@ -1940,7 +1959,8 @@ model:
   # `llmvp.py --check-configs` (R5 in core/catalog_rules.py) holds a split config to this checklist:
   #   its chain holds a streamed base without the switch, what the switch-off gate and the exact
   #   reference run on · the placement file exists, parses, names as many members as the config and the
-  #   same mode · unless moe_stream_split_follow is false, the placement file has a follow table, one number an
+  #   same mode · a member model that is a member file (*.member.gguf) goes with a placement file that says
+  #   what it holds (its files) · unless moe_stream_split_follow is false, the placement file has a follow table, one number an
   #   expert for every layer a member holds experts of · the listen address and every member address is private or link-local, never public ·
   #   weights only under configs/experiments/
 

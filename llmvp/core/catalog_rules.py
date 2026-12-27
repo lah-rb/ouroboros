@@ -534,7 +534,7 @@ def _r4_packs(streamed: list[tuple[str, C.Config]]) -> list[Finding]:
 # refusals are Config._validate_the_split's): the base the split extends, the placement file on disk, how far its
 # addresses reach (whether the listen address is this machine's own is the boot's: the catalog is checked on every
 # machine), and the folder a measurement's mode belongs in. Each quotes its line, as R4's do.
-# The placement file is read for its mode and its members only (dev/moe_stream/split/placement.py writes it), and
+# The placement file is read for its mode, its members and whether it has files (dev/moe_stream/split/placement.py writes it), and
 # for its follow table where the config needs one (inference/split_placement.check_follow_prior, the boot's reading
 # too; there against the model's own expert count, here against the one the file states: no weights are read);
 # its hash and the model's fingerprint are compared by the boot's handshake, where both machines answer.
@@ -601,6 +601,21 @@ def _split_placement(
             f"model.moe_stream_split_members {len(split.members)}"
         )
     return None
+
+
+def _split_member_file(
+    cfg: C.Config, chain: list[tuple[Path, dict]], rel: str
+) -> Optional[str]:
+    files = [m.model for m in cfg.model.split.members if m.runs_from_a_member_file]
+    if not files or _split_placement(cfg, chain, rel) is not None:
+        return None  # an unread placement is that item's finding
+    if "files" in json.loads(cfg.model.split.placement.read_text(encoding="utf-8")):
+        return None
+    return (
+        f"a member runs from the member file {files[0].name}, and the placement file "
+        f"{cfg.model.moe_stream_split_placement} has no files: name the one it was made for "
+        "(dev/moe_stream/split/placement.py --with-file)"
+    )
 
 
 def _split_follow(
@@ -670,6 +685,16 @@ SPLIT_CHECKLIST: tuple[SplitItem, ...] = (
             "model.moe_stream_split_members",
         ),
         _split_placement,
+    ),
+    SplitItem(
+        "member_file",
+        "a member model that is a member file (*.member.gguf) goes with a placement file that says what it holds "
+        "(its files)",
+        (
+            "model.moe_stream_split_member_models",
+            "model.moe_stream_split_placement",
+        ),
+        _split_member_file,
     ),
     SplitItem(
         "follow",

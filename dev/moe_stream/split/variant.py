@@ -14,7 +14,7 @@ its weights by their places in the file, serves the variant as it is.
 
 With --pack every part is written, those without an always-on tensor too (there is no original to link to): the header saved with the pack, the experts decoded from
 it on the CPU, the rest from --trunk. A part without an always-on tensor must have the sha256 of the source's. No source's hash covers the others: there the pack
-files must have the sha256 they had when they were verified against the source, their experts are decoded once more and compared, and all else is read back. A machine that serves the trunk with its pack needs none of this: it is for one that reads whole GGUFs, a split's member.
+files must have the sha256 they had when they were verified against the source, their experts are decoded once more and compared, and all else is read back. A machine that serves the trunk with its pack needs none of this: it is for one that reads whole GGUFs. A split's member does, unless it runs from a member file (llmvp.py --member-file).
 """
 
 from __future__ import annotations

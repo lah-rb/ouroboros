@@ -99,7 +99,7 @@ not defined in version 2.
 | 1 | BAD_FRAME | a header or body the protocol does not allow |
 | 2 | BAD_SEQUENCE | a frame out of order: a request before HELLO, a second HELLO |
 | 3 | BAD_REQUEST | an EVAL out of bounds: layer, k, n_rows, a body length that does not match them, an id below −1 or asked twice in a row; a SWAP out of bounds |
-| 4 | NOT_PLACED | an EVAL asks for an expert this member does not hold; a SWAP gives up one it does not hold, or names one it does |
+| 4 | NOT_PLACED | an EVAL asks for an expert this member does not hold; a SWAP gives up one it does not hold, names one it does, or one that is not in the member's file |
 | 5 | INTERNAL | the member's own computation failed |
 | 6 | STOPPING | the member is shutting down (sent with the seq of the request it answers, or 0) |
 
