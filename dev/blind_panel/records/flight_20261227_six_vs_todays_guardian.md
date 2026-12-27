@@ -81,8 +81,12 @@ either.
 
 **The ruling is the operator's.** A split halts a placement (section 6), and here it would move a row down: tier 1
 is a win over the GUARDIAN (section 8) and against today's anchor this artifact has none. The row
-(`inkling-2-small-lean1`, tier 1 provisional, the model dropped and its weights deleted on 2026-12-18) stands as
-placed until he rules; LADDER.md carries the result on the row.
+(`inkling-2-small-lean1`, tier 1 provisional, the model dropped and its weights deleted on 2026-12-18) stood as
+placed until he ruled.
+
+**RULED, 2026-12-27: "Accept the panel."** The row is tier 2 from that word. No FLOOR flight has been flown, so it
+carries no low or near-boundary reading. In the same message he asked for its FRONTIER flight to be flown again:
+`flight_20261227_inkling_vs_frontier_reflight.md`.
 
 ## What the six say about reading an axis taken from the FRONTIER
 

@@ -7959,3 +7959,22 @@ in context (disclosed by judge 41, confirmed by a probe; no game title is in the
 an oversized output outside the packet, unopened; one stray `git -C / status`; three early looks at a data file.
 All eight cards stand under the reading of 2026-12-20. A way to dispatch judges without the session's memory is
 owed and is the operator's to choose.
+
+---
+
+## 2026-12-27 — RULING on flight 41: "Accept the panel." `inkling-2-small-lean1` → TIER 2
+
+**The operator**, shown the panel (the GUARDIAN of 2026-12-19 over Inkling 2 Small's artifact 3–0 across judges,
+CLOSE ×3, each card Delivery 2–2 and Character 5–1 to Inkling) and the two ways to take it (the panel's overall, or
+the row left as placed under the anchor of its day): **"Accept the panel."**
+
+**What moves.** `inkling-2-small-lean1`: tier 1 (provisional, 2026-12-18, against the retired anchor) → **tier 2**
+(lost to the GUARDIAN, section 8). The config stubs and LADDER.md say so. No FLOOR flight has been flown, so the row
+has no low or near-boundary reading; the model was dropped on 2026-12-18.
+
+**What it sets.** A placed row re-flown against a newer anchor takes the newer result. The other five re-flown rows
+won and keep their tiers; the rows not re-flown still rest on the retired anchor (LADDER.md lists them).
+
+**What he asked next.** "I am now suspiscious of inkling having taken the frontier axis as reported earlier. Can
+you refly that artifact against the frontier and compare the original results to the new flight results?" Flight
+45, recorded below.
