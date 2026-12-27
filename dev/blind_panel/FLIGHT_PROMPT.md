@@ -25,6 +25,11 @@ the scratchpad directory its own session provides, and listed that directory whi
 the dispatcher's working files, whose names mention models. By the first wall the flight was void; it was re-flown
 with a fresh judge (flight 17). The block now names that directory as outside the packet.
 
+**A wall the tools kept crossing for the judge (2026-12-27).** Twenty of the day's twenty-seven judges disclosed that
+their tool harness had saved an over-long command output outside the packet by itself, usually their first print of
+the rubric. None opened it, and none could have prevented it. The block now tells a judge to send long output to a
+file under the packet's `scratch/` and read it there.
+
 **The card changed on 2026-12-27 (TIER_RUBRIC v2.2; the operator's rulings after flights 38 to 45).** The
 completability class is gone: THE MAIN JOB, taken from the brief and fixed in the block below, is ruled step by step
 and gives each artifact a completion state; a GATE LINE outside both tallies says which artifacts complete, and a
@@ -54,6 +59,7 @@ PACKET ROOT: {PACKET_ROOT}
 HARD WALLS (violating any of these invalidates the flight):
 - Read and write ONLY inside the packet root and your scratch dir: <packet>/scratch/ (create it; give each artifact its own subdir for play so save files cannot collide — copy an artifact into scratch before playing if it writes files into its own tree).
 - Any scratchpad or temporary directory your own session offers you is OUTSIDE the packet: never write to it, list it or read it. Before any command that writes a file, check that its path is under <packet>/scratch/.
+- A long command output may be cut short by your tools, with the rest kept somewhere you may not read. Send anything long (a whole document, a full play transcript, a source file) to a file under <packet>/scratch/ and read it from there in parts.
 - NEVER read ~/ouroboros-runs/, the ouroboros repo (except the single interpreter binary below), any config, log, trace, or git anything.
 - Do not try to identify which model or system produced either artifact. Do not guess.
 - Interpreter: use {INTERPRETER} to RUN the games. That path is allowed ONLY as an interpreter.
