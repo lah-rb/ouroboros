@@ -282,44 +282,29 @@ def _scrub_workdir_paths(root: Path) -> set[str]:
     return touched
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("staged", help="a staged arm dir (…/staged/armNN) or its alpha/")
-    ap.add_argument("--out", required=True)
-    ap.add_argument(
-        "--arm-identifier",
-        action="append",
-        default=[],
-        help="config name of the model that produced this artifact. Its stems "
-        "are BLOCKING regardless of the denylist — same contract as stage.py. "
-        "Without it, this tool passed a packet whose README line 1 said "
-        "'Muse Glimmer 30b' (2026-08-15): the hand roster cannot know a model "
-        "nobody has tiered yet. Repeatable.",
+def _is_artifact(p: Path) -> bool:
+    """Layout-agnostic. Detecting on a top-level main.py silently failed
+    on every src/-layout artifact: the packet was never written, and with
+    stderr redirected the caller saw nothing until a blind judge reported
+    a one-sided packet mid-flight. An artifact is a dir that carries a
+    manifest or python anywhere it conventionally lives: a package run
+    with `python -m` has its entry point in `pkg/__main__.py` and nothing
+    at the top (2026-12-20: the first flight against a Claude Code build
+    found "no artifact" under a README, a package and its tests)."""
+    if not p.is_dir():
+        return False
+    if (p / "main.py").exists() or (p / "pyproject.toml").exists():
+        return True
+    return (
+        any(p.glob("*.py"))
+        or any(p.glob("src/*.py"))
+        or any(p.glob("*/main.py"))
+        or any(p.glob("*/__main__.py"))
     )
-    args = ap.parse_args()
 
-    src = Path(args.staged).expanduser().resolve()
 
-    def _is_artifact(p: Path) -> bool:
-        """Layout-agnostic. Detecting on a top-level main.py silently failed
-        on every src/-layout artifact: the packet was never written, and with
-        stderr redirected the caller saw nothing until a blind judge reported
-        a one-sided packet mid-flight. An artifact is a dir that carries a
-        manifest or python anywhere it conventionally lives: a package run
-        with `python -m` has its entry point in `pkg/__main__.py` and nothing
-        at the top (2026-12-20: the first flight against a Claude Code build
-        found "no artifact" under a README, a package and its tests)."""
-        if not p.is_dir():
-            return False
-        if (p / "main.py").exists() or (p / "pyproject.toml").exists():
-            return True
-        return (
-            any(p.glob("*.py"))
-            or any(p.glob("src/*.py"))
-            or any(p.glob("*/main.py"))
-            or any(p.glob("*/__main__.py"))
-        )
-
+def artifact_in(src: Path) -> Path:
+    """The artifact a source directory holds: a staged arm, its alpha/, an anchor."""
     # A STAGED ARM DIR IS NOT AN ARTIFACT, even though `_is_artifact` says it
     # is: its `*/main.py` glob matches `alpha/main.py`, so the whole arm dir —
     # `alpha/` AND stage.py's `judge1/` play copy — was copied in as the
@@ -337,6 +322,52 @@ def main() -> int:
                 break
     if not _is_artifact(art):
         raise SystemExit(f"no artifact found under {src}")
+    return art
+
+
+def unexplained_differences(art: Path, built: Path) -> list[str]:
+    """How a packet's artifact/ differs from its source beyond what this builder
+    does on purpose (the stripped directories, the neutralised workdir paths).
+    Empty is the only answer to judge on: a one-sided or partial packet reads
+    as an artifact's own fault."""
+
+    def files(root: Path, skip: set[str]) -> dict[str, Path]:
+        return {
+            str(p.relative_to(root)): p
+            for p in root.rglob("*")
+            if p.is_file() and not skip & set(p.relative_to(root).parts)
+        }
+
+    source, packed = files(art, _PACKET_STRIP_DIRS), files(built, set())
+    found = [f"missing from the packet: {n}" for n in sorted(source.keys() - packed)]
+    found += [f"not in the source: {n}" for n in sorted(packed.keys() - source)]
+    for name in sorted(source.keys() & packed.keys()):
+        before, after = source[name].read_bytes(), packed[name].read_bytes()
+        if before == after:
+            continue
+        neutral = _WORKDIR_PATH.sub(r"\1run", before.decode(errors="replace"))
+        if neutral != after.decode(errors="replace"):
+            found.append(f"changed: {name}")
+    return found
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("staged", help="a staged arm dir (…/staged/armNN) or its alpha/")
+    ap.add_argument("--out", required=True)
+    ap.add_argument(
+        "--arm-identifier",
+        action="append",
+        default=[],
+        help="config name of the model that produced this artifact. Its stems "
+        "are BLOCKING regardless of the denylist — same contract as stage.py. "
+        "Without it, this tool passed a packet whose README line 1 said "
+        "'Muse Glimmer 30b' (2026-08-15): the hand roster cannot know a model "
+        "nobody has tiered yet. Repeatable.",
+    )
+    args = ap.parse_args()
+
+    art = artifact_in(Path(args.staged).expanduser().resolve())
 
     out = Path(args.out).expanduser().resolve()
     shutil.rmtree(out, ignore_errors=True)
@@ -473,6 +504,8 @@ def main() -> int:
         print("\n!! MODEL-NAME LEAKS — do not judge past this:")
         for f, line, s in leaks:
             print(f"    {f}:{line}  {s!r}")
+        return 1
+    if anchor_hits or tail_hits:
         return 1
     print("  identifier scan: no model names in artifact or docs")
 
