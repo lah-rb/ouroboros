@@ -7854,3 +7854,27 @@ first.
 - `dev/blind_panel/records/flight_20261220_tier0_vs_haiku_cc.md` (flights 31, 32) and
   `..._tier0_vs_sonnet_cc.md` (flights 33, 34): packets, keys, expectations, cards, walls, findings.
 - The verdicts and keys stay where every flight's do, in `~/tier_flights/keys/` on the rig.
+
+## 2026-12-27 — PLACEMENT BY THE OPERATOR'S WORD: GLM-5.3 (full) lean 0.5 → TIER 1 (provisional), its weights deleted
+
+The operator, asked what should go from the rig's drives before Kimi K3.1 Pro is downloaded: "We flew GLM 5.3, but it
+landed in tier 1 I thought. Can you double check this?" The record said otherwise: flown twice on 2026-12-09 and left
+unplaced (above: "GLM-5.3 (full) lean 0.5 is not placed: off-protocol on time, and it has not flown the GUARDIAN").
+Told so, he ruled: "I think the GLM weights can go and the config be given a provisionary tier 1 status, recording the
+known history."
+
+**The known history.**
+- One arm, `~/ouroboros-runs/tier_20261207-190204` arm 1, config `glm-5.3-lean05`, top phase STRUCTURAL, a 16 h wall
+  (off-protocol on time): COMPLETED at the ceiling in 642 minutes, every step first try, the build turn one
+  generation, no repair turn. "The Dead King's Keep" runs and is WON in the smoke; one defect, a save that holds no
+  room state.
+- Flight 7 (2026-12-09, one judge, no CLOSE flag): lost to MiMo-V2.6-Pro at lean 1, Delivery 1–3, Character 2–4.
+- Flight 8 (2026-12-09, one judge, no CLOSE flag): lost to the FRONTIER, Delivery 1–3, Character 1–5.
+- Never flown against the GUARDIAN.
+
+**What the placement rests on.** His word. The rubric's tier 1 is a win over the GUARDIAN (§8), and no such flight
+exists; with the weights deleted on 2026-12-27 (`/mnt/rockolmo2/glm-5.3`, 436 GiB) none will be flown. So the row is
+provisional and stays so, and it takes no league position (`dev/blind_panel/LADDER.md`).
+
+**What stays.** The configs (`llmvp/configs/glm-5.3/`), as the record of the onboarding; the tree's `glm-dsa`
+architecture; the chat template; the flights' records and keys.
