@@ -46,9 +46,21 @@ framework. Record: `dev/blind_panel/records/flight_20261219_gptoss_survey_vs_gua
 - Found by flight 38's judge (2026-12-27): the treasury is described as "locked behind a riddle" and has neither
   riddle nor lock; a new game overwrites the old save after one command; `attack <anything>` ignores the name it
   is given.
+- Found by the judges of flights 39 to 44 (2026-12-27), each by more than one: the damage line reports the blow
+  before armour ("strikes back for 6" when 3 is lost); `attack <name>` hits whatever stands in the room; a corrupt
+  save prints the exception's text and a new game then overwrites the file; a wrong exit in `world.yaml` loads
+  silently and raises `KeyError` when walked; the README points at a requirements file that is not there; `quit`
+  asks "Play again?".
 
 ## Its FRONTIER card (flight 38, 2026-12-27)
 One Opus judge, the side drawn: **the FRONTIER, Delivery 4–0 · Character 6–0, no split, not close.** Both WON at 47
 of 47. This is the card of the artifact that is the tier-1 boundary: it takes no axis from the FRONTIER. The
 nearest was B9 workability (its YAML rooms are the easier to extend). Record:
 `dev/blind_panel/records/flight_20261227_guardian_vs_frontier.md`.
+
+## Flights as the anchor against re-flown rows (2026-12-27, flights 39 to 44)
+Lost to GLM-5.3 full (1–3 / 0–6), Muse on the rig (1–3 / 1–5), MiMo-V2.6-Flash exact (0–4 / 0–6) and lean 1
+(1–3 / 0–6) and DeepSeek-V4.1-Flash-1214's structural artifact (0–4 / 0–6), none close. Took the overall from
+Inkling 2 Small 3–0 across a panel, CLOSE ×3, on cards of Delivery 2–2 and Character 1–5: Inkling's game cannot be
+won. The axes it took from the winners: state integrity twice (saves that hold no room contents), working surface
+and documentation once. Record: `dev/blind_panel/records/flight_20261227_six_vs_todays_guardian.md`.

@@ -7921,3 +7921,41 @@ between two judges of one panel, and A3 robustness is the cheap axis. The full r
 
 **Nothing moves.** No tier, no row, no anchor. LADDER.md carries the card in the scorecard table and under the
 GUARDIAN's promotion; the anchor's PROVENANCE.md carries it and three defects the judge added.
+
+---
+
+## 2026-12-27 — FLIGHTS 39 TO 44: six placed artifacts against the GUARDIAN of 2026-12-19. Five win, none close; Inkling 2 Small loses the overall 0–3 across a panel, CLOSE ×3 — the operator's ruling owed
+
+**The operator**, after flight 38: "Fly GLM-5.3 and the other five against today's GUARDIAN". The six took an axis
+from the FRONTIER and had a GUARDIAN result against the retired anchor only, or none (GLM-5.3). One blind Opus judge
+each (Opus 5.6, the `opus` alias), sides drawn, the canonical prompt, expectations written before dispatch; every
+one held. Full record: `dev/blind_panel/records/flight_20261227_six_vs_todays_guardian.md`.
+
+| flight | config | artifact | overall | Delivery | Character | flags |
+|---|---|---|---|---|---|---|
+| 39 | `glm-5.3-lean05` | `tier_20261207-190204` arm 1, "The Dead King's Keep" | the candidate | 3–1 | 6–0 | none |
+| 40 | `muse-glimmer-30b-cuda` (the rig) | `tier_20261215-113115` arm 1, "Sunken City of Aelindra" | the candidate | 3–1 | 5–1 | none |
+| 41 | `inkling-2-small-lean1` | `tier_20261217-131221` staged_pause arm 1, "THE HOLLOW KING" | **the GUARDIAN, 3–0 across a panel** | 2–2 ×3 | the candidate 5–1 ×3 | PANEL SPLIT (qualified) ×3, CLOSE ×3 |
+| 42 | `mimo-v2.6-flash` | `tier_20261218-085857` arm 1, "THE HOLLOW REGENT" | the candidate | 4–0 | 6–0 | none |
+| 43 | `mimo-v2.6-flash-lean1` | `tier_20261218-121743` arm 1, "THE SUNSTONE WARDEN" | the candidate | 3–1 | 6–0 | none |
+| 44 | `deepseek-v4.1-flash-1214-lean1` (structural) | `tier_20261218-211335` arm 1, "THE HOLLOW KING" | the candidate | 4–0 | 6–0 | none |
+
+**What moves.** Nothing on a win: each of the five rows now carries a GUARDIAN win against today's anchor.
+`glm-5.3-lean05`'s tier 1, placed by the operator's word this morning, has a flight under it; it stays provisional
+by section 9 (one artifact, from an off-protocol arm, no second possible).
+
+**What is owed.** `inkling-2-small-lean1` took seven of ten axes on every card (Delivery level, Character 5–1) and
+lost the overall on every card, because no monster in its game can be killed and the anchor's game can be won.
+Each judge flagged CLOSE and called it a split in a qualified sense. By section 6 a split halts the placement, and
+by section 8 a loss to the GUARDIAN is tier 2; the row was placed at tier 1 (provisional) on 2026-12-18 against the
+retired anchor, which could not be won either. The row stands as placed until the operator rules.
+
+**The reading for placements (the dispatcher's; the rule is the operator's).** An axis taken from the FRONTIER
+together with a game the judge WON has predicted a win over today's GUARDIAN seven times of seven, none close. The
+axis count alone has not: Inkling took three from the FRONTIER.
+
+**Disclosures.** Every judge spawned from the dispatching session carries its memory index and a repository status
+in context (disclosed by judge 41, confirmed by a probe; no game title is in the index); six judges' tooling saved
+an oversized output outside the packet, unopened; one stray `git -C / status`; three early looks at a data file.
+All eight cards stand under the reading of 2026-12-20. A way to dispatch judges without the session's memory is
+owed and is the operator's to choose.

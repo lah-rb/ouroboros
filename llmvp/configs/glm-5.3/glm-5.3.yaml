@@ -4,8 +4,10 @@
 # smoke, with one save/load defect. Flown twice on 2026-12-09, one judge each, neither close: lost to MiMo-V2.6-Pro at
 # lean 1 (Delivery 1-3, Character 2-4; flight 7) and to the FRONTIER (1-3, 1-5; flight 8). It was not placed then,
 # being off-protocol on time and never flown against the GUARDIAN. TIER 1, PROVISIONAL, by the operator's word of
-# 2026-12-27 (dev/blind_panel/LADDER.md; llmvp/configs/archive/TIER_JUDGEMENTS.md, 2026-12-09 and 2026-12-27): no
-# GUARDIAN flight stands behind it, and with the weights gone none will.
+# 2026-12-27 (dev/blind_panel/LADDER.md; llmvp/configs/archive/TIER_JUDGEMENTS.md, 2026-12-09 and 2026-12-27). The
+# same day, after the weights were gone, he had its staged artifact flown against the GUARDIAN of 2026-12-19: it WON,
+# Delivery 3-1, Character 6-0, one judge, not close (flight 39). Provisional still: one artifact, from an
+# off-protocol arm, and no second can be made.
 # model.path no longer exists (/mnt/rockolmo2/glm-5.3, 436 GiB); this config and its lean variant stay as the record of
 # the onboarding. What stays in use: the tree's glm-dsa architecture and its split rules, the chat template
 # (dev/glm_dsa_chat_template.jinja), and the attention shape 576/512 that Kimi K3.1 shares (reference.yaml C1).
