@@ -1,0 +1,180 @@
+rooms:
+  entrance_hall:
+    id: entrance_hall
+    title: Grand Entrance Hall
+    description: You stand in a vast hall with towering stone walls. Flickering torchlight casts eerie shadows. The air is thick with the scent of ancient wood and damp stone.
+    connections:
+      north: library
+      east: courtyard
+    items: [rusted_broadsword]
+    monsters: [skeleton_guard]
+    npcs: [knight]
+
+  library:
+    id: library
+    title: Ancient Library
+    description: Shelves of decaying tomes line the walls. Dust swirls in the dim light filtering through stained glass windows. A large desk sits in the center, covered in scrolls.
+    connections:
+      south: entrance_hall
+      west: throne_room
+    items: [tattered_cloak]
+    monsters: []
+    npcs: [librarian]
+
+  courtyard:
+    id: courtyard
+    title: Shadowy Courtyard
+    description: A moonlit courtyard surrounded by crumbling stone walls. The faint sound of dripping water echoes in the distance. Statues of forgotten nobles stand silent guard.
+    connections:
+      west: entrance_hall
+      north: armory
+    items: []
+    monsters: [shadow_wraith]
+    npcs: []
+
+  throne_room:
+    id: throne_room
+    title: Royal Throne Room
+    description: A once-grand chamber now in ruins. The throne sits atop a dais, its velvet cushions rotted away. Banners hang in tatters from the ceiling.
+    connections:
+      east: library
+      north: secret_garden
+    items: [healing_potion]
+    monsters: [royal_guard]
+    npcs: []
+
+  armory:
+    id: armory
+    title: Hidden Armory
+    description: A secret chamber filled with rusted weapons and dented armor. The air smells of oil and metal. A single lantern flickers in the corner.
+    connections:
+      south: courtyard
+      east: dungeon
+    items: [lockpicks]
+    monsters: []
+    npcs: []
+
+  dungeon:
+    id: dungeon
+    title: Treacherous Dungeon
+    description: Dark and damp, the dungeon walls glisten with moisture. The sound of dripping water echoes ominously. Bars line the cells, though most are rusted open.
+    connections:
+      west: armory
+      north: final_chamber
+    items: []
+    monsters: [dungeon_beast]
+    npcs: []
+
+  secret_garden:
+    id: secret_garden
+    title: Secret Garden
+    description: A hidden oasis of greenery in the heart of the castle. Moonflowers glow faintly in the darkness, casting an ethereal light.
+    connections:
+      south: throne_room
+    items: [silver_locket]
+    monsters: []
+    npcs: []
+
+  final_chamber:
+    id: final_chamber
+    title: The Boss Chamber
+    description: A massive chamber with a high vaulted ceiling. At its center stands a towering figure cloaked in shadow, its eyes burning with malevolent light.
+    connections:
+      south: dungeon
+    items: []
+    monsters: [boss]
+    npcs: []
+
+items:
+  rusted_broadsword:
+    id: rusted_broadsword
+    name: Rusty Broadsword
+    type: weapon
+    description: A once-noble sword now covered in rust. It might still have some fight left in it.
+    stats:
+      attack: 8
+
+  tattered_cloak:
+    id: tattered_cloak
+    name: Tattered Cloak
+    type: armor
+    description: A cloak made of fine fabric, now worn and torn. It offers some protection against the elements.
+    stats:
+      defense: 3
+
+  healing_potion:
+    id: healing_potion
+    name: Healing Potion
+    type: potion
+    description: A glowing blue liquid that promises to restore your vitality.
+    stats:
+      health: 15
+
+  silver_locket:
+    id: silver_locket
+    name: Silver Locket
+    type: item
+    description: A delicate silver locket with an inscription that reads "Light shall banish the darkness."
+    stats: {}
+
+  lockpicks:
+    id: lockpicks
+    name: Set of Lockpicks
+    type: item
+    description: A small set of metal tools for opening locks.
+    stats: {}
+
+monsters:
+  skeleton_guard:
+    id: skeleton_guard
+    name: Skeleton Guard
+    health: 12
+    attack: 4
+    behavior: aggressive
+
+  shadow_wraith:
+    id: shadow_wraith
+    name: Shadow Wraith
+    health: 15
+    attack: 6
+    behavior: aggressive
+
+  royal_guard:
+    id: royal_guard
+    name: Royal Guard
+    health: 20
+    attack: 7
+    behavior: aggressive
+
+  dungeon_beast:
+    id: dungeon_beast
+    name: Dungeon Beast
+    health: 25
+    attack: 9
+    behavior: aggressive
+
+  boss:
+    id: boss
+    name: The Dark Sovereign
+    health: 50
+    attack: 12
+    behavior: aggressive
+
+npcs:
+  librarian:
+    id: librarian
+    name: Elder Librarian
+    dialogue:
+      - condition: first_encounter
+        text: "Ah, a visitor! The ancient texts speak of a relic that can banish the darkness. Seek the silver locket in the secret garden."
+      - condition: hint_given
+        text: "The locket's power is said to weaken the Dark Sovereign. Use it wisely, young adventurer."
+
+  knight:
+    id: knight
+    name: Disgruntled Knight
+    dialogue:
+      - condition: first_encounter
+        text: "This castle is cursed! The Dark Sovereign has claimed it for his own. Only the brave (or foolish) dare challenge him."
+      - condition: hint_given
+        text: "They say the throne room holds secrets of the castle's past. But beware - the royal guard still stands watch there."

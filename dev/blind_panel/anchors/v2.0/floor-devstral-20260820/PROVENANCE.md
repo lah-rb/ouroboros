@@ -19,6 +19,23 @@ comparison record; every flight against it is still valid history.
   investigation (8e1e1cf), role-not-reply verification (dd7af76),
   the sealed boss-consult provider (9ea48a1), and c0417a8.
 
+## The world file, restored 2026-12-27
+`alpha/world.yaml` was missing from the repository from the day of the promotion until 2026-12-27. The artifact
+ships its own `.gitignore`, which ignores `*.yaml` and `*.json`; git obeyed it, so the commit that froze this
+anchor (`b7484c4d`) took seventeen of its eighteen files. The anchor was whole on the Mac, where it was made and
+flown in August, and could not start anywhere else: `world.py` opens `world.yaml` and raises `FileNotFoundError`.
+Nobody met it because no flight against the FLOOR had been built on another machine; the first one (flight 46, on
+the rig) met it on the launch check before dispatch.
+- Restored from the Mac's original staged tree, `~/ouroboros-runs/tier_20260820-075618/staged-continuation/alpha/`
+  (file dated 2026-08-20 12:39), and added past the ignore rule (`git add -f`). 5,135 bytes, sha256
+  `e2b81084a76ed4ddb814828c23edfa2ea798a1f15fd3a5ea8464d4a4274086ec`; the copy beside the Mac's checkout of this
+  anchor has the same sum.
+- The other seventeen files were compared by sha256 against that original the same day: all equal. So the tree is
+  now the eighteen files of "byte-identical copy" above.
+- `tests/test_anchors_are_whole.py` holds it: the YAML files an anchor's code opens by name are tracked.
+- The artifact's `.gitignore` stays as shipped (an anchor is charged as it ships); any file added to this tree
+  needs `git add -f`.
+
 ## Why it is the floor
 Blind flight vs `floor-devstral-20260803`: **Delivery 1-3 · Character
 3-3 · OVERALL this artifact, SELF-FLAG: CLOSE.** The judge rested the
