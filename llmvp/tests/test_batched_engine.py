@@ -774,6 +774,31 @@ def test_retire_stashes_per_stream_timing():
     assert slot._last_temperature == 0.0
 
 
+def test_the_first_token_span_holds_the_prompts_last_batch(monkeypatch):
+    """The prefill span ends as the last prompt row is put into a batch, before that batch is decoded: a prompt of one
+    micro-batch reads as 0 s and its time as generation (2026-12-28). The first token's span holds all of the prompt.
+    """
+    clock = [100.0]
+    monkeypatch.setattr("inference.batched_engine.time.monotonic", lambda: clock[0])
+    ctx = FakeCtx()
+    decode = ctx.decode
+
+    def slow(batch):
+        clock[0] += 16.0
+        return decode(batch)
+
+    ctx.decode = slow
+    eng = engine_with(ctx, samplers={"a": FakeSampler([10, 11, EOG])})
+    req = make_request("a", [100, 101])
+    req._stream_id = "a"
+    eng._admit(req)
+    submitted = eng._streams["a"].t_submit = clock[0]
+    while eng._streams:
+        eng._step()
+    assert req.slot._last_first_token_s == 16.0
+    assert clock[0] - submitted == 48.0  # the prompt, then two tokens' decodes
+
+
 def test_prepare_and_clear_seat_fork_semantics():
     ctx = FakeCtx()
     eng = engine_with(ctx, samplers={})

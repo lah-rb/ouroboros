@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from types import SimpleNamespace
 
 import pytest
 from conftest import TIERED_BYTES as EXPERT
@@ -162,3 +163,18 @@ def test_the_document_is_cut_to_the_prompt_asked_for():
     text = SW.cut("a b c d e f g h", 5, count)
     assert count(text) == 5
     assert count(SW.cut("a b", 5, count)) == 5  # repeated where it is short
+
+
+def test_a_prompt_of_one_micro_batch_has_a_speed():
+    """The engine ends its prefill span before the last prompt batch is decoded, so the sweep reads the first token's."""
+    r = SimpleNamespace(fresh_prefill_tokens=4096, generated_tokens=257, prefill_ms=1.0, decode_ms=127_999.0, first_token_ms=64_000.0)  # fmt: skip
+    got = SW.speeds(r)
+    assert got["read_tok_s"] == 64.0 and got["prefill_s"] == 64.0
+    # the first token comes with the prompt: 256 are written in the 64 s after it
+    assert got["gen_tok_s"] == 4.0 and got["decode_s"] == 64.0
+
+
+def test_a_completion_without_a_first_token_has_no_speed():
+    r = SimpleNamespace(fresh_prefill_tokens=9, generated_tokens=0, prefill_ms=1.0, decode_ms=5.0, first_token_ms=0.0)  # fmt: skip
+    got = SW.speeds(r)
+    assert got["read_tok_s"] is None and got["gen_tok_s"] is None
