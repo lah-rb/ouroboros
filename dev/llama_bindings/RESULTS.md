@@ -1466,3 +1466,52 @@ boots on the merged line under the attention record's refusal (12 seats, 20 s).
 `moe-stream-next`. The split's bundle of 2026-12-23 (`bade45310`, moved aside as
 `moe-stream-split.old-20261226_072838`) is the one prior version of the streaming bundle. The Mac keeps its own
 `moe-stream-ds41`.
+
+## The streaming bundle moves twice: the Kimi shape's tree (`c8afa8537`), then the member file (`09abb3272`) (2026-12-26 and 27)
+
+`moe-stream-split` was rebuilt twice after "One streaming bundle" above, each time with the Mac's member rebuilt at the
+same commit and the build before moved aside under a dated name.
+
+**2026-12-26, 18:10: tree `kimi-mix` at `c8afa8537`** (on `adc0811df`): what Kimi K3.1 Pro's shape needs, tried on
+MiMo first (`dev/moe_stream/kimi_shape/REHEARSAL.md`): expert slots in the host's memory beside the card slots and the
+member (the tiers), a pack decoded on a card, and the prompt sweep over both cards. With every one of them off the
+tree writes the text of the tree before, byte for byte. Shim 0.9.0.
+
+**2026-12-27, 20:23: tree `kimi-member-file` at `09abb3272`** (six commits on `c8afa8537`): a split's member runs
+from a MEMBER FILE that holds only its own experts, or from a whole GGUF as before, and a primary on a single copy
+serves a split (`llmvp/configs/reference.yaml` M3; `llmvp.py --member-file`). The member took 9 s to rebuild.
+
+**Gates, both installs, on the installed bundle with the member of its commit:**
+
+| gate | `c8afa8537` (12-26, 18:14 to 19:27) | `09abb3272` (12-27, 20:28 to 21:38) |
+|---|---|---|
+| the tree's FLASH_ATTN_EXT operator tests, on a card | pass | pass |
+| attention gate, which writes the bundle's record | PASSED, ten configs | PASSED, nine configs (GLM-5.3's weights are gone); the worst output 0.0040 off (0.02 allowed), up to 196,608 keys |
+| stream gate, MiMo Pro and MiMo Flash | IDENTICAL (GLM-5.3 too) | IDENTICAL; MiMo Flash from its single copy, trunk and pack |
+| stream gate, DeepSeek 1214 | DIFFERENT, as its config's note says of every bundle | the same |
+| the handshake alone (`--split-check`), the member on the 4-bit model | not a step of its own that evening (the lean steps on the split need it) | passed |
+| lean `steps`, the rig alone: tok/s at lean 0 / 0.5 / 1 / 2 / 4 / 8, `resident` | every return to 0 bit for bit | every return to 0 bit for bit; 2.6 / 4.3 / 6.3 / 11.3 / 28.7 / 37.9, 38.5 |
+| lean `steps`, on the split: tok/s at lean 0 / 0.5 / 1 / 2 / 4, `resident` | every return to 0 bit for bit | every return to 0 bit for bit; 3.7 / 6.3 / 8.6 / 11.5 / 12.6, 12.7 |
+| one session through LLMVP on the split | lean 0, the config's 1 and the cap 2 served and stated; `resident` refused above the cap | the same |
+| the split gate (M7), five parts | `short`, `serve`, `variant` passed; `ab` and `packs` FAILED on the gate's own test model, not on the bundle (M7 has the account; repaired in `5fa15d97`) | all five passed, 40 minutes |
+
+The speeds of the second install are those of "One streaming bundle" within 6 % at every lean, which is what two
+loads of one build differ by (reference.yaml S11): neither tree moved what MiMo serves today.
+
+**The member file, before its tree was installed** (2026-12-27, the CPU, no card;
+`dev/moe_stream/split/member_file_rung.py` on Qwen3-30B-A3B in MXFP4, a real `split-member` over the loopback): the
+placement made on the single copy is the whole GGUF's; a member on a member file writes the same bits as one on the
+whole GGUF, with the set fixed and with it following (232 rows, 0 differ), and so does a primary on the single copy
+with a member on a member file; the file written from the pack is the one written from the GGUF, byte for byte. Refused
+by name: a primary on a trunk without its pack or with another's, a swap for an expert outside the file, a placement
+that lacks the member's own expert or does not say what the file holds, a file for another placement or another model,
+a file cut short, one bit changed, and a member of another commit. The tree's own `test-moe-member-file` passes on the
+same files; it takes the whole model as ONE file, and a first part of a split GGUF fails it with "is not in any of
+the model's files".
+
+No member file serves yet: MiMo's member on the Mac still reads its whole GGUF. Kimi's is the first that needs one.
+
+**On the rig's bundle drive now:** `moe-stream-split` (`09abb3272`), `moe-stream-split.old-20261227_202318`
+(`c8afa8537`, the build before) and `moe-stream-split.old-20261226_180943` (`adc0811df`). On the Mac, beside the
+member's build directory: `build-split.bin.09abb3272` (a copy of what runs), `build-split.bin.c8afa8537`,
+`build-split.bin.adc0811df` and two older.

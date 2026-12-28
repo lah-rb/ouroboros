@@ -970,8 +970,9 @@
 # • Through LLMVP, as served: the member's own time p50 0.56 to 0.77 ms, the wire 0.28, p99 of the whole 1.4 to 1.76.
 #
 # ── M2. ONE TREE, ONE COMMIT, ON BOTH MACHINES ───────────────────────
-# The tree is branch `split-next` (commit adc0811df on 2026-12-26: branch `split` of 2026-12-24, bade45310, with the
-# attention fix of C1 for both kernels and the lean a request can name); the bundle is `moe-stream-split`. On the
+# The tree is branch `kimi-member-file` (commit 09abb3272 on 2026-12-27: `split-next` of 2026-12-26, adc0811df, which has the
+# attention fix of C1 for both kernels and the lean a request can name; then `kimi-mix`, c8afa8537, the tiers, the pack decoded
+# on a card and the prompt sweep; then the member file of M3); the bundle is `moe-stream-split`. On the
 # primary: `llmvp.py --build-bundle --name moe-stream-split --tree <checkout> --no-build-tree`. EVERY CONFIGURE OF A
 # TREE CARRIES -DLLAMA_USE_PREBUILT_UI=OFF: without it the build fetches a web UI archive from Hugging Face
 # (-DLLAMA_UI_HUGGING_FACE=OFF does not stop that). On the member, the same commit, then
@@ -1075,6 +1076,8 @@
 #   serve    LLMVP on the lean config: sessions, a turn taken back, the set put back between sessions, health after each
 #   variant  the same on a requantised model (S12); each model's member refuses the other's rig; the slots that fit; the
 #            first MoE layer against the primary alone
+# 2026-12-27, 20:58, tree 09abb3272: all five passed, in 40 minutes (ab 3, short 6, packs 1.5, serve 11, variant 16), 4a and
+# `packs` as changed the day before.
 # 2026-12-26, 18:50, tree c8afa8537: `short`, `serve` and `variant` passed; `ab` (4a) and `packs` (its last case) FAILED on the
 # gate's own test model, not on the bundle. Both ran gpt-oss-20b, whose experts have BIASES, under a tensor split. The trees before
 # read such a model's prompt in waves as another model, silently, so both cases had passed on wrong text; this one refuses the
@@ -1082,7 +1085,7 @@
 # waves), and compares its prompt with one read a token a pass, which wrong waves fail; `packs` keeps gpt-oss, the one
 # model whose pack two cards do not halve, 4 tokens a micro-batch, so without waves. Run gate_inputs.sh again: 4a's inputs
 # are new files. The same evening 4a alone and all of `packs` passed on the bundle; 4b and the two parts as split_gate.sh
-# runs them had not been run again when this was written.
+# runs them passed first on the next tree, above.
 # 2026-12-26, tree adc0811df: all five passed (4a and the last case of `packs` on the wrong text above). Step 4b (the bundle with the switch off against a tree's tool) failed
 # first, at one word, against the OLD streaming tree's tool: that tree lacks the attention fix. It compares with the
 # tree the bundle was built from now (rung4.py, own_bin).
