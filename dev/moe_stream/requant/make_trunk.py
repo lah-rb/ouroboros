@@ -51,7 +51,8 @@ def header(path: Path) -> S.Shard:
 
 def write(path: Path, kv_count: int, kv: bytes, tensors: list, align: int = 32) -> None:
     """A GGUF of ``tensors``: (info without its offset, size, the file its bytes are in, where).
-    No file: a hole of that size, for a tool that reads the headers alone (type_rules.py)."""
+    No file: a hole of that size, for a tool that reads the headers alone (type_rules.py).
+    """
     head, at = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), kv_count) + kv, 0
     for info, size, _, _ in tensors:
         head += info + struct.pack("<Q", at)
@@ -83,7 +84,7 @@ def original(source: Path, pack: Path, out: Path) -> list:
     """The source's trunk, made once; its parts."""
     parts = sorted(source.glob("*-of-*.gguf")) or sorted(source.glob("*.gguf"))
     shards = [header(p) for p in parts]
-    S.Plan(shards)  # whole layers, one tensor once
+    S.Plan(shards)
     heads = {n: S.pack_head(pack / f"blk.{n}.pack") for n in sorted(set().union(*(s.layers for s in shards)))}  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)
     for shard, part in zip(shards, parts):
@@ -137,7 +138,7 @@ def main() -> None:
     ap.add_argument("--imatrix", type=Path)
     ap.add_argument("--threads", type=int, default=12)
     a = ap.parse_args()
-    S.pack_manifest(a.pack)  # hours of work end in its list
+    S.pack_manifest(a.pack)
     trunk = original(a.source, a.pack, a.work / "original") if a.source else of_single_copy(a.pack)  # fmt: skip
     a.work.mkdir(parents=True, exist_ok=True)
     named = [(t.name, t.ne, t.type) for p in trunk for t in header(p).tensors if t.layer is None]  # fmt: skip
@@ -159,7 +160,9 @@ def main() -> None:
         h = header(part)
         write(out / part.name, h.kv_count, h.kv, [(new[t.name].info, new[t.name].extent, made, new[t.name].offset) for t in h.tensors])  # fmt: skip
         back = header(out / part.name)
-        if back.kv != h.kv or [(t.name, t.ne) for t in back.tensors] != [(t.name, t.ne) for t in h.tensors]:  # fmt: skip
+        if back.kv != h.kv or [(t.name, t.ne) for t in back.tensors] != [
+            (t.name, t.ne) for t in h.tensors
+        ]:
             raise S.Refused(f"{out / part.name}: not the original's tensors")
         for old, t in zip(h.tensors, back.tensors):
             k = kinds.setdefault(f"{old.type}->{t.type}", [0, 0])
