@@ -20,7 +20,8 @@ pinned, the e16wd environment), overridden for slots, context and lean, so the V
 A MODEL WHOSE EXPERTS ARE IN TIERS (reference.yaml S5c; 2026-12-28) is swept over what its cards are shared between: --ubatch (n_batch with
 it), --ctx, --slots (the card slots) and --host-gib; what is not named stays the config's. --leans 0,0.5 (or `config`: exact and the config's own lean) reads
 one prompt and writes one long answer AT EACH LEAN INSIDE ONE LOAD, exact first (S11: two loads differ by 4 to 6 %), after a warm-up of 128 tokens. The prompt is
-the same --prompt-tokens (4,096) at every point, the head beside it: one micro-batch of 4,096, two of 2,048, eight of 512. Before the load the point is priced a card
+the same --prompt-tokens (4,096) at every point, the head beside it: one micro-batch of 4,096, two of 2,048, eight of 512. The leaned turn reads a prompt the exact one has just
+read, so its store in memory is warm: compare points at one lean, not the leans' prompt speeds. Before the load the point is priced a card
 (onboarding/card_fit.py), printed, and refused by name where it cannot fit; the operator, 2026-12-28: "better to stage a measurement than
 rely on either of our best guesses". Kimi K3.1 Pro's three points on its 4-bit variant, all else equal
 (they fit beside types/kimi_shared_iq4_xs.txt, 33.5 GB, and not beside kimi_attn_iq4_xs.txt, 38.4):
@@ -138,6 +139,23 @@ def turns(a) -> list:
     ]
 
 
+def speeds(r) -> dict:
+    """A completion's reading and writing speeds, parted at the first token: the engine's own prefill span leaves out the prompt's last micro-batch
+    (all of a prompt that is one). The first token comes with the prompt, so the writing is of the others. Records made before 2026-12-28 were parted at the prefill span.
+    """
+    fresh, gen = int(r.fresh_prefill_tokens or 0), int(r.generated_tokens or 0)
+    pre = float(r.first_token_ms or 0) / 1000
+    dec = max(0.0, float(r.prefill_ms + r.decode_ms) / 1000 - pre) if pre else 0.0
+    return {
+        "fresh_prompt_tokens": fresh,
+        "prefill_s": round(pre, 2),
+        "gen_tokens": gen,
+        "decode_s": round(dec, 2),
+        "read_tok_s": round(fresh / pre, 1) if pre else None,
+        "gen_tok_s": round((gen - 1) / dec, 2) if dec and gen > 1 else None,
+    }
+
+
 def sample_cards(pid: int) -> dict:
     """Per-card totals and THIS process's own share (by GPU UUID): a spike in the total that the process does not
     share belongs to someone else on the card (card 0 also carries the desktop)."""
@@ -251,17 +269,8 @@ def worker(a) -> None:
             r = await run_completion(
                 prompt, max_tokens=n, temperature=0.0, effort=effort, lean=lean
             )
-            fresh = int(getattr(r, "fresh_prefill_tokens", 0) or 0)
-            pre, dec = float(r.prefill_ms or 0) / 1000, float(r.decode_ms or 0) / 1000
-            gen = int(r.generated_tokens or 0)
-            out[tag] = {
-                "fresh_prompt_tokens": fresh,
-                "prefill_s": round(pre, 1),
-                "gen_tokens": gen,
-                "decode_s": round(dec, 1),
-                "read_tok_s": round(fresh / pre, 1) if pre else None,
-                "gen_tok_s": round(gen / dec, 2) if dec else None,
-            }
+            out[tag] = speeds(r)
+            dec = out[tag]["decode_s"]
             print(tag, json.dumps(out[tag]), flush=True)
             t_end = time.monotonic() - t0
             phases.append(

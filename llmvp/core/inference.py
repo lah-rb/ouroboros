@@ -70,6 +70,10 @@ class CompletionOutcome:
     # split inference time into prefill vs decode per call. 0 when unavailable.
     prefill_ms: float = 0.0
     decode_ms: float = 0.0
+    # Submit -> first token, all of the prompt read: the batched engine's
+    # prefill_ms leaves out the prompt's last micro-batch, which is in
+    # decode_ms (inference/batched_engine.py, SeqSlot). 0 when unavailable.
+    first_token_ms: float = 0.0
     # Why generation stopped. "" for an ordinary stop. Set to
     # "kv_pressure_truncated" when the batched engine force-windowed the stream
     # to relieve KV pressure — that cut lands BELOW max_tokens, so the derived
@@ -823,6 +827,7 @@ def stash_telemetry(target: Any) -> dict:
         "lean": getattr(target, "_last_lean", None),
         "prefill_ms": _ms("_last_prefill_s", "eval_duration"),
         "decode_ms": _ms("_last_decode_s", "generation_duration"),
+        "first_token_ms": round(getattr(target, "_last_first_token_s", 0.0) * 1000, 1),
         "token_record": getattr(target, "_last_token_record", None),
         "no_token_record": getattr(target, "_last_no_record", None),
     }

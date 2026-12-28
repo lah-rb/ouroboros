@@ -677,8 +677,12 @@ class SeqSlot:
     _last_end_reason: str = ""
     # Per-stream wall spans (seconds) — concurrency-accurate replacements
     # for the global tracker's eval/generation durations.
+    # The prefill span ends as the last prompt row is put into a batch, before
+    # that batch is decoded; _last_first_token_s (submit -> first token, 0.0
+    # when none came) holds all of the prompt.
     _last_prefill_s: float = 0.0
     _last_decode_s: float = 0.0
+    _last_first_token_s: float = 0.0
     # The temperature the last stream actually sampled at (None until one ran).
     _last_temperature: Optional[float] = None
     # The routing lean it ran at (core/routing_lean.py); None: not streamed.
@@ -2847,6 +2851,7 @@ class BatchedEngine:
         prefill_end = s.t_prefill_done or now
         slot._last_prefill_s = max(0.0, prefill_end - s.t_submit)
         slot._last_decode_s = max(0.0, now - prefill_end)
+        slot._last_first_token_s = (s.t_first_token or s.t_submit) - s.t_submit
 
         # Truthful per-stream completion record: the wrapper's tracker
         # finish() is quiet in batched mode (its shared status blends
