@@ -15,7 +15,8 @@ A trunk loads with the pack and needs no second copy of the experts, so each can
 part 7 takes. The chosen one becomes a model of its own with split/variant.py. WORK/original scores as the reference and the control.
 
 --types: `<regex>=<type>` a line, the first that matches wins; `_exps\\.weight=mxfp4` first keeps every expert as it is (types/). --base: the type llama-quantize wants named;
-no tensor takes it where the last line is `.*=...`. --bin: the streaming tree's build/bin. The source and the pack are only read.
+no tensor takes it where the last line is `.*=...`. type_rules.py checks a
+file against the trunk's headers first; one that names every tensor once is held to: another type in what llama-quantize wrote stops here, before the trunk is made. --bin: the streaming tree's build/bin. The source and the pack are only read.
 """
 
 from __future__ import annotations
@@ -29,8 +30,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "llmvp"))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parents[2] / "llmvp"), str(HERE)]
 
+import type_rules  # noqa: E402
 from inference.gguf_sizes import ELIDED_NAMES  # noqa: E402
 from onboarding import single_copy as S  # noqa: E402
 
@@ -47,7 +50,8 @@ def header(path: Path) -> S.Shard:
 
 
 def write(path: Path, kv_count: int, kv: bytes, tensors: list, align: int = 32) -> None:
-    """A GGUF of ``tensors``: (info without its offset, size, the file its bytes are in, where)."""
+    """A GGUF of ``tensors``: (info without its offset, size, the file its bytes are in, where).
+    No file: a hole of that size, for a tool that reads the headers alone (type_rules.py)."""
     head, at = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), kv_count) + kv, 0
     for info, size, _, _ in tensors:
         head += info + struct.pack("<Q", at)
@@ -56,6 +60,9 @@ def write(path: Path, kv_count: int, kv: bytes, tensors: list, align: int = 32) 
     with open(tmp, "wb") as out:
         out.write(head + b"\0" * (-len(head) % align))
         for info, size, source, offset in tensors:
+            if source is None:
+                out.seek(size + -size % align, os.SEEK_CUR)
+                continue
             with open(source, "rb") as f:
                 f.seek(offset)
                 left = size
@@ -66,6 +73,7 @@ def write(path: Path, kv_count: int, kv: bytes, tensors: list, align: int = 32) 
                     out.write(b)
                     left -= len(b)
             out.write(b"\0" * (-size % align))
+        out.truncate()
         out.flush()
         os.fsync(out.fileno())
     os.replace(tmp, path)
@@ -132,6 +140,8 @@ def main() -> None:
     S.pack_manifest(a.pack)  # hours of work end in its list
     trunk = original(a.source, a.pack, a.work / "original") if a.source else of_single_copy(a.pack)  # fmt: skip
     a.work.mkdir(parents=True, exist_ok=True)
+    named = [(t.name, t.ne, t.type) for p in trunk for t in header(p).tensors if t.layer is None]  # fmt: skip
+    placed = type_rules.place(type_rules.read(a.types), named)
     whole = dense(trunk, a.work / "dense.gguf")
     out, made = a.work / a.name, a.work / f"dense-{a.name}.gguf"
     if out.exists():
@@ -142,6 +152,7 @@ def main() -> None:
         subprocess.run([str(c) for c in cmd], check=True, env=env)
         os.replace(f"{made}.tmp", made)
     new = {t.name: t for t in header(made).tensors}
+    placed.hold({name: t.type for name, t in new.items()})
     out.mkdir()
     kinds: dict = {}
     for part in trunk:

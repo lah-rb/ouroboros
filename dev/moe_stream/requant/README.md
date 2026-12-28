@@ -7,11 +7,13 @@ The procedure is step S12 of `llmvp/configs/reference.yaml`; this file has the c
 | 1 | `texts.py --config C --calibration FILE ... --score FILE:CHUNKS ... --out DIR` | `calibration.txt`, `calibration.json` (its tokens), `score.json`; refuses shared text |
 | 2 | `bench.py --config C --dir DIR imatrix` | *cards*; `matrix.gguf`, `matrix.gguf.experts.tsv` |
 | 3 | `matrix.py clean DIR/matrix.gguf DIR/clean.gguf` | leaves out tensors whose input was all zero |
+| 4a | `type_rules.py --trunk TRUNK_PART1 --types FILE ... --bin TREE/build/bin` | a type file against the headers: every tensor by one rule, the size by role, `llama-quantize --dry-run` the same; seconds |
 | 4 | `make_trunk.py [--source GGUF_DIR] --pack PACK --work WORK --name NAME --types types/attn_q5_k.txt --base TYPE --imatrix DIR/clean.gguf --bin TREE/build/bin` | one a candidate; CPU |
 | 5 | `bench.py --config C --dir DIR --trunks WORK answers ref control score:NAME ...` | *cards*; `DIR/scores/*.npz` |
 | 6 | `table.py DIR [--size ARM=PATH] [--pair ARM:OTHER]` | each arm against the control |
 | 7 | `../split/variant.py (--source GGUF_DIR \| --pack PACK) --trunk WORK/NAME --out NEW_DIR` | the chosen one as a model of its own; the original's pack serves it |
 
+`types/kimi_*.txt` name each always-on tensor of Kimi K3.1 Pro once, what stays as published included, so `make_trunk.py` holds `llama-quantize` to them (2026-12-28: 62.43 GB to 38.39 with attention and KDA at IQ4_XS, to 44.05 at Q5_K). The first files, MiMo's, end in `.*=`: the first match wins.
 `matrix.py compare A B` holds two passes over the same tokens together: the check of a matrix, since the pass's own perplexity says nothing.
 C is the model's exact config, and every card step runs in its shape (`onboarding/_gate.py`, `config_run`): layers on the CPU, a store of experts in memory and a prompt pool included (Kimi K3.1 Pro). There the matrix takes one chunk as long as the micro-batch a pass, the config's own or `--batch N`: several chunks a pass are several streams of cells, and the tree aborts on host slots beside those (`src/llama-context.cpp`, `graph_build_member`). `--most N` shortens the answers, which are written a token a pass. A step's time limit comes from its size (`Bench.minutes`).
 The tree needs branch `imatrix-streamed` (in `split` from `bade45310`): before it, `llama-imatrix` under tensor split computed something else without a word.
