@@ -58,9 +58,10 @@ SPREADS = (0, 1, 2, 4)
 FLOOR_KEYS = 1024
 
 #: Architectures whose graph lets a query see only the keys its indexer picks (attention.indexer.top_k) and its
-#: sliding window, read in the trees' src/models/{deepseek41,glm-dsa}.cpp, 2026-12-25. Another architecture with an
+#: sliding window, read in the trees' src/models/{deepseek41,glm-dsa}.cpp, 2026-12-25, and kimi-k31.cpp, 2026-12-28
+#: (build_dsa_layer: every attention layer takes the selection as its mask). Another architecture with an
 #: indexer is probed at its whole window until its graph has been read.
-PICKS_ITS_KEYS = ("deepseek41", "glm-dsa")
+PICKS_ITS_KEYS = ("deepseek41", "glm-dsa", "kimi-k31")
 
 
 #: Architectures whose position bias the probe builds as their graph does: a table over the distance, a sink's logit
