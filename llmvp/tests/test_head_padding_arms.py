@@ -9,8 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import make_config
-from test_kimi3_template_golden import _official as kimi_template
+from conftest import kimi_template, make_config
 
 from formats.registry import get_renderer
 

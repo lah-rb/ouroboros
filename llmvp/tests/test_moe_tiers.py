@@ -7,8 +7,6 @@ The GGUF is written here: two expert layers, one of them wider, so that an exper
 from __future__ import annotations
 
 import os
-import struct
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -20,57 +18,21 @@ from inference.backends import llama_cpp_backend as B
 from inference.load_options import model_options, tier_environment
 from inference.moe_tiers import TierPlan, TiersRefused
 
-from tests.conftest import TWO_3090S, machine_with, make_config
+from tests.conftest import TIERED_BYTES as EXPERT
+from tests.conftest import TIERED_EXPERTS as N_EXPERT
+from tests.conftest import TIERED_USED as N_USED
+from tests.conftest import F32, TWO_3090S, machine_with, make_config, slots_gib
+from tests.conftest import tiered_model as stated
+from tests.conftest import write_tiered_gguf as write_moe
 
 GIB = 1024**3
-N_EXPERT, N_USED = 32, 4
-F32, MXFP4 = 0, 39
-#: an expert: 3 tensors of 64 x 32 elements, MXFP4 at 17 bytes per 32
-EXPERT = 3 * 64 * 32 // 32 * 17
 SWITCHES = tuple(f"LLAMA_MOE_STREAM_{x}" for x in ("HOST_SLOTS", "CARD_SLOTS", "PROMPT_SLOTS", "PROMPT_SUM", "PROMPT_CARDS"))  # fmt: skip
 SWEPT = {"LLAMA_MOE_STREAM_PROMPT_SUM": "arriving", "LLAMA_MOE_STREAM_PROMPT_CARDS": "1"}  # fmt: skip
-
-
-def _s(x: str) -> bytes:
-    return struct.pack("<Q", len(x)) + x.encode()
-
-
-def write_moe(path: Path, *, layers=(1, 2), shape=(64, 32), n_expert=N_EXPERT, kind=MXFP4, biases=False, used=N_USED) -> Path:  # fmt: skip
-    """A header alone: nothing here reads a weight. Layer 0 is dense."""
-    kv = [("general.architecture", 8, _s("toymoe"))] + [
-        (f"toymoe.{k}", 4, struct.pack("<I", v))
-        for k, v in (("block_count", 3), ("expert_count", n_expert), ("expert_used_count", used), ("embedding_length", 128))
-    ]  # fmt: skip
-    a, b = shape
-    rows = [("blk.0.ffn_up.weight", F32, (128, 256))]
-    for il in layers:
-        rows += [(f"blk.{il}.ffn_{w}_exps.weight", kind, (*d, n_expert)) for w, d in (("gate", (a, b)), ("up", (a, b)), ("down", (b, a)))]  # fmt: skip
-        rows += [(f"blk.{il}.ffn_down_exps.bias", F32, (a, n_expert))] if biases else []
-        rows += [(f"blk.{il}.ffn_up_shexp.weight", F32, (128, 256))]
-    head = b"GGUF" + struct.pack("<IQQ", 3, len(rows), len(kv))
-    for k, t, v in kv:
-        head += _s(k) + struct.pack("<I", t) + v
-    for name, t, dims in rows:
-        head += _s(name) + struct.pack(f"<I{len(dims)}Q", len(dims), *dims) + struct.pack("<IQ", t, 0)  # fmt: skip
-    path.write_bytes(head + b"\0" * 64)
-    return path
 
 
 @pytest.fixture
 def gguf(tmp_path):
     return write_moe(tmp_path / "toy.gguf")
-
-
-def slots_gib(n: float) -> float:
-    """The GiB that hold ``n`` experts in each of the two layers."""
-    return n * 2 * EXPERT / GIB
-
-
-def stated(gguf, host=10, card=2, prompt=3, **more) -> dict:
-    return {
-        "path": str(gguf), "moe_stream": True, "moe_stream_slots": card, "moe_stream_host_gib": slots_gib(host + 0.5),
-        "moe_stream_prompt_slots": prompt, "ouro_env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1"}, **more,
-    }  # fmt: skip
 
 
 # ── the header: what an expert weighs ────────────────────────────────────────
@@ -494,7 +456,8 @@ def test_a_sweep_over_two_cards_wants_every_expert_layer_on_them(gguf, ngl, off)
     """The toy has 3 layers and the output, expert layers 1 and 2. The loader counts what holds expert layers as cards
     (src/llama-moe-sweep.cpp, make_pools), so a layer on the CPU makes the CPU one, and it is given half of a card's sweeps
     without a word (2026-12-28; the operator: refuse it by name)."""
-    with pytest.raises(TiersRefused, match=f"moe_stream_prompt_cards.*n_gpu_layers {ngl} .*expert layers? {off} .*CPU as a card"):  # fmt: skip
+    says = f"n_gpu_layers {ngl} .*expert layers? {off} .*CPU as a card"
+    with pytest.raises(TiersRefused, match="moe_stream_prompt_cards.*" + says):
         moe_tiers.plan(_swept(gguf, ngl))
 
 
@@ -513,7 +476,11 @@ def test_the_config_check_says_it_where_the_model_is(gguf, tmp_path):
     root = tmp_path / "configs"
     root.mkdir()
     base = yaml.safe_load((C.CONFIGS_DIR / "kimi-k3.1-pro/kimi-k3.1-pro.yaml").read_text())  # fmt: skip
-    base["model"] |= {"path": str(gguf), "n_gpu_layers": 2, "moe_stream_prompt_cards": 2}
+    base["model"] |= {
+        "path": str(gguf),
+        "n_gpu_layers": 2,
+        "moe_stream_prompt_cards": 2,
+    }
     (root / "c.yaml").write_text(yaml.safe_dump(base))
     (found,) = check_catalog(root)
     assert (found.rule, found.item) == (Rule.R4, "prompt_cards")

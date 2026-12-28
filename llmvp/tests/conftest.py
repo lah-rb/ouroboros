@@ -151,6 +151,70 @@ def encoder(tmp_path_factory) -> Path:
 BATCHED_MODEL = {"swa_full": True}
 
 
+# ── a header with experts for the tiers (test_moe_tiers.py, test_card_fit.py) ──
+
+TIERED_EXPERTS, TIERED_USED = 32, 4
+#: an expert: 3 tensors of 64 x 32 elements, MXFP4 at 17 bytes per 32
+TIERED_BYTES = 3 * 64 * 32 // 32 * 17
+
+
+def write_tiered_gguf(path: Path, *, layers=(1, 2), shape=(64, 32), n_expert=TIERED_EXPERTS, kind=MXFP4, biases=False, used=TIERED_USED) -> Path:  # fmt: skip
+    """A header alone: nothing here reads a weight. Layer 0 is dense."""
+    kv = [("general.architecture", 8, toy_string("toymoe"))] + [
+        (f"toymoe.{k}", 4, struct.pack("<I", v))
+        for k, v in (("block_count", 3), ("expert_count", n_expert), ("expert_used_count", used), ("embedding_length", 128))
+    ]  # fmt: skip
+    a, b = shape
+    rows = [("blk.0.ffn_up.weight", F32, (128, 256))]
+    for il in layers:
+        rows += [(f"blk.{il}.ffn_{w}_exps.weight", kind, (*d, n_expert)) for w, d in (("gate", (a, b)), ("up", (a, b)), ("down", (b, a)))]  # fmt: skip
+        rows += [(f"blk.{il}.ffn_down_exps.bias", F32, (a, n_expert))] if biases else []
+        rows += [(f"blk.{il}.ffn_up_shexp.weight", F32, (128, 256))]
+    head = b"GGUF" + struct.pack("<IQQ", 3, len(rows), len(kv))
+    for k, t, v in kv:
+        head += toy_string(k) + struct.pack("<I", t) + v
+    for name, t, dims in rows:
+        head += toy_string(name) + struct.pack(f"<I{len(dims)}Q", len(dims), *dims) + struct.pack("<IQ", t, 0)  # fmt: skip
+    path.write_bytes(head + b"\0" * 64)
+    return path
+
+
+def slots_gib(n: float) -> float:
+    """The GiB that hold ``n`` experts in each of the two layers."""
+    return n * 2 * TIERED_BYTES / 1024**3
+
+
+def tiered_model(gguf, host=10, card=2, prompt=3, **more) -> dict:
+    return {
+        "path": str(gguf), "moe_stream": True, "moe_stream_slots": card, "moe_stream_host_gib": slots_gib(host + 0.5),
+        "moe_stream_prompt_slots": prompt, "ouro_env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1"}, **more,
+    }  # fmt: skip
+
+
+# ── Kimi K3.1 Pro's own template (test_kimi3_template_golden.py, test_head_padding_arms.py) ──
+
+KIMI_TEMPLATE = (
+    Path(__file__).resolve().parent / "fixtures" / "kimi31_chat_template.jinja"
+)
+
+
+def kimi_template(messages, **kw) -> str:
+    import jinja2
+
+    env = jinja2.Environment(
+        trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"]
+    )
+
+    def _raise(message):
+        raise jinja2.exceptions.TemplateError(message)
+
+    env.globals["raise_exception"] = _raise
+    # transformers' tojson: no HTML escaping, and it takes ensure_ascii
+    return env.from_string(KIMI_TEMPLATE.read_text(encoding="utf-8")).render(
+        messages=messages, add_generation_prompt=True, **kw
+    )
+
+
 def make_config(
     model_extra: dict | None = None,
     resources_extra: dict | None = None,

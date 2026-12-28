@@ -176,7 +176,8 @@ class TokenRecordRef:
 @dataclass(frozen=True)
 class Always:
     """A text whose first token (``id``) is recorded at every position whatever its rank; ``ids`` is all of it (module
-    doc, THE ALWAYS-RECORDED TEXTS). ``id`` None: the format has no such text. ``why`` says what is not plain."""
+    doc, THE ALWAYS-RECORDED TEXTS). ``id`` None: the format has no such text. ``why`` says what is not plain.
+    """
 
     name: str
     text: str

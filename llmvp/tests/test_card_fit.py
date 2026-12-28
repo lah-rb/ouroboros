@@ -11,8 +11,10 @@ import importlib
 import logging
 
 import pytest
+from conftest import TIERED_BYTES as EXPERT
 from conftest import make_config
-from test_moe_tiers import EXPERT, stated, write_moe
+from conftest import tiered_model as stated
+from conftest import write_tiered_gguf as write_moe
 
 import core.config as C
 from onboarding import card_fit as F

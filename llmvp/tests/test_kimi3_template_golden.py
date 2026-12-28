@@ -11,19 +11,17 @@ reasoning and answer as two elements inside its one message. Three things no fam
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import jinja2
 import pytest
+from conftest import kimi_template as _official
 from conftest import schema_config
 
 from core.featurizer import featurize
 from core.fsm_labeller import fsm_extract_phases, label_atoms
 from formats.registry import clear_cache, get_renderer, load_schema
 from formats.schema import FormatSchema
-
-TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "kimi31_chat_template.jinja"
 
 OPEN_THINK, CLOSE_THINK = "<|open|>think<|sep|>", "<|close|>think<|sep|>"
 OPEN_ANSWER, CLOSE_ANSWER = "<|open|>response<|sep|>", "<|close|>response<|sep|>"
@@ -37,21 +35,6 @@ SETTINGS = {
     75: {"thinking_effort": "high"},
     100: {"thinking_effort": "max"},
 }
-
-
-def _official(messages, **kw) -> str:
-    env = jinja2.Environment(
-        trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"]
-    )
-
-    def _raise(message):
-        raise jinja2.exceptions.TemplateError(message)
-
-    env.globals["raise_exception"] = _raise
-    # transformers' tojson: no HTML escaping, and it takes ensure_ascii
-    return env.from_string(TEMPLATE.read_text(encoding="utf-8")).render(
-        messages=messages, add_generation_prompt=True, **kw
-    )
 
 
 def _renderer(**model):
