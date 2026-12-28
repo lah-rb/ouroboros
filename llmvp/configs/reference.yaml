@@ -579,6 +579,9 @@
 # Gate:
 #   .venv/bin/python llmvp.py --stream-gate --model <part-1.gguf> \
 #       --packed /mnt/stream/<name>-pack3
+# or, since 2026-12-28, in the shape of a config that is not MiMo's (some layers on the CPU, a store of experts in memory, a
+# prompt pool: S5c; without it such a GGUF is refused, its configs named):
+#   .venv/bin/python llmvp.py --stream-gate --config <the exact cfg>
 # It runs the tree's llama-completion and ouro_llama over the bundle at the
 # same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL (one prompt,
 # one prefill, the same shapes on both sides: no near tie is excused here). The tool is the one of the tree the

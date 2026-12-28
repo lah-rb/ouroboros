@@ -26,6 +26,15 @@ bundle of another tree would have been compared with the wrong tool.
 A new streamed model (llmvp/configs/reference.yaml S3): --model and --packed point the set at that model; the rest
 of its environment is the loader's tuning and carries over.
 
+A CONFIG'S OWN SHAPE (--config NAME; 2026-12-28): a streamed config whose model a set cannot run (Kimi K3.1 Pro: some
+layers on the CPU, the experts in host slots, a pool a prompt is swept through). Both sides are the config's run
+(onboarding/_gate.py config_run): the ouro side the options the server loads with, the tool their flags, one
+environment. Only the context is the gate's (--ctx), and one prompt is read in one prefill. What the config states
+is refused as a flag beside it; a lean, a split or an option the tool has no flag for is refused by name; and
+--model naming a GGUF that only configs of such a shape serve is refused and names them.
+
+    cd llmvp && .venv/bin/python llmvp.py --stream-gate --config kimi-k3.1-pro [--n 64] [--ctx 8192]
+
 THE SESSION ARM (--session-config NAME; 2026-12-14, design s-rollback G3): an LLMVP session on the config, one seat,
 serial (three turns at efforts 100, 0, 100, then a fourth whose first --n tokens are taken greedily from the
 engine's logits: onboarding/session_history_gate.py's Worker and Tap), against the tree's llama-completion on the
@@ -85,8 +94,10 @@ from onboarding._gate import (  # noqa: E402
     LLMVP,
     MAC,
     PYTHON,
+    config_run,
     split_flags,
     split_options,
+    tool_flags,
     worker_env,
 )
 
@@ -112,6 +123,10 @@ SESSION_EFFORTS = (100, 0, 100)
 #: text]\n" when the model wrote an end-of-generation token, then "\n\n".
 END_OF_RUN = "\n\n"
 END_OF_TEXT = " [end of text]\n"
+#: How long one side may take. A streamed model may write a token in seconds and read a prompt at a few tokens a
+#: second, and a session has thousands of tokens.
+SIDE_LIMIT_S = 1800
+STREAMED_SESSION_LIMIT_S = 6 * 3600
 
 
 class SessionMatch(str, Enum):
@@ -158,12 +173,77 @@ def model_set(name: str) -> dict:
 
 SPLITS = ("none", "layer", "tensor")
 
+#: The model set's own flags and their defaults (the parser leaves them unset, so that --config can tell a stated one).
+SET_DEFAULTS = {"model_set": "mimo-v2.6-pro", "slots": 16, "ub": 512}
+
+
+def _tool_dir(bundle: Optional[str]) -> Path:
+    """The tools of the tree ``bundle`` was built from, by its manifest."""
+    from ouro_llama._lib import resolve_bundle
+
+    manifest = json.loads((resolve_bundle(bundle) / "manifest.json").read_text())
+    return Path(manifest["tree"]) / "build" / "bin"
+
+
+def _resolve_config(a) -> argparse.Namespace:
+    """The run of --config: everything but the context and the token count is the config's."""
+    from core.config import load_named_config
+
+    stated = [f"--{k.replace('_', '-')}" for k in ("model_set", "model", "slots", "ub", "split", "packed")
+              if getattr(a, k) not in (None, "")]  # fmt: skip
+    if stated:
+        raise SystemExit(
+            f"{', '.join(stated)} beside --config {a.config}: the config states it"
+        )
+    config = load_named_config(a.config)
+    a.run = config_run(config, n_ctx=a.ctx)
+    a.stream, a.env = True, a.run.env
+    a.model, a.bundle = Path(config.model.path), a.bundle or config.model.ouro_bundle
+    if a.bin_dir is None and a.which != "ouro":
+        a.bin_dir = _tool_dir(a.bundle)
+    return a
+
+
+def _refuse_another_shape(a) -> None:
+    """--model on a streamed set runs it in the set's shape, every layer on the cards and card slots alone. A GGUF that
+    live configs serve, and none of them so, is not that model."""
+    import logging
+
+    from core import config as C
+    from core.catalog_rules import live_configs
+
+    asked, others = os.path.realpath(a.model), []
+    for path in live_configs():
+        raw = C._resolve_raw_config(path, logging.getLogger("llm-mvp"))[0]
+        m = raw.get("model")
+        if not isinstance(m, dict) or not m.get("path"):  # a provider's has a name
+            continue
+        if os.path.realpath(os.path.expanduser(str(m["path"]))) != asked:
+            continue
+        tiers = m.get("moe_stream_host_gib"), m.get("moe_stream_prompt_slots")
+        if tiers == (None, None) and int(m.get("n_gpu_layers", -1)) < 0:
+            return
+        others.append(path.stem)
+    if others:
+        raise SystemExit(
+            f"{a.model}: its configs put layers on the CPU or experts in host slots, which model set {a.model_set} "
+            f"would run in another shape: use --config {' or --config '.join(others)}"
+        )
+
 
 def resolve(a) -> argparse.Namespace:
-    """Fill what the command line left to the model set: the GGUF, the environment, the split and the bundle; and
-    the tool directory, from the bundle's manifest (the tree the bundle was built from).
+    """Fill what the command line left to the config or the model set: the GGUF, the environment, the split and the
+    bundle; and the tool directory, from the bundle's manifest (the tree the bundle was built from).
     """
+    a.run = None
+    if a.config:
+        return _resolve_config(a)
+    for key, default in SET_DEFAULTS.items():
+        if getattr(a, key) is None:
+            setattr(a, key, default)
     s = model_set(a.model_set)
+    if a.model is not None and s["stream"]:
+        _refuse_another_shape(a)
     a.stream = bool(s["stream"])
     a.env = dict(s["env"])
     if a.packed and a.stream:
@@ -177,18 +257,15 @@ def resolve(a) -> argparse.Namespace:
     if a.bundle is None:
         a.bundle = s["bundle"]
     if a.bin_dir is None and a.which != "ouro":
-        sys.path.insert(0, str(LLMVP))
-        from ouro_llama._lib import resolve_bundle
-
-        tree = json.loads((resolve_bundle(a.bundle) / "manifest.json").read_text())[
-            "tree"
-        ]
-        a.bin_dir = Path(tree) / "build" / "bin"
+        a.bin_dir = _tool_dir(a.bundle)
     return a
 
 
 def tool_cmd(a) -> list:
-    """llama-completion's line: greedy, raw text, the set's split and (streamed) expert flags."""
+    """llama-completion's line: greedy, raw text, and the config's run, or the set's split and (streamed) expert flags."""
+    if a.run is not None:
+        return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), *tool_flags(a.run),
+                "-no-cnv", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-p", PROMPT]  # fmt: skip
     stream = []
     if a.stream:
         stream = ["--moe-stream-cache", f"{a.slots}s", "--moe-stream-io-threads", "8"]
@@ -200,6 +277,8 @@ def tool_cmd(a) -> list:
 
 def ouro_options(a) -> tuple[dict, dict]:
     """The same run as ouro model / context options."""
+    if a.run is not None:
+        return a.run.model, a.run.context
     mo: dict = {"n_gpu_layers": 99}
     if a.stream:
         mo.update(
@@ -247,7 +326,7 @@ def ref(a) -> dict:
         capture_output=True,
         text=True,
         errors="replace",
-        timeout=1800,
+        timeout=SIDE_LIMIT_S,
     )
     return {
         "text": r.stdout,
@@ -268,6 +347,10 @@ def ouro(a) -> dict:
     mo, co = ouro_options(a)
     t = time.monotonic()
     m = Model(str(a.model), mo)
+    if a.run is not None and a.run.tiers is not None:
+        from inference.moe_tiers import refuse_other_tiers
+
+        refuse_other_tiers(a.config, a.run.tiers, m.moe_stream_counters())
     c = Context(m, co)
     t_load = time.monotonic() - t
     toks = m.tokenize(PROMPT.encode(), add_special=True, parse_special=False)
@@ -293,7 +376,11 @@ def ouro(a) -> dict:
 
 
 def child_cmd(a) -> list:
-    """The ouro side's own process (one bundle per process), with everything resolve() filled in."""
+    """The ouro side's own process (one bundle per process), with everything resolve() filled in; a config's reads the
+    config again."""
+    if a.run is not None:
+        return [PYTHON, __file__, "--which", "ouro", "--config", a.config, "--n", str(a.n), "--ctx", str(a.ctx),
+                "--bundle", a.bundle]  # fmt: skip
     cmd = [PYTHON, __file__, "--which", "ouro", "--model-set", a.model_set, "--model", str(a.model),
            "--n", str(a.n), "--slots", str(a.slots), "--ub", str(a.ub), "--ctx", str(a.ctx)]  # fmt: skip
     if a.packed:
@@ -311,6 +398,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--which", choices=["ref", "ouro", "both", "session", "replay"], default="both"
+    )
+    ap.add_argument(
+        "--config",
+        help="a streamed config, both sides in its own shape (module doc), in place of a model set",
     )
     ap.add_argument(
         "--session-config",
@@ -337,8 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--model-set",
         choices=[*SET_CONFIGS, *MODEL_SETS],
-        default="mimo-v2.6-pro",
-        help="the model and its run (default mimo-v2.6-pro, streamed); none = --model as a plain model",
+        help=f"the model and its run (default {SET_DEFAULTS['model_set']}, streamed); none = --model as a plain model",
     )
     ap.add_argument(
         "--model",
@@ -366,9 +456,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--n", type=int, default=64, help="tokens generated")
     ap.add_argument(
-        "--slots", type=int, default=16, help="a streamed set's expert slots"
+        "--slots",
+        type=int,
+        help=f"a streamed set's expert slots (default {SET_DEFAULTS['slots']})",
     )
-    ap.add_argument("--ub", type=int, default=512, help="micro-batch (n_ubatch)")
+    ap.add_argument(
+        "--ub",
+        type=int,
+        help=f"micro-batch (n_ubatch; default {SET_DEFAULTS['ub']})",
+    )
     ap.add_argument("--ctx", type=int, default=8192, help="context")
     ap.add_argument(
         "--out",
@@ -522,10 +618,14 @@ def reference_prompt(seat_ids: list, model) -> dict:
 
 def session_tool_cmd(a, prompt_file: Path) -> list:
     """llama-completion's line for the session arm: greedy, the prompt from a file read byte for byte, no
-    escape processing, the config's split, special tokens printed (-sp: the LLMVP side's text holds them too, and
-    the margin reading teacher-forces them)."""
-    return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), "-ngl", "99", *split_flags(a.split),
-            "-c", str(a.ctx), "-fa", FLASH_ATTN, "-ub", str(a.ub), "-b", str(max(512, a.ub)), "-no-cnv",
+    escape processing, the config's split (a streamed config's whole run), special tokens printed (-sp: the LLMVP
+    side's text holds them too, and the margin reading teacher-forces them)."""
+    if getattr(a, "run", None) is not None:
+        placed = tool_flags(a.run)
+    else:
+        placed = ["-ngl", str(getattr(a, "layers", 99)), *split_flags(a.split), "-c", str(a.ctx), "-fa", FLASH_ATTN,
+                  "-ub", str(a.ub), "-b", str(max(512, a.ub))]  # fmt: skip
+    return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), *placed, "-no-cnv",
             "--no-escape", "-sp", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-bf", str(prompt_file)]  # fmt: skip
 
 
@@ -661,23 +761,28 @@ def session_main(a) -> None:
     """The session arm (module doc): the LLMVP side in a child process, then llama-completion on its prompt."""
     from core.config import load_named_config
 
-    m = load_named_config(a.session_config).model
+    config = load_named_config(a.session_config)
+    m = config.model
+    # a streamed model runs in its config's whole shape on the tool's side too, or not at all (config_run refuses)
+    streamed = m.moe_stream and not a.drafted
+    a.run = config_run(config, n_ctx=a.ctx) if streamed else None
     a.model = Path(m.path)
     a.split = a.split or m.split_mode
+    a.layers = 99 if m.n_gpu_layers < 0 else m.n_gpu_layers
+    a.ub = a.ub or SET_DEFAULTS["ub"]
     a.bundle = a.bundle or m.ouro_bundle
-    a.stream, a.env = False, {}
+    a.stream, a.env = streamed, a.run.env if streamed else {}
     if a.bin_dir is None:
-        from ouro_llama._lib import resolve_bundle
-
-        tree = json.loads((resolve_bundle(a.bundle) / "manifest.json").read_text())[
-            "tree"
-        ]
-        a.bin_dir = Path(tree) / "build" / "bin"
+        a.bin_dir = _tool_dir(a.bundle)
+    limit = STREAMED_SESSION_LIMIT_S if m.moe_stream else 3600
     kind = "drafted" if a.drafted else "session"
     out = Path(a.out).with_name(Path(a.out).stem + f"_{kind}_{a.session_config}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     ouro = _child(
-        a, "session", ["--drafted"] if a.drafted else [], 3600 * (4 if a.drafted else 1)
+        a,
+        "session",
+        ["--drafted"] if a.drafted else [],
+        limit * (4 if a.drafted else 1),
     )
     res = {"session_config": a.session_config, "model": str(a.model), "bundle": a.bundle, "bin_dir": str(a.bin_dir),
            "ouro": ouro}  # fmt: skip
@@ -707,9 +812,12 @@ def session_main(a) -> None:
             a.ctx = max(
                 int(a.ctx), int(ouro.get("prompt_tokens") or 0) + int(a.n) + 256
             )
+            if a.run is not None:
+                a.run = config_run(config, n_ctx=a.ctx)
             t = time.monotonic()
             p = subprocess.run(session_tool_cmd(a, prompt_file), capture_output=True, text=True, errors="replace",
-                               timeout=1800, env=dict(os.environ, LD_LIBRARY_PATH=str(a.bin_dir)))  # fmt: skip
+                               timeout=limit if streamed else SIDE_LIMIT_S,
+                               env=dict(os.environ, LD_LIBRARY_PATH=str(a.bin_dir), **a.env))  # fmt: skip
             ref_out = {"text": p.stdout, "rc": p.returncode, "s": round(time.monotonic() - t, 1),
                        "stderr_tail": p.stderr[-1500:]}  # fmt: skip
     res["ref"] = ref_out
@@ -719,7 +827,7 @@ def session_main(a) -> None:
         job = out.with_suffix(".replay.json")
         job.write_text(json.dumps({"reference": reference_generated(ref_out["text"]),
                                    "turn_tokens": ouro["turn_tokens"], "prompt_ids": ouro["prompt_ids"]}))  # fmt: skip
-        replay = _child(a, "replay", ["--replay", str(job)], 3600)
+        replay = _child(a, "replay", ["--replay", str(job)], limit)
         res["replay"] = replay
     res.update(judge_session(ouro, ref_out, replay, eps=a.eps))
     res.setdefault("match", None)
@@ -770,6 +878,8 @@ def main() -> None:
         "bundle": a.bundle,
         "bin_dir": str(a.bin_dir),
     }
+    if a.run is not None:
+        res.update(config=a.config, tool_cmd=tool_cmd(a), env=a.env)
     if a.which in ("ref", "both"):
         res["ref"] = ref(a)
         print(

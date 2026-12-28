@@ -542,7 +542,7 @@ def test_the_plain_arms_verdict_is_that_comparison(monkeypatch, tmp_path, capsys
     """The gate's own line and its record come from plain_identical, on the tool's stdout as the tool wrote it."""
     out = tmp_path / "gate.json"
     a = argparse.Namespace(which="both", model_set="none", model=Path("/m/q.gguf"), bundle="b", bin_dir=tmp_path,
-                           out=str(out), session_config=None)  # fmt: skip
+                           out=str(out), session_config=None, run=None)  # fmt: skip
     ended = " abc" + stream_gate.END_OF_TEXT + stream_gate.END_OF_RUN
     monkeypatch.setattr(
         stream_gate, "build_parser", lambda: argparse.Namespace(parse_args=lambda: a)

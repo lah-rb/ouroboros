@@ -52,6 +52,7 @@ from inference.load_options import (
     ROPE_FIELDS,
     context_options,
     model_options,
+    bundle_environment,
     tier_environment,
 )
 from inference.batched_engine import (
@@ -808,20 +809,9 @@ class LlamaCppBackend:
     def _apply_bundle_env(self) -> None:
         """The bundle loader's environment (model.ouro_env, model.moe_stream_lean, the expert tiers, and on a split what the lean favours),
         which must be in place before the model loads."""
-        m = self.config.model
-        env = dict(m.ouro_env)
-        lean = m.moe_stream_lean
-        if lean is not None:  # NOT exact: see core/config.py moe_stream_lean
-            env["LLAMA_MOE_STREAM_ROUTE_LEAN"] = env[
-                "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN"
-            ] = f"{float(lean):g}"
-            if m.split is not None:
-                # the member's experts count as at hand, as the slots' do: the lean's quality, and a faster token
-                # (dev/moe_stream/split/RESULTS.md, 2026-12-23). A measurement of the other arm states it in ouro_env
-                env.setdefault("LLAMA_MOE_STREAM_SPLIT_LEAN", "1")
-        env.update(tier_environment(self._moe_tiers()))
+        env = bundle_environment(self.config.model, self._moe_tiers())
         if env:
-            os.environ.update({str(k): str(v) for k, v in env.items()})
+            os.environ.update(env)
             log.info(
                 "🌊 bundle environment: %s",
                 " ".join(f"{k}={v}" for k, v in env.items()),
