@@ -485,6 +485,44 @@ def test_python_says_first_what_the_loader_refuses(tmp_path, header, model, card
         moe_tiers.refuse_a_shape_that_cannot_load(m, cards)
 
 
+def _swept(gguf, ngl, cards=2):
+    return make_config(model_extra=stated(gguf, moe_stream_prompt_cards=cards, n_gpu_layers=ngl)).model  # fmt: skip
+
+
+@pytest.mark.parametrize("ngl, off", [(2, "1"), (1, "1 to 2"), (0, "1 to 2")])
+def test_a_sweep_over_two_cards_wants_every_expert_layer_on_them(gguf, ngl, off):
+    """The toy has 3 layers and the output, expert layers 1 and 2. The loader counts what holds expert layers as cards
+    (src/llama-moe-sweep.cpp, make_pools), so a layer on the CPU makes the CPU one, and it is given half of a card's sweeps
+    without a word (2026-12-28; the operator: refuse it by name)."""
+    with pytest.raises(TiersRefused, match=f"moe_stream_prompt_cards.*n_gpu_layers {ngl} .*expert layers? {off} .*CPU as a card"):  # fmt: skip
+        moe_tiers.plan(_swept(gguf, ngl))
+
+
+@pytest.mark.parametrize("ngl", [-1, 4, 99, 3])
+def test_a_dense_layer_on_the_cpu_is_no_sweeps_concern(gguf, ngl):
+    assert moe_tiers.plan(_swept(gguf, ngl)).prompt_cards == 2
+
+
+def test_one_card_a_sweep_may_leave_layers_on_the_cpu(gguf):
+    assert moe_tiers.plan(_swept(gguf, 1, cards=1)).prompt_cards == 1
+
+
+def test_the_config_check_says_it_where_the_model_is(gguf, tmp_path):
+    import yaml
+
+    root = tmp_path / "configs"
+    root.mkdir()
+    base = yaml.safe_load((C.CONFIGS_DIR / "kimi-k3.1-pro/kimi-k3.1-pro.yaml").read_text())  # fmt: skip
+    base["model"] |= {"path": str(gguf), "n_gpu_layers": 2, "moe_stream_prompt_cards": 2}
+    (root / "c.yaml").write_text(yaml.safe_dump(base))
+    (found,) = check_catalog(root)
+    assert (found.rule, found.item) == (Rule.R4, "prompt_cards")
+    assert "CPU as a card" in found.message and "model.n_gpu_layers" in found.keys
+    base["model"]["path"] = "/not/on/this/machine.gguf"  # its load says it
+    (root / "c.yaml").write_text(yaml.safe_dump(base))
+    assert check_catalog(root) == []
+
+
 def test_an_unreadable_header_is_the_loaders_to_refuse(tmp_path):
     moe_tiers.refuse_a_shape_that_cannot_load(shape(tmp_path / "gone.gguf", **SKIPS), CUDA)  # fmt: skip
 

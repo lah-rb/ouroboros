@@ -41,6 +41,7 @@ from core.catalog_rules import (
     RULE_RECORDS,
     SPLIT_CHECKLIST,
     STREAMED_CHECKLIST,
+    SWEEP_ITEM,
     WINDOW_RULING,
     Rule,
     check_catalog,
@@ -844,7 +845,7 @@ def test_every_rule_quotes_reference_yaml():
     """Each R4 item quotes the checklist line it comes from, and R2 its record: a changed checklist fails
     here until the rule moves with it."""
     text = _quotable(REFERENCE.read_text())
-    for item in STREAMED_CHECKLIST + (PACKED_ITEM,) + SPLIT_CHECKLIST:
+    for item in STREAMED_CHECKLIST + (PACKED_ITEM, SWEEP_ITEM) + SPLIT_CHECKLIST:
         assert _quotable(item.quote) in text, (item.key, item.quote)
     assert "the first lean configs silently lost all 19 knobs" in text
     assert "lost all 19 knobs" in RULE_RECORDS[Rule.R2][1]
