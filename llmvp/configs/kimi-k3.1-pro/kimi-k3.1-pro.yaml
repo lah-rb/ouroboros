@@ -1,0 +1,142 @@
+# NOT RUN ON THE CARDS (written 2026-12-28 from the headers, the tree's code and CPU runs; the cards were a tier arm's).
+# Every number below says where it comes from. What was run is under "WHAT HAS RUN".
+#
+# Kimi K3.1 Pro (Moonshot AI; 2.8T parameters, 104B active by its card, arch kimi-k31) STREAMED from NVMe on the rig: two
+# 3090s, 123 GiB of memory, the i9. The largest model onboarded here. This is the EXACT config, on the published types: for the
+# gates and as the base of the variants. Runs use a routing lean (reference.yaml S8), and none is measured for this model yet.
+#
+# WEIGHTS: A SINGLE COPY, downloaded and checked 2026-12-28. DevQuasar/moonshotai.Kimi-K3.1-Pro-GGUF at
+# 05ecce65bdbf1b84c01e8b33f2e35cd469575373, MXFP4_MOE, 1,509 GB in 33 parts: the maker's own MXFP4 experts, everything else
+# Q8_0. The trunk (model.path) holds all but the routed experts, 58.15 GiB (Q8_0 55.55, F32 2.27, BF16 0.32); the pack holds
+# the experts, 92 files, 1,292 GB. NEITHER CAN BE MADE AGAIN FROM ANYTHING ON DISK.
+#
+# ARCHITECTURE, from the header: 93 layers, 92 of them with 896 experts (16 used a token), in a latent 3,584 wide. 69 layers
+# are KDA (recurrent), 24 are MLA attention over the 2,048 cells a sparse indexer picks (layers 3, 7, ... 91, and 92). One
+# expert is 17,547,264 bytes; one in every layer (a slot) 1.614 GB; a token's experts 25.8 GB.
+#
+# THE SHAPE (the operator, 2026-12-26: "So far our best evidence points to experts off the cards on cpu lanes"): the
+# always-on part and the context on the cards, a store of experts in memory that the CPU evaluates, the rest read from the
+# pack; prompts swept through a small pool of card slots. Rehearsed on MiMo-V2.6-Pro in Kimi's proportions
+# (dev/moe_stream/kimi_shape/REHEARSAL.md). The Mac's member and a 4-bit always-on part (S12) come later, as variants.
+#
+# WHAT THE CARDS HOLD (S1). MiB; usable 23,723 on card 0 (24,576 less the driver's 453 and 400 for the desktop), 24,123 on 1.
+#   a KDA layer 660.6 · an attention layer 460.5 · layer 0 1,186.5 · the output 1,190.1 · the token embedding stays on the CPU
+#   context      33 KiB a cell over the 24 attention layers (27 of latent, 6 of indexer keys): 3,696 MiB at 114,688
+#   KDA state    443.1 MiB a sequence, whatever the context; LLMVP's layout here is 2 sequences (the seat, the persona head)
+#   compute      808 MiB at 114,688 cells and micro-batches of 512; 3,232 at 2,048; 6,464 at 4,096
+#                (the CPU backend's reservation: the cards' is not measured, and there is one a card)
+#   prompt pool  8 slots, 134 MiB a card
+# Q8_0 DOES NOT FIT: with 600 MiB a card set aside for what nobody has measured, the last 66 of 94 layers (the output counted)
+# fit at micro-batches of 512, 59 at 2,048. The first 28 stay on the CPU. A 4.25-bit part (30 GiB) fits whole at 512 with 3 to
+# 5 card slots, and at 2,048 with 2; at 4,096 and this context it does not fit either.
+#
+# WHAT A LAYER ON THE CPU COSTS, BESIDE ITS OWN ARITHMETIC. Its prompt pool lies in memory too, so a prompt's experts for
+# those 28 layers are evaluated by the CPU (about 5.8 ms a token a layer by MiMo's clock: 80 to 90 s a micro-batch of 512).
+# And moe_stream_prompt_cards: 2 must NOT be stated here: the loader then counts the CPU as a third card and sends half of the
+# second card's sweeps to it (src/llama-moe-sweep.cpp, make_pools). It is for the variant that fits.
+#
+# WHAT HAS RUN, all on the CPU, by the llama-completion of the bundle's own tree (kimi-member-file @ 09abb3272), 2026-12-28, at
+# 0.08 to 0.09 tok/s: raw text; and this family's prompts at effort 10 and 0, whose raw streams are the template's grammar to
+# the last token and separate into reasoning and answer (tests/test_kimi3_template_golden.py holds them). Through LLMVP's
+# server: nothing.
+#
+# FAMILY kimi3 (formats/kimi3.yaml). 3c: earlier reasoning is kept, and the card asks for it: "For multi-turn conversations and
+# tool calls, Kimi K3.1 Pro requires the complete assistant message returned by the API to be passed back to `messages` as-is".
+#
+# SAMPLING, from the card (https://huggingface.co/moonshotai/Kimi-K3.1-Pro, read 2026-12-28): "Unless otherwise specified, all
+# Kimi K3.1 Pro results use reasoning effort `max`, `temperature = 1.0`, and `top-p = 0.95`." It names no other profile but
+# BrowseComp's (top-p 1.0), which was not taken: that is web browsing. top_k and min_p are not named, so both are off.
+app:
+  backend_timeout: 1800  # S5; a long turn takes hours at this speed, and the timeout is a request's silence
+
+# Recurrent state (the KDA layers), so sessions fork, append and clear whole sequences only.
+cache_strategy: hybrid_batched
+model:
+  name: "kimi-k3.1-pro"
+  family: "kimi3"
+  path: /mnt/rockolmo/models/moe_stream/kimi-k3.1-pro-trunk/moonshotai.Kimi-K3.1-Pro-MXFP4_MOE-00001-of-00033.gguf
+  n_ctx: 114688  # the window the plan was made for, MiMo's served one; a tier arm's build turn ran to about 100k there
+  model_max_context: 1048576
+  # The last 65 layers and the output (see the header). Arithmetic, to be walked on the cards: down if a card runs out, up if
+  # both keep more than a layer's 661 MiB.
+  n_gpu_layers: 66
+  split_mode: layer  # tensor split is refused for this architecture
+  tensor_split: [49.0, 51.0]  # 33 layers a card; card 0 carries the desktop
+  seed: -1
+  verbose: false
+  flash_attn_type: "on"
+  # The least the prompt sweep takes. A sweep reads nearly every expert whatever the micro-batch, so a larger one reads prompts
+  # faster in proportion (REHEARSAL.md: about 8, 29 and 56 tok/s at 512, 2,048 and 4,096, for a model that fits); here each
+  # step costs layers (above).
+  n_batch: 512
+  n_ubatch: 512
+  # No sliding window, so this changes no byte. Stated because a hybrid is asked for it (reference.yaml S1).
+  swa_full: true
+  # Read off the context's own reservation (llama_kv_cache's two size lines, headers alone, 2026-12-28): 27,648 bytes of
+  # latent and 6,144 of indexer keys a cell. The header formula says 52,224: it counts a value cache this attention has not
+  # got, and misses the indexer's.
+  kv_bytes_per_token_measured: 33792
+  ouro_bundle: moe-stream-split
+  moe_stream: true
+  # 0: with layers of the always-on part already off the cards, a card slot (16.7 MiB a layer) would push more off.
+  moe_stream_slots: 0
+  # 29 slots a layer. NOT what the memory holds, which is about 50 (80 GiB): with any layer on the CPU the KV preflight holds
+  # the WHOLE always-on part and context to host memory, though the cards take 40 GiB of them, so of its 117.3 GB it leaves
+  # this much (46 is refused; computed 2026-12-28 by the preflight itself). The variant that fits the cards takes more.
+  moe_stream_host_gib: 44
+  moe_stream_prompt_slots: 8  # a pool a card; on MiMo 2 read as fast as 8
+  moe_stream_io_threads: 8
+  moe_stream_direct: true
+  # MiMo's 19 knobs as its tiers rehearsal has them (mimo-v2.6-pro-split-tiers), with this model's pack.
+  ouro_env:
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "512"  # what the first load ran with; 128 read as fast on MiMo
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"  # with a trunk the loader refuses to start without it
+    GGML_META_PARALLEL_SET: "1"  # acts under tensor split only; kept with the copied set
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "3"  # the read-ahead's pool; the memory is the store's
+    LLAMA_MOE_STREAM_PACKED: "/mnt/stream/kimi-k3.1-pro-pack3"
+    # The read-ahead's switches do nothing on this architecture: its graph gives no guess of the next layer's routing (the
+    # next router reads a mix of residuals). Kept so that a tree which learns to guess finds them.
+    LLAMA_MOE_STREAM_PREFETCH: "2"
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    LLAMA_MOE_STREAM_HINT_ONECOPY: "1"
+    LLAMA_MOE_STREAM_HINT_TOPK: "1"
+    GGML_META_GRAPH_CACHE: "1"
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "0"  # both are for two cards' partial sums, which a layer split does not have
+    LLAMA_MOE_STREAM_WAVE_DEFER: "0"
+  flow_kv_cache: false
+  thinking_available: true
+  # No default_effort: a request that states no effort does not think (the family's 0). The cached head then carries no effort
+  # message, so a turn that thinks does so at the model's own depth, whichever of low, high and max it asked for. Stating
+  # default_effort: 100 puts "thinking_effort=max" in the head and makes every request without an effort think.
+  thinking: "per_request"
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # max_tokens_default unstated: it is the window
+  temperature_default: 1.0
+  top_p: 0.95
+  top_k: 0
+  min_p: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro.tokens.bin"
+  token_limit: 16384
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tier:
+  league: contemplator  # LOAD-BEARING (agent/tier/runner.py:config_league)
+  status: not_yet_run  # the exact config is for the gates; an arm runs on a lean (reference.yaml S8)

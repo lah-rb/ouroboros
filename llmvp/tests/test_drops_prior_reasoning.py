@@ -49,6 +49,8 @@ def _model(name: str):
         ("qwen3.8-flash-next-177b-a6-apex/qwen3.8-flash-next-177b-a6-apex.yaml", False),
         ("mimo-v2.6-pro/mimo-v2.6-pro.yaml", False),
         ("glm-5.3/glm-5.3.yaml", False),
+        # kimi3: kept by its template, and its card asks for it
+        ("kimi-k3.1-pro/kimi-k3.1-pro.yaml", False),
         # flint: its template leaves it to the caller, and its cards say keep
         ("flint-40b-a2.5/flint-40b-a2.5.yaml", False),
         # drop families whose model cannot think: nothing to put back
