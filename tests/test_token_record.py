@@ -170,7 +170,8 @@ def _sidecar(tmp_path) -> TokenRecordRef:
         tmp_path / "token_records",
         always=[
             tr.Always("end_of_turn", "w2", 2),
-            tr.Always("code_fence", "```", None, "2 tokens"),
+            tr.Always("code_fence", "```", None, "the format has none"),
+            tr.Always("end_of_thinking", "w1w49", 1, "the first of 2 tokens", (1, 49)),
         ],
         piece_of=PIECES.__getitem__,
         model={"name": "small-model"},
@@ -221,7 +222,11 @@ def test_show_tokens_prints_the_record(tmp_path, capsys):
     # position, id, text, probability, rank, the alternatives, the always-recorded
     assert line.split()[:5] == ["1", "1", "'w1'", "0.2325", "2"]
     assert "0.6321 'w0'" in line and "end_of_turn 0.0855" in line
-    assert "code_fence" not in line and "code_fence: not recorded (2 tokens)" in out
+    assert "code_fence" not in line
+    assert "code_fence: not recorded (the format has none)" in out
+    # a group: its tokens in the head, its first token's odds a row, and where all of it was written
+    assert "end_of_thinking 1+49 'w1w49' (the first of 2 tokens; written at 1)" in out
+    assert "end_of_thinking 0.2325" in line
     last = next(ln for ln in out.splitlines() if ln.split()[:1] == ["2"])
     assert last.split()[4] == "50" and "e-22" in last.split()[3], "not a guess"
 

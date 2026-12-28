@@ -473,7 +473,8 @@ def test_every_formats_always_recorded_tokens_come_from_its_definition():
             assert (got["end_of_thinking"] or None) == want_close[family], family
 
 
-def test_a_text_that_is_not_one_token_is_recorded_as_absent():
+def test_a_text_of_several_tokens_is_recorded_by_its_first():
+    """The operator, 2026-12-28: "Build out the easy form" (Kimi K3.1's end of reasoning is three tokens)."""
     from inference.token_record import resolve_always
 
     ids = {"<end>": [9], "```": [1, 2]}
@@ -482,8 +483,57 @@ def test_a_text_that_is_not_one_token_is_recorded_as_absent():
         lambda text: ids[text],
     )
     assert [(a.name, a.id) for a in got] == [
-        ("end_of_turn", 9), ("end_of_thinking", None), ("code_fence", None)]  # fmt: skip
-    assert "2 tokens" in got[2].why and got[1].why and not got[0].why
+        ("end_of_turn", 9), ("end_of_thinking", None), ("code_fence", 1)]  # fmt: skip
+    assert [a.ids for a in got] == [(9,), (), (1, 2)]
+    assert got[1].why and not got[0].why and "first of 2 tokens" in got[2].why
+
+
+def _group_record(tmp_path):
+    """A stream that writes a close of three tokens at rows 1 to 3 and its first token alone at row 4."""
+    from inference import token_record as tr
+
+    store = _store(tmp_path, always=[tr.Always("end_of_thinking", "<c>think<s>", 5, "the first of 3 tokens", (5, 6, 7))])  # fmt: skip
+    rec = store.open(request_id="r", stream_id="s", cached_ids=[], cached=0, head=0, prompt_ids=[1],
+                     max_tokens=9, sampler={})  # fmt: skip
+    for pos, token in enumerate((3, 5, 6, 7, 5, 8)):
+        rec.add(logits_of(0, pos), token)
+    store.close(rec, generated=6, reason="completed", error=None, by_end_token=False)
+    store.drain()
+    return tr, rec.ref
+
+
+def test_the_header_lists_the_group_and_the_rows_hold_its_first_token(tmp_path):
+    tr, ref = _group_record(tmp_path)
+    got = tr.read_record(ref.path, ref.sha256)
+    (a,) = got.header["always"]
+    assert (a["id"], a["ids"], a["text"]) == (5, [5, 6, 7], "<c>think<s>")
+    for pos, row in enumerate(got.rows):
+        v = logits_of(0, pos).astype(np.float64)
+        z = np.log(np.exp(v - v.max()).sum()) + v.max()
+        np.testing.assert_allclose(row["always_logprobs"], [v[5] - z], atol=2e-5)
+    # every token of the group can be read without a tokenizer, and where the whole of it was written
+    assert [got.piece(t) for t in a["ids"]] == [b"<5>", b"<6>", b"<7>"]
+    assert got.written("end_of_thinking") == [1]
+    with pytest.raises(KeyError):
+        got.written("nothing")
+
+
+def test_a_record_of_the_first_layout_is_still_read(tmp_path):
+    """Records are kept for good: an entry of layout 1 is a group of its one token, or of none."""
+    tr, ref = _group_record(tmp_path)
+    with np.load(ref.path) as z:
+        arrays = {k: z[k] for k in z.files}
+    header = json.loads(arrays["header"].tobytes())
+    assert header["layout"] == tr.LAYOUT == "llmvp-token-record/2"
+    header["layout"] = "llmvp-token-record/1"
+    header["always"] = [{"name": "end_of_thinking", "text": "x", "id": 5, "why": ""},
+                        {"name": "code_fence", "text": "```", "id": None, "why": "2 tokens"}]  # fmt: skip
+    arrays["header"] = np.frombuffer(json.dumps(header).encode(), np.uint8)
+    old = tmp_path / "old.npz"
+    np.savez(old, **arrays)
+    got = tr.read_record(old)
+    assert [a["ids"] for a in got.header["always"]] == [[5], []]
+    assert got.written("end_of_thinking") == [1, 4] and got.written("code_fence") == []
 
 
 # ── the backend, the reply, health ───────────────────────────────────────────
