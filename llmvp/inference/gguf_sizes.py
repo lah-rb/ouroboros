@@ -240,7 +240,8 @@ def elided(kv: Mapping[str, Any]) -> list[Elided]:
 
 class ExpertGeometry(NamedTuple):
     """A mixture-of-experts model's routed experts: how many a layer has, how many a token uses, and what one weighs in
-    each layer that has them (``{block: bytes}``), the types its weights have, and whether they have biases.
+    each layer that has them (``{block: bytes}``), the types its weights have, whether they have biases, and the model's
+    layers.
     """
 
     n_expert: int
@@ -248,6 +249,7 @@ class ExpertGeometry(NamedTuple):
     layer_bytes: dict
     types: frozenset = frozenset()
     biases: bool = False
+    blocks: int = 0
 
 
 EXPERT_TENSOR = re.compile(r"^blk\.(\d+)\.\w*_exps\.\w+$")
@@ -295,7 +297,14 @@ def expert_geometry(path: str) -> ExpertGeometry:
             il = int(m[1])
             layers[il] = layers.get(il, 0) + n_bytes // n_expert
         used = int(keys.get(f"{arch}.expert_used_count") or 0)
-        _EXPERTS[key] = ExpertGeometry(n_expert, used, layers, frozenset(types), biases)
+        _EXPERTS[key] = ExpertGeometry(
+            n_expert,
+            used,
+            layers,
+            frozenset(types),
+            biases,
+            int(keys.get(f"{arch}.block_count") or 0),
+        )
     return _EXPERTS[key]
 
 

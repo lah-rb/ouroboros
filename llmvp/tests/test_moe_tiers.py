@@ -380,7 +380,7 @@ def test_a_sweep_that_cannot_be_is_refused_by_the_schema(gguf, change, why):
 
 
 def test_the_loader_is_told_how_to_sweep(gguf):
-    m = make_config(model_extra=stated(gguf, moe_stream_prompt_sum="ordered", moe_stream_prompt_cards=2)).model  # fmt: skip
+    m = make_config(model_extra=stated(gguf, moe_stream_prompt_sum="ordered", moe_stream_prompt_cards=2, n_gpu_layers=-1)).model  # fmt: skip
     env = tier_environment(moe_tiers.plan(m))
     assert (env["LLAMA_MOE_STREAM_PROMPT_SUM"], env["LLAMA_MOE_STREAM_PROMPT_CARDS"]) == ("ordered", "2")  # fmt: skip
     assert moe_tiers.plan(m).health()["prompt_sum"] == "ordered"
@@ -414,13 +414,13 @@ def test_cuda_is_told_of_two_cards_before_the_bundle_is_loaded(monkeypatch, gguf
     for cards, want in ((None, None), (2, "1")):
         monkeypatch.setattr(llama_compat, "_bundle_fixed", False)
         monkeypatch.setattr(llama_compat, "_bundle", None)
-        C.set_config(make_config(model_extra=stated(gguf, moe_stream_prompt_cards=cards)))  # fmt: skip
+        C.set_config(make_config(model_extra=stated(gguf, moe_stream_prompt_cards=cards, n_gpu_layers=-1)))  # fmt: skip
         llama_compat._fix_bundle()
         assert os.environ.get("GGML_CUDA_P2P") == want
 
 
 def test_two_cards_on_a_bundle_loaded_without_it_are_refused(monkeypatch, gguf, tmp_path):  # fmt: skip
-    be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters={**LOADED, "prompt_cards": 2}, moe_stream_prompt_cards=2)  # fmt: skip
+    be, seen = backend(monkeypatch, gguf, tmp_path, library=KNOWS, counters={**LOADED, "prompt_cards": 2}, moe_stream_prompt_cards=2, n_gpu_layers=-1)  # fmt: skip
     monkeypatch.setattr(be, "_refuse_a_shape_that_cannot_load", lambda: None)
     monkeypatch.setattr(llama_compat.ouro_module().loaded(), "cuda_p2p", False, raising=False)  # fmt: skip
     with pytest.raises(TiersRefused, match="GGML_CUDA_P2P in place when the bundle is loaded"):  # fmt: skip

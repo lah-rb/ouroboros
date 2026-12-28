@@ -36,7 +36,12 @@ def kimi(monkeypatch):
     from inference import gguf_sizes
 
     geometry = gguf_sizes.ExpertGeometry(
-        896, 16, {il: 17_547_264 for il in range(1, 93)}, frozenset({"MXFP4"}), False
+        896,
+        16,
+        {il: 17_547_264 for il in range(1, 93)},
+        frozenset({"MXFP4"}),
+        False,
+        93,
     )
     monkeypatch.setattr(gguf_sizes, "expert_geometry", lambda path: geometry)
     return load_named_config("kimi-k3.1-pro")

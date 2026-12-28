@@ -33,8 +33,8 @@
 # WHAT A LAYER ON THE CPU COSTS, BESIDE ITS OWN ARITHMETIC. Its prompt pool lies in memory too, so a prompt's experts for
 # those layers are evaluated by the CPU: about 5 ms a token a layer by MiMo's clock, 70 s of a micro-batch of 512, beside the
 # 80 s the other layers' experts take over one card's link and the reading of these. Some 3 minutes a micro-batch: an estimate.
-# And moe_stream_prompt_cards: 2 must NOT be stated here: the loader then counts the CPU as a third card and sends half of the
-# second card's sweeps to it (src/llama-moe-sweep.cpp, make_pools). It is for the variant that fits.
+# And moe_stream_prompt_cards: 2 cannot be stated here: the loader would count the CPU as a third card and send half of the
+# second card's sweeps to it (src/llama-moe-sweep.cpp, make_pools), so LLMVP refuses it. It is for the variant that fits.
 #
 # WHAT HAS RUN, all on the CPU, by the llama-completion of the bundle's own tree (kimi-member-file @ 09abb3272), 2026-12-28, at
 # 0.08 to 0.09 tok/s: raw text; and this family's prompts at effort 10 and 0, whose raw streams are the template's grammar to

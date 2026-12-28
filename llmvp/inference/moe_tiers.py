@@ -78,6 +78,25 @@ class TierPlan:
         }
 
 
+def refuse_a_sweep_over_the_cpu(model: Any, g: Any) -> None:
+    """model.moe_stream_prompt_cards: 2 with an expert layer off the cards (model.n_gpu_layers counts from the end, the output as one). The
+    loader takes every device that holds expert layers for a card (the tree's src/llama-moe-sweep.cpp, make_pools), so the CPU would be
+    one and be given half of a card's sweeps: slower than one card, and nothing says so. ``g``: gguf_sizes.expert_geometry's.
+    """
+    ngl = model.n_gpu_layers
+    if model.moe_stream_prompt_cards != 2 or ngl < 0:
+        return
+    on_cpu = g.blocks + 1 - ngl
+    off = sorted(il for il in g.layer_bytes if il < on_cpu)
+    if off:
+        layers = f"layer {off[0]}" if len(off) == 1 else f"layers {off[0]} to {off[-1]}"
+        raise TiersRefused(
+            f"{model.name}: model.moe_stream_prompt_cards: 2 with model.n_gpu_layers {ngl} leaves expert {layers} on the CPU, and the loader "
+            "would count the CPU as a card and sweep half of another card's prompts on it. Leave the field out (each layer is swept where "
+            "it lies), or put every expert layer on the cards"
+        )
+
+
 def plan(model: Any) -> Optional[TierPlan]:
     """The tiers of a config's model section; None when it states neither a store nor prompt slots. Raises TiersRefused."""
     gib, prompt = model.moe_stream_host_gib, model.moe_stream_prompt_slots
@@ -109,6 +128,7 @@ def plan(model: Any) -> Optional[TierPlan]:
             f"{model.name}: model.moe_stream_host_gib {gib:g} is {host} slots a layer, and a layer has {g.n_expert} experts: "
             f"{g.n_expert * a_slot / GIB:.2f} GiB hold them all"
         )
+    refuse_a_sweep_over_the_cpu(model, g)
     card = model.moe_stream_slots
     for field, n in (("moe_stream_slots", card), ("moe_stream_prompt_slots", prompt)):
         if n is not None and n > g.n_expert:

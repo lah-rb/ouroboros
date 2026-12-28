@@ -24,10 +24,10 @@ from onboarding._gate import config_run, tool_flags
 BENCH = Path(__file__).resolve().parents[2] / "dev/moe_stream/requant/bench.py"
 
 KIMI = gguf_sizes.ExpertGeometry(
-    896, 16, {il: 17_547_264 for il in range(1, 93)}, frozenset({"MXFP4"}), False
+    896, 16, {il: 17_547_264 for il in range(1, 93)}, frozenset({"MXFP4"}), False, 93
 )
 MIMO = gguf_sizes.ExpertGeometry(
-    384, 8, {il: 20_054_016 for il in range(1, 70)}, frozenset({"MXFP4"}), False
+    384, 8, {il: 20_054_016 for il in range(1, 70)}, frozenset({"MXFP4"}), False, 70
 )
 
 

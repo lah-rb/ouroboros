@@ -255,7 +255,8 @@ def _r2_ouro_env(chain: list[tuple[Path, dict]], rel: str) -> list[Finding]:
 # moe_stream_direct (the Mac has no O_DIRECT), split_mode / tensor_split (layer split where tensor split is
 # refused or holds less context; the Mac's one GPU), "the loader's 19 knobs, copied" (no pack for K-quant
 # experts, no CUDA knobs on the Mac, per-model read-ahead), the choice of cache_strategy (the architecture's),
-# and anything that needs the GGUF's headers or a boot.
+# and anything that needs the GGUF's headers or a boot; but one: SWEEP_ITEM reads the headers where the model is on
+# this machine, since what it catches loads and is only slow (the operator, 2026-12-28).
 
 STREAMED_IO_THREADS = 8
 STREAMED_BATCH = 512
@@ -474,6 +475,29 @@ PACKED_ITEM = ChecklistItem(
 )
 
 
+def _sweep(cfg: C.Config, raw: dict) -> Optional[str]:
+    from inference import gguf_sizes
+    from inference.moe_tiers import TiersRefused, refuse_a_sweep_over_the_cpu
+
+    m = cfg.model
+    if m.moe_stream_prompt_cards != 2 or not Path(m.path).is_file():
+        return None  # not on this machine: the load says it (inference/moe_tiers.plan)
+    try:
+        refuse_a_sweep_over_the_cpu(m, gguf_sizes.expert_geometry(str(m.path)))
+    except TiersRefused as exc:
+        return str(exc)
+    return None
+
+
+SWEEP_ITEM = ChecklistItem(
+    "prompt_cards",
+    "moe_stream_prompt_cards: 2 is refused with an expert layer on the CPU",
+    "S5",
+    ("model.moe_stream_prompt_cards", "model.n_gpu_layers"),
+    _sweep,
+)
+
+
 def _r4_message(item: ChecklistItem, problem: str) -> str:
     title, _record = RULE_RECORDS[Rule.R4]
     return f'R4 ({title}, {item.key}): {problem}. reference.yaml {item.step}: "{item.quote}"'
@@ -483,7 +507,7 @@ def _r4_streamed(cfg: C.Config, raw: dict, rel: str) -> list[Finding]:
     if not cfg.model.moe_stream:
         return []
     out = []
-    for item in STREAMED_CHECKLIST:
+    for item in (*STREAMED_CHECKLIST, SWEEP_ITEM):
         problem = item.check(cfg, raw)
         if problem is not None:
             out.append(

@@ -516,8 +516,7 @@
 #   the first ones on the CPU: a count from the end is all a config can state (no tensor can be placed by name). Then:
 #   - the KV preflight holds the whole always-on part and context to host memory, whatever the cards take, so
 #     moe_stream_host_gib comes out smaller than the memory allows;
-#   - the prompt sweep of a layer on the CPU runs on the CPU, and moe_stream_prompt_cards: 2 counts the CPU as a card and
-#     sends it half of another card's sweeps. Leave it out.
+#   - the prompt sweep of a layer on the CPU runs on the CPU, and moe_stream_prompt_cards: 2 is refused (S5c).
 # • A hybrid's KV and state are not the header formula's. A context reserves both without a weight read: a model loaded with
 #   ouro_llama's no_alloc and load_mode none prints the llama_kv_cache, llama_memory_recurrent and compute buffer sizes from
 #   the headers in a second, on the CPU. Kimi: 33,792 bytes a cell for the formula's 52,224, and 443 MiB of state a sequence.
@@ -692,7 +691,9 @@
 #   for it; MiMo at 4,096 tokens 98.6 to 161.3 tok/s, the same bits).
 #   REFUSED AT BOOT from the header, as the loader would: experts in F32, F16 or BF16 on a CUDA card with SKIP_WAVES, a
 #   split, or card slots beside a store; experts with biases (gpt-oss) under split_mode: tensor with a store or in waves;
-#   a split with fewer card slots than a token uses and no store.
+#   a split with fewer card slots than a token uses and no store. And moe_stream_prompt_cards: 2 is refused with an expert layer
+#   on the CPU (n_gpu_layers short of it), here and by --check-configs where the model is on the machine: the loader would
+#   count the CPU as a card.
 #   NOT the cards' arithmetic to the last bit, as a split's member is not.
 # • config_league follows `extends`: the nearest file in the chain stating
 #   `tier.league` decides. A variant's own `tier:` stub records that
