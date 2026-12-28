@@ -31,7 +31,8 @@
 # 5 card slots, and at 2,048 with 2; at 4,096 and this context it does not fit either.
 #
 # WHAT A LAYER ON THE CPU COSTS, BESIDE ITS OWN ARITHMETIC. Its prompt pool lies in memory too, so a prompt's experts for
-# those 28 layers are evaluated by the CPU (about 5.8 ms a token a layer by MiMo's clock: 80 to 90 s a micro-batch of 512).
+# those layers are evaluated by the CPU: about 5 ms a token a layer by MiMo's clock, 70 s of a micro-batch of 512, beside the
+# 80 s the other layers' experts take over one card's link and the reading of these. Some 3 minutes a micro-batch: an estimate.
 # And moe_stream_prompt_cards: 2 must NOT be stated here: the loader then counts the CPU as a third card and sends half of the
 # second card's sweeps to it (src/llama-moe-sweep.cpp, make_pools). It is for the variant that fits.
 #
@@ -47,7 +48,9 @@
 # Kimi K3.1 Pro results use reasoning effort `max`, `temperature = 1.0`, and `top-p = 0.95`." It names no other profile but
 # BrowseComp's (top-p 1.0), which was not taken: that is web browsing. top_k and min_p are not named, so both are off.
 app:
-  backend_timeout: 1800  # S5; a long turn takes hours at this speed, and the timeout is a request's silence
+  # How long the launcher waits for the server, and a request for the seat. S5 asks for 1800 or more; the persona head alone
+  # (1,842 tokens by this vocabulary) may take 10 to 15 minutes to read at boot with 28 layers on the CPU (an estimate).
+  backend_timeout: 3600
 
 # Recurrent state (the KDA layers), so sessions fork, append and clear whole sequences only.
 cache_strategy: hybrid_batched
