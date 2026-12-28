@@ -166,6 +166,7 @@ TEMPLATES = [
         "DevQuasar/moonshotai.Kimi-K3.1-Pro-GGUF MXFP4_MOE (00001-of-00033)",
         on={"thinking_effort": "max"},
         off={"thinking": False},
+        drop_switch={"thinking": False},
     ),
     Template(
         "glm5",
@@ -339,10 +340,15 @@ def _messages(
 
 def _answer_spans(r, official: str) -> list:
     """Each earlier answer as the template wrote it, after the assistant
-    header (a keep family's model tokens come from here)."""
+    header and up to the stop (a keep family's model tokens come from here):
+    what of the closer the model writes before its stop is its own (kimi3's
+    closes of the answer and the message; no other keep family has any)."""
     header = re.escape(_frame_text(r, "assistant", 0))
-    end = _frame_text(r, "assistant", 1) or _frame_text(r, "user", 0)
-    return re.findall(header + "(.*?)" + re.escape(end), official, flags=re.S)
+    close, stop = _frame_text(r, "assistant", 1), r.s.tokens.gen_stop
+    part = close.split(stop)[0] if stop in close else ""
+    end = close or _frame_text(r, "user", 0)
+    found = re.findall(header + "(.*?)" + re.escape(end), official, flags=re.S)
+    return [answer + part for answer in found]
 
 
 def _session(r, efforts: list, official: str, boundary=None) -> str:
@@ -464,11 +470,6 @@ CALLER_DECIDES = {
     "olmo": ("drop", "both cards read 2026-12-14: silent on earlier reasoning"),
     "chatml": ("drop", None),
     "mimo2": ("keep", None),
-    "kimi3": (
-        "keep",
-        "card read 2026-12-28: the complete assistant message, reasoning_content "
-        "included, is to be passed back as it is (preserve)",
-    ),
 }
 #: Caller-decides templates with no reasoning field: an answer's content is
 #: written verbatim, so reasoning is there only if the caller puts it there.

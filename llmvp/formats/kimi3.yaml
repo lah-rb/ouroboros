@@ -1,0 +1,135 @@
+# Kimi K3 format schema (Moonshot AI, Kimi-K3.1-Pro, arch kimi-k31), 2026-12-28
+#
+# Read out of the GGUF's header (DevQuasar/moonshotai.Kimi-K3.1-Pro-GGUF MXFP4_MOE at 05ecce65), whose template calls itself
+# "Kimi K3" in its own errors; banked: tests/fixtures/kimi31_chat_template.jinja, byte-pinned by
+# tests/test_kimi3_template_golden.py. The card: https://huggingface.co/moonshotai/Kimi-K3.1-Pro (read 2026-12-28).
+#
+#     <|open|>message role="system" type="thinking-effort"<|sep|>...thinking_effort=max`.<|close|>message<|sep|><|end_of_msg|>
+#     <|open|>message role="system"<|sep|>{system}<|close|>message<|sep|><|end_of_msg|>
+#     <|open|>message role="user"<|sep|>{user}<|close|>message<|sep|><|end_of_msg|>
+#     <|open|>message role="assistant"<|sep|>
+#         <|open|>think<|sep|>{reasoning}<|close|>think<|sep|>
+#         <|open|>response<|sep|>{answer}<|close|>response<|sep|>
+#     <|close|>message<|sep|><|end_of_msg|>
+#
+# (one element a line for reading; the template writes no newline between them.)
+#
+# A tag is an ELEMENT: a control token (<|open|> or <|close|>), a name in plain text, and <|sep|>. The names think,
+# response, message and tools are ordinary words, so only the whole tag means anything, and it is three tokens or more.
+# Reasoning and answer are two elements inside ONE message: inline_tags, with the answer's own opener declared
+# (thinking.content_open), which no family had before. core/featurizer.py reads each declared tag whole.
+#
+# TOKENS, checked in this vocabulary: <|end_of_msg|> 163586 (eos_token_id) · <|open|> 163587 · <|close|> 163588 ·
+# <|sep|> 163589, all control. think 39964, response 12092 and message 2778 are plain.
+# THE STOP: <|end_of_msg|> ends every message. llama.cpp warns at load that "special_eos_id is not in special_eog_ids"
+# because the token's name is not on its list of known ends; it then adds it, and the vocabulary's own answer is that
+# 163586 ends a generation (with [EOS] 163585, [EOT] 163593 and [PAD] 163839). The warning is harmless.
+# NO BOS: the template writes none, the header states no add_bos_token, and llama.cpp adds none ([BOS] 163584 unused).
+#
+# TOOLS: the template declares them as JSON in a system message ahead of everything (type="tool-declare") and the model
+# calls them in an element after its answer, <|open|>tools<|sep|><|open|>call tool="NAME" index="1"<|sep|>
+# <|open|>argument key="K" type="string"<|sep|>V<|close|>argument<|sep|>... LLMVP renders neither: its tools protocol is
+# text in the answer, as for every family. A native call the model writes all the same is read as neither reasoning nor
+# answer (tests/test_kimi3_template_golden.py). Response schemas and tool_choice are system messages too, not rendered.
+# VISION: the model has an encoder and the template a placeholder; no projector is onboarded.
+
+family: kimi3
+display_name: "Kimi K3 (Moonshot AI)"
+
+tokens:
+  msg_open: '<|open|>message role="'
+  msg_content: '"<|sep|>'
+  # The assistant's close: of its answer, of its message, and the end.
+  msg_close: "<|close|>response<|sep|><|close|>message<|sep|><|end_of_msg|>"
+  gen_stop: "<|end_of_msg|>"
+  history_close: "<|end_of_msg|>"
+  # After a call of its own the model must not write the tool's reply. The
+  # user's and the system's openers come from stop_tokens() itself.
+  extra_gen_stops: ['<|open|>message role="tool"']
+
+roles:
+  system: "system"
+  user: "user"
+  assistant: "assistant"
+
+role_tokens:
+  system:
+    msg_open: '<|open|>message role="system"<|sep|>'
+    msg_close: "<|close|>message<|sep|><|end_of_msg|>"
+  user:
+    msg_open: '<|open|>message role="user"<|sep|>'
+    msg_close: "<|close|>message<|sep|><|end_of_msg|>"
+
+thinking:
+  style: inline_tags
+  open_tag: "<|open|>think<|sep|>"
+  close_tag: "<|close|>think<|sep|>"
+  content_open: "<|open|>response<|sep|>"
+  open_tag_newline: false
+  # The template's generation prompt opens one of the two (its last lines):
+  #   {{- open_tag('think' if thinking else 'response') -}}
+  prefill_closed_literal: "<|open|>response<|sep|>"
+  # EARLIER REASONING: KEPT (step 3c), by the template and by the lab. The
+  # template writes whatever reasoning_content is passed back, with no
+  # last-user gate; its one switch is the request's own `thinking`, on by
+  # default, which leaves every think element out (render_assistant):
+  #   {%- if thinking -%}
+  #   {%- set reasoning_content = message.get('reasoning_content') or message.get('reasoning') -%}
+  #   {{- open_tag('think') -}} ... {{- render_text(reasoning_content, state) -}} ... {{- close_tag('think') -}}
+  # The card asks for the same: "For multi-turn
+  # conversations and tool calls, Kimi K3.1 Pro requires the complete assistant
+  # message returned by the API to be passed back to `messages` as-is",
+  # reasoning_content included.
+  history: keep
+  # An earlier answer without reasoning, as the template writes it when the
+  # request thinks (its default): an empty think element, then the answer's.
+  # When the request does NOT think, the template leaves the think element out
+  # of EVERY earlier answer, reasoned or not. A session stays as it was
+  # decoded, so one that thinks at every turn, or at none, is the template's
+  # own bytes; one that mixes the two is not, whichever form stands here.
+  history_empty: "<|open|>think<|sep|><|close|>think<|sep|><|open|>response<|sep|>"
+
+system_block:
+  # The template has no default system message.
+  identity: ""
+  channel_directive: ""
+  template: "{persona}"
+  # Ahead of the caller's system message, and only when the request thinks. The
+  # text names `medium`, which the template refuses as a value.
+  pre_system: "<|open|>message role=\"system\" type=\"thinking-effort\"<|sep|>`thinking_effort` guides on how much to think in your thinking channel (not including the response channel), supported values include `low`, `medium`, `high`, and `max`.\nNow the system is invoked with `thinking_effort={reasoning}`.<|close|>message<|sep|><|end_of_msg|>"
+
+traits:
+  # No system message at all where there is nothing to put in it.
+  omit_empty_system: true
+
+turn_transition:
+  # Generation stops ON the end token without taking it into the cache.
+  needs_close: true
+  after_generation: "<|end_of_msg|>"
+
+# THE EFFORT LINE. The template takes thinking true or false, and with it
+# thinking_effort low, high or max (its default, and the card's: max). Default
+# placement: off 0, low 10, high 75, max 100. A request for 50 is served high
+# (25 away; low is 40).
+# 0 is needed: without an off point a request that states no effort would think
+# at the template's max (reference.yaml S4).
+# HEAD LENGTHS, measured with this vocabulary (2026-12-28): the effort message
+# is 68 tokens for low and high and 67 for max ("=max" is one token), and there
+# is none at 0. So low and high could be exchanged on a resident head and max
+# with neither (the swap wants equal lengths). NOT padded: padding would put
+# bytes into the message that the template never writes. A config picks its head
+# with default_effort.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+    - at: 10
+      think: true
+      line: "low"
+    - at: 75
+      think: true
+      line: "high"
+    - at: 100
+      think: true
+      line: "max"

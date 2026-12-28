@@ -60,6 +60,10 @@ _ALWAYS_STRUCTURAL_CATS = {
     # A whole framing token the family's spec declares (featurizer
     # _learned_framing): a role header, the sequence start.
     ObsCategory.MARKER_FRAME,
+    # The tags of a family of elements, whole (featurizer _declared_elements).
+    ObsCategory.THINK_OPEN,
+    ObsCategory.THINK_CLOSE,
+    ObsCategory.ANSWER_OPEN,
 }
 
 # Atom categories that are structural ONLY for specific families.
@@ -102,6 +106,7 @@ class _ThinkShape(str, Enum):
     INV_CHANNEL = "inv_channel"  # gemma: <|channel>thought ... <channel|>
     ANGLE = "angle"  # chatml/olmo/laguna: <think></think>
     BRACKET = "bracket"  # tekken/mistral: [THINK][/THINK]
+    ELEMENT = "element"  # kimi3: <|open|>think<|sep|>, the answer tagged too
     NONE = "none"  # pure content from the first token
 
 
@@ -153,6 +158,8 @@ def _shape_for(family: str) -> "_ThinkShape":
         return _ThinkShape.CHANNEL
     if style == "none":
         return _ThinkShape.NONE
+    if getattr(spec.thinking, "content_open", ""):
+        return _ThinkShape.ELEMENT
     open_tag = getattr(spec.thinking, "open_tag", "") or ""
     if open_tag.startswith("<|channel>"):
         return _ThinkShape.INV_CHANNEL
@@ -249,8 +256,8 @@ def _message_header_for(family: str) -> tuple[tuple, tuple[str, ...]]:
     text met in content cannot), and only roles framed by the shared opener
     count (a role with role_tokens is framed by its own tokens)."""
     spec = _spec_for(family)
-    if spec is None:
-        return (), ()
+    if spec is None or _shape_for(family) is _ThinkShape.ELEMENT:
+        return (), ()  # an element's header is one atom, read whole
     opener = tuple(
         a.category
         for a in featurize(getattr(spec.tokens, "msg_open", "") or "", family=family)
@@ -334,6 +341,23 @@ def _chatml_start_phase(atoms: list["Atom"]) -> "Phase":
 
     # Cases (a) and (b): either no markers, or <think> comes first.
     # Start in CONTENT; the <think> marker (if any) will flip the phase.
+    return Phase.CONTENT
+
+
+def _element_start_phase(atoms: list["Atom"]) -> "Phase":
+    """The initial phase of a family of elements (Kimi K3), whose generation
+    prompt opens either the reasoning or the answer: the stream starts inside
+    one of them, and the first tag it writes says which. The reasoning's close:
+    THINKING. Any opener: between elements, DELIM. The answer's close, or no
+    tag at all: CONTENT, as for the other tag families (a stream cut inside
+    its reasoning needs the caller's ``prefilled_think``)."""
+    for atom in atoms:
+        if atom.category is ObsCategory.THINK_CLOSE:
+            return Phase.THINKING
+        if atom.category in (ObsCategory.THINK_OPEN, ObsCategory.ANSWER_OPEN):
+            return Phase.DELIM
+        if atom.category is ObsCategory.MARKER_END:
+            break
     return Phase.CONTENT
 
 
@@ -482,6 +506,8 @@ def label_atoms(
         phase = Phase.DELIM
     elif shape is _ThinkShape.ANGLE:
         phase = Phase.THINKING if prefilled_think else _chatml_start_phase(atoms)
+    elif shape is _ThinkShape.ELEMENT:
+        phase = Phase.THINKING if prefilled_think else _element_start_phase(atoms)
     elif shape is _ThinkShape.BRACKET:
         phase = _bracket_think_start_phase(atoms)
         # A stream carrying its own [INST] turn is a prompt+response dump —
@@ -613,6 +639,17 @@ def label_atoms(
             ):
                 _relabel(len(result) - 2, "D")  # the '<' of <channel|>
                 phase = Phase.CONTENT
+
+        # ── Elements (kimi3): each tag is one atom and says its phase ──
+        # Between the reasoning's close and the answer's opener is DELIM: the
+        # grammar has nothing there, and an element that is neither (a native
+        # tool call) stays out of both.
+        if cat is ObsCategory.THINK_OPEN:
+            phase = Phase.THINKING
+        elif cat is ObsCategory.THINK_CLOSE:
+            phase = Phase.DELIM
+        elif cat is ObsCategory.ANSWER_OPEN:
+            phase = Phase.CONTENT
 
         # ── Harmony: channel-name hints upcoming phase ──────────
         if cat == ObsCategory.CHAN_FINAL:

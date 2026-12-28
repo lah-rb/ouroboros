@@ -60,6 +60,12 @@ class ObsCategory(str, Enum):
     # <｜Assistant｜> or <|assistant|>, the sequence start. Changes no phase.
     MARKER_FRAME = "M_FR"
 
+    # The tags of a family whose reasoning and answer are elements (Kimi K3's
+    # <|open|>think<|sep|>), each read whole (_learned_framing).
+    THINK_OPEN = "T_OP"
+    THINK_CLOSE = "T_CL"
+    ANSWER_OPEN = "A_OP"
+
     # Channel names (after channel marker)
     CHAN_ANALYSIS = "C_AN"  # analysis
     CHAN_FINAL = "C_FI"  # final
@@ -246,14 +252,64 @@ def _channel_vocab(
 # framing.
 _SPECIAL_TOKEN = re.compile(r"<\|[^|\s]+\|>|<｜[^｜\s]+｜>")
 
-#: spec -> (the spec it was derived from, {token: category}, its pattern)
+#: spec -> (the spec it was derived from, {token: category}, its pattern, the
+#: element tags among them)
 _FRAMING: dict = {}
 
 
-def _learned_framing(family: str | None, recognised: set) -> tuple[dict, object]:
+def _declared_elements(spec) -> dict:
+    """{tag: category} of every element tag the spec's framing is written with,
+    for a family whose answer is an element (thinking.content_open); {} for any
+    other. A tag is several tokens around an ordinary word ("think",
+    "response"), so it is known whole or not at all: read a piece at a time,
+    the word would be the answer's or the reasoning's.
+
+    The tags that close something, and a user's or system's message opener,
+    are MARKER_END, by _learned_framing's own rule; the assistant's header is
+    MARKER_FRAME."""
+    from formats.schema import ELEMENT_TAG
+
+    t, tokens, roles = spec.thinking, spec.tokens, spec.role_tokens or {}
+    if not t.content_open:
+        return {}
+    ends = [tokens.msg_close]
+    ends += [rt.msg_close for rt in roles.values()]
+    ends += [rt.msg_open for role, rt in roles.items() if role in ("user", "system")]
+    header = tokens.msg_open + spec.roles["assistant"] + tokens.msg_content
+    found = {tag: ObsCategory.MARKER_FRAME for tag in ELEMENT_TAG.findall(header)}
+    found |= {
+        tag: ObsCategory.MARKER_END
+        for text in ends
+        for tag in ELEMENT_TAG.findall(text)
+    }
+    found[t.open_tag] = ObsCategory.THINK_OPEN
+    found[t.close_tag] = ObsCategory.THINK_CLOSE
+    found[t.content_open] = ObsCategory.ANSWER_OPEN
+    return found
+
+
+_CONTROL = re.compile(r"<\|\w+\|>")
+
+
+def _unfinished_tag_at(text: str, tags: tuple) -> int:
+    """Where ``text`` ends inside one of ``tags``, its first token written and
+    not its last; len(text) when it does not. A stream is read while it is
+    being written, and a tag of several tokens takes as many steps: read
+    between two of them, its word would be shown as text and taken back."""
+    if tags:
+        near = max(0, len(text) - max(map(len, tags)))
+        for found in _CONTROL.finditer(text, near):
+            rest = text[found.start() :]
+            if any(tag != rest and tag.startswith(rest) for tag in tags):
+                return found.start()
+    return len(text)
+
+
+def _learned_framing(family: str | None, recognised: set) -> tuple[dict, object, tuple]:
     """The framing tokens ``family``'s format spec declares that the pattern
-    below cannot read, each mapped to the one atom it becomes, and a pattern
-    that finds them (None when there are none).
+    below cannot read, each mapped to the one atom it becomes, a pattern that
+    finds them (None when there are none), and those of them that are element
+    tags, of several tokens each (_declared_elements).
 
     DATA THE SPEC DECLARES, never a family's name: every token its framing is
     written with (tokens.*, extra_gen_stops, each role's role_tokens) that is
@@ -270,16 +326,16 @@ def _learned_framing(family: str | None, recognised: set) -> tuple[dict, object]
     (<｜Assistant｜>answer<｜end▁of▁sentence｜>), glm4 / glm5 / flint
     "assistantanswer"."""
     if not family:
-        return {}, None
+        return {}, None, ()
     try:
         from formats.registry import load_schema
 
         spec = load_schema(family)
     except Exception:  # noqa: BLE001 — extraction must survive a bad family
-        return {}, None
+        return {}, None, ()
     cached = _FRAMING.get(family)
     if cached is not None and cached[0] is spec:
-        return cached[1], cached[2]
+        return cached[1:]
     tokens = spec.tokens
     roles = spec.role_tokens or {}
     closers = [
@@ -306,6 +362,8 @@ def _learned_framing(family: str | None, recognised: set) -> tuple[dict, object]
             if token.startswith("<|") and token[2:-2].lower() in recognised:
                 continue
             learned[token] = category
+    elements = _declared_elements(spec)
+    learned.update(elements)
     pattern = (
         re.compile(
             "|".join(re.escape(t) for t in sorted(learned, key=len, reverse=True))
@@ -313,8 +371,8 @@ def _learned_framing(family: str | None, recognised: set) -> tuple[dict, object]
         if learned
         else None
     )
-    _FRAMING[family] = (spec, learned, pattern)
-    return learned, pattern
+    _FRAMING[family] = (spec, learned, pattern, tuple(elements))
+    return learned, pattern, tuple(elements)
 
 
 def _scan(text: str, learned_pattern) -> "Iterator[tuple[str, str, int]]":
@@ -393,7 +451,7 @@ def featurize(text: str, family: str | None = None) -> list[Atom]:
         List of Atom objects, each with a text span and observation category.
     """
     chan_names, recip_word, recip_sep, close_words, inv_channel = _channel_vocab(family)
-    learned, learned_pattern = _learned_framing(
+    learned, learned_pattern, element_tags = _learned_framing(
         family, set(_MARKER_WORDS) | close_words | set(chan_names)
     )
     atoms: list[Atom] = []
@@ -422,7 +480,9 @@ def featurize(text: str, family: str | None = None) -> list[Atom]:
     # next word can be recognized as a channel name (e.g. "final").
     after_channel_marker = False
 
-    for kind, raw, offset in _scan(text, learned_pattern):
+    # a tag still being written is framing already (see _unfinished_tag_at)
+    whole = _unfinished_tag_at(text, element_tags)
+    for kind, raw, offset in _scan(text[:whole], learned_pattern):
         length = len(raw)
 
         if kind == "learned":
@@ -566,6 +626,11 @@ def featurize(text: str, family: str | None = None) -> list[Atom]:
             marker_context = None
 
         atoms.append(Atom(text=raw, category=cat, offset=offset, length=length))
+
+    if whole < len(text):
+        atoms.append(
+            Atom(text[whole:], ObsCategory.MARKER_FRAME, whole, len(text) - whole)
+        )
 
     # Append EOS marker
     atoms.append(

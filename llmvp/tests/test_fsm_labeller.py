@@ -986,7 +986,8 @@ def test_every_inline_tag_family_splits_its_own_tags(family):
     onboarded tomorrow is checked here with no edit: its own tags around a
     thought, then the answer."""
     t = load_schema(family).thinking
-    phases = fsm_extract_phases(f"{t.open_tag}x{t.close_tag}y", family=family)
+    raw = f"{t.open_tag}x{t.close_tag}{t.content_open}y"
+    phases = fsm_extract_phases(raw, family=family)
     assert (phases.get("T"), phases.get("C")) == ("x", "y")
 
 

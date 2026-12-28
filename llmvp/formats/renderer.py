@@ -285,6 +285,14 @@ class FormatRenderer:
             body = f"{persona}\n\n{tools}" if persona and tools else persona or tools
             segments = segments + self.render_message_segments("system", body)
 
+        # The effort's own message ahead of the system message (Kimi K3's
+        # type="thinking-effort"); nothing at a point with no line.
+        if self.s.system_block.pre_system and reasoning_value:
+            effort_message = self.s.system_block.pre_system.format(
+                reasoning=reasoning_value
+            )
+            segments = [(effort_message, True)] + segments
+
         # Template-supplied BOS (families whose GGUF sets add_bos_token=false,
         # so llama.cpp does NOT prepend it — the template owns it). Emitted
         # ONCE at the very front of the static prefix.
@@ -752,7 +760,7 @@ class FormatRenderer:
                 + [
                     (t.open_tag, True),
                     (thinking, False),
-                    (t.close_tag, True),
+                    (t.close_tag + t.content_open, True),
                     (content, False),
                 ]
                 + post
@@ -896,7 +904,8 @@ class FormatRenderer:
         For Harmony: the glob pattern that matches the final channel
         transition (analysis→final). Used by ``core.inference._get_delimiter``
         as a presence check — the FSM labeller does the actual extraction.
-        For ChatML/Qwen: the closing think tag.
+        For ChatML/Qwen: the closing think tag, and the answer's own opener
+        after it where the family has one (Kimi K3).
         """
         if self.s.thinking.style == "channel":
             # Glob pattern: <|channel|>final*<|message|>
@@ -908,5 +917,14 @@ class FormatRenderer:
                 + self.s.tokens.msg_content
             )
         if self.s.thinking.style == "inline_tags":
-            return self.s.thinking.close_tag
+            return self.s.thinking.close_tag + self.s.thinking.content_open
         return ""
+
+    def answer_closer(self) -> str:
+        """What the model writes between its answer and its stop token, for a
+        family whose answer is an element of its own (Kimi K3's closes of the
+        answer and of the message); "" for the others. The plain stream, which
+        sends the answer as it comes, holds this back (core/inference.py)."""
+        if not self.s.thinking.content_open:
+            return ""
+        return self.s.tokens.msg_close.split(self.s.tokens.gen_stop)[0]

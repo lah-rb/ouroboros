@@ -1308,6 +1308,45 @@ def stream_completion(
     )
 
 
+class _AnswerEnd:
+    """Keeps the closes a model writes after its answer
+    (``FormatRenderer.answer_closer``) out of a stream that is sent as it
+    comes: what may be the beginning of the closer waits, and nothing is sent
+    after one. With no closer everything passes."""
+
+    def __init__(self, closer: str) -> None:
+        self._closer = closer
+        self._held = ""
+        self._over = False
+
+    def feed(self, text: str) -> str:
+        """The part of ``text`` (and of what waited) that can be sent now."""
+        if self._over:
+            return ""
+        if not self._closer:
+            return text
+        text = self._held + text
+        at = text.find(self._closer)
+        if at != -1:
+            self._over, self._held = True, ""
+            return text[:at]
+        keep = next(
+            (
+                n
+                for n in range(min(len(self._closer) - 1, len(text)), 0, -1)
+                if self._closer.startswith(text[-n:])
+            ),
+            0,
+        )
+        self._held = text[len(text) - keep :]
+        return text[: len(text) - keep]
+
+    def rest(self) -> str:
+        """What waited for a closer that never came."""
+        held, self._held = self._held, ""
+        return held
+
+
 async def _stream_plain(
     prompt: str,
     max_tokens: Optional[int],
@@ -1339,6 +1378,7 @@ async def _stream_plain(
         noted = 0  # how much of the buffer the tracker has as thinking
         started = False
         captured_chunks: List[str] = []
+        end = _AnswerEnd(plan.renderer.answer_closer() if delim else "")
 
         # Import tracker for thinking capture
         thinking_tracker = None
@@ -1387,16 +1427,20 @@ async def _stream_plain(
                     started = True
                     if thinking_tracker:
                         thinking_tracker.mark_thinking_complete()
-                    after = buffer[idx + len(delim) :]
+                    after = end.feed(buffer[idx + len(delim) :])
                     if after:
                         captured_chunks.append(after)
                         yield (after, False)
                     buffer = ""  # Clear buffer after finding delimiter
             else:
                 # Delimiter found, yield everything
+                chunk = end.feed(chunk)
                 if chunk:
                     captured_chunks.append(chunk)
-                yield (chunk, False)
+                    yield (chunk, False)
+        if started and (kept := end.rest()):
+            captured_chunks.append(kept)
+            yield (kept, False)
 
         # Handle case where delimiter was never found
         if delim and not started and buffer:
@@ -1405,8 +1449,9 @@ async def _stream_plain(
             )
             if thinking_tracker and noted < len(buffer):
                 thinking_tracker.append_thinking(buffer[noted:])
-            captured_chunks.append(buffer.strip())
-            yield (buffer.strip(), False)
+            answer = (end.feed(buffer) + end.rest()).strip()
+            captured_chunks.append(answer)
+            yield (answer, False)
 
         # Capture raw output for training (full text including thinking)
         from core.interaction_logger import log_raw_generation

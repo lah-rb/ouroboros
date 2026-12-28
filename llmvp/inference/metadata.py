@@ -109,6 +109,9 @@ def read_metadata(model) -> ModelMetadata:
             # boot warned that a thinking model's template "lacks thinking
             # tags".
             "<|content_thinking|>",
+            # Kimi K3: every tag is written by a macro, this one's argument
+            # the only place the template names it.
+            "open_tag('think'",
         )
         has_thinking = any(p in template_lower for p in probes)
 

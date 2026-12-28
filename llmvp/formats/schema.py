@@ -13,6 +13,7 @@ reader in inference/metadata.py.
 
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -95,6 +96,12 @@ class TokenSpec(_StrictSpec):
     thinking_close: str = ""
 
 
+#: A tag that is an ELEMENT's: a special token, the element's name in plain
+#: text (attributes and all), a special token. Kimi K3's <|open|>think<|sep|>
+#: and <|open|>message role="user"<|sep|>.
+ELEMENT_TAG = re.compile(r"<\|\w+\|>[^<|]+<\|\w+\|>")
+
+
 class RoleTokens(_StrictSpec):
     """Per-role token overrides for families where roles use different
     structural tokens (e.g. Mistral Instruct: [INST]/[/INST] for user,
@@ -124,6 +131,15 @@ class ThinkingSpec(_StrictSpec):
     # Inline-tag (Qwen/DeepSeek)
     open_tag: str = ""  # e.g. "<think>"
     close_tag: str = ""  # e.g. "</think>"
+    # What opens the ANSWER, for a family that writes it as an element of its
+    # own after the reasoning's close (Kimi K3, 2026-12-28):
+    #   <|open|>think<|sep|>{r}<|close|>think<|sep|><|open|>response<|sep|>{c}
+    # Empty for every other family: their answer follows close_tag directly.
+    # Set, it makes the family one of ELEMENTS: each tag its framing declares
+    # is several tokens whose middle is an ordinary word, so the extraction
+    # reads the tags whole (core/featurizer.py) and never the word. What closes
+    # the answer is the first tag of tokens.msg_close.
+    content_open: str = ""
 
     # Gemma-4: when thinking is DISABLED the official template pre-supplies an
     # already-CLOSED empty thought channel in the generation prompt
@@ -240,6 +256,11 @@ class SystemBlockSpec(_StrictSpec):
     # `line` (it was the retired reasoning.levels map's text until 2026-12-04) —
     # so it doubles as the adaptive-thinking actuator.
     post_system: str = ""
+    # The same BEFORE the system message, for a family whose template writes
+    # its effort ahead of the caller's system message, in a message of its own
+    # (Kimi K3's type="thinking-effort"). A whole message, framing and all;
+    # consumes {reasoning}, and is not written when the line is empty.
+    pre_system: str = ""
     # Whether post_system is written for EVERY model of the family (false) or
     # only for a model whose own template writes it (true: each config states
     # model.post_system_line, required at load). Required when post_system is
@@ -490,6 +511,50 @@ class FormatSchema(_StrictSpec):
         return self
 
     @model_validator(mode="after")
+    def _an_answer_element_is_declared_whole(self):
+        """thinking.content_open: the family's tags are elements' (ELEMENT_TAG),
+        and the two forms that lead into an answer without reasoning end with
+        the tag that opens it. One left out would render an answer nobody
+        opened, and the extraction would find none."""
+        t = self.thinking
+        if not t.content_open:
+            return self
+        where = f"{self.family}: thinking"
+        if t.style != "inline_tags":
+            raise ValueError(f"{where}.content_open is for inline_tags families")
+        for name in ("content_open", "open_tag", "close_tag"):
+            tag = getattr(t, name)
+            if not ELEMENT_TAG.fullmatch(tag):
+                raise ValueError(
+                    f"{where}.{name} {tag!r} is not an element's tag "
+                    "(<|token|>name<|token|>), which thinking.content_open "
+                    "makes of all three"
+                )
+        for name in ("history_empty", "prefill_closed_literal"):
+            if not (getattr(t, name) or "").endswith(t.content_open):
+                raise ValueError(
+                    f"{where}.{name} does not end with thinking.content_open "
+                    f"{t.content_open!r}: the answer after it would have no opener"
+                )
+        if not ELEMENT_TAG.match(self.tokens.msg_close):
+            raise ValueError(
+                f"{self.family}: tokens.msg_close does not start with the tag that "
+                "closes the answer thinking.content_open opens"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _the_effort_message_takes_the_effort(self):
+        """system_block.pre_system carries {reasoning}, or it would be a text
+        that comes and goes with the effort and never says which."""
+        block = self.system_block
+        if block.pre_system and "{reasoning}" not in block.pre_system:
+            raise ValueError(
+                f"{self.family}: system_block.pre_system has no {{reasoning}}"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _post_system_scope_is_stated(self):
         """system_block.post_system_per_model (2026-12-14): stated exactly when
         the family has a post_system line, and a per-model line is the
@@ -511,22 +576,24 @@ class FormatSchema(_StrictSpec):
                 "(model.post_system_line)"
             )
         if sb.post_system_per_model and (
-            sb.reasoning_prefix or "{reasoning}" in sb.template
+            sb.reasoning_prefix or sb.pre_system or "{reasoning}" in sb.template
         ):
             raise ValueError(
                 f"{where}.post_system_per_model is true, but the family has "
-                "another effort slot (reasoning_prefix or {reasoning} in the "
-                "template), which a model without the line would lose too"
+                "another effort slot (reasoning_prefix, pre_system or "
+                "{reasoning} in the template), which a model without the line "
+                "would lose too"
             )
         return self
 
     @property
     def effort_slot(self) -> bool:
         """Whether a point's ``line`` can reach the rendered head at all —
-        a reasoning_prefix, a post_system block, or ``{reasoning}`` in the
-        system template (harmony). A family without one renders the same
-        head at every effort, so a pinned head per point would be waste."""
+        a reasoning_prefix, a pre_system or post_system block, or
+        ``{reasoning}`` in the system template (harmony). A family without
+        one renders the same head at every effort, so a pinned head per point
+        would be waste."""
         sb = self.system_block
-        return bool(sb.reasoning_prefix or sb.post_system) or (
+        return bool(sb.reasoning_prefix or sb.pre_system or sb.post_system) or (
             "{reasoning}" in sb.template
         )
