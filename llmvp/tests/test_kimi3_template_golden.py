@@ -224,6 +224,37 @@ def test_a_growing_stream_only_ever_grows(thinks):
     assert seen == {"T": "Peas like cool soil" if thinks else "", "C": "Sow in March."}
 
 
+# ── what the model itself wrote ──────────────────────────────────────────────
+
+#: Two raw streams of Kimi-K3.1-Pro (MXFP4_MOE at 05ecce65), 2026-12-28: this family's prompt through the streaming tree's
+#: llama-completion on the CPU, greedy, special tokens printed, stopped by nothing but the model's own end. The first
+#: at effort 10, the second at 0. (What was asked: the minutes for a soft-boiled egg; when to sow peas.)
+WROTE_THINKING = (
+    "I'll respond with one short sentence. Soft boiled egg typically 6-7 minutes. "
+    '"Simmer a large egg for 6–7 minutes for a soft, runny yolk." Good.'
+    "<|close|>think<|sep|><|open|>response<|sep|>"
+    "Simmer a large egg for 6–7 minutes for a soft, runny yolk."
+    "<|close|>response<|sep|><|close|>message<|sep|><|end_of_msg|>"
+)
+WROTE_ANSWER = (
+    "Sow peas in early spring as soon as the soil can be worked, or in late summer "
+    "for a fall harvest."
+    "<|close|>response<|sep|><|close|>message<|sep|><|end_of_msg|>"
+)
+
+
+def test_a_real_thinking_completion_has_both():
+    got = fsm_extract_phases(WROTE_THINKING, family="kimi3", prefilled_think=True)
+    assert got["T"].startswith("I'll respond with") and got["T"].endswith("Good.")
+    assert got["C"] == "Simmer a large egg for 6–7 minutes for a soft, runny yolk."
+
+
+def test_a_real_completion_with_thinking_off_is_the_answer():
+    got = fsm_extract_phases(WROTE_ANSWER, family="kimi3", prefilled_think=False)
+    assert got["T"] == ""
+    assert got["C"] == WROTE_ANSWER.split("<|close|>")[0]
+
+
 # ── the schema's two new fields ──────────────────────────────────────────────
 
 
