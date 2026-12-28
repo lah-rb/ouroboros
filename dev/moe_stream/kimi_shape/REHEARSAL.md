@@ -278,3 +278,5 @@ W1's `tiers` arm by arm. The pack was still on the stripe, as in W1. The table a
 - **What it says of a member file** (reference.yaml M3, M4): in this shape a file that holds the member's set and nothing else,
   served with `moe_stream_split_follow: false`, gives up the 2 to 4 % of misses that following saves here. Room in the file for
   the next-ranked experts buys that back and no more.
+- **The operator, the same evening: "Go with the set alone".** Kimi's first member file holds the member's set and nothing
+  else, and its split config states `moe_stream_split_follow: false`. A set that follows needs another file (M3).

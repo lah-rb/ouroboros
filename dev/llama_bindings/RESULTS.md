@@ -1511,7 +1511,7 @@ the model's files".
 
 No member file serves yet: MiMo's member on the Mac still reads its whole GGUF. Kimi's is the first that needs one.
 
-**On the rig's bundle drive now:** `moe-stream-split` (`09abb3272`), `moe-stream-split.old-20261227_202318`
-(`c8afa8537`, the build before) and `moe-stream-split.old-20261226_180943` (`adc0811df`). On the Mac, beside the
-member's build directory: `build-split.bin.09abb3272` (a copy of what runs), `build-split.bin.c8afa8537`,
+**On the rig's bundle drive now:** `moe-stream-split` (`09abb3272`) and `moe-stream-split.old-20261227_202318`
+(`c8afa8537`, the build before). The copy of `adc0811df` was deleted once the gates had passed (the operator, 2026-12-27:
+"delete the oldest bundle copy"); it rebuilds from branch `split-next`. On the Mac, beside the member's build directory: `build-split.bin.09abb3272` (a copy of what runs), `build-split.bin.c8afa8537`,
 `build-split.bin.adc0811df` and two older.
