@@ -44,9 +44,15 @@
 # FAMILY kimi3 (formats/kimi3.yaml). 3c: earlier reasoning is kept, and the card asks for it: "For multi-turn conversations and
 # tool calls, Kimi K3.1 Pro requires the complete assistant message returned by the API to be passed back to `messages` as-is".
 #
-# SAMPLING, from the card (https://huggingface.co/moonshotai/Kimi-K3.1-Pro, read 2026-12-28): "Unless otherwise specified, all
-# Kimi K3.1 Pro results use reasoning effort `max`, `temperature = 1.0`, and `top-p = 0.95`." It names no other profile but
-# BrowseComp's (top-p 1.0), which was not taken: that is web browsing. top_k and min_p are not named, so both are off.
+# SAMPLING: temperature 1.0 and top-p 0.95, and no temperature floor (the operator, 2026-12-28, after a search). Moonshot's own API
+# fixes temperature 1.0, top_p 0.95 and both penalties 0 for this model, and no caller can change them
+# (https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart, https://platform.kimi.ai/docs/api/models-overview). The model
+# card says the same of its results ("reasoning effort `max`, `temperature = 1.0`, and `top-p = 0.95`"; top-p 1.0 for BrowseComp
+# alone; https://huggingface.co/moonshotai/Kimi-K3.1-Pro, read 2026-12-28), and community GGUF cards launch with 1.0 and 0.95.
+# Nothing was found on min_p or a repeat penalty: both off, as top_k is.
+# IN THE EVENT OF ODD RESULTS, THE FIRST STEP TO TRY IS A TEMPERATURE FLOOR OF 1.0 (generation.temperature_floor). Ouroboros'
+# flows scale the temperature down for some steps, which Moonshot's API would not allow, so those steps run the model where its
+# maker never does.
 app:
   # How long the launcher waits for the server, and a request for the seat. S5 asks for 1800 or more; the persona head alone
   # (1,842 tokens by this vocabulary) may take 10 to 15 minutes to read at boot with 28 layers on the CPU (an estimate).
