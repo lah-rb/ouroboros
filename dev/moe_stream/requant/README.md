@@ -4,7 +4,7 @@ The procedure is step S12 of `llmvp/configs/reference.yaml`; this file has the c
 
 | | command | |
 |---|---|---|
-| 1 | `texts.py --config C --calibration FILE ... --score FILE:CHUNKS ... --out DIR` | `calibration.txt`, `score.json`; refuses shared text |
+| 1 | `texts.py --config C --calibration FILE ... --score FILE:CHUNKS ... --out DIR` | `calibration.txt`, `calibration.json` (its tokens), `score.json`; refuses shared text |
 | 2 | `bench.py --config C --dir DIR imatrix` | *cards*; `matrix.gguf`, `matrix.gguf.experts.tsv` |
 | 3 | `matrix.py clean DIR/matrix.gguf DIR/clean.gguf` | leaves out tensors whose input was all zero |
 | 4 | `make_trunk.py [--source GGUF_DIR] --pack PACK --work WORK --name NAME --types types/attn_q5_k.txt --base TYPE --imatrix DIR/clean.gguf --bin TREE/build/bin` | one a candidate; CPU |
@@ -13,7 +13,8 @@ The procedure is step S12 of `llmvp/configs/reference.yaml`; this file has the c
 | 7 | `../split/variant.py (--source GGUF_DIR \| --pack PACK) --trunk WORK/NAME --out NEW_DIR` | the chosen one as a model of its own; the original's pack serves it |
 
 `matrix.py compare A B` holds two passes over the same tokens together: the check of a matrix, since the pass's own perplexity says nothing.
-C is the model's exact config. The tree needs branch `imatrix-streamed` (in `split` from `bade45310`): before it, `llama-imatrix` under tensor split computed something else without a word.
+C is the model's exact config, and every card step runs in its shape (`onboarding/_gate.py`, `config_run`): layers on the CPU, a store of experts in memory and a prompt pool included (Kimi K3.1 Pro). There the matrix takes one chunk as long as the micro-batch a pass, the config's own or `--batch N`: several chunks a pass are several streams of cells, and the tree aborts on host slots beside those (`src/llama-context.cpp`, `graph_build_member`). `--most N` shortens the answers, which are written a token a pass. A step's time limit comes from its size (`Bench.minutes`).
+The tree needs branch `imatrix-streamed` (in `split` from `bade45310`): before it, `llama-imatrix` under tensor split computed something else without a word.
 The packer's rule holds for `make_trunk.py` too: a feed-forward width that is no multiple of 256 (gpt-oss-20b's 2,880) is refused.
 
 ## What MiMo-V2.6-Pro measured
@@ -50,5 +51,5 @@ LLMVP's slot sweep at 114,688, 512 generated tokens, one run each (tok/s):
 
 ## Not known
 
-- **These scripts have not run on the cards in this form.** They are the bench's of 2026-12-23, made general. `table.py` reproduces its table from its scores and `matrix.py clean` its matrix byte for byte; `texts.py`, `score.py` and `make_trunk.py` were rehearsed on small models on the CPU; `bench.py` was not run (until 2026-12-26 it did not even start on the venv's Python 3.11). It places the model as the config says since then, for one that takes no tensor split.
+- **These scripts have not run on the cards in this form.** They are the bench's of 2026-12-23, made general. `table.py` reproduces its table from its scores and `matrix.py clean` its matrix byte for byte; `texts.py`, `score.py` and `make_trunk.py` were rehearsed on small models on the CPU; `bench.py` ran first on 2026-12-28, with `--cpu`: Qwen3-30B in tiers, every step but `score:NAME` (until 2026-12-26 it did not even start on the venv's Python 3.11). It places the model as the config says since then, for one that takes no tensor split. With a prompt pool, a micro-batch in which nothing is scored aborts on a graph that drops the other rows before its last layer's experts (Qwen3's; not Kimi's): the control at 256 did.
 - A part made from the original weights in place of Q8_0, and how a requantised part does on a real task.

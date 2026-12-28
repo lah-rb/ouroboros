@@ -10,6 +10,7 @@ the doubled </think> and the cut answers of qwen3.8-27b's IQ4_XS build; these pl
 log-probabilities are kept in DIR (about 6 GB for MiMo's 26 chunks); without it they are what the arm is compared with. Written a position: the text, the chunk, both
 negative log-likelihoods, KLD(reference || arm), both first choices, the probability of each end token.
 
+--slots 0: the caller's environment says where the experts are (a model in tiers).
 --placement: ouro's model options for the cards, as JSON (bench.py gives the config's); without it, all layers under tensor split. The loader's environment comes from the caller, which sets no lean. --cpu: no card, for a rehearsal on a small MoE.
 """
 
@@ -50,7 +51,8 @@ QUESTIONS = (
 def load(a, seqs: int, ub: int) -> tuple:
     _lib.load(a.bundle)
     cards = {"n_gpu_layers": 0} if a.cpu else {"moe_stream_direct": True, **json.loads(a.placement)}  # fmt: skip
-    m = Model(a.model, {"moe_stream": True, "moe_stream_slots": a.slots, "moe_stream_io_threads": a.io_threads, **cards})  # fmt: skip
+    slots = {"moe_stream_slots": a.slots} if a.slots else {}
+    m = Model(a.model, {"moe_stream": True, "moe_stream_io_threads": a.io_threads, **slots, **cards})  # fmt: skip
     how = {"n_threads": a.threads, "n_threads_batch": a.threads} if a.cpu else {"flash_attn": "on"}  # fmt: skip
     c = Context(m, {"n_ctx": max(2048, ub), "n_batch": ub, "n_ubatch": ub, "n_seq_max": seqs, "kv_unified": True, "swa_full": False, **how})  # fmt: skip
     return m, c

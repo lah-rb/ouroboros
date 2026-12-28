@@ -891,6 +891,9 @@
 #    4,096 (98 tok/s; 23 at 512). MiMo: 98,816 tokens in 17.2 minutes (2026-12-23). THE TREE MUST HOLD THE FIXES OF
 #    BRANCH imatrix-streamed (`split` from bade45310 on). Without them the tool computes something else under tensor
 #    split and says nothing (Qwen3-30B's perplexity 436 against 36), and files the experts under their slots' numbers.
+#    • EXPERTS IN TIERS (S5c), layers on the CPU: the same line; the micro-batch is the config's or `--batch N`, one chunk of that
+#      length a pass (requant/README.md says why). Host slots do not move the counts: Qwen3-30B on the CPU, 20 of them and a
+#      pool of 8, filed 99.6 % of the uses where the unstreamed model does, the rest being the arithmetic's (2026-12-28).
 #    • The pass's own perplexity says nothing (3,520 on a sound pass: prompts were in the text). Read the first chunks
 #      a second way, another micro-batch or the CPU, and hold the two together: `matrix.py compare` (MiMo: 0.5 % in the
 #      median, 6.4 % at worst).

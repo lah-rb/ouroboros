@@ -4,7 +4,7 @@
     texts.py --config C --calibration FILE [FILE ...] --score FILE:CHUNKS [...] --out DIR
 
 A FILE is a text, read with the model's special tokens parsed (write a turn as the model sees it, its template included), or token ids (*.ids).
-DIR/calibration.txt: the calibration files, dealt out in pieces of 512 tokens so that any prefix holds a part of every file. DIR/score.json: the first
+DIR/calibration.txt: the calibration files, dealt out in pieces of 512 tokens so that any prefix holds a part of every file. DIR/calibration.json: its tokens, which bench.py makes the pass's time limit from. DIR/score.json: the first
 CHUNKS x 512 tokens of each scored file, as ids. Refused where 60 characters of a scored chunk stand in the calibration text: a matrix judged on its own text
 says nothing. No card: the vocabulary is all that is loaded.
 """
@@ -80,8 +80,10 @@ def main() -> None:
     pieces = {n: [ids[k : k + CHUNK] for k in range(0, len(ids), CHUNK)] for n, ids in files.items()}  # fmt: skip
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "calibration.txt").write_text("".join(map(text_of, deal(pieces))))
+    n_tokens = sum(map(len, files.values()))
+    (a.out / "calibration.json").write_text(json.dumps({"tokens": n_tokens}))
     (a.out / "score.json").write_text(json.dumps(chunks))
-    print(f"{sum(map(len, files.values()))} calibration tokens of {len(files)} files, {len(chunks)} chunks to score")  # fmt: skip
+    print(f"{n_tokens} calibration tokens of {len(files)} files, {len(chunks)} chunks to score")  # fmt: skip
 
 
 if __name__ == "__main__":
