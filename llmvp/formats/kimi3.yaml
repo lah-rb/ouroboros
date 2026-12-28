@@ -104,6 +104,12 @@ system_block:
   # text names `medium`, which the template refuses as a value.
   pre_system: "<|open|>message role=\"system\" type=\"thinking-effort\"<|sep|>`thinking_effort` guides on how much to think in your thinking channel (not including the response channel), supported values include `low`, `medium`, `high`, and `max`.\nNow the system is invoked with `thinking_effort={reasoning}`.<|close|>message<|sep|><|end_of_msg|>"
 
+  # For heads of one length where a config asks for it (formats/head_padding.py):
+  # the first of the vocabulary's reserved control tokens. Not [PAD] (163839),
+  # which llama.cpp takes for the end of a generation. Before the persona the
+  # heads are 7 tokens with thinking off, 75 at low and high, 74 at max.
+  head_filler: "<|reserved_token_163592|>"
+
 traits:
   # No system message at all where there is nothing to put in it.
   omit_empty_system: true
@@ -122,8 +128,9 @@ turn_transition:
 # HEAD LENGTHS, measured with this vocabulary (2026-12-28): the effort message
 # is 68 tokens for low and high and 67 for max ("=max" is one token), and there
 # is none at 0. So low and high could be exchanged on a resident head and max
-# with neither (the swap wants equal lengths). NOT padded: padding would put
-# bytes into the message that the template never writes. A config picks its head
+# with neither (the swap wants equal lengths). NOT padded unless a config says so
+# (model.reasoning_head_padding): fillers are bytes the template never writes,
+# and what they do to the model is not measured. A config picks its resting head
 # with default_effort.
 effort:
   points:

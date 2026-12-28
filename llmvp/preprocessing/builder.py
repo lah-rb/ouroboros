@@ -253,21 +253,30 @@ def build_static_tokens(
     # special tokens while persona/tools content stays plain text.
     _point = resolve_effort(renderer.s, effort, model_cfg=config.model)
     emit(f"🧠 Head effort: {_point.describe()}")
-    static_segments = renderer.render_system_segments(
-        persona=persona_text,
-        effort=_point,
-        tools=tools,
-        # Per-model BOS override (config.model.template_bos); None defers to
-        # the family spec. Mistral builds disagree — see ModelConfig.
-        emit_bos=config.model.template_bos,
-    )
-    emit(f"📝 Static prefix: {len(join_segments(static_segments))} chars")
 
-    # BOS behavior is authoritative from the GGUF metadata, not config.
+    def head(point, fillers: int = 0) -> list:
+        return renderer.render_system_segments(
+            persona=persona_text,
+            effort=point,
+            tools=tools,
+            # Per-model BOS override (config.model.template_bos); None defers to
+            # the family spec. Mistral builds disagree — see ModelConfig.
+            emit_bos=config.model.template_bos,
+            fillers=fillers,
+        )
+
     # Tokenize with the BUILT config's tokenizer, never the active one: a
     # secondary model's rebuild under a different active model must not
     # stamp the active model's ids into this config's bin.
     tokenizer = create_tokenizer(config)
+    padding = 0
+    if config.model.reasoning_head_padding:
+        padding = _head_padding(renderer.s, config.model, _point, tokenizer, head)
+        emit(f"🧱 Head padding: {padding} filler(s), every effort's head one length")
+    static_segments = head(_point, padding)
+    emit(f"📝 Static prefix: {len(join_segments(static_segments))} chars")
+
+    # BOS behavior is authoritative from the GGUF metadata, not config.
     metadata = read_metadata(tokenizer)
     log_metadata(metadata)
     log_metadata_vs_config(metadata)
@@ -281,6 +290,31 @@ def build_static_tokens(
     )
     return tokenize_with_images(
         tokenize_segments, tokenizer, static_segments, add_bos=needs_bos
+    )
+
+
+def _head_padding(schema, model_cfg, point, tokenizer, head) -> int:
+    """The fillers ``point``'s head takes (formats/head_padding.py), in this
+    model's vocabulary. ``head(point, n)``: its segments with n of them."""
+    from formats.head_padding import PaddingRefused, fillers
+    from inference.tokenizer import tokenize_segments, tokenize_text
+
+    filler = schema.system_block.head_filler
+    ends = [
+        t
+        for t in tokenize_text(tokenizer, filler, special=True)
+        if tokenizer.token_is_eog(t)
+    ]
+    if ends:
+        raise PaddingRefused(
+            f"{schema.family}: system_block.head_filler {filler!r} is token {ends[0]}, "
+            "which ends a generation in this vocabulary"
+        )
+    return fillers(
+        schema,
+        model_cfg,
+        point,
+        lambda p, n: len(tokenize_segments(tokenizer, head(p, n))),
     )
 
 

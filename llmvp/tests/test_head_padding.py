@@ -119,6 +119,20 @@ def test_a_filler_that_ends_a_generation_or_is_not_one_token_is_refused(heads):
         heads(_config(), [0], Pieces())
 
 
+def test_the_serving_backends_tokenizer_can_be_asked_too(monkeypatch):
+    """At warmup the heads are built through the wrapper over the loaded model, not the vocabulary alone."""
+    from types import SimpleNamespace
+
+    import inference.backends.factory as factory
+    from inference.tokenizer import _BackendTokenizerWrapper
+
+    model = SimpleNamespace(token_is_eog=lambda t: t == 7)
+    backend = SimpleNamespace(_primary_instance=SimpleNamespace(_model=model))
+    monkeypatch.setattr(factory, "get_backend", lambda: backend)
+    asked = _BackendTokenizerWrapper()
+    assert asked.token_is_eog(7) is True and asked.token_is_eog(8) is False
+
+
 @pytest.mark.parametrize(
     "model,says",
     [

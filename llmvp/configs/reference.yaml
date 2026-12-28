@@ -2059,6 +2059,16 @@ model:
   # for the adaptive-reasoning router (agent/reasoning_router.py).
   # Default: false
   reasoning_head_swap: true
+  # [O] Type: bool — HEADS OF ONE LENGTH (2026-12-28; formats/head_padding.py).
+  # Every effort point's head is filled up to the longest with the family's own
+  # filler token (system_block.head_filler; kimi3 has one), so that the swap
+  # above can change a SESSION's level where the heads differ in length; without
+  # it such a session keeps its head (reasoning_head_kept_unequal_length). Needs
+  # reasoning_head_swap, and a family with a filler. A padded head is not the
+  # template's bytes: measure it first (dev/effort_line/head_padding_arms.py).
+  # gemma and muse-glimmer pad inside their effort lines and need no key.
+  # Default: false
+  reasoning_head_padding: false
   # [O] Type: bool — SHORT-WINDOW GRAFT PINS (2026-12-04; inference/
   # head_graft.py, dev/effort_line/graft_probe/RESULTS.md). Each pinned head
   # is assembled from the default head instead of a full prefill: the prefix

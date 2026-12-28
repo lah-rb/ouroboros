@@ -261,6 +261,13 @@ class SystemBlockSpec(_StrictSpec):
     # (Kimi K3's type="thinking-effort"). A whole message, framing and all;
     # consumes {reasoning}, and is not written when the line is empty.
     pre_system: str = ""
+    # The control token that pads this family's heads to one length where a
+    # config asks for it (model.reasoning_head_padding; formats/head_padding.py
+    # says what for): ONE token of the vocabulary, which the model never
+    # writes and which ends no generation. It stands right after the effort's
+    # own message (pre_system or post_system), or in that message's place at a
+    # point that has none. Empty = the family has none.
+    head_filler: str = ""
     # Whether post_system is written for EVERY model of the family (false) or
     # only for a model whose own template writes it (true: each config states
     # model.post_system_line, required at load). Required when post_system is
@@ -551,6 +558,26 @@ class FormatSchema(_StrictSpec):
         if block.pre_system and "{reasoning}" not in block.pre_system:
             raise ValueError(
                 f"{self.family}: system_block.pre_system has no {{reasoning}}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _a_head_filler_has_a_place(self):
+        """system_block.head_filler stands beside an effort message of its own
+        (pre_system, post_system): a line inside the system message has no
+        place for a control token. And a native range has more heads than
+        its points, which nothing here would measure."""
+        sb = self.system_block
+        if not sb.head_filler:
+            return self
+        where = f"{self.family}: system_block.head_filler"
+        if self.effort.range is not None:
+            raise ValueError(f"{where}: the family's effort is a range, not points")
+        if not (sb.pre_system or sb.post_system):
+            raise ValueError(
+                f"{where}: the effort is a line inside the system message"
+                if self.effort_slot
+                else f"{where}: no effort slot in the head, so its heads are one"
             )
         return self
 

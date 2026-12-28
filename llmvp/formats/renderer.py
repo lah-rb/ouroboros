@@ -177,6 +177,7 @@ class FormatRenderer:
         tools: str = "",
         emit_bos: bool | None = None,
         reasoning: str | None = None,
+        fillers: int = 0,
     ) -> list:
         """Segments for the full static prefix (system block + developer block).
 
@@ -185,6 +186,9 @@ class FormatRenderer:
         framing is special.
 
         ``effort``: see ``resolve``. ``reasoning``: DEPRECATED alias.
+        ``fillers``: how many of the family's head filler to put after the
+        effort's own message, or in its place (formats/head_padding.py counts
+        them; a renderer has no vocabulary).
         """
         # Build the system message content from the template.
         # THE ROUTING RULE (2026-08-03, the effort line since 2026-12-04):
@@ -287,11 +291,14 @@ class FormatRenderer:
 
         # The effort's own message ahead of the system message (Kimi K3's
         # type="thinking-effort"); nothing at a point with no line.
-        if self.s.system_block.pre_system and reasoning_value:
-            effort_message = self.s.system_block.pre_system.format(
-                reasoning=reasoning_value
-            )
-            segments = [(effort_message, True)] + segments
+        padding = [(self.s.system_block.head_filler * fillers, True)] if fillers else []
+        if self.s.system_block.pre_system:
+            segments = padding + segments
+            if reasoning_value:
+                effort_message = self.s.system_block.pre_system.format(
+                    reasoning=reasoning_value
+                )
+                segments = [(effort_message, True)] + segments
 
         # Template-supplied BOS (families whose GGUF sets add_bos_token=false,
         # so llama.cpp does NOT prepend it — the template owns it). Emitted
@@ -315,6 +322,8 @@ class FormatRenderer:
                     True,
                 )
             ]
+        if self.s.system_block.post_system:
+            segments = segments + padding
 
         # Developer block (Harmony): persona + tools
         if self.s.traits.supports_developer_role and (persona or tools):

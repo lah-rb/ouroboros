@@ -90,7 +90,7 @@ def get_cached_tokenizer(config: Optional[Any] = None) -> Any:
 class _BackendTokenizerWrapper:
     """
     The active model's tokenizer: the serving backend's, with ouro Model's
-    tokenize / detokenize / n_vocab.
+    tokenize / detokenize / n_vocab / token_is_eog.
 
     Resolves the backend at CALL time (never pins the instance): a cached
     wrapper must not keep a torn-down backend alive across an A->B->A
@@ -121,6 +121,10 @@ class _BackendTokenizerWrapper:
         """Detokenize IDs (bytes, as ouro's Model returns them)."""
         text = self.backend.detokenize(ids)
         return text.encode("utf-8") if isinstance(text, str) else text
+
+    def token_is_eog(self, token: int) -> bool:
+        """Whether the primary model's vocabulary ends a generation on it."""
+        return bool(self.backend._primary_instance._model.token_is_eog(int(token)))
 
     @property
     def n_vocab(self) -> int:

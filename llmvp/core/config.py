@@ -868,6 +868,14 @@ class ModelConfig(_StrictSection):
     # loaded, on a restricted cache without recurrent state or with a windowed
     # attention cache (where the splice was never measured).
     reasoning_head_swap: bool = False
+    # HEADS OF ONE LENGTH (2026-12-28, formats/head_padding.py): every effort
+    # point's head filled up to the longest with the family's own filler
+    # (formats/<family>.yaml system_block.head_filler), so that the swap above
+    # can change a session's level where the heads differ in length (it keeps
+    # the head otherwise). Off by default: a padded head is not the template's
+    # bytes, and what that costs a model is measured first
+    # (dev/effort_line/head_padding_arms.py). Refused where nothing would use it.
+    reasoning_head_padding: bool = False
     # SHORT-WINDOW GRAFT PINS (2026-12-04, inference/head_graft.py; the
     # operator: "an economy play that should be supported where available").
     # A pinned head is assembled from the default head: its prefix copied, the
@@ -2256,6 +2264,34 @@ class Config(_StrictSection):
                 f"model.moe_stream_split_deadline_ms {deadline} is below "
                 f"{SPLIT_DEADLINE_MS_FLOOR}: past it a member is LOST (no "
                 "fallback), so it bounds liveness, not speed"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_a_padding_nothing_uses(self) -> "Config":
+        """``model.reasoning_head_padding`` needs the swap it is for, a family
+        with a filler, and a model that has more than one head."""
+        if not self.model.reasoning_head_padding:
+            return self
+        from formats.effort import head_carries_level
+        from formats.registry import load_schema
+
+        field = "model.reasoning_head_padding"
+        if not self.model.reasoning_head_swap:
+            raise ValueError(
+                f"{field} needs model.reasoning_head_swap: true: it makes heads "
+                "one length for that swap, and nothing else uses it"
+            )
+        schema = load_schema(self.model.family)
+        if not schema.system_block.head_filler:
+            raise ValueError(
+                f"{field}: family {self.model.family!r} declares no filler "
+                "(formats/<family>.yaml system_block.head_filler)"
+            )
+        if not head_carries_level(schema, self.model):
+            raise ValueError(
+                f"{field}: every effort renders one head here "
+                f"(thinking: {self.model.thinking!r}), so there is nothing to pad"
             )
         return self
 
