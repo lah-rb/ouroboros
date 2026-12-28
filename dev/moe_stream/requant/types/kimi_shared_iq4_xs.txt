@@ -1,0 +1,14 @@
+_exps\.weight=mxfp4
+blk\.[0-9]+\.attn_(q|k|v|output|gate|q_a|q_b|kv_a_mqa|v_b)\.weight=iq4_xs
+blk\.[0-9]+\.ssm_(f_a|g|beta)\.weight=iq4_xs
+blk\.[0-9]+\.(attn_k_b|ssm_f_b)\.weight=iq4_nl
+blk\.[0-9]+\.ffn_(gate|down|up)_shexp\.weight=iq4_xs
+blk\.[0-9]+\.ffn_routed_(down|up)\.weight=iq4_xs
+blk\.[0-9]+\.ffn_(gate|down|up)\.weight=q6_k
+^token_embd\.weight=q6_k
+^output\.weight=q6_k
+\.ffn_gate_inp\.weight=f32
+\.ssm_conv1d_[kqv]\.weight=f32
+\.indexer\.attn_(k|q_b)\.weight=bf16
+\.indexer\.proj\.weight=f32
+(_norm\.(weight|bias)|_res_score\.weight|\.exp_probs_b\.bias|\.ssm_a|\.ssm_dt\.bias)$=f32

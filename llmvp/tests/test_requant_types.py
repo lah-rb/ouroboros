@@ -52,16 +52,18 @@ def rules(monkeypatch):
     return mod
 
 
-@pytest.mark.parametrize("name,attention,narrow", [
-    ("kimi_attn_iq4_xs.txt", "iq4_xs", "iq4_nl"), ("kimi_attn_q5_k.txt", "q5_k", "q5_1")])  # fmt: skip
-def test_kimis_files_name_every_tensor_once(rules, name, attention, narrow):
+@pytest.mark.parametrize("name,attention,narrow,shared", [
+    ("kimi_attn_iq4_xs.txt", "iq4_xs", "iq4_nl", "q6_k"), ("kimi_attn_q5_k.txt", "q5_k", "q5_1", "q6_k"),
+    ("kimi_shared_iq4_xs.txt", "iq4_xs", "iq4_nl", "iq4_xs")])  # fmt: skip
+def test_kimis_files_name_every_tensor_once(rules, name, attention, narrow, shared):
     placed = rules.place(rules.read(REQUANT / "types" / name), KIMI)
     assert placed.faults == []
     to = placed.types
     assert to["blk.1.attn_q.weight"] == to["blk.1.ssm_g.weight"] == attention
     # 128 columns are half a block of these types: the file says what llama-quantize would fall back to
     assert to["blk.3.attn_k_b.weight"] == to["blk.1.ssm_f_b.weight"] == narrow
-    assert to["blk.1.ffn_up_shexp.weight"] == to["output.weight"] == "q6_k"
+    assert to["blk.1.ffn_up_shexp.weight"] == shared
+    assert to["output.weight"] == "q6_k"
     assert to["token_embd.weight"] == "q6_k"
     kept = [n for n, _, t in KIMI if t in (0, 30)]
     assert {to[n] for n in kept} == {"f32", "bf16"}
