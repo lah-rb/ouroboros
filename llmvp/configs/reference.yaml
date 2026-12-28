@@ -724,6 +724,12 @@
 #   reserve out, and an 18th slot sized from "used" alone ran out of memory.
 #   Keep ~400 MiB on card 0 for the desktop, which swings that much;
 #   `--trace` attributes a card's memory by process.
+# • EXPERTS IN TIERS (S5c), split by layers: the micro-batch, the window and the card slots share one card, so a
+#   point names them all: --ubatch, --ctx, --slots, --host-gib, with --leans 0,0.5 (or `config`) for exact and leaned in ONE load.
+#   Each point is priced a card from the headers and the context's own reservation, and refused before the load where it cannot
+#   fit (`python -m onboarding.card_fit CONFIG` for a config as it stands). Kimi K3.1 Pro at 114,688 cells: the compute
+#   buffer is 0.8 GiB a card at 512, 3.2 at 2,048, 6.3 at 4,096; a card slot is 0.75. Beside a 33.5 GB always-on part
+#   5 slots, 2 and none that fit; 4,096 wants a 32,768 window, with 3. Beside a 38.4 GB one: 2, none and none.
 # • Pick slots and context from the WORK. A tier arm's longest turn sets
 #   n_ctx: MiMo-V2.6-Pro's single-shot build turn ran ~100k tokens, so 12
 #   slots at 114,688.

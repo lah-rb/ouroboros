@@ -17,6 +17,17 @@ pinned, the e16wd environment), overridden for slots, context and lean, so the V
     cd llmvp && .venv/bin/python llmvp.py --slot-sweep [--config mimo-v2.6-pro] --slots 12 --ctx 98304 --lean 1 \
         --out ~/tmp/slot_sweep
 
+A MODEL WHOSE EXPERTS ARE IN TIERS (reference.yaml S5c; 2026-12-28) is swept over what its cards are shared between: --ubatch (n_batch with
+it), --ctx, --slots (the card slots) and --host-gib; what is not named stays the config's. --leans 0,0.5 (or `config`: exact and the config's own lean) reads
+one prompt and writes one long answer AT EACH LEAN INSIDE ONE LOAD, exact first (S11: two loads differ by 4 to 6 %), after a warm-up of 128 tokens. The prompt is
+the same --prompt-tokens (4,096) at every point, the head beside it: one micro-batch of 4,096, two of 2,048, eight of 512. Before the load the point is priced a card
+(onboarding/card_fit.py), printed, and refused by name where it cannot fit; the operator, 2026-12-28: "better to stage a measurement than
+rely on either of our best guesses". Kimi K3.1 Pro's three points on its 4-bit variant, all else equal
+(they fit beside types/kimi_shared_iq4_xs.txt, 33.5 GB, and not beside kimi_attn_iq4_xs.txt, 38.4):
+
+    for p in "512 114688 5" "2048 114688 2" "4096 32768 3"; do set -- $p; .venv/bin/python llmvp.py --slot-sweep --config <variant> \\
+        --ubatch $1 --ctx $2 --slots $3 --leans 0,0.5 --effort 75 --gen-tokens 256 --out ~/tmp/kimi_batch_sweep; done
+
 Results and reading: dev/llama_bindings/RESULTS.md, "M5: expert slots against context and speed".
 """
 
@@ -48,6 +59,83 @@ Q_MEASURE = (
     "Write a detailed, multi-section technical tutorial (at least 1,500 words) that teaches an engineer how to "
     "reproduce the setup described in the document above, step by step, with the reasoning behind each choice."
 )
+
+
+#: the tokens a paired point's warm-up writes, and the prompt every lean reads
+WARM_TOKENS, PROMPT_TOKENS = 128, 4096
+
+
+def point(raw: dict, a) -> dict:
+    """``raw``, a resolved config, with the sweep's point in it; ``a.leans`` as numbers."""
+    m = raw["model"]
+    m.update({"moe_stream_slots": a.slots, "n_ctx": a.ctx, "seed": 12345})
+    if a.ubatch is not None:
+        m["n_batch"] = m["n_ubatch"] = a.ubatch
+    if a.host_gib is not None:
+        if m.get("moe_stream_host_gib") is None:
+            sys.exit(
+                f"--host-gib: {a.config} states no store in memory "
+                "(model.moe_stream_host_gib) to make larger or smaller"
+            )
+        m["moe_stream_host_gib"] = a.host_gib
+    if a.lean is not None:
+        m["moe_stream_lean"] = a.lean
+    if a.leans:
+        if a.leans == "config":
+            if not m.get("moe_stream_lean"):
+                sys.exit(f"--leans config: {a.config} states no lean: name them")
+            a.leans = [0.0, float(m["moe_stream_lean"])]
+        elif isinstance(a.leans, str):
+            a.leans = [float(x) for x in a.leans.split(",")]
+        # it boots exact and each request states its own
+        m.pop("moe_stream_lean", None)
+        if max(a.leans):
+            m["moe_stream_lean_max"] = max(a.leans)
+    return raw
+
+
+def cut(text: str, tokens: int, count) -> str:
+    """The longest beginning of ``text``, by words, of at most ``tokens`` (``count``: its tokens); repeated first where it is short."""
+    while count(text) < tokens:
+        text += "\n\n" + text
+    words = text.split(" ")
+    low, high = 1, len(words)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if count(" ".join(words[:mid])) <= tokens:
+            low = mid
+        else:
+            high = mid - 1
+    return " ".join(words[:low])
+
+
+def turns(a) -> list:
+    """What a worker asks: (name, prompt, tokens to write, effort, lean)."""
+    if not a.leans:
+        return [
+            ("warm", DOC + "\n\n" + Q_WARM, 128, None, None),
+            ("measured", DOC + "\n\n" + Q_MEASURE, a.gen_tokens, a.effort, None),
+        ]
+    from inference.tokenizer import build_full_prompt, get_cached_tokenizer
+
+    tokenizer = get_cached_tokenizer()
+
+    def asked(text: str) -> str:
+        return text + "\n\n" + Q_MEASURE
+
+    text = cut(DOC, a.prompt_tokens, lambda t: len(build_full_prompt(asked(t), tokenizer, effort=a.effort)))  # fmt: skip
+    # a config whose requests may state none is given none
+    exact = 0.0 if max(a.leans) else None
+    return [("warm", Q_MEASURE, WARM_TOKENS, a.effort, exact)] + [
+        (
+            f"lean_{lean:g}" if lean else "exact",
+            asked(text),
+            a.gen_tokens,
+            a.effort,
+            lean or exact,
+        )
+        for lean in a.leans
+    ]
 
 
 def sample_cards(pid: int) -> dict:
@@ -102,10 +190,7 @@ def worker(a) -> None:
         Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("sweep"),
     )
-    raw["model"].update({"moe_stream_slots": a.slots, "n_ctx": a.ctx, "seed": 12345})
-    if a.lean is not None:
-        raw["model"]["moe_stream_lean"] = a.lean
-    set_config(Config(**keep_nothing(raw)))
+    set_config(Config(**keep_nothing(point(raw, a))))
     from core.inference import _get_backend, run_completion
     from inference.backends.factory import this_process_is_a_gate
 
@@ -139,6 +224,9 @@ def worker(a) -> None:
         "lean": a.lean,
         "effort": a.effort,
         "gen_tokens_cap": a.gen_tokens,
+        "ubatch": a.ubatch,
+        "host_gib": a.host_gib,
+        "leans": a.leans,
     }
 
     async def run() -> None:
@@ -156,13 +244,12 @@ def worker(a) -> None:
             await backend.shutdown()
             return
         phases.append({"phase": "boot_done", "t": round(time.monotonic() - t0, 2)})
-        for tag, q, n in (("warm", Q_WARM, 128), ("measured", Q_MEASURE, a.gen_tokens)):
+        # --effort on the MEASURED turn only: a reasoning model at 75 (the legacy "high") runs to the cap, so
+        # the generation figure covers the same token count on every point (a short answer is not a speed)
+        for tag, prompt, n, effort, lean in turns(a):
             t_req = time.monotonic() - t0
-            # --effort on the MEASURED turn only: a reasoning model at 75 (the legacy "high") runs to the cap, so
-            # the generation figure covers the same token count on every point (a short answer is not a speed)
-            effort = a.effort if tag == "measured" else None
             r = await run_completion(
-                DOC + "\n\n" + q, max_tokens=n, temperature=0.0, effort=effort
+                prompt, max_tokens=n, temperature=0.0, effort=effort, lean=lean
             )
             fresh = int(getattr(r, "fresh_prefill_tokens", 0) or 0)
             pre, dec = float(r.prefill_ms or 0) / 1000, float(r.decode_ms or 0) / 1000
@@ -205,7 +292,7 @@ def worker(a) -> None:
     os._exit(0)
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -217,6 +304,24 @@ def main() -> None:
     ap.add_argument("--slots", type=int, required=True)
     ap.add_argument("--ctx", type=int, required=True)
     ap.add_argument("--lean", type=float, default=None)
+    ap.add_argument(
+        "--leans",
+        help="leans measured one after another in one load, exact first (0,0.5); `config`: exact and the config's own",
+    )
+    ap.add_argument(
+        "--ubatch", type=int, help="micro-batch and batch (default: the config's)"
+    )
+    ap.add_argument(
+        "--host-gib",
+        type=float,
+        help="the store in memory (model.moe_stream_host_gib; default: the config's)",
+    )
+    ap.add_argument(
+        "--prompt-tokens",
+        type=int,
+        default=PROMPT_TOKENS,
+        help="with --leans: the prompt each of them reads",
+    )
     ap.add_argument(
         "--effort",
         type=int,
@@ -245,7 +350,37 @@ def main() -> None:
         help="0.25 s samples: card totals and this process's own share",
     )
     ap.add_argument("--out-file")
-    a = ap.parse_args()
+    return ap
+
+
+def _refuse_what_cannot_fit(a) -> None:
+    """The point's price a card, printed; a point over it is refused before anything is loaded."""
+    from core import config as C
+    from onboarding import card_fit
+
+    raw = C._resolve_raw_config(
+        Path(C.resolve_config_path(a.config)).resolve(), logging.getLogger("sweep")
+    )[0]
+    try:
+        price = card_fit.of(C.keep_nothing(point(raw, a)))
+    except card_fit.NoPrice as exc:
+        print(f"cards not priced: {exc}", flush=True)
+        return
+    print(price.table(), flush=True)
+    if over := price.over():
+        m = raw["model"]
+        sys.exit(
+            f"{a.config} at slots {a.slots}, micro-batch {m['n_ubatch']:,}, window {a.ctx:,} cannot fit: "
+            + "; ".join(over)
+        )
+    for line in price.tight():
+        print(f"TIGHT: {line}", flush=True)
+
+
+def main() -> None:
+    a = build_parser().parse_args()
+    if a.lean is not None and a.leans:
+        sys.exit("--lean beside --leans: one of them")
     if a.effort is not None or a.reasoning:
         # one parse for both spellings: validated 0-100, a legacy name through formats.effort.LEGACY_NAMES
         sys.path.insert(0, str(LLMVP))
@@ -255,6 +390,8 @@ def main() -> None:
     if a.worker:
         worker(a)
         return
+    leans = a.leans  # as typed: the worker reads it again
+    _refuse_what_cannot_fit(a)
     out = Path(a.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     tag = (
@@ -264,6 +401,9 @@ def main() -> None:
     )
     tag += f"_e{a.effort}" if a.effort is not None else ""
     tag += f"_g{a.gen_tokens}" if a.gen_tokens != 512 else ""
+    tag += f"_ub{a.ubatch}" if a.ubatch is not None else ""
+    tag += f"_h{a.host_gib:g}" if a.host_gib is not None else ""
+    tag += f"_leans{leans.replace(',', '-')}" if leans else ""
     tag += "_boot" if a.boot_only else ""
     tag += "_trace" if a.trace else ""
     rec = out / f"{tag}.json"
@@ -286,6 +426,10 @@ def main() -> None:
         ]
         + (["--lean", str(a.lean)] if a.lean is not None else [])
         + (["--effort", str(a.effort)] if a.effort is not None else [])
+        + (["--leans", leans] if leans else [])
+        + (["--prompt-tokens", str(a.prompt_tokens)] if leans else [])
+        + (["--ubatch", str(a.ubatch)] if a.ubatch is not None else [])
+        + (["--host-gib", str(a.host_gib)] if a.host_gib is not None else [])
         + (["--boot-only"] if a.boot_only else [])
         + (["--trace"] if a.trace else [])
     )

@@ -8,7 +8,9 @@
     llmvp.py --attention-gate ...  attention_gate.py  a CUDA bundle's flash attention at a config's head shapes, window
                                    and micro-batch, against the exact sum (attention_probe.cpp; reference.yaml C2)
     llmvp.py --parity        ...   parity.py       the scenario set through LLMVP's backend, per binding
-    llmvp.py --slot-sweep    ...   slot_sweep.py   expert slots against context, VRAM and speed
+    llmvp.py --slot-sweep    ...   slot_sweep.py   expert slots against context, VRAM and speed; for experts in tiers also the
+                                   micro-batch and the store in memory, exact and leaned in one load, priced a card
+                                   first (card_fit.py: `python -m onboarding.card_fit CONFIG`, no weight read)
     llmvp.py --draft-scheme  ...   draft_scheme.py how many tokens each stream drafts, by streams writing
     llmvp.py --session-history-gate ...  session_history_gate.py  a family's earlier-reasoning verdict against
                                    the model's template, and a session's history, state and cost under it
