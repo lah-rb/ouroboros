@@ -462,6 +462,7 @@ def test_every_formats_always_recorded_tokens_come_from_its_definition():
         "mimo2": "</think>", "deepseek41": "</think>", "glm5": "</think>",
         "inkling": "<|end_message|>", "harmony": "<|end|>",
         "muse-glimmer": "<|eom|>", "chatml": "</think>", "paddleocr": None,
+        "kimi3": "<|close|>think<|sep|>",
     }  # fmt: skip
     for family in _families():
         got = get_renderer(family).always_recorded()

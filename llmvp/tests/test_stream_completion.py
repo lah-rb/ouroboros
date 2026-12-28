@@ -37,14 +37,14 @@ class _Backend:
             yield chunk
 
 
-def _stream(monkeypatch, chunks, delimiter):
+def _stream(monkeypatch, chunks, delimiter, family="chatml"):
     """The reader's pieces of one streamed completion over ``chunks``, and the
     generation tracker the reasoning went to."""
     import asyncio
 
     backend = _Backend(chunks)
     backend.config = schema_config(
-        model=SimpleNamespace(family="chatml", n_ctx=100_000, flow_kv_cache=False),
+        model=SimpleNamespace(family=family, n_ctx=100_000, flow_kv_cache=False),
         generation=SimpleNamespace(
             max_tokens_default=64, temperature_default=0.5, temperature_floor=None
         ),
@@ -104,3 +104,43 @@ def test_a_family_without_a_delimiter_streams_every_chunk(monkeypatch):
     expected = [("The ", False), ("</think>", False), ("answer.", False), ("", True)]
     assert pieces == expected
     assert tracker.get_thinking()["content"] == ""
+
+
+#: Kimi K3.1's closes after an answer, the piece a token each: the end of the
+#: message stops the stream, and what comes before it is not the answer's.
+_KIMI_CLOSES = ["<|close|>", "response", "<|sep|>", "<|close|>", "message", "<|sep|>"]
+
+
+def _kimi(monkeypatch, chunks):
+    from formats.registry import get_renderer
+
+    delimiter = get_renderer("kimi3").delimiter_pattern()
+    return _stream(monkeypatch, chunks, delimiter, family="kimi3")
+
+
+def test_an_answer_in_an_element_of_its_own_comes_without_its_tags(monkeypatch):
+    """The answer opens with a tag after the reasoning's close and ends with
+    two closes before the stop: none of them reaches the reader, and the
+    answer is still sent as it comes."""
+    thought = ["Cool ", "soil.", "<|close|>", "think", "<|sep|>"]
+    opened = ["<|open|>", "response", "<|sep|>"]
+    answer = ["In ", "March", " <|", " or April."]
+    pieces, tracker = _kimi(monkeypatch, thought + opened + answer + _KIMI_CLOSES)
+    assert _read(pieces) == "In March <| or April."
+    assert ("In ", False) in pieces and ("March", False) in pieces
+    assert tracker.get_thinking()["content"] == "Cool soil."
+
+
+def test_an_answer_opened_in_the_prompt_comes_without_its_closes(monkeypatch):
+    """Thinking off: the opener is in the prompt, so the delimiter never comes
+    and what was written is sent at the end."""
+    pieces, _tracker = _kimi(monkeypatch, ["In ", "March."] + _KIMI_CLOSES)
+    assert _read(pieces) == "In March."
+
+
+def test_an_answer_cut_short_keeps_what_looked_like_a_close(monkeypatch):
+    """The text held back because a close may be in the making is sent when
+    the stream ends without one."""
+    opened = ["x<|close|>think<|sep|><|open|>response<|sep|>"]
+    pieces, _tracker = _kimi(monkeypatch, opened + ["a <|clo"])
+    assert _read(pieces) == "a <|clo"

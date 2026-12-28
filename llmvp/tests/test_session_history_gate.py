@@ -45,6 +45,7 @@ BANKED = {
     "hy3": ("hunyuan3", "drop", {"reasoning_effort": "high"}, {}),
     "deepseek41": ("deepseek41", "drop", {}, {}),
     "mimo2": ("mimo2", "caller", {}, {}),
+    "kimi31": ("kimi3", "caller", {}, {}),
     "glm5": ("glm5", "keep", {}, {}),
     "glm_dsa": ("glm5", "keep", {}, {}),
     "laguna_s": ("laguna", "keep", {}, {}),

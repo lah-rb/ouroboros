@@ -362,6 +362,13 @@ _WAVE2_POINTS = {
     # their level maps (none 0, low 10, medium 50, high 75, xhigh 100).
     # Recursive Flint: a gate, no reasoning slot
     "flint": [(0, False, ""), (100, True, "")],
+    # Kimi K3.1: the template's low / high / max; off = its thinking=false
+    "kimi3": [
+        (0, False, ""),
+        (10, True, "low"),
+        (75, True, "high"),
+        (100, True, "max"),
+    ],
     # Inkling 2: the template's own effort number; 0 is its minimum and the
     # off form (an empty reasoning message, the answer opened after it)
     "inkling": [

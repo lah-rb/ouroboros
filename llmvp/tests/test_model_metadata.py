@@ -133,6 +133,8 @@ def test_unresolvable_token_text_degrades_instead_of_raising():
         pytest.param(
             "{%- if enable_thinking -%}x{%- endif -%}", True, id="enable_thinking_var"
         ),
+        # Kimi K3.1 writes its tags with a macro: no literal tag to find
+        pytest.param("{{- open_tag('think') -}}", True, id="kimi_tag_macro"),
         pytest.param("{{ messages }}", False, id="no_think_marker"),
         pytest.param("", None, id="empty_template_is_unknown"),
         pytest.param(None, None, id="absent_template_is_unknown"),

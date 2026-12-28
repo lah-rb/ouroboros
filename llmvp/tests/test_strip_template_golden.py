@@ -38,8 +38,8 @@ NORMALISED, and nothing else (each is pinned below, so that fixing one breaks th
   * inkling's template has no generation prompt: ours prefills the one token every answer of the template starts
     with (formats/inkling.yaml, "THE GENERATION PROMPT PREFILLS ONE TOKEN").
 
-NOT PINNED: paddleocr (no thinking channel, and its schema is no chat template: one-shot vision); laguna with
-mixed efforts (its template writes earlier reasoning by the CURRENT request's enable_thinking; one keep/drop cannot
+NOT PINNED: paddleocr (no thinking channel, and its schema is no chat template: one-shot vision); laguna and kimi3 with
+mixed efforts (their templates write earlier reasoning by the CURRENT request's thinking switch; one keep/drop cannot
 state that: the owner's to rule, 2026-12-14), pinned at all-on and all-off; flint's thinking-off turns (its off
 prefill is measured, not its template's), pinned at all-on (ONE_EFFORT).
 
@@ -160,6 +160,13 @@ TEMPLATES = [
         off={"thinking": False},
     ),
     Template("mimo2", "mimo2_chat_template.jinja", "", off={"enable_thinking": False}),
+    Template(
+        "kimi3",
+        "kimi31_chat_template.jinja",
+        "DevQuasar/moonshotai.Kimi-K3.1-Pro-GGUF MXFP4_MOE (00001-of-00033)",
+        on={"thinking_effort": "max"},
+        off={"thinking": False},
+    ),
     Template(
         "glm5",
         "glm5_chat_template.jinja",
@@ -403,8 +410,10 @@ MIXED = [ON, OFF, ON]
 #: 2026-12-14), so all-on (laguna-s-2.1) and all-off (laguna-s-2.1-apex);
 #: flint's thinking-off prefill `<think></think>` is measured, not in its
 #: template (formats/flint.yaml), so a kept off turn holds an empty block its
-#: template would not write: all-on, the policy of its configs.
-ONE_EFFORT = {"laguna": (ON, OFF), "flint": (ON,)}
+#: template would not write: all-on, the policy of its configs. kimi3's
+#: template writes the reasoning element of EVERY earlier answer, or of none,
+#: by the CURRENT request's `thinking`, as laguna's does: all-on and all-off.
+ONE_EFFORT = {"laguna": (ON, OFF), "flint": (ON,), "kimi3": (ON, OFF)}
 
 
 @pytest.mark.parametrize(
@@ -455,6 +464,11 @@ CALLER_DECIDES = {
     "olmo": ("drop", "both cards read 2026-12-14: silent on earlier reasoning"),
     "chatml": ("drop", None),
     "mimo2": ("keep", None),
+    "kimi3": (
+        "keep",
+        "card read 2026-12-28: the complete assistant message, reasoning_content "
+        "included, is to be passed back as it is (preserve)",
+    ),
 }
 #: Caller-decides templates with no reasoning field: an answer's content is
 #: written verbatim, so reasoning is there only if the caller puts it there.
@@ -705,7 +719,8 @@ def test_the_closer_part_is_what_the_model_writes_before_its_stop(family):
     want = close.split(stop)[0] if stop in close else ""
     tail = join_segments(r.prior_answer_segments("A"))
     assert tail.endswith("A" + want)
-    assert (family == "inkling") == bool(want)  # <|end_message|>, inkling's only
+    # inkling's <|end_message|>, and kimi3's closes of its answer and message
+    assert (family in ("inkling", "kimi3")) == bool(want)
 
 
 def test_the_empty_forms_are_what_the_templates_write():
