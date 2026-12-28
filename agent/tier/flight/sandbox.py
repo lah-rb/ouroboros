@@ -37,7 +37,7 @@ SIGN_IN = ".credentials.json"
 _INTERPRETER_LINE = re.compile(r"Interpreter: use (.+?) to RUN the games")
 
 
-class Refused(Exception):
+class FlightRefused(Exception):
     """The run cannot start as asked. Nothing was run and nothing was written."""
 
 
@@ -51,13 +51,13 @@ def interpreter_named_in(prompt: str) -> Path:
     """The interpreter a filled FLIGHT_PROMPT.txt allows its judge."""
     named = set(_INTERPRETER_LINE.findall(prompt))
     if len(named) != 1:
-        raise Refused(
+        raise FlightRefused(
             "FLIGHT_PROMPT.txt must name one interpreter in a line "
             f'"Interpreter: use <path> to RUN the games"; it names {sorted(named) or "none"}'
         )
     path = Path(named.pop())
     if not path.is_absolute():
-        raise Refused(
+        raise FlightRefused(
             f"the interpreter FLIGHT_PROMPT.txt names is not an absolute path: {path}"
         )
     return path
@@ -82,7 +82,7 @@ def resolve_interpreter(path: Path) -> Interpreter:
             [str(path), "-I", "-c", ask], capture_output=True, text=True, check=True
         ).stdout
     except (OSError, subprocess.CalledProcessError) as e:
-        raise Refused(f"the packet's interpreter does not run: {e}") from e
+        raise FlightRefused(f"the packet's interpreter does not run: {e}") from e
     prefix, base, extensions = json.loads(out)
     objects = [str(path), *map(str, sorted(Path(extensions or base).glob("*.so")))]
     # ldd exits non-zero when one object of many is static; the paths it prints are what counts, and the probe
@@ -106,7 +106,7 @@ def claude_binary(home: Path) -> Path:
     """The installed CLI's versioned path: the installer's link names the version in use."""
     link = home / ".local" / "bin" / "claude"
     if not link.exists():
-        raise Refused(f"Claude Code is not installed at {link}")
+        raise FlightRefused(f"Claude Code is not installed at {link}")
     return link.resolve()
 
 
@@ -118,7 +118,7 @@ def _claude_state(home: Path) -> list[str]:
     """
     state = home / ".claude"
     if not (state / SIGN_IN).exists():
-        raise Refused(f"Claude Code is not signed in: no {SIGN_IN} in {state}")
+        raise FlightRefused(f"Claude Code is not signed in: no {SIGN_IN} in {state}")
     argv = ["--ro-bind", str(state), str(state)]
     for entry in sorted(state.iterdir()):
         if entry.name == SIGN_IN:

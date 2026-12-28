@@ -427,6 +427,7 @@ REMOVES_TREES = {
     "adapters/swe/patch.py": "the container's own .agent, out of the patch; the container is thrown away",
     "agent/blueprint/mermaid.py": "its own temporary directory",
     "agent/effects/mock.py": "the mock's own temporary directory",
+    "agent/tier/flight/flights.py": "a packet its own preparation built and then refused: no judge has seen it",
     "agent/tier/runner.py": "the run's copy of .agent, replaced by the arm's newer one",
     "agent/tier/stage.py": "the staged copy, made again",
 }

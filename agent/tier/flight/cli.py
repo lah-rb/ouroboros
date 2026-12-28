@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sys
 
-from agent.tier.flight.sandbox import Refused
+from agent.tier.flight.sandbox import FlightRefused
 
 
 def cmd_flight(args) -> None:
@@ -37,6 +37,6 @@ def cmd_flight(args) -> None:
         if verb == "panel":
             raise SystemExit(flights.panel(args.flight, args.because))
         raise SystemExit(flights.show(args.flight))
-    except Refused as e:
+    except FlightRefused as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         raise SystemExit(2) from e

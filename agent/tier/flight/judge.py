@@ -32,7 +32,7 @@ from agent.tier.flight.sandbox import (
     BWRAP,
     SIGN_IN,
     Interpreter,
-    Refused,
+    FlightRefused,
     claude_binary,
     interpreter_named_in,
     is_hidden,
@@ -89,7 +89,7 @@ class Outputs:
     def claim(self) -> None:
         """Take this flight and seat, or refuse: a judge's record is never overwritten."""
         if path := self.existing():
-            raise Refused(
+            raise FlightRefused(
                 f"this flight and seat already have a record: {path}. Use another seat."
             )
         self.live.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +97,7 @@ class Outputs:
             # Exclusive, so of two drivers started together on one seat only one runs.
             self.live.open("xb").close()
         except FileExistsError as e:
-            raise Refused(f"another driver has just taken this seat: {e}") from e
+            raise FlightRefused(f"another driver has just taken this seat: {e}") from e
 
 
 def claude_argv(claude: Path, packet: Path, model: str, budget: float) -> list[str]:
@@ -335,10 +335,10 @@ def probe(argv: list[str], packet: Path, interpreter: Interpreter, home: Path) -
 def sandbox_for(packet: Path) -> tuple[list[str], Interpreter, Path]:
     """The sandbox's command line for this packet, its interpreter, and the CLI."""
     if not Path(BWRAP).exists():
-        raise Refused(f"bubblewrap is not installed at {BWRAP}")
+        raise FlightRefused(f"bubblewrap is not installed at {BWRAP}")
     prompt = packet / PROMPT_FILE
     if not prompt.is_file():
-        raise Refused(f"not a packet, it has no {PROMPT_FILE}: {packet}")
+        raise FlightRefused(f"not a packet, it has no {PROMPT_FILE}: {packet}")
     interpreter = resolve_interpreter(
         interpreter_named_in(prompt.read_text(encoding="utf-8"))
     )
@@ -376,7 +376,7 @@ def main(args: list[str] | None = None) -> int:
         out = (ns.out or flights_root() / "keys").expanduser().resolve()
         packet = ns.packet.expanduser().resolve()
         if out.is_relative_to(packet):
-            raise Refused(
+            raise FlightRefused(
                 f"--out is inside the packet, where a judge would read it: {out}"
             )
         argv, _, claude = sandbox_for(packet)
@@ -390,7 +390,7 @@ def main(args: list[str] | None = None) -> int:
                 "model_asked": ns.model,
             },
         )
-    except Refused as e:
+    except FlightRefused as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2
 

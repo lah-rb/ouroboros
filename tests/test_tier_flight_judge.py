@@ -19,7 +19,7 @@ from agent.tier.flight import judge as run_judge
 from agent.tier.flight import probe_inside
 from agent.tier.flight import sandbox as judge_sandbox
 from agent.tier.flight.judge import Outputs, Void
-from agent.tier.flight.sandbox import Interpreter, Refused
+from agent.tier.flight.sandbox import Interpreter, FlightRefused
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -106,7 +106,7 @@ def test_only_the_sign_in_of_claude_codes_state_is_left(home, tmp_path):
 
 def test_a_machine_that_is_not_signed_in_is_refused(home, tmp_path):
     (home / ".claude" / ".credentials.json").unlink()
-    with pytest.raises(Refused, match="not signed in"):
+    with pytest.raises(FlightRefused, match="not signed in"):
         judge_sandbox.sandbox_argv(
             tmp_path, Interpreter(Path("/usr/bin/python3"), ()), Path("/c"), home
         )
@@ -174,12 +174,12 @@ def test_the_canonical_prompts_own_line_is_the_one_read():
     ],
 )
 def test_a_prompt_without_one_usable_interpreter_is_refused(prompt):
-    with pytest.raises(Refused):
+    with pytest.raises(FlightRefused):
         judge_sandbox.interpreter_named_in(prompt)
 
 
 def test_an_interpreter_that_does_not_run_is_refused(tmp_path):
-    with pytest.raises(Refused, match="does not run"):
+    with pytest.raises(FlightRefused, match="does not run"):
         judge_sandbox.resolve_interpreter(tmp_path / "no-python")
 
 
@@ -319,7 +319,7 @@ def test_a_record_is_never_overwritten(tmp_path, kind):
     getattr(outputs, kind).write_text("the first judge's")
     started = tmp_path / "started"
     argv = [sys.executable, "-c", f"open({str(started)!r}, 'w')"]
-    with pytest.raises(Refused, match="already have a record"):
+    with pytest.raises(FlightRefused, match="already have a record"):
         run_judge.judge(argv, outputs, 30, {})
     assert getattr(outputs, kind).read_text() == "the first judge's"
     assert not started.exists()

@@ -10,7 +10,7 @@ import yaml
 
 from agent.knobs import knob
 from agent.paths import repo_root, runs_root
-from agent.tier.flight.sandbox import Refused
+from agent.tier.flight.sandbox import FlightRefused
 from agent.tier.runner import arm_config, manifest_rows
 
 
@@ -38,17 +38,19 @@ def standards() -> dict[str, Side]:
             for role, said in roles.items()
         }
     except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError) as e:
-        raise Refused(f"the standards file cannot be read: {path}: {e!r}") from e
+        raise FlightRefused(f"the standards file cannot be read: {path}: {e!r}") from e
     for side in found.values():
         if not Path(side.source).is_dir():
-            raise Refused(f"standard {side.name!r} has no directory at {side.source}")
+            raise FlightRefused(
+                f"standard {side.name!r} has no directory at {side.source}"
+            )
     return found
 
 
 def find_standard(role: str) -> Side:
     known = standards()
     if role not in known:
-        raise Refused(
+        raise FlightRefused(
             f"no standard {role!r}; {standards_file()} has {', '.join(known)}"
         )
     return known[role]
@@ -79,13 +81,13 @@ def find_challenger(what: str, config: str | None = None) -> Side:
             source, recorded = _staged(run, source.name)
             name = f"{run.name}:{source.name}"
     if not source.is_dir():
-        raise Refused(f"no challenger at {source}")
+        raise FlightRefused(f"no challenger at {source}")
     if recorded and config and recorded != config:
-        raise Refused(
+        raise FlightRefused(
             f"{name} is recorded as made by {recorded}, not {config}: leave --challenger-config out"
         )
     if not (recorded or config):
-        raise Refused(
+        raise FlightRefused(
             f"no manifest names the model that made {name}: give it with --challenger-config, "
             "or the leak scan cannot look for its name"
         )
@@ -96,5 +98,7 @@ def find_sides(challenger: str, standard: str, config: str | None) -> tuple[Side
     against = find_standard(standard)
     side = find_challenger(challenger, config)
     if Path(side.source).resolve() == Path(against.source).resolve():
-        raise Refused(f"the challenger is the standard: both are {against.source}")
+        raise FlightRefused(
+            f"the challenger is the standard: both are {against.source}"
+        )
     return side, against

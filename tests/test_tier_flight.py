@@ -23,7 +23,7 @@ from agent.tier.flight.sandbox import (
     BWRAP,
     LAUNCH_DIR,
     Interpreter,
-    Refused,
+    FlightRefused,
     launch_argv,
     resolve_interpreter,
 )
@@ -281,9 +281,9 @@ def test_a_staged_arm_is_found_by_name_and_by_path_with_its_model(world):
 def test_a_standard_can_challenge_another_and_not_itself(world):
     challenger, standard = sides.find_sides("well", "bell", None)
     assert (challenger.name, standard.name) == ("well", "bell")
-    with pytest.raises(Refused, match="challenger is the standard"):
+    with pytest.raises(FlightRefused, match="challenger is the standard"):
         sides.find_sides("well", "well", None)
-    with pytest.raises(Refused, match="challenger is the standard"):
+    with pytest.raises(FlightRefused, match="challenger is the standard"):
         sides.find_sides(str(world / "std/well"), "well", "wellmaker-7b")
 
 
@@ -300,13 +300,13 @@ def test_sides_that_cannot_be_named_are_refused(
     world, monkeypatch, challenger, standard, config, why
 ):
     monkeypatch.chdir(world)
-    with pytest.raises(Refused, match=re.escape(why)):
+    with pytest.raises(FlightRefused, match=re.escape(why)):
         sides.find_sides(challenger, standard, config)
 
 
 def test_a_standard_without_its_directory_is_refused(world):
     (world / "std/standards.yaml").write_text("gone: {directory: gone, config: x}\n")
-    with pytest.raises(Refused, match="has no directory"):
+    with pytest.raises(FlightRefused, match="has no directory"):
         sides.find_standard("gone")
 
 
@@ -361,7 +361,7 @@ def test_a_prepared_flight_has_its_packet_its_key_and_an_empty_expectation(
         assert "main.py: exit status 1" in text and "The Lamp" in text
         assert "EOFError" in text
     assert str(keys / f"{flight}.RECORD.md") in printed
-    with pytest.raises(Refused, match="expectation is not written"):
+    with pytest.raises(FlightRefused, match="expectation is not written"):
         flights.expectation(flight, flights.EXPECTATION)
 
 
@@ -387,7 +387,7 @@ def test_three_seats_have_three_packets_and_the_later_two_are_flipped(world):
 def test_a_leak_stops_the_flight_and_leaves_nothing(world):
     readme = world / "runs/tier_x/staged/arm02/alpha/README.md"
     readme.write_text("# Written by Lampmaker 7b\n")
-    with pytest.raises(Refused, match="cannot be judged(.|\n)*LEAKS"):
+    with pytest.raises(FlightRefused, match="cannot be judged(.|\n)*LEAKS"):
         prepared()
     assert not list((world / "flights").iterdir())
 
@@ -407,14 +407,14 @@ def test_a_packet_that_is_not_its_source_stops_the_flight(world, monkeypatch):
         return module
 
     monkeypatch.setattr(flights, "blind_panel_lib", builder)
-    with pytest.raises(Refused, match="missing from the packet: late.txt"):
+    with pytest.raises(FlightRefused, match="missing from the packet: late.txt"):
         prepared()
     assert not list((world / "flights").iterdir())
 
 
 def test_a_missing_wall_stops_the_flight(world, monkeypatch):
     monkeypatch.setattr(flights, "probe_packet", lambda packet: 1)
-    with pytest.raises(Refused, match="a wall of the judge's sandbox is missing"):
+    with pytest.raises(FlightRefused, match="a wall of the judge's sandbox is missing"):
         prepared()
     assert not list((world / "flights").iterdir())
 
@@ -490,7 +490,7 @@ def test_a_sandbox_that_fails_is_not_reported_as_the_artifacts_exit(
     monkeypatch.setattr(
         flights, "launch_argv", lambda *a: ["/bin/sh", "-c", "echo no >&2; exit 1"]
     )
-    with pytest.raises(Refused, match="could not be started in the sandbox: no"):
+    with pytest.raises(FlightRefused, match="could not be started in the sandbox: no"):
         flights.launch_check(tmp_path, PYTHON)
 
 
@@ -539,7 +539,7 @@ def test_a_packet_changed_by_a_launch_stops_the_flight(world, monkeypatch):
 
     monkeypatch.setattr(flights, "launch_check", launch)
     why = "changed while its artifacts were launched: A/artifact/note.txt, B/artifact/main.py"
-    with pytest.raises(Refused, match=why):
+    with pytest.raises(FlightRefused, match=why):
         prepared()
     assert not [p for p in (world / "flights").rglob("*") if p.is_file()]
 
@@ -620,15 +620,15 @@ def judged(world, monkeypatch):
 def test_no_judge_starts_before_the_expectation_is_written(judged):
     _, ran = judged
     flight = prepared()
-    with pytest.raises(Refused, match="expectation is not written"):
+    with pytest.raises(FlightRefused, match="expectation is not written"):
         flights.fly(flight)
     record = flights.record_path(flight)
     text = record.read_text()
     record.write_text(text.replace(flights.EXPECTATION, "## Something else"))
-    with pytest.raises(Refused, match="has no section"):
+    with pytest.raises(FlightRefused, match="has no section"):
         flights.fly(flight)
     record.unlink()
-    with pytest.raises(Refused, match="has no record"):
+    with pytest.raises(FlightRefused, match="has no record"):
         flights.fly(flight)
     assert ran() == []
     record.write_text(text)
@@ -653,9 +653,9 @@ def test_a_flown_flight_is_read_unblinded_and_not_flown_again(judged, capsys):
         (flights.flights_root() / "keys" / f"{flight}_j1.card.json").read_text()
     )
     assert stored["sides"]["B"] == "challenger"
-    with pytest.raises(Refused, match="every seat"):
+    with pytest.raises(FlightRefused, match="every seat"):
         flights.fly(flight)
-    with pytest.raises(Refused, match="did not flag CLOSE"):
+    with pytest.raises(FlightRefused, match="did not flag CLOSE"):
         flights.panel(flight)
 
 
@@ -671,7 +671,7 @@ def test_a_close_card_owes_a_panel_which_flies_flipped_after_its_own_expectation
     assert flights.panel(flight) == 0
     assert ran() == ["j1"]
     for verb in (flights.panel, flights.fly):
-        with pytest.raises(Refused, match="expectation is not written"):
+        with pytest.raises(FlightRefused, match="expectation is not written"):
             verb(flight)
     assert [s["challenger_side"] for s in flights.load(flight)["seats"]] == [
         "B",
@@ -686,7 +686,7 @@ def test_a_close_card_owes_a_panel_which_flies_flipped_after_its_own_expectation
     out = capsys.readouterr().out
     assert "the panel's overall: challenger (standard 1, challenger 2)" in out
     assert "nothing from this flight" in out
-    with pytest.raises(Refused, match="has its three judges"):
+    with pytest.raises(FlightRefused, match="has its three judges"):
         flights.panel(flight)
 
 
@@ -735,7 +735,7 @@ def test_a_flight_whose_only_judge_is_void_owes_a_new_one(judged, capsys):
     expect(flight)
     assert flights.fly(flight) == 1
     assert "a new flight" in capsys.readouterr().out
-    with pytest.raises(Refused, match="prepare a new flight"):
+    with pytest.raises(FlightRefused, match="prepare a new flight"):
         flights.panel(flight)
 
 
@@ -743,7 +743,7 @@ def test_a_packet_that_was_played_in_is_refused(judged):
     flight = prepared()
     expect(flight)
     (flights.flights_root() / flight / "scratch").mkdir()
-    with pytest.raises(Refused, match="played in already"):
+    with pytest.raises(FlightRefused, match="played in already"):
         flights.fly(flight)
 
 

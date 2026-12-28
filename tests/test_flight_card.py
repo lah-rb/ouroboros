@@ -52,7 +52,9 @@ def _judge_block(path: Path) -> str:
 
 
 def _packet_instructions() -> str:
-    spec = importlib.util.spec_from_file_location("make_judge_packet", PANEL / "make_judge_packet.py")
+    spec = importlib.util.spec_from_file_location(
+        "make_judge_packet", PANEL / "make_judge_packet.py"
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.INSTRUCTIONS
@@ -68,7 +70,9 @@ def test_both_prompts_name_the_version_the_rubric_states():
     version = _rubric_version()
     for path in (PAIRWISE, N_WAY):
         named = set(re.findall(r"TIER_RUBRIC v\d+\.\d+", _judge_block(path)))
-        assert named == {version}, f"{path.name} tells a judge {sorted(named)}, the rubric is {version}"
+        assert named == {
+            version
+        }, f"{path.name} tells a judge {sorted(named)}, the rubric is {version}"
 
 
 def test_no_text_a_judge_receives_asks_for_the_completability_class():
@@ -78,26 +82,38 @@ def test_no_text_a_judge_receives_asks_for_the_completability_class():
         ("INSTRUCTIONS.md", _packet_instructions()),
     ):
         for phrase in RETIRED:
-            assert phrase not in text, f"{name} still asks for the retired class: {phrase!r}"
+            assert (
+                phrase not in text
+            ), f"{name} still asks for the retired class: {phrase!r}"
 
 
 def test_every_judge_is_given_the_main_job_and_its_four_states():
     card = _flat(_judge_block(PAIRWISE))
     assert "THE MAIN JOB" in card
     for state, meaning in COMPLETION_STATES.items():
-        assert f"{state} {meaning}" in card, f"the card no longer defines {state} as: {meaning}"
+        assert (
+            f"{state} {meaning}" in card
+        ), f"the card no longer defines {state} as: {meaning}"
     n_way = _flat(_judge_block(N_WAY))
     assert "THE MAIN JOB" in n_way
-    assert STATES_IN_ORDER in n_way, "the N-way prompt names other completion states than the card"
+    assert (
+        STATES_IN_ORDER in n_way
+    ), "the N-way prompt names other completion states than the card"
     assert "main job" in _flat(_packet_instructions())
-    assert f"`{STATES_IN_ORDER}`" in _flat(RUBRIC.read_text()), "the rubric names other completion states than the card"
+    assert f"`{STATES_IN_ORDER}`" in _flat(
+        RUBRIC.read_text()
+    ), "the rubric names other completion states than the card"
 
 
 def test_the_margin_steps_mean_the_same_in_the_rubric_and_on_the_card():
     rubric, card = _flat(RUBRIC.read_text()), _flat(_judge_block(PAIRWISE))
     for step, clause in MARGIN_STEPS.items():
-        assert re.search(rf"\*\*{step}\*\* — [^*]*{re.escape(clause)}", rubric), f"the rubric's {step!r} moved"
-        assert re.search(rf"\b{step}\s+— [^—]*{re.escape(clause)}", card), f"the card's {step!r} moved"
+        assert re.search(
+            rf"\*\*{step}\*\* — [^*]*{re.escape(clause)}", rubric
+        ), f"the rubric's {step!r} moved"
+        assert re.search(
+            rf"\b{step}\s+— [^—]*{re.escape(clause)}", card
+        ), f"the card's {step!r} moved"
 
 
 def test_the_card_carries_the_gate_line_and_its_rule():
@@ -113,12 +129,21 @@ def test_the_card_carries_the_gate_line_and_its_rule():
     ):
         assert phrase in card, f"the card lost: {phrase!r}"
     rubric = _flat(RUBRIC.read_text())
-    assert "An artifact that is BLOCKED does not take the overall from one that completes" in rubric
+    assert (
+        "An artifact that is BLOCKED does not take the overall from one that completes"
+        in rubric
+    )
 
 
 def test_the_n_way_prompt_carries_the_rule_in_its_own_form():
-    assert "An artifact that is BLOCKED does not rank above one that completes" in _flat(_judge_block(N_WAY))
+    assert (
+        "An artifact that is BLOCKED does not rank above one that completes"
+        in _flat(_judge_block(N_WAY))
+    )
 
 
 def test_the_pairwise_block_has_only_the_two_placeholders_the_dispatcher_fills():
-    assert set(re.findall(r"\{[^}\s]*\}", _judge_block(PAIRWISE))) == {"{PACKET_ROOT}", "{INTERPRETER}"}
+    assert set(re.findall(r"\{[^}\s]*\}", _judge_block(PAIRWISE))) == {
+        "{PACKET_ROOT}",
+        "{INTERPRETER}",
+    }

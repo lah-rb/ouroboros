@@ -36,7 +36,7 @@ from agent.tier.flight import card as cards
 from agent.tier.flight.judge import PROMPT_FILE, Outputs, probe_packet, wall_seconds
 from agent.tier.flight.sandbox import (
     Interpreter,
-    Refused,
+    FlightRefused,
     launch_argv,
     resolve_interpreter,
 )
@@ -74,7 +74,9 @@ def load(flight: str) -> dict:
     try:
         return json.loads(_state_path(flight).read_text(encoding="utf-8"))
     except FileNotFoundError as e:
-        raise Refused(f"no prepared flight {flight!r}: {_state_path(flight)}") from e
+        raise FlightRefused(
+            f"no prepared flight {flight!r}: {_state_path(flight)}"
+        ) from e
 
 
 def outputs_of(flight: str, seat: dict) -> Outputs:
@@ -110,7 +112,9 @@ def fill_brief(packet: Path, interpreter: Path) -> str:
     )
     left = re.findall(r"\{[A-Z_]+\}", filled)
     if not rule or left:
-        raise Refused(f"{BRIEF} cannot be filled: rule line {bool(rule)}, left {left}")
+        raise FlightRefused(
+            f"{BRIEF} cannot be filled: rule line {bool(rule)}, left {left}"
+        )
     return filled.lstrip("\n")
 
 
@@ -127,13 +131,13 @@ def _build_side(packet: Path, letter: str, side: Side) -> str:
     )
     report = (run.stdout + run.stderr).strip()
     if run.returncode != 0:
-        raise Refused(f"the packet of {side.name} cannot be judged:\n{report}")
+        raise FlightRefused(f"the packet of {side.name} cannot be judged:\n{report}")
     builder = blind_panel_lib(BUILDER.stem)
     differences = builder.unexplained_differences(
         builder.artifact_in(Path(side.source).resolve()), out / "artifact"
     )
     if differences:
-        raise Refused(
+        raise FlightRefused(
             f"the packet of {side.name} is not its source:\n" + "\n".join(differences)
         )
     return report
@@ -204,7 +208,9 @@ def launch_check(artifact: Path, interpreter: Interpreter) -> str:
         failure = errors.read().decode(errors="replace").strip()
     first, _, rest = head.decode(errors="replace").partition("\n")
     if first != mark:
-        raise Refused(f"an artifact could not be started in the sandbox: {failure}")
+        raise FlightRefused(
+            f"an artifact could not be started in the sandbox: {failure}"
+        )
     lines = rest.splitlines()
     shown = lines[:LAUNCH_LINES]
     if len(lines) > LAUNCH_LINES:
@@ -246,7 +252,7 @@ def _launch_both(packet: Path, sides: dict[str, str], interpreter: Path) -> dict
         if before.get(name) != after.get(name)
     )
     if changed:
-        raise Refused(
+        raise FlightRefused(
             f"the packet changed while its artifacts were launched: {', '.join(changed)}"
         )
     return reports
@@ -262,11 +268,11 @@ def _build_packet(state: dict, seat: dict) -> dict[str, str]:
     packet = root / seat["packet"]
     key = _keys() / f"{seat['packet']}.KEY.txt"
     if key.exists():
-        raise Refused(f"a key for {seat['packet']} already exists: {key}")
+        raise FlightRefused(f"a key for {seat['packet']} already exists: {key}")
     try:
         packet.mkdir(parents=True)
     except FileExistsError as e:
-        raise Refused(f"the packet already exists: {packet}") from e
+        raise FlightRefused(f"the packet already exists: {packet}") from e
     try:
         reports, lines = {}, []
         for role in ("challenger", "standard"):
@@ -282,7 +288,7 @@ def _build_packet(state: dict, seat: dict) -> dict[str, str]:
         )
         print(f"\nprobe of {packet.name}'s sandbox")
         if probe_packet(packet) != 0:
-            raise Refused("a wall of the judge's sandbox is missing (FAIL above)")
+            raise FlightRefused("a wall of the judge's sandbox is missing (FAIL above)")
     except BaseException:
         shutil.rmtree(packet)
         raise
@@ -307,7 +313,7 @@ def prepare(
     try:
         wall_seconds(wall)
     except argparse.ArgumentTypeError as e:
-        raise Refused(f"--wall: {e}") from e
+        raise FlightRefused(f"--wall: {e}") from e
     root = flights_root()
     against = find_sides(challenger, standard, config)
     flight = next_flight(root, datetime.now().strftime("%Y%m%d"))
@@ -327,7 +333,7 @@ def prepare(
     }
     for path in (record_path(flight), _state_path(flight)):
         if path.exists():
-            raise Refused(f"{path} already exists, though no packet does")
+            raise FlightRefused(f"{path} already exists, though no packet does")
     built: list[dict] = []
     try:
         for seat in state["seats"]:
@@ -405,10 +411,10 @@ def expectation(flight: str, heading: str) -> str:
     """What the dispatcher wrote under `heading`, comments aside. Refuses when it is nothing."""
     path = record_path(flight)
     if not path.is_file():
-        raise Refused(f"no judge may start: the flight has no record at {path}")
+        raise FlightRefused(f"no judge may start: the flight has no record at {path}")
     lines = path.read_text(encoding="utf-8").splitlines()
     if heading not in lines:
-        raise Refused(f"no judge may start: {path} has no section {heading!r}")
+        raise FlightRefused(f"no judge may start: {path} has no section {heading!r}")
     section = []
     for line in lines[lines.index(heading) + 1 :]:
         if line.startswith("## "):
@@ -416,7 +422,7 @@ def expectation(flight: str, heading: str) -> str:
         section.append(line)
     text = re.sub(r"<!--.*?-->", "", "\n".join(section), flags=re.S).strip()
     if not text:
-        raise Refused(
+        raise FlightRefused(
             f"no judge may start: the expectation is not written. Fill {heading!r} in {path}"
         )
     return text
@@ -442,7 +448,7 @@ def fly(flight: str) -> int:
     state = load(flight)
     pending = _pending(state)
     if not pending:
-        raise Refused(
+        raise FlightRefused(
             f"every seat of {flight} has flown: ouroboros.py tier flight show {flight}"
         )
     written = {EXPECTATION: expectation(flight, EXPECTATION)}
@@ -451,7 +457,7 @@ def fly(flight: str) -> int:
     for seat in pending:
         used = flights_root() / seat["packet"] / "scratch"
         if used.exists():
-            raise Refused(f"the packet has been played in already: {used}")
+            raise FlightRefused(f"the packet has been played in already: {used}")
     # What was expected, as it stood when the judges started: a later edit of the record shows.
     state.setdefault("expected", []).append(
         {"utc": _now(), "seats": [s["seat"] for s in pending], "text": written}
@@ -478,13 +484,15 @@ def panel(flight: str, because: str | None = None) -> int:
     first = state["seats"][0]
     pending = _pending(state)
     if first in pending:
-        raise Refused(f"{flight} has not flown: ouroboros.py tier flight fly {flight}")
+        raise FlightRefused(
+            f"{flight} has not flown: ouroboros.py tier flight fly {flight}"
+        )
     if not pending:
         _seat_panel(state, because)
         try:
             if "panel" in state:
                 expectation(flight, PANEL_EXPECTATION)
-        except Refused:
+        except FlightRefused:
             print(
                 f"\nNo judge has started. Write what you expect of the panel in\n  {record_path(flight)}\n"
                 f"then: ouroboros.py tier flight panel {flight}"
@@ -504,15 +512,15 @@ def _seat_panel(state: dict, because: str | None) -> None:
     flight, seats = state["flight"], state["seats"]
     standing = [s for s in seats if not outputs_of(flight, s).void.exists()]
     if len(standing) >= 3:
-        raise Refused(f"{flight} has its three judges")
+        raise FlightRefused(f"{flight} has its three judges")
     if len(seats) == 1:
         if not standing:
-            raise Refused(
+            raise FlightRefused(
                 f"{flight}'s only judge is void: prepare a new flight, there is no card to seat a panel on"
             )
         reason = "seat j1 flagged CLOSE" if _flagged_close(state, seats[0]) else because
         if not reason:
-            raise Refused(
+            raise FlightRefused(
                 f"{flight}'s judge did not flag CLOSE. If the rubric owes a panel for another reason "
                 '(a tier boundary, a split you were told to escalate), say it: --because "..."'
             )
