@@ -163,6 +163,26 @@ def test_an_mla_header_keeps_the_values_inside_the_keys(tmp_path):
     assert _shapes(tmp_path, kv) == {Shape(576, 512, 64, 1, 2048, True, 0): 4}
 
 
+def test_kimis_recurrent_layers_have_no_attention_and_the_others_see_what_is_picked(
+    tmp_path,
+):
+    """kimi-k31 (src/models/kimi-k31.cpp, build_dsa_layer): every attention layer masks all but the 2,048 cells its
+    indexer picked, as glm-dsa's do; a layer with no key head is a KDA one."""
+    kv = _kv(
+        "kimi-k31",
+        attention__head_count=96,
+        attention__head_count_kv=[0, 0, 0, 1],
+        attention__key_length=576,
+        attention__value_length=512,
+        attention__key_length_mla=192,
+        attention__value_length_mla=128,
+        attention__indexer__top_k=2048,
+    )
+    assert _shapes(tmp_path, kv, window=114688) == {
+        Shape(576, 512, 96, 1, 2048, True, 0): 1,
+    }
+
+
 def test_a_layer_with_a_position_bias_is_told_from_one_without(tmp_path):
     """How far the bias tells distances apart is its table's length."""
     tensors = _bias((0, 2), reach=512) | {"blk.1.attn_q.weight": [32]}
