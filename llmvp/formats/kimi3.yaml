@@ -32,9 +32,11 @@
 # text in the answer, as for every family. A native call the model writes all the same is read as neither reasoning nor
 # answer (tests/test_kimi3_template_golden.py). Response schemas and tool_choice are system messages too, not rendered.
 # OBSERVED, 2026-12-28 (raw streams off the CPU, greedy, one each): with thinking opened in the prompt the model wrote its
-# reasoning, <|close|>think<|sep|><|open|>response<|sep|>, its answer, both closes and <|end_of_msg|>, and nothing after; with
-# the answer opened in the prompt it answered at once, without reasoning, and ended the same way. NOT observed: a served
-# completion, efforts high and max, a second turn, a long one.
+# reasoning, <|close|>think<|sep|><|open|>response<|sep|>, its answer, both closes and <|end_of_msg|>, and nothing after;
+# with the answer opened in the prompt it answered at once, without reasoning, and ended the same way. A third, with
+# thinking opened and NO effort message (which the template allows as thinking_effort none), had the same shape and
+# reasoned four times as long as effort 10 on the same question (164 tokens against 40): the message is worth
+# something. NOT observed: a served completion, efforts high and max, a second turn, a long one.
 # VISION: the model has an encoder and the template a placeholder; no projector is onboarded.
 
 family: kimi3

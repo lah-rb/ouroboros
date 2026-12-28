@@ -116,7 +116,8 @@ model:
   flow_kv_cache: false
   thinking_available: true
   # No default_effort: a request that states no effort does not think (the family's 0). The cached head then carries no effort
-  # message, so a turn that thinks does so at the model's own depth, whichever of low, high and max it asked for. Stating
+  # message, so a turn that thinks does so at the model's own depth, whichever of low, high and max it asked for (off the CPU,
+  # one question, 2026-12-28: 164 tokens of reasoning so, 40 with the message at low). Stating
   # default_effort: 100 puts "thinking_effort=max" in the head and makes every request without an effort think.
   thinking: "per_request"
 
