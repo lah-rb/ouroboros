@@ -256,3 +256,25 @@ the pack, `today` 3.31 tok/s exact, the model's own noise (the prompt read in 12
 with 17 card slots 1.78 (KLD 0.023, 119), the tiers 1.98 (KLD 0.030, 112), at a lean of 1 3.79, resident 6.27. The tiers' distance is the
 model's own noise. Resident with host slots only moves 11.1 GB of expert a token at about 62 GB/s: this machine's memory bandwidth is
 the host tier's floor.
+
+## What window W2 read: the member's set following the text (2026-12-27, 21:38 to 22:05, 27 minutes)
+
+One load, `follows`, through LLMVP on the installed bundle `moe-stream-split` (tree `kimi-member-file` at `09abb3272`, which
+computes what `c8afa8537` does), the Mac's member of the same commit, the same tokens of the same three texts, read against
+W1's `tiers` arm by arm. The pack was still on the stripe, as in W1. The table and its checks: `results/W2_table.md`
+(`W2_table.json` has every reading).
+
+| arm | misses a token | against the fixed set | tok/s | against the fixed set | registered |
+|---|---|---|---|---|---|
+| exact | 238.9 | -4.2 % | 2.44 | +2.0 % | misses -8 to 2, tok/s -5 to 8: in the band |
+| lean 0.5 | 95.2 | -3.5 % | 4.09 | +2.2 % | tok/s -6 to 8: in the band |
+| lean 1 | 53.8 | -2.1 % | 5.14 | +1.5 % | tok/s -6 to 8: in the band |
+
+- **Following moves the count and hardly the clock.** The misses fell at every lean, which is a count and no wait; the speeds rose
+  by 1.5 to 2.2 %, under the 6 % that two loads differ by, so no speed is claimed. By text, exact: reasoning2 +5 %, code2 +1 %,
+  prose2 the same.
+- **The checks:** the exact arms of each text are the same bits, the member's set moved, no reply was late. The distance from W1's
+  `today` exact arm is the fixed set's (KLD 0.015 for 0.017, the same first choice 95.4 % for 95.4 %).
+- **What it says of a member file** (reference.yaml M3, M4): in this shape a file that holds the member's set and nothing else,
+  served with `moe_stream_split_follow: false`, gives up the 2 to 4 % of misses that following saves here. Room in the file for
+  the next-ranked experts buys that back and no more.
