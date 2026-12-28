@@ -1688,7 +1688,9 @@ class LlamaCppBackend:
             got["files"],
             got["bytes"] / 1e6,
             ", ".join(
-                f"{a.name} {a.text!r} = {a.id if a.id is not None else a.why}"
+                f"{a.name} {a.text!r} = "
+                + "+".join(map(str, a.ids))
+                + (f" ({a.why})" if a.why else "")
                 for a in always
             ),
         )

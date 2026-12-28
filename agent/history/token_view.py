@@ -51,6 +51,17 @@ def _leans(header: dict) -> list[str]:
     return [f"routing lean {header['lean']}  ·  cached cells: {cached or 'none'}"]
 
 
+def _recorded(record: Any, entry: dict) -> str:
+    """An always-recorded text in the record's head. Of several tokens the rows
+    hold the FIRST one's probability (token_record.py says what that is), so
+    the head says which they are and where all of them were written."""
+    said = f"{entry['name']} {'+'.join(map(str, entry['ids']))} {entry['text']!r}"
+    if len(entry["ids"]) < 2:
+        return said
+    at = ", ".join(map(str, record.written(entry["name"]))) or "no row"
+    return f"{said} ({entry['why']}; written at {at})"
+
+
 def format_record(
     record: Any,
     *,
@@ -76,7 +87,7 @@ def format_record(
         "always recorded: "
         + " · ".join(
             (
-                f"{a['name']} {a['id']} {a['text']!r}"
+                _recorded(record, a)
                 if a["id"] is not None
                 else f"{a['name']}: not recorded ({a['why']})"
             )

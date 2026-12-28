@@ -666,8 +666,9 @@ class FormatRenderer:
 
     def always_recorded(self) -> dict[str, str]:
         """The texts whose probability a token record keeps at every position
-        whatever their rank (inference/token_record.py; 2026-12-25): the token
-        that ends the model's turn, the one that closes its reasoning ("" for
+        whatever their rank, by their first token where they are several
+        (inference/token_record.py; 2026-12-25): the token that ends the
+        model's turn, what closes its reasoning ("" for
         a family with none) and the code fence, which is Markdown's and no
         format's."""
         t, tokens = self.s.thinking, self.s.tokens

@@ -32,9 +32,19 @@ it holds the prompt. An uncompressed numpy ``.npz`` (``np.load``, no pickle) of
   piece_bytes   uint8     the ids' texts (special tokens rendered), one after another: no tokenizer is needed to read
 
 The header: ``layout`` (LAYOUT), ``created``, ``request_id``, ``stream_id``, ``model`` (what was served), ``n_vocab``,
-``top_k``, ``always`` ([{name, text, id, why}]), ``prompt`` ({tokens, cached, head}), ``max_tokens``, ``sampler`` (the
+``top_k``, ``always`` ([{name, text, id, ids, why}], below), ``prompt`` ({tokens, cached, head}), ``max_tokens``, ``sampler`` (the
 request's chain: batched_engine.sampling_settings), ``lean`` and ``cached_leans`` (below), ``asked_by``, ``generated`` and ``end`` ({reason, error,
 by_end_token}).
+
+THE ALWAYS-RECORDED TEXTS (``header.always``) are the format's: what ends the turn, what ends the reasoning, and the code
+fence. ``ids`` is the text's tokens in this vocabulary and ``id`` the first of them, whose probability every row holds.
+Of a text of ONE token that is the text's own probability. Of a GROUP (2026-12-28, layout 2; until then it was not
+recorded) it is the probability that the group's first token comes next: at least the group's, since the others must
+follow it, and it says so only where nothing else begins with that token. Kimi K3.1's end of reasoning is
+<|close|>think<|sep|>, and <|close|> also begins the close of its answer and of its message: inside the reasoning it can
+only be the end of the reasoning, and after it the number is about another close. Nothing more is decoded for a group:
+where one was written its tokens stand in consecutive rows (``TokenRecord.written`` finds them), each with its own
+probability, and their product is what the model gave the whole there.
 
 THE ROUTING LEAN (2026-12-25; core/routing_lean.py). A request of a streamed model states its own, so the header says it a
 generation: ``lean``, the one every row was written at and the prefilled prompt read at (a number of logits, or
@@ -85,13 +95,15 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 log = logging.getLogger("llm-mvp")
 
-LAYOUT = "llmvp-token-record/1"
+LAYOUT = "llmvp-token-record/2"
+#: Written until 2026-12-28 and read for good, as records are kept for good: header.always without ``ids``.
+LAYOUT_1 = "llmvp-token-record/1"
 TOP_K = 20
 #: The sidecars' folder under the server's logging.directory.
 DIRECTORY = "token_records"
@@ -163,13 +175,18 @@ class TokenRecordRef:
 
 @dataclass(frozen=True)
 class Always:
-    """A token recorded at every position whatever its rank. ``id`` None: this vocabulary has no one token for
-    ``text``, and ``why`` says so."""
+    """A text whose first token (``id``) is recorded at every position whatever its rank; ``ids`` is all of it (module
+    doc, THE ALWAYS-RECORDED TEXTS). ``id`` None: the format has no such text. ``why`` says what is not plain."""
 
     name: str
     text: str
     id: Optional[int]
     why: str = ""
+    ids: Tuple[int, ...] = ()
+
+    def __post_init__(self):
+        if self.id is not None and not self.ids:
+            object.__setattr__(self, "ids", (self.id,))
 
 
 def resolve_always(
@@ -180,11 +197,11 @@ def resolve_always(
     out = []
     for name, text in texts.items():
         ids = list(tokenize(text)) if text else []
-        if len(ids) == 1:
-            out.append(Always(name, text, int(ids[0])))
+        if ids:
+            why = f"the first of {len(ids)} tokens" if len(ids) > 1 else ""
+            out.append(Always(name, text, int(ids[0]), why, tuple(map(int, ids))))
         else:
-            why = f"{len(ids)} tokens" if text else "the format has none"
-            out.append(Always(name, text, None, why))
+            out.append(Always(name, text, None, "the format has none"))
     return out
 
 
@@ -579,7 +596,7 @@ class TokenRecordStore:
                     recorder.prompt_ids,
                     rows["token"],
                     rows["top_ids"].ravel(),
-                    self.always_ids[self.always_known],
+                    [t for a in self.always for t in a.ids],
                 ]
             ).astype(np.int32)
         )
@@ -659,6 +676,16 @@ class TokenRecord:
         """The reply's generated tokens: the rows, less the end token's own."""
         return int(self.header["generated"])
 
+    def written(self, name: str) -> List[int]:
+        """The rows at which an always-recorded text was written whole, by its first token's; KeyError for a name the
+        header does not have."""
+        ids = {a["name"]: a["ids"] for a in self.header["always"]}[name]
+        if not ids:
+            return []
+        tokens = self.rows["token"]
+        starts = np.flatnonzero(tokens == ids[0]).tolist()
+        return [i for i in starts if tokens[i : i + len(ids)].tolist() == list(ids)]
+
     def piece(self, token: int) -> bytes:
         """An id's text; KeyError for one the file does not name."""
         at = int(np.searchsorted(self._ids, token))
@@ -704,6 +731,9 @@ def read_record(path: Union[str, Path], sha256: Optional[str] = None) -> TokenRe
         layout = header["layout"]
     except Exception as exc:
         raise TokenRecordError(f"{path} is no token record: {exc}") from exc
-    if layout != LAYOUT:
+    if layout == LAYOUT_1:
+        for entry in header["always"]:
+            entry["ids"] = [] if entry["id"] is None else [entry["id"]]
+    elif layout != LAYOUT:
         raise TokenRecordError(f"{path} has layout {layout}; this reads {LAYOUT}")
     return TokenRecord(path, arrays, header)
