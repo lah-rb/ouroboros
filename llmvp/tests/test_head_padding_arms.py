@@ -115,9 +115,10 @@ def test_a_broken_tag_is_seen(arms):
     thinking, answering = got["max_filler"].other, got["off_fillers"].other
     close = "<|close|>response<|sep|><|close|>message<|sep|>"
     good = "why<|close|>think<|sep|><|open|>response<|sep|>six minutes" + close
-    read = lambda raw, form, ended=True: arms.reading(
-        raw, form, "kimi3", ended, F
-    )  # noqa: E731
+
+    def read(raw, form, ended=True):
+        return arms.reading(raw, form, "kimi3", ended, F)
+
     assert (
         read(good, thinking)["tags_whole"]
         and read(good, thinking)["answer"] == "six minutes"

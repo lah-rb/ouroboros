@@ -111,9 +111,10 @@ def pairs(r, ask: str, fillers) -> dict:
     points = [r.resolve(p.at) for p in s.effort.points]
     on = [p for p in points if p.think]
     off = next((p for p in points if not p.think), None)
-    head = lambda p, n=0: r.render_system_segments(
-        persona=PERSONA, effort=p, fillers=n
-    )  # noqa: E731
+
+    def head(p, n=0):
+        return r.render_system_segments(persona=PERSONA, effort=p, fillers=n)
+
     gate = r.render_generation_prompt_segments
     out: dict = {}
 
@@ -296,9 +297,10 @@ def run(a) -> None:
     a.out.mkdir(parents=True, exist_ok=True)
     filler = r.s.system_block.head_filler
     made: dict = {}  # the template's forms, shared by arms
-    say = lambda text: reader.m.detokenize(text, special=True).decode(
-        "utf-8", errors="replace"
-    )  # noqa: E731
+
+    def say(text):
+        return reader.m.detokenize(text, special=True).decode("utf-8", errors="replace")
+
     for arm in arms:
         t0, rows = time.monotonic(), []
         for i, ask in enumerate(PROMPTS):
@@ -382,7 +384,7 @@ def load(a, vocab_only: bool = False) -> tuple:
 
     config = load_named_config(a.config)
     set_config(config)
-    m, path = config.model, str(a.model or config.model.path)
+    m, path = config.model, str(Path(a.model or config.model.path).expanduser())
     if m.moe_stream:
         placed = config_run(config, n_ctx=a.ctx)
         mo, co, env = placed.model, placed.context, placed.env
@@ -403,11 +405,14 @@ def load(a, vocab_only: bool = False) -> tuple:
     ouro_llama.load(ouro_llama.resolve_bundle(m.ouro_bundle))
     model = Model(path, {**mo, "vocab_only": True} if vocab_only else mo)
     r = get_renderer(m.family).for_config(config)
-    length = lambda p, n: len(
-        tokenize_segments(
-            model, r.render_system_segments(persona=PERSONA, effort=p, fillers=n)
+
+    def length(p, n):
+        return len(
+            tokenize_segments(
+                model, r.render_system_segments(persona=PERSONA, effort=p, fillers=n)
+            )
         )
-    )  # noqa: E731
+
     has = r.s.system_block.head_filler
     fillers = (lambda p: count(r.s, m, p, length)) if has else (lambda p: 0)
     if vocab_only:
@@ -426,9 +431,10 @@ def show(out: Path) -> None:
     ]
     if not done:
         sys.exit(f"{out}: nothing was run there")
-    mean = lambda rows, side, k: float(
-        np.mean([x[side][k] for x in rows])
-    )  # noqa: E731
+
+    def mean(rows, side, k):
+        return float(np.mean([x[side][k] for x in rows]))
+
     print(
         f"\n{done[0]['config']}: against the template's own form, {len(PROMPTS)} prompts, greedy"
     )
