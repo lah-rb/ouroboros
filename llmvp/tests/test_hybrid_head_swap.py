@@ -138,6 +138,18 @@ def test_a_tail_cut_is_refused_and_any_other_partial_copy_fails_the_test():
         ctx.memory_seq_cp(0, 1, 2, -1)  # a destination that holds more than [0, 2)
 
 
+def test_a_memory_that_copies_whole_sequences_only_fails_the_splices_ranged_copy():
+    """llama_memory_hybrid_idx::seq_cp (Kimi K3.1's) asserts on every range,
+    the shape the plain hybrid takes included."""
+    ctx = CellCtx(recurrent=True, whole_copies=True)
+    _decode(ctx, 0, range(0, 6))
+    _decode(ctx, 1, range(0, 2))
+    ctx.memory_seq_cp(1, 2, -1, -1)
+    assert ctx.holds(2) == ctx.holds(1) and ctx.tail(2) == ctx.tail(1)
+    with pytest.raises(pytest.fail.Exception, match="whole sequences only"):
+        ctx.memory_seq_cp(0, 2, 2, -1)
+
+
 # ── the rig: inkling on the restricted profile, the swap on ────────────
 
 
@@ -359,12 +371,15 @@ class _StateCtx:
         return self.size
 
 
-def test_the_warmup_logs_what_the_band_costs(monkeypatch, caplog):
+@pytest.mark.parametrize("arch, states", [("inkling2", 5), ("kimi-k31", 4)])
+def test_the_warmup_logs_what_the_band_costs(monkeypatch, caplog, arch, states):
     """The band and the scratch are a recurrent state each, measured as the
-    spare band's are (one state's size on the default head's sequence)."""
+    spare band's are (one state's size on the default head's sequence). A
+    cache that takes no splice has the band alone."""
     from ouro_llama import STATE_SEQ_PARTIAL
 
     b = swap_backend()
+    monkeypatch.setattr(b, "_header_arch", lambda: arch)
     ctx = _StateCtx(3_879_731)  # ~3.7 MiB, Inkling's (HYBRID_CHECK.md §1)
     b._primary_instance = SimpleNamespace(
         _n_ctx=4096, _ctx=ctx, _seed=1, _model=object()
@@ -386,9 +401,12 @@ def test_the_warmup_logs_what_the_band_costs(monkeypatch, caplog):
             r.getMessage() for r in caplog.records if "reasoning band" in r.getMessage()
         ]
         assert len(lines) == 1
-        assert f"5 sequence(s) (seqs {min(m.reasoning_seqs.values())}-" in lines[0]
-        assert f"scratch {m.splice_scratch}" in lines[0]
-        assert "3.7 MiB measured" in lines[0] and "18.5 MiB for the band" in lines[0]
+        first = min(m.reasoning_seqs.values())
+        assert f"{states} sequence(s) (seqs {first}-" in lines[0]
+        assert ("scratch" in lines[0]) is (m.splice_scratch is not None)
+        assert (m.splice_scratch is None) is (arch == "kimi-k31")
+        cost = f"{states * 3.7:.1f} MiB for the band"
+        assert "3.7 MiB measured" in lines[0] and cost in lines[0]
         assert (persona.seq, STATE_SEQ_PARTIAL) in ctx.asked
     finally:
         b._engine.shutdown()
@@ -859,6 +877,7 @@ def test_a_session_follows_each_turns_effort_where_heads_are_read(stream_rig):
         "reasoning_head_kept_unequal_length": 0,
         "reasoning_head_kept_no_pin": 0,
         "reasoning_head_kept_no_band": 0,
+        "reasoning_head_kept_no_splice": 0,
         "reasoning_head_kept_copy_failed": 0,
     }
 
@@ -896,6 +915,120 @@ def test_a_session_keeps_its_first_head_on_a_bundle_without_the_tail_copy(
     counts = r.counts()
     assert counts["reasoning_head_kept_no_band"] == 2
     assert counts["reasoning_head_reads"] == 1 and counts["reasoning_head_splices"] == 0
+
+
+# ── a cache that copies whole sequences only: a session keeps its head ─
+#
+# Kimi K3.1's (architecture kimi-k31). Its boot of 2026-12-29 let the splice
+# through, since llama.cpp reports that cache as the plain hybrid (recurrent
+# state, no window), and the first session to change level aborted the server on
+# the splice's ranged copy.
+
+
+@pytest.fixture
+def whole_copy_rig(monkeypatch, swap_rig):
+    """swap_rig on a cache that copies whole sequences only: the level heads
+    pinned on the band as on any hybrid, and a fake that fails the test on a
+    ranged copy."""
+
+    def build(**kw):
+        return swap_rig(
+            ctx=CellCtx(recurrent=True, whole_copies=True),
+            prepare=lambda b: monkeypatch.setattr(b, "_header_arch", lambda: "kimi-k31"),
+            **kw,
+        )  # fmt: skip
+
+    return build
+
+
+def test_a_cache_that_copies_whole_sequences_only_plans_the_band_and_no_scratch(
+    monkeypatch,
+):
+    """Kimi as it is served: its seat, its persona head and three pinned
+    levels. The scratch would be a sixth recurrent state (443 MiB) that
+    nothing uses."""
+    b = swap_backend(family="kimi3", swa_full=True)
+    monkeypatch.setattr(b, "_header_arch", lambda: "kimi-k31")
+    b._is_hybrid, b._swa_window = True, 0  # as llama.cpp reports that cache
+    b._refuse_a_head_swap_this_cache_cannot_take()
+    m = b._batched_seq_map()
+    assert len(m.reasoning_seqs) == 3 and m.splice_scratch is None
+    assert m.n_working == 1 and not m.spare_seqs and m.n_seq_max == 5
+
+
+def test_a_later_turn_at_another_level_reaches_no_ranged_copy_there(
+    whole_copy_rig, caplog
+):
+    """The abort of 2026-12-29: turns at 10, 100 and none through the real
+    session manager. The first takes its level's head whole; the others keep
+    it, each counted under this reason and said once at INFO, and the session
+    holds the template's conversation after every turn."""
+    r = whole_copy_rig()
+    sid = r.start()
+    done: list = []
+    with caplog.at_level(logging.INFO):
+        for effort, prompt, think, say in (
+            (10, "Hi?", "Greet.", "Hello."),
+            (100, "2+2?", "Add.", "4."),
+            (None, "3+3?", "Add again.", "6."),
+        ):
+            r.turn(sid, prompt, thinks(think, say), effort=effort)
+            done.append((prompt, say))
+            assert r.held(sid) == r.history_form(done), effort
+    assert not [op for op in r.ctx.ops if op[0] == "cp" and op[3:] != (-1, -1)]
+    assert r.heads_seen == [(head_of(10), "0.2")] * 3
+    assert r.mgr._sessions[sid].last_head_point == 10
+    assert {k: v for k, v in r.counts().items() if v} == {
+        "reasoning_head_installs": 1,
+        "reasoning_head_kept_no_splice": 2,
+    }
+    kept = [x for x in caplog.records if "reasoning head kept" in x.getMessage()]
+    assert [x.levelno for x in kept] == [logging.INFO] * 2
+    assert "copies whole sequences only" in kept[0].getMessage()
+    assert "head '0.2' stays (no_splice #1)" in kept[0].getMessage()
+
+
+def test_a_turn_at_the_level_the_session_has_keeps_nothing_and_counts_nothing_there(
+    whole_copy_rig,
+):
+    r = whole_copy_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=100)
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    r.turn(sid, "3+3?", SHUT.format(say="6."), effort=0)  # the gate's, as ever
+    assert [h for h, _ in r.heads_seen] == [head_of(100)] * 3
+    assert {k: v for k, v in r.counts().items() if v} == {
+        "reasoning_head_installs": 1,
+        "reasoning_head_kept_not_thinking": 1,
+    }
+
+
+def test_a_session_keeps_its_first_head_through_a_rebuild_there(whole_copy_rig):
+    """The seat holds nothing after a rebuild, and a turn at another level
+    still keeps the head the session started on: its history replays under
+    that head."""
+    r = whole_copy_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=100)
+    r.rebuild()
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=50)
+    assert r.heads_seen[-1] == (head_of(100), "0.99")
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+    assert {k: v for k, v in r.counts().items() if v} == {
+        "reasoning_head_installs": 1,
+        "reasoning_head_kept_no_splice": 1,
+    }
+
+
+def test_the_boot_line_says_a_session_keeps_the_head_it_started_on_there(monkeypatch):
+    b = swap_backend()
+    assert "stale-body splice" in b._restricted_reasoning_clause()
+    b = swap_backend()
+    monkeypatch.setattr(b, "_header_arch", lambda: "kimi-k31")
+    said = b._restricted_reasoning_clause()
+    assert "installed whole for a stateless request and at a session's first" in said
+    assert "a session keeps the head it started on" in said
+    assert "splice" not in said
 
 
 def test_admission_counts_the_reasoning_band_on_the_restricted_profile():
@@ -1374,6 +1507,7 @@ def test_a_session_follows_each_turns_effort(swap_rig):
         "reasoning_head_kept_unequal_length": 0,
         "reasoning_head_kept_no_pin": 0,
         "reasoning_head_kept_no_band": 0,
+        "reasoning_head_kept_no_splice": 0,
         "reasoning_head_kept_copy_failed": 0,
     }
 

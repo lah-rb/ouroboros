@@ -829,6 +829,11 @@ class CellCtx:
         (llama_memory_hybrid::seq_pos_max): a body whose recurrent state is
         gone ends where its tail does.
 
+    ``whole_copies``: a hybrid memory that copies whole sequences only,
+    modelled on llama-memory-hybrid-idx.cpp (Kimi K3.1's: an indexer cache of
+    pooled keys beside the two; 2026-12-29). Any ranged seq_cp fails the test,
+    the stale-body splice's shape too: the tree aborts the process on it.
+
     ``seq_streams``: a cache that keeps a window stream per sequence, modelled
     on llama-kv-cache-dsv4.cpp (DeepSeek-V4; 2026-12-18). No cell is shared:
 
@@ -856,12 +861,15 @@ class CellCtx:
         recurrent: bool = True,
         seq_streams: bool = False,
         tail_window: Optional[int] = None,
+        whole_copies: bool = False,
     ) -> None:
         assert not (recurrent and seq_streams), "one kind of cache a test"
+        assert recurrent or not whole_copies, "a hybrid memory's limit"
         assert tail_window is None or seq_streams, "the tail copy is that cache's"
         self.recurrent = recurrent
         self.seq_streams = seq_streams
         self.tail_window = tail_window
+        self.whole_copies = whole_copies
         self.cells: dict = {}  # cell id -> [pos, set of seqs]
         # cell id -> the DECODED cell its bytes are (itself, or what a copy
         # between two streams copied): which decode a row came from
@@ -1003,6 +1011,11 @@ class CellCtx:
             self._gc()
             self._copies(src, dst, 0)
             return
+        if self.whole_copies and not (p0 <= 0 and p1 < 0):
+            pytest.fail(
+                f"ranged seq_cp({src}, {dst}, {p0}, {p1}) on a memory that copies "
+                "whole sequences only: the tree aborts"
+            )
         if self.recurrent and (p0, p1) != (-1, -1):
             splice = p0 > 0 and p1 < 0 and self.positions(dst) == list(range(p0))
             if not splice:
