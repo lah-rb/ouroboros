@@ -1437,8 +1437,11 @@ class LlamaCppBackend:
     # window), so nothing but the architecture tells them apart: on 2026-12-29
     # Kimi K3.1 Pro's first boot with the head swap passed every check and the
     # first session to change level aborted the server
-    # (llama-memory-hybrid-idx.cpp, "partial seq_cp is not supported").
-    _WHOLE_SEQ_COPY_ARCHS = frozenset({"kimi-k31"})
+    # (llama-memory-hybrid-idx.cpp, "partial seq_cp is not supported"). The set
+    # is every architecture the tree builds that memory for (src/llama-model.cpp,
+    # create_memory: glm5-next by its own case, qwen4exp and kimi-k31 where an
+    # indexer cache is needed), not the one that was caught.
+    _WHOLE_SEQ_COPY_ARCHS = frozenset({"kimi-k31", "glm5-next", "qwen4exp"})
 
     def _copies_whole_sequences_only(self) -> bool:
         """THE decision that this cache cannot splice (_WHOLE_SEQ_COPY_ARCHS):

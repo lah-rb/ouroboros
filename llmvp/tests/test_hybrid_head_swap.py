@@ -956,6 +956,26 @@ def test_a_cache_that_copies_whole_sequences_only_plans_the_band_and_no_scratch(
     assert m.n_working == 1 and not m.spare_seqs and m.n_seq_max == 5
 
 
+@pytest.mark.parametrize("arch", ["kimi-k31", "glm5-next", "qwen4exp"])
+def test_every_architecture_with_that_memory_is_held_to_whole_copies(monkeypatch, arch):
+    """The tree builds the memory that asserts on a ranged copy for three
+    architectures (src/llama-model.cpp, create_memory); the abort was caught on
+    one. A fourth that gets it must be added here and to the set."""
+    b = swap_backend(family="kimi3", swa_full=True)
+    monkeypatch.setattr(b, "_header_arch", lambda: arch)
+    b._is_hybrid, b._swa_window = True, 0
+    assert b._copies_whole_sequences_only()
+    assert b._batched_seq_map().splice_scratch is None
+
+
+def test_a_hybrid_that_can_copy_a_range_still_splices(monkeypatch):
+    b = swap_backend(family="kimi3", swa_full=True)
+    monkeypatch.setattr(b, "_header_arch", lambda: "inkling2")
+    b._is_hybrid, b._swa_window = True, 0
+    assert not b._copies_whole_sequences_only()
+    assert b._batched_seq_map().splice_scratch is not None
+
+
 def test_a_later_turn_at_another_level_reaches_no_ranged_copy_there(
     whole_copy_rig, caplog
 ):
