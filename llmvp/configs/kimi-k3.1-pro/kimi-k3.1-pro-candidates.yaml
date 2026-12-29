@@ -1,0 +1,17 @@
+# A MEASUREMENT, NOT A SERVED MODEL: the shape in which the candidates of Kimi K3.1 Pro's always-on part are scored (reference.yaml
+# S12 step 5). Do not boot a server or run an arm on it: it names the Q8_0 trunk, which does not fit this shape; the bench gives
+# each candidate's trunk in its place (dev/moe_stream/requant/bench.py, score:NAME).
+#
+# The Q8_0 reference and its control are read in the exact config's shape, 66 of 94 layers on the cards, at 0.45 s a token: the CPU
+# evaluates the other 28 layers' experts on one thread. A candidate of 33 to 38 GB fits the cards whole, so it is read here with
+# every layer on them, in minutes. That makes the candidates' shape another than the reference's: what the shape alone costs is
+# priced by reading ONE candidate in both (2026-12-28) and held against the control.
+extends: kimi-k3.1-pro
+model:
+  name: "kimi-k3.1-pro-candidates"
+  n_gpu_layers: -1  # every layer and the output
+  tensor_split: [49.0, 51.0]
+
+tier:
+  league: contemplator
+  status: not_yet_run  # never: a measurement's shape

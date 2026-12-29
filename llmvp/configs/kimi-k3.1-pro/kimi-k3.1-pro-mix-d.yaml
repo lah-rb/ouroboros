@@ -1,0 +1,21 @@
+# A CANDIDATE, NOT YET A SERVED MODEL (2026-12-28): Kimi K3.1 Pro with its always-on part requantised from Q8_0 with the importance
+# matrix of that day (dev/moe_stream/requant, reference.yaml S12): attention and KDA at IQ4_XS, the rest at Q6_K, and of that:
+# MLA layers Q5_K, shared experts and projections Q5_K, the KDA mixers IQ3_S. 36.4 GB. The trunk lies beside the single copy's pack, which serves it.
+# Every layer is on the cards; what block of prompt and how many card slots fit beside it is priced by onboarding/card_fit.py and
+# measured by llmvp.py --slot-sweep (the operator: "better to stage a measurement than rely on either of our best guesses").
+extends: kimi-k3.1-pro
+model:
+  name: "kimi-k3.1-pro-mix-d"
+  path: /mnt/rockolmo2/kimi_requant/mix-d/moonshotai.Kimi-K3.1-Pro-MXFP4_MOE-00001-of-00033.gguf
+  n_gpu_layers: -1  # every layer and the output
+  tensor_split: [49.0, 51.0]
+  moe_stream_slots: 0
+  # With no layer on the CPU the preflight prices the always-on part on the cards, and the memory is the store's: 39 slots a layer.
+  moe_stream_host_gib: 60
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run
