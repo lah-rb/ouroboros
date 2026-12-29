@@ -8,10 +8,15 @@ model:
   name: "kimi-k3.1-pro-alloc-mla-q6k"
   path: /mnt/rockolmo2/kimi_requant/alloc-mla-q6k/moonshotai.Kimi-K3.1-Pro-MXFP4_MOE-00001-of-00033.gguf
   n_gpu_layers: -1  # every layer and the output
-  tensor_split: [49.0, 51.0]
+  # 49 layers on card 0 and 45 with the output on card 1. The first boot (mix-c, 2026-12-29, 49:51 = 47 and 47) left card 1 with 806 MiB and card 0
+  # with 2.3 GiB: the output and about 700 MiB that the fit tool does not price lie on card 1.
+  tensor_split: [52.0, 48.0]
   moe_stream_slots: 0
   # With no layer on the CPU the preflight prices the always-on part on the cards, and the memory is the store's: 39 slots a layer.
   moe_stream_host_gib: 60
+  # Both cards' links for a prompt's sweep: allowed here, where no layer is on the CPU (the exact config must not state it). One link read
+  # 18.5 tok/s at blocks of 2,048 and 33.2 at 4,096 (mix-c, 2026-12-29).
+  moe_stream_prompt_cards: 2
 
 knowledge:
   tokens_bin: "./data/kimi-k3.1-pro-alloc-mla-q6k.tokens.bin"
