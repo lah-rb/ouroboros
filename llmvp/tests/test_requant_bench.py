@@ -58,7 +58,7 @@ def _bench(bench, monkeypatch, tmp_path, config, **args):
     (tmp_path / "calibration.json").write_text(json.dumps({"tokens": 25_000}))
     (tmp_path / "score.json").write_text(json.dumps([{"text": "a", "ids": [1] * 512}] * 26))  # fmt: skip
     (tmp_path / "answers.json").write_text(json.dumps({"ends": {}, "turns": [{"prompt": [1] * 20, "ids": [1] * 300}] * 12}))  # fmt: skip
-    given = {"config": "c", "dir": tmp_path, "trunks": None, "batch": None, "save_every": None, "most": 600, "cpu": False}  # fmt: skip
+    given = {"config": "c", "dir": tmp_path, "trunks": None, "batch": None, "save_every": None, "most": 600, "cpu": False, "written": False}  # fmt: skip
     b = bench.Bench(SimpleNamespace(**{**given, **args}))
     ran = {}
 
@@ -204,6 +204,62 @@ def test_a_lean_is_refused(bench, monkeypatch, tmp_path, kimi):
     kimi.model.moe_stream_lean = 0.5
     with pytest.raises(SystemExit, match="moe_stream_lean"):
         _bench(bench, monkeypatch, tmp_path, kimi)
+
+
+# ── what a routing lean costs: the config's own part, read as a turn is written ─
+
+
+def test_a_lean_is_read_as_a_turn_is_written(bench, monkeypatch, tmp_path, kimi):
+    b, ran = _bench(bench, monkeypatch, tmp_path, kimi, batch=2048, written=True)
+    for step in ("ref", "lean:1", "lean:0.5"):
+        b.step(step)
+    exact, env, _ = ran["ref"]
+    assert "--written" in exact and "--save-ref" in exact
+    assert "LLAMA_MOE_STREAM_ROUTE_LEAN" not in env
+    cmd, env, _ = ran["lean_1"]
+    # the same part, the same shape, and what the server's loader is told for a lean
+    assert "--written" in cmd and "--save-ref" not in cmd
+    assert _after(cmd, "--model") == _after(exact, "--model")
+    assert _after(cmd, "--ub") == "2048"
+    assert env["LLAMA_MOE_STREAM_ROUTE_LEAN"] == env["LLAMA_MOE_STREAM_LOOKAHEAD_LEAN"] == "1"  # fmt: skip
+    assert ran["lean_0.5"][1]["LLAMA_MOE_STREAM_ROUTE_LEAN"] == "0.5"
+    assert _after(ran["lean_0.5"][0], "--out").endswith("scores/lean_0.5.npz")
+
+
+def test_the_control_of_a_written_reference_is_the_plain_read(
+    bench, monkeypatch, tmp_path, kimi
+):
+    # the harmless change: the same arithmetic in micro-batches
+    b, ran = _bench(bench, monkeypatch, tmp_path, kimi, batch=2048, written=True)
+    b.step("control")
+    cmd, env, _ = ran["control"]
+    assert "--written" not in cmd and _after(cmd, "--ub") == "512"
+    assert "LLAMA_MOE_STREAM_ROUTE_LEAN" not in env
+
+
+def test_a_lean_in_micro_batches_is_refused(bench, monkeypatch, tmp_path, kimi):
+    # a sweep's slots are not a written turn's: the lean would be priced on another thing
+    b, _ = _bench(bench, monkeypatch, tmp_path, kimi, batch=2048)
+    with pytest.raises(SystemExit, match="--written"):
+        b.step("lean:1")
+
+
+def test_a_lean_that_is_no_number_is_refused(bench, monkeypatch, tmp_path, kimi):
+    b, _ = _bench(bench, monkeypatch, tmp_path, kimi, batch=2048, written=True)
+    for bad in ("lean:resident", "lean:0", "lean:-1"):
+        with pytest.raises(SystemExit, match="lean"):
+            b.step(bad)
+
+
+def test_a_written_read_is_timed_a_token_a_pass(bench, monkeypatch, tmp_path, kimi):
+    for d in ("plain", "written"):
+        (tmp_path / d).mkdir()
+    plain, ran = _bench(bench, monkeypatch, tmp_path / "plain", kimi, batch=2048)
+    plain.step("ref")
+    b, wrote = _bench(bench, monkeypatch, tmp_path / "written", kimi, batch=2048, written=True)  # fmt: skip
+    b.step("ref")
+    # 26 chunks' second halves and 12 answers of 300, each token a pass of its own: 1,080 minutes for 276
+    assert wrote["ref"][2] > 3 * ran["ref"][2]
 
 
 # ── the time limits ──────────────────────────────────────────────────────────

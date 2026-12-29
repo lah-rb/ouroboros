@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The card steps of S12 (reference.yaml): the importance matrix, and the candidates' scores. Both cards; stop LLMVP first.
 
-    bench.py --config C --dir DIR [--trunks WORK] [--batch N] [--save-every N] [--most N] [--cpu] STEP [STEP ...]
+    bench.py --config C --dir DIR [--trunks WORK] [--batch N] [--save-every N] [--most N] [--written] [--cpu] STEP [STEP ...]
 
     step             what it runs                                                            MiMo-V2.6-Pro, minutes (2026-12-23)
     imatrix          llama-imatrix over DIR/calibration.txt: DIR/matrix.gguf and matrix.gguf.experts.tsv    17 for 98,816 tokens
@@ -9,6 +9,7 @@
     ref              the original, exact: every scored position's log-probabilities kept     7
     control          the original again, micro-batch 512 and four slots more                 12
     score:NAME       WORK/NAME, a trunk of make_trunk.py                                     6
+    lean:L           the config's own part at a routing lean of L logits (with --written)
 
 C is the model's exact config, and every step runs as it loads (onboarding/_gate.py config_run): its model (a single copy's trunk is one), bundle, split, layers on the cards, slots or tiers, and the loader's switches (the pack among them).
 The matrix is made with a micro-batch of 4,096, eight chunks of 512 tokens at once: every expert is then read once a micro-batch, and the cards are the limit (98 tok/s; 23 at 512).
@@ -16,6 +17,9 @@ EXPERTS IN TIERS (a store in memory, a prompt pool; 2026-12-28): the micro-batch
 streams of cells, beside which the tree's host slots do not come up (it aborts as the context is made: src/llama-context.cpp graph_build_member, one token against a cache of many streams).
 --save-every N keeps a copy of the matrix every N chunks (DIR/matrix.part.gguf.at_K, the first after N - 1 chunks): a long pass can then be read while it runs, and `matrix.py trend`, `halves` and `regret` say
 from them whether more text would still move it. Kimi K3.1 Pro's pass took 3 h 41 min on the Q8 part (28 of its 94 layers on the CPU), with N = 2.
+WHAT A ROUTING LEAN COSTS (reference.yaml S6) is read with --written: `--written ref control lean:0.5 lean:1 lean:2` on the config that is served, exact. Every sequence is then read as a turn is served, its first
+half (an answer's prompt) in micro-batches and the rest a token a pass, since a lean favours what the tokens before left at hand; the control is the plain read in micro-batches. A token a pass is the model's own
+generation speed: Kimi K3.1 Pro's 8 chunks and 12 answers are 4,600 passes, 80 minutes exact.
 A STEP'S TIME LIMIT is made from its size (Bench.minutes says how), twice or more what it should take. A step recorded in DIR is passed over; DIR/scores/*.npz is what table.py reads. Before every load: both cards empty, port
 8008 silent, and the RAM cache's and the store's size with 8 GiB more truly free (S10; the model's own page cache is dropped first). --cpu is a rehearsal on a small model: the cards are hidden, and neither they nor the port are looked at.
 """
@@ -41,6 +45,7 @@ import rung4 as R  # noqa: E402
 from core.config import load_named_config  # noqa: E402
 from formats.registry import get_renderer  # noqa: E402
 from inference import gguf_sizes  # noqa: E402
+from inference.load_options import lean_environment  # noqa: E402
 from onboarding._gate import config_run, tool_flags, worker_env  # noqa: E402
 
 MATRIX_BATCH = 4096
@@ -169,15 +174,14 @@ class Bench:
             f"imatrix: {int(chunks[1]) * run.context['n_ctx'] if chunks else '?'} tokens; {final[-1]}"
         )
 
-    def score(
-        self, what: str, out: Path, model, slots: int, minutes: int, *args
-    ) -> None:
+    def score(self, what: str, out: Path, model, slots: int, minutes: int, *args, lean: float | None = None) -> None:  # fmt: skip
         if out.exists():
             print(f"{out.stem}: recorded already")
             return
         placement = json.dumps({k: v for k, v in self.placement.items() if k != "moe_stream_slots"})  # fmt: skip
         cmd = [sys.executable, "-u", HERE / "score.py", what, "--model", model, "--placement", placement, "--bundle", self.model.ouro_bundle, "--slots", slots, "--out", out, *args]  # fmt: skip
-        said = self.run(cmd, self.dir / f"{out.stem}.log", self.env, minutes)
+        env = {**self.env, **(lean_environment(lean) if lean else {})}
+        said = self.run(cmd, self.dir / f"{out.stem}.log", env, minutes)
         print(f"{out.stem}: {said.strip().splitlines()[-1][:300]}", flush=True)
 
     def answers(self) -> None:
@@ -196,19 +200,44 @@ class Bench:
         """Card slots as score.py is told them: 0 where the tiers' switches say them."""
         return 0 if self.tiers else self.model.moe_stream_slots
 
-    def read(self, name: str, model, *args, control: bool = False) -> None:
+    def read(self, name: str, model, *args, control: bool = False, lean: float | None = None) -> None:  # fmt: skip
         batch, slots = self.batch or SCORE_BATCH, self.slots
+        written = self.a.written and not control
         if (
             control
-        ):  # the harmless change: another micro-batch, and other card slots where a prompt meets them
+        ):  # the harmless change: another micro-batch, and other card slots where a prompt meets them; of a written
+            # reference, the plain read
             batch = CHUNK if batch > CHUNK else CHUNK // 2
             slots += 0 if self.tiers else 4
         texts = [len(x["ids"]) for x in json.loads((self.dir / "score.json").read_text())]  # fmt: skip
-        turns = [len(t["prompt"]) + len(t["ids"]) for t in json.loads((self.dir / "answers.json").read_text())["turns"]]  # fmt: skip
-        passes = math.ceil(sum(texts) / batch) + sum(math.ceil(n / batch) for n in turns)  # fmt: skip
+        answers = json.loads((self.dir / "answers.json").read_text())["turns"]
+        turns = [len(t["prompt"]) + len(t["ids"]) for t in answers]
+        if written:
+            # score.py passes(): a sequence's prompt in micro-batches, then a token a pass to its last scored position
+            prompts = [CHUNK // 2 + 1] * len(texts) + [
+                len(t["prompt"]) for t in answers
+            ]
+            alone = sum(n - CHUNK // 2 - 2 for n in texts) + sum(len(t["ids"]) - 1 for t in answers)  # fmt: skip
+            swept = sum(math.ceil(n / batch) for n in prompts)
+            minutes = self.minutes(sum(prompts), batch, swept) + self.minutes(alone, 1) - LOAD_MINUTES  # fmt: skip
+            args = ("--written", *args)
+        else:
+            passes = math.ceil(sum(texts) / batch) + sum(math.ceil(n / batch) for n in turns)  # fmt: skip
+            minutes = self.minutes(sum(texts) + sum(turns), batch, passes)
         files = ("--texts", self.dir / "score.json", "--answers", self.dir / "answers.json", "--ref", self.dir / "ref")  # fmt: skip
-        self.score("read", self.scores / f"{name}.npz", model, slots, self.minutes(sum(texts) + sum(turns), batch, passes),
-                   "--ub", batch, *files, *args)  # fmt: skip
+        self.score("read", self.scores / f"{name}.npz", model, slots, minutes, "--ub", batch, *files, *args, lean=lean)  # fmt: skip
+
+    def lean(self, said: str) -> None:
+        """The config's own part at a routing lean, read as the reference was: as a turn is written."""
+        if not self.a.written:
+            sys.exit(f"lean:{said} is read as a turn is written, as its reference must be: --written")  # fmt: skip
+        try:
+            lean = float(said)
+        except ValueError:
+            lean = 0.0
+        if not 0 < lean < math.inf:
+            sys.exit(f"lean:{said}: a lean in logits above 0 (a number the model may be served at, not `resident`)")  # fmt: skip
+        self.read(f"lean_{lean:g}", self.model.path, lean=lean)
 
     def step(self, step: str) -> None:
         own = self.model.path
@@ -220,6 +249,8 @@ class Bench:
             self.read("ref", own, "--save-ref")
         elif step == "control":
             self.read("control", own, control=True)
+        elif step.startswith("lean:"):
+            self.lean(step.removeprefix("lean:"))
         elif step.startswith("score:") and self.a.trunks:
             name = step.removeprefix("score:")
             parts = sorted((self.a.trunks / name).glob("*.gguf"))
@@ -238,6 +269,7 @@ def main() -> None:
     ap.add_argument("--batch", type=int, help="the micro-batch of every step, in place of the config's or 4,096 and 2,048")  # fmt: skip
     ap.add_argument("--save-every", type=int, help="chunks between the copies of the matrix a pass keeps (imatrix), for matrix.py trend")  # fmt: skip
     ap.add_argument("--most", type=int, default=600, help="tokens an answer (answers)")
+    ap.add_argument("--written", action="store_true", help="read every sequence as a served turn: a prompt, then a token a pass (lean:L)")  # fmt: skip
     ap.add_argument("--cpu", action="store_true", help="a rehearsal without a card")
     ap.add_argument("steps", nargs="+")
     a = ap.parse_args()

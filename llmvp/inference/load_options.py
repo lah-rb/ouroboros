@@ -113,15 +113,22 @@ def tier_environment(plan: Any) -> dict:
     return env
 
 
+def lean_environment(lean: float) -> dict:
+    """What the loader reads for a routing lean of ``lean`` logits: the routing's and the read-ahead's guess alike."""
+    said = f"{float(lean):g}"
+    return {
+        "LLAMA_MOE_STREAM_ROUTE_LEAN": said,
+        "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": said,
+    }
+
+
 def bundle_environment(model: Any, plan: Any) -> dict:
     """The environment the bundle's loader reads as ``model`` (a config's model section) loads: its own switches
     (ouro_env), its routing lean, and its expert tiers (``plan``: inference/moe_tiers.plan's). The backend and the
     gates that run a config outside the server take it from here."""
     env = {str(k): str(v) for k, v in model.ouro_env.items()}
     if model.moe_stream_lean is not None:  # NOT exact: core/config.py moe_stream_lean
-        lean = f"{float(model.moe_stream_lean):g}"
-        env["LLAMA_MOE_STREAM_ROUTE_LEAN"] = lean
-        env["LLAMA_MOE_STREAM_LOOKAHEAD_LEAN"] = lean
+        env.update(lean_environment(model.moe_stream_lean))
         if model.split is not None:
             # the member's experts count as at hand, as the slots' do: the lean's quality, and a faster token
             # (dev/moe_stream/split/RESULTS.md, 2026-12-23). A measurement of the other arm states it in ouro_env

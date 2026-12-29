@@ -2,7 +2,7 @@
 """Score a requantised always-on part by reading known text, one load, exact routing (reference.yaml S12). bench.py runs it on the cards.
 
     score.py answers --model PART1 --bundle B --out answers.json [--questions FILE]
-    score.py read    --model PART1 --bundle B --texts score.json --answers answers.json --ref DIR [--save-ref] --out ARM.npz [--ub 2048] [--slots 12]
+    score.py read    --model PART1 --bundle B --texts score.json --answers answers.json --ref DIR [--save-ref] --out ARM.npz [--ub 2048] [--slots 12] [--written]
 
 ``answers``: the original writes short answers itself, greedily, thinking on, so that the places where it ends its thinking and its turn are known (perplexity did not show
 the doubled </think> and the cut answers of qwen3.8-27b's IQ4_XS build; these places did).
@@ -10,6 +10,8 @@ the doubled </think> and the cut answers of qwen3.8-27b's IQ4_XS build; these pl
 log-probabilities are kept in DIR (about 6 GB for MiMo's 26 chunks); without it they are what the arm is compared with. Written a position: the text, the chunk, both
 negative log-likelihoods, KLD(reference || arm), both first choices, the probability of each end token.
 
+--written: every sequence alone and as a served turn is: what comes before its first scored position in micro-batches, as a prompt is read, then a token a pass, as an answer is
+written. What a routing lean favours is what the tokens before left at hand, so a lean is priced in this shape (bench.py lean:L), against a reference read the same way.
 --slots 0: the caller's environment says where the experts are (a model in tiers).
 --placement: ouro's model options for the cards, as JSON (bench.py gives the config's); without it, all layers under tensor split. The loader's environment comes from the caller, which sets no lean. --cpu: no card, for a rehearsal on a small MoE.
 """
@@ -96,8 +98,11 @@ def cmd_answers(a) -> None:
     a.out.write_text(json.dumps({"ends": ends, "turns": turns}, indent=1, ensure_ascii=False))  # fmt: skip
 
 
-def groups_of(seqs: list, ub: int) -> list:
-    """Which sequences are read together: chunks as many as the micro-batch holds (four at most), an answer alone."""
+def groups_of(seqs: list, ub: int, written: bool) -> list:
+    """Which sequences are read together: chunks as many as the micro-batch holds (four at most), an answer alone;
+    each alone where they are read as written."""
+    if written:
+        return [[i] for i in range(len(seqs))]
     out, i = [], 0
     while i < len(seqs):
         n = 1
@@ -106,6 +111,19 @@ def groups_of(seqs: list, ub: int) -> list:
         out.append(list(range(i, i + n)))
         i += n
     return out
+
+
+def passes(seqs: list, group: list, ub: int, written: bool) -> list:
+    """The micro-batches a group is read in, each a list of (sequence, position, token). Written: the sequence's tokens up
+    to its first scored position as a prompt, whose last row chooses the first token, then one a pass up to the last
+    position that is scored."""
+    tokens = [(s, p, t) for s in group for p, t in enumerate(seqs[s][1])]
+    if not written:
+        return [tokens[lo : lo + ub] for lo in range(0, len(tokens), ub)]
+    (s,) = group
+    first = seqs[s][2]
+    prompt = tokens[: first + 1]
+    return [prompt[lo : lo + ub] for lo in range(0, len(prompt), ub)] + [[x] for x in tokens[first + 1 : -1]]  # fmt: skip
 
 
 def cmd_read(a) -> None:
@@ -148,11 +166,9 @@ def cmd_read(a) -> None:
 
     batch, read, spent = Batch(a.ub, 0, 4), 0, 0.0
     with ThreadPoolExecutor(a.threads) as pool:
-        for group in groups_of(seqs, a.ub):
+        for group in groups_of(seqs, a.ub, a.written):
             c.memory_clear()
-            tokens = [(s, p, t) for s in group for p, t in enumerate(seqs[s][1])]
-            for lo in range(0, len(tokens), a.ub):
-                part = tokens[lo : lo + a.ub]
+            for part in passes(seqs, group, a.ub, a.written):
                 batch.reset()
                 want = []
                 for j, (s, p, t) in enumerate(part):
@@ -168,7 +184,7 @@ def cmd_read(a) -> None:
                 read += len(part)
                 list(pool.map(lambda x: one(x[1], c.logits_ith(x[0])), want))
     names = np.array([seqs[s][0] for s, _ in rows])
-    meta = {"model": a.model, "ub": a.ub, "slots": a.slots, "load_s": round(load_s, 1), "read_tok_s": round(read / spent, 1)}  # fmt: skip
+    meta = {"model": a.model, "ub": a.ub, "slots": a.slots, "written": a.written, "load_s": round(load_s, 1), "read_tok_s": round(read / spent, 1)}  # fmt: skip
     np.savez(
         a.out, group=names, seq=np.array([s for s, _ in rows]), nll_ref=nll_ref, nll=nll, kld=kld, top_ref=top_ref, top=top,
         next=following, p_end=p_end, ends=np.array(ends), end_names=np.array(list(answers["ends"])), meta=json.dumps(meta),
@@ -203,6 +219,7 @@ def main() -> None:
             s.add_argument("--ref", type=Path, required=True)
             s.add_argument("--save-ref", action="store_true")
             s.add_argument("--ub", type=int, default=2048)
+            s.add_argument("--written", action="store_true", help="each sequence as a served turn: a prompt, then a token a pass")  # fmt: skip
     a = ap.parse_args()
     {"answers": cmd_answers, "read": cmd_read}[a.what](a)
     sys.stdout.flush()
