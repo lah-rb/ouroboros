@@ -58,7 +58,7 @@ def _bench(bench, monkeypatch, tmp_path, config, **args):
     (tmp_path / "calibration.json").write_text(json.dumps({"tokens": 25_000}))
     (tmp_path / "score.json").write_text(json.dumps([{"text": "a", "ids": [1] * 512}] * 26))  # fmt: skip
     (tmp_path / "answers.json").write_text(json.dumps({"ends": {}, "turns": [{"prompt": [1] * 20, "ids": [1] * 300}] * 12}))  # fmt: skip
-    given = {"config": "c", "dir": tmp_path, "trunks": None, "batch": None, "most": 600, "cpu": False}  # fmt: skip
+    given = {"config": "c", "dir": tmp_path, "trunks": None, "batch": None, "save_every": None, "most": 600, "cpu": False}  # fmt: skip
     b = bench.Bench(SimpleNamespace(**{**given, **args}))
     ran = {}
 
@@ -151,6 +151,21 @@ def test_a_larger_micro_batch_is_asked_for_and_is_the_chunk(
     assert [_after(m, f) for f in ("-c", "-b", "-ub")] == ["2048"] * 3
     assert _after(ran["ref"][0], "--ub") == "2048"
     assert _after(ran["control"][0], "--ub") == "512"
+
+
+def test_a_long_pass_keeps_copies_of_its_matrix_when_asked(
+    bench, monkeypatch, tmp_path, kimi
+):
+    # matrix.py trend reads them: whether more text would still move the matrix
+    b, ran = _bench(bench, monkeypatch, tmp_path, kimi, batch=2048, save_every=2)
+    b.step("imatrix")
+    assert _after(ran["imatrix"][0], "--save-frequency") == "2"
+
+
+def test_a_pass_keeps_no_copy_unasked(bench, monkeypatch, tmp_path, kimi):
+    b, ran = _bench(bench, monkeypatch, tmp_path, kimi, batch=2048)
+    b.step("imatrix")
+    assert "--save-frequency" not in ran["imatrix"][0]
 
 
 def test_the_scores_are_read_in_the_configs_tiers(bench, monkeypatch, tmp_path, kimi):

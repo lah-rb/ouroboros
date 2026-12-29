@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The card steps of S12 (reference.yaml): the importance matrix, and the candidates' scores. Both cards; stop LLMVP first.
 
-    bench.py --config C --dir DIR [--trunks WORK] [--batch N] [--most N] [--cpu] STEP [STEP ...]
+    bench.py --config C --dir DIR [--trunks WORK] [--batch N] [--save-every N] [--most N] [--cpu] STEP [STEP ...]
 
     step             what it runs                                                            MiMo-V2.6-Pro, minutes (2026-12-23)
     imatrix          llama-imatrix over DIR/calibration.txt: DIR/matrix.gguf and matrix.gguf.experts.tsv    17 for 98,816 tokens
@@ -14,6 +14,8 @@ C is the model's exact config, and every step runs as it loads (onboarding/_gate
 The matrix is made with a micro-batch of 4,096, eight chunks of 512 tokens at once: every expert is then read once a micro-batch, and the cards are the limit (98 tok/s; 23 at 512).
 EXPERTS IN TIERS (a store in memory, a prompt pool; 2026-12-28): the micro-batch is the config's own, which fits its cards, or --batch's, and the matrix takes ONE chunk of that length a pass. Several chunks would be several
 streams of cells, beside which the tree's host slots do not come up (it aborts as the context is made: src/llama-context.cpp graph_build_member, one token against a cache of many streams).
+--save-every N keeps a copy of the matrix every N chunks (DIR/matrix.part.gguf.at_K, the first after N - 1 chunks): a long pass can then be read while it runs, and `matrix.py trend`, `halves` and `regret` say
+from them whether more text would still move it. Kimi K3.1 Pro's pass took 3 h 41 min on the Q8 part (28 of its 94 layers on the CPU), with N = 2.
 A STEP'S TIME LIMIT is made from its size (Bench.minutes says how), twice or more what it should take. A step recorded in DIR is passed over; DIR/scores/*.npz is what table.py reads. Before every load: both cards empty, port
 8008 silent, and the RAM cache's and the store's size with 8 GiB more truly free (S10; the model's own page cache is dropped first). --cpu is a rehearsal on a small model: the cards are hidden, and neither they nor the port are looked at.
 """
@@ -154,8 +156,9 @@ class Bench:
         part = self.dir / "matrix.part.gguf"
         batch = self.batch or MATRIX_BATCH
         run = config_run(self.config, n_ctx=batch if self.tiers else CHUNK, n_ubatch=batch)  # fmt: skip
+        copies = ["--save-frequency", self.a.save_every] if self.a.save_every else []
         said = self.run(
-            [tool, "-m", self.model.path, "-f", self.dir / "calibration.txt", "-o", part, "--parse-special", *tool_flags(run), "-lv", 4],
+            [tool, "-m", self.model.path, "-f", self.dir / "calibration.txt", "-o", part, "--parse-special", *tool_flags(run), "-lv", 4, *copies],
             self.dir / "imatrix.log", env, self.minutes(tokens, batch),
         )  # fmt: skip
         os.replace(f"{part}.experts.tsv", f"{out}.experts.tsv")
@@ -233,6 +236,7 @@ def main() -> None:
     ap.add_argument("--dir", type=Path, required=True)
     ap.add_argument("--trunks", type=Path, help="make_trunk.py's --work")
     ap.add_argument("--batch", type=int, help="the micro-batch of every step, in place of the config's or 4,096 and 2,048")  # fmt: skip
+    ap.add_argument("--save-every", type=int, help="chunks between the copies of the matrix a pass keeps (imatrix), for matrix.py trend")  # fmt: skip
     ap.add_argument("--most", type=int, default=600, help="tokens an answer (answers)")
     ap.add_argument("--cpu", action="store_true", help="a rehearsal without a card")
     ap.add_argument("steps", nargs="+")
