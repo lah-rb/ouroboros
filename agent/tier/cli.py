@@ -339,6 +339,10 @@ def _run(args) -> None:
         # LEAGUES, refuses the whole batch here, all of them at once, before
         # a run directory exists or a server boots.
         _refuse_batch("tier run", tier_runner.batch_refusals(arms))
+        if args.leave_server_up and tier_runner.served_here() is None:
+            print(f"REFUSED: tier run — {tier_runner.LEAVE_UP_REFUSAL}")
+            print("nothing was started")
+            raise SystemExit(1)
         # League:both models (hy3) run in BOTH leagues — expand to two
         # labeled arms here, in the NON-worker branch, so STATE.json's arm
         # list, the resume queue, workspaces and logs all carry the labels

@@ -7,6 +7,7 @@ version or while porting it. None of them need a server or a model.
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +22,9 @@ from agent.tier.runner import DEGEN_MARKER, TierRun
 
 
 @pytest.fixture
-def run(tmp_path: Path) -> TierRun:
+def run(tmp_path: Path, monkeypatch) -> TierRun:
+    # what a machine serves is the test's own, never this one's pointer
+    monkeypatch.setattr(runner, "served_here", lambda: "serving")
     base = tmp_path / "tier_run"
     base.mkdir()
     return TierRun(arms=["a", "b"], base=base)
@@ -631,6 +634,87 @@ class TestDegenerationCounting:
         run._heartbeat(1, watch, work, slog, rlog, 7200)
         state = json.loads((run.base / "STATE.json").read_text())
         assert state["degenerations"] == 1
+
+
+class TestThePointerABatchPutsBack:
+    """Every arm's boot writes its config into llmvp/active_config.txt, and the
+    batch's end puts back what it found. Until 2026-12-29 a batch that found no
+    pointer put back a model named in a tracked template; the operator: "it
+    assumes we ship a model which we do not"."""
+
+    @pytest.fixture
+    def batch(self, tmp_path, monkeypatch):
+        """A batch whose one arm does what a boot does to the pointer."""
+        (tmp_path / "llmvp" / "configs").mkdir(parents=True)
+        (tmp_path / "llmvp" / "configs" / "a.yaml").write_text(
+            "tier:\n  league: grinder\n"
+        )
+        monkeypatch.setattr(runner, "ROOT", tmp_path)
+        monkeypatch.setattr(TierRun, "_stop_server", lambda self: True)
+        started: list = []
+
+        def boot(self, config, slog):
+            started.append(config)
+            return ""
+
+        monkeypatch.setattr(TierRun, "_boot_server", boot)
+
+        def run_arm(self, idx, config, resume=None):
+            started.append(config)
+            runner.pointer_file().write_text(config)
+            return _stub(config), None
+
+        monkeypatch.setattr(TierRun, "_run_arm", run_arm)
+
+        def make(**kw):
+            base = tmp_path / "tier_run"
+            base.mkdir(exist_ok=True)
+            return TierRun(arms=["a"], base=base, **kw)
+
+        return SimpleNamespace(make=make, started=started)
+
+    def test_a_batch_puts_back_the_model_it_found(self, batch):
+        runner.pointer_file().write_text("serving\n")
+        assert batch.make().execute() == 0
+        assert runner.pointer_file().read_text().strip() == "serving"
+
+    def test_a_batch_that_found_no_pointer_leaves_none(self, batch):
+        run = batch.make()
+        assert run.execute() == 0
+        assert batch.started == ["a"]
+        assert not runner.pointer_file().exists()
+        assert "names no model, as it was found" in (run.base / "batch.log").read_text()
+
+    def test_a_resumed_batch_knows_that_none_was_found(self, batch):
+        """An interrupted batch leaves its arm's name in the pointer: the
+        batch's own record says there was none, so the arm's is not kept."""
+        batch.make().execute()
+        runner.pointer_file().write_text("a")
+        batch.make().execute()
+        assert not runner.pointer_file().exists()
+
+    def test_leaving_the_server_up_with_no_pointer_is_refused_by_name(self, batch):
+        """The end of such a batch boots what the machine serves, and nothing
+        says what that is."""
+        run = batch.make(leave_server_up=True)
+        assert run.execute() == 1
+        assert batch.started == []
+        assert runner.LEAVE_UP_REFUSAL in (run.base / "batch.log").read_text()
+
+    def test_tier_run_refuses_it_before_a_run_directory_exists(
+        self, batch, tmp_path, monkeypatch, capsys
+    ):
+        import ouroboros
+
+        monkeypatch.setattr(tier_cli, "RUNS", tmp_path / "runs")
+        argv = ["ouroboros.py", "tier", "run", "--models", "a", "--leave-server-up"]
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as stop:
+            ouroboros.main()
+        assert stop.value.code == 1 and batch.started == []
+        out = capsys.readouterr().out
+        assert runner.LEAVE_UP_REFUSAL in out and "nothing was started" in out
+        assert not (tmp_path / "runs").exists()
 
 
 class TestBootJudgement:

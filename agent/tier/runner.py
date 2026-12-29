@@ -32,7 +32,9 @@ of work, not a service window: when the chain ends nobody is waiting on
 inference, and leaving ~75-98 GB wired for nothing is the wrong resting state.
 `--leave-server-up` opts out for the case where a batch is feeding something
 else. `active_config` is always restored regardless, so the next manual boot
-lands on production rather than whichever arm ran last.
+lands on production rather than whichever arm ran last. A batch that found no
+pointer leaves none, and `--leave-server-up` is refused there: nothing says what
+to serve.
 
 ── STOPPING IS THREE VERBS, NOT ONE ─────────────────────────────────
 The shell version had a single SKIP sentinel and it was not enough. Abandoning
@@ -173,10 +175,8 @@ def tier_work_dir(label: str, *, for_create: bool = False) -> Path:
 # ── llmvp configs, resolved as LLMVP resolves them ───────────────────
 # A MIRROR of llmvp/core/config.py (SEARCH_DIRS, kind_configs, _kind_hits,
 # resolve_config_path, _resolve_extends, config_chain), not an import of it.
-# That module initialises LLMVP's own configuration when it is imported: it
-# reads the machine's llmvp/active_config.txt and validates the config it
-# names, which in the agent's venv fails on LLMVP's top-level `formats` package
-# and logs the failure; and llmvp/ is not a package. tests/test_tier_config_chain.py
+# llmvp/ is not a package, and its top-level names (`core`, `tools`, `formats`)
+# would shadow the agent's. tests/test_tier_config_chain.py
 # holds the two to agreement on every live config and on every rule below. One
 # difference is deliberate: archive/ never resolves here, not even by an
 # explicit `archive/...` path, which LLMVP's resolve_config_path accepts (a
@@ -752,23 +752,47 @@ RUNS = runs_root()
 ENDPOINT = DEFAULT_LLMVP_ENDPOINT
 
 
-def _production_config(base: Path) -> str:
-    """The machine's own serving config, restored when a batch ends.
+def pointer_file() -> Path:
+    """LLMVP's pointer to the config this machine serves (llmvp/core/config.py
+    POINTER_FILE, which the agent cannot import)."""
+    return ROOT / "llmvp" / "active_config.txt"
 
-    Recorded from llmvp/active_config.txt when the batch first starts (a resumed
-    batch reads the same record), so the restore lands on what this machine
-    served, not on one machine's production name. With no pointer, the
-    shipped default pointer (llmvp/active_config.txt.example) names it.
+
+#: What a batch's production_config.txt says when it started with no pointer.
+NO_POINTER = "(no pointer)"
+
+#: Why a batch cannot end by serving what the machine serves.
+LEAVE_UP_REFUSAL = (
+    "--leave-server-up boots the model this machine serves when the batch ends, "
+    "and llmvp/active_config.txt does not say which that is. Write the name of a "
+    "config under llmvp/configs/ into that file, or run without --leave-server-up."
+)
+
+
+def served_here() -> Optional[str]:
+    """The config this machine's pointer names; None where there is no pointer
+    or it is empty."""
+    ptr = pointer_file()
+    return (ptr.read_text().strip() if ptr.is_file() else "") or None
+
+
+def _production_config(base: Path) -> Optional[str]:
+    """The machine's own serving config, restored when a batch ends; None when
+    the batch found no pointer, and then it leaves none.
+
+    Recorded from the pointer when the batch first starts (a resumed batch
+    reads the same record: an interrupted one left its arm's name in the
+    pointer), so the restore lands on what this machine served, not on one
+    machine's production name. Until 2026-12-29 a tracked template named a
+    model where there was no pointer; the operator: "it assumes we ship a model
+    which we do not".
     """
     rec = base / "production_config.txt"
-    if rec.is_file() and rec.read_text().strip():
-        return rec.read_text().strip()
-    ptr = ROOT / "llmvp" / "active_config.txt"
-    cur = ptr.read_text().strip() if ptr.is_file() else ""
-    example = ROOT / "llmvp" / "active_config.txt.example"
-    name = cur or example.read_text().strip()
+    if rec.is_file() and (recorded := rec.read_text().strip()):
+        return None if recorded == NO_POINTER else recorded
+    name = served_here()
     try:
-        rec.write_text(name + "\n")
+        rec.write_text(f"{name or NO_POINTER}\n")
     except OSError:
         pass
     return name
@@ -1129,6 +1153,9 @@ class TierRun:
     # by execute() for a fresh base; a re-entry keeps the prior STATE.json's
     # ("" for a batch recorded before rows carried it: never today's date).
     run_date: str = ""
+    # What the machine served when the batch began (_production_config), put
+    # back when it ends. Set by execute(); None: there was no pointer.
+    production_config: Optional[str] = None
     results: list[ArmResult] = field(default_factory=list)
     # Set when this run continues a paused one: {"config", "consumed_s",
     # "prior_elapsed_s"} (an extension adds the snapshot's "mission_id"; a
@@ -1401,7 +1428,7 @@ class TierRun:
         A server log already at `slog` is an earlier leg's (the arm was paused
         and resumed, or extended): it is kept beside the new one
         (_keep_earlier_leg), never written over."""
-        (ROOT / "llmvp" / "active_config.txt").write_text(config)
+        pointer_file().write_text(config)
         self._keep_earlier_leg(slog)
         with open(slog, "w") as fh:
             server = subprocess.Popen(
@@ -2278,6 +2305,9 @@ class TierRun:
         (self.base / "MANIFEST.txt").touch()
         if not self._claim_base():
             return 1
+        if self.leave_server_up and self.production_config is None:
+            self.log(f"REFUSED: {LEAVE_UP_REFUSAL}")
+            return 1
         self._adopt_prior_state()
         if not self._adopted:
             self.run_date = time.strftime("%Y-%m-%d")
@@ -2350,8 +2380,11 @@ class TierRun:
         paused = getattr(self, "_paused_state", None)
         self.log("\n=== pausing ===" if paused else "\n=== ending ===")
         self._stop_server()
-        prod = getattr(self, "production_config", None) or _production_config(self.base)
-        (ROOT / "llmvp" / "active_config.txt").write_text(prod)
+        prod = self.production_config
+        if prod is None:
+            pointer_file().unlink(missing_ok=True)
+        else:
+            pointer_file().write_text(prod)
         # A pause exists to free the machine for other work, so the server comes
         # down regardless of --leave-server-up.
         if self.leave_server_up and not paused:
@@ -2362,7 +2395,10 @@ class TierRun:
             else:
                 self.log(f"WARN {prod} did not come back up ({failed})")
         else:
-            self.log(f"server DOWN; active_config restored to {prod}")
+            self.log(
+                "server DOWN; active_config.txt "
+                + (f"restored to {prod}" if prod else "names no model, as it was found")
+            )
 
         self.log("\n=== SUMMARY ===")
         for r in self.results:
