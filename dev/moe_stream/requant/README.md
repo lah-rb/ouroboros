@@ -96,7 +96,7 @@ One group of the first plan raised at a time (set 1, against `kimi_attn_iq4_xs`)
 - **The shape a candidate is read in costs nothing:** the first plan with 28 layers on the CPU, as the Q8_0 part must be read, against every layer on the cards: +0.0004 ± 0.0018. So a candidate is scored in 6 minutes, where the reference and the control took 57 and 64.
 - **A public text can be one the model knows.** Kimi reads public llama.cpp source at a perplexity of 1.16 (public prose 2.38, an agent's work 8.65): that third of set 1 tells candidates apart poorly, and set 2 was made for it. The two sets rank the candidates alike.
 - **End tokens:** every end of turn is kept by every candidate. The close most of them miss is one the Q8_0 part itself gave 0.264 (the candidates 0.20 to 0.29); all-IQ4_XS also drops one it held at 0.58.
-- A candidate is built in 4 to 7 minutes on the CPU from `WORK/dense.gguf`.
+- A candidate is built in 4 to 7 minutes on the CPU from `WORK/dense.gguf`. **Only the served one is kept** (the operator, 2026-12-29): the other fourteen trunks are deleted, 535 GB, and each is `make_trunk.py` again with its type file, the Q8_0 trunk and the matrix, which lies with the pass's copies, the experts' counts and the calibration text in `/mnt/rockolmo/models/moe_stream/kimi-k3.1-pro-imatrix/`.
 
 Which part is served follows from the prompt block it leaves room for, at the full window of 114,688 (LLMVP's slot sweep on `kimi_mix-c`, split 52:48, both cards' links for prompts, no card slot, no member; a 4,096-token prompt, 256 generated, one run each, tok/s):
 
