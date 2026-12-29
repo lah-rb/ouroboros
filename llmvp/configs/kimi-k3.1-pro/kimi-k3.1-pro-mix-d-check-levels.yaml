@@ -1,0 +1,18 @@
+# A MEASUREMENT, NOT A SERVED MODEL (2026-12-29): the same with the head swap and the head padding ON, so that a request is served under
+# the head of the level it asks for. MEASURED that day: a stateless request and a session's first turn take their level's head whole and
+# it shows (reasoning tokens 0 / 56 / 129 / 134 at efforts 0 / 10 / 75 / 100, where the other arm reads 0 / 122 / 123 / 125). A LATER turn
+# at another level aborted the server on the bundle of that day (the tree's indexed hybrid memory takes no ranged copy); since the guard
+# of 2026-12-29 such a session keeps the head it started on. The pinned level heads cost a sequence of recurrent state each (443 MiB): at
+# 114,688 cells and a block of 2,048 the band did not fit beside the 36.4 GB part by onboarding.card_fit, hence the window here.
+extends: kimi-k3.1-pro-mix-d-check-plain
+model:
+  name: "kimi-k3.1-pro-mix-d-check-levels"
+  reasoning_head_swap: true
+  reasoning_head_padding: true
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d-check-levels.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run  # never: a measurement's shape

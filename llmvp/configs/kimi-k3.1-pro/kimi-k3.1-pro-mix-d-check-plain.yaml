@@ -1,0 +1,16 @@
+# A MEASUREMENT, NOT A SERVED MODEL (2026-12-29): the served part as its heads are today, at a window the level check's other arm fits
+# beside, and at a lean of 0.5 (a functional check: 1.55 tok/s for 0.95). No head states an effort here: the level a turn asks for
+# reaches its gate alone. MEASURED that day (greedy, one question): reasoning tokens 0 / 122 / 123 / 125 at efforts 0 / 10 / 75 / 100, so
+# low, high and max are one thing as served; kimi-k3.1-pro-mix-d-check-levels is the other arm.
+extends: kimi-k3.1-pro-mix-d
+model:
+  name: "kimi-k3.1-pro-mix-d-check-plain"
+  n_ctx: 32768
+  moe_stream_lean: 0.5
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d-check-plain.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run  # never: a measurement's shape
