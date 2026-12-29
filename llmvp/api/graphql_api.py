@@ -426,7 +426,8 @@ class HealthStatus:
     # 0, a stateless completion, a restricted seat that held no body), spliced
     # under a session's body, and the turns that kept their head, by reason:
     # a point that does not think on a gated family (option (b), the design),
-    # a head of another token length, no pinned head, a copy that did not
+    # a head of another token length, no pinned head, a cache that copies whole
+    # sequences only (no splice: Kimi K3.1's, 2026-12-29), a copy that did not
     # verify (the restricted profile's splice).
     reasoning_head_installs: int = 0
     reasoning_head_splices: int = 0
@@ -437,6 +438,7 @@ class HealthStatus:
     reasoning_head_kept_unequal_length: int = 0
     reasoning_head_kept_no_pin: int = 0
     reasoning_head_kept_no_band: int = 0
+    reasoning_head_kept_no_splice: int = 0
     reasoning_head_kept_copy_failed: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now: the PRIMARY's (2026-12-21: it was whichever loaded
@@ -1034,7 +1036,8 @@ class CompletionResponse:
     # while the turn ran (the reasoning head swap, model.reasoning_head_swap;
     # 2026-12-15). With the swap it is the turn's own point unless the turn
     # kept its head (a point that does not think on a gated family, a head of
-    # another length; health's reasoningHeadKept* say why); without it, the
+    # another length, a cache that takes no splice; health's
+    # reasoningHeadKept* say why); without it, the
     # default_effort's point. None on stateless completions and where the
     # backend cannot say.
     head_effort_point: Optional[int] = None
@@ -1683,6 +1686,7 @@ class Query:
                     "reasoning_head_kept_unequal_length",
                     "reasoning_head_kept_no_pin",
                     "reasoning_head_kept_no_band",
+                    "reasoning_head_kept_no_splice",
                     "reasoning_head_kept_copy_failed",
                 )
             },

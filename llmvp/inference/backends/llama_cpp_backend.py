@@ -103,6 +103,10 @@ class HeadKept(Enum):
     #: read their head either way. On any other cache: a value inside a native
     #: range, which is never pinned.
     NO_BAND = "no_band"
+    #: The cache copies whole sequences only (_copies_whole_sequences_only,
+    #: Kimi K3.1's): no other head can go under a body there, so a session
+    #: keeps the head its first turn installed (2026-12-29).
+    NO_SPLICE = "no_splice"
     #: The restricted profile's copy did not verify: the seat was left as it
     #: was, or scrubbed and replayed on the head it held
     #: (BatchedEngine.splice_stale_body_sync).
@@ -1130,7 +1134,8 @@ class LlamaCppBackend:
             # qwens) in the context. The reasoning band only with the head
             # swap, which the config refuses where the level does not live in
             # the head, and with it the stale-body splice's scratch (2026-12-15;
-            # their cost is logged at warmup, _log_reasoning_band).
+            # their cost is logged at warmup, _log_reasoning_band). No scratch
+            # where the cache takes no splice (_copies_whole_sequences_only).
             restricted = self.config.restricted_profile
             reserve = self._swa_reserve_ids(persona_names) if restricted else 0
             levels = self._reasoning_band_levels()
@@ -1149,7 +1154,9 @@ class LlamaCppBackend:
                 ),
                 swa_reserve=reserve,
                 spares=self._turn_spares(),
-                splice_scratch=restricted and bool(levels),
+                splice_scratch=restricted
+                and bool(levels)
+                and not self._copies_whole_sequences_only(),
             )
         return self._batched_map
 
@@ -1179,6 +1186,12 @@ class LlamaCppBackend:
         for its boot line."""
         if not self._reasoning_head_swap:
             return "no reasoning band"
+        if self._copies_whole_sequences_only():
+            return (
+                "reasoning band: a level's head installed whole for a stateless "
+                "request and at a session's first turn; a session keeps the head "
+                "it started on (this cache copies whole sequences only)"
+            )
         if not self._reads_level_heads():
             return (
                 "reasoning band: a level's head installed whole, swapped under "
@@ -1311,8 +1324,16 @@ class LlamaCppBackend:
         scratch (BatchedEngine._splice_stale_body, which asks the tree whether
         the copy can run and replays otherwise). On a bundle without the tail
         copy a session keeps the head it started on (HeadKept.NO_BAND).
-        2026-12-18, 2026-12-19."""
-        if not self._reasoning_head_swap or self._per_seq_window_streams():
+        2026-12-18, 2026-12-19.
+
+        Nor is a cache that copies whole sequences only
+        (_copies_whole_sequences_only, Kimi K3.1): it has the band, whose heads
+        go on whole, and nothing is ever spliced on it (2026-12-29)."""
+        if (
+            not self._reasoning_head_swap
+            or self._per_seq_window_streams()
+            or self._copies_whole_sequences_only()
+        ):
             return
         if not self._is_hybrid:
             why = (
@@ -1407,6 +1428,30 @@ class LlamaCppBackend:
         if cached is None:
             cached = self._header_arch() in self._PER_SEQ_WINDOW_STREAM_ARCHS
             self._per_seq_window_streams_cached = cached
+        return cached
+
+    # Architectures whose memory copies WHOLE sequences only: llama.cpp's
+    # llama_memory_hybrid_idx, the plain hybrid plus an indexer cache of pooled
+    # keys, asserts on any ranged seq_cp ("a shared cell holds a single pool
+    # grouping"). llama.cpp reports it as the plain hybrid (recurrent state, no
+    # window), so nothing but the architecture tells them apart: on 2026-12-29
+    # Kimi K3.1 Pro's first boot with the head swap passed every check and the
+    # first session to change level aborted the server
+    # (llama-memory-hybrid-idx.cpp, "partial seq_cp is not supported").
+    _WHOLE_SEQ_COPY_ARCHS = frozenset({"kimi-k31"})
+
+    def _copies_whole_sequences_only(self) -> bool:
+        """THE decision that this cache cannot splice (_WHOLE_SEQ_COPY_ARCHS):
+        no head goes under a session's body, so no splice scratch is planned
+        and a session keeps the head its first turn installed
+        (HeadKept.NO_SPLICE). The pinned band stays: its heads go on whole.
+        A tail copy for this memory class in the tree would lift it, as
+        DeepSeek-V4's did for its cache (llama_memory_seq_cp_tail_ok, which
+        answers false here today)."""
+        cached = getattr(self, "_copies_whole_sequences_only_cached", None)
+        if cached is None:
+            cached = self._header_arch() in self._WHOLE_SEQ_COPY_ARCHS
+            self._copies_whole_sequences_only_cached = cached
         return cached
 
     def _swa_reserve_ids(self, persona_names: list) -> int:
@@ -1948,7 +1993,7 @@ class LlamaCppBackend:
         ]
         if spares:
             self._log_turn_spares(primary, heads, seq_map.spare_seqs)
-        if seq_map.splice_scratch is not None:
+        if self.config.restricted_profile and seq_map.reasoning_seqs:
             self._log_reasoning_band(primary, heads, reasoning_heads, seq_map)
 
         gen_cfg = self.config.generation
@@ -2087,7 +2132,8 @@ class LlamaCppBackend:
     ) -> None:
         """The boot line of the restricted profile's reasoning band (2026-12-15,
         model.reasoning_head_swap): which ids, the heads pinned on them, and
-        what the band costs. Every id of the band, and the splice scratch, is
+        what the band costs. Every id of the band, and the splice scratch
+        where the cache takes a splice (_copies_whole_sequences_only), is
         a sequence the context holds a recurrent state for (llama.cpp sizes
         the recurrent memory by n_seq_max), measured as the spare band's is
         (_recurrent_state_size); their attention cells are the heads' tokens
@@ -2097,12 +2143,10 @@ class LlamaCppBackend:
         model sees it. A band whose heads did not pin (the pin failed:
         no swap this boot) is said so."""
         band = list(seq_map.reasoning_seqs.values())
-        n_states = len(band) + 1  # the band, and the scratch
-        ids = (
-            f"seqs {min(band)}-{max(band)} and scratch {seq_map.splice_scratch}"
-            if band
-            else f"scratch {seq_map.splice_scratch}"
-        )
+        n_states, ids = len(band), f"seqs {min(band)}-{max(band)}"
+        if seq_map.splice_scratch is not None:
+            n_states += 1
+            ids += f" and scratch {seq_map.splice_scratch}"
         pinned = (
             ", ".join(f"{h.name} {h.n_tokens} tok" for h in reasoning_heads.values())
             or "NONE pinned: no head swap this boot"
@@ -2855,11 +2899,16 @@ class LlamaCppBackend:
     def _keep_head(self, inst: Any, point: Any, why: HeadKept, detail: str) -> None:
         """A session turn keeps the head its seat holds instead of ``point``'s
         (HeadKept ``why``): counted (health's reasoning_head_kept_<why>),
-        logged with the reason (INFO for option (b) and for a model that pins
-        no level heads, which are the design; WARNING otherwise), and the one
+        logged with the reason (INFO for option (b), for a model that pins no
+        level heads and for a cache that takes no splice, which are the design;
+        WARNING otherwise), and the one
         edge (b) leaves warned (_warn_thinking_lost)."""
         self._h_reasoning_kept[why] += 1
-        by_design = why in (HeadKept.NOT_THINKING, HeadKept.NO_BAND)
+        by_design = why in (
+            HeadKept.NOT_THINKING,
+            HeadKept.NO_BAND,
+            HeadKept.NO_SPLICE,
+        )
         log.log(
             logging.INFO if by_design else logging.WARNING,
             "🧠 reasoning head kept for %s: %s; head %r stays (%s #%d)",
@@ -3014,7 +3063,10 @@ class LlamaCppBackend:
             state (§25(d): 4.8-8.3 logits off). A seat that holds no body
             takes the head whole (exact); a copy that does not verify leaves
             the seat on the head it held (HeadKept.COPY_FAILED), scrubbed if
-            the move failed, and its session replays on that head."""
+            the move failed, and its session replays on that head.
+          * a cache that copies whole sequences only (Kimi K3.1, 2026-12-29):
+            none. The session keeps the head it has (HeadKept.NO_SPLICE), a
+            seat that lost its cells included."""
         point = self._resolve_head(effort)
         if point is None:
             return False
@@ -3023,6 +3075,15 @@ class LlamaCppBackend:
         line = point.line
         cur = self._current_reasoning_line(inst)
         if line == cur:
+            return False
+        if self._copies_whole_sequences_only():
+            self._keep_head(
+                inst,
+                point,
+                HeadKept.NO_SPLICE,
+                "this cache copies whole sequences only, so no other head can go "
+                "under a session's body: the session keeps the head it has",
+            )
             return False
         head = self._head_for_point(inst, point)
         if head is None or (self._reads_level_heads() and not self._seq_cp_tail()):

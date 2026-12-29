@@ -361,6 +361,11 @@
 #     body shorter than the raw window takes the head whole and the session
 #     replays its history (exact). On a bundle without the copy a session
 #     keeps the head its first turn read (reasoning_head_kept_no_band).
+#     On a cache that copies whole sequences only (Kimi K3.1's, arch kimi-k31;
+#     2026-12-29) the band is pinned and there is no splice: a stateless request
+#     and a session's first turn take their level's head whole, and a session
+#     keeps that head whatever its later turns ask
+#     (reasoning_head_kept_no_splice). reasoning_head_padding buys nothing there.
 #   • snapshots: capture and HOT fork work everywhere; the COLD rebuild raises
 #     under batched.
 #

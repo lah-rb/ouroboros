@@ -1439,15 +1439,21 @@ def test_the_graphql_health_query_answers_every_swap_counter_with_its_value(
     assert result.data["health"] == {camel(key): n for key, n in counts.items()}
 
 
-def test_a_stateless_completion_installs_the_level_whole_and_puts_the_persona_back():
+@pytest.mark.parametrize("arch", ["inkling2", "kimi-k31"])
+def test_a_stateless_completion_installs_the_level_whole_and_puts_the_persona_back(
+    monkeypatch, arch
+):
     """A completion with an effort, on the restricted profile: the level's head
     forked onto the fresh seat for the request (exact), the persona head
-    forked back after it."""
+    forked back after it. Both are whole copies, so a cache that copies whole
+    sequences only serves it the same."""
     from inference.generate_options import GenerateOptions
 
     b = swap_backend()
+    monkeypatch.setattr(b, "_header_arch", lambda: arch)
     b._ready_event.set()
-    ctx, eng, seat = wired(b)
+    ctx = CellCtx(recurrent=True, whole_copies=arch == "kimi-k31")
+    ctx, eng, seat = wired(b, ctx)
     seen: list = []
 
     def submit(req):

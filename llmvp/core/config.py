@@ -867,7 +867,9 @@ class ModelConfig(_StrictSection):
     # band's cost). Refused at load where the level does not live in the head
     # (Config._refuse_a_head_swap_with_nothing_to_swap) and, once the model is
     # loaded, on a restricted cache without recurrent state or with a windowed
-    # attention cache (where the splice was never measured).
+    # attention cache (where the splice was never measured). A cache that
+    # copies whole sequences only (Kimi K3.1's, 2026-12-29) has the band and no
+    # splice: a session keeps the head its first turn installed.
     reasoning_head_swap: bool = False
     # HEADS OF ONE LENGTH (2026-12-28, formats/head_padding.py): every effort
     # point's head filled up to the longest with the family's own filler

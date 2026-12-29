@@ -54,7 +54,11 @@ it LOSES the body's recurrent state (pos_max after it is the head's end;
 §25(d): 4.8-8.3 logits off), and fork-b12625 refuses its next decode.
 The scratch is empty between control ops, which the decode thread runs one
 at a time, so one serves every seat and never meets a seat's spare (a turn
-checkpoint armed or taken later in the turn is untouched by it).
+checkpoint armed or taken later in the turn is untouched by it). A memory
+that copies whole sequences only (Kimi K3.1's, 2026-12-29: llama.cpp aborts
+on the second copy) has the band and no scratch, and is never spliced: a
+session keeps the head its first turn installed (the backend's
+_copies_whole_sequences_only).
 
 HEAD READ AND THE TAIL COPY (2026-12-19; a cache that keeps a stream per
 sequence, ``CacheProfile.seq_streams``: DeepSeek-V4's). Such a cache has no
@@ -248,8 +252,8 @@ class SeqMap:
     # The restricted profile's head-swap scratch (module doc, HEAD SWAP ON THE
     # RESTRICTED PROFILE): one sequence, empty between control ops, on which
     # the stale-body splice assembles [new head][body] before it moves onto
-    # the seat. None unless the backend plans a reasoning band there. One
-    # more recurrent state in the context.
+    # the seat. None unless the backend plans a reasoning band there, on a
+    # cache that takes the splice. One more recurrent state in the context.
     splice_scratch: Optional[int] = None
 
 
@@ -3754,7 +3758,8 @@ class BatchedEngine:
                 raise RuntimeError(
                     "the stale-body splice needs the seq map's splice scratch, "
                     "which the backend plans with the reasoning band "
-                    "(reasoning_head_swap on the restricted profile)"
+                    "(reasoning_head_swap on the restricted profile) unless the "
+                    "cache copies whole sequences only"
                 )
             if not head.pinned:
                 raise RuntimeError(
