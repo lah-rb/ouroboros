@@ -57,8 +57,8 @@ async def initialize_server_async(skip_knowledge: bool | None = None) -> None:
     """
     try:
         # First line of the boot record, because it is the one that says WHICH
-        # config this is. load_config runs at module import — before
-        # logging.basicConfig — so its own emission is swallowed; this is where
+        # config this is. The server loads its config before it calls
+        # logging.basicConfig, so load_config's own emission is swallowed; this is where
         # it actually reaches the log an operator reads.
         from core.config import describe_resolution
 

@@ -736,9 +736,9 @@ def worker(a) -> None:
             # swap_model points llmvp/active_config.txt at each target "so restarts agree with the swap"; this
             # harness is not a server, so the machine's pointer is put back whatever happens (2026-12-01: an
             # unrestored pointer left the dev checkout naming a scratch config, and LLMVP's tests loaded it)
-            from core.config import POINTER_FILE
+            from core.config import pointer_text, set_pointer
 
-            pointer = POINTER_FILE.read_text() if POINTER_FILE.exists() else None
+            pointer = pointer_text()
             try:
                 r1 = await swap_model(a.swap_to, session_manager=mgr)
                 mgr = None
@@ -758,8 +758,7 @@ def worker(a) -> None:
             except Exception as exc:  # noqa: BLE001
                 out["swap"] = {"error": f"{type(exc).__name__}: {exc}"}
             finally:
-                if pointer is not None:
-                    POINTER_FILE.write_text(pointer)
+                set_pointer(pointer)
             out["swap_vram_mib"] = marks
             backend = await _gb()
         await backend.shutdown()

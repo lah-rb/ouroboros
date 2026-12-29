@@ -2129,11 +2129,11 @@ class OuroTestBinding:
         return bool(model.token_is_eog(int(token)))
 
 
-# THE SUITE NEVER RUNS UNDER A CONFIG IT DID NOT CHOOSE. core.config loads the
-# operator's active config (active_config.txt) at import, and load_config
-# installs whatever it loads as the process config. So a test that installed
-# no config of its own ran under the model the operator was serving, or under
-# the last config an earlier test happened to load: its result could change
+# THE SUITE NEVER RUNS UNDER A CONFIG IT DID NOT CHOOSE. load_config installs
+# whatever it loads as the process config, and until 2026-12-29 core.config
+# loaded the operator's active config (active_config.txt) at import. So a test
+# that installed no config of its own ran under the model the operator was
+# serving, or under the last config an earlier test happened to load: its result could change
 # with the pointer or with test order, and with logging on by default its
 # completions were appended to the log directory of the checkout, which is the
 # operator's interaction log (found 2026-12-13: four records per run from
@@ -2142,6 +2142,14 @@ class OuroTestBinding:
 # (``installed_config``, ``set_config``, ``load_config``) and it lasts for
 # that test.
 set_config(make_config())
+
+
+@pytest.fixture(autouse=True)
+def the_pointer_is_the_tests_own(monkeypatch, tmp_path):
+    """No test reads or writes the machine's llmvp/active_config.txt: every
+    test starts on a machine that names no model (2026-12-29), and one that
+    wants a pointer writes this one."""
+    monkeypatch.setattr("core.config.POINTER_FILE", tmp_path / "active_config.txt")
 
 
 @pytest.fixture(autouse=True)

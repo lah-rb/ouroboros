@@ -132,8 +132,6 @@ WIRED_RECORDER = LLMVP / "core" / "wired_mem_recorder.py"
 #: (--pid-file: it samples that process and no other); written when a rung starts its server, removed when
 #: the probe stops it.
 RUNG_PID_FILE = "rung_server.pid"
-#: The pointer a fresh checkout ships: what a probe restores when it found none.
-SHIPPED_POINTER = LLMVP / "active_config.txt.example"
 
 # How far under the guard ceiling to open. The ceiling is calibrated to the
 # LOWEST usable fraction observed (0.871 of physical), so a rung computed at
@@ -325,7 +323,9 @@ def _port(config_name: str) -> int:
 def endpoint() -> str:
     """The GraphQL URL of the server the probe booted: localhost at the port
     the active config (the rung's, active_config.txt) serves on."""
-    name = (LLMVP / "active_config.txt").read_text().strip()
+    from core.config import pointer_text
+
+    name = (pointer_text() or "").strip()
     return f"http://localhost:{_port(name)}/graphql"
 
 
@@ -607,6 +607,7 @@ def set_n_ctx(path: Path, n: int) -> None:
 class Probe:
     def __init__(self, args):
         self.args = args
+        from core.config import pointer_text
         from core.wired_mem_recorder import RUNS
 
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -621,17 +622,13 @@ class Probe:
         # to boot the model under test, so the finally-block has to put
         # something back — and putting back a hardcoded constant silently
         # repoints the seat at a model the operator never chose. Observed
-        # 2026-09-20: a probe run left the pointer on the shipped default while the
+        # 2026-09-20: a probe run left the pointer on such a constant while the
         # operator's server had been on qwen3-next, which the next bounce
         # would have booted as the wrong model with no error anywhere.
-        try:
-            self.prev_pointer = (LLMVP / "active_config.txt").read_text().strip()
-        except OSError:
-            # No pointer file (fresh checkout) — the shipped default is the
-            # only honest thing to restore to.
-            self.prev_pointer = ""
-        if not self.prev_pointer:
-            self.prev_pointer = SHIPPED_POINTER.read_text().strip()
+        # None: there was no pointer, and the probe leaves none (until
+        # 2026-12-29 it left a "shipped default"; the operator: we ship none).
+        found = pointer_text()
+        self.prev_pointer = None if found is None else found.strip()
         # Same ceiling the guard enforces, read from the guard itself so the
         # probe and the thing it is refining can never drift apart.
         from inference.backends.llama_cpp_backend import _physical_memory_gb
@@ -723,6 +720,8 @@ class Probe:
         """Boot ``cfg`` at n_ctx ``n`` and generate. ``vision``: the model serves
         vision, so the rung also sends its vision request (first, so the text
         generations decode beside the encoder pool it builds)."""
+        from core.config import set_pointer
+
         t0 = time.time()
         self.log(f"  ── rung n_ctx={n}")
         self.stop_server()  # one the last rung left, if it raised before its stop
@@ -735,7 +734,7 @@ class Probe:
             )
         self.mark_wired()  # this rung's peak, not the run's
         set_n_ctx(cfg_path, n)
-        (LLMVP / "active_config.txt").write_text(cfg)
+        set_pointer(cfg)
         slog = self.base / f"{cfg}_{n}_server.log"
 
         env = {
@@ -1169,6 +1168,8 @@ class Probe:
             self.log(f"    config restored from {backup}")
 
     def run(self) -> int:
+        from core.config import set_pointer
+
         self.log(
             f"=== context ceiling probe · {len(self.args.configs)} models "
             f"· resolution {self.args.resolution} ==="
@@ -1206,8 +1207,15 @@ class Probe:
             if self.rec:
                 self.rec.terminate()
             self.stop_server()
-            (LLMVP / "active_config.txt").write_text(self.prev_pointer)
-            self.log(f"\nserver DOWN; active_config restored to {self.prev_pointer}")
+            set_pointer(self.prev_pointer)
+            self.log(
+                "\nserver DOWN; active_config.txt "
+                + (
+                    f"restored to {self.prev_pointer}"
+                    if self.prev_pointer
+                    else "names no model, as it was found"
+                )
+            )
 
         self.log("\n=== SUMMARY ===")
         for r in self.results:

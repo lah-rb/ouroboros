@@ -14,6 +14,7 @@ Usage:
 import argparse
 import sys
 from pathlib import Path
+from typing import Optional
 
 # Run as a script (`python preprocessing/cli.py`), the project root is not on
 # sys.path: put it there. ONLY then: imported (the preprocessing package imports
@@ -26,12 +27,19 @@ if __name__ == "__main__":
     sys.path.insert(0, str(PROJECT_ROOT))
 
 # Local imports (sys.path modified above to allow repo-relative imports)
-from core.config import get_config, init_config  # noqa: E402
+from core.config import (  # noqa: E402
+    NoActiveConfig,
+    init_config,
+    load_config,
+    refused,
+)
 from preprocessing.builder import build_and_write  # noqa: E402
 
 
-def main():
-    """Main CLI entry point. Builds + writes the per-model token cache.
+def main(config_path: Optional[Path] = None) -> int:
+    """Main CLI entry point. Builds + writes the per-model token cache, of the
+    config at ``config_path`` or else of the active one. (Until 2026-12-29 the
+    active config replaced the one ``--config`` had loaded.)
 
     The build itself (render, tokenize, budget-check, write) lives in
     ``preprocessing.builder`` so the backend can run the same path on
@@ -39,11 +47,7 @@ def main():
     front door plus the prefix breakdown.
     """
     try:
-        init_config()
-        config = get_config()
-
-        if config is None:
-            raise RuntimeError("Configuration could not be loaded – aborting.")
+        config = load_config(config_path) if config_path else init_config()
 
         build_and_write(config, emit=print)
 
@@ -56,6 +60,8 @@ def main():
         print(f"   Delimiter:   {renderer.delimiter_pattern()!r}")
         print("\n🚀 Assets ready. Launch with: uv run llmvp.py --backend")
 
+    except NoActiveConfig as why:
+        return refused(why)
     except Exception as exc:
         print(f"❌ Error during processing: {exc}")
         return 1
@@ -69,13 +75,8 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--config",
-        help="Path to configuration file (overrides default discovery)",
+        help="Path to configuration file (default: the one llmvp/active_config.txt names)",
     )
     args = parser.parse_args()
 
-    if args.config:
-        from core.config import load_config
-
-        load_config(Path(args.config))
-
-    exit(main())
+    sys.exit(main(Path(args.config) if args.config else None))

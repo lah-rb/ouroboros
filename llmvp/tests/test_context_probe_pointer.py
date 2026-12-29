@@ -16,12 +16,12 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import core.context_probe as cp  # noqa: E402
 import core.wired_mem_recorder as recorder  # noqa: E402
-
-SHIPPED = cp.SHIPPED_POINTER.read_text().strip()
 
 
 class _Args:
@@ -35,10 +35,11 @@ class _Args:
 def _probe_with_pointer(monkeypatch, tmp_path, pointer: str | None):
     """Build a Probe with ``active_config.txt`` set to ``pointer``.
 
-    LLMVP is a module-level Path, so redirecting it is what isolates the
-    test from the real checkout — the probe writes that file for real.
+    The probe writes that file for real, so the pointer's one location
+    (core.config POINTER_FILE) is under the test's directory.
     """
     monkeypatch.setattr(cp, "LLMVP", tmp_path)
+    monkeypatch.setattr("core.config.POINTER_FILE", tmp_path / "active_config.txt")
     monkeypatch.setattr(recorder, "RUNS", tmp_path / "runs")
     if pointer is not None:
         (tmp_path / "active_config.txt").write_text(pointer)
@@ -48,13 +49,16 @@ def _probe_with_pointer(monkeypatch, tmp_path, pointer: str | None):
 def test_reads_the_pointer_it_found(monkeypatch, tmp_path):
     probe = _probe_with_pointer(monkeypatch, tmp_path, "qwen3-next-80b-a3")
     assert probe.prev_pointer == "qwen3-next-80b-a3"
-    assert probe.prev_pointer != SHIPPED
 
 
-def test_a_run_puts_back_the_pointer_it_found(monkeypatch, tmp_path):
+@pytest.mark.parametrize("found", ["qwen3-next-80b-a3", "", None])
+def test_a_run_puts_back_the_pointer_it_found(monkeypatch, tmp_path, found):
     """The whole run: a rung repoints active_config.txt at the model under
-    test, and the run's finally-block puts back what was there before."""
-    probe = _probe_with_pointer(monkeypatch, tmp_path, "qwen3-next-80b-a3")
+    test, and the run's finally-block puts back what was there before. A probe
+    that found no pointer leaves none: until 2026-12-29 it wrote the name of a
+    "shipped default" there, a model nobody had chosen (the operator: "it
+    assumes we ship a model which we do not")."""
+    probe = _probe_with_pointer(monkeypatch, tmp_path, found)
     monkeypatch.setattr(cp, "WIRED_RECORDER", tmp_path / "no-recorder.py")
     monkeypatch.setattr(cp, "stop_started", lambda server, log: None)  # it signals
     pointer = tmp_path / "active_config.txt"
@@ -67,21 +71,10 @@ def test_a_run_puts_back_the_pointer_it_found(monkeypatch, tmp_path):
     probe.model = rung
     probe.write_back = probe.save = lambda *a: None
     probe.run()
-    assert pointer.read_text() == "qwen3-next-80b-a3"
+    assert (pointer.read_text() if pointer.exists() else None) == found
 
 
 def test_trailing_newline_is_not_part_of_the_name(monkeypatch, tmp_path):
     """The file is operator-edited, so it usually ends in a newline."""
     probe = _probe_with_pointer(monkeypatch, tmp_path, "gemma-4-31b\n")
     assert probe.prev_pointer == "gemma-4-31b"
-
-
-def test_missing_pointer_file_falls_back_to_production(monkeypatch, tmp_path):
-    """Fresh checkout: the shipped default is the only honest restore."""
-    probe = _probe_with_pointer(monkeypatch, tmp_path, None)
-    assert probe.prev_pointer == SHIPPED
-
-
-def test_empty_pointer_file_falls_back_to_production(monkeypatch, tmp_path):
-    probe = _probe_with_pointer(monkeypatch, tmp_path, "   \n")
-    assert probe.prev_pointer == SHIPPED

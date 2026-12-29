@@ -10,6 +10,7 @@ and global access patterns.
 import ipaddress
 import logging
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Dict, Iterable, List, Literal, Optional, Tuple, Union
@@ -2653,49 +2654,64 @@ def resolve_config_path(name: str, root: Optional[Path] = None) -> Optional[Path
 # The server rewrites the pointer on every swap and the tier runner rewrites it
 # per arm, so tracking it made every machine fight every other one — it blocked
 # three rebases in an afternoon once a second machine started pushing. It is
-# gitignored; this template is what a fresh clone gets, and a local edit to the
-# pointer is invisible to git by design.
-POINTER_TEMPLATE = BASE_DIR / "active_config.txt.example"
+# gitignored, and nothing stands in for it: until 2026-12-29 a tracked template
+# named a model that was used where there was no pointer, so that a fresh clone
+# would start without anyone reading an error. The operator overruled that the
+# same day: "it assumes we ship a model which we do not. This should be a polite
+# rejection instead of a loud fallback."
 
 
-def _read_pointer_file() -> Optional[Path]:
-    """Read the active configuration pointer, falling back to the template.
+class NoActiveConfig(Exception):
+    """This machine's pointer (POINTER_FILE) names no config, so a command that
+    serves the machine's model cannot go on. ``reason`` finishes the sentence
+    "llmvp/active_config.txt ..."; the message is the whole refusal, as the
+    command prints it (``refused``)."""
 
-    A fresh clone has no pointer (it is gitignored), and raising there would
-    mean the server cannot start until someone reads an error message. The
-    template ships a working default instead; a machine that wants another
-    model writes the real pointer and git never sees it.
-    """
-    for candidate in (POINTER_FILE, POINTER_TEMPLATE):
-        if not candidate.is_file():
-            continue
-        name = candidate.read_text(encoding="utf-8").strip()
-        if not name:
-            continue
-        if candidate is POINTER_TEMPLATE:
-            logging.getLogger(__name__).warning(
-                "No active_config.txt — falling back to the shipped default %r. "
-                "Write llmvp/active_config.txt to choose another model.",
-                name,
-            )
-        return resolve_config_path(name)
-    return None
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            "LLMVP does not know which model this machine serves: "
+            f"llmvp/active_config.txt {reason}.\n"
+            "To choose one, write the name of a config under llmvp/configs/ "
+            "into that file:\n"
+            "  echo NAME > llmvp/active_config.txt"
+        )
 
 
-def _default_config_path() -> Path:
-    """Determine the configuration file path using discovery rules."""
-    # Check pointer file
-    pointed = _read_pointer_file()
-    if pointed:
-        return pointed
+def refused(why: NoActiveConfig) -> int:
+    """Say a refusal on stderr; the exit code of the command that was refused."""
+    print(why, file=sys.stderr)
+    return 2
 
-    raise FileNotFoundError(
-        "\n🚨 No configuration file could be located.\n"
-        "Write llmvp/active_config.txt naming a file in ./configs/ "
-        "(it is gitignored — the value is per-machine).\n"
-        "llmvp/active_config.txt.example ships a working default and is "
-        "used automatically when the pointer is absent."
-    )
+
+def pointer_text() -> Optional[str]:
+    """The pointer file as it stands, None where there is none: what a command
+    that borrows the pointer keeps, to put back with ``set_pointer``."""
+    return POINTER_FILE.read_text(encoding="utf-8") if POINTER_FILE.is_file() else None
+
+
+def set_pointer(text: Optional[str]) -> None:
+    """Make the pointer file read ``text``; None: there is no pointer file."""
+    if text is None:
+        POINTER_FILE.unlink(missing_ok=True)
+    else:
+        POINTER_FILE.write_text(text, encoding="utf-8")
+
+
+def active_config_path() -> Path:
+    """The config this machine's pointer names. NoActiveConfig when there is no
+    pointer, it is empty, or no config answers to the name in it."""
+    text = pointer_text()
+    if text is None:
+        raise NoActiveConfig("does not exist")
+    name = text.strip()
+    if not name:
+        raise NoActiveConfig("is empty")
+    path = resolve_config_path(name)
+    if path is None:
+        raise NoActiveConfig(
+            f"names {name!r}, and no config under llmvp/configs/ answers to that name"
+        )
+    return path
 
 
 def section_fields(model_cls: type) -> dict:
@@ -3060,14 +3076,20 @@ def load_config(path: Optional[Path] = None) -> Config:
     Load configuration from YAML file.
 
     Args:
-        path: Optional explicit path to config file. If None, uses discovery.
+        path: The config file. None: the one this machine's pointer names.
 
     Returns:
         Config: The loaded and validated configuration object
+
+    Raises:
+        NoActiveConfig: no path was given and the pointer names no config
     """
     log = logging.getLogger("llm-mvp")
+    # Outside the try: a refusal is the command's whole message, not an error
+    # to log here as well.
+    cfg_path = path or active_config_path()
     try:
-        cfg_path = (path or _default_config_path()).expanduser().resolve()
+        cfg_path = cfg_path.expanduser().resolve()
         if not cfg_path.is_file():
             raise FileNotFoundError(f"Configuration file not found: {cfg_path}")
 
@@ -3078,8 +3100,8 @@ def load_config(path: Optional[Path] = None) -> Config:
         # the same lesson the RoPE overrides taught: a setting you cannot see
         # is a setting you cannot debug.
         #
-        # RECORDED, not just logged. init_config() runs at MODULE IMPORT, before
-        # the server calls logging.basicConfig, so a log call here reaches a
+        # RECORDED, not just logged. The server loads its config before it
+        # calls logging.basicConfig, so a log call here reaches a
         # handlerless logger at WARNING and is simply lost — the first live run
         # on an inherited config found exactly that. The startup path re-emits
         # this via describe_resolution() once logging exists.
@@ -3126,10 +3148,13 @@ def init_config() -> Config:
         Config: The loaded configuration object
 
     Raises:
+        NoActiveConfig: this machine's pointer names no config
         RuntimeError: If configuration loading fails
     """
     try:
         return load_config()
+    except NoActiveConfig:
+        raise
     except Exception as exc:
         logging.getLogger("llm-mvp").error(
             f"❌ Configuration initialization failed: {exc}"
@@ -3137,11 +3162,8 @@ def init_config() -> Config:
         raise RuntimeError(f"Configuration could not be loaded: {exc}")
 
 
-# Initialize configuration on module import
-try:
-    init_config()
-except Exception:  # pragma: no cover
-    logging.getLogger("llm-mvp").warning(
-        "⚠️ Configuration initialization deferred. "
-        "Call core.config.init_config() explicitly."
-    )
+# Importing this module loads no config. Until 2026-12-29 it called
+# init_config() here, so every tool that imports it asked which model the
+# machine serves, whether or not it needed one. The commands that serve that
+# model call init_config() (api/main.py, preprocessing/cli.py,
+# training/collect.py); every other one installs the config it was given.

@@ -9,7 +9,8 @@
 # Usage:
 #   - Copy this file and modify values for your deployment
 #   - Remove optional fields to use their defaults
-#   - Update active_config.txt to point to your config file
+#   - Write your config file's name into llmvp/active_config.txt (per machine,
+#     gitignored; without it the server refuses to start)
 #
 # UNKNOWN KEYS ARE REFUSED (2026-12-04, operator: "Unknown fields should be
 # generally refused if possible"). Every section — and the top level — fails

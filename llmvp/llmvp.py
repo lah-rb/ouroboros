@@ -42,7 +42,10 @@ def run_preprocessing():
         print("✅ Preprocessing completed successfully")
         return True
     except subprocess.CalledProcessError as e:
-        print(f"❌ Preprocessing failed: {e.stderr}")
+        if e.returncode == 2:  # refused (core.config.refused): its own words
+            print(e.stderr.strip(), file=sys.stderr)
+        else:
+            print(f"❌ Preprocessing failed: {e.stderr}")
         return False
 
 

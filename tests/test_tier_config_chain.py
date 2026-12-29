@@ -14,9 +14,7 @@ The agent keeps its own copy of LLMVP's resolver (runner.py says why it cannot
 import llmvp/core/config.py), so these tests hold the copy to LLMVP's own
 functions: on every live config, and on a catalog built to split the two.
 LLMVP's module is loaded here by its path; its resolver functions take the
-catalog root as a parameter. Importing it also runs LLMVP's init_config(),
-which reads the machine's active_config.txt and fails, logged and swallowed,
-in this venv (it validates through LLMVP's top-level `formats` package).
+catalog root as a parameter, and importing it loads no config.
 """
 
 from __future__ import annotations

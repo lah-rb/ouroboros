@@ -43,9 +43,9 @@ def world(tmp_path, monkeypatch):
     import core.config
 
     def _no_active_config():
-        raise FileNotFoundError("no active config in test")
+        raise core.config.NoActiveConfig("no active config in test")
 
-    monkeypatch.setattr(core.config, "_default_config_path", _no_active_config)
+    monkeypatch.setattr(core.config, "active_config_path", _no_active_config)
     return tmp_path, _config(tmp_path)
 
 

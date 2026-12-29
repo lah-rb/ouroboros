@@ -76,7 +76,7 @@ def catalog(tmp_path, monkeypatch):
     pointer.write_text("alpha\n")
 
     monkeypatch.setattr(model_registry, "CONFIGS_DIR", configs)
-    monkeypatch.setattr(model_registry, "POINTER_FILE", pointer)
+    monkeypatch.setattr("core.config.POINTER_FILE", pointer)
     return SimpleNamespace(dir=configs, pointer=pointer, gguf=gguf)
 
 

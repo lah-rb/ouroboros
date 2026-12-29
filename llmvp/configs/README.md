@@ -112,8 +112,10 @@ both, and none of them edits a shared yaml; what differs beyond them is a
 variant (below):
 
 - **`active_config.txt`** (gitignored) — which config the server boots. Per
-  machine by construction; the tracked `active_config.txt.example` is the
-  fallback. Tracking it once cost three rebases in an afternoon.
+  machine by construction: it holds one line, a config's name, and where it is
+  missing whatever would serve the machine's model refuses and says so
+  (2026-12-29; no model is shipped, so none is assumed). Tracking it once cost
+  three rebases in an afternoon.
 
 - **`LLMVP_MODELS_ROOT`** — the models directory on THIS host. A `model.path`
   or `model.mmproj_path` that does not exist as written is re-rooted onto

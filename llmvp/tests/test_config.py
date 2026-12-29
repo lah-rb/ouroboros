@@ -4,15 +4,12 @@ Unit tests for core/config.py and formats/ modules.
 
 import pytest
 from pathlib import Path
-from unittest.mock import patch
 import yaml
 import tempfile
 
 from core.config import (
     ModelConfig,
     Config,
-    _read_pointer_file,
-    _default_config_path,
     load_config,
     get_config,
     set_config,
@@ -33,33 +30,6 @@ def test_model_config_requires_family():
             seed=-1,
             verbose=False,
         )
-
-
-# ── Config Discovery Tests ─────────────────────────────────────────
-
-
-def test_read_pointer_file_no_file():
-    """Test _read_pointer_file when pointer file doesn't exist."""
-    with patch.object(Path, "is_file", return_value=False):
-        result = _read_pointer_file()
-        assert result is None
-
-
-def test_read_pointer_file_empty():
-    """Test _read_pointer_file with empty content."""
-    with (
-        patch.object(Path, "is_file", return_value=True),
-        patch.object(Path, "read_text", return_value=""),
-    ):
-        result = _read_pointer_file()
-        assert result is None
-
-
-def test_default_config_path_no_pointer():
-    """Test _default_config_path when no pointer file exists."""
-    with patch.object(Path, "is_file", return_value=False):
-        with pytest.raises(FileNotFoundError, match="No configuration file"):
-            _default_config_path()
 
 
 # ── Integration Tests ──────────────────────────────────────────────

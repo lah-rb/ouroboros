@@ -188,7 +188,7 @@ class TestRegistry:
         import core.model_registry as reg
 
         pointer = configs.parent / "active_config.txt"
-        monkeypatch.setattr(reg, "POINTER_FILE", pointer)
+        monkeypatch.setattr("core.config.POINTER_FILE", pointer)
         for text, want in (
             ("fam/fam-big", "fam-big"),
             ("fam", "fam"),

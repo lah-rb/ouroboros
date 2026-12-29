@@ -370,8 +370,10 @@ def test_a_server_that_exits_at_startup_is_reported_and_leaves_no_pid_file(
 # ── --restart waits on its own server, never on a name ─────────────────────
 
 
-def _no_restart_log(monkeypatch):
-    """The relaunch's log (/tmp/llmvp_restart.log) is not opened for real."""
+def _restartable(monkeypatch):
+    """This machine names a model (a restart is refused where none is named),
+    and the relaunch's log (/tmp/llmvp_restart.log) is not opened for real."""
+    monkeypatch.setattr(main, "active_config_path", lambda: "a-model.yaml")
     real = open
 
     def opener(path, *a, **k):
@@ -412,7 +414,7 @@ def test_restart_waits_on_the_pid_file_server_and_not_on_a_name(monkeypatch, pid
     monkeypatch.setattr(
         main.subprocess, "Popen", lambda cmd, **kw: relaunched.append(cmd)
     )
-    _no_restart_log(monkeypatch)
+    _restartable(monkeypatch)
 
     assert main.restart_background_server(purge=False) == 0
     assert [a for a in ran if a[0] == "pgrep"] == []
@@ -431,6 +433,6 @@ def test_restart_with_no_background_server_waits_on_nothing(monkeypatch, pid_fil
     )
     monkeypatch.setattr(main.time, "sleep", lambda s: None)
     monkeypatch.setattr(main.subprocess, "Popen", lambda cmd, **kw: None)
-    _no_restart_log(monkeypatch)
+    _restartable(monkeypatch)
     assert main.restart_background_server(purge=False) == 0
     assert [a[-1] for a in ran] == ["--stop"]

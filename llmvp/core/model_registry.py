@@ -20,9 +20,10 @@ from typing import List, Optional
 from core.config import (
     CONFIGS_DIR,
     DOC_ONLY_KEYS,
-    POINTER_FILE,
     RemoteModelConfig,
+    pointer_text,
     resolve_config_path,
+    set_pointer,
 )
 
 # reference.yaml and boss/boss_reference.yaml are annotated documentation, not
@@ -70,9 +71,7 @@ class ModelEntry:
 
 def active_name() -> Optional[str]:
     """The active config's registry name, from the startup pointer file."""
-    if not POINTER_FILE.is_file():
-        return None
-    raw = POINTER_FILE.read_text(encoding="utf-8").strip()
+    raw = (pointer_text() or "").strip()
     if not raw:
         return None
     name = raw.removesuffix(".yaml").removesuffix(".yml")
@@ -87,7 +86,7 @@ def active_name() -> Optional[str]:
 
 def write_pointer(name: str) -> None:
     """Point active_config.txt at ``name`` so restarts agree with the swap."""
-    POINTER_FILE.write_text(f"{name}\n", encoding="utf-8")
+    set_pointer(f"{name}\n")
 
 
 def resolve(name: str) -> Path:

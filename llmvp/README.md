@@ -44,8 +44,9 @@ uv sync
 1. **Set up your configuration**:
    - Download a local LLM model using huggingface, `gemma3-1b` for example
    - Create a configuration file for the model in the `./configs` directory
-   - Edit `active_config.txt` in the project root
-   - Add the name of your config file (`gemma3-1b`). This points to `./configs/gemma3-1b.yaml`
+   - Write the name of your config file (`gemma3-1b`) into `active_config.txt` in the project root. This points to
+     `./configs/gemma3-1b.yaml`. The file is this machine's own (gitignored) and no model is chosen without it: the
+     server, `--prep` and `--collect-training` refuse until it names one
 
 2. **Prepare static context** (if using a static knowledge base):
 ```bash

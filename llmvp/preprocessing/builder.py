@@ -123,9 +123,9 @@ def static_input_paths(config, persona: str = "default") -> list[Path]:
     if knowledge_dir.is_dir():
         paths.extend(p for p in knowledge_dir.rglob("*") if p.is_file())
     try:
-        from core.config import _default_config_path
+        from core.config import active_config_path
 
-        paths.append(_default_config_path())
+        paths.append(active_config_path())
     except Exception:
         # Config path is best-effort; SOUL.md + knowledge are the inputs
         # that matter most and are always checked.

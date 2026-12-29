@@ -25,7 +25,13 @@ import urllib.request
 import psutil
 
 # Local imports
-from core.config import get_config, init_config
+from core.config import (
+    NoActiveConfig,
+    active_config_path,
+    get_config,
+    init_config,
+    refused,
+)
 
 # Constants for background process management
 PID_FILE = "/tmp/llmvp.pid"
@@ -281,13 +287,18 @@ def restart_background_server(purge: bool = True) -> int:
     exit, then --backend relaunched detached. A FULL process teardown clears
     accumulated system/memory state the in-process refresh can't (the ~weights
     + creep), for periodic maintenance or A/B-ing a restart against the
-    refresh. Needs no config: the relaunch loads it.
+    refresh. The relaunch loads the config; where this machine's pointer names
+    none the restart is refused before the stop, so a server that is up stays up.
 
     ``purge`` (off with --no-purge): flush the OS file cache before the
     relaunch, so it is a COLD load. Without it the freed weights sit in the
     page cache and the new process re-reads them straight back ("dump to cache
     then jump right back") -- not a clean break. Best-effort; needs the scoped
     NOPASSWD sudoers for /usr/sbin/purge."""
+    try:
+        active_config_path()
+    except NoActiveConfig as why:
+        return refused(why)
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     me = os.path.join(here, "llmvp.py")
     # The server --stop stops is PID_FILE's: read it before the stop removes the
@@ -472,18 +483,7 @@ def main():
     tool = _config_tools(sys.argv[1:])
     if tool is not None:
         return tool
-    # Initialize configuration first
-    try:
-        config = init_config()
-    except Exception as exc:
-        raise RuntimeError(f"Configuration initialization failed: {exc}")
-
-    # Set up logging
     log = logging.getLogger("llm-mvp")
-    logging.basicConfig(
-        level=getattr(logging, (config.app.log_level if config else "INFO").upper()),
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
 
     parser = argparse.ArgumentParser(
         description="LLMvp Server - GraphQL API with optional OpenAI compatibility shim"
@@ -560,15 +560,34 @@ def main():
     args = parser.parse_args()
     declare_rung(args.probe_rung)
 
+    # The active config is loaded only for what serves it. --stop finds its
+    # server by the pid file and --probe-context names its own configs, so
+    # neither asks which model this machine serves (2026-12-29; until then it
+    # was loaded before the command line was read).
+    named_probe = bool(args.probe_context) and args.probe_context != "active"
+    config = None
+    if not (named_probe or args.stop):
+        try:
+            config = init_config()
+        except NoActiveConfig as why:
+            return refused(why)
+        except Exception as exc:
+            raise RuntimeError(f"Configuration initialization failed: {exc}")
+
+    logging.basicConfig(
+        level=getattr(logging, (config.app.log_level if config else "INFO").upper()),
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+
     if args.probe_context:
         from argparse import Namespace
 
         from core.context_probe import Probe
 
         names = (
-            [config.model.name]
-            if args.probe_context == "active"
-            else [c.strip() for c in args.probe_context.split(",") if c.strip()]
+            [c.strip() for c in args.probe_context.split(",") if c.strip()]
+            if named_probe
+            else [config.model.name]
         )
         log.info("🔬 context-ceiling probe: %s", ", ".join(names))
         return Probe(

@@ -31,6 +31,9 @@ def collect() -> bool:
     """Run the suite against the configured server; True when every prompt was captured."""
     try:
         config = _config.init_config()
+    except _config.NoActiveConfig as why:
+        _config.refused(why)
+        return False
     except Exception as e:
         print(f"\u274c Failed to load config: {e}")
         return False
