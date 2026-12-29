@@ -730,6 +730,11 @@
 #   fit (`python -m onboarding.card_fit CONFIG` for a config as it stands). Kimi K3.1 Pro at 114,688 cells: the compute
 #   buffer is 0.8 GiB a card at 512, 3.2 at 2,048, 6.3 at 4,096; a card slot is 0.75. Beside a 33.5 GB always-on part
 #   5 slots, 2 and none that fit; 4,096 wants a 32,768 window, with 3. Beside a 38.4 GB one: 2, none and none.
+#   MEASURED 2026-12-29 on a 35.8 GB part, no card slot, both links (the speeds: S12 step 5): boots of 221 / 136 / 86 s
+#   at 512 / 1,024 / 2,048, the cards at 20.8 + 20.5 / 21.6 + 21.4 / 23.1 + 23.2 GiB after them. NOT PRICED by the fit
+#   tool: about 700 MiB on the card that holds the output, and a split whose shares the loader does not meet. Two points
+#   it allowed with 3 and 4 card slots ran out of memory on card 1 under 49:51; turn the split toward card 0 (52:48
+#   there, 51:49 for the 36.4 GB part) and read both cards after the first boot.
 # • Pick slots and context from the WORK. A tier arm's longest turn sets
 #   n_ctx: MiMo-V2.6-Pro's single-shot build turn ran ~100k tokens, so 12
 #   slots at 114,688.
@@ -907,9 +912,25 @@
 #    • `matrix.py clean` leaves out tensors whose input was exactly zero (four of MiMo's attention layers): they are
 #      quantised as without a matrix.
 #    • Beside the matrix it writes <matrix>.experts.tsv, the experts' use counts: a first placement for M4.
+#    • AN ALWAYS-ON PART THE CARDS DO NOT HOLD (Kimi K3.1 Pro, 62.4 GB at Q8_0; 2026-12-28): the pass is the CPU's, not the
+#      cards'. One thread evaluates the CPU layers' experts for a prompt, about 15 ms a token a layer, and a larger block
+#      takes more layers off the cards, so the block is the one that keeps most layers on them: 2,048 on Kimi (0.51 s a
+#      token with 28 of 94 layers on the CPU; 8,192 did not end its first chunk in an hour). 24,576 tokens took 3 h 41 min.
+#      Keep the CPU clear beside it: quantiser runs cost it 13 %.
+#    • IS IT SETTLED. A pass that long keeps copies (`bench.py --save-every 2`), and `matrix.py trend DIR` reads them while
+#      it runs: what each step of text still moved, the added text as a matrix of its own (flat = noise, rising = another
+#      kind of text), and two halves that share no text. The decision is `matrix.py regret`: quantise one type file with
+#      each half's matrix (`matrix.py halves`) and with none, and hold what a half's noise costs (REGRET) beside what a
+#      matrix buys (GAIN). The rule, written before Kimi's result: EXTEND THE PASS if REGRET's median is over 2 % or its
+#      90th percentile over a fifth of GAIN's median. Kimi at 12,288 tokens a half: GAIN 14.9 %, REGRET 0.033 % and
+#      0.46 %; halves 4.2 % apart in the median. Extend where it fails; time is the cheaper side (the operator).
 # 3. THE TYPES, BY ROLE. The first line of a type file keeps every expert (`_exps\.weight=mxfp4`, whatever type the
 #    model's have); then the attention, then the rest (requant/types/). EMBEDDINGS AND HEAD STAY AT Q6_K OR BETTER: at
 #    Q4_K they cost MiMo 1.0 ± 0.4 % of perplexity by themselves, and the matrix does not cover them.
+#    WHERE 4 BITS COST MORE THAN ON MiMo, FIND THE GROUP BEFORE ANOTHER QUANTISER: raise one group of tensors a candidate
+#    and score each (a candidate is 4 to 7 minutes of CPU, a score 6 minutes of cards). Kimi's first plan read +0.024 KLD
+#    where MiMo's read +0.013; its 24 MLA attention layers, 9 % of the part, held half of that, its KDA mixers none (they
+#    are served at IQ3_S), its shared experts +0.003 to +0.005 at Q5_K and +0.011 to +0.020 at IQ4_XS.
 #    `make_trunk.py` writes a candidate as a trunk beside the existing pack (S2): 12 to 18 GB each.
 # 4. THE SCORES. `bench.py ... --trunks WORK answers ref control score:<name> ...`, then `table.py DIR`. The control is
 #    the original read once more with a harmless change. An arm costs what it reads ABOVE THE CONTROL, paired chunk by
@@ -924,8 +945,19 @@
 #    So: down to 4 bits nothing shows in the perplexity and a little does in the KLD (least at Q6_K), the matrix takes 38
 #    to 58 % off that excess and costs nothing at run time, and 3.4 bits always show. ik_llama.cpp's K types lie on the
 #    same curve, 0.2 to 0.3 bit better: under one slot on MiMo, so no port.
+#    • SCORE ON TEXT THE MODEL CANNOT HAVE SEEN beside the held-out kinds of the pass: Kimi reads public llama.cpp source
+#      at a perplexity of 1.16, which tells candidates apart poorly. Its second set is this repository's code and an
+#      agent run's reasoning and answers without their prompts.
+#    • WHERE THE Q8_0 PART NEEDS LAYERS ON THE CPU, only the reference and the control are read that way (Kimi: 57 and 64
+#      minutes). The candidates fit the cards and are read there, 6 minutes each: the shape costs +0.0004 ± 0.0018 KLD.
+#    • Kimi's ten candidates on both sets, and what each group costs: requant/README.md.
 # 5. THE SPEED (S6's sweep on the candidate): Q5_K + matrix 2.69 tok/s exact and 4.50 at lean 0.5, IQ4_XS + matrix 2.74
 #    and 4.67, against 2.49 and 3.94.
+#    WITH THE EXPERTS IN TIERS (S5c) the part's size buys the PROMPT BLOCK, not slots: the compute buffer doubles with
+#    the block, and generation does not move with it. Kimi at 114,688, both links (`--slot-sweep --ubatch --ctx`):
+#    prompts at 10.0 / 17.4 / 30.7 tok/s exact at 512 / 1,024 / 2,048 (52.7 at 4,096 with a window of 32,768), generation
+#    0.96 exact and 1.6 at lean 0.5 at each. A 36.4 GB part fits 2,048, a 40.0 GB part 1,024; the smaller is served, for
+#    0.004 to 0.005 KLD.
 # 6. THE CHOSEN ONE BECOMES A MODEL OF ITS OWN:
 #      .venv/bin/python ../dev/moe_stream/split/variant.py --source <gguf dir> --trunk <WORK/name> --out <new gguf dir>
 #    It symlinks the parts that hold no always-on tensor, writes the rest new and reads them back (MiMo: 108 s, one part
