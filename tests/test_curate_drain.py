@@ -1020,18 +1020,26 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
         clear_curate_state()
 
 
-def test_provenance_names_the_lane_domain_model_not_the_local_config():
+@pytest.mark.parametrize("pointer, local", [("fam/a\n", "a"), (None, "unknown")])
+def test_provenance_names_the_lane_domain_model_not_the_local_config(
+    tmp_path, monkeypatch, pointer, local
+):
     """Every pack a remote lane produced was stamped with the LOCAL server's
-    active config. The stamp must name the model that actually ran."""
-    from agent.actions.curate_doc import _active_text_model, provenance_model
+    active config. The stamp must name the model that actually ran, and where
+    the machine names none the stamp is "unknown", never a model's name."""
+    from agent.actions import curate_doc
+    from agent.actions.curate_doc import provenance_model
+
+    (tmp_path / "llmvp").mkdir()
+    if pointer:
+        (tmp_path / "llmvp" / "active_config.txt").write_text(pointer)
+    monkeypatch.setattr(curate_doc, "_repo_root", lambda: str(tmp_path))
 
     remote = _LaneFx("curate_remote", {"curate_remote": {"model": "qwen3-next-80b-a3"}})
     assert provenance_model(remote) == "qwen3-next-80b-a3"
-    assert provenance_model(_LaneFx()) == _active_text_model()
+    assert provenance_model(_LaneFx()) == local
     # a domain with no model declared falls back rather than stamping ""
-    assert provenance_model(_LaneFx("curate_remote", {"curate_remote": {}})) == (
-        _active_text_model()
-    )
+    assert provenance_model(_LaneFx("curate_remote", {"curate_remote": {}})) == local
 
 
 # ── Windowed packing is THE pack path ────────────────────────────────

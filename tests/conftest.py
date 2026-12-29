@@ -564,6 +564,17 @@ PRODUCTION_TIER_ROOTS = _production_tier_roots()
 
 
 @pytest.fixture(autouse=True)
+def _provenance_reads_no_machines_pointer(monkeypatch, tmp_path_factory):
+    """A pack is stamped with the model llmvp/active_config.txt names
+    (agent/actions/curate_doc.py). That file is the machine's own, so a test
+    starts where there is none (2026-12-29)."""
+    from agent.actions import curate_doc
+
+    nowhere = tmp_path_factory.getbasetemp() / "no_llmvp_here"
+    monkeypatch.setattr(curate_doc, "_repo_root", lambda: str(nowhere))
+
+
+@pytest.fixture(autouse=True)
 def _tier_workspaces_under_tmp(monkeypatch, tmp_path_factory, request):
     """No test resolves a tier arm's workspace in the operator's runs
     directory: a fresh arm starts by removing its workspace, and a resumed
