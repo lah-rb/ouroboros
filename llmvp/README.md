@@ -64,10 +64,10 @@ uv run llmvp.py --backend
 
 The `--backend` flag starts the server in the background and waits for the Llama pool to be fully warmed up before releasing the terminal:
 ```
-lah-rb@lahrbsMacStudio llmvp % uv run llmvp.py --backend
+llmvp % uv run llmvp.py --backend
 ✅ Server started in background (PID: 84271)
 ✅ Llama pool ready (1 instance(s))
-lah-rb@lahrbsMacStudio llmvp %
+llmvp %
 ```
 
 ### Updating more than one machine
