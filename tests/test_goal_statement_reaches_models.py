@@ -191,6 +191,7 @@ def test_the_charter_author_evaluator_and_check_derivation_read_it(guided):
             "eval_session_tail": "(transcript)",
             "terminal_output": "(transcript)",
             "session_tail": "(transcript)",
+            "interaction_brief": "Project: x",
         },
         "meta": {},
     }

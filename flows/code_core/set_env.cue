@@ -48,11 +48,12 @@ set_env: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "json_document"
 				sections: [
-					{type: "role", template:        "personas/env_detector"},
-					{type: "evidence", template:    "set_env/project_scan"},
-					{type: "problem", ref:          {$ref: "input.target_file_path"}, title: "Target file"},
-					{type: "instruction", template: "set_env/detect_tooling_rules"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/env_detector", required: true},
+					{type: "evidence", template:    "set_env/project_scan", required: true},
+					{type: "problem", ref:          {$ref: "input.target_file_path"}, title: "Target file",
+						absent_means: "the caller asks about the whole project, not one file (project_ops)"},
+					{type: "instruction", template: "set_env/detect_tooling_rules", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					schema_id: "validation_env_config"

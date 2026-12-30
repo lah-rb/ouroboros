@@ -47,8 +47,8 @@ patch: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["file_path", "file_content", "symbol_table", "target_symbol", "flow_directive"]
-		optional: ["mode", "file_context", "working_directory", "validation_errors", "change_spec", "related_symbols"]
+		required: ["file_path", "file_content", "symbol_table", "target_symbol", "flow_directive", "change_spec"]
+		optional: ["mode", "file_context", "working_directory", "validation_errors", "related_symbols"]
 	}
 
 	defaults: config: temperature: "t*0.6"
@@ -164,7 +164,7 @@ patch: #FlowDefinition & {
 				config: effort: 75
 				response_shape: "code"
 				sections: [
-					{type: "role", template:       "personas/code_author"},
+					{type: "role", template:       "personas/code_author", required: true},
 					// Diagnose's prescription — what must change. Before
 					// Phase A+ this was absent and the model saw the
 					// existing symbol body with no indication of what
@@ -174,19 +174,19 @@ patch: #FlowDefinition & {
 					// exact fix in change_spec, cycle 10's rewrite then
 					// regurgitated the unchanged broken body because
 					// the prompt never surfaced the prescription.
-					// required=true so the section renders with empty
-					// content rather than being silently dropped when
-					// the Ref resolves empty — that empty header line
-					// itself is a cue the model missed guidance, and
-					// it's better to fix the upstream wiring than to
-					// ship a rewrite with a silently omitted directive.
+					// Required for that reason: a rewrite with no
+					// prescription fails here, where the missing wiring
+					// upstream is seen. (Until 2026-12-30 the mark only
+					// kept the heading, over nothing.)
 					{type: "problem", template: "patch/change_spec", title: "What must change", required: true},
-					{type: "target_entity", ref:   {$ref: "context.current_symbol"}, title: "Current symbol"},
+					{type: "target_entity", ref:   {$ref: "context.current_symbol"}, title: "Current symbol", required: true},
 					// Dynamic template selection — pre_compute emits the
 					// appropriate template ID for class vs function based
-					// on current_symbol.kind.
-					{type: "instruction", template: {$ref: "context.kind_instruction_template"}},
-					{type: "envelope"},
+					// on current_symbol.kind. Required: in the b75 run the
+					// pre_compute never fired, and every rewrite went out
+					// with this section dropped and no word of it.
+					{type: "instruction", template: {$ref: "context.kind_instruction_template"}, required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					language: "python"
@@ -376,10 +376,11 @@ patch: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "prose"
 				sections: [
-					{type: "role", template:        "personas/code_author"},
-					{type: "problem", template:     "patch/bail_capture_context"},
-					{type: "instruction", template: "patch/bail_capture_instruction"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/code_author", required: true},
+					{type: "problem", template:     "patch/bail_capture_context", required: true},
+					{type: "instruction", template: "patch/bail_capture_instruction", required: true},
+					{type: "envelope",
+						absent_means: "a prose answer has no format to state, so the renderer adds no envelope"},
 				]
 				response: {}
 				transitions: {

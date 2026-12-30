@@ -39,9 +39,10 @@ create: #FlowDefinition & {
 	// No projections — receives file_context from parent file_ops via input
 
 	input: {
-		required: ["mission_id", "goal_id", "target_file_path", "flow_directive"]
+		// file_context carries the objective and the architecture, which the
+		// prompt cannot go without.
+		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "file_context"]
 		optional: [
-			"file_context",
 			"prompt_variant", // "test_generation" or empty for default
 		]
 	}
@@ -74,15 +75,17 @@ create: #FlowDefinition & {
 		// named no item, effect or monster behaviour, looped for 325
 		// minutes (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-05.md
 		// §1–3). The objective comes before the per-file task, so every
-		// create of a mission shares it as a prompt prefix.
+		// create of a mission shares it as a prompt prefix. It is required
+		// for that run's sake: a create without it fails.
 		let _pre_instruction_sections = [
-			{type: "role", template:          "personas/code_author"},
-			{type: "problem", ref:            {$ref: "context.objective_brief"}, title: "Project objective"},
-			{type: "problem", template:       "create_file/task"},
-			{type: "target_entity", ref:      {$ref: "input.target_file_path"}, title: "Target file"},
-			{type: "dependencies", template:  "create_file/dependencies"},
-			{type: "context_files", ref:      {$ref: "context.architecture_spec"}},
-			{type: "context_files", ref:      {$ref: "context.design_canon"}, title: "Design decisions"},
+			{type: "role", template:          "personas/code_author", required: true},
+			{type: "problem", ref:            {$ref: "context.objective_brief"}, title: "Project objective", required: true},
+			{type: "problem", template:       "create_file/task", required: true},
+			{type: "target_entity", ref:      {$ref: "input.target_file_path"}, title: "Target file", required: true},
+			{type: "dependencies", template:  "create_file/dependencies", required: true},
+			{type: "context_files", ref:      {$ref: "context.architecture_spec"}, required: true},
+			{type: "context_files", ref:      {$ref: "context.design_canon"}, title: "Design decisions",
+				absent_means: "the design recorded no architecture notes and no content brief"},
 		]
 
 		let _generate_step = {
@@ -122,8 +125,8 @@ create: #FlowDefinition & {
 			turn: sections: list.Concat([
 				_pre_instruction_sections,
 				[
-					{type: "instruction", template: "create_file/generate_content_instruction"},
-					{type: "envelope"},
+					{type: "instruction", template: "create_file/generate_content_instruction", required: true},
+					{type: "envelope", required: true},
 				],
 			])
 		}
@@ -133,8 +136,8 @@ create: #FlowDefinition & {
 			turn: sections: list.Concat([
 				_pre_instruction_sections,
 				[
-					{type: "instruction", template: "create_file/generate_tests_instruction"},
-					{type: "envelope"},
+					{type: "instruction", template: "create_file/generate_tests_instruction", required: true},
+					{type: "envelope", required: true},
 				],
 			])
 		}

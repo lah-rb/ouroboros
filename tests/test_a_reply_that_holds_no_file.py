@@ -109,7 +109,7 @@ def _run(flow: str, reply: str, path: str, content: str, **inputs):
                 "target_file_path": path,
                 "file_content": content,
                 "symbol_table": _build_symbol_table("m.py", TWO),
-                "file_context": {},
+                "file_context": {"target_file": path, "objective": "A package."},
                 **inputs,
             },
             action_registry=build_action_registry(),

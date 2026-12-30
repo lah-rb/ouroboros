@@ -246,10 +246,10 @@ diagnose_issue: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template:        "personas/diagnose_issue"},
-					{type: "instruction", template: "diagnose_issue/investigate_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/diagnose_issue", required: true},
+					{type: "instruction", template: "diagnose_issue/investigate_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {
@@ -626,10 +626,10 @@ diagnose_issue: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template:        "personas/diagnose_issue"},
-					{type: "instruction", template: "diagnose_issue/author_prepare_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/diagnose_issue", required: true},
+					{type: "instruction", template: "diagnose_issue/author_prepare_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {

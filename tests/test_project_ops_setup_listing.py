@@ -70,7 +70,7 @@ def test_markdown_files_get_the_four_backtick_fence(real_turn_renderer):
         _plan_setup().turn,
         namespaces={
             "input": {"setup_focus": ""},
-            "context": {"project_listing": "- main.py", "setup_brief": ""},
+            "context": {"project_listing": "- main.py", "setup_brief": "Project: x"},
             "meta": {},
         },
     )

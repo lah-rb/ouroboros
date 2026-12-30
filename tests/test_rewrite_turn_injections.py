@@ -159,6 +159,7 @@ async def test_wrapper_turns_send_the_relative_temperature(step_name):
     ).model_copy(
         update={
             "turn": step.turn,
+            "inputs": {"change_spec": "Return the total."},
             "config": {**flow.defaults.config, **step.config},
             "meta": FlowMeta(flow_name="patch", step_id=step_name),
         }

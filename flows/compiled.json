@@ -9,7 +9,7 @@
       "answer": {
         "type": "string",
         "from": "context.answer",
-        "optional": false
+        "optional": true
       }
     },
     "projections": {},
@@ -69,20 +69,20 @@
             {
               "type": "role",
               "template": "personas/chat",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "chat/decide_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -353,15 +353,15 @@
             {
               "type": "instruction",
               "template": "classify/explore_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -760,20 +760,20 @@
             {
               "type": "evidence",
               "template": "run_in_terminal/session_state",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "polish_gate/consumer_interaction_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -1559,20 +1559,20 @@
             {
               "type": "role",
               "template": "personas/deep_search",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "deep_search/reflect_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -1903,20 +1903,20 @@
             {
               "type": "role",
               "template": "personas/escalation",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "escalate/work_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -2009,11 +2009,11 @@
             {
               "type": "instruction",
               "template": "escalate/propose_fix_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -2706,20 +2706,20 @@
             {
               "type": "evidence",
               "template": "run_in_terminal/session_state",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "run_in_terminal/plan_interaction_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -2827,11 +2827,11 @@
             {
               "type": "instruction",
               "template": "run_in_terminal/write_file_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -3974,7 +3974,7 @@
             {
               "type": "role",
               "template": "personas/research_planner",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -3982,7 +3982,7 @@
                 "$ref": "input.research_query"
               },
               "title": "Research question",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -3990,21 +3990,21 @@
                 "$ref": "input.research_context"
               },
               "title": "Background context",
-              "required": false
+              "absent_means": "no caller sends background: the design flows ask with the objective alone"
             },
             {
               "type": "instruction",
               "template": "research/plan_queries_guidance",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "literal": "Write at most 3 queries, most important first. Only the first 3 are searched and anything past them is dropped, so rank by how much the answer would change what gets built, and don't spend one on a question another query already covers.",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -4111,7 +4111,7 @@
             {
               "type": "role",
               "template": "personas/research_synthesizer",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -4119,7 +4119,7 @@
                 "$ref": "input.research_query"
               },
               "title": "Research question",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -4127,7 +4127,7 @@
                 "$ref": "input.research_context"
               },
               "title": "Background context",
-              "required": false
+              "absent_means": "no caller sends background: the design flows ask with the objective alone"
             },
             {
               "type": "evidence",
@@ -4135,16 +4135,16 @@
                 "$ref": "context.raw_search_results"
               },
               "title": "Search results",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "research/summarize_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -4303,21 +4303,21 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
               "template": "add_symbol/target_and_outline",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "add_symbol/generate_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -4549,28 +4549,28 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_structure/task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.batch_blueprint"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_structure/generate_all_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -5029,7 +5029,7 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -5037,23 +5037,23 @@
                 "$ref": "context.current_file"
               },
               "title": "File to write now",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.binding_vocabulary"
               },
-              "required": false
+              "absent_means": "the design declares no contract and no earlier file is on disk, so there is no name to bind to"
             },
             {
               "type": "instruction",
               "template": "build_structure/session_file_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -5175,7 +5175,7 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -5183,23 +5183,23 @@
                 "$ref": "context.violations"
               },
               "title": "What the check found",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.binding_vocabulary"
               },
-              "required": false
+              "absent_means": "the design declares no contract and no earlier file is on disk, so there is no name to bind to"
             },
             {
               "type": "instruction",
               "template": "build_structure/session_repair_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -5408,10 +5408,10 @@
         "mission_id",
         "goal_id",
         "target_file_path",
-        "flow_directive"
+        "flow_directive",
+        "file_context"
       ],
       "optional": [
-        "file_context",
         "prompt_variant"
       ]
     },
@@ -5460,7 +5460,7 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -5468,12 +5468,12 @@
                 "$ref": "context.objective_brief"
               },
               "title": "Project objective",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "create_file/task",
-              "required": false
+              "required": true
             },
             {
               "type": "target_entity",
@@ -5481,19 +5481,19 @@
                 "$ref": "input.target_file_path"
               },
               "title": "Target file",
-              "required": false
+              "required": true
             },
             {
               "type": "dependencies",
               "template": "create_file/dependencies",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.architecture_spec"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
@@ -5501,16 +5501,16 @@
                 "$ref": "context.design_canon"
               },
               "title": "Design decisions",
-              "required": false
+              "absent_means": "the design recorded no architecture notes and no content brief"
             },
             {
               "type": "instruction",
               "template": "create_file/generate_content_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -5594,7 +5594,7 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -5602,12 +5602,12 @@
                 "$ref": "context.objective_brief"
               },
               "title": "Project objective",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "create_file/task",
-              "required": false
+              "required": true
             },
             {
               "type": "target_entity",
@@ -5615,19 +5615,19 @@
                 "$ref": "input.target_file_path"
               },
               "title": "Target file",
-              "required": false
+              "required": true
             },
             {
               "type": "dependencies",
               "template": "create_file/dependencies",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.architecture_spec"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
@@ -5635,16 +5635,16 @@
                 "$ref": "context.design_canon"
               },
               "title": "Design decisions",
-              "required": false
+              "absent_means": "the design recorded no architecture notes and no content brief"
             },
             {
               "type": "instruction",
               "template": "create_file/generate_tests_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -6954,20 +6954,20 @@
             {
               "type": "role",
               "template": "personas/diagnose_issue",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "diagnose_issue/investigate_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -7226,20 +7226,20 @@
             {
               "type": "role",
               "template": "personas/diagnose_issue",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "diagnose_issue/author_prepare_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -9737,12 +9737,12 @@
             {
               "type": "role",
               "template": "personas/charter_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -9750,7 +9750,7 @@
                 "$ref": "context.world_brief"
               },
               "title": "The project and its world (large files as an index of entries)",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -9758,7 +9758,7 @@
                 "$ref": "context.world_pulls_block"
               },
               "title": "Entries you pulled",
-              "required": false
+              "absent_means": "nothing has been pulled yet"
             },
             {
               "type": "evidence",
@@ -9766,20 +9766,20 @@
                 "$ref": "context.world_feedback"
               },
               "title": "Previous request",
-              "required": false
+              "absent_means": "no pull was refused: this is the first turn, or the last pull was served"
             },
             {
               "type": "instruction",
               "template": "interact/world_drilldown_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -9902,24 +9902,24 @@
             {
               "type": "role",
               "template": "personas/charter_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "template": "interact/project_and_code_structure",
-              "required": false
+              "required": true
             },
             {
               "type": "dependencies",
               "ref": {
                 "$ref": "context.interaction_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -9927,16 +9927,16 @@
                 "$ref": "context.world_pulls_block"
               },
               "title": "World entries you pulled",
-              "required": false
+              "absent_means": "the author pulled no entry: the brief shows the data files, whole or as an index"
             },
             {
               "type": "instruction",
               "template": "interact/charter_function",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -9996,24 +9996,24 @@
             {
               "type": "role",
               "template": "personas/charter_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "template": "interact/project_and_code_structure",
-              "required": false
+              "required": true
             },
             {
               "type": "dependencies",
               "ref": {
                 "$ref": "context.interaction_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -10021,16 +10021,16 @@
                 "$ref": "context.world_pulls_block"
               },
               "title": "World entries you pulled",
-              "required": false
+              "absent_means": "the author pulled no entry: the brief shows the data files, whole or as an index"
             },
             {
               "type": "instruction",
               "template": "interact/charter_explore",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -10252,30 +10252,30 @@
             {
               "type": "role",
               "template": "personas/interact_evaluator",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
               "ref": {
                 "$ref": "context.terminal_output"
               },
-              "required": false
+              "absent_means": "the tester's session already holds every turn of the transcript"
             },
             {
               "type": "problem",
               "ref": {
                 "$ref": "context.eval_objective"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "interact/evaluate_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -10351,7 +10351,7 @@
             {
               "type": "role",
               "template": "personas/interact_evaluator",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -10359,23 +10359,23 @@
                 "$ref": "context.eval_session_tail"
               },
               "fit": "tail",
-              "required": false
+              "absent_means": "UNDECIDED: a session can end with no turn played, and this judge then rules on no evidence (survey gives up there). Settled by giving interact that exit; then required"
             },
             {
               "type": "problem",
               "ref": {
                 "$ref": "context.eval_objective"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "interact/evaluate_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -11556,7 +11556,7 @@
             {
               "type": "role",
               "template": "personas/fix_target_selector",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -11564,20 +11564,20 @@
                 "$ref": "context.dispatch_config.diagnosis_summary"
               },
               "title": "Diagnosis",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "mission_control/resolve_fix_target_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -12435,14 +12435,14 @@
         "file_content",
         "symbol_table",
         "target_symbol",
-        "flow_directive"
+        "flow_directive",
+        "change_spec"
       ],
       "optional": [
         "mode",
         "file_context",
         "working_directory",
         "validation_errors",
-        "change_spec",
         "related_symbols"
       ]
     },
@@ -12605,7 +12605,7 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -12619,18 +12619,18 @@
                 "$ref": "context.current_symbol"
               },
               "title": "Current symbol",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": {
                 "$ref": "context.kind_instruction_template"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -12874,21 +12874,21 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "patch/bail_capture_context",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "patch/bail_capture_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -13432,11 +13432,11 @@
             {
               "type": "instruction",
               "template": "polish_gate/ask_question",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -13507,11 +13507,11 @@
             {
               "type": "instruction",
               "template": "polish_gate/summarize_experience",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -14104,23 +14104,23 @@
             {
               "type": "role",
               "template": "personas/runtime_artifact_auditor",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.project_listing"
               },
-              "required": false
+              "absent_means": "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and the answer is a guess. Settled by ruling whether the setup then skips this turn"
             },
             {
               "type": "instruction",
               "template": "project_ops/declare_artifacts_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -14197,12 +14197,12 @@
             {
               "type": "role",
               "template": "personas/project_ops_setup",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "project_ops/task",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -14210,30 +14210,30 @@
                 "$ref": "input.setup_focus"
               },
               "title": "Focus",
-              "required": false
+              "absent_means": "no dispatch narrows the setup: the task alone says what to do"
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.project_listing"
               },
-              "required": false
+              "absent_means": "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and writes a README for a program it has not seen (2026-12-03). Settled by ruling whether the setup then skips this turn"
             },
             {
               "type": "dependencies",
               "ref": {
                 "$ref": "context.setup_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "project_ops/plan_setup_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -16810,12 +16810,12 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "rewrite/task_with_validation_errors",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -16823,7 +16823,7 @@
                 "$ref": "context.repo_map_formatted"
               },
               "title": "Repository map (signatures only)",
-              "required": false
+              "absent_means": "the project has no source file the repository map reads"
             },
             {
               "type": "evidence",
@@ -16831,7 +16831,7 @@
                 "$ref": "context.menu_file_excerpts"
               },
               "title": "Dependency context you already have",
-              "required": false
+              "absent_means": "the target imports no project module and no data file relates to it"
             },
             {
               "type": "evidence",
@@ -16839,7 +16839,7 @@
                 "$ref": "context.menu_drilldown_block"
               },
               "title": "Symbols you already pulled",
-              "required": false
+              "absent_means": "no symbol has been pulled yet"
             },
             {
               "type": "evidence",
@@ -16847,20 +16847,20 @@
                 "$ref": "context.drilldown_feedback"
               },
               "title": "Previous request",
-              "required": false
+              "absent_means": "no pull was refused: this is the first turn, or the last pull was served"
             },
             {
               "type": "instruction",
               "template": "rewrite/drilldown_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -16980,12 +16980,12 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "rewrite/task_with_validation_errors",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -16993,7 +16993,7 @@
                 "$ref": "input.change_spec"
               },
               "title": "What must change",
-              "required": false
+              "absent_means": "no diagnosis wrote a change for this file (the structural import review): the task and the validation errors say what to fix"
             },
             {
               "type": "evidence",
@@ -17001,7 +17001,7 @@
                 "$ref": "input.module_directive"
               },
               "title": "Module-level line",
-              "required": false
+              "absent_means": "the rewrite is not for one module-level line"
             },
             {
               "type": "target_entity",
@@ -17009,21 +17009,21 @@
                 "$ref": "context.target_file_content"
               },
               "title": "Current File: {input.target_file_path}",
-              "required": false
+              "absent_means": "the file does not exist or is empty: read_target goes on, and the rewrite writes it whole"
             },
             {
               "type": "dependencies",
               "template": "rewrite/project_and_architecture",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "rewrite/generate_rewrite_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -17236,12 +17236,12 @@
             {
               "type": "role",
               "template": "personas/env_detector",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
               "template": "set_env/project_scan",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
@@ -17249,16 +17249,16 @@
                 "$ref": "input.target_file_path"
               },
               "title": "Target file",
-              "required": false
+              "absent_means": "the caller asks about the whole project, not one file (project_ops)"
             },
             {
               "type": "instruction",
               "template": "set_env/detect_tooling_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -17511,12 +17511,12 @@
             {
               "type": "role",
               "template": "personas/charter_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -17524,7 +17524,7 @@
                 "$ref": "context.world_brief"
               },
               "title": "The project and its world (large files as an index of entries)",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -17532,7 +17532,7 @@
                 "$ref": "context.world_pulls_block"
               },
               "title": "Entries you pulled",
-              "required": false
+              "absent_means": "nothing has been pulled yet"
             },
             {
               "type": "evidence",
@@ -17540,20 +17540,20 @@
                 "$ref": "context.world_feedback"
               },
               "title": "Previous request",
-              "required": false
+              "absent_means": "no pull was refused: this is the first turn, or the last pull was served"
             },
             {
               "type": "instruction",
               "template": "interact/world_drilldown_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -17652,17 +17652,17 @@
             {
               "type": "role",
               "template": "personas/charter_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "template": "interact/project_and_code_structure",
-              "required": false
+              "required": true
             },
             {
               "type": "target_entity",
@@ -17670,14 +17670,14 @@
                 "$ref": "context.survey_goal_list"
               },
               "title": "Goals to exercise",
-              "required": false
+              "required": true
             },
             {
               "type": "dependencies",
               "ref": {
                 "$ref": "context.interaction_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -17685,16 +17685,16 @@
                 "$ref": "context.world_pulls_block"
               },
               "title": "World entries you pulled",
-              "required": false
+              "absent_means": "the author pulled no entry: the brief shows the data files, whole or as an index"
             },
             {
               "type": "instruction",
               "template": "survey/charter",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "absent_means": "a prose answer has no format to state, so the renderer adds no envelope"
             }
           ],
           "transitions": {
@@ -17858,12 +17858,12 @@
             {
               "type": "role",
               "template": "personas/interact_evaluator",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "target_entity",
@@ -17871,16 +17871,16 @@
                 "$ref": "context.survey_goal_list"
               },
               "title": "Goals to judge",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "survey/evaluate_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -17930,7 +17930,7 @@
             {
               "type": "role",
               "template": "personas/interact_evaluator",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -17938,12 +17938,12 @@
                 "$ref": "context.eval_session_tail"
               },
               "fit": "tail",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "interact/test_objective_bounded",
-              "required": false
+              "required": true
             },
             {
               "type": "target_entity",
@@ -17951,16 +17951,16 @@
                 "$ref": "context.survey_goal_list"
               },
               "title": "Goals to judge",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "survey/evaluate_rules",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -18518,28 +18518,28 @@
             {
               "type": "role",
               "template": "personas/registry_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/registry_task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.data_registry_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_contracts/registry_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -18620,19 +18620,19 @@
             {
               "type": "role",
               "template": "personas/contract_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.batch_blueprint"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -18640,16 +18640,16 @@
                 "$ref": "context.contract_feedback"
               },
               "title": "Revision instructions",
-              "required": false
+              "absent_means": "this is the first draft: no gate or review has asked for a revision"
             },
             {
               "type": "instruction",
               "template": "build_contracts/author_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -18749,23 +18749,23 @@
             {
               "type": "role",
               "template": "personas/contract_reviewer",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.contract_digest"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_contracts/review_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -19257,28 +19257,28 @@
             {
               "type": "role",
               "template": "personas/registry_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/registry_task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.data_registry_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_contracts/registry_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -19359,19 +19359,19 @@
             {
               "type": "role",
               "template": "personas/contract_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.batch_blueprint"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -19379,16 +19379,16 @@
                 "$ref": "context.contract_feedback"
               },
               "title": "Revision instructions",
-              "required": false
+              "absent_means": "this is the first draft: no gate or review has asked for a revision"
             },
             {
               "type": "instruction",
               "template": "build_contracts/author_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -19490,35 +19490,35 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_structure/task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.batch_blueprint"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.contract_digest"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_structure/generate_all_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -19916,28 +19916,28 @@
             {
               "type": "role",
               "template": "personas/registry_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/registry_task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.data_registry_brief"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_contracts/registry_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -20018,19 +20018,19 @@
             {
               "type": "role",
               "template": "personas/contract_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.batch_blueprint"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -20038,16 +20038,16 @@
                 "$ref": "context.contract_feedback"
               },
               "title": "Revision instructions",
-              "required": false
+              "absent_means": "this is the first draft: no gate or review has asked for a revision"
             },
             {
               "type": "instruction",
               "template": "build_contracts/author_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -20147,23 +20147,23 @@
             {
               "type": "role",
               "template": "personas/contract_reviewer",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.contract_digest"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_contracts/review_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -20324,42 +20324,42 @@
             {
               "type": "role",
               "template": "personas/code_author",
-              "required": false
+              "required": true
             },
             {
               "type": "problem",
               "template": "build_contracts/reconcile_task",
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.batch_blueprint"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.contract_digest"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "context_files",
               "ref": {
                 "$ref": "context.assembled_package"
               },
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "build_contracts/reconcile_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -21526,7 +21526,7 @@
             {
               "type": "role",
               "template": "personas/fix_target_selector",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -21534,20 +21534,20 @@
                 "$ref": "context.dispatch_config.diagnosis_summary"
               },
               "title": "Diagnosis",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "mission_control/resolve_fix_target_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -23038,7 +23038,7 @@
             {
               "type": "role",
               "template": "personas/fix_target_selector",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -23046,20 +23046,20 @@
                 "$ref": "context.dispatch_config.diagnosis_summary"
               },
               "title": "Diagnosis",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "mission_control/resolve_fix_target_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {
@@ -24550,7 +24550,7 @@
             {
               "type": "role",
               "template": "personas/fix_target_selector",
-              "required": false
+              "required": true
             },
             {
               "type": "evidence",
@@ -24558,20 +24558,20 @@
                 "$ref": "context.dispatch_config.diagnosis_summary"
               },
               "title": "Diagnosis",
-              "required": false
+              "required": true
             },
             {
               "type": "instruction",
               "template": "mission_control/resolve_fix_target_instruction",
-              "required": false
+              "required": true
             },
             {
               "type": "options",
-              "required": false
+              "required": true
             },
             {
               "type": "envelope",
-              "required": false
+              "required": true
             }
           ],
           "transitions": {

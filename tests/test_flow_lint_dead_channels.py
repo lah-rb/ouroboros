@@ -390,10 +390,21 @@ def test_a_class_defined_in_two_agent_modules_is_flagged(tmp_path):
     assert "class 'FlowError' defined in 2 files: a.py, sub/b.py" in res[0].message
 
 
+# The sections whose absence is not settled (their `absent_means` begins
+# UNDECIDED: and says what would settle it). A new one is a deliberate entry
+# here, and a settled one leaves.
+_UNDECIDED_SECTIONS = {
+    ("interact", "evaluate_outcome", "context.eval_session_tail"),
+    ("project_ops", "declare_artifacts", "context.project_listing"),
+    ("project_ops", "plan_setup", "context.project_listing"),
+}
+
+
 def test_the_repository_lints_with_no_error_and_no_warning(monkeypatch):
     """The `ouroboros.py lint-flows` fence, run by the suite: every rule of
     `lint()` over this repository's compiled flows, actions and prompts
-    reports no ERROR and no WARNING (AGENT.md: new warnings are defects).
+    reports no ERROR, and no WARNING but the sections still to be settled
+    (AGENT.md: new warnings are defects).
     Before this, the fence was a manual step, and a CUE edit that left a
     required key unpublished on some path (`required_key_no_publisher`,
     `required_key_not_reachable`) passed the whole suite. The run also proves
@@ -408,5 +419,15 @@ def test_the_repository_lints_with_no_error_and_no_warning(monkeypatch):
     results = fl.lint()
 
     assert [p.name for p in seen] == ["agent"]
-    findings = [str(r) for r in results if r.level in ("ERROR", "WARNING")]
+    undecided = [r for r in results if r.check == "section_absence_undecided"]
+    assert len(undecided) == len(_UNDECIDED_SECTIONS)
+    for flow, step, key in _UNDECIDED_SECTIONS:
+        assert any(
+            (r.flow, r.step) == (flow, step) and key in r.message for r in undecided
+        ), (flow, step, key)
+    findings = [
+        str(r)
+        for r in results
+        if r.level in ("ERROR", "WARNING") and r not in undecided
+    ]
     assert findings == [], "\n".join(findings)

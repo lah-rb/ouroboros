@@ -108,6 +108,7 @@ def test_generate_content_renders_all_sections(
                 "target_file_path": "engine.py",
             },
             "context": {
+                "objective_brief": "A todo app.",
                 "data_contract_block": "Todo: {id: int, title: str}",
                 "file_excerpts": "### test_engine.py\n...",
                 "architecture_spec": "## Architecture\nRepo pattern.",
@@ -141,6 +142,7 @@ def test_generate_tests_uses_tests_instruction(
                 "target_file_path": "test_engine.py",
             },
             "context": {
+                "objective_brief": "A todo app.",
                 "data_contract_block": "TodoStore: add/remove",
                 "file_excerpts": "### engine.py\nclass TodoStore: ...",
                 "architecture_spec": "## Architecture",
@@ -157,6 +159,10 @@ def test_generate_tests_uses_tests_instruction(
 # ──────────────────────────────────────────────────────────────────────
 # End-to-end runtime execution
 # ──────────────────────────────────────────────────────────────────────
+
+
+# The least a create's prompt needs: the file and the objective.
+_FILE_CONTEXT = {"target_file": "engine.py", "objective": "A todo app."}
 
 
 @pytest.mark.asyncio
@@ -187,7 +193,6 @@ async def test_generate_content_end_to_end(compiled_create_flow) -> None:
         ]
     )
 
-    # file_context is the formatter input; we stub a minimal one.
     out = await _execute_turn_inference(
         step_def=step_def,
         step_input=step_input,
@@ -195,7 +200,7 @@ async def test_generate_content_end_to_end(compiled_create_flow) -> None:
         inputs={
             "flow_directive": "build",
             "target_file_path": "engine.py",
-            "file_context": {},  # pre_compute formatters tolerate empty
+            "file_context": _FILE_CONTEXT,
         },
         effects=effects,
     )
@@ -230,7 +235,7 @@ async def test_generate_content_empty_routes_to_failed(
         inputs={
             "flow_directive": "build",
             "target_file_path": "engine.py",
-            "file_context": {},
+            "file_context": _FILE_CONTEXT,
         },
         effects=effects,
     )
@@ -695,17 +700,23 @@ def test_content_canon_reaches_authors_beyond_the_consumer(
     assert "first_strike" not in _section(prompt, "Data contracts")
 
 
-def test_the_new_sections_disappear_when_there_is_nothing_to_carry(
+def test_no_decisions_are_left_out_and_no_objective_fails(
     compiled_create_flow, real_turn_renderer, tmp_path
 ) -> None:
+    """A design may record no notes; a create that has lost the objective is
+    the run above again, and fails (2026-12-30: until then it was sent)."""
+    from agent.errors import MissingSectionError
+
     mission = _run_mission(tmp_path, notes="")
-    mission.objective = ""
     prompt = _render_create(
         compiled_create_flow, real_turn_renderer, mission, "parser.py"
     )
-    assert "## Project objective" not in prompt
+    assert "## Project objective" in prompt
     assert "## Design decisions" not in prompt
-    assert "## Task" in prompt
+
+    mission.objective = ""
+    with pytest.raises(MissingSectionError, match="objective_brief"):
+        _render_create(compiled_create_flow, real_turn_renderer, mission, "parser.py")
 
 
 def test_each_part_is_fitted_to_the_window_never_cut(

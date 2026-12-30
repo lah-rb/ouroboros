@@ -85,11 +85,11 @@ build_structure: #FlowDefinition & {
 				response_shape: "code"
 				response: language: ""
 				sections: [
-					{type: "role", template: "personas/code_author"},
-					{type: "problem", template: "build_structure/task"},
-					{type: "context_files", ref: {$ref: "context.batch_blueprint"}},
-					{type: "instruction", template: "build_structure/generate_all_instruction"},
-					{type: "envelope"},
+					{type: "role", template: "personas/code_author", required: true},
+					{type: "problem", template: "build_structure/task", required: true},
+					{type: "context_files", ref: {$ref: "context.batch_blueprint"}, required: true},
+					{type: "instruction", template: "build_structure/generate_all_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				transitions: {
 					default:   "slice_and_write"

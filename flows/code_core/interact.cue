@@ -194,20 +194,23 @@ interact: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template:    "personas/charter_author"},
-					{type: "problem", template: "interact/test_objective_bounded"},
+					{type: "role", template:    "personas/charter_author", required: true},
+					{type: "problem", template: "interact/test_objective_bounded", required: true},
 					{type: "evidence",
 						ref:   {$ref: "context.world_brief"},
-						title: "The project and its world (large files as an index of entries)"},
+						title: "The project and its world (large files as an index of entries)",
+						required: true},
 					{type: "evidence",
 						ref:   {$ref: "context.world_pulls_block"},
-						title: "Entries you pulled"},
+						title: "Entries you pulled",
+						absent_means: "nothing has been pulled yet"},
 					{type: "evidence",
 						ref:   {$ref: "context.world_feedback"},
-						title: "Previous request"},
-					{type: "instruction", template: "interact/world_drilldown_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+						title: "Previous request",
+						absent_means: "no pull was refused: this is the first turn, or the last pull was served"},
+					{type: "instruction", template: "interact/world_drilldown_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {
@@ -291,24 +294,26 @@ interact: #FlowDefinition & {
 				config: effort: 50
 				response_shape: "prose"
 				sections: [
-					{type: "role", template:          "personas/charter_author"},
-					{type: "problem", template:       "interact/test_objective_bounded"},
-					{type: "context_files", template: "interact/project_and_code_structure"},
+					{type: "role", template:          "personas/charter_author", required: true},
+					{type: "problem", template:       "interact/test_objective_bounded", required: true},
+					{type: "context_files", template: "interact/project_and_code_structure", required: true},
 					// interaction_brief is domain knowledge (launch hints,
 					// world data, command vocab) — stretches `dependencies`
 					// slightly per Site #8's decision; reopens if a second
 					// site hits the same "awkward under dependencies"
 					// pattern.
-					{type: "dependencies", ref:       {$ref: "context.interaction_brief"}},
+					{type: "dependencies", ref:       {$ref: "context.interaction_brief"}, required: true},
 					{type: "evidence",
 						ref:   {$ref: "context.world_pulls_block"},
-						title: "World entries you pulled"},
+						title: "World entries you pulled",
+						absent_means: "the author pulled no entry: the brief shows the data files, whole or as an index"},
 					// Function gate: directive, in-reach charter. Tests that the
 					// capability works once, minimal navigation, goal examples
 					// treated as illustrative (see charter_explore for the
 					// quality gate's exploratory counterpart).
-					{type: "instruction", template:   "interact/charter_function"},
-					{type: "envelope"},
+					{type: "instruction", template:   "interact/charter_function", required: true},
+					{type: "envelope",
+						absent_means: "a prose answer has no format to state, so the renderer adds no envelope"},
 				]
 				response: {}
 				transitions: {
@@ -340,15 +345,17 @@ interact: #FlowDefinition & {
 				config: effort: 50
 				response_shape: "prose"
 				sections: [
-					{type: "role", template:          "personas/charter_author"},
-					{type: "problem", template:       "interact/test_objective_bounded"},
-					{type: "context_files", template: "interact/project_and_code_structure"},
-					{type: "dependencies", ref:       {$ref: "context.interaction_brief"}},
+					{type: "role", template:          "personas/charter_author", required: true},
+					{type: "problem", template:       "interact/test_objective_bounded", required: true},
+					{type: "context_files", template: "interact/project_and_code_structure", required: true},
+					{type: "dependencies", ref:       {$ref: "context.interaction_brief"}, required: true},
 					{type: "evidence",
 						ref:   {$ref: "context.world_pulls_block"},
-						title: "World entries you pulled"},
-					{type: "instruction", template:   "interact/charter_explore"},
-					{type: "envelope"},
+						title: "World entries you pulled",
+						absent_means: "the author pulled no entry: the brief shows the data files, whole or as an index"},
+					{type: "instruction", template:   "interact/charter_explore", required: true},
+					{type: "envelope",
+						absent_means: "a prose answer has no format to state, so the renderer adds no envelope"},
 				]
 				response: {}
 				transitions: {
@@ -506,13 +513,14 @@ interact: #FlowDefinition & {
 				config: effort: 75
 				response_shape: "json_document"
 				sections: [
-					{type: "role", template:        "personas/interact_evaluator"},
+					{type: "role", template:        "personas/interact_evaluator", required: true},
 					// Fallback evidence — omits cleanly when the session
 					// context already carries the history.
-					{type: "evidence", ref:         {$ref: "context.terminal_output"}},
-					{type: "problem", ref:          {$ref: "context.eval_objective"}},
-					{type: "instruction", template: "interact/evaluate_rules"},
-					{type: "envelope"},
+					{type: "evidence", ref:         {$ref: "context.terminal_output"},
+						absent_means: "the tester's session already holds every turn of the transcript"},
+					{type: "problem", ref:          {$ref: "context.eval_objective"}, required: true},
+					{type: "instruction", template: "interact/evaluate_rules", required: true},
+					{type: "envelope", required: true},
 				]
 				response: schema_id: "evaluation"
 				transitions: {
@@ -592,8 +600,9 @@ interact: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "json_document"
 				sections: [
-					{type: "role", template:        "personas/interact_evaluator"},
-					{type: "evidence", ref:         {$ref: "context.eval_session_tail"}, fit: "tail"},
+					{type: "role", template:        "personas/interact_evaluator", required: true},
+					{type: "evidence", ref:         {$ref: "context.eval_session_tail"}, fit: "tail",
+						absent_means: "UNDECIDED: a session can end with no turn played, and this judge then rules on no evidence (survey gives up there). Settled by giving interact that exit; then required"},
 					// The acceptance-check results are DELIBERATELY NOT shown
 					// here (removed 2026-08-06). They used to appear as an
 					// "Acceptance checks" evidence block, and the evaluator
@@ -618,9 +627,9 @@ interact: #FlowDefinition & {
 					// previous verdict provoked. The evaluator judges the
 					// OBJECTIVE; guidance is HOW to reach it, never WHAT
 					// must be true.
-					{type: "problem", ref:          {$ref: "context.eval_objective"}},
-					{type: "instruction", template: "interact/evaluate_rules"},
-					{type: "envelope"},
+					{type: "problem", ref:          {$ref: "context.eval_objective"}, required: true},
+					{type: "instruction", template: "interact/evaluate_rules", required: true},
+					{type: "envelope", required: true},
 				]
 				response: schema_id: "evaluation"
 				transitions: {

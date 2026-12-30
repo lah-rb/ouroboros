@@ -95,10 +95,10 @@ add_symbol: #FlowDefinition & {
 				config: effort: 75
 				response_shape: "code"
 				sections: [
-					{type: "role", template:       "personas/code_author"},
-					{type: "evidence", template:   "add_symbol/target_and_outline"},
-					{type: "instruction", template:"add_symbol/generate_instruction"},
-					{type: "envelope"},
+					{type: "role", template:       "personas/code_author", required: true},
+					{type: "evidence", template:   "add_symbol/target_and_outline", required: true},
+					{type: "instruction", template:"add_symbol/generate_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					language: "python"

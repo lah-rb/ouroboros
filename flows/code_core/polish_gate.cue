@@ -215,8 +215,9 @@ polish_gate: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "prose"
 				sections: [
-					{type: "instruction", template: "polish_gate/ask_question"},
-					{type: "envelope"},
+					{type: "instruction", template: "polish_gate/ask_question", required: true},
+					{type: "envelope",
+						absent_means: "a prose answer has no format to state, so the renderer adds no envelope"},
 				]
 				response: {}
 				transitions: {
@@ -271,8 +272,9 @@ polish_gate: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "prose"
 				sections: [
-					{type: "instruction", template: "polish_gate/summarize_experience"},
-					{type: "envelope"},
+					{type: "instruction", template: "polish_gate/summarize_experience", required: true},
+					{type: "envelope",
+						absent_means: "a prose answer has no format to state, so the renderer adds no envelope"},
 				]
 				response: {}
 				transitions: {

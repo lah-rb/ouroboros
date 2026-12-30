@@ -88,10 +88,13 @@ project_ops: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "json_document"
 				sections: [
-					{type: "role", template:        "personas/runtime_artifact_auditor"},
-					{type: "context_files", ref:    {$ref: "context.project_listing"}},
-					{type: "instruction", template: "project_ops/declare_artifacts_rules"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/runtime_artifact_auditor", required: true},
+					// A guess is what 2026-07-29 cost (above); failing the step
+					// would strand the environment phase (below).
+					{type: "context_files", ref:    {$ref: "context.project_listing"},
+						absent_means: "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and the answer is a guess. Settled by ruling whether the setup then skips this turn"},
+					{type: "instruction", template: "project_ops/declare_artifacts_rules", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					schema_id: "runtime_artifacts"
@@ -157,13 +160,15 @@ project_ops: #FlowDefinition & {
 				config: effort: 50
 				response_shape: "code"
 				sections: [
-					{type: "role", template:        "personas/project_ops_setup"},
-					{type: "problem", template:     "project_ops/task"},
-					{type: "problem", ref:          {$ref: "input.setup_focus"}, title: "Focus"},
-					{type: "context_files", ref:    {$ref: "context.project_listing"}},
-					{type: "dependencies", ref:     {$ref: "context.setup_brief"}},
-					{type: "instruction", template: "project_ops/plan_setup_instruction"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/project_ops_setup", required: true},
+					{type: "problem", template:     "project_ops/task", required: true},
+					{type: "problem", ref:          {$ref: "input.setup_focus"}, title: "Focus",
+						absent_means: "no dispatch narrows the setup: the task alone says what to do"},
+					{type: "context_files", ref:    {$ref: "context.project_listing"},
+						absent_means: "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and writes a README for a program it has not seen (2026-12-03). Settled by ruling whether the setup then skips this turn"},
+					{type: "dependencies", ref:     {$ref: "context.setup_brief"}, required: true},
+					{type: "instruction", template: "project_ops/plan_setup_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				// Multi-file, varied languages — per-fence language tag is
 				// authoritative, declared in the instruction template.

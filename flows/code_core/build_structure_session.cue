@@ -156,11 +156,12 @@ build_structure_session: #FlowDefinition & {
 				response_shape: "code"
 				response: language: ""
 				sections: [
-					{type: "role", template:        "personas/code_author"},
-					{type: "problem", ref:          {$ref: "context.current_file"}, title: "File to write now"},
-					{type: "context_files", ref:    {$ref: "context.binding_vocabulary"}},
-					{type: "instruction", template: "build_structure/session_file_instruction"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/code_author", required: true},
+					{type: "problem", ref:          {$ref: "context.current_file"}, title: "File to write now", required: true},
+					{type: "context_files", ref:    {$ref: "context.binding_vocabulary"},
+						absent_means: "the design declares no contract and no earlier file is on disk, so there is no name to bind to"},
+					{type: "instruction", template: "build_structure/session_file_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				transitions: {
 					default: "write_file"
@@ -260,11 +261,12 @@ build_structure_session: #FlowDefinition & {
 				response_shape: "code"
 				response: language: ""
 				sections: [
-					{type: "role", template:        "personas/code_author"},
-					{type: "problem", ref:          {$ref: "context.violations"}, title: "What the check found"},
-					{type: "context_files", ref:    {$ref: "context.binding_vocabulary"}},
-					{type: "instruction", template: "build_structure/session_repair_instruction"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/code_author", required: true},
+					{type: "problem", ref:          {$ref: "context.violations"}, title: "What the check found", required: true},
+					{type: "context_files", ref:    {$ref: "context.binding_vocabulary"},
+						absent_means: "the design declares no contract and no earlier file is on disk, so there is no name to bind to"},
+					{type: "instruction", template: "build_structure/session_repair_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				transitions: {
 					default:   "write_file"

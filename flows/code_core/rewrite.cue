@@ -137,23 +137,27 @@ rewrite: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template: "personas/code_author"},
-					{type: "problem", template: "rewrite/task_with_validation_errors"},
+					{type: "role", template: "personas/code_author", required: true},
+					{type: "problem", template: "rewrite/task_with_validation_errors", required: true},
 					{type: "evidence",
 						ref:   {$ref: "context.repo_map_formatted"},
-						title: "Repository map (signatures only)"},
+						title: "Repository map (signatures only)",
+						absent_means: "the project has no source file the repository map reads"},
 					{type: "evidence",
 						ref:   {$ref: "context.menu_file_excerpts"},
-						title: "Dependency context you already have"},
+						title: "Dependency context you already have",
+						absent_means: "the target imports no project module and no data file relates to it"},
 					{type: "evidence",
 						ref:   {$ref: "context.menu_drilldown_block"},
-						title: "Symbols you already pulled"},
+						title: "Symbols you already pulled",
+						absent_means: "no symbol has been pulled yet"},
 					{type: "evidence",
 						ref:   {$ref: "context.drilldown_feedback"},
-						title: "Previous request"},
-					{type: "instruction", template: "rewrite/drilldown_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+						title: "Previous request",
+						absent_means: "no pull was refused: this is the first turn, or the last pull was served"},
+					{type: "instruction", template: "rewrite/drilldown_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {
@@ -245,20 +249,23 @@ rewrite: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "code"
 				sections: [
-					{type: "role", template: "personas/code_author"},
-					{type: "problem", template: "rewrite/task_with_validation_errors"},
+					{type: "role", template: "personas/code_author", required: true},
+					{type: "problem", template: "rewrite/task_with_validation_errors", required: true},
 					{type: "evidence",
 						ref:   {$ref: "input.change_spec"},
-						title: "What must change"},
+						title: "What must change",
+						absent_means: "no diagnosis wrote a change for this file (the structural import review): the task and the validation errors say what to fix"},
 					{type: "evidence",
 						ref:   {$ref: "input.module_directive"},
-						title: "Module-level line"},
+						title: "Module-level line",
+						absent_means: "the rewrite is not for one module-level line"},
 					{type: "target_entity",
 						ref:   {$ref:  "context.target_file_content"},
-						title: "Current File: {input.target_file_path}"},
-					{type: "dependencies", template:  "rewrite/project_and_architecture"},
-					{type: "instruction", template:   "rewrite/generate_rewrite_instruction"},
-					{type: "envelope"},
+						title: "Current File: {input.target_file_path}",
+						absent_means: "the file does not exist or is empty: read_target goes on, and the rewrite writes it whole"},
+					{type: "dependencies", template:  "rewrite/project_and_architecture", required: true},
+					{type: "instruction", template:   "rewrite/generate_rewrite_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				response: language: "python"
 				transitions: {
