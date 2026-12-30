@@ -1,0 +1,306 @@
+"""The automatic measures: what a design and a brief (or a concept) say, compared by
+their words.
+
+LEXICAL. A name is found by its spelling (an identifier's form, capitals in running
+prose, an entry's id or name in the example data) and matched by its spelling. Two
+names for one thing count as a drop and a new name unless they share a word, and a
+plain lower-case name in prose is not seen at all. The numbers here say where to look;
+the judge's reading (judge_pack.py) says what is true.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from dataclasses import dataclass, field
+from typing import Any, Iterator
+
+import yaml
+
+_IDENTIFIER = re.compile(
+    r"\b(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)\b"
+)
+_WORD = r"[A-Z][a-z]+(?:[-'’][A-Za-z]+)*"
+_CAPITALISED = re.compile(rf"\b{_WORD}(?: (?:(?:of|the) )*{_WORD})*")
+#: What stands before a capital that says nothing: the start of a text or a sentence.
+_SENTENCE_START = re.compile(r"(?:^|[.!?:;\n]|[-*•]|\d\.)[\s\"'“‘(\[`*]*$")
+_FILE = re.compile(r"\b[\w./-]+\.(?:py|ya?ml|json|toml|txt|md|csv)\b")
+
+#: Keys of an example entry whose value names the entry.
+_ID_KEYS = ("id", "key", "slug", "code")
+_NAME_KEYS = ("name", "title", "label", "display_name")
+
+_NUMBER_WORDS = {
+    w: i
+    for i, w in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve".split()
+    )
+}
+_QUANTITY = re.compile(
+    rf"\b(\d+(?:\.\d+)?|{'|'.join(_NUMBER_WORDS)})[ -]([a-z]+)(?: ([a-z]+))?",
+    re.IGNORECASE,
+)
+_NO_UNIT = frozenset(
+    "a an and are as at be but by can each every for from has have in into is it its "
+    "more most of on or other than that the their them these they this those to was "
+    "were which who will with".split()
+)
+
+
+def normal(name: str) -> str:
+    """The spelling two names are compared in: lower case, words split by one space."""
+    split = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    split = re.sub(r"['’]s\b", "", split)
+    spelt = " ".join(re.findall(r"[a-z0-9]+", split.lower()))
+    return spelt.removeprefix("the ")
+
+
+def _singular(word: str) -> str:
+    word = word.lower()
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def names_in(text: str) -> set[str]:
+    """The identifiers and capitalised names of running text. A single capitalised
+    word at the start of a sentence counts only if it is also written with a capital
+    inside one."""
+    text = _FILE.sub(" ", text)
+    found = {m.group(0) for m in _IDENTIFIER.finditer(text)}
+    inside: set[str] = set()
+    for m in _CAPITALISED.finditer(text):
+        if m.group(0) in found:
+            continue
+        name = re.sub(r"['’]s$", "", m.group(0))
+        if _SENTENCE_START.search(text[: m.start()]):
+            # The opening capital is the sentence's; what follows it is a name's.
+            first, _, rest = name.partition(" ")
+            if not rest:
+                continue
+            if first.lower() in _OPENERS or rest.startswith("the "):
+                name = re.sub(r"^(?:(?:of|the) )+", "", rest)
+        if name not in _NOT_NAMES:
+            inside.add(name)
+    return found | inside
+
+
+_NOT_NAMES = frozenset({"None", "True", "False"})
+
+
+_OPENERS = _NO_UNIT | frozenset(
+    "all if no not one our some there we when where while you your".split()
+)
+
+
+def _parsed(example: str) -> Any:
+    """The example data as data, or None when it does not parse (reported)."""
+    try:
+        return yaml.safe_load(example)
+    except yaml.YAMLError:
+        return None
+
+
+def _entries(node: Any) -> Iterator[tuple[str, dict]]:
+    """(name, fields) of every entry of example data that has a name of its own: an
+    object with an id or name field, and an object with plain fields inside a mapping of
+    objects, under its key."""
+    if isinstance(node, list):
+        for item in node:
+            yield from _entries(item)
+    elif isinstance(node, dict):
+        for key in (*_ID_KEYS, *_NAME_KEYS):
+            if isinstance(node.get(key), str):
+                yield node[key], node
+        for key, value in node.items():
+            if _is_keyed_entry(node, value):
+                yield str(key), value
+            yield from _entries(value)
+
+
+def _is_keyed_entry(parent: dict, value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and all(isinstance(v, dict) for v in parent.values())
+        and any(not isinstance(v, (dict, list)) for v in value.values())
+    )
+
+
+def _keys(node: Any) -> Iterator[str]:
+    if isinstance(node, list):
+        for item in node:
+            yield from _keys(item)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if not _is_keyed_entry(node, value):
+                yield str(key)
+            yield from _keys(value)
+
+
+@dataclass
+class DesignNames:
+    """The names a design fixes, apart from its code symbols (what its modules define
+    and call, and its data keys), which a brief has no reason to repeat."""
+
+    names: set[str]
+    code_symbols: set[str]
+    entries: list[tuple[str, dict]]
+    unreadable_examples: list[str]
+
+
+def design_names(design: dict) -> DesignNames:
+    """Read from the design's stored form (``routes.design_view``)."""
+    symbols: set[str] = set()
+    for module in design["modules"]:
+        symbols.update(module["defines"])
+        for imported in module["imports_from"].values():
+            symbols.update(imported)
+    symbols.update(i["symbol"] for i in design["interfaces"])
+
+    entries: list[tuple[str, dict]] = []
+    unreadable = []
+    for shape in design["data_shapes"]:
+        if not shape["example"].strip():
+            continue
+        data = _parsed(shape["example"])
+        if not isinstance(data, (dict, list)):
+            unreadable.append(shape["file"])
+            continue
+        entries.extend(_entries(data))
+        symbols.update(_keys(data))
+        symbols.update(names_in(shape["structure"]))
+    prose = [m["responsibility"] for m in design["modules"]] + [design["notes"]]
+    for state in design["state_shapes"]:
+        prose.append(state["structure"])
+        symbols.update(re.findall(r"\w+", state["name"]))
+        # `{shelf_id: int}`: a word before a colon is a key of the state.
+        symbols.update(re.findall(r"(\w+)\s*:", state["structure"]))
+    names = {n for n, _ in entries}
+    for text in prose:
+        names |= names_in(text)
+    code = {normal(s) for s in symbols}
+
+    def is_code(name: str) -> bool:
+        """A code symbol, or prose about code: "Defines Tea", "Shelf Tea"."""
+        spelt = normal(name)
+        _, *rest = spelt.split() or [""]
+        return not spelt or spelt in code or bool(rest) and set(rest) <= code
+
+    entry_names = {n for n, _ in entries if normal(n) and normal(n) not in code}
+    return DesignNames(
+        names=entry_names | {n for n in names if not is_code(n)},
+        code_symbols=symbols,
+        entries=entries,
+        unreadable_examples=unreadable,
+    )
+
+
+@dataclass
+class NameComparison:
+    """What became of the names of ``source`` in ``target``."""
+
+    kept: list[str] = field(default_factory=list)
+    renamed: list[tuple[str, str]] = field(default_factory=list)
+    dropped: list[str] = field(default_factory=list)
+
+
+def _alike(a: str, b: str) -> bool:
+    """Two different spellings that may be one thing: a shared word of four letters or
+    more, or nearly the same letters."""
+    shared = {w for w in a.split() if len(w) > 3} & set(b.split())
+    return bool(shared) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def compare_names(source: set[str], text: str, others: set[str]) -> NameComparison:
+    """Each name of ``source`` looked up in ``text``; one that is not there is paired
+    with the most similar of ``others`` that ``source`` does not hold, if any is alike
+    (a POSSIBLE rename)."""
+    result = NameComparison()
+    haystack = f" {normal(text)} "
+    held = {normal(n) for n in source}
+    free = {n: normal(n) for n in sorted(others) if normal(n) not in held}
+    # One spelling once: the id `silver_needle` and the name "Silver Needle".
+    for name in sorted({normal(n): n for n in sorted(source)}.values()):
+        key = normal(name)
+        if f" {key} " in haystack:
+            result.kept.append(name)
+            continue
+        alike = [n for n, k in free.items() if _alike(key, k)]
+        if alike:
+            best = max(
+                alike,
+                key=lambda n: difflib.SequenceMatcher(None, key, free[n]).ratio(),
+            )
+            result.renamed.append((name, best))
+        else:
+            result.dropped.append(name)
+    return result
+
+
+def only_in(names: set[str], text: str) -> list[str]:
+    """The names that ``text`` does not hold, one spelling each."""
+    haystack = f" {normal(text)} "
+    unique = {normal(n): n for n in sorted(names) if normal(n)}
+    return sorted(n for k, n in unique.items() if f" {k} " not in haystack)
+
+
+def quantities(text: str) -> dict[str, set[float]]:
+    """{unit: the numbers stated of it}: "every 7 days" is 7 of "day"; "six leafy
+    plants" is 6 of "leafy" and of "plant"."""
+    out: dict[str, set[float]] = {}
+    for m in _QUANTITY.finditer(text):
+        raw = m.group(1).lower()
+        value = float(_NUMBER_WORDS[raw] if raw in _NUMBER_WORDS else raw)
+        for word in m.groups()[1:]:
+            if word is None or word.lower() in _NO_UNIT:
+                break
+            out.setdefault(_singular(word), set()).add(value)
+    return out
+
+
+@dataclass(frozen=True)
+class NumberDifference:
+    """One quantity both texts state, with no value in common."""
+
+    about: str
+    design: list[float]
+    brief: list[float]
+
+
+def number_differences(design: dict, brief: str) -> list[NumberDifference]:
+    """The numbers both state that differ: of an entry of the example data, a field's
+    value against the numbers of the same unit in the brief's sentences on that entry;
+    and of the design's prose, each unit against the same unit anywhere in the brief."""
+    found = []
+    sentences = re.split(r"(?<=[.!?;])\s+|\n+", brief)
+    for name, fields in design_names(design).entries:
+        about = " ".join(
+            s for s in sentences if f" {normal(name)} " in f" {normal(s)} "
+        )
+        stated = quantities(about)
+        for key, value in fields.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            for word in normal(key).split():
+                numbers = stated.get(_singular(word))
+                if numbers and float(value) not in numbers:
+                    found.append(
+                        NumberDifference(
+                            f"{name}.{key}", [float(value)], sorted(numbers)
+                        )
+                    )
+                    break
+    prose = "\n".join(
+        [m["responsibility"] for m in design["modules"]]
+        + [s["structure"] for s in design["state_shapes"]]
+        + [design["notes"]]
+    )
+    in_brief = quantities(brief)
+    for unit, numbers in sorted(quantities(prose).items()):
+        if unit in in_brief and not numbers & in_brief[unit]:
+            found.append(
+                NumberDifference(unit, sorted(numbers), sorted(in_brief[unit]))
+            )
+    return list({(normal(d.about), *d.design, *d.brief): d for d in found}.values())
+
+
+def words(text: str) -> int:
+    return len(text.split())

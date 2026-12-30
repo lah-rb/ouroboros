@@ -22,6 +22,9 @@ at `48e9cafb`).
 - `tb2_harbor_gptoss.sh` / `canary_tb2_gptoss.sh` — TB2/Harbor full + 8-task canary. `tb_resident_gptoss.sh` — legacy TB1 8-set runner.
 - `tb_adapter_probe.py` / `tb_pty_probe.py` — tb adapter integration/isolation regression gates.
 - `tau_gold_replay.py` / `tau_episode_smoke.py` — τ-bench adapter plumbing validation.
+- `content_brief/routes.py` — the content brief's two repairs (a brief that is shown the design; a concept
+  written before the design) against today's flow: plan, run, show, blind reading pack, tally. The drafted
+  wording is in `content_brief/texts.py`.
 - `debate_ab.py` — the debate-vs-CoT apparatus (two-Opus-referee blind eval; keeper).
 - `oracle_health.sh` — TB1 grader-health sweep. `reverify_oracles.py` — offline oracle re-scorer over preserved traces.
 - **Tiering** — `ouroboros.py tier` (`agent/tier/`) runs the batch; `blind_panel/TIER_RUBRIC_v2.md`
