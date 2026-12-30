@@ -158,6 +158,18 @@ async def test_harvest_reopens_goals_and_marks_retag_with_note_freshen():
 
 
 @pytest.mark.asyncio
+async def test_a_failed_gate_that_names_no_issue_is_not_harvested():
+    """A failed verdict with nothing to work on is a fault of the gate, never
+    a reason to finalize: the step says so and names it for the park."""
+    m = _mission([AspectSpec(name="gb")])
+    out = await action_harvest_research_findings(
+        _si(m, gate_results={"verdict": "fail", "blocking_issues": []})
+    )
+    assert out.result == {"harvested": False}
+    assert "named no issue" in out.context_updates["gate_failure_reason"]
+
+
+@pytest.mark.asyncio
 async def test_coverage_reopen_also_reopens_corpus_catalog():
     """Coverage is measured in TAGGED papers; new candidates are untagged
     until cataloged. A coverage reopen that leaves the corpus goal complete

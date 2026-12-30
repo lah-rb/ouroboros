@@ -95,7 +95,45 @@ def test_a_research_gate_that_could_not_run_does_not_complete_the_mission(faulty
         entry="dispatch_research_gate",
     )
     assert "completed" not in result.steps_executed, result.observations
-    assert mission.status != "completed"
+    # Parked, resumable, and the operator told which gate and why.
+    assert mission.status == "paused"
+    (note,) = [n for n in mission.notes if "gate_blocked" in n.tags]
+    assert "research_gate" in note.content
+    cause = "requires context keys" if faulty is _MissionGone else "input/output error"
+    assert cause in note.content
+
+
+def test_a_polish_gate_that_raised_is_not_a_satisfied_consumer():
+    """The same shape at the polish gate: every key absent read as "the
+    consumer asked for no changes"."""
+
+    class NoListing(MockEffects):
+        async def list_directory(self, *args, **kw):
+            raise OSError("input/output error")
+
+    mission = _mission("code_core", quality_verified=True)
+    definition = _flows()["mission_control"]
+    harvest = definition.steps["harvest_polish_findings"].model_copy(
+        update={"terminal": True, "status": "harvested", "resolver": None}
+    )
+    definition = definition.model_copy(
+        update={
+            "entry": "dispatch_polish_gate",
+            "steps": {**definition.steps, "harvest_polish_findings": harvest},
+        }
+    )
+    result = asyncio.run(
+        execute_flow(
+            flow_def=definition,
+            inputs={"mission_id": mission.id, "mission": mission},
+            action_registry=build_action_registry(),
+            effects=NoListing(mission=mission),
+            flow_registry=_flows(),
+        )
+    )
+    assert result.result["triage_failed"] is True
+    (note,) = [n for n in mission.notes if "polish_triage" in n.tags]
+    assert "input/output error" in note.content
 
 
 def test_a_startup_check_whose_terminal_did_not_start_reports_a_failure():
