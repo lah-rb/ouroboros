@@ -5052,13 +5052,19 @@ class LlamaCppBackend:
         _sampling_overrides = options.sampling_overrides
 
         # Per-request reasoning effort for STATELESS completions. Session
-        # turns never carry one. Preconditions: fresh seat (only its head in
-        # KV — the same contract the static split below already assumes),
-        # pinned point head of equal length. Install head + swap prompt head
-        # tokens together so the split stays exact; restore the persona head
-        # afterward so the next request on this seat sees its contract intact.
-        # Both are whole-seq forks, exact on the restricted profile too (since
-        # 2026-12-15 its configs may set the swap).
+        # turns never carry one. Precondition: a fresh seat (only its head in
+        # KV — the same contract the static split below already assumes).
+        # Install head + swap prompt head tokens together so the split stays
+        # exact; restore the persona head afterward so the next request on
+        # this seat sees its contract intact. Both are whole-seq forks, exact
+        # on the restricted profile too (since 2026-12-15 its configs may set
+        # the swap), and a fork takes a head of ANY length: the level's head
+        # stands in the persona head's place, the request's tail is what the
+        # prompt carries past the persona head, and the split moves to the
+        # level head's end (the install sets the seat's static_len). Until
+        # 2026-12-29 the pinned head was taken at the seat's own length only
+        # and any other left the request on the default head in silence
+        # (Kimi K3.1: 1,842 tokens with thinking off, 1,910 at low).
         _effort = options.effort
         _restore_head = None
         if flow_hit and _effort is not None:
@@ -5079,14 +5085,12 @@ class LlamaCppBackend:
                 and static_in_prompt
                 and _level_head is not None
                 and _persona_head is not None
-                and _level_head.n_tokens == seat.static_len
                 and int(seat.n_tokens or 0) == int(seat.static_len)
                 and len(prompt_tokens) >= seat.static_len
             ):
+                _tail = list(prompt_tokens[int(seat.static_len) :])
                 self._engine.install_head_sync(seat, _level_head)
-                prompt_tokens = list(_level_head.tokens) + list(
-                    prompt_tokens[_level_head.n_tokens :]
-                )
+                prompt_tokens = list(_level_head.tokens) + _tail
                 _restore_head = _persona_head
                 self._h_reasoning_installs += 1
                 log.info(
@@ -5136,8 +5140,35 @@ class LlamaCppBackend:
                     seat.seq,
                     len(_read),
                 )
+            elif self._reasoning_head_swap and (
+                _level_head is not None or _point.think
+            ):
+                # The model serves this level under a head of its own and the
+                # request does not get it: said, never passed over.
+                if not static_in_prompt:
+                    _why = "the prompt does not carry the seat's head"
+                elif _persona_head is None:
+                    _why = "the seat's persona has no head to put back afterwards"
+                elif int(seat.n_tokens or 0) != int(seat.static_len):
+                    _why = (
+                        f"the seat holds {int(seat.n_tokens or 0)} tokens, its "
+                        f"head is {int(seat.static_len)}: a head goes on whole, "
+                        "onto a seat that holds nothing above it"
+                    )
+                else:
+                    _why = (
+                        f"the prompt ({len(prompt_tokens)} tokens) is shorter "
+                        f"than the seat's head ({int(seat.static_len)})"
+                    )
+                log.warning(
+                    "🧠 completion %s NOT served under its level's head: %s. It "
+                    "runs on the head the seat holds (seat seq %d)",
+                    _level,
+                    _why,
+                    seat.seq,
+                )
             else:
-                log.debug("completion %s refused (batched preconditions)", _level)
+                log.debug("completion %s: no head of its own to take", _level)
 
         if flow_hit:
             n_static = flow_prefix_len
