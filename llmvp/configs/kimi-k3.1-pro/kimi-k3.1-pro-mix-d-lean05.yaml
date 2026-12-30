@@ -1,0 +1,26 @@
+# KIMI K3.1 PRO AS IT RUNS: the served part with the ROUTING LEAN at 0.5 (the operator, 2026-12-29: "Go with 0.5 for the lean"). NOT exact:
+# the router leans toward the experts already at hand (the store in memory; a split's member when there is one), trading a little of the
+# output for speed. Runs use this; the exact kimi-k3.1-pro-mix-d is for the gates and the baselines (reference.yaml S8).
+#
+# MEASURED on this part, the rig alone, 2,048 block, 114,688 window (2026-12-29; dev/moe_stream/requant/README.md). Speed by the slot
+# sweep; quality on 8 unseen chunks and 12 answers read as a turn is written (bench.py --written lean:L), above the plain control
+# (itself KLD 0.011, 95.0 % same first choice):
+#   lean   generation   perplexity         KLD        same first choice   closes kept of 19, ends of turn of 6
+#   exact  0.95 tok/s                                                      19, 6
+#   0.5    1.55         +0.57 ± 0.78 %     +0.040     89.2 %              18, 6
+#   1      1.92         +3.40 ± 1.31 %     +0.084     85.9 %              18, 6
+#   2      2.21         +16.2 ± 2.2 %      +0.234     76.4 %              19, 6
+# So 0.5 is inside the perplexity's error and plain in the KLD (a bit over twice what requantising the part cost, +0.017): about
+# twice MiMo-V2.6-Pro's cost at every lean, for a little less speed. With a split's member more experts are at hand: a lean's cost and
+# speed there are NOT these figures and are to be read again in that shape. No moe_stream_lean_max: a request states no lean of its own.
+extends: kimi-k3.1-pro-mix-d
+model:
+  name: "kimi-k3.1-pro-mix-d-lean05"
+  moe_stream_lean: 0.5  # both the routing and the read-ahead's guess
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d-lean05.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run
