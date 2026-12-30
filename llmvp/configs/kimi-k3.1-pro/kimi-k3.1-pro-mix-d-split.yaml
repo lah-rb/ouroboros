@@ -1,0 +1,43 @@
+# Kimi K3.1 Pro's served part split across the rig and the Mac (2026-12-29; dev/moe_stream/split/). The rig serves this config and
+# keeps the part, the routing and the store of the config it extends; the Mac holds 5,874 experts (96 GiB, 7 to 109 a layer) and
+# evaluates them, one exchange a layer in every generated token. Exact routing: for the gates and the baselines; runs use
+# kimi-k3.1-pro-mix-d-split-lean05.
+#
+# THE MEMBER RUNS FROM A FILE OF ITS OWN EXPERTS (llmvp.py --member-file: 103.08 GB, written and read back in 7 minutes from the pack),
+# the set alone (the operator, 2026-12-27: "Go with the set alone"), so the set does not follow a session: moe_stream_split_follow
+# is false, and a following set needs another file. A FIRST PLACEMENT, ranked by how often the calibration pass chose each expert
+# (placement.py --counts, uneven): it holds 28.0 % of those uses. Routing logged from Kimi's own turns would rank it better (the
+# operator, 2026-12-28: "The suggested order suits me"); the file fits this placement and this part alone.
+#
+# MEASURED 2026-12-29 (dev/moe_stream/split/RESULTS.md, the last section; block 2,048, window 114,688, low and max pinned; a 4,096-token
+# prompt and 256 written, one run each, tok/s), against the rig alone:
+#   lean    written, split   rig alone    read, split   rig alone
+#   exact   1.15             0.95         28.5          30.8
+#   0.5     2.19             1.55         32.7          36.5
+#   1       2.79             1.92         41.7          45.9
+# So the member is worth a fifth exact and two fifths under a lean, which favours its experts; a prompt reads a tenth slower. Cards after
+# the boot 23,641 and 23,866 MiB, 24,081 and 23,920 at the peak: under 500 MiB left on card 0, which carries the desktop.
+# NOT MEASURED: what the split costs in quality against the rig alone (Metal beside CUDA, and a lean that favours other experts).
+#
+# BOTH MACHINES ARE NEEDED: the boot is refused, by name, unless the member dials in and matches, and a member lost in a run parks
+# the server until a restart (reference.yaml, model.moe_stream_split). `llmvp.py --split-check --config kimi-k3.1-pro-mix-d-split`
+# asks the member alone.
+extends: kimi-k3.1-pro-mix-d
+model:
+  name: "kimi-k3.1-pro-mix-d-split"
+  moe_stream_split: activations
+  # the direct 10G link's two ends: self-assigned addresses, read again after a cable or a reboot
+  moe_stream_split_listen: "169.254.42.81:47630"
+  moe_stream_split_members: ["169.254.15.6"]
+  moe_stream_split_member_models:
+    - /Users/lah-rb/models/moe_stream/kimi-k3.1-pro-mix-d/moonshotai.Kimi-K3.1-Pro-MXFP4_MOE.a535c7fd53e2.8cb86b57161a.member.gguf
+  moe_stream_split_placement: ./split_placements/kimi-k3.1-pro-mix-d.a535c7fd53e2.96g.json
+  moe_stream_split_follow: false  # the member's file holds its set alone
+  # moe_stream_split_deadline_ms unstated: 2000
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d-split.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run  # the exact config is for the gates; an arm runs on a lean (reference.yaml S8)

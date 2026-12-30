@@ -973,3 +973,28 @@ conversation through LLMVP on OLMoE. With the real member, no card: each model's
 - **Slots:** the driver, with one sequence, ran 19 and 20. LLMVP's own sweep on the rig alone had 20 run out of memory, and the config serves 19. 20 under LLMVP with the split was not tried.
 - **The first MoE layer**, with the member and without: the experts' sum differs by 0.0030 of its length in the median, 0.038 at most. Registered under 0.01 everywhere, so **missed**; the pass line was 0.05.
 - **LLMVP:** boot 100 s, a 2,048-token turn at **8.41 tok/s** (registered 8.2, 7.6 to 9.0), against 7.54 on the Q8_0 part with another text.
+
+## Kimi K3.1 Pro's first split (2026-12-29)
+
+The served part of Kimi K3.1 Pro (`kimi_mix-d`, 36.4 GB, every layer on the two cards) with the Mac as its member, in the shape the rig serves alone: block 2,048, window 114,688, low and max pinned, no card slots, a 60 GiB store in memory. Configs `kimi-k3.1-pro-mix-d-split` (exact) and `-split-lean05` (runs).
+
+**The member's set.** 5,874 experts, 96.0 GiB, 7 to 109 a layer, the set alone (the operator, 2026-12-27; `moe_stream_split_follow: false`). A first placement, ranked by how often the calibration pass chose each expert (`placement.py --counts <matrix>.experts.tsv --budget-mib 98304 --allocation uneven --file-mib 98304`): it holds 28.0 % of those uses. MiMo's 96 GiB held about half of its uses: Kimi's experts are 2.7 times MiMo's by the gigabyte.
+
+**The member file** (`llmvp.py --member-file`): 103.08 GB. Pack files verified in 231 s, written in 94 s, read back and compared in 109 s; copied over the direct link in 441 s (234 MB/s through ssh); on the Mac `split-member --check` found every expert as written in 32 s, and the member loaded them on Metal in 14.2 s (7.3 GB/s), 100.0 of 113.3 GiB wired. The handshake passed at once (`llmvp.py --split-check`).
+
+**Speed** (LLMVP's sweep, a 4,096-token prompt and 256 written, one run each, tok/s):
+
+| lean | written, split | written, rig alone | read, split | read, rig alone |
+|---|---|---|---|---|
+| exact | 1.15 | 0.95 | 28.5 | 30.8 |
+| 0.5 | 2.19 | 1.55 | 32.7 | 36.5 |
+| 1 | 2.79 | 1.92 | 41.7 | 45.9 |
+
+- **The member is worth 21 % exact and 41 to 45 % under a lean,** which favours the experts it holds. MiMo's split gained 66 to 86 % exact with half its uses on the member (4.80 to 5.37 tok/s against 2.89); Kimi's gains 21 % with 28 % of them.
+- **A prompt reads 7 to 10 % slower** with the member than without.
+- Cards: 23,641 and 23,866 MiB after the boot, 24,081 and 23,920 at the peak. Card 0 has under 500 MiB left there and carries the desktop.
+
+**Served through LLMVP at lean 0.5:** reasoning tokens 0 / 57 / 118 / 190 / 161 at efforts 0 / 10 / 50 / 75 / 100 on one question (the rig alone that evening: 0 / 61 / 113 / 101 / 97), five head installs, a session that keeps its head, short requests written at 1.8 to 2.0 tok/s, 97,527 exchanges with the member and none late. 23,663 and 23,866 MiB after the boot, 24,056 and 23,920 after the run.
+
+**Not measured.** What the split costs in quality against the rig alone (the member computes on Metal, and a lean on a split favours other experts than on the rig alone). A set that follows the session. A set ranked on Kimi's own turns: the first tier arm on this config gives the text, to be read again at exact routing and counted, and a new file is written only if it covers clearly more of a held-out half.
+

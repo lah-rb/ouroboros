@@ -1,0 +1,16 @@
+# KIMI K3.1 PRO ON THE RIG AND THE MAC AS IT RUNS: the split of kimi-k3.1-pro-mix-d-split with the ROUTING LEAN at 0.5, the floor for
+# Kimi's runs (the operator, 2026-12-29: "Go with 0.5 for the lean"). On a split a lean favours the member's experts with the store's.
+# MEASURED 2026-12-29: 2.19 tok/s written where the rig alone writes 1.55, 32.7 read where it reads 36.5. Served through LLMVP: 0 / 57 /
+# 118 / 190 / 161 reasoning tokens at efforts 0 / 10 / 50 / 75 / 100, five installs, a session that keeps its head; cards 23,663 and
+# 23,866 MiB after the boot, 24,056 and 23,920 after the run. The lean's cost in this shape is NOT the rig's (+0.57 % perplexity): not read yet.
+extends: kimi-k3.1-pro-mix-d-split
+model:
+  name: "kimi-k3.1-pro-mix-d-split-lean05"
+  moe_stream_lean: 0.5  # both the routing and the read-ahead's guess
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d-split-lean05.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run
