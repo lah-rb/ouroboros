@@ -1776,26 +1776,37 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
 
 
 async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
-    """Parse JSON from the latest inference response and publish fields to context.
+    """Parse JSON from the latest inference response and publish the fields
+    the step names.
 
-    Reads inference_response from context, parses it via parse_llm_json,
-    and publishes each top-level key as a separate context key. This lets
-    downstream resolver conditions check clean typed values instead of
-    string-matching raw LLM text.
+    Reads inference_response from context, parses it via parse_llm_json, and
+    publishes each NAMED field as its own context key, so resolver conditions
+    read typed values instead of matching raw text. A key the step does not
+    name is dropped and noted: the reply is a model's text, and it must never
+    write a key the flow routes on (an ``acceptance_ok`` in the evaluator's
+    reply used to lift a failed acceptance check).
 
-    Used by interact/evaluate_outcome to extract goal_met as a boolean.
+    Used by interact/parse_evaluation to extract goal_met as a boolean.
 
     Params:
         source_key: Context key to read raw text from (default: "inference_response")
-        required_fields: List of field names that must be present (default: [])
+        required_fields: Fields that must be present; a step names at least one
+        optional_fields: Fields published when present (default: [])
 
-    Publishes: each top-level key from the parsed JSON
-    Result: parsed=True/False, plus each parsed field
+    Publishes: the named fields found in the parsed JSON
+    Result: parsed=True/False, plus each published field
     """
     from agent.llm_json import parse_llm_json
 
     source_key = step_input.params.get("source_key", "inference_response")
-    required_fields = step_input.params.get("required_fields", [])
+    required_fields = step_input.params.get("required_fields") or []
+    optional_fields = step_input.params.get("optional_fields") or []
+    if not required_fields:
+        raise ValueError(
+            f"{step_input.meta.flow_name}.{step_input.meta.step_id}: "
+            "parse_inference_json publishes the fields its step names, and "
+            "this step names no required_fields"
+        )
 
     raw = step_input.context.get(source_key, "")
     if not raw:
@@ -1811,7 +1822,6 @@ async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
             observations=f"Could not parse JSON from {source_key}",
         )
 
-    # Check required fields
     missing = [f for f in required_fields if f not in data]
     if missing:
         return StepOutput(
@@ -1819,17 +1829,20 @@ async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
             observations=f"Parsed JSON missing required fields: {missing}",
         )
 
-    # Publish each field to context AND result
-    context_updates = {}
-    result = {"parsed": True}
-    for key, value in data.items():
-        context_updates[key] = value
-        result[key] = value
-
+    fields = {f: data[f] for f in (*required_fields, *optional_fields) if f in data}
+    dropped = sorted(set(data) - set(fields))
+    if dropped:
+        logger.warning(
+            "%s.%s: the reply carried fields the step does not name, dropped: %s",
+            step_input.meta.flow_name,
+            step_input.meta.step_id,
+            dropped,
+        )
     return StepOutput(
-        result=result,
-        observations=f"Parsed {len(data)} fields from {source_key}",
-        context_updates=context_updates,
+        result={"parsed": True, **fields},
+        observations=f"Parsed {len(fields)} fields from {source_key}"
+        + (f"; dropped unnamed: {dropped}" if dropped else ""),
+        context_updates=fields,
     )
 
 

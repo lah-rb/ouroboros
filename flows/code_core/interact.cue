@@ -660,7 +660,10 @@ interact: #FlowDefinition & {
 			context: required: ["inference_response"]
 			params: {
 				source_key:      "inference_response"
+				// The only fields of the reply that reach the context; any
+				// other key it carries (an acceptance_ok, say) is dropped.
 				required_fields: ["goal_met", "headline"]
+				optional_fields: ["summary"]
 			}
 			resolver: {
 				type: "rule"

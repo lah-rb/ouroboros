@@ -5287,9 +5287,6 @@
           "optional": []
         },
         "params": {},
-        "config": {},
-        "publishes": [],
-        "terminal": false,
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -5301,7 +5298,10 @@
             },
             "last_status": "failed"
           }
-        }
+        },
+        "config": {},
+        "publishes": [],
+        "terminal": false
       }
     },
     "entry": "load_state"
@@ -10294,6 +10294,9 @@
           "required_fields": [
             "goal_met",
             "headline"
+          ],
+          "optional_fields": [
+            "summary"
           ]
         },
         "config": {},
