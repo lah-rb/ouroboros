@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from agent import paths
 from agent.actions.registry import ActionNotFoundError, ActionRegistry
@@ -80,6 +80,20 @@ def init_renderers(prompts_dir: str | Path | None = None) -> None:
     directory = Path(prompts_dir or paths.prompts_dir())
     _prompt_renderer = PromptRenderer(directory)
     _turn_renderer = TurnRenderer(directory)
+
+
+# Called with every step's output before it is merged: (flow, step name,
+# output, the context it is about to be merged into). None in a served
+# mission; a tool installs one (dev/output_contract, the dry run that prices
+# enforcing a step's `publishes`). It only looks: nothing it returns is read.
+MergeObserver = Callable[[FlowDefinition, str, StepOutput, dict[str, Any]], None]
+_merge_observer: MergeObserver | None = None
+
+
+def observe_merges(observer: MergeObserver | None) -> None:
+    """Install ``observer`` at the runtime's merge point; None removes it."""
+    global _merge_observer
+    _merge_observer = observer
 
 
 def _get_prompt_renderer() -> PromptRenderer:
@@ -456,6 +470,9 @@ async def execute_flow(
                 execution.observations.append(
                     f"[{step_name}] {step_output.observations}"
                 )
+
+            if _merge_observer is not None:
+                _merge_observer(flow_def, step_name, step_output, execution.accumulator)
 
             # Merge context updates into the accumulator
             if step_output.context_updates:

@@ -49,9 +49,24 @@ async def through_a_helper(step_input):
     return _helper(step_input, {"note": "n"})
 
 
+async def through_an_alias(step_input):
+    out = _helper(step_input, {})
+    updates = out.context_updates or {}
+    updates["late"] = 1
+    return out
+
+
 async def by_param(step_input):
     name = step_input.params.get("output_key", "collected")
     return StepOutput(context_updates={name: []})
+
+
+async def by_mode(step_input):
+    mode = (step_input.params.get("mode") or "route").strip().lower()
+    updates = {}
+    if mode == "facts":
+        updates["facts"] = 1
+    return StepOutput(context_updates=updates)
 
 
 async def from_the_model(step_input):
@@ -83,11 +98,22 @@ class TestReturns:
         (out,) = action_outputs(through_a_helper)
         assert out.updates.must == {"turn", "note", "queued"}
 
+    def test_a_name_for_the_updates_writes_into_the_output(self):
+        (out,) = action_outputs(through_an_alias)
+        assert "late" in out.updates.must
+
     def test_a_key_named_by_a_param_is_read_from_the_step(self):
         (out,) = action_outputs(by_param, {"output_key": "commands"})
         assert out.updates.must == {"commands"}
         (out,) = action_outputs(by_param, {})
         assert out.updates.must == {"collected"}
+
+    @pytest.mark.parametrize(
+        "params, keys", [({}, set()), ({"mode": "facts"}, {"facts"})]
+    )
+    def test_a_branch_the_steps_param_rules_out_is_not_walked(self, params, keys):
+        (out,) = action_outputs(by_mode, params)
+        assert out.updates.must == out.updates.may == keys
 
     def test_keys_that_are_not_in_the_source_are_named_as_unseen(self):
         (out,) = action_outputs(from_the_model)

@@ -31,6 +31,8 @@ at `48e9cafb`).
   pre-epoch instrument for `tier_20260731-050209` and earlier — never used for new placements.
   `agent/tier/stage.py` strips and blind-scans each artifact. `archive/tier_batch.sh` is the SUPERSEDED
   shell original, kept as the provenance of run `tier_20260729-010118`.
+- **Flow contract** — `output_contract/` (`python -m dev.output_contract`): the dry run that prices enforcing
+  a step's `publishes`: what each action can return, against what its step declares.
 - `stop_token_audit.py` — every model's GGUF `eot`/`eom` vs its family's `gen_stop`. Belongs in
   the new-family battery: a model can declare a turn-terminator we never stop on, and **no guard
   we own can see it** — every degeneration detector looks for repetition, and a model
