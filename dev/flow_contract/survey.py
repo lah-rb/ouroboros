@@ -18,7 +18,8 @@ from pathlib import Path
 STAGES = {
     "today": "the linter and the compile checks that exist now",
     "S0": "absences declared (branch fail-on-absence)",
-    "S1": "context, params and outputs enforced",
+    "S1a": "undeclared reads and outputs refused",
+    "S1b": "declared outputs arrive, or say why not",
     "S2": "typed flow endings",
     "S3": "the mission table, checked by the linter",
     "S4": "model calls declared",

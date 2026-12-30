@@ -103,3 +103,30 @@ def readings(flows: dict, may: set[tuple[str, str, str]] = frozenset()):
 
 def summary(found: list[Reading]) -> Counter:
     return Counter((r.declared, r.present) for r in found)
+
+
+def promised_returns(
+    flows: dict, may: set[tuple[str, str, str]] = frozenset()
+) -> dict[tuple[str, str], dict[str, bool]]:
+    """(flow, return) -> for each status the flow ends with, whether the value
+    is there on every path to every ending of that status."""
+    out: dict[tuple[str, str], dict[str, bool]] = {}
+    for name, flow in _iter_flows(flows):
+        reach = _reach(name, flow, set(may))
+        for ret, spec in (flow.get("returns") or {}).items():
+            space, _, path = spec["from"].partition(".")
+            key = path.split(".")[0]
+            for step_name, (sure, _) in reach.items():
+                step = flow["steps"][step_name]
+                tail = step.get("tail_call") or {}
+                if not (step.get("terminal") or tail):
+                    continue
+                said = (tail.get("input_map") or {}).get("last_status")
+                status = said or step.get("status") or "(none stated)"
+                own = {
+                    k for k in _step_publishes(step) if (name, step_name, k) not in may
+                }
+                there = space == "input" or key in sure | own
+                ends = out.setdefault((name, ret), {})
+                ends[status] = ends.get(status, True) and there
+    return out

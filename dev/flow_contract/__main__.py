@@ -211,6 +211,21 @@ def tables(out: Path, observed: list[str], dry_run: str | None) -> None:
         say.append(f"  {title}:")
         for (declared, present), n in sorted(pairing.summary(found_in).items()):
             say.append(f"    {declared}, there on {present}: {n}")
+    good = {"success", "completed", "diagnosed", "resolved"}
+    for title, mine in (
+        ("at their word", set()),
+        ("dry run", may if dry_run else None),
+    ):
+        if mine is None:
+            continue
+        promised = pairing.promised_returns(flows, mine)
+        ending_well = [e for e in promised.values() if good & e.keys()]
+        always = sum(all(e[s] for s in good & e.keys()) for e in ending_well)
+        failed = [e["failed"] for e in promised.values() if "failed" in e]
+        say.append(
+            f"  returns there on every good ending ({title}): {always} of "
+            f"{len(ending_well)}; on every failed one: {sum(failed)} of {len(failed)}"
+        )
     _tsv(
         out / "inputs.tsv",
         ("flow", "step", "key", "declared", "there on"),

@@ -25,7 +25,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
-from dev.flow_contract import carriers, runs, statuses, survey
+from dev.flow_contract import carriers, pairing, runs, statuses, survey
 from dev.flow_contract.fields import Scanner, field_path
 from dev.flow_contract.recorder import InputWatch, Recorder
 from dev.flow_contract.table import build_steps, field_table
@@ -291,3 +291,27 @@ async def test_a_read_of_an_undeclared_key_is_booked():
         ("water", "read", "context", "notes"),
         ("water", "read", "param", "limit"),
     }
+
+
+def test_a_return_is_promised_for_the_endings_that_always_have_it():
+    steps = {
+        "look": {
+            "action": "x",
+            "publishes": ["plants"],
+            "resolver": {
+                "rules": [
+                    {"condition": "result.ok", "transition": "done"},
+                    {"condition": "true", "transition": "lost"},
+                ]
+            },
+        },
+        "done": {"action": "noop", "terminal": True, "status": "success"},
+        "lost": {"action": "noop", "terminal": True, "status": "failed"},
+    }
+    ret = {"type": "list", "from": "context.plants", "optional": True}
+    flow = {"flow": "water", "entry": "look", "steps": steps, "returns": {"p": ret}}
+    sure = {"success": True, "failed": True}
+    assert pairing.promised_returns({"water": flow}) == {("water", "p"): sure}
+    may = {("water", "look", "plants")}
+    not_sure = {"success": False, "failed": False}
+    assert pairing.promised_returns({"water": flow}, may) == {("water", "p"): not_sure}

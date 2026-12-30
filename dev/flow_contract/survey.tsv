@@ -12,7 +12,7 @@ be0be9c2	A	P	X	S3	partly	the table shows triage reading no goal field
 83b56586	A	Y	X	S4	outright	the worker's call needs the registry; a declared required section fails where no flow wrote it
 bcb2e4b5	A	Y	X	S0	outright	an empty "errors to fix" section: required, or its absence stated
 b78bd504	A	Y	X	none		writer and reader are routes of ONE action, and an empty attempts list is a legal value
-30a4c357	A	Y		S1	outright	the parent published keys the child never returns
+30a4c357	A	Y		S1b	outright	the parent published keys the child never returns
 8a5f485a	A	P		S4	partly	the digest lacked fields; a declared call shows what it is given, not whether it is enough
 6f8c1159	A	P		none		nobody had asked for the documents
 72dc4134	A	P		none		the goal id was optional trace data
@@ -25,14 +25,14 @@ d474da5a	A	N		none		the survey: not a contract fault
 063333ac	A	N		none		the survey: not a contract fault
 0f9ec5f4	W	Y		today		an input passed and read by no step (unused_optional_input)
 abcfb6c5	W	Y		today		published and read by nothing (dead_publish)
-4a70828f	W	Y		S1	outright	the action read an input its step was never given, and took the default
+4a70828f	W	Y		S1a	outright	the action read an input its step was never given, and took the default
 57ac9b47	W	Y		today		a pre_compute $ref to an undeclared key (precompute_context_undeclared)
-d19404a5	W	Y		S1	outright	a param $ref resolved against a context that lacked the key, silently
-6ac6a78c	W	Y		S1	outright	the action read an undeclared context key and got its default
+d19404a5	W	Y		S1a	outright	a param $ref resolved against a context that lacked the key, silently
+6ac6a78c	W	Y		S1a	outright	the action read an undeclared context key and got its default
 6067336f	W	Y		today		found by the linter
 b2d3913b	W	Y		today		CUE refuses a step-level effort beside a turn
-67c7e67e	W	Y		S1	outright	the shared action read a manifest this flow never published
-80a80f98	W	Y		S1	partly	a computed key overwrote the input of the next one: two writers of one context key
+67c7e67e	W	Y		S1a	outright	the shared action read a manifest this flow never published
+80a80f98	W	Y		S1b	partly	a computed key overwrote the input of the next one: two writers of one context key
 2a212400	W	Y		today		published and read by nothing (dead_publish)
 420f2cec	W	Y		today		param names the action does not read; most of the six are linted now
 d714155b	W	Y		today		the commit that built the compile check
@@ -98,7 +98,7 @@ fc178503	E	N		none		the survey: not a contract fault
 9b0fed59	E	N		none		the survey: not a contract fault
 fad46ed8	E	N		none		the survey: not a contract fault
 28440ae7	E	N	X	none		which document to check
-ba24d090	F	P		S1	partly	the child's file_content_updated was returned, never declared, and dropped by the parent
+ba24d090	F	P		S1a	partly	the child's file_content_updated was returned, never declared, and dropped by the parent
 0717b5aa	F	P		none		a value from the wrong turn
 b82d77c1	F	P	X	S7	partly	notes carry no "superseded" field
 f8e55506	F	P	X	none		the right field, written too early
