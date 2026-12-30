@@ -831,7 +831,8 @@ class CellCtx:
 
     ``whole_copies``: a hybrid memory that copies whole sequences only,
     modelled on llama-memory-hybrid-idx.cpp (Kimi K3.1's: an indexer cache of
-    pooled keys beside the two; 2026-12-29). Any ranged seq_cp fails the test,
+    keys beside the two, one a token on Kimi and pooled in fours on qwen4exp
+    and glm5-next; 2026-12-29). Any ranged seq_cp fails the test,
     the stale-body splice's shape too: the tree aborts the process on it.
 
     ``seq_streams``: a cache that keeps a window stream per sequence, modelled

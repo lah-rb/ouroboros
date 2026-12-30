@@ -12,7 +12,8 @@ The procedure is step S12 of `llmvp/configs/reference.yaml`; this file has the c
 | 4a | `type_rules.py --trunk TRUNK_PART1 --types FILE ... --bin TREE/build/bin` | a type file against the headers: every tensor by one rule, the size by role, `llama-quantize --dry-run` the same; seconds |
 | 4 | `make_trunk.py [--source GGUF_DIR] --pack PACK --work WORK --name NAME --types types/attn_q5_k.txt --base TYPE --imatrix DIR/clean.gguf --bin TREE/build/bin` | one a candidate; CPU |
 | 5 | `bench.py --config C --dir DIR --trunks WORK answers ref control score:NAME ...` | *cards*; `DIR/scores/*.npz` |
-| 6 | `table.py DIR [--size ARM=PATH] [--pair ARM:OTHER]` | each arm against the control |
+| 5a | `bench.py --config C --dir DIR --written ref control lean:0.5 lean:1 lean:2` | *cards*; what a routing lean costs on the config that is served: every sequence read as a turn is written, a prompt and then a token a pass |
+| 6 | `table.py DIR/scores [--size ARM=PATH] [--pair ARM:OTHER]` | each arm against the control; the directory is the one that holds the `.npz` |
 | 7 | `../split/variant.py (--source GGUF_DIR \| --pack PACK) --trunk WORK/NAME --out NEW_DIR` | the chosen one as a model of its own; the original's pack serves it |
 
 `types/kimi_*.txt` name each always-on tensor of Kimi K3.1 Pro once, what stays as published included, so `make_trunk.py` holds `llama-quantize` to them (62.43 GB to 38.39 with attention and KDA at IQ4_XS, to 44.05 at Q5_K, to 33.51 with the shared experts and the routed projections at IQ4_XS too; `kimi_alloc-*` raise one group of the first, `kimi_mix-*` combine them: all scored below). The first files, MiMo's, end in `.*=`: the first match wins.
@@ -110,9 +111,23 @@ Which part is served follows from the prompt block it leaves room for, at the fu
 
 The parts that fit only the smaller blocks are better by 0.004 to 0.005 KLD, inside the error, for a third or a half of the prompt speed: `kimi_mix-d` at 2,048 is served (the operator, 2026-12-29; `llmvp/configs/kimi-k3.1-pro/kimi-k3.1-pro-mix-d.yaml`). With one link the prompts read 18.5 and 33.2 tok/s at 2,048 and 4,096. Generation does not move with the block. A prompt of 64 tokens took 20 s: a short prompt pays most of a sweep.
 
+**What a routing lean costs on the served part** (2026-12-29; `kimi_mix-d` exact against itself leaned, the rig alone, block 2,048, window 114,688; set 2's 8 chunks and 12 answers read as a turn is written, `bench.py --written`; above the control, the plain micro-batch read: +0.25 ± 0.49 % perplexity, KLD 0.0111, 95.0 % same first choice). Speeds are one run of 256 tokens after a 4,096-token prompt.
+
+| lean | generation, tok/s | perplexity above the control, % | KLD above the control | same first choice, % | closes kept of 19, ends of 6 |
+|---|---|---|---|---|---|
+| exact | 0.95 | | | | 19, 6 |
+| **0.5, the floor for runs** | 1.55 | +0.57 ± 0.78 | +0.0398 ± 0.0024 | 89.2 | 18, 6 |
+| 1 | 1.92 | +3.40 ± 1.31 | +0.0844 ± 0.0085 | 85.9 | 18, 6 |
+| 2 | 2.21 | +16.24 ± 2.16 | +0.2341 ± 0.0219 | 76.4 | 19, 6 |
+
+- **A lean costs Kimi about twice what it costs MiMo** (MiMo-V2.6-Pro: +0.3, +1.6 and +8.2 % perplexity at 0.5, 1 and 2). Lean 1 doubles the excess of 0.5 (KLD +0.0447 ± 0.0070 more), lean 2 nearly triples that of 1 (+0.1496 ± 0.0144).
+- **0.5 is the floor for Kimi's runs** (the operator, 2026-12-29: "Go with 0.5 for the lean"; `kimi-k3.1-pro-mix-d-lean05.yaml`): inside the perplexity's error, and a KLD 2.3 times the requantisation's own +0.017.
+- **A lean is priced as a turn is written:** a sequence's first half (an answer's prompt) in micro-batches and the rest a token a pass, since a lean favours the experts the tokens before left at hand. That is the model's own generation speed (4,600 passes, 80 minutes exact), and both the reference and each lean are read so; the plain read in micro-batches is the control.
+- **Kimi's routing is as concentrated as MiMo's by share of experts, and 2.7 times thinner by the gigabyte** (use counts of the calibration passes, the median layer). The top 5, 10 and 25 % of a layer's experts hold 22, 34 and 56 % of its uses (MiMo on its own turns 25, 38, 63 %). But the experts are 1,446 GB against 531: a token touches 25.8 GB of them against 11.1, 96 GB hold 26 % of the uses against 52 %, and half the uses need 297 GB against 86 to 90. So a lean buys a little less a step (1.63, 2.02 and 2.33 times the exact speed at 0.5, 1 and 2; MiMo about 1.7 and 2.3 at 0.5 and 1), and a member with 96 GB holds a quarter of the uses where MiMo's holds half.
+
 ## Not known
 
 - **On the cards these scripts have run on Kimi K3.1 Pro alone** (2026-12-28: `texts.py`, `make_trunk.py`, `type_rules.py`, `table.py`, and `bench.py`'s `answers`, `ref`, `control` and `score:NAME`; the pass itself was started by hand with `bench.py`'s own line and the copies' flag, before `--save-every`). They are MiMo's bench of 2026-12-23 made general: `table.py` reproduces its table from its scores and `matrix.py clean` its matrix byte for byte. With a prompt pool, a micro-batch in which nothing is scored aborts on a graph that drops the other rows before its last layer's experts (Qwen3's; not Kimi's): Qwen3-30B's control at 256 did, on the CPU.
 - `matrix.py trend` reproduces Kimi's figures from its copies; `halves` and `regret` are the night's scripts made into one tool and have run on small files only.
-- What a text of another kind would do to Kimi's matrix: the halves share their kinds of text. And what leans of 1 and 2 cost on the served part.
+- What a text of another kind would do to Kimi's matrix: the halves share their kinds of text.
 - A part made from the original weights in place of Q8_0, and how a requantised part does on a real task.
