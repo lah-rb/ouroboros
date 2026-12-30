@@ -112,13 +112,13 @@ build_structure_integrated: #FlowDefinition & {
 				response_shape: "code"
 				response: language: ""
 				sections: [
-					{type: "role", template: "personas/code_author"},
-					{type: "problem", template: "build_contracts/reconcile_task"},
-					{type: "context_files", ref: {$ref: "context.batch_blueprint"}},
-					{type: "context_files", ref: {$ref: "context.contract_digest"}},
-					{type: "context_files", ref: {$ref: "context.assembled_package"}},
-					{type: "instruction", template: "build_contracts/reconcile_instruction"},
-					{type: "envelope"},
+					{type: "role", template: "personas/code_author", required: true},
+					{type: "problem", template: "build_contracts/reconcile_task", required: true},
+					{type: "context_files", ref: {$ref: "context.batch_blueprint"}, required: true},
+					{type: "context_files", ref: {$ref: "context.contract_digest"}, required: true},
+					{type: "context_files", ref: {$ref: "context.assembled_package"}, required: true},
+					{type: "instruction", template: "build_contracts/reconcile_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				transitions: {
 					default:   "slice_and_write"

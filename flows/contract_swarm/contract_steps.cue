@@ -41,11 +41,11 @@ _contract_steps: {
 			response_shape: "json_document"
 			response: schema_id: "data_entity_registry"
 			sections: [
-				{type: "role", template: "personas/registry_author"},
-				{type: "problem", template: "build_contracts/registry_task"},
-				{type: "context_files", ref: {$ref: "context.data_registry_brief"}},
-				{type: "instruction", template: "build_contracts/registry_instruction"},
-				{type: "envelope"},
+				{type: "role", template: "personas/registry_author", required: true},
+				{type: "problem", template: "build_contracts/registry_task", required: true},
+				{type: "context_files", ref: {$ref: "context.data_registry_brief"}, required: true},
+				{type: "instruction", template: "build_contracts/registry_instruction", required: true},
+				{type: "envelope", required: true},
 			]
 			transitions: {
 				default:   "store_data_registry"
@@ -102,12 +102,13 @@ _contract_steps: {
 			response_shape: "code"
 			response: language: ""
 			sections: [
-				{type: "role", template: "personas/contract_author"},
-				{type: "problem", template: "build_contracts/task"},
-				{type: "context_files", ref: {$ref: "context.batch_blueprint"}},
-				{type: "evidence", ref: {$ref: "context.contract_feedback"}, title: "Revision instructions"},
-				{type: "instruction", template: "build_contracts/author_instruction"},
-				{type: "envelope"},
+				{type: "role", template: "personas/contract_author", required: true},
+				{type: "problem", template: "build_contracts/task", required: true},
+				{type: "context_files", ref: {$ref: "context.batch_blueprint"}, required: true},
+				{type: "evidence", ref: {$ref: "context.contract_feedback"}, title: "Revision instructions",
+					absent_means: "this is the first draft: no gate or review has asked for a revision"},
+				{type: "instruction", template: "build_contracts/author_instruction", required: true},
+				{type: "envelope", required: true},
 			]
 			transitions: {
 				default:   "parse_contracts"
@@ -187,10 +188,10 @@ _contract_steps: {
 			response_shape: "json_document"
 			response: schema_id: "contract_review"
 			sections: [
-				{type: "role", template: "personas/contract_reviewer"},
-				{type: "context_files", ref: {$ref: "context.contract_digest"}},
-				{type: "instruction", template: "build_contracts/review_instruction"},
-				{type: "envelope"},
+				{type: "role", template: "personas/contract_reviewer", required: true},
+				{type: "context_files", ref: {$ref: "context.contract_digest"}, required: true},
+				{type: "instruction", template: "build_contracts/review_instruction", required: true},
+				{type: "envelope", required: true},
 			]
 			transitions: {
 				default:   "apply_review"
