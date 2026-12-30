@@ -1,0 +1,243 @@
+"""dev/flow_contract: which mission fields a function reads and writes.
+
+The functions scanned here are small stand-ins for the shapes the actions use;
+the last tests ask the same of the repository's own steps."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from agent.formatters import get_field
+from agent.models import StepInput, StepOutput
+from agent.paths import compiled_flows_path
+from agent.persistence.models import (
+    ArchitectureState,
+    DataShapeContract,
+    FieldSetOp,
+    GoalRecord,
+    MissionConfig,
+    MissionState,
+    ModuleSpec,
+    NoteRecord,
+)
+from dev.flow_contract import carriers, statuses, survey
+from dev.flow_contract.fields import Scanner, field_path
+from dev.flow_contract.recorder import Recorder
+from dev.flow_contract.table import build_steps, field_table
+
+
+def _mission() -> MissionState:
+    return MissionState(
+        objective="Track the watering of house plants",
+        config=MissionConfig(working_directory="."),
+        goals=[
+            GoalRecord(description="Lists the plants", type="functional"),
+            GoalRecord(description="Creates main.py", type="structural"),
+        ],
+        architecture=ArchitectureState(
+            modules=[ModuleSpec(file="main.py", responsibility="entry point")],
+            data_shapes=[DataShapeContract(file="plants.json", structure="a list")],
+        ),
+    )
+
+
+# ── the shapes ────────────────────────────────────────────────────────
+
+
+def _mark(goal):
+    goal.status = "complete"
+    goal.reports.append("x")
+
+
+async def action_found_by_search(step_input: StepInput) -> StepOutput:
+    mission = step_input.context.get("mission")
+    goal = next((g for g in mission.goals if g.id == "a"), None)
+    if goal is not None:
+        _mark(goal)
+    mission.quality_verified = True
+    return StepOutput(context_updates={"mission": mission})
+
+
+async def action_builds_a_goal(step_input: StepInput) -> StepOutput:
+    mission = await step_input.effects.load_mission()
+    fresh = GoalRecord(description=mission.objective)
+    fresh.origin = "directive"
+    goals = mission.goals
+    goals.append(fresh)
+    mission.notes = []
+    await step_input.effects.save_mission(mission)
+    return StepOutput()
+
+
+async def action_computed_name(step_input: StepInput) -> StepOutput:
+    mission = step_input.context["mission"]
+    for name in ("tests_verified", "regression_dirty"):
+        setattr(mission, name, False)
+    setattr(mission, step_input.params["which"], 1)
+    return StepOutput()
+
+
+async def action_ops(step_input: StepInput) -> StepOutput:
+    await step_input.effects.mission_apply(
+        [FieldSetOp(key="environment_verified", value=True)]
+    )
+    return StepOutput()
+
+
+def render_shapes(params, namespaces):
+    arch = params.get("source")
+    out = []
+    for ds in list(get_field(arch, "data_shapes", []) or []):
+        out.append(f"{get_field(ds, 'file')}: {ds.model_dump()['structure']}")
+    return "\n".join(out)
+
+
+def render_whole(params, namespaces):
+    return json.dumps(params["source"].model_dump())
+
+
+# ── the static scan ───────────────────────────────────────────────────
+
+
+def test_a_field_has_one_path_from_the_mission():
+    assert field_path(MissionState, "objective") == "mission.objective"
+    assert field_path(GoalRecord, "status") == "mission.goals[].status"
+    assert (
+        field_path(DataShapeContract, "content_brief")
+        == "mission.architecture.data_shapes[].content_brief"
+    )
+
+
+def test_reads_and_writes_follow_a_search_and_a_helper():
+    found = Scanner().scan(action_found_by_search)
+    assert "mission.goals[].id" in found.reads
+    kinds = {(w.path, w.kind) for w in found.writes}
+    assert kinds == {
+        ("mission.goals[].status", "set"),
+        ("mission.goals[].reports", "append"),
+        ("mission.quality_verified", "set"),
+    }
+    helper = next(w for w in found.writes if w.path.endswith("status"))
+    assert helper.function == "_mark"
+
+
+def test_a_record_under_construction_is_not_an_in_place_write():
+    found = Scanner().scan(action_builds_a_goal)
+    in_place = {(w.path, w.kind) for w in found.writes if not w.fresh}
+    assert in_place == {("mission.goals", "append"), ("mission.notes", "set")}
+    built = {w.path for w in found.writes if w.fresh}
+    assert built == {"mission.goals[].description", "mission.goals[].origin"}
+    assert "mission.objective" in found.reads
+    assert found.saves == 1
+
+
+def test_a_computed_field_name_is_followed_or_named_as_unseen():
+    found = Scanner().scan(action_computed_name)
+    paths = {w.path for w in found.writes}
+    assert {"mission.tests_verified", "mission.regression_dirty"} <= paths
+    assert any("setattr" in why for why in found.unseen)
+
+
+def test_an_op_is_a_write_of_its_own_kind():
+    found = Scanner().scan(action_ops)
+    assert {(w.path, w.kind) for w in found.writes} == {
+        ("mission.environment_verified", "op")
+    }
+
+
+def test_a_renderer_is_read_through_its_accessor_and_a_dump():
+    source = {"source": ArchitectureState}
+    found = Scanner().scan(render_shapes, params=source)
+    base = "mission.architecture.data_shapes"
+    assert {base, f"{base}[].file", f"{base}[].structure"} == found.reads
+    whole = Scanner().scan(render_whole, params=source)
+    assert "mission.architecture.*" in whole.reads
+
+
+# ── the recorder ──────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_recorder_sees_what_ran_and_names_the_unit():
+    recorder = Recorder(units={action_found_by_search.__code__: "found_by_search"})
+    mission = _mission()
+    mission.goals[0].id = "a"
+    with recorder.installed():
+        await action_found_by_search(
+            StepInput(context={"mission": mission}, effects=SimpleNamespace())
+        )
+    seen = recorder.accesses()["found_by_search"]
+    assert "mission.goals[].id" in seen["reads"]
+    assert "mission.goals[].status" in seen["writes"]
+    assert "mission.goals[].reports" in seen["writes"], "an append in place"
+    assert "mission.objective" not in seen["reads"]
+
+
+def test_the_recorder_leaves_the_models_as_it_found_them():
+    before = MissionState.__dict__.get("__setattr__")
+    with Recorder(units={}).installed():
+        assert _mission().objective
+    assert MissionState.__dict__.get("__setattr__") is before
+    assert "__getattribute__" not in MissionState.__dict__
+
+
+# ── the repository's own steps ────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def flows():
+    return json.loads(open(compiled_flows_path()).read())
+
+
+@pytest.fixture(scope="module")
+def steps(flows):
+    return build_steps(flows)
+
+
+def test_generate_all_files_reads_what_its_renderer_reads(steps):
+    step = steps[("build_structure", "generate_all_files")]
+    base = "mission.architecture"
+    assert f"{base}.data_shapes[].content_brief" in step.reads
+    assert f"{base}.modules[].responsibility" in step.reads
+    assert not step.writes
+
+
+def test_derive_goals_replaces_goals_and_writes_the_briefs(steps):
+    step = steps[("design_and_plan", "derive_goals")]
+    assert "mission.objective" in step.reads
+    assert "mission.goals" in step.writes
+    assert "mission.architecture.data_shapes[].content_brief" in step.writes
+
+
+def test_the_field_table_names_writers_and_readers(steps):
+    rows = field_table(steps)
+    row = rows["mission.architecture.data_shapes[].content_brief"]
+    assert ("design_and_plan", "derive_goals") in row.writers
+    assert ("build_structure", "generate_all_files") in row.readers
+
+
+def test_every_shipped_flow_says_what_it_can_end_with(flows):
+    ends = statuses.endings(flows)
+    assert {e.status for e in ends["run_commands"]} == {"success", "failed"}
+    gate = next(
+        c
+        for c in statuses.calls(flows)
+        if (c.flow, c.step) == ("mission_control", "dispatch_quality_gate")
+    )
+    assert gate.routed == {"success"}
+    assert gate.crash_reads_as == "failed", "the gate's own verdict, and a crash"
+
+
+def test_model_calls_inside_actions_are_found():
+    calls = carriers.model_calls()
+    assert any("mission_actions.py" in c.where for c in calls)
+    assert all("effects" not in c.where for c in calls)
+
+
+def test_every_surveyed_case_is_matched_to_one_stage():
+    rows = survey.load()
+    assert len(rows) == len({r.commit for r in rows}) == 159
+    assert {r.stage for r in rows} <= set(survey.STAGES)
