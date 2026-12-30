@@ -13,7 +13,7 @@
 # So 0.5 is inside the perplexity's error and plain in the KLD (a bit over twice what requantising the part cost, +0.017): about
 # twice MiMo-V2.6-Pro's cost at every lean, for a little less speed. With a split's member more experts are at hand: a lean's cost and
 # speed there are NOT these figures and are to be read again in that shape. No moe_stream_lean_max: a request states no lean of its own.
-# The thinking level is served by pinned heads, as the part's own config says (reasoning_head_swap there).
+# The thinking level is not served yet: the part's own config says why (pinned level heads do not fit its shape as it stands).
 extends: kimi-k3.1-pro-mix-d
 model:
   name: "kimi-k3.1-pro-mix-d-lean05"
