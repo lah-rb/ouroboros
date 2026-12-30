@@ -393,11 +393,7 @@ def test_a_class_defined_in_two_agent_modules_is_flagged(tmp_path):
 # The sections whose absence is not settled (their `absent_means` begins
 # UNDECIDED: and says what would settle it). A new one is a deliberate entry
 # here, and a settled one leaves.
-_UNDECIDED_SECTIONS = {
-    ("interact", "evaluate_outcome", "context.eval_session_tail"),
-    ("project_ops", "declare_artifacts", "context.project_listing"),
-    ("project_ops", "plan_setup", "context.project_listing"),
-}
+_UNDECIDED_SECTIONS: set[tuple[str, str, str]] = set()
 
 
 def test_the_repository_lints_with_no_error_and_no_warning(monkeypatch):
