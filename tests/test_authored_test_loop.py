@@ -1871,6 +1871,17 @@ def test_no_text_in_code_teaches_the_benchmark_domain():
     assert exempted == _NOT_THE_BENCHMARK, "an exemption no string needs any more"
 
 
+def test_the_content_brief_tool_teaches_no_benchmark_domain():
+    """dev/content_brief drafts prompts that may move into production, and its shipped
+    objectives must be ones this repository never benchmarks. The benchmark mission's
+    objective is given at run time and has no word there."""
+    files = sorted((ROOT / "dev" / "content_brief").rglob("*.py"))
+    files += sorted((ROOT / "dev" / "content_brief").rglob("*.txt"))
+    assert files
+    hits = {f.name: _domain_words(f.read_text()) for f in files}
+    assert not any(hits.values()), f"the benchmark's domain is in: {hits}"
+
+
 @pytest.mark.parametrize(
     "source,seen",
     [
