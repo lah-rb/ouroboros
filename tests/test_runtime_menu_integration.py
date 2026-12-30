@@ -32,9 +32,9 @@ def _menu_turn_with_projection(publish_selection: str | None = "selected"):
     turn_dict = {
         "response_shape": "menu_single",
         "sections": [
-            {"type": "instruction", "literal": "Pick one."},
-            {"type": "options"},
-            {"type": "envelope"},
+            {"type": "instruction", "literal": "Pick one.", "required": True},
+            {"type": "options", "required": True},
+            {"type": "envelope", "required": True},
         ],
         "transitions": {"default": "act", "no_answer": "recheck"},
         "response": {
@@ -637,7 +637,10 @@ def test_the_cut_note_does_not_ask_for_the_argument_the_cut_left_out() -> None:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options": {
@@ -667,7 +670,10 @@ def _compound_flow(retries: int) -> FlowDefinition:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "act", "no_answer": "recheck"},
             "response": {
                 "options": {

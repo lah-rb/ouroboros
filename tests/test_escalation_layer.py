@@ -614,9 +614,9 @@ async def test_an_older_server_still_gets_the_note():
         {
             "response_shape": "menu_single",
             "sections": [
-                {"type": "instruction", "literal": "Pick one."},
-                {"type": "options"},
-                {"type": "envelope"},
+                {"type": "instruction", "literal": "Pick one.", "required": True},
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
             ],
             "transitions": {"default": "done", "no_answer": "done"},
             "response": {

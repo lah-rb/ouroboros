@@ -151,8 +151,13 @@ async def test_a_fit_needs_a_top_level_ref():
         {
             "response_shape": "json_document",
             "sections": [
-                {"type": "evidence", "ref": {"$ref": "context.a.b"}, "fit": "tail"},
-                {"type": "envelope"},
+                {
+                    "type": "evidence",
+                    "ref": {"$ref": "context.a.b"},
+                    "fit": "tail",
+                    "required": True,
+                },
+                {"type": "envelope", "required": True},
             ],
             "response": {"schema_id": "evaluation"},
             "transitions": {"default": "x", "no_answer": "x"},
@@ -165,7 +170,9 @@ async def test_a_fit_needs_a_top_level_ref():
 
 
 def test_an_unfitted_section_has_no_fit():
-    assert Section(type="evidence", ref={"$ref": "context.x"}).fit is None
+    assert (
+        Section(type="evidence", ref={"$ref": "context.x"}, required=True).fit is None
+    )
 
 
 @pytest.mark.asyncio

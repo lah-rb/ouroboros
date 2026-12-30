@@ -100,8 +100,24 @@ package ouroboros
 //     under `## <title>` when `title` is set; a `role` template carries
 //     the ---ACT AS--- / ---PEERS--- convention in its own text
 //
-// Sections whose underlying content is empty are omitted entirely from
-// the rendered prompt unless `required: true` is set.
+// FAIL ON ABSENCE (operator, 2026-12). Every section declares exactly
+// one of:
+//   required: true      an empty or missing value fails the step before the
+//                       model is asked, with an error naming the flow, the
+//                       step, the section and the key (agent/errors.py
+//                       MissingSectionError). For a value the turn cannot do
+//                       its job without.
+//   absent_means: "…"   the section is left out when empty, and the text says
+//                       why the prompt is sound without it: the contract's
+//                       record, never shown to the model. One that begins
+//                       "UNDECIDED:" says what would settle it, and flow_lint
+//                       warns until it is.
+// There is no default: agent/models.py section_absence_fault refuses a
+// section with neither or both, at compile, at load and in lint. An empty
+// section used to be dropped with no word unless it was marked, and 1 of 263
+// was.
+// A template's own {placeholders} are not covered: one that resolves to
+// nothing leaves a hole in a section that still renders.
 
 #SectionType:
 	"role" | // ---ACT AS--- / ---PEERS--- priming blocks
@@ -134,9 +150,9 @@ package ouroboros
 	// content. Omitted, the content renders without a header.
 	title?: string
 
-	// If true, the section always renders even when content is empty.
-	// Default: false (omit empty sections).
-	required: bool | *false
+	// What an empty value is — exactly one of the two (see above).
+	required?:     true
+	absent_means?: string & !=""
 
 	// "tail": fit this section to the serving model's window at render
 	// time — the runtime measures the rest of the prompt, reserves the

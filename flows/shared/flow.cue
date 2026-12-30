@@ -164,9 +164,12 @@ import "list"
 //   5. Passes to the tail-call as `last_result` (replacing formatted strings)
 //
 // The director's prompt template formats the structured dict for display.
-// CUE checks only that `from` starts with input. or context.; a required
-// field that resolves to None is logged at the terminal step
-// (agent/loader.py assemble_returns).
+// CUE checks only that `from` starts with input. or context. A required
+// field that resolves to None fails the flow at its end
+// (agent/loader.py assemble_returns, MissingReturnError), on a failed
+// ending as on a good one: a field only the good ending produces is
+// `optional: true`. flow_lint refuses a required field that some path to an
+// ending does not publish.
 //
 // Usage:
 //

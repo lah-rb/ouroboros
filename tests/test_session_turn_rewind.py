@@ -26,7 +26,9 @@ def _turn(rewind: bool) -> TurnDefinition:
     return TurnDefinition.model_validate(
         {
             "response_shape": "prose",
-            "sections": [{"type": "instruction", "literal": "write it"}],
+            "sections": [
+                {"type": "instruction", "literal": "write it", "required": True}
+            ],
             "transitions": {"default": "done", "no_answer": "failed"},
             "response": {},
             "retries": 2,

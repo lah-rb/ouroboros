@@ -23,6 +23,7 @@ from agent.errors import (
     MaxStepsExceeded,
     MissingContextError,
     MissingInputError,
+    MissingSectionError,
 )
 from agent.trace import (
     StepStart,
@@ -114,6 +115,12 @@ def render_turn_prompt(turn: Any, namespaces: dict[str, Any]) -> str:
         The rendered prompt string.
     """
     return _get_turn_renderer().render(turn, namespaces)
+
+
+def _render_for_measuring(turn: Any, namespaces: dict[str, Any]) -> str:
+    """The turn's prompt without a value the fit took out of ``namespaces``,
+    to size the rest: the section that value fills has not lost it."""
+    return _get_turn_renderer().render(turn, namespaces, measuring=True)
 
 
 async def _history_checkpoint(
@@ -416,8 +423,8 @@ async def execute_flow(
                     # regression: pre_compute was declared on the
                     # rewrite_symbol step but silently ignored — the
                     # instruction section's Ref-typed template field
-                    # resolved empty and the section dropped (required
-                    # defaults to False). The call_graph_block and
+                    # resolved empty and the section was dropped with no
+                    # word (it is `required` now, and would fail). The call_graph_block and
                     # kind_instruction_template keys vanished from
                     # rendered prompts entirely.
                     if step_def.pre_compute:
@@ -433,6 +440,10 @@ async def execute_flow(
                         )
                     try:
                         step_output = await action_fn(step_input)
+                    except MissingSectionError:
+                        # An action that renders its own turn (rewrite_symbol):
+                        # the error already names the flow and the step.
+                        raise
                     except Exception as e:
                         raise FlowRuntimeError(
                             f"Action {step_def.action!r} failed in step {step_name!r}: {e}"
@@ -1540,7 +1551,6 @@ async def _fit_tail_sections(
     window, reported = await serving_window(effects)
     window_how = "reported" if reported else "assumed"
     reserve = int(config.get("max_tokens") or 0) or _FIT_OUTPUT_RESERVE
-    renderer = _get_turn_renderer()
     flow = str((namespaces.get("meta") or {}).get("flow_name", "") or "flow")
     for section in sections:
         ns, key = _fit_slot(section)
@@ -1549,7 +1559,9 @@ async def _fit_tail_sections(
         if not isinstance(content, str) or not content:
             continue
         without = {**namespaces, ns: {**slot, key: ""}}
-        (prompt_tok,), _how = await measure(effects, [renderer.render(turn, without)])
+        (prompt_tok,), _how = await measure(
+            effects, [_render_for_measuring(turn, without)]
+        )
         fitted = await _fit_value(
             effects,
             content,
@@ -1677,7 +1689,7 @@ async def _execute_turn_inference(
         effects,
         merged_config,
         _step_name,
-        lambda ns: turn_renderer.render(turn, ns),
+        lambda ns: _render_for_measuring(turn, ns),
     )
     rendered_prompt = turn_renderer.render(turn, namespaces)
     prompt_render_ms = (time.monotonic() - _render_start) * 1000

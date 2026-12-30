@@ -41,9 +41,13 @@ def _flow(retries: int) -> FlowDefinition:
                     "turn": {
                         "response_shape": "menu_compound",
                         "sections": [
-                            {"type": "instruction", "literal": "Next action?"},
-                            {"type": "options"},
-                            {"type": "envelope"},
+                            {
+                                "type": "instruction",
+                                "literal": "Next action?",
+                                "required": True,
+                            },
+                            {"type": "options", "required": True},
+                            {"type": "envelope", "required": True},
                         ],
                         "response": {
                             "options": {

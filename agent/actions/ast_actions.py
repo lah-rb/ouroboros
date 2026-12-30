@@ -1151,7 +1151,10 @@ def _render_wrapper_turn(
         namespaces = {
             "input": dict(step_input.inputs) if step_input.inputs else {},
             "context": dict(step_input.context),
-            "meta": {},
+            "meta": {
+                "flow_name": step_input.meta.flow_name,
+                "step_id": step_input.meta.step_id,
+            },
         }
         prompt = render_turn_prompt(turn, namespaces)
 

@@ -49,7 +49,7 @@ def _turn(default: str, no_answer: str, options: dict | None = None) -> dict:
         transitions["options"] = options
     return {
         "response_shape": "prose",
-        "sections": [{"type": "instruction", "literal": "go"}],
+        "sections": [{"type": "instruction", "literal": "go", "required": True}],
         "transitions": transitions,
         "response": {},
     }
@@ -181,7 +181,13 @@ def test_compile_refuses_a_missing_rule_target():
 
 def test_compile_refuses_a_flow_the_models_reject():
     turn = _turn("b", "b")
-    turn["sections"] = [{"type": "problem", "ref": {"$ref": "context.x", "default": 1}}]
+    turn["sections"] = [
+        {
+            "type": "problem",
+            "ref": {"$ref": "context.x", "default": 1},
+            "required": True,
+        }
+    ]
     flow = _flow({"a": {"action": "inference", "turn": turn}, "b": _done()})
     errors = structural_errors({"f": flow, "lint_rules": {"x": 1}})
     assert len(errors) == 1 and "does not load into FlowDefinition" in errors[0]
@@ -257,7 +263,13 @@ def test_smoke_takes_the_controllers_from_the_flow_sets():
 
 def test_lint_reports_a_nested_shape_the_models_reject():
     turn = _turn("b", "b")
-    turn["sections"] = [{"type": "problem", "ref": {"$ref": "context.x", "default": 1}}]
+    turn["sections"] = [
+        {
+            "type": "problem",
+            "ref": {"$ref": "context.x", "default": 1},
+            "required": True,
+        }
+    ]
     flow = _flow({"a": {"action": "inference", "turn": turn}, "b": _done()})
     results = check_pydantic_model_drift({"f": flow})
     assert [(r.level, r.flow, r.check) for r in results] == [

@@ -52,7 +52,10 @@ def _turn(shape: str, response: dict, **kw) -> dict:
     """A minimal valid TurnDefinition payload for `shape`."""
     payload = {
         "response_shape": shape,
-        "sections": [{"type": "instruction", "literal": "x"}, {"type": "envelope"}],
+        "sections": [
+            {"type": "instruction", "literal": "x", "required": True},
+            {"type": "envelope", "required": True},
+        ],
         "transitions": {"default": "a", "no_answer": "b"},
         "response": response,
     }
@@ -93,33 +96,38 @@ _CONSTRUCTION = [
     # Section — one variant per field the schema supports.
     pytest.param(
         Section,
-        {"type": "problem", "ref": {"$ref": "input.flow_directive"}},
+        {"type": "problem", "ref": {"$ref": "input.flow_directive"}, "required": True},
         {
             "type": "problem",
             "ref": PRESENT,
             "ref.ref": "input.flow_directive",
             "template": None,
             "literal": None,
-            "required": False,
+            "required": True,
+            "absent_means": None,
         },
         id="section_with_ref",
     ),
     pytest.param(
         Section,
-        {"type": "role", "template": "personas/architect"},
+        {"type": "role", "template": "personas/architect", "required": True},
         {"template": "personas/architect"},
         id="section_with_template",
     ),
     # Site #10 added dynamic template refs — template may itself be a Ref.
     pytest.param(
         Section,
-        {"type": "instruction", "template": {"$ref": "derived.kind_template"}},
+        {
+            "type": "instruction",
+            "template": {"$ref": "derived.kind_template"},
+            "required": True,
+        },
         {"template": Ref, "template.ref": "derived.kind_template"},
         id="section_template_as_ref",
     ),
     pytest.param(
         Section,
-        {"type": "instruction", "literal": "Which file?"},
+        {"type": "instruction", "literal": "Which file?", "required": True},
         {"literal": "Which file?"},
         id="section_with_literal",
     ),
@@ -130,15 +138,16 @@ _CONSTRUCTION = [
             "type": "target_entity",
             "ref": {"$ref": "context.current_symbol"},
             "title": "Symbol to rewrite",
+            "required": True,
         },
         {"title": "Symbol to rewrite"},
         id="section_title_override",
     ),
     pytest.param(
         Section,
-        {"type": "evidence", "literal": "x"},
-        {"required": False},
-        id="section_required_defaults_false",
+        {"type": "evidence", "literal": "x", "absent_means": "none was found"},
+        {"required": None, "absent_means": "none was found"},
+        id="section_absent_means",
     ),
     # MenuOption / OptionSource
     pytest.param(
@@ -259,7 +268,10 @@ _REJECTIONS = [
         TurnDefinition,
         {
             "response_shape": "menu_single",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {"schema_id": "wrong"},
         },
@@ -329,7 +341,10 @@ _DISPATCH = [
     pytest.param(
         {
             "response_shape": "menu_single",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "apply_fix_target", "no_answer": "check_phase"},
             "response": {
                 "options_from": {
@@ -390,7 +405,10 @@ def test_menu_compound_turn_with_per_option_args() -> None:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {
                 "default": "execute_interaction",
                 "no_answer": "close_session",

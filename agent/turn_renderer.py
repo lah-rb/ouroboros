@@ -28,8 +28,9 @@ It renders all five response shapes: the banner (derived from the shape,
 or turn.mode_banner), the options section and envelope of menu_single /
 menu_compound, and the envelopes of json_document and code (prose has
 none). Content comes from a ref, a template file, a literal, or a template
-named by a ref; a section whose content is empty is omitted unless it is
-`required`.
+named by a ref. A section with nothing to show fails the render when it is
+`required` (MissingSectionError) and is left out when it states
+`absent_means`; every section declares one of the two.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from typing import Any
 import yaml
 
 from agent import languages
+from agent.errors import MissingSectionError
 from agent.loader import resolve_path, substitute
 from agent.models import OptionSource, Ref, Section, TurnDefinition
 from agent.schema_registry import SchemaRegistry, get_default_registry
@@ -58,6 +60,20 @@ class EmptyMenuError(TurnRenderError):
     cleanly (the condition is data-dependent and recoverable) instead of crashing,
     while genuine renderer/config errors (the other TurnRenderError raises) still
     fail loudly."""
+
+
+def _is_empty(value: Any) -> bool:
+    """Whether a section's value is no value: None, blank text, an empty
+    container, or a symbol whose body is blank. False and 0 are values."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, dict) and isinstance(value.get("body"), str):
+        return not value["body"].strip()
+    if isinstance(value, (dict, list, tuple, set)):
+        return not value
+    return False
 
 
 # Default banner per response shape. Overridable via turn.mode_banner.
@@ -91,12 +107,25 @@ class TurnRenderer:
 
     # ── Public API ────────────────────────────────────────────────────
 
-    def render(self, turn: TurnDefinition, namespaces: dict[str, Any]) -> str:
+    def render(
+        self,
+        turn: TurnDefinition,
+        namespaces: dict[str, Any],
+        *,
+        measuring: bool = False,
+    ) -> str:
         """Render a turn's full prompt.
 
         `namespaces` is a dict with keys `input`, `context`, `meta` —
         the same structure used by the legacy PromptRenderer. Missing
         namespaces are treated as empty.
+
+        `measuring` is for a caller that took a value OUT of the
+        namespaces to size the rest of the prompt around it: a required
+        section it emptied is left out instead of failing.
+
+        Raises MissingSectionError for a required section with nothing to
+        show.
         """
         parts: list[str] = [self._banner(turn)]
 
@@ -104,6 +133,14 @@ class TurnRenderer:
             rendered = self._render_section(section, turn, namespaces)
             if rendered is not None:
                 parts.append(rendered)
+            elif section.required and not measuring:
+                meta = namespaces.get("meta") or {}
+                raise MissingSectionError(
+                    flow=str(meta.get("flow_name", "")),
+                    step=str(meta.get("step_id", "")),
+                    section=section.label,
+                    key=section.source_key,
+                )
 
         return "\n\n".join(parts)
 
@@ -142,10 +179,8 @@ class TurnRenderer:
         """Render a section whose content comes from ref / template /
         literal.
 
-        Returns None when the content resolves empty AND the section is
-        not marked `required: true` — this is how evidence and problem
-        sections with optional source data disappear cleanly when the
-        source isn't populated for this invocation.
+        Returns None when there is nothing to show; render() then fails
+        the step or leaves the section out, as the section declares.
         """
         content: str | None = None
 
@@ -161,7 +196,7 @@ class TurnRenderer:
                 f"(must have exactly one of ref / template / literal)"
             )
 
-        if content is None:
+        if _is_empty(content):
             return None
 
         if section.title:
@@ -172,8 +207,8 @@ class TurnRenderer:
     def _render_ref_section(
         self, section: Section, namespaces: dict[str, Any]
     ) -> str | None:
-        """Ref-sourced sections resolve against namespaces. Empty
-        resolution → omitted unless required.
+        """Ref-sourced sections resolve against namespaces; None when the
+        value is empty.
 
         Symbol-shaped dicts (``{"body": "...", "kind": "...", "name": "..."}``)
         are rendered as the code body with a compact kind-and-name
@@ -188,10 +223,8 @@ class TurnRenderer:
         """
         assert section.ref is not None
         resolved = resolve_path(section.ref.ref, namespaces)
-        if resolved is None or (isinstance(resolved, str) and resolved == ""):
-            if section.required:
-                return ""  # Emit with empty content
-            return None  # Omit the section entirely
+        if _is_empty(resolved):
+            return None
         if isinstance(resolved, dict) and isinstance(resolved.get("body"), str):
             return self._format_symbol_dict(resolved)
         return str(resolved)
@@ -232,18 +265,14 @@ class TurnRenderer:
         """Template-sourced sections load the named file and substitute.
 
         Template name can be a literal string or a Ref (dynamic template
-        selection, per Site #10's kind-aware instruction pattern)."""
+        selection, per Site #10's kind-aware instruction pattern); None
+        when the Ref names no template."""
         assert section.template is not None
         template_spec = section.template
 
         if isinstance(template_spec, Ref):
             template_id = resolve_path(template_spec.ref, namespaces)
             if not template_id:
-                if section.required:
-                    raise TurnRenderError(
-                        f"Dynamic template ref {template_spec.ref!r} "
-                        f"resolved to empty on a required section"
-                    )
                 return None
         else:
             template_id = template_spec

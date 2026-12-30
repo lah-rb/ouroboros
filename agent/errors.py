@@ -48,6 +48,35 @@ class ProjectionError(FlowRuntimeError):
     pass
 
 
+class MissingSectionError(FlowRuntimeError):
+    """A turn section marked ``required`` had nothing to show: the value never
+    arrived, so the model is not asked (flows/shared/turn.cue #Section)."""
+
+    def __init__(self, *, flow: str, step: str, section: str, key: str) -> None:
+        self.flow = flow
+        self.step = step
+        self.section = section
+        self.key = key
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: required section {section} is empty "
+            f"({key!r} is missing or empty)"
+        )
+
+
+class MissingReturnError(FlowRuntimeError):
+    """A flow ended without a return it declares as required
+    (flows/shared/flow.cue #ReturnField)."""
+
+    def __init__(self, *, flow: str, field: str, key: str) -> None:
+        self.flow = flow
+        self.field = field
+        self.key = key
+        super().__init__(
+            f"Flow {flow!r}: required return {field!r} is missing "
+            f"({key!r} resolved to nothing)"
+        )
+
+
 class MissionParked(RuntimeError):
     """The mission loop stopped on purpose and booked the mission paused
     (resumable): a cycle or wall-clock budget ran out, or a menu turn had no

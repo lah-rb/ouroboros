@@ -178,6 +178,33 @@ class Ref(BaseModel):
     ref: str = Field(alias="$ref")
 
 
+# An `absent_means` that starts so has not been settled: the section is left
+# out when empty, and flow_lint warns until someone decides.
+UNDECIDED_ABSENCE = "UNDECIDED:"
+
+
+def section_label(type_: str, title: str | None) -> str:
+    """A section as errors and lint findings name it."""
+    return f"{type_} ({title!r})" if title else type_
+
+
+def section_absence_fault(required: Any, absent_means: Any) -> str | None:
+    """What is wrong with a section's declaration of its own absence, or None.
+
+    The one statement of the rule (flows/shared/turn.cue #Section): exactly
+    one of ``required: true`` and a non-empty ``absent_means``. The Section
+    model refuses to load on it, and flow_lint reports it by section."""
+    stated = isinstance(absent_means, str) and bool(absent_means.strip())
+    if required is True and absent_means is not None:
+        return "declares both `required` and `absent_means`: keep one"
+    if required is not True and not stated:
+        return (
+            "declares neither `required: true` nor `absent_means`: say that an "
+            "empty value fails the step, or what its absence means"
+        )
+    return None
+
+
 class Section(BaseModel):
     """One section in a turn's rendered prompt.
 
@@ -186,6 +213,10 @@ class Section(BaseModel):
     Renderer-produced types (`options`, `envelope`) forbid those
     declarations. The CUE schema enforces that constraint at vet time;
     Pydantic accepts whatever CUE emits.
+
+    Every section declares what an empty value is: ``required`` (the step
+    fails) or ``absent_means`` (the section is left out, for the stated
+    reason). There is no default.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -194,12 +225,35 @@ class Section(BaseModel):
     template: str | Ref | None = None
     literal: str | None = None
     title: str | None = None
-    required: bool = False
+    required: Literal[True] | None = None
+    absent_means: str | None = None
     # "tail": the runtime fits this ref-sourced section to the serving
     # model's window before rendering — keeps the most recent part that fits
     # beside the rest of the prompt (measured) and the output reserve, and
     # says what it left out. Unset: the section renders whole.
     fit: Literal["tail", "index"] | None = None
+
+    @model_validator(mode="after")
+    def declares_its_absence(self) -> "Section":
+        fault = section_absence_fault(self.required, self.absent_means)
+        if fault:
+            raise ValueError(f"{self.label} {fault}")
+        return self
+
+    @property
+    def label(self) -> str:
+        """The section as errors name it: its type, and its title if any."""
+        return section_label(self.type, self.title)
+
+    @property
+    def source_key(self) -> str:
+        """Where the content comes from: a ref's path, a template's id, or the
+        section type for a literal and what the renderer produces."""
+        if self.ref is not None:
+            return self.ref.ref
+        if isinstance(self.template, Ref):
+            return self.template.ref
+        return self.template or self.type
 
 
 class OptionArg(BaseModel):

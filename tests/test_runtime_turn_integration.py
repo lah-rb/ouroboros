@@ -120,8 +120,8 @@ def _turn(**overrides) -> TurnDefinition:
     base = {
         "response_shape": "json_document",
         "sections": [
-            {"type": "instruction", "literal": "x"},
-            {"type": "envelope"},
+            {"type": "instruction", "literal": "x", "required": True},
+            {"type": "envelope", "required": True},
         ],
         "transitions": {"default": "done", "no_answer": "failed"},
         "response": {"schema_id": "demo"},
@@ -609,9 +609,9 @@ async def test_turn_inference_prompt_rendered_via_turn_renderer(
     sections — evidence TurnRenderer is being used."""
     turn = _turn(
         sections=[
-            {"type": "role", "template": "personas/tester"},
-            {"type": "instruction", "template": "demo/instructions"},
-            {"type": "envelope"},
+            {"type": "role", "template": "personas/tester", "required": True},
+            {"type": "instruction", "template": "demo/instructions", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     flow = _demo_flow_def(turn=turn)
@@ -718,9 +718,9 @@ async def test_turn_inference_consumes_session_injections_into_prompt() -> None:
         {
             "response_shape": "menu_single",
             "sections": [
-                {"type": "instruction", "literal": "Pick one:"},
-                {"type": "options"},
-                {"type": "envelope"},
+                {"type": "instruction", "literal": "Pick one:", "required": True},
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
             ],
             "response": {
                 "options": {
@@ -803,8 +803,8 @@ async def test_turn_inference_does_not_double_emit_trace_on_session_path() -> No
         {
             "response_shape": "prose",
             "sections": [
-                {"type": "instruction", "literal": "Describe."},
-                {"type": "envelope"},
+                {"type": "instruction", "literal": "Describe.", "required": True},
+                {"type": "envelope", "absent_means": "prose has none"},
             ],
             "response": {},
             "transitions": {"default": "next", "no_answer": "fail"},
@@ -873,8 +873,8 @@ async def test_turn_inference_still_emits_trace_on_stateless_path() -> None:
         {
             "response_shape": "prose",
             "sections": [
-                {"type": "instruction", "literal": "Describe."},
-                {"type": "envelope"},
+                {"type": "instruction", "literal": "Describe.", "required": True},
+                {"type": "envelope", "absent_means": "prose has none"},
             ],
             "response": {},
             "transitions": {"default": "next", "no_answer": "fail"},
@@ -973,8 +973,8 @@ async def test_a_turn_step_reads_the_ambient_session_keys_it_does_not_declare() 
         {
             "response_shape": "prose",
             "sections": [
-                {"type": "instruction", "literal": "Describe."},
-                {"type": "envelope"},
+                {"type": "instruction", "literal": "Describe.", "required": True},
+                {"type": "envelope", "absent_means": "prose has none"},
             ],
             "response": {},
             "transitions": {"default": "done", "no_answer": "done"},
@@ -1042,9 +1042,9 @@ async def test_turn_inference_menu_arg_preserves_trailing_newline_when_fenced() 
         {
             "response_shape": "menu_compound",
             "sections": [
-                {"type": "instruction", "literal": "Pick:"},
-                {"type": "options"},
-                {"type": "envelope"},
+                {"type": "instruction", "literal": "Pick:", "required": True},
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
             ],
             "response": {
                 "options": {

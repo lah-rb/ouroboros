@@ -39,7 +39,7 @@ The runtime mechanics behind these lifetimes (resident in-context sequences vs t
 
 ### Template Format
 
-Prompts live as YAML files in `prompts/<flow>/<step>.yaml` in two shapes. The PRIMARY shape (turn-based steps, the migration target — ~2/3 of files) is **single-`content` fragments** composed by the CUE step's `turn.sections: [{type, template}]` list — each fragment holds one section's text and the CUE declaration owns the assembly order. The legacy shape is a **section-based file** carrying its own `sections:` list, referenced via `prompt_template.template`. In both shapes, complex data formatting is handled by **pre-compute formatters** (Python functions) that run before template rendering — the template itself only does simple variable substitution.
+Prompts live as YAML files in `prompts/<flow>/<step>.yaml` in two shapes. The PRIMARY shape (turn-based steps, the migration target — ~2/3 of files) is **single-`content` fragments** composed by the CUE step's `turn.sections: [{type, template}]` list — each fragment holds one section's text and the CUE declaration owns the assembly order. Every section also declares what an empty value is, exactly one of `required: true` (the step fails, naming the flow, step, section and key) and `absent_means: "…"` (the section is left out, and the text says why the prompt is sound without it); `flow_lint` refuses neither or both. The legacy shape is a **section-based file** carrying its own `sections:` list, referenced via `prompt_template.template`. In both shapes, complex data formatting is handled by **pre-compute formatters** (Python functions) that run before template rendering — the template itself only does simple variable substitution.
 
 ```yaml
 # Legacy section-based shape (fragment example: prompts/create/task.yaml
@@ -488,7 +488,7 @@ Standard named blocks:
 ### Persona Implementation
 
 - Persona text lives in `prompts/personas/<name>.yaml` (the flat `content:` format), carrying its own `---ACT AS---` (and, where used, `---PEERS---`) block
-- A turn includes it as a section: `{type: "role", template: "personas/<name>"}` (`flows/shared/turn.cue`)
+- A turn includes it as a section: `{type: "role", template: "personas/<name>", required: true}` (`flows/shared/turn.cue`)
 
 When adding a persona, add the file under `prompts/personas/` and reference it from the turn's `role` section.
 

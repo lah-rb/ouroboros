@@ -20,7 +20,6 @@ loads into the models (agent/flow_compile.py).
 from __future__ import annotations
 
 import json
-import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -29,11 +28,8 @@ import yaml
 from pydantic import ValidationError
 
 from agent import paths
-from agent.errors import FlowRuntimeError
+from agent.errors import FlowRuntimeError, MissingReturnError
 from agent.models import FlowDefinition, is_flow
-
-logger = logging.getLogger(__name__)
-
 
 # ── Loading compiled.json ───────────────────────────────────────────
 
@@ -499,7 +495,8 @@ def assemble_returns(
     """Assemble structured returns from a flow's returns declaration.
 
     Resolves each return field's `from` path against the accumulator
-    and input namespaces. Validates that required fields are present.
+    and input namespaces. A required field that resolves to None raises; an
+    empty value (False, "", []) is a value and is returned.
 
     Args:
         flow_def: The FlowDefinition (must have a `returns` dict).
@@ -509,6 +506,9 @@ def assemble_returns(
     Returns:
         Dict of field_name → resolved value. Missing optional fields
         are omitted (not set to None).
+
+    Raises:
+        MissingReturnError: a required field is missing.
     """
     returns_decl = getattr(flow_def, "returns", None) or {}
     if not returns_decl:
@@ -536,14 +536,9 @@ def assemble_returns(
         if value is not None:
             assembled[field_name] = value
         elif not is_optional:
-            # Required field missing — log warning but don't fail
-            logger.warning(
-                "Flow %r: required return field %r (from %r) resolved to None",
-                getattr(flow_def, "flow", "unknown"),
-                field_name,
-                from_path,
+            raise MissingReturnError(
+                flow=flow_def.flow, field=field_name, key=from_path
             )
-            assembled[field_name] = None
 
     return assembled
 

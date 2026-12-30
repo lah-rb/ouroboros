@@ -22,6 +22,7 @@ import pytest
 
 from typing import get_args
 
+from agent.errors import MissingSectionError
 from agent.models import TurnDefinition
 from agent.schema_registry import SchemaNotFoundError, SchemaRegistry
 from agent.turn_renderer import _BANNERS as SHAPE_BANNERS
@@ -110,8 +111,8 @@ def _make_turn(**overrides) -> TurnDefinition:
     base = {
         "response_shape": "json_document",
         "sections": [
-            {"type": "instruction", "literal": "Do the thing."},
-            {"type": "envelope"},
+            {"type": "instruction", "literal": "Do the thing.", "required": True},
+            {"type": "envelope", "required": True},
         ],
         "transitions": {"default": "next", "no_answer": "failed"},
         "response": {"schema_id": "validation_env_config"},
@@ -189,11 +190,18 @@ def test_banner(renderer: TurnRenderer, overrides, expected_prefix) -> None:
     assert _render(renderer, _make_turn(**overrides)).startswith(expected_prefix)
 
 
-_ENVELOPE = {"type": "envelope"}
+_ENVELOPE = {"type": "envelope", "required": True}
 
 _REF_SECTIONS = [
     pytest.param(
-        [{"type": "problem", "ref": {"$ref": "input.target_file_path"}}, _ENVELOPE],
+        [
+            {
+                "type": "problem",
+                "ref": {"$ref": "input.target_file_path"},
+                "required": True,
+            },
+            _ENVELOPE,
+        ],
         {"input": {"target_file_path": "models.py"}, "context": {}, "meta": {}},
         ["models.py"],
         [],
@@ -204,34 +212,20 @@ _REF_SECTIONS = [
     # signal (it would only render if the section did).
     pytest.param(
         [
-            {"type": "role", "template": "personas/env_detector"},
+            {"type": "role", "template": "personas/env_detector", "required": True},
             {
                 "type": "problem",
                 "ref": {"$ref": "input.target_file_path"},
                 "title": "Target",
+                "absent_means": "no file was named",
             },
-            {"type": "instruction", "literal": "Always present."},
+            {"type": "instruction", "literal": "Always present.", "required": True},
             _ENVELOPE,
         ],
         {"input": {}, "context": {}, "meta": {}},
         ["Always present."],
         ["## Target"],
         id="ref_omitted_when_source_absent",
-    ),
-    pytest.param(
-        [
-            {
-                "type": "problem",
-                "ref": {"$ref": "input.missing"},
-                "required": True,
-                "title": "Problem",
-            },
-            _ENVELOPE,
-        ],
-        {"input": {}, "context": {}, "meta": {}},
-        ["## Problem"],
-        [],
-        id="ref_required_renders_header_even_when_empty",
     ),
     # An empty string is functionally equivalent to missing for omission.
     pytest.param(
@@ -240,8 +234,9 @@ _REF_SECTIONS = [
                 "type": "problem",
                 "ref": {"$ref": "input.target_file_path"},
                 "title": "Target",
+                "absent_means": "no file was named",
             },
-            {"type": "instruction", "literal": "Only instruction."},
+            {"type": "instruction", "literal": "Only instruction.", "required": True},
             _ENVELOPE,
         ],
         {"input": {"target_file_path": ""}, "context": {}, "meta": {}},
@@ -293,7 +288,14 @@ def test_dynamic_template_ref(
     renderer, ref, context, must_contain, must_not_contain
 ) -> None:
     turn = _make_turn(
-        sections=[{"type": "instruction", "template": {"$ref": ref}}, _ENVELOPE]
+        sections=[
+            {
+                "type": "instruction",
+                "template": {"$ref": ref},
+                "absent_means": "no template for this kind",
+            },
+            _ENVELOPE,
+        ]
     )
     _assert_text(
         _render(renderer, turn, {"input": {}, "context": context, "meta": {}}),
@@ -334,7 +336,12 @@ _LITERALS = [
 
 @pytest.mark.parametrize("literal,input_ns,must_contain", _LITERALS)
 def test_literal_sections(renderer, literal, input_ns, must_contain) -> None:
-    turn = _make_turn(sections=[{"type": "instruction", "literal": literal}, _ENVELOPE])
+    turn = _make_turn(
+        sections=[
+            {"type": "instruction", "literal": literal, "required": True},
+            _ENVELOPE,
+        ]
+    )
     _assert_text(
         _render(renderer, turn, {"input": input_ns, "context": {}, "meta": {}}),
         must_contain,
@@ -345,7 +352,10 @@ def _code_turn(language: str):
     return TurnDefinition.model_validate(
         {
             "response_shape": "code",
-            "sections": [{"type": "instruction", "literal": "x"}, _ENVELOPE],
+            "sections": [
+                {"type": "instruction", "literal": "x", "required": True},
+                _ENVELOPE,
+            ],
             "transitions": {"default": "write", "no_answer": "failed"},
             "response": {"language": language},
         }
@@ -477,8 +487,8 @@ _RENDER_ERRORS = [
                 _ENVELOPE,
             ]
         },
-        TurnRenderError,
-        "resolved to empty",
+        MissingSectionError,
+        "context.must_be_set",
         id="dynamic_template_empty_but_required",
     ),
     pytest.param(
@@ -520,7 +530,7 @@ def test_menu_option_errors(renderer, projection, input_ns, match) -> None:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_single",
-            "sections": [{"type": "options"}, _ENVELOPE],
+            "sections": [{"type": "options", "required": True}, _ENVELOPE],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options_from": {"source": "projection", "projection": projection}
@@ -554,8 +564,8 @@ def test_template_section_loads_and_substitutes(
 ) -> None:
     turn = _make_turn(
         sections=[
-            {"type": "evidence", "template": "set_env/project_scan"},
-            {"type": "envelope"},
+            {"type": "evidence", "template": "set_env/project_scan", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     prompt = renderer.render(
@@ -576,8 +586,8 @@ def test_template_section_missing_template_raises(
 ) -> None:
     turn = _make_turn(
         sections=[
-            {"type": "evidence", "template": "does/not/exist"},
-            {"type": "envelope"},
+            {"type": "evidence", "template": "does/not/exist", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     with pytest.raises(TurnRenderError, match="Turn template not found"):
@@ -591,8 +601,8 @@ def test_template_cached_across_renders(
     second load."""
     turn = _make_turn(
         sections=[
-            {"type": "evidence", "template": "set_env/project_scan"},
-            {"type": "envelope"},
+            {"type": "evidence", "template": "set_env/project_scan", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     namespaces = {
@@ -624,8 +634,8 @@ def test_template_with_sections_key_rejected_with_helpful_message(
             """).strip())
     turn = _make_turn(
         sections=[
-            {"type": "evidence", "template": "legacy"},
-            {"type": "envelope"},
+            {"type": "evidence", "template": "legacy", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     with pytest.raises(TurnRenderError, match="legacy `sections:` format"):
@@ -638,8 +648,8 @@ def test_template_missing_content_field_raises(
     (prompts_dir / "bad.yaml").write_text("id: bad\nsomething_else: value\n")
     turn = _make_turn(
         sections=[
-            {"type": "evidence", "template": "bad"},
-            {"type": "envelope"},
+            {"type": "evidence", "template": "bad", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     with pytest.raises(TurnRenderError, match="missing required `content`"):
@@ -666,8 +676,8 @@ def test_section_without_title_has_no_header(
 ) -> None:
     turn = _make_turn(
         sections=[
-            {"type": "instruction", "literal": "bare text"},
-            {"type": "envelope"},
+            {"type": "instruction", "literal": "bare text", "required": True},
+            {"type": "envelope", "required": True},
         ]
     )
     prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
@@ -681,8 +691,9 @@ def test_section_with_title_prepends_header(renderer: TurnRenderer) -> None:
                 "type": "target_entity",
                 "ref": {"$ref": "input.path"},
                 "title": "Target file",
+                "required": True,
             },
-            {"type": "envelope"},
+            {"type": "envelope", "required": True},
         ]
     )
     prompt = renderer.render(
@@ -703,8 +714,9 @@ def test_section_title_substitutes_namespace_refs(
                 "type": "target_entity",
                 "ref": {"$ref": "context.file_body"},
                 "title": "Current File: {input.target_file_path}",
+                "required": True,
             },
-            {"type": "envelope"},
+            {"type": "envelope", "required": True},
         ]
     )
     prompt = renderer.render(
@@ -747,8 +759,12 @@ def test_prose_envelope_omitted_cleanly(renderer: TurnRenderer) -> None:
         {
             "response_shape": "prose",
             "sections": [
-                {"type": "instruction", "literal": "summarize what you saw"},
-                {"type": "envelope"},
+                {
+                    "type": "instruction",
+                    "literal": "summarize what you saw",
+                    "required": True,
+                },
+                {"type": "envelope", "absent_means": "prose has none"},
             ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {},
@@ -773,7 +789,10 @@ def test_menu_options_resolve_from_context_key(renderer: TurnRenderer) -> None:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_single",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options_from": {
@@ -806,7 +825,10 @@ def test_menu_options_sourced_then_embedded(renderer: TurnRenderer) -> None:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_single",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options_from": {"source": "context", "context_key": "opts"},
@@ -833,7 +855,10 @@ def test_menu_compound_arg_shown_in_options_and_envelope(
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options": {
@@ -875,7 +900,10 @@ def test_menu_embedded_option_dedup_by_key(renderer: TurnRenderer) -> None:
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_single",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options_from": {"source": "context", "context_key": "opts"},
@@ -921,14 +949,23 @@ def test_full_set_env_turn_renders_expected_structure(
         {
             "response_shape": "json_document",
             "sections": [
-                {"type": "role", "template": "personas/env_detector"},
-                {"type": "evidence", "template": "set_env/project_scan"},
-                {"type": "problem", "ref": {"$ref": "input.target_file_path"}},
+                {"type": "role", "template": "personas/env_detector", "required": True},
+                {
+                    "type": "evidence",
+                    "template": "set_env/project_scan",
+                    "required": True,
+                },
+                {
+                    "type": "problem",
+                    "ref": {"$ref": "input.target_file_path"},
+                    "required": True,
+                },
                 {
                     "type": "instruction",
                     "template": "set_env/detect_tooling_rules",
+                    "required": True,
                 },
-                {"type": "envelope"},
+                {"type": "envelope", "required": True},
             ],
             "transitions": {"default": "persist_env", "no_answer": "failed"},
             "config": {"temperature": "t*0.0"},
@@ -993,7 +1030,10 @@ def test_menu_compound_envelope_uses_sourced_option_arg_name(
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options_from": {"source": "context", "context_key": "opts"},
@@ -1042,7 +1082,10 @@ def test_menu_compound_envelope_prefers_first_arg_bearing_option(
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "sections": [
+                {"type": "options", "required": True},
+                {"type": "envelope", "required": True},
+            ],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
                 "options_from": {"source": "context", "context_key": "opts"},
@@ -1088,7 +1131,10 @@ def test_an_optional_menu_argument_is_shown_as_optional(
         turn = TurnDefinition.model_validate(
             {
                 "response_shape": "menu_compound",
-                "sections": [{"type": "options"}, {"type": "envelope"}],
+                "sections": [
+                    {"type": "options", "required": True},
+                    {"type": "envelope", "required": True},
+                ],
                 "transitions": {"default": "a", "no_answer": "b"},
                 "response": {
                     "options": {

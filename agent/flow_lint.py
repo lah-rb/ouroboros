@@ -15,7 +15,8 @@ by ``lint()``:
      (ERROR); a prompt_template context_key the step neither declares nor
      computes, so it renders empty (WARNING).
   3b. Path reachability: a required context key not published on every path
-     reaching the step (ERROR).
+     reaching the step (ERROR); a required `returns` field whose key is not
+     published on every path to a step that ends the flow (ERROR).
   3c. Dead publishes: a key published and consumed by nothing — no step
      context, $ref, prompt key, resolver condition, flow return or Python
      read (WARNING); consumed only by Python (INFO, context_key_python_only).
@@ -38,6 +39,9 @@ by ``lint()``:
       (ERROR).
   14. Projections: one with no materializer, one whose params read an input
       its flow does not declare, or one a caller hands over (ERROR).
+  15. Absent sections: a turn section that declares neither ``required`` nor
+      ``absent_means``, or both (ERROR); one whose ``absent_means`` begins
+      UNDECIDED: (WARNING), so an open question is not forgotten.
 
 Usage:
     python -m agent.flow_lint [--verbose] [--compiled PATH]
@@ -63,8 +67,11 @@ from agent.models import (
     MENU_SHAPES,
     RUNTIME_ACTIONS,
     TURN_RUNTIME_KEYS,
+    UNDECIDED_ABSENCE,
     FlowDefinition,
     is_flow,
+    section_absence_fault,
+    section_label,
 )
 
 # ── Result dataclass ─────────────────────────────────────────────────
@@ -879,7 +886,9 @@ def _resolver_possible_targets(resolver: dict, published: frozenset[str]) -> lis
 
 def check_path_reachability(flows: dict) -> list[LintResult]:
     """Verify that on *every* execution path reaching step X, all of
-    X's required context keys are produced by some earlier step.
+    X's required context keys are produced by some earlier step — and,
+    at every step that ends the flow, the keys its required `returns`
+    resolve from (assemble_returns raises on a missing one).
 
     This is stronger than check_publish_consume_chains, which only
     verifies "some step in the flow publishes this key." That's
@@ -926,6 +935,13 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
             step = steps.get(step_name, {})
             return set((step.get("context") or {}).get("required", []) or [])
 
+        # A required return's context key -> the return fields it feeds.
+        return_keys: dict[str, list[str]] = {}
+        for name, spec in (flow_def.get("returns") or {}).items():
+            namespace, _, path = spec["from"].partition(".")
+            if namespace == "context" and not spec.get("optional"):
+                return_keys.setdefault(path.split(".")[0], []).append(name)
+
         def successors_of(step_name: str, published: frozenset[str]) -> list[str]:
             # Rule targets go through condition evaluation; every other
             # edge (menu resolver, turn transitions) is always possible.
@@ -942,6 +958,7 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
         # Deduplicated so a cycle doesn't produce thousands of identical
         # findings.
         gaps: dict[tuple[str, tuple[str, ...]], tuple[str, ...]] = {}
+        return_gaps: dict[tuple[str, tuple[str, ...]], tuple[str, ...]] = {}
         visited: set[tuple[str, frozenset]] = set()
 
         def walk(step_name: str, published: frozenset, path: tuple[str, ...]) -> None:
@@ -963,6 +980,17 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
                     gaps[gap_key] = path + (step_name,)
 
             new_published = published | publishes_of(step_name)
+            if steps[step_name].get("terminal") or steps[step_name].get("tail_call"):
+                lost = tuple(
+                    sorted(
+                        field
+                        for key, fields in return_keys.items()
+                        if key not in new_published
+                        for field in fields
+                    )
+                )
+                if lost:
+                    return_gaps.setdefault((step_name, lost), path + (step_name,))
             for succ in successors_of(step_name, new_published):
                 walk(succ, new_published, path + (step_name,))
 
@@ -979,6 +1007,20 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
                         f"required context {list(missing)} not published on "
                         f"every path reaching this step. Example gap path: "
                         f"{' -> '.join(sample_path)}"
+                    ),
+                )
+            )
+        for (step_name, lost), sample_path in return_gaps.items():
+            results.append(
+                LintResult(
+                    level="ERROR",
+                    flow=flow_name,
+                    step=step_name,
+                    check="required_return_not_reachable",
+                    message=(
+                        f"required returns {list(lost)} have no value on every "
+                        f"path ending here, so the flow would fail at its end. "
+                        f"Example gap path: {' -> '.join(sample_path)}"
                     ),
                 )
             )
@@ -1495,6 +1537,49 @@ def check_projections(flows: dict) -> list[LintResult]:
     return results
 
 
+def _section_source(section: dict) -> str:
+    """What a compiled section shows, for a finding: its ref's path, its
+    template's id, its literal's opening, or "" for what the renderer makes."""
+    source = section.get("ref") or section.get("template") or section.get("literal")
+    if isinstance(source, dict):
+        source = source.get("$ref")
+    return str(source or "")[:60]
+
+
+def check_section_absence(flows: dict) -> list[LintResult]:
+    """Every turn section says what an empty value is: ``required`` (the step
+    fails) or ``absent_means`` (it is left out, for the stated reason).
+    Neither, or both, is an ERROR (agent/models.py section_absence_fault); a
+    statement that begins UNDECIDED: is a WARNING until someone settles it."""
+    results = []
+    for flow_name, flow_def in _iter_flows(flows):
+        for step_name, step_def in flow_def["steps"].items():
+            for section in (step_def.get("turn") or {}).get("sections") or []:
+                absent = section.get("absent_means")
+                source = _section_source(section)
+                name = section_label(section.get("type", ""), section.get("title"))
+                name += f" from {source!r}" if source else ""
+                fault = section_absence_fault(section.get("required"), absent)
+                if fault:
+                    level, check = "ERROR", "section_absence"
+                    message = f"section {name} {fault}"
+                elif absent and absent.startswith(UNDECIDED_ABSENCE):
+                    level, check = "WARNING", "section_absence_undecided"
+                    message = f"section {name} is not settled: {absent}"
+                else:
+                    continue
+                results.append(
+                    LintResult(
+                        level=level,
+                        flow=flow_name,
+                        step=step_name,
+                        check=check,
+                        message=message,
+                    )
+                )
+    return results
+
+
 # ── Shared helpers ───────────────────────────────────────────────────
 
 
@@ -1864,6 +1949,9 @@ def lint(
     # Strategy 14: every declared projection can be built, and is built by
     # the flow that declares it
     results.extend(check_projections(flows))
+
+    # Strategy 15: every turn section says what an empty value is
+    results.extend(check_section_absence(flows))
 
     if not verbose:
         results = [r for r in results if r.level != "INFO"]
