@@ -99,9 +99,9 @@ classify: #FlowDefinition & {
 				config: effort: 0
 				response_shape: "menu_compound"
 				sections: [
-					{type: "instruction", template: "classify/explore_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "instruction", template: "classify/explore_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {

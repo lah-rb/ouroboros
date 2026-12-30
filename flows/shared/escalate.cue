@@ -131,10 +131,10 @@ escalate: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template:        "personas/escalation"},
-					{type: "instruction", template: "escalate/work_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/escalation", required: true},
+					{type: "instruction", template: "escalate/work_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {
@@ -247,8 +247,8 @@ escalate: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "code"
 				sections: [
-					{type: "instruction", template: "escalate/propose_fix_instruction"},
-					{type: "envelope"},
+					{type: "instruction", template: "escalate/propose_fix_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				// The fence's default; the envelope takes the picked file's
 				// own format from target_file_path (pre_compute below).

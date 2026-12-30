@@ -96,10 +96,10 @@ consumer_session: #FlowDefinition & {
 				sections: [
 					// No `role`: the consumer persona is hoisted into the session
 					// charter at start (sent once) rather than re-prefilled per turn.
-					{type: "evidence", template:    "run_in_terminal/session_state"},
-					{type: "instruction", template: "polish_gate/consumer_interaction_rules"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "evidence", template:    "run_in_terminal/session_state", required: true},
+					{type: "instruction", template: "polish_gate/consumer_interaction_rules", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {

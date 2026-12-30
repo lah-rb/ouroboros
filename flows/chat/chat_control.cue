@@ -29,7 +29,9 @@ chat_control: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		answer: {type: "string", from: "context.answer"}
+		// Optional: the no_answer ending has none, and the caller reads its
+		// inference_error instead. done requires the key, so a success has one.
+		answer: {type: "string", from: "context.answer", optional: true}
 	}
 
 	input: {
@@ -68,10 +70,10 @@ chat_control: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template:        "personas/chat"},
-					{type: "instruction", template: "chat/decide_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/chat", required: true},
+					{type: "instruction", template: "chat/decide_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {

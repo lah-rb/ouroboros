@@ -102,10 +102,10 @@ run_session: #FlowDefinition & {
 					// No `role` section: the operator persona is hoisted into the
 					// session charter (interactive_actions.OPERATOR_PERSONA, sent once
 					// at session start) instead of re-prefilled here every turn.
-					{type: "evidence", template:    "run_in_terminal/session_state"},
-					{type: "instruction", template: "run_in_terminal/plan_interaction_rules"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "evidence", template:    "run_in_terminal/session_state", required: true},
+					{type: "instruction", template: "run_in_terminal/plan_interaction_rules", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					// Per-option distinct arg names — first use of this
@@ -232,8 +232,8 @@ run_session: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "code"
 				sections: [
-					{type: "instruction", template: "run_in_terminal/write_file_instruction"},
-					{type: "envelope"},
+					{type: "instruction", template: "run_in_terminal/write_file_instruction", required: true},
+					{type: "envelope", required: true},
 				]
 				// The fence's default; the envelope takes the picked file's
 				// own format from target_file_path (pre_compute below).

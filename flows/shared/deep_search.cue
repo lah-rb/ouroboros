@@ -88,10 +88,10 @@ deep_search: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
-					{type: "role", template:        "personas/deep_search"},
-					{type: "instruction", template: "deep_search/reflect_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/deep_search", required: true},
+					{type: "instruction", template: "deep_search/reflect_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options: {

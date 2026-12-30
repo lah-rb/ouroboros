@@ -152,6 +152,11 @@ SAMPLE_INPUTS: dict[str, object] = {
     "research_query": "Python TODO app best practices",
     "failure_evidence": "[FAIL] syntax: main.py\n  stderr: SyntaxError",
     "expected_outcome": "The validation checks pass for main.py.",
+    "change_spec": "Write the tasks to todo.json as a JSON list.",
+    "file_context": {
+        "target_file": "main.py",
+        "objective": "Build a simple TODO app with Python",
+    },
     "message": "What is the latest stable version of Python as of 2026?",
     "charter": "You are the middle manager of a programming shop.",
     "paper_keys": ["doi_10.1000_x.1"],
@@ -228,6 +233,10 @@ async def smoke_test_flow(flow_name, flow_def, registry, all_flows):
         )
     if flow_name in controller_flows():
         effects = make_effects(mission=make_mock_mission(with_plan=False))
+    elif flow_def.role == "build":
+        # A builder renders the blueprint: it is dispatched only once the
+        # mission has an architecture.
+        effects = make_effects(mission=make_mock_mission(with_architecture=True))
     else:
         effects = make_effects()
 

@@ -12,11 +12,11 @@ package ouroboros
 _test_menu_single: #Turn & {
 	response_shape: "menu_single"
 	sections: [
-		{type: "role", template: "personas/investigator"},
-		{type: "problem", ref: {$ref: "context.error_description"}},
-		{type: "instruction", literal: "Which file is most likely responsible?"},
-		{type: "options"},
-		{type: "envelope"},
+		{type: "role", template: "personas/investigator", required: true},
+		{type: "problem", ref: {$ref: "context.error_description"}, required: true},
+		{type: "instruction", literal: "Which file is most likely responsible?", required: true},
+		{type: "options", required: true},
+		{type: "envelope", required: true},
 	]
 	response: {
 		options_from: {source: "projection", projection: "mission_file_list"}
@@ -36,9 +36,9 @@ _test_menu_single: #Turn & {
 _test_menu_compound: #Turn & {
 	response_shape: "menu_compound"
 	sections: [
-		{type: "instruction", literal: "What investigation do you want to run?"},
-		{type: "options"},
-		{type: "envelope"},
+		{type: "instruction", literal: "What investigation do you want to run?", required: true},
+		{type: "options", required: true},
+		{type: "envelope", required: true},
 	]
 	response: {
 		options: {
@@ -69,11 +69,11 @@ _test_menu_compound: #Turn & {
 _test_json_document: #Turn & {
 	response_shape: "json_document"
 	sections: [
-		{type: "role", template: "personas/env_detector"},
-		{type: "evidence", template: "set_env/project_scan"},
-		{type: "problem", ref: {$ref: "input.target_file_path"}, title: "Target file"},
-		{type: "instruction", template: "set_env/detect_tooling_rules"},
-		{type: "envelope"},
+		{type: "role", template: "personas/env_detector", required: true},
+		{type: "evidence", template: "set_env/project_scan", required: true},
+		{type: "problem", ref: {$ref: "input.target_file_path"}, title: "Target file", absent_means: "the scan is of the whole project"},
+		{type: "instruction", template: "set_env/detect_tooling_rules", required: true},
+		{type: "envelope", required: true},
 	]
 	response: {
 		schema_id: "validation_env_config"
@@ -90,11 +90,11 @@ _test_json_document: #Turn & {
 _test_code: #Turn & {
 	response_shape: "code"
 	sections: [
-		{type: "role", template: "personas/code_author"},
-		{type: "target_entity", ref: {$ref: "context.target_file_path"}},
-		{type: "dependencies", ref: {$ref: "context.file_context"}},
-		{type: "instruction", template: "create_file/generate_content"},
-		{type: "envelope"},
+		{type: "role", template: "personas/code_author", required: true},
+		{type: "target_entity", ref: {$ref: "context.target_file_path"}, required: true},
+		{type: "dependencies", ref: {$ref: "context.file_context"}, required: true},
+		{type: "instruction", template: "create_file/generate_content", required: true},
+		{type: "envelope", required: true},
 	]
 	response: {
 		language: "python"
@@ -110,9 +110,9 @@ _test_code: #Turn & {
 _test_prose: #Turn & {
 	response_shape: "prose"
 	sections: [
-		{type: "evidence", ref: {$ref: "context.search_results"}},
-		{type: "instruction", literal: "Summarize what you found in 2-3 sentences."},
-		{type: "envelope"},
+		{type: "evidence", ref: {$ref: "context.search_results"}, absent_means: "the search found nothing"},
+		{type: "instruction", literal: "Summarize what you found in 2-3 sentences.", required: true},
+		{type: "envelope", absent_means: "prose has no envelope"},
 	]
 	response: {}
 	transitions: {
@@ -130,8 +130,8 @@ _test_banner_override: #Turn & {
 	response_shape: "prose"
 	mode_banner:    "=== TEST EVALUATION ==="
 	sections: [
-		{type: "instruction", literal: "Evaluate whether the test passed."},
-		{type: "envelope"},
+		{type: "instruction", literal: "Evaluate whether the test passed.", required: true},
+		{type: "envelope", absent_means: "prose has no envelope"},
 	]
 	response: {}
 	transitions: {
@@ -145,8 +145,8 @@ _test_banner_override: #Turn & {
 _test_retries_disabled: #Turn & {
 	response_shape: "prose"
 	sections: [
-		{type: "instruction", literal: "test"},
-		{type: "envelope"},
+		{type: "instruction", literal: "test", required: true},
+		{type: "envelope", absent_means: "prose has no envelope"},
 	]
 	response: {}
 	transitions: {

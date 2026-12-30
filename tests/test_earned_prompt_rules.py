@@ -1055,7 +1055,8 @@ RULES = [
             "mission_control",
             "resolve_fix_target",
             namespaces={
-                "input": {"fix_target_menu": [{"id": "a.py", "description": "a"}]}
+                "input": {"fix_target_menu": [{"id": "a.py", "description": "a"}]},
+                "context": {"dispatch_config": {"diagnosis_summary": "a.py fails"}},
             },
         ),
         anchors=("Respond with one JSON object:",),

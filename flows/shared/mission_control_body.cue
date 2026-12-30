@@ -412,11 +412,13 @@ _mission_control: {
 			turn: #Turn & {
 				response_shape: "menu_single"
 				sections: [
-					{type: "role", template:        "personas/fix_target_selector"},
-					{type: "evidence", ref:         {$ref: "context.dispatch_config.diagnosis_summary"}, title: "Diagnosis"},
-					{type: "instruction", template: "mission_control/resolve_fix_target_instruction"},
-					{type: "options"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/fix_target_selector", required: true},
+					// Required: picking a file with no diagnosis to read is
+					// the blind pick of FIX_LIST tier_20260924 §11.1 (below).
+					{type: "evidence", ref:         {$ref: "context.dispatch_config.diagnosis_summary"}, title: "Diagnosis", required: true},
+					{type: "instruction", template: "mission_control/resolve_fix_target_instruction", required: true},
+					{type: "options", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					options_from: {

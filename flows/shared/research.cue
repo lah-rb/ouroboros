@@ -55,12 +55,13 @@ research: #FlowDefinition & {
 			turn: #Turn & {
 				response_shape: "json_document"
 				sections: [
-					{type: "role", template:        "personas/research_planner"},
-					{type: "problem", ref:          {$ref: "input.research_query"}, title: "Research question"},
-					{type: "evidence", ref:         {$ref: "input.research_context"}, title: "Background context"},
-					{type: "instruction", template: "research/plan_queries_guidance"},
-					{type: "instruction", literal: "Write at most \(_research_max_queries) queries, most important first. Only the first \(_research_max_queries) are searched and anything past them is dropped, so rank by how much the answer would change what gets built, and don't spend one on a question another query already covers."},
-					{type: "envelope"},
+					{type: "role", template:        "personas/research_planner", required: true},
+					{type: "problem", ref:          {$ref: "input.research_query"}, title: "Research question", required: true},
+					{type: "evidence", ref:         {$ref: "input.research_context"}, title: "Background context",
+						absent_means: "no caller sends background: the design flows ask with the objective alone"},
+					{type: "instruction", template: "research/plan_queries_guidance", required: true},
+					{type: "instruction", literal: "Write at most \(_research_max_queries) queries, most important first. Only the first \(_research_max_queries) are searched and anything past them is dropped, so rank by how much the answer would change what gets built, and don't spend one on a question another query already covers.", required: true},
+					{type: "envelope", required: true},
 				]
 				response: {
 					schema_id: "research_queries"
@@ -122,12 +123,14 @@ research: #FlowDefinition & {
 				config: effort: 0
 				response_shape: "prose"
 				sections: [
-					{type: "role", template:        "personas/research_synthesizer"},
-					{type: "problem", ref:          {$ref: "input.research_query"}, title: "Research question"},
-					{type: "evidence", ref:         {$ref: "input.research_context"}, title: "Background context"},
-					{type: "evidence", ref:         {$ref: "context.raw_search_results"}, title: "Search results"},
-					{type: "instruction", template: "research/summarize_instruction"},
-					{type: "envelope"},
+					{type: "role", template:        "personas/research_synthesizer", required: true},
+					{type: "problem", ref:          {$ref: "input.research_query"}, title: "Research question", required: true},
+					{type: "evidence", ref:         {$ref: "input.research_context"}, title: "Background context",
+						absent_means: "no caller sends background: the design flows ask with the objective alone"},
+					{type: "evidence", ref:         {$ref: "context.raw_search_results"}, title: "Search results", required: true},
+					{type: "instruction", template: "research/summarize_instruction", required: true},
+					{type: "envelope",
+						absent_means: "a prose answer has no format to state, so the renderer adds no envelope"},
 				]
 				response: {}
 				transitions: {
