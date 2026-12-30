@@ -1224,6 +1224,55 @@ def _design_functional_goal(entry: Any) -> GoalRecord | None:
     return None
 
 
+#: The sampling of the content-brief call. t*1.0 is the community default for
+#: creative work. EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md),
+#: was undeclared (served default_effort): creative briefs, low per the 08-16
+#: policy's §(g).
+CONTENT_BRIEF_CONFIG = {"temperature": "t*1.0", "effort": 10}
+
+
+def data_file_lines(data_files: list[dict]) -> str:
+    """The data files a content brief is asked for, one line each (dicts with
+    file_path, consumed_by and structure)."""
+    return "\n".join(
+        f"- {d['file_path']} (consumed by {d['consumed_by']}): {d['structure']}"
+        for d in data_files
+    )
+
+
+def content_brief_prompt(objective: str, data_files: list[dict]) -> str:
+    """The content-brief call's prompt (goal derivation's pass 1b)."""
+    # THE EXAMPLE IS A FLASHCARD APP'S, AND IT NAMES NO AMOUNT (2026-12-25). It
+    # was a castle with "at least 6 rooms", a dungeon, items and NPCs: every
+    # game-bench arm was shown the benchmark's own domain at the moment its
+    # world was being invented, with a count the objective contradicts (eight).
+    # Concrete content, entries that refer to each other and an idea behind them
+    # are what it is there to show. Guarded by
+    # test_no_text_in_code_teaches_the_benchmark_domain.
+    return (
+        f"Mission objective:\n{objective}\n\n"
+        f"Data files to create:\n{data_file_lines(data_files)}\n\n"
+        f"For each data file, write a CONTENT BRIEF — a short natural language "
+        f"description of what interesting, substantive content should go in the file. "
+        f"Focus on making the content engaging, and on meeting every amount the "
+        f"mission objective sets for it: write those amounts into the brief as "
+        f"the objective states them.\n\n"
+        f"Do NOT describe the file format or structure — that is already defined. "
+        f"Describe WHAT the content should be: names, descriptions, relationships, "
+        f"and any creative elements that make it interesting.\n\n"
+        f"Return a JSON object mapping file paths to content brief strings.\n"
+        f'Example: {{"decks.yaml": "Decks and cards in the amounts the objective '
+        f"states. A deck on capital cities is built around the ones people get "
+        f"wrong: Canberra, which most take for Sydney, and Ottawa, which they take "
+        f"for Toronto. A deck on rivers builds on it: the card on the Danube asks "
+        f"which capitals it runs through, and its answer names Vienna and Budapest, "
+        f"which have cards of their own in the first deck. The wrong choices on a "
+        f"card are the mistakes people really make, and the note under the answer "
+        f'says where the mistake comes from."}}\n\n'
+        f"Return ONLY the fenced JSON."
+    )
+
+
 async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     """Derive project goals from architecture and mission objective.
 
@@ -1379,50 +1428,11 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     # ── Pass 1b: Content briefs for data files ───────────────────
     # Generate creative content requirements for data files that need
     # substantive content (world definitions, game data, etc.).
-    # Runs at t*1.0 — community default temperature for creative work.
-    #
-    # THE EXAMPLE IS A FLASHCARD APP'S, AND IT NAMES NO AMOUNT (2026-12-25). It
-    # was a castle with "at least 6 rooms", a dungeon, items and NPCs: every
-    # game-bench arm was shown the benchmark's own domain at the moment its
-    # world was being invented, with a count the objective contradicts (eight).
-    # Concrete content, entries that refer to each other and an idea behind them
-    # are what it is there to show. Guarded by
-    # test_no_text_in_code_teaches_the_benchmark_domain.
     if effects and objective and data_file_goals:
-        data_summary = "\n".join(
-            f"- {d['file_path']} (consumed by {d['consumed_by']}): {d['structure']}"
-            for d in data_file_goals
-        )
-        content_brief_prompt = (
-            f"Mission objective:\n{objective}\n\n"
-            f"Data files to create:\n{data_summary}\n\n"
-            f"For each data file, write a CONTENT BRIEF — a short natural language "
-            f"description of what interesting, substantive content should go in the file. "
-            f"Focus on making the content engaging, and on meeting every amount the "
-            f"mission objective sets for it: write those amounts into the brief as "
-            f"the objective states them.\n\n"
-            f"Do NOT describe the file format or structure — that is already defined. "
-            f"Describe WHAT the content should be: names, descriptions, relationships, "
-            f"and any creative elements that make it interesting.\n\n"
-            f"Return a JSON object mapping file paths to content brief strings.\n"
-            f'Example: {{"decks.yaml": "Decks and cards in the amounts the objective '
-            f"states. A deck on capital cities is built around the ones people get "
-            f"wrong: Canberra, which most take for Sydney, and Ottawa, which they take "
-            f"for Toronto. A deck on rivers builds on it: the card on the Danube asks "
-            f"which capitals it runs through, and its answer names Vienna and Budapest, "
-            f"which have cards of their own in the first deck. The wrong choices on a "
-            f"card are the mistakes people really make, and the note under the answer "
-            f'says where the mistake comes from."}}\n\n'
-            f"Return ONLY the fenced JSON."
-        )
-
         try:
-            # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was
-            # undeclared (served default_effort): creative briefs, low per the
-            # 08-16 policy's §(g).
             brief_result = await effects.run_inference(
-                prompt=content_brief_prompt,
-                config_overrides={"temperature": "t*1.0", "effort": 10},
+                prompt=content_brief_prompt(objective, data_file_goals),
+                config_overrides=dict(CONTENT_BRIEF_CONFIG),
             )
             if brief_result.text:
                 from agent.llm_json import parse_llm_json
