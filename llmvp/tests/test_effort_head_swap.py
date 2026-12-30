@@ -409,6 +409,58 @@ def test_a_completion_on_a_gated_family_still_installs_the_off_head():
     ]
 
 
+def test_a_completion_takes_its_levels_pinned_head_whatever_its_length():
+    """A stateless request's install is a whole-sequence fork in the persona
+    head's place, so the level's head need not have the persona head's length.
+    Kimi K3.1's head with thinking off carries no effort message (1,842 tokens
+    with its persona, 1,910 at low). Until 2026-12-29 a pinned head was taken
+    at the seat's own length only; any other left the request on the default
+    head with no line and no count, and the served shape with low and max
+    pinned answered efforts 10 to 100 alike (111 to 123 reasoning tokens)."""
+    b = _backend("kimi3", default_effort=0)
+    low = next(line for line, at in b._reasoning_pins.items() if at == 10)
+    b._engine._reasoning_heads[low] = PersonaHead(
+        name=low, seq=100, tokens=[9, 10, 10, 10, 10, 10]
+    )
+    seat = _seat(b)
+    out = _complete(b, seat, [1, 2, 3, 4, 77], 10)
+    # the stream started on the level's head and prefilled the request's tail
+    assert b._engine.submitted[-1] == ([9, 10, 10, 10, 10, 10], [77])
+    assert out == [9, 10, 10, 10, 10, 10, 77]
+    assert b._h_reasoning_installs == 1
+    # the persona head is back, at its own length, for the next request
+    assert seat.input_ids == STATIC and seat.static_len == len(STATIC)
+    assert _line(b, seat) == b._reasoning_default_line
+
+
+def test_a_completion_whose_level_cannot_be_served_says_so(caplog):
+    """A request that asks for a level the model serves and does not get its
+    head must not pass in silence: it runs on the head the seat holds, and a
+    WARNING names the level and what stood in the way (here a seat that is
+    not at its head). Until 2026-12-29 this was a debug line."""
+    b = _backend("kimi3", default_effort=0)
+    seat = _seat(b, n_tokens=len(STATIC) + 2)
+    with caplog.at_level(logging.WARNING):
+        out = _complete(b, seat, [1, 2, 3, 4, 77], 10)
+    assert out == STATIC + [50, 51, 77]  # the seat as it was, the request's tail
+    assert b._h_reasoning_installs == 0 and b._engine.ops == []
+    warned = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warned) == 1
+    assert "effort 10" in warned[0] and "NOT served" in warned[0]
+    assert "the seat holds 6 tokens, its head is 4" in warned[0]
+
+
+def test_a_completion_without_the_swap_keeps_its_head_in_silence(caplog):
+    """A config that does not set the head swap asked for no level heads: its
+    requests run on the default head by design, and nothing is warned."""
+    b = _backend("kimi3", default_effort=0, head_swap=False)
+    seat = _seat(b)
+    with caplog.at_level(logging.WARNING):
+        assert _complete(b, seat, [1, 2, 3, 4, 77], 10) == [1, 2, 3, 4, 77]
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert b._h_reasoning_installs == 0 and b._engine.ops == []
+
+
 def _range_backend(monkeypatch, **kw):
     """deepseek41 as its own cache serves it: a native range, the swap on, no
     band (no head pinned). ``read``: every head the backend had read."""
