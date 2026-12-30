@@ -1,0 +1,160 @@
+commit	kind	survey	outside	stage	far	why
+5756bd78	A	P	X	S3	partly	the brief lived only in goal text: the table shows a goal field carrying design data and no design field for it
+74e1b597	A	P	X	S3	partly	the table shows that no field of the design is read by the per-file creation prompt
+15f70374	A	P	X	S4	partly	the worker's call would declare its sections; the exemplar was not among them
+4c8282cf	A	P	X	S3	partly	data_shapes[].example had a reader in the batch build and none in per-file creation
+1c1bfc57	A	P	X	S7	partly	the verified repro lived in a note and an observation, with no field and no reader
+97c4ef63	A	P	X	none		files without a goal are a missing rule, not an undeclared value
+b769c407	A	P	X	S4	partly	the review call was rendered with no values: a declared call states what it is given
+1edc74ad	A	P	X	S7	partly	two databank fields that disagree, with no reader of both
+be0be9c2	A	P	X	S3	partly	the table shows triage reading no goal field
+6ed46f88	A	P	X	S7	partly	the queries were left in an observation line and written nowhere
+83b56586	A	Y	X	S4	outright	the worker's call needs the registry; a declared required section fails where no flow wrote it
+bcb2e4b5	A	Y	X	S0	outright	an empty "errors to fix" section: required, or its absence stated
+b78bd504	A	Y	X	none		writer and reader are routes of ONE action, and an empty attempts list is a legal value
+30a4c357	A	Y		S1	outright	the parent published keys the child never returns
+8a5f485a	A	P		S4	partly	the digest lacked fields; a declared call shows what it is given, not whether it is enough
+6f8c1159	A	P		none		nobody had asked for the documents
+72dc4134	A	P		none		the goal id was optional trace data
+17b6dc90	A	N	X	none		a relevance rule inside a renderer
+06eb49cd	A	N		none		the survey: not a contract fault
+9bad9000	A	N		none		the survey: not a contract fault
+4a3ca4d8	A	N		none		the survey: not a contract fault
+4d81a10d	A	N		none		the survey: not a contract fault
+d474da5a	A	N		none		the survey: not a contract fault
+063333ac	A	N		none		the survey: not a contract fault
+0f9ec5f4	W	Y		today		an input passed and read by no step (unused_optional_input)
+abcfb6c5	W	Y		today		published and read by nothing (dead_publish)
+4a70828f	W	Y		S1	outright	the action read an input its step was never given, and took the default
+57ac9b47	W	Y		today		a pre_compute $ref to an undeclared key (precompute_context_undeclared)
+d19404a5	W	Y		S1	outright	a param $ref resolved against a context that lacked the key, silently
+6ac6a78c	W	Y		S1	outright	the action read an undeclared context key and got its default
+6067336f	W	Y		today		found by the linter
+b2d3913b	W	Y		today		CUE refuses a step-level effort beside a turn
+67c7e67e	W	Y		S1	outright	the shared action read a manifest this flow never published
+80a80f98	W	Y		S1	partly	a computed key overwrote the input of the next one: two writers of one context key
+2a212400	W	Y		today		published and read by nothing (dead_publish)
+420f2cec	W	Y		today		param names the action does not read; most of the six are linted now
+d714155b	W	Y		today		the commit that built the compile check
+2a042b8d	W	Y		S2	outright	a failed ending that carried no cause and no issues
+ca115929	W	P		none		a runtime field left at its default; no step declares it
+1de18a73	W	P		none		a missing check
+0fdde040	W	P	X	S7	partly	a note addressed to a reader that does not exist
+55a4bc9b	W	P	X	S2	partly	an ending of "success" with part of the work dropped
+8a339c0c	W	P	X	S7	partly	a databank flag written with no reader
+e695d849	B	P	X	S4	partly	the evaluator's call was given guidance as its standard
+1fede8ef	B	P	X	S3	partly	one file in two fields that contradict each other: a field pair needing a ruling
+546e46e1	B	P		S3	partly	the report's summary had two writers and no ruling
+70110211	B	P		none		two copies of a policy in code
+55bd03b8	B	P		S4	partly	one budget written at two places: a declared call has one
+418a9349	B	N		none		the survey: not a contract fault
+2f394547	B	N		none		the survey: not a contract fault
+04610ef8	B	N		none		the survey: not a contract fault
+b80014ca	B	N		none		the survey: not a contract fault
+4d3fa11a	B	N		none		the survey: not a contract fault
+f314d9aa	B	N		none		the survey: not a contract fault
+cce6110d	B	N		none		the survey: not a contract fault
+23ffcdc0	B	N		none		the survey: not a contract fault
+42926255	B	N		none		the survey: not a contract fault
+49a41ff5	B	N	X	none		which form of a document to compare
+0df90c90	C	P	X	S6	outright	a whole-mission save over newer notes
+64e68d58	C	P	X	S7	outright	a writer of another stage's fields (ownership now enforced, by dropping them silently)
+0835bf35	C	P	X	S7	outright	a whole stale record appended to change two fields
+2a4f89fc	C	P	X	S7	outright	the same, through the merged view
+0aadf992	C	P	X	S7	outright	a partial row that erased the fields it did not name
+b071cff4	C	P	X	S7	partly	two writers of one file
+69e57776	C	P	X	S7	partly	partial bookings
+891f8579	C	P	X	none		a claim inside file content
+2567e27d	C	N	X	S7	partly	a verdict written without the fields that follow from it
+cded72fe	D	P		none		the right key with the wrong content
+810e9aef	D	P		S2	partly	the return is declared a string and its reader took a list: types of returns are not checked
+dec2bdef	D	P	X	none		a contract of the product, not of the flow
+a5aa8135	D	P	X	none		a complaint read as a specification
+0e38fe92	D	N	X	none		identity of goals
+fd993265	D	N	X	none		path spellings
+032b2fb1	D	N	X	none		identity of goals
+9b407645	D	N	X	none		link rewriting
+2755168c	D	N	X	none		parsed prose replaced by records; done
+5fbe9395	D	N	X	none		a tool read the wrong log
+602ca946	D	N		none		the survey: not a contract fault
+f8ec0ec3	D	N		none		the survey: not a contract fault
+1ace3cd2	D	N		none		the survey: not a contract fault
+b0533be0	D	N		none		the survey: not a contract fault
+7a1741d4	D	N		none		the survey: not a contract fault
+6651755c	D	N		none		the survey: not a contract fault
+03ffa69d	E	P	X	S5	partly	content_brief was empty on disk: the read would have to say what an empty brief means
+8de680c5	E	P	X	none		a guard cleared the field on purpose
+31e25c3f	E	N		none		the survey: not a contract fault
+7b0205a4	E	N		none		the survey: not a contract fault
+92e863d1	E	N		none		the survey: not a contract fault
+c4497d8a	E	N		none		the survey: not a contract fault
+abb5be4d	E	N		none		the survey: not a contract fault
+97abbd64	E	N		none		the survey: not a contract fault
+ac0097b3	E	N		none		the survey: not a contract fault
+88ea26f4	E	N		none		the survey: not a contract fault
+cf267234	E	N		none		the survey: not a contract fault
+fc178503	E	N		none		the survey: not a contract fault
+0a461557	E	N		none		the survey: not a contract fault
+9b0fed59	E	N		none		the survey: not a contract fault
+fad46ed8	E	N		none		the survey: not a contract fault
+28440ae7	E	N	X	none		which document to check
+ba24d090	F	P		S1	partly	the child's file_content_updated was returned, never declared, and dropped by the parent
+0717b5aa	F	P		none		a value from the wrong turn
+b82d77c1	F	P	X	S7	partly	notes carry no "superseded" field
+f8e55506	F	P	X	none		the right field, written too early
+cb42028d	F	P	X	none		derived too early
+c261d8aa	F	P	X	none		declared before the code existed
+3c9e9004	F	P	X	none		the step ran too early
+b3d90d7d	F	P	X	S6	partly	reopening a goal was a set of loose writes, one missing: one declared operation
+4d043d1f	F	P	X	S3	partly	a flag with a writer that sets it and none that clears it
+fe588edd	F	P	X	S7	partly	the research summary became a note no prompt reads
+5357c78a	F	P	X	S0	partly	the gate's output was empty in the prompt
+c695ba2a	F	N	X	none		order of writes on disk
+aa35ee0a	F	N	X	none		when guidance applies
+2ba31c2a	F	N	X	none		a race between lanes
+046e80fc	F	N		none		the survey: not a contract fault
+5abe588d	G	N		none		the survey: not a contract fault
+1c415506	G	N		none		the survey: not a contract fault
+0553a7ea	G	N		none		the survey: not a contract fault
+a0ec7690	G	N		none		the survey: not a contract fault
+c03df6e6	G	N		none		the survey: not a contract fault
+522887c1	G	N		none		the survey: not a contract fault
+7f366d9b	G	N		none		the survey: not a contract fault
+983fe9eb	G	N		none		the survey: not a contract fault
+7e1cebb4	G	N		none		the survey: not a contract fault
+0ace4c4f	G	N		none		the survey: not a contract fault
+30802c2d	G	N		none		the survey: not a contract fault
+42237497	G	N		none		the survey: not a contract fault
+ca1b02f3	G	N		none		the survey: not a contract fault
+4f338300	G	N		none		the survey: not a contract fault
+277d0fa2	G	N		none		the survey: not a contract fault
+13e105b4	G	N		none		the survey: not a contract fault
+8a6715fc	G	N		none		the survey: not a contract fault
+9f59e749	G	N		none		the survey: not a contract fault
+09c5cb08	G	N		none		the survey: not a contract fault
+ffadd582	H	P		S4	outright	the step's effort never reached the call its action made
+19d61d28	H	P		S4	partly	an effort left unstated
+d2fd17a6	H	P		S4	outright	calls that stated no output limit
+ed4dcbdc	H	N		none		the survey: not a contract fault
+6ade5212	H	N		none		the survey: not a contract fault
+e8aefc90	H	N		none		the survey: not a contract fault
+f554f631	H	N		none		the survey: not a contract fault
+17462a25	H	N		none		the survey: not a contract fault
+ec5d54c3	H	N		none		the survey: not a contract fault
+1570e35a	H	N		none		the survey: not a contract fault
+15b55132	H	N		none		the survey: not a contract fault
+2b7eb683	H	N		none		the survey: not a contract fault
+a9264591	H	N		none		the survey: not a contract fault
+314be44a	H	N		none		the survey: not a contract fault
+f566df67	H	N		none		the survey: not a contract fault
+00f442c9	H	N		none		the survey: not a contract fault
+387358d9	H	N		none		the survey: not a contract fault
+5d3c2422	H	N		none		the survey: not a contract fault
+2af04fe8	H	N		none		the survey: not a contract fault
+a4d1f67c	H	N		none		the survey: not a contract fault
+e776ff3e	H	N		none		the survey: not a contract fault
+458bd490	H	N		none		the survey: not a contract fault
+50d271ba	H	N		none		the survey: not a contract fault
+594a259c	H	N	X	none		a machine's path in a mission file
+b06ad286	H	N	X	none		the same
+427c64fd	H	N	X	none		an unchecked command stored

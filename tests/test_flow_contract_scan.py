@@ -6,12 +6,15 @@ the last tests ask the same of the repository's own steps."""
 from __future__ import annotations
 
 import json
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
 
+from agent import runtime
+from agent.actions.registry import ActionRegistry
 from agent.formatters import get_field
-from agent.models import StepInput, StepOutput
+from agent.models import FlowDefinition, StepInput, StepOutput
 from agent.paths import compiled_flows_path
 from agent.persistence.models import (
     ArchitectureState,
@@ -21,11 +24,10 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
     ModuleSpec,
-    NoteRecord,
 )
-from dev.flow_contract import carriers, statuses, survey
+from dev.flow_contract import carriers, runs, statuses, survey
 from dev.flow_contract.fields import Scanner, field_path
-from dev.flow_contract.recorder import Recorder
+from dev.flow_contract.recorder import InputWatch, Recorder
 from dev.flow_contract.table import build_steps, field_table
 
 
@@ -241,3 +243,51 @@ def test_every_surveyed_case_is_matched_to_one_stage():
     rows = survey.load()
     assert len(rows) == len({r.commit for r in rows}) == 159
     assert {r.stage for r in rows} <= set(survey.STAGES)
+
+
+def test_a_served_run_is_read_against_what_its_steps_declare():
+    flows = {
+        "water": {
+            "flow": "water",
+            "entry": "read",
+            "steps": {"read": {"action": "x", "publishes": ["plants", "dry"]}},
+        }
+    }
+    seen = Counter({("water", "read", "plants\tnotes"): 3, ("gone", "read", ""): 1})
+    rows = runs.against_flows(seen, flows)
+    assert rows == [
+        runs.Row("undeclared", "water", "read", "notes", 3, 3),
+        runs.Row("missing", "water", "read", "dry", 3, 3),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_read_of_an_undeclared_key_is_booked():
+    async def look(step_input):
+        step_input.context.get("plants")
+        step_input.context.get("notes")
+        step_input.params.get("limit", 3)
+        return StepOutput()
+
+    registry = ActionRegistry()
+    registry.register("look", look)
+    flow = FlowDefinition(
+        flow="water",
+        context_tier="session_task",
+        entry="read",
+        steps={
+            "read": {
+                "action": "look",
+                "context": {"optional": ["plants"]},
+                "terminal": True,
+                "status": "success",
+            }
+        },
+    )
+    watch = InputWatch()
+    with watch.installed():
+        await runtime.execute_flow(flow, {}, registry)
+    assert set(watch.reads) == {
+        ("water", "read", "context", "notes"),
+        ("water", "read", "param", "limit"),
+    }

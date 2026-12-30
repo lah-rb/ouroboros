@@ -99,6 +99,8 @@ at `48e9cafb`).
   (`ouroboros.py cli-smoke`) and `agent/flow_smoke.py` (`ouroboros.py smoke`).
 
 ## Curator / scholarly ops
+- **Field-level flow contract** — `flow_contract/` (`python -m dev.flow_contract`): which mission fields every
+  step reads and writes, and the plan and open questions for declaring them (`PLAN.md`, `QUESTIONS.md`).
 - `second_opinion_denials.py` — reflip denials for the gemma second-opinion pass.
 - `redownload_unresolved.py` (removed 2026-12-10) — alternate-repository OA PDF retry.
 - `set_ocr_domain.py` — point the mission's ocr lane at another fleet by setting `llmvp_domains["ocr"]` in `.agent/mission.json` (stopped mission only, backup, dry-run default). Preflights the target fleet's registry and REFUSES unless the named paddle is hot/active — a lane pointed at a cold model fails every round at the tool's own preflight. `--remove` returns the lane to local paddle.

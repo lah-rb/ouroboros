@@ -1,0 +1,250 @@
+"""The scan of every compiled step, and the table field -> writers -> readers."""
+
+from __future__ import annotations
+
+import functools
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from agent.actions.registry import build_action_registry
+from agent.flow_lint import _iter_flows, _step_template_ids
+from agent.loader import _formatter_registry
+from agent.models import RUNTIME_ACTIONS
+from agent.projections import MATERIALIZER_REGISTRY
+from dev.flow_contract.fields import (
+    REPO,
+    Access,
+    Box,
+    Rec,
+    Scanner,
+    Write,
+    field_path,
+    _flat,
+    _of_annotation,
+    is_container,
+)
+
+# A pseudo-step per projection a flow declares: the runtime materializes it
+# before the flow's first step.
+PROJECTION = "projection:"
+_IN_TEMPLATE = re.compile(r"\{context\.(\w+(?:\.\w+)*)")
+_IN_CONDITION = re.compile(
+    r"context(?:\.get\(\s*['\"](\w+)['\"][^)]*\)|\.(?!get\b)(\w+))((?:\.\w+)*)"
+)
+
+
+@dataclass
+class Step:
+    flow: str
+    name: str
+    action: str
+    declares: set[str]
+    access: Access = field(default_factory=Access)
+
+    @property
+    def reads(self) -> set[str]:
+        return self.access.reads
+
+    @property
+    def in_place(self) -> set[Write]:
+        return {w for w in self.access.writes if not w.fresh}
+
+    @property
+    def writes(self) -> set[str]:
+        return {w.path for w in self.in_place}
+
+
+@dataclass
+class Row:
+    writers: set[tuple[str, str]] = field(default_factory=set)
+    readers: set[tuple[str, str]] = field(default_factory=set)
+    write_functions: set[str] = field(default_factory=set)
+
+
+def refs(node: Any) -> list[str]:
+    """Every ``$ref`` path in a piece of a step."""
+    if isinstance(node, dict):
+        own = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
+        return own + [r for v in node.values() for r in refs(v)]
+    if isinstance(node, list):
+        return [r for v in node for r in refs(v)]
+    return []
+
+
+def _follow(scanner: Scanner, path: str, access: Access, where: str) -> frozenset:
+    """The value a dotted context path names; its fields count as read."""
+    key, *rest = path.split(".")
+    values = scanner.context.get(key, frozenset())
+    for name in rest:
+        out: frozenset = frozenset()
+        for value in values:
+            if isinstance(value, Rec) and name in value.cls.model_fields:
+                here = field_path(value.cls, name)
+                access.read(here, where)
+                note = value.cls.model_fields[name].annotation
+                out |= _of_annotation(note, here)
+            elif isinstance(value, Rec):
+                derived = getattr(value.cls, name, None)
+                if isinstance(derived, property):  # effective_smoke_command
+                    given = {"self": frozenset({value})}
+                    access.add(scanner.call(derived.fget, given, 0)[1])
+            elif isinstance(value, Box) and value.origin:
+                out |= {value}
+        values = out
+    return values
+
+
+@functools.cache
+def _prompt_text(template: str) -> str:
+    for suffix in (".md", ".txt", ".yaml"):
+        path = REPO / "prompts" / f"{template}{suffix}"
+        if path.exists():
+            return path.read_text(encoding="utf-8")
+    return ""
+
+
+def _scan_step(
+    scanner: Scanner, registry, units: dict, flow: str, name: str, step: dict
+) -> Step:
+    context = step.get("context") or {}
+    declares = {*(context.get("required") or []), *(context.get("optional") or [])}
+    out = Step(flow, name, step["action"], declares)
+    here = f"flow {flow}.{name}"
+    if step["action"] not in RUNTIME_ACTIONS:
+        found = scanner.scan(registry.get(step["action"]))
+        _add_unit(units, step["action"], found)
+        out.access.add(found)
+    computed = set()
+    for each in step.get("pre_compute") or []:
+        computed.add(each["output_key"])
+        given = {}
+        for key, value in (each.get("params") or {}).items():
+            path = value.get("$ref", "") if isinstance(value, dict) else ""
+            space, _, path = path.partition(".")
+            if space in ("context", "input"):
+                kept = _follow(scanner, path, out.access, here)
+                if kept:
+                    given[key] = kept
+        fn = _formatter_registry[each["formatter"]]
+        found = scanner.scan(fn, params=given)
+        _add_unit(units, each["formatter"], found)
+        out.access.add(found)
+    _hand_on(scanner, step)
+    rest = {k: v for k, v in step.items() if k != "pre_compute"}
+    paths = [r[len("context.") :] for r in refs(rest) if r.startswith("context.")]
+    for template in _step_template_ids(step):
+        paths += _IN_TEMPLATE.findall(_prompt_text(template))
+    for rule in (step.get("resolver") or {}).get("rules") or []:
+        for got, dotted, more in _IN_CONDITION.findall(rule.get("condition", "")):
+            paths.append((got or dotted) + more)
+    for path in paths:
+        if path.split(".")[0] not in computed:
+            _follow(scanner, path, out.access, here)
+    return out
+
+
+def _hand_on(scanner: Scanner, step: dict) -> None:
+    """A record passed to another flow is known there under its input's name."""
+    maps = [step.get("input_map"), (step.get("tail_call") or {}).get("input_map")]
+    maps += [b.get("input_map") for b in step.get("branches") or []]
+    for each in maps:
+        for key, value in (each or {}).items():
+            path = value.get("$ref", "") if isinstance(value, dict) else ""
+            if path.startswith("context."):
+                held = _follow(scanner, path[len("context.") :], Access(), "")
+                if any(_flat(held)):
+                    known = scanner.context.get(key, frozenset())
+                    scanner.context[key] = known | held
+
+
+def _add_unit(units: dict[str, Access], name: str, found: Access) -> None:
+    units.setdefault(name, Access()).add(found)
+
+
+def build(flows: dict) -> tuple[dict[tuple[str, str], Step], dict[str, Access]]:
+    """(flow, step) -> what it reads and writes, for every compiled step and
+    every projection; and the same by action, formatter and projection. Three
+    passes: a record published under a key is followed into the steps that
+    read that key."""
+    registry = build_action_registry()
+    scanner = Scanner()
+    for _ in range(3):
+        steps: dict[tuple[str, str], Step] = {}
+        units: dict[str, Access] = {}
+        known = dict(scanner.context)
+        for flow, definition in _iter_flows(flows):
+            for name, projection in (definition.get("projections") or {}).items():
+                fn = MATERIALIZER_REGISTRY[projection["materializer"]]
+                step = Step(flow, PROJECTION + name, projection["materializer"], set())
+                found = scanner.scan(fn)
+                _add_unit(units, projection["materializer"], found)
+                step.access.add(found)
+                steps[flow, step.name] = step
+            for name, step in definition["steps"].items():
+                steps[flow, name] = _scan_step(
+                    scanner, registry, units, flow, name, step
+                )
+        if scanner.context == known:
+            break
+        scanner.forget()
+    return steps, units
+
+
+def build_steps(flows: dict) -> dict[tuple[str, str], Step]:
+    return build(flows)[0]
+
+
+def field_table(steps: dict[tuple[str, str], Step]) -> dict[str, Row]:
+    rows: dict[str, Row] = {}
+    for at, step in steps.items():
+        for path in step.reads:
+            rows.setdefault(path, Row()).readers.add(at)
+        for write in step.in_place:
+            row = rows.setdefault(write.path, Row())
+            row.writers.add(at)
+            row.write_functions.add(write.function)
+    return rows
+
+
+# ── What the writes are ───────────────────────────────────────────────
+
+
+def operation(write: Write) -> str:
+    """The declared operation an in-place write would become."""
+    nested = write.path.count("[]") > 0
+    owner = "record found by search" if nested else "mission or its plan"
+    if write.kind == "op":
+        return "already an op"
+    if write.kind == "set" and is_container(write.path):
+        return f"replace a list or dict ({owner})"
+    kinds = {
+        "set": "set a field",
+        "append": "append to a list",
+        "remove": "remove from a list or dict",
+        "item": "change inside a list or dict",
+        "reorder": "reorder a list",
+    }
+    return f"{kinds[write.kind]} ({owner})"
+
+
+def distinct_writes(steps: dict[tuple[str, str], Step]) -> set[Write]:
+    """The write sites in the source, each once."""
+    return {w for s in steps.values() for w in s.in_place}
+
+
+def path_counts(steps: dict[tuple[str, str], Step]) -> dict[str, Counter]:
+    """How many paths a step would declare -> how many steps would."""
+    out = {"reads": Counter(), "writes": Counter()}
+    for step in steps.values():
+        out["reads"][len(step.reads)] += 1
+        out["writes"][len(step.writes)] += 1
+    return out
+
+
+def flows_file() -> Path:
+    from agent.paths import compiled_flows_path
+
+    return Path(compiled_flows_path())
