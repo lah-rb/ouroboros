@@ -24,8 +24,10 @@ run_commands: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		// Absent, with all_passed, when no command ran: terminal_failure then
-		// says why.
+		// output and all_passed are optional FOR NOW, not the intended
+		// contract: a later stage replaces this with returns required per
+		// ending (close_session must give both). close_failure has neither,
+		// the terminal never having started: terminal_failure says why.
 		output:     {type: "string", from: "context.terminal_output", optional: true}
 		exit_codes: {type: "list",   from: "context.exit_codes",  optional: true}
 		all_passed: {type: "bool",   from: "context.all_passed", optional: true}

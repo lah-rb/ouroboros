@@ -29,8 +29,9 @@ chat_control: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		// Optional: the no_answer ending has none, and the caller reads its
-		// inference_error instead. done requires the key, so a success has one.
+		// Optional FOR NOW, not the intended contract: a later stage replaces
+		// this with returns required per ending (done must give it). The
+		// no_answer ending has none; its caller reads inference_error.
 		answer: {type: "string", from: "context.answer", optional: true}
 	}
 
