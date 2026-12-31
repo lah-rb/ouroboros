@@ -20,7 +20,6 @@ from agent.actions.mission_actions import (
     action_derive_project_goals,
     content_brief_prompt,
 )
-from agent.effects.mock import MockEffects
 from agent.effects.protocol import FailureKind, InferenceResult
 from agent.loader import load_compiled
 from agent.models import FlowMeta, StepInput
@@ -31,90 +30,16 @@ from agent.persistence.models import (
 )
 from dev.content_brief import judge_pack, measures, routes, texts
 from dev.content_brief.routes import Arm, Cell, RouteError, Step, Store
-
-OBJECTIVE = "Build a tea guide with at least five teas."
-
-DESIGN = {
-    "execution": {"run_command": "python main.py", "import_scheme": "flat"},
-    "modules": [
-        {
-            "file": "timer.py",
-            "responsibility": "Steeps a tea; warns after 4 minutes. Knows Night Shift.",
-            "defines": ["SteepTimer"],
-            "imports_from": {},
-        }
-    ],
-    "interfaces": [],
-    "data_shapes": [
-        {
-            "file": "teas.yaml",
-            "consumed_by": "timer.py",
-            "structure": "teas: list of {id: str, name: str, steep_seconds: int}",
-            "example": "teas:\n  - id: night_shift\n    name: Night Shift\n"
-            "    steep_seconds: 240\n  - id: silver_needle\n    name: Silver Needle\n"
-            "    steep_seconds: 300\n",
-        }
-    ],
-    "state_shapes": [
-        {"name": "Shelf.opened", "owner": "timer.py", "structure": "{tea_id: int}"}
-    ],
-    "notes": "Small.",
-}
-DECISIONS = [
-    {"idea": "Silver Needle", "decision": "kept", "owner": "teas.yaml"},
-    {"idea": "Bitter warnings", "decision": "declined", "reason": "no clock"},
-]
-BRIEF = "Night Shift steeps for 180 seconds. The guide adds Harbour Fog."
-RECONCILED = "Silver Needle is pale. `night_shift` is sold to bakers."
-CONCEPT = "The guide sells Silver Needle and Harbour Fog."
-
-
-def _reply(prompt: str) -> str:
-    """The fake model: told apart by the texts the calls are built from."""
-    if "## Content Concept" in prompt:
-        return json.dumps({**DESIGN, "concept_decisions": DECISIONS})
-    if "FROM THE CONCEPT" in prompt:
-        return json.dumps({"briefs": {"teas.yaml": RECONCILED}, "proposals": []})
-    if '"proposals"' in prompt:
-        return json.dumps(
-            {
-                "briefs": {"teas.yaml": BRIEF + " It suits bakers."},
-                "proposals": [{"idea": "Hard water", "needs": "a water setting"}],
-            }
-        )
-    if "CONTENT CONCEPT" in prompt:
-        return CONCEPT
-    if "CONTENT BRIEF" in prompt:
-        return json.dumps({"teas.yaml": BRIEF})
-    return json.dumps(DESIGN)
-
-
-class FakeEndpoint:
-    """InferenceEffect's surface as the tool uses it."""
-
-    def __init__(self, reply=_reply, served: str = "fake-model") -> None:
-        self.calls: list[dict] = []
-        self._reply = reply
-        self._served = served
-
-    async def active_model(self) -> str:
-        return self._served
-
-    async def run_inference(
-        self, prompt, config_overrides=None, static_prefix=None, flow_key=None
-    ) -> InferenceResult:
-        whole = (static_prefix or "") + prompt
-        self.calls.append({"prompt": whole, "config": config_overrides})
-        out = self._reply(whole)
-        if isinstance(out, InferenceResult):
-            return out
-        return InferenceResult(
-            text=out,
-            tokens_generated=30,
-            generated_tokens=30,
-            reasoning_tokens=10,
-            request_id=f"r{len(self.calls)}",
-        )
+from tests._content_brief_world import (
+    CONCEPT,
+    DECISIONS,
+    DESIGN,
+    OBJECTIVE,
+    RECONCILED,
+    Capture,
+    FakeEndpoint,
+    fake_reply,
+)
 
 
 def _run(store: Store, endpoint: FakeEndpoint, samples: int = 2, label="m") -> None:
@@ -151,20 +76,6 @@ def _arch() -> ArchitectureState:
     )
 
 
-class _Capture(MockEffects):
-    """Keeps whole requests (MockEffects shortens the prompts it records)."""
-
-    def __init__(self, **kw) -> None:
-        super().__init__(**kw)
-        self.requests: list[dict] = []
-
-    async def run_inference(self, prompt, config_overrides=None, **kw):
-        self.requests.append(
-            {"prompt": prompt, "config_overrides": config_overrides, **kw}
-        )
-        return await super().run_inference(prompt, config_overrides)
-
-
 def test_the_extracted_brief_prompt_is_the_one_goal_derivation_sent():
     """The digest was taken from the inline text at 759c0e76, before the prompt became a
     function. A reworded production prompt moves the baseline of every measurement made
@@ -173,7 +84,7 @@ def test_the_extracted_brief_prompt_is_the_one_goal_derivation_sent():
     arch = _arch()
     mission = routes.new_mission(OBJECTIVE)
     mission.architecture = arch
-    fx = _Capture(mission=mission)
+    fx = Capture(mission=mission)
     asyncio.run(
         action_derive_project_goals(
             StepInput(
@@ -200,7 +111,7 @@ def test_the_design_request_is_the_one_the_runtime_sends():
     step = flow.steps[routes.DESIGN_STEP]
 
     async def by_the_runtime() -> dict:
-        fx = _Capture()
+        fx = Capture()
         context = await routes.design_context(OBJECTIVE)
         await runtime._execute_inference_action(
             step_def=step,
@@ -335,7 +246,7 @@ def _cell_with(tmp_path, **changed) -> tuple[Store, Cell]:
     """One finished sample whose designs differ from DESIGN by ``changed``."""
 
     def reply(prompt: str) -> str:
-        out = _reply(prompt)
+        out = fake_reply(prompt)
         if out.startswith('{"execution"'):
             return json.dumps({**json.loads(out), **changed})
         return out
@@ -412,7 +323,9 @@ def test_a_barren_design_is_asked_again_as_production_asks(tmp_path):
 
     def reply(prompt: str):
         design = "## Design a Project Architecture" in prompt
-        return loop if design and "Content Concept" not in prompt else _reply(prompt)
+        return (
+            loop if design and "Content Concept" not in prompt else fake_reply(prompt)
+        )
 
     store = Store(tmp_path / "out")
     _run(store, FakeEndpoint(reply), samples=1)
@@ -640,7 +553,7 @@ def test_the_first_runs_pack_does_not_wait_for_the_new_arms(finished, tmp_path):
 
 def test_an_arm_the_first_key_left_out_is_not_listed_again(tmp_path):
     def reply(prompt: str) -> str:
-        out = _reply(prompt)
+        out = fake_reply(prompt)
         plain = out.startswith('{"execution"') and "concept_decisions" not in out
         return json.dumps({**DESIGN, "data_shapes": []}) if plain else out
 
