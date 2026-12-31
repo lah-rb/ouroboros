@@ -1,0 +1,95 @@
+"""dev/flow_contract: what mission states and record invariants would prove,
+when a projection goes stale, and the writers of a shared field."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from agent.paths import compiled_flows_path
+from agent.persistence.models import (
+    ArchitectureState,
+    GoalRecord,
+    MissionState,
+    WarningRecord,
+)
+from dev.flow_contract import rulings, snapshots, states
+from dev.flow_contract.fields import field_path
+from dev.flow_contract.table import build
+
+
+@pytest.fixture(scope="module")
+def flows():
+    return json.loads(open(compiled_flows_path()).read())
+
+
+@pytest.fixture(scope="module")
+def steps(flows):
+    return build(flows)[0]
+
+
+def test_a_default_that_is_a_value_is_not_an_absence():
+    absent = states.can_be_absent
+    assert not absent(field_path(GoalRecord, "status"))
+    assert not absent(field_path(GoalRecord, "retest_count")), "0 is a count"
+    assert not absent(field_path(MissionState, "goals")), "no goals is a list"
+    assert absent(field_path(MissionState, "architecture"))
+    assert absent(field_path(GoalRecord, "test_guidance"))
+
+
+def test_the_plan_a_read_goes_through():
+    assert states.plan_of(field_path(ArchitectureState, "modules")) == (
+        "mission.architecture"
+    )
+    assert states.plan_of(field_path(GoalRecord, "status")) == ""
+
+
+def test_the_phase_rules_say_which_phases_have_a_plan():
+    code = states.phases_with_plan("code_core")
+    assert {"structural", "functional", "quality"} <= code
+    assert not {"plan", "replan", "regression"} & code
+
+
+def test_every_read_gets_one_reason(flows, steps):
+    found = states.reasons(flows, steps, "code_core")
+    from dev.flow_contract.proof import proved
+
+    assert found.total() == proved(flows, steps, "mission_control").total()
+    assert found["a write on every path"] == 465
+    assert found["its type"] > 0 and found["mission state"] > 0
+
+
+def test_an_invariant_is_held_against_real_records():
+    goal = GoalRecord(description="Lists the plants", type="functional")
+    warning = WarningRecord(kind="k", subject="s", evidence="e", prescribed_fix="p")
+    mission = json.loads(
+        MissionState(
+            objective="Track plants",
+            config={"working_directory": "."},
+            goals=[goal],
+            pending_warnings=[warning],
+        ).model_dump_json()
+    )
+    held = states.check_records([(mission, [])])
+    row = held["a functional goal", "mission.goals[].interaction_mode"]
+    assert row == (0, 1)
+    row = held["every warning", "mission.pending_warnings[].subject"]
+    assert row == (1, 1)
+
+
+def test_a_projection_only_a_sub_flow_declares_is_never_made(flows, steps):
+    rows = {(r.flow, r.name): r for r in snapshots.rows(flows, steps)}
+    gate = rows["quality_gate", "quality_overview"]
+    assert gate.readers and not gate.made
+    overview = rows["mission_control", "director_overview"]
+    assert overview.made and not overview.readers
+    assert rows["file_ops", "file_context"].made
+
+
+def test_a_shared_field_lists_the_lines_that_write_it(steps):
+    found = rulings.shared_fields(steps)
+    assert len(found) == 35
+    status = found["mission.goals[].status"]
+    assert len(status) == 24
+    assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))
