@@ -14,13 +14,13 @@ import pytest
 from agent.effects.protocol import FailureKind, InferenceResult
 from agent.goal_admission import contract, step, view
 from agent.goal_admission.contract import Cause, New, Same
-from agent.goal_admission.proposal import GoalHistory, Proposal, nameable
+from agent.goal_admission.proposal import nameable
 from agent.goal_admission.step import AdmissionFailed, EndpointFailed, Turn
 from agent.goal_factory import functional_goal, structural_goal
 from agent.goal_wording import headline
 from agent.loader import PromptRenderer
 from agent.paths import prompts_dir
-from agent.persistence.models import DirectiveReport
+from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
 
 SESSION = """\
 [Turn 0] (shell_command)
@@ -38,8 +38,8 @@ Units ready.
 """
 
 
-def goal(text="`convert` prints the unit", **kw):
-    g = functional_goal(description=text, origin="design", **kw)
+def goal(text="`convert` prints the unit", origin="design", **kw):
+    g = functional_goal(description=text, origin=origin, finding_signature="s", **kw)
     g.status = "complete"
     return g
 
@@ -50,7 +50,8 @@ def proposal(**kw):
         type="functional",
         origin="polish_gate",
         signature="polish:rate",
-        source="consumer session, round 4",
+        at="2026-01-01T00:00:00+00:00",
+        round=4,
         pass_criteria="The user types `convert 5 mi km`, then `rates`.",
     )
     return Proposal(**{**base, **kw})
@@ -88,27 +89,56 @@ def test_goals_that_cannot_be_named_are_shown_apart():
 
 
 def test_a_candidate_is_shown_with_all_that_is_known_of_it():
-    g = goal(pass_criteria="It prints km.\n" + "long " * 2000 + "END")
-    g.acceptance_checks = [{"command": "pytest -q", "name": "unit", "required": True}]
-    history = GoalHistory(
-        source="consumer session, round 1",
+    g = goal(
+        origin="polish_gate",
+        pass_criteria="It prints km.\n" + "long " * 2000 + "END",
+        round=1,
         finding="the number stands alone",
-        remedy="print_answer adds the unit",
-        reports=(
-            DirectiveReport(flow="interact", status="failed", summary="no unit"),
-            DirectiveReport(flow="interact", status="success", summary="8.05 km"),
-            DirectiveReport(flow="file_ops", status="success", summary="edited"),
-        ),
     )
-    text = view.candidate_details([g], {g.id: history})
-    for part in (g.id, g.pass_criteria, "round 1", history.finding, history.remedy):
+    g.acceptance_checks = [{"command": "pytest -q", "name": "unit", "required": True}]
+    reports = [
+        DirectiveReport(flow="interact", status="failed", summary="no unit"),
+        DirectiveReport(
+            flow="file_ops", status="success", summary="edited", change_spec="add it"
+        ),
+        DirectiveReport(flow="interact", status="success", summary="8.05 km"),
+        DirectiveReport(flow="file_ops", status="failed", summary="broke"),
+    ]
+    text = view.candidate_details([g], {g.id: reports})
+    for part in (g.id, g.pass_criteria, "round 1", g.filed.finding, "add it"):
         assert part in text
-    assert "8.05 km" in text and "no unit" not in text and "edited" not in text
+    assert "8.05 km" in text
+    for part in ("no unit", "edited", "broke"):
+        assert part not in text
+
+
+def test_the_reports_still_on_the_goal_count_too():
+    g = goal()
+    g.reports = [DirectiveReport(flow="interact", status="success", summary="now km")]
+    old = [DirectiveReport(flow="interact", status="failed", summary="no unit")]
+    assert "now km" in view.candidate_details([g], {g.id: old})
+    g.reopen()
+    assert "now km" in view.candidate_details([g], {g.id: old}), "not archived yet"
 
 
 def test_what_is_not_on_record_is_said_to_be():
-    text = view.candidate_details([goal()], {})
+    g = GoalRecord(description="made before goals said where they came from")
+    text = view.candidate_details([g], {})
     assert text.count(view.NOT_ON_RECORD) >= 3
+
+
+@pytest.mark.parametrize(
+    "origin,round_,said",
+    [
+        ("polish_gate", 4, "consumer session, round 4"),
+        ("directive", 4, "directive planner, from consumer session, round 4"),
+        ("directive", 0, "directive planner"),
+        ("quality_gate", 0, "quality gate of 2026-01-01 00:00"),
+        ("design", 0, "mission's first design"),
+    ],
+)
+def test_who_filed_a_goal_is_said_in_words(origin, round_, said):
+    assert view.made_by(origin, round_, "2026-01-01T00:00:00+00:00") == said
 
 
 def test_the_commands_a_person_typed_are_read_with_their_turns():
@@ -122,17 +152,16 @@ def test_the_commands_a_person_typed_are_read_with_their_turns():
 
 def test_the_evidence_says_which_quoted_commands_were_typed():
     p = proposal(
-        session=SESSION,
         pass_criteria="`convert 5 mi km`, `convert 2 KG lb`, `rates`, `convert <n>`",
     )
-    tried = view.commands_tried(p)
+    tried = view.commands_tried(p, SESSION)
     assert tried == {
         "convert 5 mi km": [1],
         "convert 2 KG lb": [3],
         "rates": [],
         "convert <n>": [1, 3],
     }
-    text = view.evidence(p)
+    text = view.evidence(p, SESSION)
     assert SESSION.strip() in text, "the session is shown whole"
 
 
@@ -151,9 +180,9 @@ def test_a_probe_is_not_said_to_have_shown_what_it_may_not_have_reached():
 
 
 def test_a_proposal_that_marks_no_command_is_not_said_to_be_untried():
-    p = proposal(session=SESSION, pass_criteria="The user types rates.")
-    assert view.commands_tried(p) == {}
-    assert view.NO_COMMAND_MARKED in view.evidence(p)
+    p = proposal(pass_criteria="The user types rates.")
+    assert view.commands_tried(p, SESSION) == {}
+    assert view.NO_COMMAND_MARKED in view.evidence(p, SESSION)
 
 
 # ── the turns ─────────────────────────────────────────────────────────
@@ -179,9 +208,13 @@ class Effects:
         return InferenceResult(text=text, tokens_generated=9)
 
 
-def admit(effects, goals, p=None, histories=None):
+async def no_reports(goal_id):
+    return []
+
+
+def admit(effects, goals, session=""):
     ask = step.asker(effects)
-    return asyncio.run(step.admit(ask, p or proposal(), goals, histories or {}))
+    return asyncio.run(step.admit(ask, proposal(), goals, no_reports, session))
 
 
 def same(g):
@@ -192,7 +225,7 @@ def test_the_model_names_the_closest_goals_and_then_decides_on_their_details():
     near = goal(pass_criteria="NEAR CRITERIA")
     far = goal("`rates` lists every rate", pass_criteria="FAR CRITERIA")
     fx = Effects({"candidates": [near.id]}, same(near))
-    got = admit(fx, [near, far], proposal(session=SESSION))
+    got = admit(fx, [near, far], SESSION)
     assert got.verdict == Same(difference="none", verdict="same", goal=near.id)
     assert got.candidates == (near.id,)
     first, second = (s["text"] for s in fx.sent)
@@ -267,7 +300,7 @@ def test_each_request_carries_what_makes_it_the_same_request():
         seen.append(request)
         return await step.asker(fx)(request)
 
-    asyncio.run(step.admit(ask, proposal(), [g], {}))
+    asyncio.run(step.admit(ask, proposal(), [g], no_reports))
     assert [(r.turn, r.attempt) for r in seen] == [
         (Turn.NOMINATE, 1),
         (Turn.DECIDE, 1),

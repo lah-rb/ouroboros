@@ -118,3 +118,41 @@ def test_a_nomination_is_refused_with_its_cause(fields, cause):
     with pytest.raises(ReplyRefused) as e:
         contract.read_nomination(reply(**fields), SHOWN)
     assert e.value.cause is cause
+
+
+# ── the ruling on a reversal ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"governs": "goal", "decision": "the unit stays"},
+        {"governs": "proposal", "decision": "bare numbers"},
+        {
+            "governs": "neither",
+            "decision": "a switch",
+            "direction": "`--bare` drops the unit",
+            "pass_criteria": "Typing it prints the number.",
+        },
+        {"governs": "undecided", "why": "the objective is silent"},
+    ],
+)
+def test_each_ruling_is_read_with_its_own_fields(fields):
+    ruling = contract.read_ruling(reply(**fields))
+    assert ruling.model_dump() == fields
+
+
+@pytest.mark.parametrize(
+    "fields,cause",
+    [
+        ({"decision": "d"}, Cause.NO_VERDICT),
+        ({"governs": "both", "decision": "d"}, Cause.UNKNOWN_VERDICT),
+        ({"governs": "goal"}, Cause.MISSING_FIELD),
+        ({"governs": "neither", "decision": "d"}, Cause.MISSING_FIELD),
+        ({"governs": "goal", "decision": "d", "why": "w"}, Cause.EXTRA_KEY),
+    ],
+)
+def test_a_ruling_is_refused_with_its_cause(fields, cause):
+    with pytest.raises(ReplyRefused) as e:
+        contract.read_ruling(reply(**fields))
+    assert e.value.cause is cause

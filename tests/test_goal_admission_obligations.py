@@ -7,17 +7,16 @@ capability: only ``new`` may carry that flag.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
 
-from agent.goal_admission import obligations
+from agent.goal_admission import contract, obligations
 from agent.goal_admission.contract import AddCriteria, New, Reverses, Same
 from agent.goal_admission.obligations import Action
-from agent.goal_admission.proposal import Proposal
 from agent.goal_factory import functional_goal, quality_goal, structural_goal
-from agent.persistence.models import DirectiveReport
-from agent.reopen_pairs import contention_brief
+from agent.persistence.models import DirectiveReport, Proposal
 
 NEW = New(difference="d", verdict="new")
 
@@ -29,7 +28,7 @@ def existing(status="complete", make=functional_goal, **kw):
 
 
 def mission(*goals):
-    return SimpleNamespace(goals=list(goals), reopen_pairs=[])
+    return SimpleNamespace(goals=list(goals))
 
 
 def proposal(**kw):
@@ -38,7 +37,9 @@ def proposal(**kw):
         type="functional",
         origin="polish_gate",
         signature="polish:rate",
-        source="consumer session, round 4",
+        at="2026-01-01T00:00:00+00:00",
+        round=4,
+        finding="no rate anywhere",
         pass_criteria="The user types `convert 5 mi km`; the rate is printed.",
     )
     return Proposal(**{**base, **kw})
@@ -68,6 +69,7 @@ def test_new_files_the_goal_and_may_flag_it_absent(absent):
     assert m.goals[-1] is done.goal and len(m.goals) == 2
     assert done.goal.capability_absent is absent
     assert done.goal.pass_criteria == proposal().pass_criteria
+    assert (done.goal.filed.round, done.goal.filed.finding) == (4, "no rate anywhere")
 
 
 def test_a_new_quality_goal_is_filed_as_one():
@@ -124,7 +126,7 @@ def test_a_probe_that_shows_it_failing_beats_the_goals_older_check():
     g = existing()
     g.acceptance_checks = [CHECK]
     p = proposal(
-        origin="quality_gate", observed="it printed 8.05", repro_commands=("convert",)
+        origin="quality_gate", observed="it printed 8.05", repro_commands=["convert"]
     )
     done = obligations.carry_out(mission(g), p, same(g))
     assert done.action is Action.REOPENED
@@ -179,40 +181,55 @@ def test_a_quality_goal_given_something_to_test_becomes_functional(verdict):
 # ── reverses ──────────────────────────────────────────────────────────
 
 
-def reversal(m, g):
-    verdict = Reverses(difference="d", verdict="reverses", goal=g.id, why="no unit")
-    return obligations.carry_out(m, proposal(), verdict, absent=True)
-
-
 def test_a_reversal_files_nothing_until_the_ruling():
     g = existing()
     before = g.model_dump()
     m = mission(g)
-    done = reversal(m, g)
-    assert done.action is Action.HELD
+    verdict = Reverses(difference="d", verdict="reverses", goal=g.id, why="no unit")
+    done = obligations.carry_out(m, proposal(), verdict, absent=True)
+    assert (done.action, done.goal) == (Action.HELD, g)
     assert m.goals == [g] and g.model_dump() == before
-    assert m.reopen_pairs == [], "a pair may not name a goal the mission lacks"
-    assert not done.goal.capability_absent
-    pair = done.pair
-    assert (pair.state, pair.decision) == ("held", "no unit")
-    assert (pair.trigger_goal_id, pair.reopened_goal_id) == (done.goal.id, g.id)
 
 
-def test_the_ruling_can_be_asked_about_a_held_proposal():
-    g = existing()
-    done = reversal(mission(g), g)
-    brief = contention_brief(mission(g, done.goal), done.pair, {})
-    assert g.id in brief and done.goal.id in brief
+def ruling(governs, **kw):
+    return contract.read_ruling(json.dumps({"governs": governs, **kw}))
 
 
 def test_only_a_ruling_for_the_proposal_files_it():
     g = existing()
     m = mission(g)
-    held = reversal(m, g)
-    for governs in (g.id, "neither", "undecided"):
-        assert obligations.release(m, held, governs) is None and m.goals == [g]
-    assert obligations.release(m, held, held.goal.id) is held.goal
-    assert m.goals == [g, held.goal]
+    for other in (
+        ruling("goal", decision="d"),
+        ruling("neither", decision="d", direction="x", pass_criteria="y"),
+        ruling("undecided", why="w"),
+    ):
+        assert obligations.release(m, proposal(), other) is None and m.goals == [g]
+    filed = obligations.release(m, proposal(), ruling("proposal", decision="d"))
+    assert m.goals == [g, filed]
+    assert not filed.capability_absent, "only a new goal may be flagged absent"
+
+
+# ── the reopen limit ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("verdict", [more, same])
+def test_a_goal_out_of_reopens_is_left_as_it_is(verdict):
+    g = existing(pass_criteria="It prints km.")
+    before = g.model_dump()
+    done = obligations.carry_out(
+        mission(g), proposal(), verdict(g), may_reopen=lambda goal: False
+    )
+    assert done.action is Action.OUT_OF_REOPENS and g.model_dump() == before
+
+
+@pytest.mark.parametrize("status", ["incomplete", "complete"])
+def test_only_a_completed_goal_is_asked_whether_it_may_reopen(status):
+    asked = []
+    g = existing(status=status)
+    obligations.carry_out(
+        mission(g), proposal(), more(g), may_reopen=lambda x: asked.append(x) or True
+    )
+    assert asked == ([g] if status == "complete" else [])
 
 
 # ── which goals a verdict can name ────────────────────────────────────
