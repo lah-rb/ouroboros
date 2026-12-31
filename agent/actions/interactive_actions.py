@@ -1621,6 +1621,24 @@ async def action_note_empty_session(step_input: StepInput) -> StepOutput:
     )
 
 
+async def action_note_gate_without_terminal(step_input: StepInput) -> StepOutput:
+    """A gate had no terminal to run the program in: it ends without a
+    verdict, and its cause parks the mission.
+
+    Context: terminal_failure. Params: command (the program's launch).
+    Publishes: gate_failure_reason.
+    """
+    cause = (
+        f"its terminal did not start: {step_input.context['terminal_failure']}. "
+        f"Program: `{step_input.params['command']}`. Nothing was run, so nothing "
+        "was judged. `mission resume` runs the gate again."
+    )
+    return StepOutput(
+        observations=f"{step_input.meta.flow_name}: {cause}",
+        context_updates={"gate_failure_reason": cause},
+    )
+
+
 async def action_probe_eval_context(step_input: StepInput) -> StepOutput:
     """Choose the evaluation mode: in the tester's session when the verdict
     FITS there, else stateless over the fitted transcript.

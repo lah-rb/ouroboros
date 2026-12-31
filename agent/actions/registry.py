@@ -430,6 +430,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "probe_eval_context",
             "note_lost_ux_assessment",
             "note_empty_session",
+            "note_gate_without_terminal",
             "size_world_view",
             "fetch_world_entry",
             "confirm_close_gate",

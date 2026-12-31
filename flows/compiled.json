@@ -11990,6 +11990,10 @@
               "transition": "mark_quality_verified"
             },
             {
+              "condition": "result.status == 'blocked'",
+              "transition": "quality_blocked"
+            },
+            {
               "condition": "true",
               "transition": "harvest_quality_findings"
             }
@@ -12029,6 +12033,28 @@
             "default": ""
           }
         }
+      },
+      "quality_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "mark_quality_verified": {
         "action": "mark_quality_verified",
@@ -15308,6 +15334,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "context.get('terminal_failure', '') != ''",
+              "transition": "no_terminal"
+            },
+            {
               "condition": "result.status == 'success'",
               "transition": "check_boot_liveness"
             },
@@ -15318,7 +15348,8 @@
           ]
         },
         "publishes": [
-          "terminal_output"
+          "terminal_output",
+          "terminal_failure"
         ],
         "terminal": false,
         "flow": "run_commands",
@@ -15429,6 +15460,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "context.get('terminal_failure', '') != ''",
+              "transition": "no_terminal"
+            },
+            {
               "condition": "true",
               "transition": "choose_ux_eval_mode"
             }
@@ -15437,7 +15472,8 @@
         "publishes": [
           "terminal_output",
           "inference_session_id",
-          "launch_command"
+          "launch_command",
+          "terminal_failure"
         ],
         "terminal": false,
         "flow": "run_session",
@@ -16167,6 +16203,28 @@
         "publishes": [],
         "terminal": true,
         "status": "failed"
+      },
+      "no_terminal": {
+        "action": "note_gate_without_terminal",
+        "description": "The gate's terminal did not start: say why, give no verdict",
+        "context": {
+          "required": [
+            "terminal_failure"
+          ],
+          "optional": []
+        },
+        "params": {
+          "command": {
+            "$ref": "input.architecture_run_command",
+            "default": ""
+          }
+        },
+        "config": {},
+        "publishes": [
+          "gate_failure_reason"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "pass_empty": {
         "action": "noop",
@@ -22051,6 +22109,10 @@
               "transition": "mark_quality_verified"
             },
             {
+              "condition": "result.status == 'blocked'",
+              "transition": "quality_blocked"
+            },
+            {
               "condition": "true",
               "transition": "harvest_quality_findings"
             }
@@ -22090,6 +22152,28 @@
             "default": ""
           }
         }
+      },
+      "quality_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "mark_quality_verified": {
         "action": "mark_quality_verified",
@@ -23618,6 +23702,10 @@
               "transition": "mark_quality_verified"
             },
             {
+              "condition": "result.status == 'blocked'",
+              "transition": "quality_blocked"
+            },
+            {
               "condition": "true",
               "transition": "harvest_quality_findings"
             }
@@ -23657,6 +23745,28 @@
             "default": ""
           }
         }
+      },
+      "quality_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "mark_quality_verified": {
         "action": "mark_quality_verified",
@@ -25185,6 +25295,10 @@
               "transition": "mark_quality_verified"
             },
             {
+              "condition": "result.status == 'blocked'",
+              "transition": "quality_blocked"
+            },
+            {
               "condition": "true",
               "transition": "harvest_quality_findings"
             }
@@ -25224,6 +25338,28 @@
             "default": ""
           }
         }
+      },
+      "quality_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "mark_quality_verified": {
         "action": "mark_quality_verified",

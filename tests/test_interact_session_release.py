@@ -101,6 +101,7 @@ def test_every_path_out_of_the_quality_gates_ux_session_passes_the_close():
         "choose_ux_eval_mode",
         "evaluate_ux_session",
         "check_ux_assessment",
+        "no_terminal",  # the terminal never started, so no session was opened
     }
     # ...and the same holds for interact's evaluation, by the same reading.
     interact = _interact_steps()
@@ -123,9 +124,10 @@ def test_every_path_out_of_the_quality_gates_ux_session_passes_the_close():
 
 def test_the_gate_chooses_where_to_assess_and_the_stateless_path_releases_first():
     steps = compiled_flows()["quality_gate"]["steps"]
-    assert steps["run_ux_verification"]["resolver"]["rules"][0]["transition"] == (
-        "choose_ux_eval_mode"
-    )
+    assert steps["run_ux_verification"]["resolver"]["rules"][-1] == {
+        "condition": "true",
+        "transition": "choose_ux_eval_mode",
+    }
     choose = steps["choose_ux_eval_mode"]
     assert choose["action"] == "probe_eval_context"
     # Sized on THIS step's prompt and objective, not interact's.

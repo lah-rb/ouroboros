@@ -174,10 +174,11 @@ async def test_boot_liveness_clean_and_empty_are_safe():
 def test_quality_gate_wiring_boot_and_probe():
     steps = _compiled()["quality_gate"]["steps"]
     # startup success → boot floor → UX; dirty boot → summarize.
-    assert (
-        steps["run_startup_check"]["resolver"]["rules"][0]["transition"]
-        == "check_boot_liveness"
-    )
+    startup = {
+        r["condition"]: r["transition"]
+        for r in steps["run_startup_check"]["resolver"]["rules"]
+    }
+    assert startup["result.status == 'success'"] == "check_boot_liveness"
     bl = {
         r["condition"]: r["transition"]
         for r in steps["check_boot_liveness"]["resolver"]["rules"]

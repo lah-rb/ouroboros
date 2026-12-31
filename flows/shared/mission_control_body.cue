@@ -667,11 +667,15 @@ _mission_control: {
 					// run. At the default ceiling the ladder exhausts on the next
 					// pass and completes exactly as it did before.
 					{condition: "result.status == 'success'", transition: "mark_quality_verified"},
+					// The gate could not run the program: park, naming the cause.
+					{condition: "result.status == 'blocked'", transition: "quality_blocked"},
 					{condition: "true", transition: "harvest_quality_findings"},
 				]
 			}
 			publishes: ["quality_results", "gate_failure_reason"]
 		}
+
+		quality_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "quality_gate"}
 
 		mark_quality_verified: #StepDefinition & {
 			action:      "mark_quality_verified"

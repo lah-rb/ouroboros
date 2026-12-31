@@ -332,6 +332,8 @@ quality_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					// Nothing ran: there is no output for the verdict to judge.
+					{condition: "context.get('terminal_failure', '') != ''", transition: "no_terminal"},
 					// If startup fails, skip UX verification — no point exploring broken code
 					// all_passed comes from the sub-flow's context (execute_commands_batch publishes it)
 					// Gate on result.status only — the proven action:flow propagation
@@ -342,13 +344,12 @@ quality_gate: #FlowDefinition & {
 					// extraction can't lift out either — so the AND was permanently false
 					// and the entire UX phase never ran. status=='success' means the startup
 					// command completed; if the program runs-but-crashes the explorer simply
-					// reports the crash (a valid quality finding), and a terminal that fails
-					// to start yields status!='success' and still skips. Robust, no _returns.
+					// reports the crash (a valid quality finding). Robust, no _returns.
 					{condition: "result.status == 'success'", transition: "check_boot_liveness"},
 					{condition: "true", transition: "summarize"},
 				]
 			}
-			publishes: ["terminal_output"]
+			publishes: ["terminal_output", "terminal_failure"]
 		}
 
 		// Phase 2a-ii: boot-liveness floor (ops sanity-rung port). status ==
@@ -426,6 +427,7 @@ quality_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "context.get('terminal_failure', '') != ''", transition: "no_terminal"},
 					{condition: "true", transition: "choose_ux_eval_mode"},
 				]
 			}
@@ -433,7 +435,7 @@ quality_gate: #FlowDefinition & {
 			// the verification probes replay it (architecture.run_command
 			// may be the self-terminating startup variant, which would
 			// leave probe stdin lines answering to the bare shell).
-			publishes: ["terminal_output", "inference_session_id", "launch_command"]
+			publishes: ["terminal_output", "inference_session_id", "launch_command", "terminal_failure"]
 		}
 
 		// IN SESSION WHEN THE ASSESSMENT FITS THERE, ELSE STATELESS (FIX_LIST
@@ -867,6 +869,18 @@ quality_gate: #FlowDefinition & {
 
 		gate_fail: #StepDefinition & _templates.terminal_failure & {
 			description: "Project has quality issues needing attention"
+		}
+
+		// The gate could not run the program at all. No verdict: the controller
+		// parks the mission with this cause (quality_blocked).
+		no_terminal: #StepDefinition & {
+			action:      "note_gate_without_terminal"
+			description: "The gate's terminal did not start: say why, give no verdict"
+			context: required: ["terminal_failure"]
+			params: command: {$ref: "input.architecture_run_command", default: ""}
+			terminal: true
+			status:   "blocked"
+			publishes: ["gate_failure_reason"]
 		}
 
 		pass_empty: #StepDefinition & _templates.terminal_failure & {
