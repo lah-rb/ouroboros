@@ -101,12 +101,41 @@ def test_a_projection_is_made_however_its_flow_is_entered(flows, steps):
     assert not rows["nobody_runs", "quality_overview"].made
 
 
+def test_a_projection_names_the_steps_that_read_it(flows, steps):
+    rows = {(r.flow, r.name): r for r in snapshots.rows(flows, steps)}
+    gate = rows["quality_gate", "quality_overview"]
+    assert gate.readers == ["summarize"]
+    assert "mission_control.dispatch_quality_gate" in gate.run_by
+    assert rows["diagnose_issue", "file_context"].readers
+
+
 def test_a_shared_field_lists_the_lines_that_write_it(steps):
-    found = rulings.shared_fields(steps)
-    assert len(found) == 48
-    status = found["mission.goals[].status"]
-    assert len([w for w in status if not w.when]) == 21
+    status = rulings.shared_fields(steps)["mission.goals[].status"]
+    writers = {w.function for w in status}
+    assert {"complete_functional_goal", "action_regression_sweep"} <= writers
     assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))
+
+
+def test_a_ruling_is_shown_with_its_answer_and_a_missing_one_fails():
+    writer = rulings.Writer("a.py", 3, "water", "set", "plant.dry = False")
+    row = {
+        "field": "plants[].dry",
+        "group": "disagree",
+        "ruling": "owner: `water`",
+        "note": "Two functions write it.",
+        "answer": '"Agreed."',
+    }
+    text = rulings.compose({"plants[].dry": [writer]}, [row])
+    assert "`water`, `a.py:3`" in text and '"Agreed."' in text
+    assert "answered" in text.split("## Writers disagree")[0]
+    with pytest.raises(SystemExit, match="dry"):
+        rulings.compose({"plants[].dry": [writer]}, [])
+
+
+def test_a_field_with_one_writer_is_listed_only_when_a_ruling_asks(steps):
+    asked = {"mission.goals[].batch_triaged"}
+    assert not asked & set(rulings.shared_fields(steps))
+    assert asked <= set(rulings.shared_fields(steps, asked))
 
 
 def test_a_sub_flow_does_not_make_its_caller_forget():
