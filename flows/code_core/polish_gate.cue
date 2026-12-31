@@ -59,7 +59,6 @@ polish_gate: #FlowDefinition & {
 		// re-ask (route_polish_findings); "" when one was. The harvest reads
 		// it so an unusable verdict is never taken for "nothing found".
 		triage_failure: {type: "string", from: "context.triage_failure", optional: true}
-		consumer_report:    {type: "string", from: "context.questionnaire_report", optional: true}
 		experience_summary: {type: "string", from: "context.experience_summary",  optional: true}
 	}
 
@@ -338,7 +337,7 @@ polish_gate: #FlowDefinition & {
 					{condition: "true", transition: "triage_findings"},
 				]
 			}
-			publishes: ["polish_findings", "questionnaire_report"]
+			publishes: ["polish_findings"]
 		}
 
 		// THE FIRST PROJECT-AWARE STEP IN THIS FLOW. Everything above is blind
@@ -358,9 +357,7 @@ polish_gate: #FlowDefinition & {
 		// names a tester must use) and the person's own account afterwards
 		// (their answers and their reflection: what they expected). The
 		// answers are formatted here from questionnaire_answers, the list
-		// record_answer keeps, NOT read from context.questionnaire_report: that
-		// key holds conclude's reply, because the runtime publishes an
-		// inference step's response under every key the step publishes.
+		// record_answer keeps.
 		//
 		// And it is given the shipped documentation (operator, 2026-12-22),
 		// by the formatter the brief author and the consumer's charter use:

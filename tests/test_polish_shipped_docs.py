@@ -207,7 +207,6 @@ def _triage_accumulator(shipped_docs: dict) -> dict:
     )
     return {
         "polish_findings": findings,
-        "questionnaire_report": findings,
         "terminal_output": "[Turn 1] (send_input)\n  > hit rat\nI don't understand.",
         "questionnaire_answers": [
             {"question": "Was it clear what to type?", "answer": "No."}

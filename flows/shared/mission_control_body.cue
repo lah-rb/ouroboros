@@ -708,7 +708,7 @@ _mission_control: {
 			}
 			// subflow_error: a gate that raised returns none of the others, and
 			// that must not read as a consumer who wanted nothing changed.
-			publishes: ["polish_findings", "consumer_report", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
+			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
 		}
 
 		// Books the entry whether or not anything was found: a consumer who
@@ -720,7 +720,7 @@ _mission_control: {
 			description: "Create/re-open goals from the consumer's experience"
 			context: {
 				required: ["mission"]
-				optional: ["polish_findings", "consumer_report", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
+				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
 			}
 			resolver: {
 				type: "rule"

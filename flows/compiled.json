@@ -11914,7 +11914,6 @@
         },
         "publishes": [
           "polish_findings",
-          "consumer_report",
           "experience_summary",
           "triaged_findings",
           "triage_failure",
@@ -11952,7 +11951,6 @@
           ],
           "optional": [
             "polish_findings",
-            "consumer_report",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
@@ -13068,11 +13066,6 @@
         "from": "context.triage_failure",
         "optional": true
       },
-      "consumer_report": {
-        "type": "string",
-        "from": "context.questionnaire_report",
-        "optional": true
-      },
       "experience_summary": {
         "type": "string",
         "from": "context.experience_summary",
@@ -13502,8 +13495,7 @@
           ]
         },
         "publishes": [
-          "polish_findings",
-          "questionnaire_report"
+          "polish_findings"
         ],
         "terminal": false
       },
@@ -21842,7 +21834,6 @@
         },
         "publishes": [
           "polish_findings",
-          "consumer_report",
           "experience_summary",
           "triaged_findings",
           "triage_failure",
@@ -21880,7 +21871,6 @@
           ],
           "optional": [
             "polish_findings",
-            "consumer_report",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
@@ -23323,7 +23313,6 @@
         },
         "publishes": [
           "polish_findings",
-          "consumer_report",
           "experience_summary",
           "triaged_findings",
           "triage_failure",
@@ -23361,7 +23350,6 @@
           ],
           "optional": [
             "polish_findings",
-            "consumer_report",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
@@ -24804,7 +24792,6 @@
         },
         "publishes": [
           "polish_findings",
-          "consumer_report",
           "experience_summary",
           "triaged_findings",
           "triage_failure",
@@ -24842,7 +24829,6 @@
           ],
           "optional": [
             "polish_findings",
-            "consumer_report",
             "experience_summary",
             "triaged_findings",
             "triage_failure",

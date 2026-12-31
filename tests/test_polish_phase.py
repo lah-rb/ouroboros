@@ -600,16 +600,13 @@ def _triage_prompt(accumulator: dict) -> str:
 
 def _accumulator(**extra) -> dict:
     """The polish flow's accumulator at triage: what the steps before it
-    published. questionnaire_report holds conclude's reply, not a report —
-    the runtime publishes an inference step's response under every key the
-    step publishes."""
+    published."""
     findings = (
         '{"findings": [{"description": "done says there is no task 2", '
         '"class": "functional"}]}'
     )
     return {
         "polish_findings": findings,
-        "questionnaire_report": findings,
         "terminal_output": _TRANSCRIPT,
         "questionnaire_answers": [
             {"question": "What confused you?", "answer": _ANSWER}
@@ -629,7 +626,7 @@ def test_triage_writes_from_the_consumers_session():
     prompt = _triage_prompt(_accumulator())
     for evidence in (_TRANSCRIPT, "Q1. What confused you?", _ANSWER, _REFLECTION):
         assert evidence in prompt
-    # conclude's reply under questionnaire_report is not the answers
+    # conclude's reply is shown once, never as the answers
     assert prompt.count("done says there is no task 2") == 1
     step = load_compiled_flow("polish_gate").steps["triage_findings"]
     (rules,) = [
