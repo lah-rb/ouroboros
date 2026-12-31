@@ -312,7 +312,10 @@ class TestObserver:
         with recorder.installed():
             watched = await _run(flow)
         assert runtime._merge_observer is None
-        assert watched == plain
+        # projection_ms is a clock reading, the one field two runs differ in.
+        assert watched.model_dump(exclude={"projection_ms"}) == plain.model_dump(
+            exclude={"projection_ms"}
+        )
 
     @pytest.mark.asyncio
     async def test_records_undeclared_and_missing_by_step(self):
