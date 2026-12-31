@@ -38,7 +38,7 @@ WHAT DIFFERS FROM A MISSION, in every arrangement alike:
     P=dev/content_brief/authored.py
     python $P plan  --from RUN --out DIR --label MODEL [--arrangement NAME ...]
     python $P run   --from RUN --out DIR --label MODEL --endpoint URL [--concurrency 2]
-                    [--author SERVED_NAME]
+                    [--author SERVED_NAME] [--max-tokens N]
     python $P show  --from RUN --out DIR
     python $P pairs --from RUN --out DIR --pack PACK --key KEY.json --seed 1 \\
                     [--audit file | cell] [--arrangement NAME ...]
@@ -60,7 +60,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -273,13 +273,29 @@ def _put(workspace: str, file: str, content: str) -> None:
     path.write_text(content)
 
 
-async def make_file_call(client: Any, what: str, request: Request) -> dict:
+async def make_file_call(
+    client: Any, what: str, request: Request, bound: int | None = None
+) -> dict:
     """The author's call with the turn's retries: an empty reply is asked again, one cut
-    at the token limit or ended as degenerate is not."""
+    at the token limit or ended as degenerate is not.
+
+    ``bound``: the run's limit on a reply's tokens, for a server whose seats share one
+    pool: there a stream reserves all it may write, and a reply without a limit keeps
+    every other seat waiting. It is no part of the request, since a reply it did not
+    cut is the reply the request gets. One it did cut is no reply: the run stops."""
+    asked = request
+    if bound is not None:
+        limited = {**request.config_overrides, "max_tokens": bound}
+        asked = replace(request, config_overrides=limited)
     attempts: list[dict] = []
     for _ in range(_turn_tries()):
-        made = await make_call(client, what, request, 1)
+        made = await make_call(client, what, asked, 1)
         attempts += made["attempts"]
+        if bound is not None and attempts[-1]["truncated"]:
+            raise RouteError(
+                f"the {what} reply reached the run's bound of {bound:,} tokens: "
+                "run again with a larger --max-tokens, or with none"
+            )
         if made["reply"].strip():
             return {**made, "attempts": attempts}
         if attempts[-1]["truncated"] or attempts[-1]["degenerate_reason"]:
@@ -297,17 +313,19 @@ class AuthorRunner(Runner):
         client: Any,
         arrangements: Sequence[Arrangement],
         concurrency: int,
+        bound: int | None = None,
     ) -> None:
         super().__init__(store, client, concurrency)
         self.source = source
         self.arrangements = arrangements
+        self.bound = bound
 
     async def _file_call(self, cell: Cell, key: FileKey, request: Request) -> dict:
         saved = self.store.finished(cell, key, request)
         if saved is not None:
             return saved
         what = f"{key.arrangement.value} {key.file}"
-        made = await make_file_call(self.client, what, request)
+        made = await make_file_call(self.client, what, request, self.bound)
         saved = {
             **asdict(cell),
             "arrangement": key.arrangement.value,
@@ -315,6 +333,7 @@ class AuthorRunner(Runner):
             "digest": request.digest,
             "request": asdict(request),
             "concurrency": self.concurrency,
+            "bound": self.bound,
             "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             **made,
         }
@@ -358,8 +377,9 @@ async def run(
     arrangements: Sequence[Arrangement],
     concurrency: int = 1,
     author: str | None = None,
+    bound: int | None = None,
 ) -> None:
-    """``author``: the served name of the model that is to write the files, when it is
+    """``bound``: see make_file_call. ``author``: the served name of the model that is to write the files, when it is
     not the serving that made the designs (the same model on another machine or in
     another quantisation). The endpoint must serve exactly that, and the files' store
     records it; one label's files come from one serving."""
@@ -375,7 +395,8 @@ async def run(
             " (--author names another serving of the same model)"
         )
     store.put_model(label, served)
-    await AuthorRunner(source, store, client, arrangements, concurrency).run(cells)
+    runner = AuthorRunner(source, store, client, arrangements, concurrency, bound)
+    await runner.run(cells)
 
 
 # ── Reading the files back ────────────────────────────────────────────
@@ -791,6 +812,12 @@ def _parser() -> argparse.ArgumentParser:
         help="the served name that writes the files, when it is another serving of "
         "the designs' model; recorded with the files",
     )
+    p.add_argument(
+        "--max-tokens",
+        type=count,
+        help="a limit on each reply, for seats that share one pool; a reply that "
+        "reaches it stops the run and is not saved",
+    )
     command("show", "print what code can measure of the files")
     p = command("pairs", "write the blind reading pack and its key")
     arrangements(p)
@@ -819,6 +846,7 @@ async def _run_command(args: argparse.Namespace, *where: Any) -> None:
             args.arrangement,
             args.concurrency,
             args.author,
+            args.max_tokens,
         )
     finally:
         await client.close()
