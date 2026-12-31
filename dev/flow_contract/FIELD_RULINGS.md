@@ -9,14 +9,15 @@ Kinds of ruling: `owner` (one function writes it, others ask it to), `append`, `
 back), `transition` (a named set of changes), `latest` (the last write stands).
 
 "Writers" are functions; a function that writes a field at several places is shown at the first. A write through
-`archive_overflow` is the archive moving old entries to a file.
+`archive_overflow` is the archive moving old entries to a file. "While building" means that a step sets the field again on
+a record it has made and not saved yet. "Outside any step" is the loop, the archive, the store and the command line.
 
 ## Overview
 
 | field | writers | proposed ruling |
 |---|---|---|
 | `mission.goals[].status` **(disagree)** | 24 | transition: `complete`, `reopen`, `follow_milestone` |
-| `mission.goals[].reports` **(disagree)** | 8 | append; emptied only by `reopen` |
+| `mission.goals[].reports` **(disagree)** | 9 | append; emptied by `reopen`, and by the archive once the goal is complete |
 | `mission.goals[].regression_reopened` **(disagree)** | 6 | owner: `complete` and `reopen` |
 | `mission.goals[].regression_check_failed` **(disagree)** | 4 | owner: `complete` and the regression sweep |
 | `mission.goals[].regression_autocompleted` **(disagree)** | 3 | owner: `complete(by)` |
@@ -24,22 +25,23 @@ back), `transition` (a named set of changes), `latest` (the last write stands).
 | `mission.goals[].search_findings` **(disagree)** | 2 | append, one entry a source |
 | `mission.goals[].search_findings_source` **(disagree)** | 2 | goes: part of the entry above |
 | `mission.pending_warnings` **(disagree)** | 4 | owner: `raise_warning` |
-| `mission.pending_directive` **(disagree)** | 4 | append, one entry an author; emptied only by the design pass that read them |
+| `mission.pending_directive` **(disagree)** | 5 | append, one entry an author; emptied only by the design pass that read them |
 | `mission.goals[].acceptance_checks` **(disagree)** | 7 | owner: `ground_goal_acceptance` for derived checks, `_store` for the authored one; `retire(check, why)` for the rest |
 | `mission.goals[].acceptance_grounded` **(disagree)** | 2 | owner: whoever owns `acceptance_checks` |
-| `mission.goals[].description` **(disagree)** | 2 | owner: the goal's maker; the contract text moves to a field of its own |
+| `mission.goals[].description` **(disagree)** | 3 | owner: the goal's maker, once; the brief and the contract text are shown from the design, not copied in |
 | `mission.goals[].lint_reviewed` **(disagree)** | 2 | owner: `check_policy.spend` |
 | `mission.quality_verified` **(disagree)** | 3 | owner: the quality gate's verdict; `reopen` clears it |
-| `mission.goals` | 12 | append; replaced only by the first design |
-| `mission.goals[].failed_attempts` | 5 | append |
+| `mission.goals[].last_completed_at` **(disagree)** | 2 | owner: `complete` |
+| `mission.goals` | 13 | append; replaced only by the first design |
+| `mission.goals[].failed_attempts` | 6 | append; the archive moves them once the goal is complete |
 | `mission.goals[].retest_streak` | 8 | transition: +1 on a retest, 0 on a fix or a pass |
 | `mission.goals[].retest_count` | 2 | count (only up) |
 | `mission.goals[].escalation_count` | 2 | count (only up) |
 | `mission.goals[].last_escalation_attempts` | 2 | owner: the escalation gate |
 | `mission.goals[].authored_test` | 2 | owner: `_store`; the landing step sets its result |
 | `mission.goals[].authored_test_attempts` | 2 | count (only up) |
-| `mission.goals[].diagnosis_traced` | 2 | owner: the diagnosis conclusion |
-| `mission.goals[].diagnosis_unresolved` | 2 | owner: the diagnosis conclusion |
+| `mission.goals[].diagnosis_traced` | 3 | owner: the diagnosis conclusion |
+| `mission.goals[].diagnosis_unresolved` | 3 | owner: the diagnosis conclusion |
 | `mission.reopen_pairs[].state` | 3 | transition: counting, held, then resolved or unreconciled |
 | `mission.reopen_pairs[].decision` | 2 | owner: the contention resolution |
 | `mission.pending_warnings[].status` | 2 | transition: pending, dispatched, abandoned |
@@ -47,9 +49,12 @@ back), `transition` (a named set of changes), `latest` (the last write stands).
 | `mission.common_cause_seen` | 2 | append; `forget(signature)` |
 | `mission.polish_entries` | 2 | count (only up) |
 | `mission.regression_dirty` | 2 | transition: an edit sets it, the sweep clears it |
-| `mission.dispatch_history` | 3 | append; the archive trims it |
-| `mission.status` | 2 | transition, by the operator's events and the finishing step |
-| `mission.notes` | 34 | append; the archive trims it |
+| `mission.dispatch_history` | 4 | append; the archive trims it |
+| `mission.status` | 7 | transition, by the operator's events and the finishing step |
+| `mission.cycles_consumed` | 2 | count (only up) |
+| `mission.pending_return` | 2 | transition: the loop sets it when it parks, the next start takes it |
+| `mission.updated_at` | 2 | owner: the store |
+| `mission.notes` | 38 | append; the archive trims it |
 
 ## Writers disagree
 
@@ -256,10 +261,11 @@ it.
 
 ### `mission.goals[].reports`
 
-**append; emptied only by `reopen`**
+**append; emptied by `reopen`, and by the archive once the goal is complete**
 
-Two writers empty the list when they reopen a goal, the other reopenings leave it. The survey case behind this (a goal
-completed again on the spot from its stale last report) was repaired at one of them.
+The archive moves a complete goal's reports to a file and empties the list. Two writers empty the list when they reopen
+a goal, the other reopenings leave it. The survey case behind this (a goal completed again on the spot from its stale
+last report) was repaired at one of them.
 
 - `action_apply_batch_results`, `agent/actions/batch_structural_actions.py:1658`
 
@@ -329,6 +335,14 @@ completed again on the spot from its stale last report) was repaired at one of t
       )
       continue
   goal.reports.append(_report_for(entry))
+  ```
+
+- `archive_mission_overflow`, `agent/persistence/archive.py:121` (outside any step)
+
+  ```python
+      attempts
+  )
+  goal.reports = []
   ```
 
 
@@ -594,8 +608,8 @@ actions append a record themselves, so the same finding can stand twice and neve
 **append, one entry an author; emptied only by the design pass that read them**
 
 The contention step and the polish harvest add to what is there, each with its own joining text; the router replaces it
-with the objective. The design pass then empties the whole field, including anything added after it read it. A list of
-entries, each naming its author, removes both.
+with the objective, and `mission reopen` with the new directive. The design pass then empties the whole field, including
+anything added after it read it. A list of entries, each naming its author, removes both.
 
 - `action_apply_contention_resolution`, `agent/actions/contention_actions.py:276`
 
@@ -628,6 +642,14 @@ entries, each naming its author, removes both.
   )
   mission.pending_directive = (
       f"{prior_directive}\n\n{preamble}\n{joined}"
+  ```
+
+- `cmd_mission_reopen`, `ouroboros.py:439` (outside any step)
+
+  ```python
+  directive = (getattr(args, "directive", None) or "").strip()
+  if directive:
+      mission.pending_directive = directive
   ```
 
 
@@ -723,10 +745,18 @@ change them.
 
 ### `mission.goals[].description`
 
-**owner: the goal's maker; the contract text moves to a field of its own**
+**owner: the goal's maker, once; the brief and the contract text are shown from the design, not copied in**
 
-`_enrich_data_goals` adds the data contract and the shared ids to a goal's one-line headline, which logs, notes and
-dedup keys use as it is. The milestones rewrite only their own goals and do not clash.
+A disagreement of substance, and the seam this plan started from. A module's goal is made with the module's own
+responsibility as its text; when the same file is also a data file, `action_derive_project_goals` then REPLACES that
+text with `Create FILE with content: BRIEF`. The responsibility is gone, and a brief written without sight of the design
+stands as what the file must be, a second time beside `data_shapes[].content_brief`. `_enrich_data_goals` later adds the
+data contract and the shared ids to the same text, which logs, notes and dedup keys use as a one-line headline. The
+milestones rewrite only their own goals and do not clash. The content-brief repair under test decides part of it. Route
+A (the brief is shown the design and told what each decides): the brief no longer contradicts the design, but this write
+would still erase the responsibility, so it has to go all the same. Route B (a concept first, the design built on it, no
+second brief): the call that feeds this write goes, and the write with it. Under either route the goal keeps its own
+text, and a prompt that needs the brief reads it from the design.
 
 - `_enrich_data_goals`, `agent/actions/contract_swarm_actions.py:556`
 
@@ -742,6 +772,14 @@ dedup keys use as it is. The milestones rewrite only their own goals and do not 
       changed = True
   elif g.milestone != spec or g.description != describe(s):
       g.milestone, g.description = spec, describe(s)
+  ```
+
+- `action_derive_project_goals`, `agent/actions/mission_actions.py:1407` (while building)
+
+  ```python
+  if existing_goal is not None:
+      if content_brief:
+          existing_goal.description = description
   ```
 
 
@@ -773,8 +811,9 @@ value today, two places to change.
 
 **owner: the quality gate's verdict; `reopen` clears it**
 
-Set by the pass and by the harvest when all it found was suppressed. Cleared by the polish harvest, but not by the
-regression sweep when it reopens a goal after the gate passed: the repair is then not gated again.
+Set by the pass, by the harvest when all it found was suppressed, and by a raised ceiling (`reopen_for_raised_ceiling`,
+through a computed name the scan cannot follow). Cleared by the polish harvest, but not by the regression sweep when it
+reopens a goal after the gate passed: the repair is then not gated again.
 
 - `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5928`
 
@@ -798,6 +837,30 @@ regression sweep when it reopens a goal after the gate passed: the repair is the
   if not mission:
       return StepOutput(result={"ok": False}, observations="No mission")
   mission.quality_verified = True
+  ```
+
+
+### `mission.goals[].last_completed_at`
+
+**owner: `complete`**
+
+Milestones stamp the moment a goal is met. For every other goal the archive stamps it when it moves the reports away, so
+a goal completed without a report never gets one (7 of 289 complete goals in the saved missions).
+
+- `apply_status`, `agent/milestones.py:154`
+
+  ```python
+  g.status = status
+  if status == "complete":
+      g.last_completed_at = datetime.now(timezone.utc).isoformat()
+  ```
+
+- `archive_mission_overflow`, `agent/persistence/archive.py:128` (outside any step)
+
+  ```python
+  goal.diagnosis_traced = []
+  goal.diagnosis_unresolved = []
+  goal.last_completed_at = _now_iso()
   ```
 
 
@@ -923,12 +986,24 @@ right for a first design, wrong if goals exist, and nothing says so.
                                       finding_signature=s["signature"], milestone=spec))  # fmt: skip
   ```
 
+- `cmd_mission_reopen`, `ouroboros.py:426` (outside any step)
+
+  ```python
+      print(f"   (skipped duplicate goal: {desc[:60]})")
+      continue
+  mission.goals.append(
+      GoalRecord(
+          description=desc,
+  ```
+
 
 ### `mission.goals[].failed_attempts`
 
-**append**
+**append; the archive moves them once the goal is complete**
 
-Five places, one record type; three name a placeholder as the target, because the attempt changed no one file.
+Worth checking: the quality harvest gives a finding up after three attempts by counting this list on a complete goal,
+which the archive may have emptied by then (not traced). Five places, one record type; three name a placeholder as the
+target, because the attempt changed no one file.
 
 - `_sweep_after_file_ops`, `agent/actions/mission_actions.py:3869`
 
@@ -978,6 +1053,14 @@ Five places, one record type; three name a placeholder as the target, because th
   goal.failed_attempts.append(
       FailedAttempt(
           target_file=_ENV_ATTEMPT_TARGET,
+  ```
+
+- `archive_mission_overflow`, `agent/persistence/archive.py:122` (outside any step)
+
+  ```python
+  )
+  goal.reports = []
+  goal.failed_attempts = []
   ```
 
 
@@ -1191,6 +1274,14 @@ Two functions of one action.
       goal.diagnosis_traced = ledger
   ```
 
+- `archive_mission_overflow`, `agent/persistence/archive.py:123` (outside any step)
+
+  ```python
+  goal.reports = []
+  goal.failed_attempts = []
+  goal.diagnosis_traced = []
+  ```
+
 
 ### `mission.goals[].diagnosis_unresolved`
 
@@ -1212,6 +1303,14 @@ As above.
   ):
       goal.diagnosis_traced = ledger
       goal.diagnosis_unresolved = missing
+  ```
+
+- `archive_mission_overflow`, `agent/persistence/archive.py:124` (outside any step)
+
+  ```python
+  goal.failed_attempts = []
+  goal.diagnosis_traced = []
+  goal.diagnosis_unresolved = []
   ```
 
 
@@ -1414,12 +1513,21 @@ Two of the three are the archive.
   await effects.archive_overflow(mission)
   ```
 
+- `archive_mission_overflow`, `agent/persistence/archive.py:157` (outside any step)
+
+  ```python
+      overflow
+  )
+  del dispatch[:-DISPATCH_CAP]
+  ```
+
 
 ### `mission.status`
 
 **transition, by the operator's events and the finishing step**
 
-The loop also pauses a mission, outside any step.
+Most of it is written outside any step: the loop pauses, and three commands and a raised ceiling set it active again,
+one command (`mission reopen`) with a count and a directive beside it.
 
 - `action_finalize_mission`, `agent/actions/mission_actions.py:1004`
 
@@ -1437,12 +1545,119 @@ The loop also pauses a mission, outside any step.
       mission.status = "paused"
   ```
 
+- `reopen_for_raised_ceiling`, `agent/flow_sets.py:260` (outside any step)
+
+  ```python
+  if PHASE_RANKS.get(top, 0) <= PHASE_RANKS.get(done_at, 0):
+      return None
+  mission.status = "active"
+  ```
+
+- `run_agent`, `agent/loop.py:469` (outside any step)
+
+  ```python
+  _m = await effects.load_mission()
+  if _m is not None and getattr(_m, "status", "") == "active":
+      _m.status = "paused"
+  ```
+
+- `cmd_mission_resume`, `ouroboros.py:293` (outside any step)
+
+  ```python
+      dropped = 0
+  if mission.status == "paused":
+      mission.status = "active"
+  ```
+
+- `cmd_mission_reopen`, `ouroboros.py:407` (outside any step)
+
+  ```python
+      sys.exit(1)
+  prior = mission.status
+  mission.status = "active"
+  ```
+
+- `cmd_start`, `ouroboros.py:525` (outside any step)
+
+  ```python
+      sys.exit(1)
+  if mission.status == "paused":
+      mission.status = "active"
+  ```
+
+
+### `mission.cycles_consumed`
+
+**count (only up)**
+
+No step writes it. The loop adds to it at three exits, two of them on a whole mission it then saves.
+
+- `_book_cycles`, `agent/loop.py:232` (outside any step)
+
+  ```python
+  try:
+      from agent.persistence.models import CounterIncOp
+      await effects.mission_apply([CounterIncOp(field="cycles_consumed", n=cycle)])
+  ```
+
+- `run_agent`, `agent/loop.py:326` (outside any step)
+
+  ```python
+  )
+  try:
+      _m.cycles_consumed = int(getattr(_m, "cycles_consumed", 0) or 0) + cycle
+  ```
+
+
+### `mission.pending_return`
+
+**transition: the loop sets it when it parks, the next start takes it**
+
+No step writes it.
+
+- `run_agent`, `agent/loop.py:662` (outside any step)
+
+  ```python
+  [
+      MissionStatusOp(status="paused"),
+      FieldSetOp(key="pending_return", value=_pending),
+  ```
+
+- `take_pending_return`, `agent/mission_runner.py:183` (outside any step)
+
+  ```python
+  if not pending:
+      return None
+  mission.pending_return = {}
+  ```
+
+
+### `mission.updated_at`
+
+**owner: the store**
+
+Written with every save and every operation.
+
+- `save_mission`, `agent/persistence/manager.py:240` (outside any step)
+
+  ```python
+  state.updated_at = datetime.now(timezone.utc).isoformat()
+  ```
+
+- `apply_ops`, `agent/persistence/manager.py:362` (outside any step)
+
+  ```python
+  from agent.persistence.models import FieldSetOp
+  ops = list(ops) + [
+      FieldSetOp(key="updated_at", value=datetime.now(timezone.utc).isoformat())
+  ```
+
 
 ### `mission.notes`
 
 **append; the archive trims it**
 
-34 functions, one operation. The categories and the reader are S7's subject.
+34 functions in steps and four outside, one operation. The categories and the reader are S7's subject.
 
 - `_drop`, `agent/actions/authored_test_actions.py:732`
 
@@ -1772,5 +1987,39 @@ The loop also pauses a mission, outside any step.
           await push(
               content=content,
               category="general",
+  ```
+
+- `push_note`, `agent/effects/child.py:213` (outside any step)
+
+  ```python
+      source_flow=source_flow,
+  ).model_dump()
+  applied = await apply([NoteAppendOp(entry=entry)])
+  ```
+
+- `archive_mission_overflow`, `agent/persistence/archive.py:144` (outside any step)
+
+  ```python
+      overflow
+  )
+  del notes[:-NOTES_CAP]
+  ```
+
+- `_warn_token_limit`, `agent/runtime.py:1313` (outside any step)
+
+  ```python
+  if push_note is not None:
+      try:
+          await push_note(
+              content=message,
+              category="general",
+  ```
+
+- `cmd_mission_message`, `ouroboros.py:491` (outside any step)
+
+  ```python
+  pm.push_event(event)
+  note = NoteRecord(content=message, source_flow="user_message", event_id=event.id)
+  mission.notes.append(note)
   ```
 

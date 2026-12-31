@@ -124,6 +124,14 @@ class Local:
 NOTHING: frozenset = frozenset()
 
 
+# What an untyped argument of these names holds, for a function scanned alone.
+_BY_NAME = {
+    "mission": frozenset({Rec(MissionState)}),
+    "goal": frozenset({Rec(records.GoalRecord)}),
+    "effects": frozenset({Marker("effects")}),
+}
+
+
 def _live(obj: Any) -> Live:
     return Live(obj, id(obj))
 
@@ -205,7 +213,7 @@ def _field_values() -> dict[str, frozenset]:
 @dataclass(frozen=True)
 class Write:
     path: str
-    kind: str  # set | append | remove | item | reorder | op
+    kind: str  # make (a constructor's keyword) | set | append | remove | item | reorder | op
     where: str
     function: str
     fresh: bool = False
@@ -305,6 +313,9 @@ class Scanner:
             text = ast.unparse(note) if note is not None else ""
             if text == StepInput.__name__ or name == "step_input":
                 args[name] = frozenset({Marker("step")})
+            elif text in ("", "Any"):
+                if name in _BY_NAME:
+                    args[name] = _BY_NAME[name]
             elif isinstance(getattr(records, text, None), type):
                 cls = getattr(records, text)
                 if cls in record_paths():
@@ -471,6 +482,27 @@ class _Frame:
                     self.write(value, target.attr, "set", target)
         elif isinstance(target, ast.Subscript):
             self.mutate(self.ev(target.value), "item", target)
+            index = self.ev(target.slice)
+            self.hold(target.value, values, [c for c in index if _is_const(c)])
+
+    def hold(self, node: ast.AST, values: frozenset, keys: list = ()) -> None:
+        """``rows[key] = goal``, ``groups[key].append(goal)``: the local name
+        at the root holds the record from here on."""
+        kept = frozenset(v for v in values if _held(v))
+        if not kept:
+            return
+        if keys:
+            held = frozenset({Struct(((k.value, kept),)) for k in keys})
+        else:
+            held = frozenset({Box(kept)})
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in ("setdefault", "get"):
+                self.hold(node.func.value, held)
+        elif isinstance(node, ast.Subscript):
+            self.hold(node.value, held)
+        elif isinstance(node, ast.Name):
+            if not any(isinstance(v, Box) and v.origin for v in self.ev(node)):
+                self.bind(node.id, held)
 
     # expressions
 
@@ -691,6 +723,8 @@ class _Frame:
 
     def ev_Call(self, node):
         func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "load_mission":
+            return frozenset({Rec(MissionState)})  # the effects' or the store's
         if isinstance(func, ast.Attribute):
             handled = self.method(node, func)
             if handled is not None:
@@ -726,12 +760,9 @@ class _Frame:
                 out |= frozenset({Box(frozenset({Tup((NOTHING, box.of))}))})
             elif name in ("pop", "setdefault"):
                 out |= box.of
-            if name in _APPENDS and isinstance(func.value, ast.Name):
+            if name in _APPENDS and not box.origin:
                 held = args[0] if args else NOTHING
-                held = self.elements(held) if name == "extend" else held
-                kept = frozenset(v for v in held if isinstance(v, (Rec, Tup)))
-                if not kept <= box.of and not box.origin:
-                    self.bind(func.value.id, frozenset({Box(box.of | kept)}))
+                self.hold(func.value, self.elements(held) if name == "extend" else held)
         for rec in recs:
             if name in ("model_dump", "model_dump_json", "dict", "json"):
                 self.whole(frozenset({rec}), node)
@@ -740,7 +771,7 @@ class _Frame:
                 for value in kwargs.get("update", NOTHING):
                     if isinstance(value, Struct):
                         for key, _ in value.items:
-                            self.write(Rec(rec.cls, True), key, "set", node)
+                            self.write(Rec(rec.cls, True), key, "make", node)
             else:
                 fn = inspect.getattr_static(rec.cls, name, None)
                 fn = getattr(fn, "__func__", fn)
@@ -826,6 +857,8 @@ class _Frame:
         node = _functions_of(code.co_filename).get(code.co_firstlineno)
         if node is None:
             return NOTHING
+        if inspect.ismethod(fn):  # a classmethod: its class is the first argument
+            args = [frozenset({_live(fn.__self__)}), *args]
         bound = self.bound(node, args, kwargs)
         out, found = self.scanner.call(fn, bound, self.depth + 1)
         self.found.add(found)
@@ -869,7 +902,7 @@ class _Frame:
             rec = Rec(cls, True)
             for key in kwargs:
                 if key:
-                    self.write(rec, key, "set", node)
+                    self.write(rec, key, "make", node)
             return frozenset({rec})
         if name in _OPS and cls.__module__ == records.__name__:
             self.wrote(f"mission.{_OPS[name]}", "op", node)
@@ -952,7 +985,18 @@ class _Frame:
 
 
 def _held(value: Any) -> bool:
-    return isinstance(value, (Rec, Box, Tup))
+    """Whether a value may lead to a record."""
+    if isinstance(value, Box):
+        return bool(value.origin) or any(map(_held, value.of))
+    if isinstance(value, Tup):
+        return any(_held(v) for each in value.each for v in each)
+    if isinstance(value, Struct):
+        return any(_held(v) for _, each in value.items for v in each)
+    return isinstance(value, Rec)
+
+
+def _is_const(value: Any) -> bool:
+    return isinstance(value, Const)
 
 
 @functools.cache

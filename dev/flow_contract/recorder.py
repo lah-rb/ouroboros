@@ -15,8 +15,11 @@ import sys
 from pathlib import Path
 from typing import Any, Iterator
 
+from pydantic import BaseModel
+
 from agent.loader import _formatter_registry
 from agent.models import AMBIENT_CONTEXT_KEYS
+from agent.persistence.models import MissionState
 from agent.projections import MATERIALIZER_REGISTRY
 from dev.flow_contract.fields import field_path, record_paths
 
@@ -142,6 +145,106 @@ class Recorder:
 
         cls.__getattribute__ = getter
         cls.__setattr__ = setter
+
+
+def changed(before: Any, after: Any, path: str = "mission") -> set[str]:
+    """The fields that differ between two states of one record. An entry of a
+    list is matched by its id where it has one; a list that lost or gained an
+    entry differs itself."""
+    out: set[str] = set()
+    for name in type(after).model_fields:
+        here = f"{path}.{name}"
+        old, new = before.__dict__[name], after.__dict__[name]
+        if isinstance(new, BaseModel) and isinstance(old, BaseModel):
+            out |= changed(old, new, here)
+        elif isinstance(new, list) and new and isinstance(new[0], BaseModel):
+            known = {_name_of(r, i): r for i, r in enumerate(old or [])}
+            now = {_name_of(r, i): r for i, r in enumerate(new)}
+            if list(known) != list(now):
+                out.add(here)
+            for key in known.keys() & now.keys():
+                out |= changed(known[key], now[key], f"{here}[]")
+        elif old != new:
+            out.add(here)
+    return out
+
+
+def _name_of(record: BaseModel, index: int) -> Any:
+    return record.__dict__.get("id", index)
+
+
+class ChangeWatch:
+    """The mission before and after each unit runs, compared whole: a change
+    shows however the code reached the record. Only units whose step input has
+    a mission, in its context or in its effects, are seen."""
+
+    _TOOL = 4
+
+    def __init__(self, units: dict[Any, str]):
+        self.units = units
+        self.changes: dict[str, set[str]] = {}
+        self.ran: dict[str, int] = {}
+        self._open: dict[int, tuple[str, list[tuple[Any, Any]]]] = {}
+
+    @staticmethod
+    def _missions(frame: Any) -> list[Any]:
+        found = []
+        for value in frame.f_locals.values():
+            context = getattr(value, "context", None)
+            if isinstance(context, dict):
+                found.append(context.get("mission"))
+            for effects in (getattr(value, "effects", None), value):
+                found.append((getattr(effects, "_state", None) or {}).get("mission"))
+                store = getattr(effects, "_persistence", None)
+                cached = getattr(store, "_mission_cache", None)
+                found.append(cached[1] if cached else None)
+        real = {id(m): m for m in found if isinstance(m, MissionState)}
+        return list(real.values())
+
+    def _start(self, code: Any, _offset: int) -> Any:
+        if code not in self.units:
+            return sys.monitoring.DISABLE
+        frame = sys._getframe(1)
+        held = [(m, m.model_copy(deep=True)) for m in self._missions(frame)]
+        self._open[id(frame)] = (self.units[code], held)
+        return None
+
+    def _end(self, code: Any, _offset: int, _value: Any) -> Any:
+        if code not in self.units:
+            return sys.monitoring.DISABLE
+        unit, held = self._open.pop(id(sys._getframe(1)), ("", []))
+        if held:
+            self.ran[unit] = self.ran.get(unit, 0) + 1
+        for mission, before in held:
+            found = changed(before, mission)
+            if found:
+                self.changes.setdefault(unit, set()).update(found)
+        return None
+
+    @contextlib.contextmanager
+    def installed(self) -> Iterator["ChangeWatch"]:
+        monitor = sys.monitoring
+        events = monitor.events
+        monitor.use_tool_id(self._TOOL, "flow_contract")
+        monitor.register_callback(self._TOOL, events.PY_START, self._start)
+        monitor.register_callback(self._TOOL, events.PY_RETURN, self._end)
+        monitor.set_events(self._TOOL, events.PY_START | events.PY_RETURN)
+        try:
+            yield self
+        finally:
+            monitor.set_events(self._TOOL, 0)
+            monitor.free_tool_id(self._TOOL)
+            monitor.restart_events()
+
+
+def unnamed_changes(static: dict[str, Any], watch: dict[str, Any]) -> list[tuple]:
+    """(unit, field) changed while running, which the scan does not name as
+    written, built records' fields included."""
+    out = []
+    for unit, paths in watch.items():
+        known = {w.path for w in static[unit].writes} if unit in static else set()
+        out += [(unit, p) for p in sorted(paths) if p not in known]
+    return out
 
 
 class _Watched(dict):

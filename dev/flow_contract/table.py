@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import importlib
+import inspect
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -233,6 +235,61 @@ def operation(write: Write) -> str:
 def distinct_writes(steps: dict[tuple[str, str], Step]) -> set[Write]:
     """The write sites in the source, each once."""
     return {w for s in steps.values() for w in s.in_place}
+
+
+def rewrites(steps: dict[tuple[str, str], Step]) -> set[Write]:
+    """A field set again on a record its own step is still building: a second
+    author of the value, before anything is saved."""
+    all_writes = {w for s in steps.values() for w in s.access.writes}
+    placed = {(w.where, w.path) for w in all_writes if not w.fresh}
+    return {
+        w
+        for w in all_writes
+        if w.fresh and w.kind != "make" and (w.where, w.path) not in placed
+    }
+
+
+# Not the mission's records: other data, or fixtures.
+_ELSEWHERE = ("agent/tier/", "agent/blueprint/", "agent/cleanup/")
+
+
+@functools.cache
+def _own_functions() -> list[Any]:
+    """Every function and method of agent/ and the command line."""
+    out = []
+    files = [REPO / "ouroboros.py", *sorted((REPO / "agent").rglob("*.py"))]
+    for file in files:
+        name = str(file.relative_to(REPO))
+        if name.startswith(_ELSEWHERE) or "smoke" in name:
+            continue
+        parts = file.relative_to(REPO).with_suffix("").parts
+        module = importlib.import_module(".".join(p for p in parts if p != "__init__"))
+        held = list(vars(module).values())
+        for each in list(held):
+            if inspect.isclass(each) and each.__module__ == module.__name__:
+                held += list(vars(each).values())
+        for each in held:
+            fn = (
+                inspect.unwrap(getattr(each, "__func__", each)) if _runs(each) else None
+            )
+            if fn is not None and fn.__code__.co_filename == module.__file__:
+                out.append(fn)
+    return out
+
+
+def _runs(value: Any) -> bool:
+    return inspect.isfunction(value) or isinstance(value, (classmethod, staticmethod))
+
+
+def outside_writes(steps: dict[tuple[str, str], Step]) -> set[Write]:
+    """Writes to the mission that no step makes: the loop, the archive, the
+    persistence layer, the command line."""
+    in_steps = {w.where for s in steps.values() for w in s.access.writes}
+    scanner = Scanner()
+    found = set()
+    for fn in _own_functions():
+        found |= {w for w in scanner.scan(fn).writes if not w.fresh}
+    return {w for w in found if w.where not in in_steps}
 
 
 def path_counts(steps: dict[tuple[str, str], Step]) -> dict[str, Counter]:

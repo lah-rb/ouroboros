@@ -1,6 +1,6 @@
 # Decisions for the operator
 
-Q1 to Q14 were answered on 2026-12-30; his answer stands under each. Three questions his answers raise come first.
+Q1 to Q14, Q16 and Q17 were answered on 2026-12-30; his answer stands under each. Q15 is open.
 Stage names and numbers are from `PLAN.md`; "before" says which stage waits for the answer.
 
 ## Open
@@ -8,27 +8,19 @@ Stage names and numbers are from `PLAN.md`; "before" says which stage waits for 
 **Q15. When a local model edits a flow, may it widen its own contract?** Before S5.
 The contract stops a step that goes beyond its declaration. A model that edits both can add the read to the declaration
 in the same change.
+This is only about a language model that edits a flow and its declaration in one change, not about anything a flow does
+at run time.
+
+    widening:   reads: ["objective"]            ->  reads: ["objective", "goals[].status"]
+    narrowing:  reads: ["objective", "notes"]   ->  reads: ["objective"]
+
 (a) Allowed, but the linter compares with the last accepted flows and lists every widening (a new read, write, ruling,
 `may_publish` or `on_failed`); a change with one in it waits for you. (b) Allowed freely, since it is at least visible.
 (c) Contract files are closed to local models.
 (c) stops most useful edits, which need some new input. (b) leaves the trust you want to build to chance.
 *Recommendation: (a).*
 
-**Q16. May a mission with goals and no design go on?** Before S3b.
-The planning rule lets a brownfield mission pass without one, so no later flow can count on a design.
-(a) Ingest always stores a design, thin if it must be; without one the mission pauses. (b) A state `undesigned`, which
-only flows that declare it accept. (c) As now.
-(c) leaves the design's 193 proofs in section 2.9 unproved. (b) keeps a rarely used second road through every flow.
-*Recommendation: (a).*
-
-**Q17. Do databank rows become changes?** Before S7.
-(a) A booking appends only the changed fields and the reader folds them, after one compaction of both files. (b) Rows stay
-whole; the one writer reads the current row and changes its fields under a lock.
-(b) needs no compaction, and still rewrites a row of up to 113 fields for each change. (a) removes the read before the
-write, which is where the faults were, and shrinks a 539 MB file to about 82.
-*Recommendation: (a), with the comparison of all 18,591 papers before and after as the condition.*
-
-The 35 rulings in `FIELD_RULINGS.md` also wait for approval, before S3. The first 15 change behaviour.
+The 39 rulings in `FIELD_RULINGS.md` also wait for approval, before S3. The first 16 change behaviour.
 
 ## Answered
 
@@ -56,7 +48,7 @@ as today, with a warning.
 **Q4. Where does a mission declaration stand?** Before S3.
 (a) Once per action, in a CUE definition that every step with this action unifies with; `compiled.json` shows it on each
 step. (b) On each step, as in the sketch. (c) In Python, beside the action.
-(b) repeats 134 declarations over 342 steps, and the four controllers would drift. (c) hides the contract from the flow.
+(b) repeats 135 declarations over 343 steps, and the four controllers would drift. (c) hides the contract from the flow.
 *Recommendation: (a); an action used by one step has it written on that step.*
 **Answer:** Agreed: once an action, shown on each step.
 
@@ -93,7 +85,7 @@ single ones costs 10 to 15 more; the other 19 first need a fan-out step.
 
 **Q9. How much rig time may the checks take?** Before S1b.
 (a) One served arm each after S1b, S5 and S6. (b) One, after S6. (c) None: suites, smoke and replay of finished runs.
-With (b) a fault of S1b or S5 is found three stages later. (c) leaves the 30 units no test reached to be tried in use.
+With (b) a fault of S1b or S5 is found three stages later. (c) leaves the 31 units no test reached to be tried in use.
 *Recommendation: (a), with a fast model, as filler between other runs.*
 **Answer:** "Take as much time as is needed to be [thorough] with a fast model or 2 (qwen 3.8 27b and gpt-oss 120b (mac)
 are a good pair for testing the upper and lower acceptable range)." The runs, passes and hours are in `PLAN.md` section
@@ -105,7 +97,8 @@ ends. (c) It pauses at once.
 *Recommendation: (a).*
 **Answer:** Agreed: a pause at the second time in a row.
 
-**Q11. Who rules on a field with several writers?** Before S3; 35 fields, `goals[].status` with 24 writing functions first.
+**Q11. Who rules on a field with several writers?** Before S3; 39 fields,
+`goals[].status` with 24 writing functions first.
 (a) I draft a ruling for each from the code, you approve the table. (b) You rule only on those where writers disagree
 and the rest read `latest`. (c) No rulings; the linter lists the fields.
 `latest` written everywhere proves nothing, so (b) needs the drafts anyway.
@@ -131,3 +124,19 @@ file listing, because the scan lists only some file types.
 It catches 14 of the 159 cases, the most of any stage, but only corpus missions feel the databank part.
 *Recommendation: (a) when a corpus mission is next planned, otherwise (b).*
 **Answer:** "I would just rather take care of it while it is in attention." S7 is in; section 5 expands it.
+
+**Q16. May a mission with goals and no design go on?** Before S3b.
+The planning rule lets a brownfield mission pass without one, so no later flow can count on a design.
+(a) Ingest always stores a design, thin if it must be; without one the mission pauses. (b) A state `undesigned`, which
+only flows that declare it accept. (c) As now.
+(c) leaves the 193 proofs the design gives in section 2.9 unproved. (b) keeps a rarely used second road through every flow.
+*Recommendation: (a).*
+**Answer:** "Agreed."
+
+**Q17. Do databank rows become changes?** Before S7.
+(a) A booking appends only the changed fields and the reader folds them, after one compaction of both files. (b) Rows stay
+whole; the one writer reads the current row and changes its fields under a lock.
+(b) needs no compaction, and still rewrites a row of up to 113 fields for each change. (a) removes the read before the
+write, which is where the faults were, and shrinks a 539 MB file to about 82.
+*Recommendation: (a), with the comparison of all 18,591 papers before and after as the condition.*
+**Answer:** "Yes."

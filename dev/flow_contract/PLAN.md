@@ -17,14 +17,14 @@ approved in principle; none is optional.
 
 | | |
 |---|---|
-| steps that read or write a mission field | 342 of 732, plus 15 flow projections |
-| of those, declaring neither `mission` nor `architecture` | 77: the action loads the mission itself, or a renderer gets it by another name |
+| steps that read or write a mission field | 343 of 732, plus 15 flow projections |
+| of those, declaring neither `mission` nor `architecture` | 78: the action loads the mission itself, or a renderer gets it by another name |
 | steps that write | 152 |
-| actions, formatters and projections ("units") that touch a field | 134 of 273; 64 write |
-| paths a unit would read-declare | median 4, 90th percentile 19, most 61 (`functional_sweep_next`); 890 in all |
+| actions, formatters and projections ("units") that touch a field | 135 of 273; 64 write |
+| paths a unit would read-declare | median 4, 90th percentile 19, most 61 (`functional_sweep_next`); 895 in all |
 | paths a unit would write-declare | median 3, 90th percentile 8, most 14; 222 in all |
 | paths read per step | median 5, 90th percentile 19 |
-| fields with two or more writing functions | 35; most: `notes` 34, `goals[].status` 24, `goals` 12 |
+| fields with two or more writing functions | 39, writers outside steps included; most: `notes` 38, `goals[].status` 24, `goals` 13 |
 | places that save the whole mission | 94 |
 | field reads through `getattr` with a default | 447 places |
 
@@ -33,7 +33,24 @@ approved in principle; none is optional.
 table (`agent/flow_sets.py`); one is a record dumped whole. The scanner was corrected on the smoke and the first 46
 files; on the 38 files kept back it missed 3 of 466. The scan errs the other way too: it follows branches that never
 run, and a name used for two things in one function (it has `derive_goals` read the content brief, through a loop
-variable that holds a plain dict there). So its output is a draft to review. 30 of the 134 units were not seen running.
+variable that holds a plain dict there). So its output is a draft to review. 31 of the 135 units were not seen running.
+
+*What the 0.6 % does not say.* It is the share of accesses that RAN and that the scan did not name. It says nothing of
+the 31 units, nor of what the first draft left out by its own choice. A reader found one such write:
+`derive_project_goals` replaces a module goal's text with the content brief. The scan had seen it and put it aside,
+because the goal is still being built in that step. Three further checks followed:
+
+- The scan now follows a record through dicts, lists of tuples, groups and class constructors. Inside steps that adds no
+  write to a saved record: 268 places before and after. Counted now as well: 2 places that set a field again on a record
+  before it is first saved (the brief; the research plan's coverage targets).
+- A second watch compares the whole mission before and after a unit runs, however the code reached it, dicts in lists
+  included. Under smoke and the 84 test files 181 pairs of unit and field changed, and the scan names 169. The other 12
+  are the archive and the save, one layer below the step.
+- The scan was run over everything outside the steps too: 37 more writes, to 20 fields, in the loop, the runtime, the
+  archive, the store and the command line. Tools that edit `mission.json` as a file stay outside all of this.
+
+With both kinds, 11 fields have a writer where the first draft knew none, and the fields with several writers go from 35
+to 39.
 
 **Writes.** 255 places change a record in place, 233 of them in `agent/actions/` (117 in `mission_actions.py`). 13 more
 already go through an op, all of them appended notes.
@@ -79,8 +96,8 @@ The survey counted 23 model calls in 12 files. This count adds vision calls, ses
 
 1. *"Each read has a writer on every path that reaches it" cannot be proved for mission fields.* A field outlives its
    flow, and the controller picks the next flow from state the linter cannot see. Counting every possible write as
-   made, 471 of 2,020 reads pass in the `mission_control` graph (23 %; the first version said 465, because the analysis
-   forgot a caller's facts when a sub-flow returned). Section 2.9 treats it as a problem to solve and gets to 76 %.
+   made, 475 of 2,210 reads pass in the `mission_control` graph (21 %; the first version said 465 of 2,020: the analysis
+   forgot a caller's facts when a sub-flow returned). Section 2.9 treats it as a problem to solve and gets to 77 %.
 2. *The sketch of `derive_goals` was three fields short.* It also reads `run_command`, `smoke_command` and
    `transient_files`. Declarations should be generated and then reviewed, not written from memory.
 
@@ -182,7 +199,7 @@ generate_all_files: #StepDefinition & {
 its fields (`architecture.data_shapes`) is refused: that is today's opaque key again.
 
 The same action in several flows has one declaration, a CUE definition its steps unify with, as `_templates` works now
-(Q4). 134 units need one, not 342 steps.
+(Q4). 135 units need one, not 343 steps.
 
 ### 2.2 Reads: a view that raises
 
@@ -220,7 +237,7 @@ operations to the mission as it stands then, and saves once. A step that raises 
 - One op with view and save costs under 2 ms on a finished mission of 190 KB, against 0.5 ms for a plain save
   (`op_cost.txt`), so storage time is no argument either way.
 - Dicts inside records are handed out frozen: a nested change cannot be recorded. That is 5 places in the scan, and
-  the recorder cannot see others of the kind, so the count is a floor.
+  comparing the mission before and after each unit found no other field.
 
 ### 2.4 What the linter proves
 
@@ -340,20 +357,20 @@ dispatched.
 
 | the read is sure because | as first counted | a real `code_core` mission |
 |---|---|---|
-| a write lies on every path | 471 | 231 |
+| a write lies on every path | 475 | 235 |
 | of its type: the field is required, or its default is a value (`False`, `0`, no entries, a named status) | 589 | 228 |
 | of the mission state: past the planning rule, the design exists | 466 | 193 |
-| of an invariant of every such record | 116 | 49 |
-| **proved** | **1,642 of 2,020 (81 %)** | **701 of 920 (76 %)** |
+| of an invariant of every such record | 295 | 111 |
+| **proved** | **1,825 of 2,210 (83 %)** | **767 of 993 (77 %)** |
 | of an invariant of one kind of record, if the read asks for the kind first | 87 | 27 |
-| left: the plan may not exist yet | 101 | 101 |
+| left: the plan may not exist yet | 108 | 108 |
 | left: absence is an answer | 190 | 91 |
 
 *Mission states.* The states exist, undeclared. The phase rule `requires_planning` stands before nine others, so each of
 those phases has goals and a design. All 28 finished missions that have goals have a design; the 29th has neither. One
-hole has to be closed: the rule lets a brownfield mission with goals and no design pass (Q16). The completion phase
-(`completed_at_phase`) and the ceiling (`top_phase`) say how far a mission may go, not what it holds, and prove nothing
-here.
+hole has to be closed: the rule lets a brownfield mission with goals and no design pass (Q16, agreed: ingest always
+stores a design, or the mission pauses). The completion phase (`completed_at_phase`) and the ceiling (`top_phase`) say
+how far a mission may go, not what it holds, and prove nothing here.
 
 ```cue
 mission_states: {
@@ -394,7 +411,7 @@ are checked there too, but prove a read only inside a test of the kind; the scan
 27 reads are not worth more than that. The two reports without a headline are a small fault the invariant would have
 stopped.
 
-**What stays unprovable, and what covers it.** 101 reads are in 14 steps that run before a design is certain: `replan`,
+**What stays unprovable, and what covers it.** 108 reads are in 14 steps that run before a design is certain: `replan`,
 the planning flow and the controller up to its phase step. Asking "is there a design?" is their job, so they declare
 `optional: ["architecture"]` and test it. 91 reads are of about 30 fields where nothing is an answer: no guidance, no
 earlier finding, no pending directive. Each such field states once, in `mission_fields.cue`, what its absence means, and
@@ -465,7 +482,7 @@ diagnosis sees the files as edited). `director_overview`, `research_overview`, t
 | undeclared context read | no | 29 of the 33 smoke finds, 104 more it never reaches | 33, in the 307 steps smoke runs | no | names built at run time |
 | undeclared output | no | 46 of the 47 keys missions published | yes, where run | all 47 (1,995 times) | an untried branch with a computed key |
 | declared output does not arrive | no | 104 of the 108 keys missing in missions | yes, where run | all 108 | as above |
-| undeclared mission read or write | a misspelled path, if paths are typed in CUE | 1,178 of 1,185 accesses (99.4 %) | 104 of 134 units reached | no | the 30 units nothing has run, unless lint names the read |
+| undeclared mission read or write | a misspelled path, if paths are typed in CUE | 1,178 of 1,185 accesses (99.4 %) | 104 of 135 units reached | no | the 31 units nothing has run, unless lint names the read |
 | write that breaks a ruling | no | who writes, and how: all; the new value: 22 of 24 writers of a goal's status write a constant | where run | no | a computed value |
 | `failed` with no rule | yes | yes (25 of 51 calls today) | yes | not needed | nothing |
 | missing section | an undeclared absence (`fail-on-absence`) | a key that no path provides | an empty value, where run | not yet: prompts are stored, so a check is possible | an empty value on an untried path |
@@ -480,8 +497,8 @@ the 281 that nothing has run, 99 are in three controllers that share one body wi
 
 **Raising it: S1c, about 2.5 hours.**
 
-- A fixture for each of the 30 units nothing has run: 7 formatters, a renderer and a projection, which need only a
-  sample value, and 21 actions, many of them in the scraper, curator and replan flows.
+- A fixture for each of the 31 units nothing has run: 7 formatters, a renderer and a projection, which need only a
+  sample value, and 22 actions, many of them in the scraper, curator and replan flows.
 - Smoke from saved states: mission files after design, in mid-repair and before the gate, so that controllers reach their
   later phases.
 - One smoke run for each way out of a step: every menu option and every rule, with a reply made to take it.
@@ -529,21 +546,21 @@ contract error is repaired, and that check runs again from the start on both mod
 
 Sizes are agent-hours of one agent's work. The only calibration is `fail-on-absence`: 56 files and 2,132 changed lines,
 15 minutes from its worktree to its last commit. The hours below allow several times that rate, because these stages
-change behaviour. In all 36 agent-hours, or 4.5 agent-days of 8 hours; the estimate could be off by a factor of two
-either way. Served checks (30 hours) and suites come on top.
+change behaviour. In all 37 agent-hours, or a little over 4.5 agent-days of 8 hours; the estimate could be off by a
+factor of two either way. Served checks (30 hours) and suites come on top.
 
 | stage | hours | size | catches (outright) | risk to a served mission |
 |---|---|---|---|---|
 | S0 merge the three branches | 1 | conflicts in 7 files | 2 (1) | low |
 | S1a nothing undeclared passes | 2 | 46 action keys, 139 context reads in 30 steps, 77 param reads | 5 (4) | low |
 | S1b what is declared arrives | 3 | 273 action keys, 533 inputs | 2 (1) | medium |
-| S1c smoke reaches further | 2.5 | 30 fixtures, saved states, every way out | none itself | none |
+| S1c smoke reaches further | 2.5 | 31 fixtures, saved states, every way out | none itself | none |
 | S2 typed endings | 2.5 | 64 flows, 199 endings, 51 callers | 3 (1) | medium |
-| S3 the mission table, linted | 2.5 | 134 generated declarations, 35 rulings | 7 (0) | none |
+| S3 the mission table, linted | 2.5 | 135 generated declarations, 39 rulings | 7 (0) | none |
 | S3b mission states and invariants | 3 | 2 states a flow set, 64 flows, 12 invariants | 1 (1) | medium |
 | S4 model calls declared | 3 | 38 calls, 20 files | 9 (3) | medium: prompts must not change |
-| S5 read views, projections | 5.5 | 134 units, 447 soft reads, 7 materializers | 0 | medium |
-| S6 writes as operations | 6 | 64 units, 255 writes, 94 saves, about 7 ops | 2 (1) | highest |
+| S5 read views, projections | 5.5 | 135 units, 447 soft reads, 7 materializers | 0 | medium |
+| S6 writes as operations | 7 | 64 units, 255 writes, 94 saves, 37 writes outside steps, about 7 ops | 2 (1) | highest |
 | S7 databank and notes | 5 | 57 bookings, 10 tools, 37 note writers | 14 (4) | medium, corpus missions |
 
 **S0. Merge `fail-on-absence`, `likely-defects`, `output-dry-run`.** The first two conflict in `interact.cue`,
@@ -571,17 +588,17 @@ Exit: no ending without a status, no caller without a rule for `failed`. Removes
 
 **S3. The mission table.** `mission: {reads, writes}` generated by the scan, reviewed, and checked by the linter
 (`fields.py` and `table.py` move into it). Nothing changes at run time. The rulings of `FIELD_RULINGS.md`, as approved,
-become `mission_fields.cue`; 15 of the 35 fields have writers that disagree, and their repair is part of S6, except the
+become `mission_fields.cue`; 16 of the 39 fields have writers that disagree, and their repair is part of S6, except the
 small ones.
 The 13 fields written and never read are kept with a reason or deleted: `dispatch_history[].cycle`, four fields of
 `check_findings[]` (`code`, `line`, `member`, `message`), `reports[].contradiction`, `reports[].test_guidance`,
 `pending_warnings[].timestamp`, `reopen_pairs[].decision`, `research_plan.notes`, `task_definition.task_spec`, and
 `workspace_ledger[].cycle` and `.details`. Tools and people reading `mission.json` are outside the scan.
-Exit: scan and declarations agree both ways; the 77 steps that hid their access declare it.
+Exit: scan and declarations agree both ways; the 78 steps that hid their access declare it.
 Removes: nothing yet. `mission` stays in `context` until S5, which is the one overlap between stages.
 
 **S3b. Mission states and invariants.** Section 2.9. The invariants are checked when a design is stored and a record is
-made, never when an old mission is loaded: a saved mission must still open. Entry: Q16. Exit: every flow requires a
+made, never when an old mission is loaded: a saved mission must still open. Exit: every flow requires a
 state; the linter proves its reads or names the field's absence. Removes: `requires_planning` as a rule that may be
 passed without a plan, and the tests for a missing design in flows that require one.
 
@@ -596,9 +613,13 @@ now). Exit: recorder and declarations agree; no projection unmade or unread. Rem
 
 **S6. Writes as operations.** The draft, the ops, then one flow set at a time, `code_core` last. `complete(goal, by)`
 and `reopen(goal, by, evidence)` replace 24 ways to change a status. While it runs, a unit is either on the draft or on
-the old object, never both, and the linter lists which. Exit: no `save_mission` in an action; a mission replayed from
-its operations equals the saved one. Removes: `save_mission` from an action's effects, the whole-mission write into the
-document, and the fallback that interprets ops without it.
+the old object, never both, and the linter lists which. The loop, the archive and the commands use the same operations:
+otherwise a whole save from one of them can still erase a step's. By the ruling proposed
+for `goals[].description`, the brief no longer replaces a goal's text: that write goes under either route of
+`content-brief-routes`.
+Exit: no `save_mission` in an action; a mission replayed from its operations equals the saved one. Removes:
+`save_mission` from an action's effects, the whole-mission write into the document, and the fallback that interprets ops
+without it.
 
 **S7. Databank and notes.** Expanded below. It depends only on S1a.
 
@@ -645,7 +666,7 @@ note tagged with the file; no goal works on such a file, so no reader ever saw i
   extract, triage, translate, read figures, curate, review by hand. Two fields are shared today (`failure_reason`,
   `language`) and get a ruling. A stage writing another's field raises; today it is dropped in silence.
 - *Changes by field.* `book(key, stage, field=value, ...)` appends only what changed. The reader folds the rows of a paper
-  in order; `None` clears a field, and says so. No read before a write, so nothing stale to put back (Q17).
+  in order; `None` clears a field, and says so. No read before a write, so nothing stale to put back (Q17, agreed).
 - *A note names its reader and what it replaces.* `for_` is one of a file, a goal, a phase, the operator, or `record`
   (kept, shown to no one); `replaces` is the id of an older note. A writer that names a reader no step serves is a lint
   error.
@@ -691,7 +712,8 @@ Read at `fail-on-absence` `2bc420b1` and `likely-defects` `b7c580d8`.
 - Which of the 417 absent outputs happen after a failure in served missions: the traces hold keys, not failures.
 - The whole suite under the recorder. The README has the command; it needs a quiet window.
 - How far S1c raises smoke's reach, and how long Qwen 3.8 27B takes for the tier mission.
-- Changes to dicts inside lists, writes in other tasks of a gather, and tools that edit `mission.json` directly.
+- Tools that edit `mission.json` directly, and writes nothing has run: 59 of the 222 pairs of unit and written field
+  were not seen to change.
 - Whether invariants that hold on 29 saved missions, all greenfield, hold on brownfield ones: there is none on disk among
   the tier runs.
 - How many of the 24,122 rows that dropped a value did so on purpose.

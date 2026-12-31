@@ -34,7 +34,13 @@ from dev.flow_contract import (
     survey,
 )
 from dev.flow_contract.fields import all_paths
-from dev.flow_contract.recorder import InputWatch, Recorder, all_units, compare
+from dev.flow_contract.recorder import (
+    ChangeWatch,
+    InputWatch,
+    Recorder,
+    all_units,
+    compare,
+)
 from dev.flow_contract.table import (
     PROJECTION,
     build,
@@ -52,12 +58,16 @@ def smoke(path: str) -> int:
 
     recorder, watch = Recorder(all_units()), InputWatch()
     code = 0
-    with recorder.installed(), watch.installed():
+    changes = ChangeWatch(all_units())
+    with recorder.installed(), watch.installed(), changes.installed():
         try:
             asyncio.run(flow_smoke.main())
         except SystemExit as e:
             code = int(e.code or 0)
     recorder.write_file(path)
+    found = {unit: sorted(changes.changes.get(unit, ())) for unit in changes.ran}
+    beside = Path(path).with_name(f"changes_{Path(path).name}")
+    beside.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n")
     for kind in ("context", "param"):
         rows = sorted(k for k in watch.reads if k[2] == kind)
         print(f"undeclared {kind} reads: {len(rows)} in {len(watch.steps)} steps run")

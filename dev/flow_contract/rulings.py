@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dev.flow_contract.fields import REPO
-from dev.flow_contract.table import Step, distinct_writes
+from dev.flow_contract.table import Step, distinct_writes, outside_writes, rewrites
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,7 @@ class Writer:
     function: str
     kind: str
     snippet: str
+    when: str = ""  # "while building", "outside any step", or "" for a step
 
 
 @functools.cache
@@ -49,16 +50,23 @@ def _snippet(file: str, line: int, extra: int = 2) -> str:
 
 
 def shared_fields(steps: dict[tuple[str, str], Step]) -> dict[str, list[Writer]]:
-    """Field -> its writers, one entry a function (its first write)."""
+    """Field -> its writers, one entry a function (its first write): the
+    steps', then what a step sets again while building, then what no step
+    writes."""
     found: dict[str, dict[str, Writer]] = {}
-    for write in sorted(distinct_writes(steps), key=lambda w: (w.path, w.where)):
-        file, _, line = write.where.rpartition(":")
-        by_function = found.setdefault(write.path, {})
-        if write.function not in by_function:
-            snippet = _snippet(file, int(line))
-            by_function[write.function] = Writer(
-                file, int(line), write.function, write.kind, snippet
-            )
+    for when, writes in (
+        ("", distinct_writes(steps)),
+        ("while building", rewrites(steps)),
+        ("outside any step", outside_writes(steps)),
+    ):
+        for write in sorted(writes, key=lambda w: (w.path, w.where)):
+            file, _, line = write.where.rpartition(":")
+            by_function = found.setdefault(write.path, {})
+            if write.function not in by_function:
+                snippet = _snippet(file, int(line))
+                by_function[write.function] = Writer(
+                    file, int(line), write.function, write.kind, snippet, when
+                )
     return {p: list(w.values()) for p, w in found.items() if len(w) > 1}
 
 
@@ -73,7 +81,8 @@ Kinds of ruling: `owner` (one function writes it, others ask it to), `append`, `
 back), `transition` (a named set of changes), `latest` (the last write stands).
 
 "Writers" are functions; a function that writes a field at several places is shown at the first. A write through
-`archive_overflow` is the archive moving old entries to a file.
+`archive_overflow` is the archive moving old entries to a file. "While building" means that a step sets the field again on
+a record it has made and not saved yet. "Outside any step" is the loop, the archive, the store and the command line.
 """
 
 
@@ -109,7 +118,8 @@ def render(steps: dict[tuple[str, str], Step]) -> str:
             note = textwrap.fill(row["note"], 120)
             out.append(f"\n### `{row['field']}`\n\n**{row['ruling']}**\n\n{note}\n")
             for w in found[row["field"]]:
-                out.append(f"- `{w.function}`, `{w.file}:{w.line}`\n")
+                when = f" ({w.when})" if w.when else ""
+                out.append(f"- `{w.function}`, `{w.file}:{w.line}`{when}\n")
                 body = w.snippet.replace("\n", "\n  ")
                 out.append(f"  ```python\n  {body}\n  ```\n")
     return "\n".join(line.rstrip() for line in "\n".join(out).split("\n")) + "\n"
