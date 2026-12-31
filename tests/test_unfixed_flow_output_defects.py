@@ -136,16 +136,46 @@ def test_a_polish_gate_that_raised_is_not_a_satisfied_consumer():
     assert "input/output error" in note.content
 
 
-def test_a_startup_check_whose_terminal_did_not_start_reports_a_failure():
-    """run_commands.close_failure returns no all_passed (its `returns` promises
-    one); interact.evaluate_deterministic requires it, so the flow raises and
-    the failed check leaves no directive report."""
+@pytest.mark.parametrize(
+    "case, said",
+    [
+        ("no product", "no file"),
+        ("no brief", "no orientation"),
+        ("no terminal", "terminal server is down"),
+    ],
+)
+def test_a_polish_entry_that_could_not_run_says_why(case, said):
+    """gate_empty ended in success with nothing published, so the harvest
+    booked "the consumer asked for no changes" for a consumer who never used
+    the product. An unstarted terminal went on to question nobody."""
+    brief = (
+        "---ORIENTATION---\nA game.\n---END ORIENTATION---\n"
+        '---QUESTIONNAIRE---\n["Was it fun?"]\n---END QUESTIONNAIRE---'
+    )
+    kind = _NoTerminal if case == "no terminal" else MockEffects
+    fx = kind(
+        files={} if case == "no product" else {"main.py": "print(1)\n"},
+        inference_responses=["nothing usable" if case == "no brief" else brief],
+    )
+    result = _run("polish_gate", {"working_directory": "/w", "mission_id": "m"}, fx)
+    assert said in result.context.get("triage_failure", "")
+    assert not {"ask_question", "conclude"} & set(result.steps_executed)
 
-    class NoTerminal(MockEffects):
-        async def mcp_connect(self, *a, **kw):
-            raise RuntimeError("terminal server is down")
 
+class _NoTerminal(MockEffects):
+    async def mcp_connect(self, *args, **kw):
+        raise RuntimeError("terminal server is down")
+
+
+@pytest.mark.parametrize("mode", ["deterministic", "exploratory"])
+def test_a_play_test_whose_terminal_did_not_start_reports_that_cause(mode):
+    """The deterministic path raised (run_commands.close_failure returned no
+    all_passed) and left no report; the exploratory one had a model judge an
+    empty transcript. Neither ran anything, so the report is a lost verdict
+    that names the terminal: the sweep tests again, it does not diagnose the
+    program."""
     mission = _mission("code_core")
+    fx = _NoTerminal(mission=mission)
     result = _run(
         "interact",
         {
@@ -153,12 +183,19 @@ def test_a_startup_check_whose_terminal_did_not_start_reports_a_failure():
             "goal_id": "g1",
             "flow_directive": "the program starts",
             "working_directory": "/w",
-            "interaction_mode": "deterministic",
+            "interaction_mode": mode,
             "run_command": "python main.py",
         },
-        NoTerminal(mission=mission),
+        fx,
     )
-    assert result.context["directive_report"]["status"] == "failed"
+    report = result.context["directive_report"]
+    assert report["status"] == "failed"
+    assert report["verdict_lost"] is True
+    assert "terminal did not start" in report["headline"]
+    assert "terminal server is down" in report["summary"]
+    assert "exit" not in report["summary"]
+    ran = set(result.steps_executed)
+    assert not ran & {"evaluate_deterministic", "evaluate_outcome", "parse_evaluation"}
 
 
 def test_a_corpus_that_cannot_be_built_ends_the_curator_with_its_reason():
