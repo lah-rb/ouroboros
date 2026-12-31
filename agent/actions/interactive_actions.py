@@ -91,6 +91,24 @@ def _session_persona(name: str) -> str:
 # ── start_interactive_session ─────────────────────────────────────────
 
 
+def _terminal_not_started(cause: str, conn_id: str = "") -> StepOutput:
+    """The one result of a terminal that did not start. ``terminal_failure``
+    is the typed signal the callers route on: nothing ran, so there is no
+    output, no exit code and nothing to judge."""
+    logger.error("The terminal did not start: %s", cause)
+    return StepOutput(
+        result={"session_started": False},
+        observations=f"The terminal did not start: {cause}",
+        context_updates={
+            "mcp_connection_id": conn_id,
+            "mcp_session_id": "",
+            "inference_session_id": "",
+            "session_history": [],
+            "terminal_failure": cause,
+        },
+    )
+
+
 async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     """Start a PTY session via the MCP terminal server.
 
@@ -98,7 +116,8 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     context across plan → execute → evaluate turns.
 
     Publishes: mcp_connection_id, mcp_session_id, inference_session_id,
-               session_history
+               session_history, terminal_failure (why it did not start; ""
+               when it did)
     """
     effects = step_input.effects
     params = step_input.params
@@ -107,16 +126,7 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     env_vars = params.get("environment_vars")
 
     if not effects:
-        return StepOutput(
-            result={"session_started": False},
-            observations="No effects interface — cannot start terminal",
-            context_updates={
-                "mcp_connection_id": "",
-                "mcp_session_id": "",
-                "inference_session_id": "",
-                "session_history": [],
-            },
-        )
+        return _terminal_not_started("no effects interface")
 
     # Parse env_vars if string
     if isinstance(env_vars, str):
@@ -129,17 +139,7 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     try:
         conn_id = await effects.mcp_connect("terminal")
     except Exception as e:
-        logger.error("Failed to connect to terminal MCP server: %s", e)
-        return StepOutput(
-            result={"session_started": False},
-            observations=f"Failed to connect to terminal MCP server: {e}",
-            context_updates={
-                "mcp_connection_id": "",
-                "mcp_session_id": "",
-                "inference_session_id": "",
-                "session_history": [],
-            },
-        )
+        return _terminal_not_started(f"no connection to the terminal server: {e}")
 
     # Create a PTY session. Activate the project's uv venv (if one exists) so the
     # program runs under the per-project interpreter — not whatever bare `python`
@@ -166,16 +166,10 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
         )
         session_id = result.get("session_id", "")
     except Exception as e:
-        logger.error("Failed to create PTY session: %s", e)
-        return StepOutput(
-            result={"session_started": False},
-            observations=f"Failed to create PTY session: {e}",
-            context_updates={
-                "mcp_connection_id": conn_id,
-                "mcp_session_id": "",
-                "inference_session_id": "",
-                "session_history": [],
-            },
+        return _terminal_not_started(f"no PTY session: {e}", conn_id)
+    if not session_id:
+        return _terminal_not_started(
+            f"the terminal server created no session: {result}", conn_id
         )
 
     # Start memoryful inference session
@@ -193,6 +187,7 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
         "mcp_session_id": session_id,
         "inference_session_id": inference_session_id,
         "session_history": [],
+        "terminal_failure": "",
     }
 
     # Queue the operator persona + session charter (execution_persona) as a

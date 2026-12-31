@@ -325,6 +325,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "harvest_polish_findings",
             "route_polish_findings",
             "split_consumer_brief",
+            "polish_entry_not_run",
         ),
     ),
     ("contention_actions", ("gather_contention", "apply_contention_resolution")),

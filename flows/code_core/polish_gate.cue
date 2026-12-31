@@ -77,7 +77,7 @@ polish_gate: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.file_count > 0", transition: "read_docs"},
-					{condition: "true", transition: "gate_empty"},
+					{condition: "true", transition: "no_product"},
 				]
 			}
 		}
@@ -147,7 +147,7 @@ polish_gate: #FlowDefinition & {
 					// No usable orientation means there is nothing honest to
 					// put in front of a consumer. Book the entry and leave
 					// rather than running a session on a broken brief.
-					{condition: "true", transition: "gate_empty"},
+					{condition: "true", transition: "no_brief"},
 				]
 			}
 			publishes: ["consumer_charter", "questionnaire"]
@@ -169,10 +169,12 @@ polish_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					// Nobody used the product: there is no one to question.
+					{condition: "context.get('terminal_failure', '') != ''", transition: "no_terminal"},
 					{condition: "true", transition: "prepare_questionnaire"},
 				]
 			}
-			publishes: ["terminal_output", "inference_session_id"]
+			publishes: ["terminal_output", "inference_session_id", "terminal_failure"]
 		}
 
 		// ── The questionnaire, one question per turn ──────────────
@@ -483,11 +485,31 @@ polish_gate: #FlowDefinition & {
 
 		gate_done: #StepDefinition & _templates.terminal_success
 
-		// Reached when there is no product to use or no usable brief. The
+		// No product to use, no usable brief, or no terminal to use it in. The
 		// caller books the entry either way — an entry that could not run is
 		// still an entry spent, and re-entering on the same broken state would
-		// spend the whole budget on it.
-		gate_empty: #StepDefinition & _templates.terminal_success
+		// spend the whole budget on it. triage_failure carries the cause, so
+		// the harvest never reads it as a consumer who wanted nothing changed.
+		_entry_not_run: {
+			action:      "polish_entry_not_run"
+			terminal:    true
+			status:      "failed"
+			publishes: ["triage_failure"]
+			...
+		}
+		no_product: #StepDefinition & _entry_not_run & {
+			description: "The workspace holds no file to use"
+			params: cause: "the workspace scan found no file, so there was no product to use"
+		}
+		no_brief: #StepDefinition & _entry_not_run & {
+			description: "The brief held no orientation for a consumer"
+			params: cause: "the consumer brief held no orientation, so nobody was asked to use the product"
+		}
+		no_terminal: #StepDefinition & _entry_not_run & {
+			description: "The consumer's terminal did not start"
+			context: required: ["terminal_failure"]
+			params: cause: {$ref: "context.terminal_failure"}
+		}
 	}
 
 	entry: "scan_project"

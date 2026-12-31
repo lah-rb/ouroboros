@@ -26,7 +26,9 @@ run_commands: #FlowDefinition & {
 	returns: {
 		output:     {type: "string", from: "context.terminal_output"}
 		exit_codes: {type: "list",   from: "context.exit_codes",  optional: true}
-		all_passed: {type: "bool",   from: "context.all_passed"}
+		// Absent when no command ran: terminal_failure then says why.
+		all_passed: {type: "bool",   from: "context.all_passed", optional: true}
+		terminal_failure: {type: "string", from: "context.terminal_failure", optional: true}
 	}
 
 	input: {
@@ -52,7 +54,7 @@ run_commands: #FlowDefinition & {
 					{condition: "true", transition: "close_failure"},
 				]
 			}
-			publishes: ["mcp_connection_id", "mcp_session_id"]
+			publishes: ["mcp_connection_id", "mcp_session_id", "terminal_failure"]
 		}
 
 		execute_commands: #StepDefinition & {

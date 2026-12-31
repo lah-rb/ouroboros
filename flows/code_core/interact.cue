@@ -109,10 +109,13 @@ interact: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					// Nothing ran: the report names the terminal, and no evaluator
+					// is asked about output that does not exist.
+					{condition: "context.get('terminal_failure', '') != ''", transition: "flush_transient_failure"},
 					{condition: "true", transition: "evaluate_deterministic"},
 				]
 			}
-			publishes: ["terminal_output", "all_passed"]
+			publishes: ["terminal_output", "all_passed", "terminal_failure"]
 		}
 
 		// Evaluate run_commands result without inference.
@@ -378,10 +381,13 @@ interact: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					// Nothing ran: the report names the terminal, and no evaluator
+					// is asked about output that does not exist.
+					{condition: "context.get('terminal_failure', '') != ''", transition: "flush_transient_failure"},
 					{condition: "true", transition: "load_stored_checks"},
 				]
 			}
-			publishes: ["terminal_output", "inference_session_id"]
+			publishes: ["terminal_output", "inference_session_id", "terminal_failure"]
 		}
 
 		// ── Per-goal grounded acceptance checks (ops DoD port) ─────
@@ -833,7 +839,8 @@ interact: #FlowDefinition & {
 			// summary + headline: the evaluator's verdict, verbatim. inference_error:
 			// why the evaluation turn had NO answer (§6.1) — the report names it
 			// as a lost verdict and the sweep retests instead of diagnosing.
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error"]
+			// terminal_failure: the terminal never started, a lost verdict too.
+			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "terminal_failure"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"

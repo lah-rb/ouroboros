@@ -193,6 +193,20 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
     )
 
 
+async def action_polish_entry_not_run(step_input: StepInput) -> StepOutput:
+    """End a polish entry in which no consumer used the product, saying why.
+
+    Params: cause.  Publishes: triage_failure (the harvest books the entry,
+    files nothing and tells the operator).
+    """
+    cause = str(step_input.params["cause"])
+    return StepOutput(
+        result={"ran": False},
+        observations=f"Polish entry not run: {cause}",
+        context_updates={"triage_failure": f"the entry did not run: {cause}"},
+    )
+
+
 # ── questionnaire queue ───────────────────────────────────────────────
 
 

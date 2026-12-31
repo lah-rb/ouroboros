@@ -232,6 +232,9 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # never ran and neither key exists. The session's behaviour was never
     # judged — the report says so, names the cause from the turn's own
     # error, and the sweep retests instead of diagnosing.
+    # So is a play test whose terminal never started: nothing ran, so there is
+    # no behaviour and no command result to judge.
+    terminal_failure = str(ctx.get("terminal_failure", "") or "").strip()
     verdict_lost = (
         play_test
         and status == "failed"
@@ -247,6 +250,11 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             summary += "\n\nDeterministic replay check vetoed the pass: " + ", ".join(
                 checks_failed
             )
+    elif verdict_lost and terminal_failure:
+        summary = (
+            f"The terminal did not start: {terminal_failure}. Nothing was run, "
+            "so nothing was judged."
+        )
     elif verdict_lost:
         reason = (
             str(ctx.get("inference_error", "") or "").strip()
@@ -354,6 +362,8 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # it alongside goal_met/summary from the evaluation JSON. Other flows
     # won't have it; default to empty string and propagate whatever's there.
     headline = ctx.get("headline", "") or ""
+    if verdict_lost and terminal_failure:
+        headline = "The terminal did not start; nothing was run"
     # acceptance_vetoed (operator, 2026-08-07): behaviour passed, replay check
     # failed. Published by reconcile_acceptance and read above; the sweep
     # reads it off the report to retest instead of diagnosing.

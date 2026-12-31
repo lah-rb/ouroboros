@@ -661,6 +661,11 @@
         "type": "string",
         "from": "context.launch_command",
         "optional": true
+      },
+      "terminal_failure": {
+        "type": "string",
+        "from": "context.terminal_failure",
+        "optional": true
       }
     },
     "projections": {},
@@ -727,7 +732,8 @@
           "mcp_session_id",
           "inference_session_id",
           "session_history",
-          "launch_command"
+          "launch_command",
+          "terminal_failure"
         ],
         "terminal": false
       },
@@ -2428,7 +2434,12 @@
       "all_passed": {
         "type": "bool",
         "from": "context.all_passed",
-        "optional": false
+        "optional": true
+      },
+      "terminal_failure": {
+        "type": "string",
+        "from": "context.terminal_failure",
+        "optional": true
       }
     },
     "projections": {},
@@ -2479,7 +2490,8 @@
         },
         "publishes": [
           "mcp_connection_id",
-          "mcp_session_id"
+          "mcp_session_id",
+          "terminal_failure"
         ],
         "terminal": false
       },
@@ -2582,6 +2594,11 @@
         "from": "context.terminal_output",
         "optional": true
       },
+      "terminal_failure": {
+        "type": "string",
+        "from": "context.terminal_failure",
+        "optional": true
+      },
       "commands_run": {
         "type": "int",
         "from": "context.command_count",
@@ -2656,7 +2673,8 @@
           "mcp_connection_id",
           "mcp_session_id",
           "inference_session_id",
-          "session_history"
+          "session_history",
+          "terminal_failure"
         ],
         "terminal": false
       },
@@ -9460,6 +9478,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "context.get('terminal_failure', '') != ''",
+              "transition": "flush_transient_failure"
+            },
+            {
               "condition": "true",
               "transition": "evaluate_deterministic"
             }
@@ -9467,7 +9489,8 @@
         },
         "publishes": [
           "terminal_output",
-          "all_passed"
+          "all_passed",
+          "terminal_failure"
         ],
         "terminal": false,
         "flow": "run_commands",
@@ -9953,6 +9976,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "context.get('terminal_failure', '') != ''",
+              "transition": "flush_transient_failure"
+            },
+            {
               "condition": "true",
               "transition": "load_stored_checks"
             }
@@ -9960,7 +9987,8 @@
         },
         "publishes": [
           "terminal_output",
-          "inference_session_id"
+          "inference_session_id",
+          "terminal_failure"
         ],
         "terminal": false,
         "flow": "run_session",
@@ -10603,7 +10631,8 @@
             "headline",
             "summary",
             "acceptance_vetoed",
-            "inference_error"
+            "inference_error",
+            "terminal_failure"
           ]
         },
         "params": {
@@ -13051,7 +13080,7 @@
             },
             {
               "condition": "true",
-              "transition": "gate_empty"
+              "transition": "no_product"
             }
           ]
         },
@@ -13164,7 +13193,7 @@
             },
             {
               "condition": "true",
-              "transition": "gate_empty"
+              "transition": "no_brief"
             }
           ]
         },
@@ -13189,6 +13218,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "context.get('terminal_failure', '') != ''",
+              "transition": "no_terminal"
+            },
+            {
               "condition": "true",
               "transition": "prepare_questionnaire"
             }
@@ -13196,7 +13229,8 @@
         },
         "publishes": [
           "terminal_output",
-          "inference_session_id"
+          "inference_session_id",
+          "terminal_failure"
         ],
         "terminal": false,
         "flow": "consumer_session",
@@ -13618,18 +13652,60 @@
         "terminal": true,
         "status": "success"
       },
-      "gate_empty": {
-        "action": "noop",
-        "description": "",
+      "no_product": {
+        "action": "polish_entry_not_run",
+        "description": "The workspace holds no file to use",
         "context": {
           "required": [],
           "optional": []
         },
-        "params": {},
+        "params": {
+          "cause": "the workspace scan found no file, so there was no product to use"
+        },
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "triage_failure"
+        ],
         "terminal": true,
-        "status": "success"
+        "status": "failed"
+      },
+      "no_brief": {
+        "action": "polish_entry_not_run",
+        "description": "The brief held no orientation for a consumer",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "cause": "the consumer brief held no orientation, so nobody was asked to use the product"
+        },
+        "config": {},
+        "publishes": [
+          "triage_failure"
+        ],
+        "terminal": true,
+        "status": "failed"
+      },
+      "no_terminal": {
+        "action": "polish_entry_not_run",
+        "description": "The consumer's terminal did not start",
+        "context": {
+          "required": [
+            "terminal_failure"
+          ],
+          "optional": []
+        },
+        "params": {
+          "cause": {
+            "$ref": "context.terminal_failure"
+          }
+        },
+        "config": {},
+        "publishes": [
+          "triage_failure"
+        ],
+        "terminal": true,
+        "status": "failed"
       }
     },
     "entry": "scan_project"
