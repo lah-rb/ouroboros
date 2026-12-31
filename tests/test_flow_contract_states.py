@@ -79,13 +79,26 @@ def test_an_invariant_is_held_against_real_records():
     assert row == (1, 1)
 
 
-def test_a_projection_only_a_sub_flow_declares_is_never_made(flows, steps):
+def test_a_projection_is_made_however_its_flow_is_entered(flows, steps):
     rows = {(r.flow, r.name): r for r in snapshots.rows(flows, steps)}
-    gate = rows["quality_gate", "quality_overview"]
-    assert gate.readers and not gate.made
+    gate = rows["quality_gate", "quality_overview"]  # only ever run by a step
+    assert gate.made and gate.readers
+    assert "mission_control.dispatch_quality_gate" in gate.run_by
     overview = rows["mission_control", "director_overview"]
     assert overview.made and not overview.readers
     assert rows["file_ops", "file_context"].made
+
+    unused = {**flows, "nobody_runs": flows["quality_gate"]}
+    table = {
+        **steps,
+        **{
+            ("nobody_runs", step): row
+            for (flow, step), row in steps.items()
+            if flow == "quality_gate"
+        },
+    }
+    rows = {(r.flow, r.name): r for r in snapshots.rows(unused, table)}
+    assert not rows["nobody_runs", "quality_overview"].made
 
 
 def test_a_shared_field_lists_the_lines_that_write_it(steps):
