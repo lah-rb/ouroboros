@@ -104,6 +104,15 @@ def test_a_quality_goal_whose_edit_did_not_land_is_diagnosed_again(case):
     assert cause in dispatch["failed_attempts_context"][0]["reason"]
 
 
+@pytest.mark.parametrize("control", ["mission_control", "mission_control_swarm"])
+def test_the_failed_rounds_reach_the_next_diagnosis(control):
+    call = compiled_flow(control)["steps"]["dispatch_quality_fix"]["tail_call"]
+    assert call["input_map"]["failed_attempts_context"] == {
+        "$ref": "context.dispatch_config.failed_attempts_context",
+        "default": None,
+    }
+
+
 def test_a_quality_goal_is_patched_by_an_edit_that_landed():
     goal = _goal("quality", _DIAGNOSIS, _edit("success", ["engine.py"]))
     out = _run(action_quality_sweep_next, _mission(goal))

@@ -414,6 +414,11 @@ class DirectiveReport(BaseModel):
     # sweeps work from the goal's last play test, and attach_directive_report
     # books the round as an attempt, the one place that does.
     crashed: bool = False
+    # The edit whose failed checks this diagnosis is about, when file_ops ran
+    # it in the edit's own dispatch (note_failed_edit): the dispatch hands
+    # back the diagnosis alone, so attach_directive_report books the edit as
+    # the goal's failed attempt from here.
+    failed_edit: "FailedAttempt | None" = None
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete

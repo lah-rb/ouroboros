@@ -167,7 +167,14 @@ async def test_sweep_after_diagnose_dispatches_file_ops():
 @pytest.mark.asyncio
 async def test_sweep_after_file_ops_completes_goal():
     g = _qgoal(
-        reports=[DirectiveReport(flow="file_ops", status="success", summary="patched")]
+        reports=[
+            DirectiveReport(
+                flow="file_ops",
+                status="success",
+                summary="patched",
+                files_affected=["engine.py"],
+            )
+        ]
     )
     out = await action_quality_sweep_next(_si(_mission([g])))
     assert g.status == "complete"  # complete-on-patch

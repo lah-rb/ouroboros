@@ -419,6 +419,43 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     return _wrap_report(report, flow_name, status)
 
 
+async def action_note_failed_edit(step_input: StepInput) -> StepOutput:
+    """Record, on the report of the diagnosis file_ops ran of its own edit's
+    failed checks, the edit itself (DirectiveReport.failed_edit).
+
+    Context: directive_report; optional validation_results.
+    Params: target_file_path, target_symbol.
+    Publishes: directive_report.
+    """
+    from agent.persistence.models import FailedAttempt
+
+    failed = [
+        f"{row.get('name', '?')}: "
+        + (
+            check_policy.detail(row)
+            or str(row.get("stderr") or row.get("stdout") or "")
+        )
+        for row in step_input.context.get("validation_results") or []
+        if not row.get("passed")
+    ]
+    attempt = FailedAttempt(
+        target_file=str(step_input.params["target_file_path"]),
+        target_symbol=str(step_input.params["target_symbol"]),
+        flow="file_ops",
+        reason="the edit failed its checks: " + "\n".join(failed),
+        diagnosis_summary="",
+    )
+    report = {
+        **step_input.context["directive_report"],
+        "failed_edit": attempt.model_dump(),
+    }
+    return StepOutput(
+        result={"failed_checks": len(failed)},
+        observations=f"The edit of {attempt.target_file} failed its checks",
+        context_updates={"directive_report": report},
+    )
+
+
 async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     """Produce a DirectiveReport mechanically from returns data.
 
@@ -707,7 +744,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                     # telemetry only (the loop counter resets per process).
                     # A crashed edit cannot say what it wrote: assume it did.
                     crashed_edit = report.crashed and flow_role(report.flow) == "edit"
-                    if report.files_affected or crashed_edit:
+                    if report.files_affected or crashed_edit or report.failed_edit:
                         mission.regression_dirty = True
                         mission.last_edit_cycle = int(sc.get("cycle", 0) or 0)
                     # A CRASH IS AN ATTEMPT, booked here and nowhere else:
@@ -725,6 +762,17 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                                 crashed=True,
                             )
                         )
+                    # Nor does a diagnosis of the edit's own failed checks
+                    # show the sweep that an edit was tried.
+                    if report.failed_edit:
+                        from agent.actions.mission_actions import (
+                            _prior_diagnosis_context,
+                        )
+
+                        diagnosis, headline = _prior_diagnosis_context(goal)
+                        report.failed_edit.diagnosis_summary = diagnosis
+                        report.failed_edit.pre_headline = headline
+                        goal.failed_attempts.append(report.failed_edit)
                     # ── Goal completion check ──
                     # Structural goals: complete when an edit or build reports success
                     # and all validation checks pass.

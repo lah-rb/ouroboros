@@ -193,7 +193,12 @@ async def test_quality_gate_goal_retests_with_defect_polarity_after_fix():
     g = _fgoal(
         "quality_gate",
         reports=[
-            DirectiveReport(flow="file_ops", status="success", summary="removed line")
+            DirectiveReport(
+                flow="file_ops",
+                status="success",
+                summary="removed line",
+                files_affected=["engine.py"],
+            )
         ],
     )
     out = await action_functional_sweep_next(_si(_mission([g])))

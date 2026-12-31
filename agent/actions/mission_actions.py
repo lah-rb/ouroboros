@@ -3871,6 +3871,36 @@ async def _authored_test_at_landing(
     return None
 
 
+def _edit_landed(report: Any) -> bool:
+    """An edit round's report says the edit is in the workspace and stood:
+    it succeeded AND names a file it changed. A success that changed nothing
+    fixed nothing."""
+    return _rget(report, "status") == "success" and bool(
+        _rget(report, "files_affected", [])
+    )
+
+
+def _edit_attempt(goal: Any, report: Any) -> Any:
+    """The FailedAttempt an edit round's report is booked as (the goal's last
+    report), with its cause and the diagnosis that led to it."""
+    from agent.persistence.models import FailedAttempt
+
+    files = list(_rget(report, "files_affected", []) or [])
+    reason = str(_rget(report, "summary") or "no details")
+    if _rget(report, "status") == "success" and not files:
+        reason = f"the edit reported success but changed no file: {reason}"
+    diagnosis, headline = _prior_diagnosis_context(goal)
+    return FailedAttempt(
+        target_file=files[0] if files else str(_rget(report, "target_file") or ""),
+        # Structured (Phase A); a report without one is matched on its file.
+        target_symbol=str(_rget(report, "target_symbol") or ""),
+        flow="file_ops",
+        reason=reason,
+        diagnosis_summary=diagnosis,
+        pre_headline=headline,
+    )
+
+
 async def _sweep_after_file_ops(
     goal: Any,
     mission: Any,
@@ -3884,23 +3914,6 @@ async def _sweep_after_file_ops(
     """After a file_ops fix attempt: record the attempt, then re-test on
     success (repair suite with collection floor when applicable) or
     re-diagnose on bail/error."""
-    from agent.persistence.models import FailedAttempt
-
-    # Record every file_ops completion as an attempt, regardless
-    # of status.  A "successful" fix that doesn't resolve the
-    # test failure is just as important a signal as a bail —
-    # both indicate the diagnosis targeted the wrong file or
-    # the wrong aspect of the problem.
-    fops_summary = getattr(last_report, "summary", "no details")
-    fops_files = getattr(last_report, "files_affected", [])
-    fops_target = fops_files[0] if fops_files else ""
-    # Prefer the structured target_symbol on the report
-    # (populated by Phase A from the flat diagnosis schema).
-    # If absent — older cycles pre-redesign — leave blank; the
-    # diagnose seed's target-repeat detection then just matches
-    # on target_file alone, still useful.
-    fops_target_symbol = getattr(last_report, "target_symbol", "") or ""
-
     # A REFUSED EDIT IS NOT A FIX ATTEMPT (FIX_LIST tier_20260924 §11.4 /
     # §20.3). rewrite's size gate refuses the dispatch's SHAPE (whole file)
     # before any model runs and writes nothing. Booking it as an attempt
@@ -3923,7 +3936,7 @@ async def _sweep_after_file_ops(
             effects,
             note=(
                 f"Previous round: the edit was refused before it ran — "
-                f"{getattr(last_report, 'headline', '') or fops_summary} "
+                f"{getattr(last_report, 'headline', '') or last_report.summary} "
                 f"Nothing was written."
             ),
             fallback_report=last_report,
@@ -3932,23 +3945,17 @@ async def _sweep_after_file_ops(
             interactive_prompt=interactive_prompt,
         )
 
-    prior_diag_summary, prior_interact_headline = _prior_diagnosis_context(goal)
-
     # A fix attempt is landing: whatever retest streak was building, the
     # loop is no longer "honest retests with no code change".
     goal.retest_streak = 0
-    goal.failed_attempts.append(
-        FailedAttempt(
-            target_file=fops_target,
-            target_symbol=fops_target_symbol,
-            flow="file_ops",
-            reason=fops_summary,
-            diagnosis_summary=prior_diag_summary,
-            pre_headline=prior_interact_headline,
-        )
-    )
+    # Record every file_ops completion as an attempt, regardless
+    # of status.  A "successful" fix that doesn't resolve the
+    # test failure is just as important a signal as a bail —
+    # both indicate the diagnosis targeted the wrong file or
+    # the wrong aspect of the problem.
+    goal.failed_attempts.append(_edit_attempt(goal, last_report))
 
-    if report_status == "success":
+    if _edit_landed(last_report):
         # The authored test runs the moment the fix lands (§1.1/§5.1/§12.2).
         landing = await _authored_test_at_landing(
             goal, mission, effects, goal_mode, run_command, interactive_prompt
@@ -4073,7 +4080,7 @@ async def _sweep_after_file_ops(
             error_description,
             files=[],
             error_output=terminal_output,
-            what_happened=getattr(last_report, "summary", ""),
+            what_happened=goal.failed_attempts[-1].reason,
             error_headline=getattr(last_report, "headline", ""),
             failed_attempts_context=_failed_attempts_context(goal),
         )
@@ -6979,10 +6986,59 @@ async def action_warning_sweep_next(step_input: StepInput) -> StepOutput:
     )
 
 
+async def _quality_round_failed(goal: Any, mission: Any, effects: Any) -> StepOutput:
+    """A quality goal's round fixed nothing, and is booked: diagnose again
+    with every attempt in view, or, after _GATE_GOAL_REOPEN_CEILING of them,
+    leave the finding to the gate. That closes the goal WITHOUT calling it
+    patched: the next gate run reports the finding again if it stands."""
+    attempts = len(goal.failed_attempts)
+    cause = goal.failed_attempts[-1].reason
+    spent = attempts >= _GATE_GOAL_REOPEN_CEILING
+    if spent:
+        goal.status = "complete"
+        logger.warning(
+            "Quality sweep: '%s' is NOT fixed after %d failed round(s) — left to "
+            "the gate. Last: %s",
+            goal.description[:50],
+            attempts,
+            cause,
+        )
+    if effects:
+        await effects.save_mission(mission)
+    if spent:
+        return StepOutput(
+            result={"sweep_complete": False},
+            observations=(
+                f"Quality sweep: '{goal.description[:50]}' not fixed after "
+                f"{attempts} failed round(s) — left to the gate, which reports it "
+                f"again if it stands ({cause})"
+            ),
+        )
+    return StepOutput(
+        result={"needs_fix": True},
+        observations=(
+            f"Quality sweep: round {attempts} on '{goal.description[:50]}' failed "
+            f"({cause}) — diagnosing again"
+        ),
+        context_updates={
+            "dispatch_config": {
+                **_diag_dispatch_from_quality_finding(
+                    goal.description,
+                    goal_id=goal.id,
+                    repro_block=_goal_repro_block(goal),
+                ),
+                "failed_attempts_context": _failed_attempts_context(goal),
+            }
+        },
+    )
+
+
 async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
     """Work the next incomplete ``quality`` goal: diagnose -> file_ops -> complete
-    on a successful patch (quality goals have no clean interact re-test). Mirror
-    of action_functional_sweep_next, goal-centric (reads goal.reports).
+    when the edit landed (_edit_landed; quality goals have no clean interact
+    re-test). A round that fixed nothing is a booked attempt and is diagnosed
+    again, to a bound (_quality_round_failed). Mirror of
+    action_functional_sweep_next, goal-centric (reads goal.reports).
 
     Result: ``needs_fix`` (+ dispatch_config) | else -> check_phase (which routes
     to the next quality goal, or to the re-gate once all are complete).
@@ -7015,20 +7071,9 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
     last_role = flow_role(_rget(last, "flow", "")) if last is not None else ""
 
     # The round crashed: nothing is known to be fixed, and the attempt is
-    # booked already (attach_directive_report). Best-effort complete, as for a
-    # diagnosis with no target below: the gate runs again, re-reports the
-    # finding if it stands, and its reopen ceiling counts the attempt.
+    # booked already (attach_directive_report).
     if last is not None and _rget(last, "crashed", False):
-        goal.status = "complete"
-        if effects:
-            await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False},
-            observations=(
-                f"Quality sweep: {_rget(last, 'flow')} crashed on '{goal.description[:50]}' "
-                f"— best-effort complete (gate will re-report if unfixed)"
-            ),
-        )
+        return await _quality_round_failed(goal, mission, effects)
 
     # After project_ops. THIS BRANCH USED NOT TO EXIST, and its absence was the
     # live-lock: a project_ops report matched neither case below, fell through
@@ -7075,9 +7120,13 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
             ),
         )
 
-    # After file_ops: the patch landed -> complete (no interact re-test for a
-    # cosmetic/content fix). Re-evaluate via check_phase for the next goal.
+    # After file_ops: complete only if the edit LANDED (no interact re-test for
+    # a cosmetic/content fix, so this is the one check there is). Re-evaluate
+    # via check_phase for the next goal.
     if last_role == "edit":
+        if not _edit_landed(last):
+            goal.failed_attempts.append(_edit_attempt(goal, last))
+            return await _quality_round_failed(goal, mission, effects)
         goal.status = "complete"
         if effects:
             await effects.save_mission(mission)
@@ -7086,8 +7135,12 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
             observations=f"Quality sweep: '{goal.description[:50]}' patched — complete",
         )
 
-    # After diagnose: map to a file_ops fix.
+    # After diagnose: map to a file_ops fix. One made inside a file_ops
+    # dispatch, of the edit's own failed checks, follows a booked attempt: it
+    # stops at the same bound.
     if last_role == "diagnose":
+        if len(goal.failed_attempts) >= _GATE_GOAL_REOPEN_CEILING:
+            return await _quality_round_failed(goal, mission, effects)
         fileops = _fileops_dispatch_from_quality_diagnosis(
             last, goal_id=goal.id, goal_description=goal.description
         )

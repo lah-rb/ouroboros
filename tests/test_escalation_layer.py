@@ -377,6 +377,7 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
             },
             "steps": {
                 "escalate_diagnose": fo_steps["escalate_diagnose"],
+                "note_failed_edit": fo_steps["note_failed_edit"],
                 "report_diagnosed": fo_steps["report_diagnosed"],
                 "compile_report_failure": {
                     "action": "noop",
@@ -403,7 +404,11 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
             flow_registry={"diagnose_issue": FlowDefinition.model_validate(diag)},
         )
     )
-    assert result.steps_executed == ["escalate_diagnose", "report_diagnosed"]
+    assert result.steps_executed == [
+        "escalate_diagnose",
+        "note_failed_edit",
+        "report_diagnosed",
+    ]
     assert result.tail_call["input_map"]["last_status"] == "diagnosed"
     report = result.context["directive_report"]
     assert (report["flow"], report["status"]) == ("diagnose_issue", "diagnosed")

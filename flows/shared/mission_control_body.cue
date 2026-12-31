@@ -872,6 +872,8 @@ _mission_control: {
 					target_file_path:  {$ref: "context.dispatch_config.target_file_path", default: ""}
 					working_directory: {$ref: "context.mission.config.working_directory"}
 					error_output:      {$ref: "context.dispatch_config.error_output", default: ""}
+					// The rounds that already failed (_quality_round_failed).
+					failed_attempts_context: {$ref: "context.dispatch_config.failed_attempts_context", default: null}
 					what_happened:     {$ref: "context.dispatch_config.what_happened", default: ""}
 					error_headline:    {$ref: "context.dispatch_config.error_headline", default: ""}
 					target_symbol:     {$ref: "context.dispatch_config.target_symbol", default: ""}

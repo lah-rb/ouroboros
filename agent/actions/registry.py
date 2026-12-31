@@ -493,6 +493,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "reporting_actions",
         (
             "compile_directive_report",
+            "note_failed_edit",
             "build_directive_report",
             "attach_directive_report",
         ),

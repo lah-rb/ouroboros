@@ -137,6 +137,7 @@ def _probe():
                 "run_checks": fo["run_checks"],
                 "check_diagnose_budget": fo["check_diagnose_budget"],
                 "escalate_diagnose": fo["escalate_diagnose"],
+                "note_failed_edit": fo["note_failed_edit"],
                 "report_diagnosed": fo["report_diagnosed"],
                 "compile_report_failure": end("failed"),
                 "compile_report_success": end("success"),
@@ -191,6 +192,7 @@ def test_a_failed_check_runs_one_diagnosis_and_hands_its_report_on(results):
         "run_checks",
         "check_diagnose_budget",
         "escalate_diagnose",
+        "note_failed_edit",
         "report_diagnosed",
     ]
     assert result.tail_call["input_map"]["last_status"] == "diagnosed"

@@ -765,9 +765,30 @@ file_ops: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.status == 'diagnosed'", transition: "report_diagnosed"},
+					{condition: "result.status == 'diagnosed'", transition: "note_failed_edit"},
 					{condition: "true", transition: "compile_report_failure"},
 				]
+			}
+			publishes: ["directive_report"]
+		}
+
+		// The diagnosis is what this dispatch hands back, and it does not say
+		// that an edit was tried and failed: record that on it, with the
+		// checks that failed, for the goal's failed attempts.
+		note_failed_edit: #StepDefinition & {
+			action:      "note_failed_edit"
+			description: "Record the edit the diagnosis is about on its report"
+			context: {
+				required: ["directive_report"]
+				optional: ["validation_results"]
+			}
+			params: {
+				target_file_path: {$ref: "input.target_file_path"}
+				target_symbol:    {$ref: "input.target_symbol", default: ""}
+			}
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "report_diagnosed"}]
 			}
 			publishes: ["directive_report"]
 		}

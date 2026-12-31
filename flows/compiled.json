@@ -8698,7 +8698,7 @@
           "rules": [
             {
               "condition": "result.status == 'diagnosed'",
-              "transition": "report_diagnosed"
+              "transition": "note_failed_edit"
             },
             {
               "condition": "true",
@@ -8731,6 +8731,41 @@
             "default": ""
           }
         }
+      },
+      "note_failed_edit": {
+        "action": "note_failed_edit",
+        "description": "Record the edit the diagnosis is about on its report",
+        "context": {
+          "required": [
+            "directive_report"
+          ],
+          "optional": [
+            "validation_results"
+          ]
+        },
+        "params": {
+          "target_file_path": {
+            "$ref": "input.target_file_path"
+          },
+          "target_symbol": {
+            "$ref": "input.target_symbol",
+            "default": ""
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "report_diagnosed"
+            }
+          ]
+        },
+        "publishes": [
+          "directive_report"
+        ],
+        "terminal": false
       },
       "log_and_report_success": {
         "action": "log_validation_notes",
@@ -12197,6 +12232,10 @@
             "error_output": {
               "$ref": "context.dispatch_config.error_output",
               "default": ""
+            },
+            "failed_attempts_context": {
+              "$ref": "context.dispatch_config.failed_attempts_context",
+              "default": null
             },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
@@ -22120,6 +22159,10 @@
               "$ref": "context.dispatch_config.error_output",
               "default": ""
             },
+            "failed_attempts_context": {
+              "$ref": "context.dispatch_config.failed_attempts_context",
+              "default": null
+            },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
               "default": ""
@@ -23599,6 +23642,10 @@
               "$ref": "context.dispatch_config.error_output",
               "default": ""
             },
+            "failed_attempts_context": {
+              "$ref": "context.dispatch_config.failed_attempts_context",
+              "default": null
+            },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
               "default": ""
@@ -25077,6 +25124,10 @@
             "error_output": {
               "$ref": "context.dispatch_config.error_output",
               "default": ""
+            },
+            "failed_attempts_context": {
+              "$ref": "context.dispatch_config.failed_attempts_context",
+              "default": null
             },
             "what_happened": {
               "$ref": "context.dispatch_config.what_happened",
