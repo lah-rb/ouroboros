@@ -8079,7 +8079,7 @@ becoming more interesting work when a fast model demonstrates intellegence close
 
 ---
 
-## 2026-12-30 — PLACEMENT ARM: Kimi K3.1 Pro on the rig and the Mac, routing lean 0.5, top phase structural, ended on its own at 1,107 minutes — RUNNABLE and WON in the smoke; no flight flown, no tier placed
+## 2026-12-30 — PLACEMENT ARM: Kimi K3.1 Pro on the rig and the Mac, routing lean 0.5, top phase structural, ended on its own at 1,107 minutes — RUNNABLE and WON in the smoke
 
 **The operator** (2026-12-29): "Let's also plan on fitting in a split test on the final shape that looks the best and
 a tier run with the top_phase structural on the split config before resuming the polish arm."
@@ -8101,7 +8101,7 @@ another title than the title screen.
 
 **No expectation was registered before launch.** That is the dispatcher's miss, not a choice.
 
-**No tier.** A flight against the GUARDIAN is the next step of the rubric and waits for the operator's word.
+**The flights** followed the same evening on the operator's word: the two entries below.
 
 **Seen in the arm, about the harness and the server and not the model:**
 - At effort 0 the model reasoned inside the response element for 632 tokens and closed a think element nobody had
@@ -8114,3 +8114,49 @@ another title than the title screen.
 - The server ran on the SYSTEM's cuBLAS: the dispatcher's launch left out the library path the server warns about at
   boot. The abort that build is known for (`cublasGemmEx` on card 1) did not happen in 18.5 hours. Whether the
   abort at shutdown has to do with it is not known.
+
+---
+
+## 2026-12-30 — PLACEMENT FLIGHT 48: Kimi K3.1 Pro's structural artifact beats the GUARDIAN (Delivery 4–0 · Character 6–0, "far", one judge, no flag) → TIER 1 (provisional)
+
+**The operator**, shown the smoke: "Can you start a tier judgement on the final Kimi artifact?"
+
+**Record:** `dev/blind_panel/records/flight_20261230_kimi_k31_pro_vs_guardian_and_frontier.md`. Flown with
+`ouroboros.py tier flight` (`20261230_flight48`), judge `claude-opus-5-6` as the stream reported it, the challenger
+on side B, 125.5 s. Both COMPLETE, both 47/47.
+
+**The card.** Every axis to the challenger: A1 to A4 "significant"; B5, B6, B7 "far"; B8 and B10 "significant"; B9
+"near, mixed". Overall the challenger, "far", decided by B7, B5, B6, A2. No CLOSE, no split.
+
+**Pre-registered** (in the flight's own record, before the judge): the challenger about 90 %, Delivery 4–0 about
+60 %, Character 6–0 about 65 %, no CLOSE about 95 %, nothing found broken in the challenger about 75 %. All held.
+
+**Placement:** `kimi-k3.1-pro-mix-d-split-lean05` is **tier 1, provisional** (§9: one artifact, from a structural top
+phase).
+
+---
+
+## 2026-12-30 — FRONTIER FLIGHT 49, a panel of three: Kimi K3.1 Pro's structural artifact takes the overall 2–1 (Delivery 4–0 on every card · Character 3–3, 2–4, 2–4), CLOSE ×3, PANEL SPLIT ×2 — HALTED, the operator's ruling owed
+
+**Record:** the same file. `20261230_flight49`: seat j1 alone (the challenger on side A, 380.5 s), then, on its CLOSE
+flag, seats j2 and j3 with the sides flipped (181.0 s and 337.9 s). Every judge `claude-opus-5-6` as its stream
+reported it. Both COMPLETE and 47/47 on every card.
+
+| seat | overall | Delivery | Character | flags | decided by |
+|---|---|---|---|---|---|
+| j1 | the challenger, "near" | the challenger 4–0 | 3–3 | CLOSE | A3, A2, B5 |
+| j2 | the challenger, "near" | the challenger 4–0 | the FRONTIER 4–2 | CLOSE, PANEL SPLIT | A2, A3, B5, B8 |
+| j3 | the FRONTIER, "near" | the challenger 4–0 | the FRONTIER 4–2 | CLOSE, PANEL SPLIT | B7, B10, B6 |
+
+Nine axes of ten went the same way on all three cards: the four of Delivery, ambition and craft to the challenger;
+imagination, experience and documentation to the FRONTIER. Workability went to the challenger once and to the
+FRONTIER twice.
+
+**Pre-registered.** Seat j1: a coin, CLOSE about 45 %, Delivery 2–2 or 3–1, Character 3–3 about 40 %: the overall,
+the flag and Character held; Delivery was 4–0, which I had not named. The panel: the challenger keeps the overall
+about 80 % (2–1 about 50 %), Delivery to the challenger on the new cards about 80 %, Character 3–3 or to the FRONTIER
+about 70 %, a split card about 35 %: all held, with two split cards.
+
+**No tier 0 is recorded.** A PANEL SPLIT halts the placement (TIER_RUBRIC §6, and the operator's "Leave the halt" of
+2026-12-27). He can accept the panel's overall as called or make the call himself. If he accepts, the row becomes
+tier 0 with a tally of one artifact past the FRONTIER of one flown.
