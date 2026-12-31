@@ -15,8 +15,6 @@ from agent.persistence.models import (
     AspectSpec,
     CounterIncOp,
     DirectiveReport,
-    DispatchAppendOp,
-    DispatchRecord,
     FailedAttempt,
     FieldSetOp,
     GoalRecord,
@@ -72,9 +70,9 @@ def test_replace_from_is_delta_shaped(tmp_path):
 def _corpus_mission(tmp_path) -> MissionState:
     """A corpus mission holding every kind of record a running corpus
     mission does: goals of each type (a milestone, reports, failed attempts,
-    a reopened one), notes at the archive's cap, warnings, the dispatch tail,
+    a reopened one), notes at the archive's cap, warnings,
     the ledger, a research plan, the fleet block, knobs and lane domains in
-    the config, counters past their archived records, and the meta flags."""
+    the config, the cycle counter, and the meta flags."""
     goals = []
     for i, kind in enumerate(("discovery", "extraction", "functional", "milestone")):
         g = GoalRecord(description=f"{kind} goal", type=kind, origin="design",
@@ -107,8 +105,6 @@ def _corpus_mission(tmp_path) -> MissionState:
         notes=[NoteRecord(content=f"note {i}", category="general", tags=["lane", f"t{i % 3}"],
                           source_flow="curate_drain") for i in range(100)],
         pending_warnings=[WarningRecord(kind="unaccounted_runtime_file", subject="save.json")],
-        dispatch_history=[DispatchRecord(cycle=i, flow="curate_drain", goal_id=goals[0].id)
-                          for i in range(50)],
         workspace_ledger=[WorkspaceLedgerEntry(kind="check", status="success")],
         observed_transient_files=["save.json"],
         research_plan=ResearchPlanState(
@@ -261,7 +257,6 @@ def test_corrupt_journal_falls_back_to_view(tmp_path):
 #: (case, ops, whether the mission changes)
 PARITY = [
     ("note_append", [NoteAppendOp(entry=NoteRecord(content="n2").model_dump())], True),
-    ("dispatch_append", [DispatchAppendOp(entry=DispatchRecord(cycle=3).model_dump())], True),
     ("ledger_append", [LedgerAppendOp(entry=WorkspaceLedgerEntry(kind="check").model_dump())], True),
     ("warning_append", [WarningAppendOp(entry=WarningRecord(kind="k").model_dump())], True),
     ("counter_inc", [CounterIncOp(field="cycles_consumed", n=3)], True),

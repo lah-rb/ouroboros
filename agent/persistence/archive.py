@@ -2,8 +2,8 @@
 
 mission.json is the HOT working set; this module owns the COLD record:
 append-only JSONL under ``.agent/archive/`` where completed goals'
-reports and failed attempts, and notes/dispatch overflow beyond the
-in-file caps, are RELOCATED (never deleted — the archive is the
+reports and failed attempts, and the notes beyond the
+in-file cap, are RELOCATED (never deleted — the archive is the
 behavioral-mining substrate: crash-safe, chronologically ordered,
 greppable with jq/pandas, strictly better forensics than the mutable
 last-write-wins mission.json it relieves).
@@ -12,8 +12,7 @@ Layout::
 
     .agent/archive/
     ├── goals/<goal_id>.jsonl   {"kind": "report"|"failed_attempt", ...}
-    ├── notes.jsonl             NoteRecord overflow (oldest-first)
-    └── dispatch.jsonl          DispatchRecord overflow (oldest-first)
+    └── notes.jsonl             NoteRecord overflow (oldest-first)
 
 Every line carries the record verbatim plus ``kind`` and
 ``archived_at``. Writes are O_APPEND under ``fcntl.flock`` — the
@@ -43,11 +42,9 @@ logger = logging.getLogger(__name__)
 ARCHIVE_DIR = "archive"
 GOALS_SUBDIR = "goals"
 
-# In-file caps for the mission-level rolling lists. Director projections
-# read far less (last-8 notes / last-5 dispatches); the caps keep enough
-# tail for dedupe/tag scans while bounding the per-cycle parse cost.
+# In-file cap for the mission's notes: enough tail for the dedupe and tag
+# scans, while the per-cycle parse cost stays bounded.
 NOTES_CAP = 100
-DISPATCH_CAP = 50
 
 
 def _archive_root(agent_dir: str) -> str:
@@ -105,7 +102,7 @@ def read_goal_reports(text: str) -> list[DirectiveReport]:
 
 
 def append_overflow(agent_dir: str, name: str, kind: str, records: list[Any]) -> int:
-    """Relocate rolling-list overflow (notes/dispatch) oldest-first."""
+    """Relocate rolling-list overflow (notes) oldest-first."""
     path = os.path.join(_archive_root(agent_dir), f"{name}.jsonl")
     lines = _record_lines(kind, records)
     _append_jsonl(path, lines)
@@ -168,18 +165,6 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
         changed = True
         logger.info(
             "🗄️ archived %d note(s) beyond the %d cap", len(overflow), NOTES_CAP
-        )
-
-    dispatch = getattr(mission, "dispatch_history", None)
-    if dispatch is not None and len(dispatch) > DISPATCH_CAP:
-        overflow = dispatch[:-DISPATCH_CAP]
-        append_overflow(agent_dir, "dispatch", "dispatch", overflow)
-        del dispatch[:-DISPATCH_CAP]
-        changed = True
-        logger.info(
-            "🗄️ archived %d dispatch record(s) beyond the %d cap",
-            len(overflow),
-            DISPATCH_CAP,
         )
 
     return changed

@@ -47,7 +47,6 @@ _MUTATORS = {
 # one, or the one its keyword names.
 _OPS = {
     "NoteAppendOp": "notes",
-    "DispatchAppendOp": "dispatch_history",
     "LedgerAppendOp": "workspace_ledger",
     "WarningAppendOp": "pending_warnings",
     "MissionStatusOp": "status",
@@ -974,8 +973,7 @@ class _Frame:
         elif method == "push_note":
             self.wrote("mission.notes", "op", node)
         elif method == "archive_overflow":
-            for path in ("mission.notes", "mission.dispatch_history"):
-                self.wrote(path, "remove", node)
+            self.wrote("mission.notes", "remove", node)
         elif method == "mission_apply":
             return frozenset({Rec(MissionState)})
         return NOTHING

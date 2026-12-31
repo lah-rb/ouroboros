@@ -402,7 +402,6 @@ class PersistenceManager:
         refuses raises, as the view does)."""
         from agent.persistence.mission_doc import op_skip_reason
         from agent.persistence.models import (
-            DispatchRecord,
             NoteRecord,
             WarningRecord,
             WorkspaceLedgerEntry,
@@ -410,7 +409,6 @@ class PersistenceManager:
 
         _entry_types = {
             "note_append": ("notes", NoteRecord),
-            "dispatch_append": ("dispatch_history", DispatchRecord),
             "ledger_append": ("workspace_ledger", WorkspaceLedgerEntry),
             "warning_append": ("pending_warnings", WarningRecord),
         }

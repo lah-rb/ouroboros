@@ -309,7 +309,7 @@ def fleet_domains(mac_model: str, box_profile: str) -> dict:
 
 def iter_archive(agent_dir: str, goal_id: str | None = None, kind: str | None = None):
     """The mission archive's records in file order (one goal's file, or every
-    goal file then notes and dispatch), optionally of one kind."""
+    goal file then the notes), optionally of one kind."""
     from agent.persistence.archive import ARCHIVE_DIR, GOALS_SUBDIR
 
     root = os.path.join(agent_dir, ARCHIVE_DIR)
@@ -319,7 +319,7 @@ def iter_archive(agent_dir: str, goal_id: str | None = None, kind: str | None = 
     else:
         listed = sorted(os.listdir(goals_dir)) if os.path.isdir(goals_dir) else []
         paths = [os.path.join(goals_dir, f) for f in listed]
-        paths += [os.path.join(root, f) for f in ("notes.jsonl", "dispatch.jsonl")]
+        paths.append(os.path.join(root, "notes.jsonl"))
     for path in paths:
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:

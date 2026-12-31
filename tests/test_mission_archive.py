@@ -15,7 +15,6 @@ import threading
 import pytest
 
 from agent.persistence.archive import (
-    DISPATCH_CAP,
     NOTES_CAP,
     append_goal_records,
     append_overflow,
@@ -23,7 +22,6 @@ from agent.persistence.archive import (
 )
 from agent.persistence.models import (
     DirectiveReport,
-    DispatchRecord,
     FailedAttempt,
     GoalRecord,
     MissionConfig,
@@ -80,9 +78,8 @@ def test_overflow_and_global_iteration_order(tmp_path):
     append_overflow(
         agent_dir, "notes", "note", [NoteRecord(content="n0", source_flow="t")]
     )
-    append_overflow(agent_dir, "dispatch", "dispatch", [DispatchRecord(cycle=1)])
     kinds = [r["kind"] for r in iter_archive(agent_dir)]
-    assert kinds == ["report", "note", "dispatch"]  # goals/, then notes, dispatch
+    assert kinds == ["report", "note"]  # goals/, then notes
 
 
 def test_an_append_waits_for_a_writer_holding_the_archive_lock(tmp_path):
@@ -159,19 +156,15 @@ def test_sweep_reopen_then_recomplete_appends_not_overwrites(tmp_path):
     assert goal.reports_archived == 2
 
 
-def test_sweep_caps_notes_and_dispatch_oldest_first(tmp_path):
+def test_sweep_caps_notes_oldest_first(tmp_path):
     agent_dir = str(tmp_path / ".agent")
     mission = _mission()
     for i in range(NOTES_CAP + 7):
         mission.notes.append(NoteRecord(content=f"note-{i:03d}", source_flow="t"))
-    for i in range(DISPATCH_CAP + 3):
-        mission.dispatch_history.append(DispatchRecord(cycle=i))
 
     assert archive_mission_overflow(agent_dir, mission) is True
     assert len(mission.notes) == NOTES_CAP
     assert mission.notes[0].content == "note-007"  # oldest 7 relocated
-    assert len(mission.dispatch_history) == DISPATCH_CAP
-    assert len(list(iter_archive(agent_dir, kind="dispatch"))) == 3
     archived_notes = list(iter_archive(agent_dir, kind="note"))
     assert [r["content"] for r in archived_notes] == [f"note-{i:03d}" for i in range(7)]
 
@@ -190,16 +183,12 @@ def _overflowing(what: str) -> MissionState:
         done = GoalRecord(description="done", status="complete")
         done.reports = [_report(0)]
         mission.goals = [done]
-    elif what == "notes":
-        mission.notes = [NoteRecord(content=f"n{i}") for i in range(NOTES_CAP + 2)]
     else:
-        mission.dispatch_history = [
-            DispatchRecord(cycle=i) for i in range(DISPATCH_CAP + 2)
-        ]
+        mission.notes = [NoteRecord(content=f"n{i}") for i in range(NOTES_CAP + 2)]
     return mission
 
 
-@pytest.mark.parametrize("what", ["goal", "notes", "dispatch"])
+@pytest.mark.parametrize("what", ["goal", "notes"])
 def test_an_archive_that_cannot_be_written_trims_nothing(tmp_path, what):
     """Relocation, never truncation: each record is appended to the archive
     BEFORE it leaves the mission, so a failed append (a full disk, an
@@ -218,7 +207,7 @@ def test_an_archive_that_cannot_be_written_trims_nothing(tmp_path, what):
     assert mission.model_dump() == before
 
 
-@pytest.mark.parametrize("what", ["goal", "notes", "dispatch"])
+@pytest.mark.parametrize("what", ["goal", "notes"])
 def test_the_real_effects_sweep_relocates_the_overflow(tmp_path, what):
     """LocalEffects.archive_overflow logs a failure and never raises (by
     design: the records stay in mission.json), so only what it leaves shows
@@ -231,7 +220,7 @@ def test_the_real_effects_sweep_relocates_the_overflow(tmp_path, what):
     mission = _overflowing(what)
     asyncio.run(LocalEffects(str(tmp_path)).archive_overflow(mission))
     archived = list(iter_archive(str(tmp_path / ".agent")))
-    assert len(archived) == {"goal": 1, "notes": 2, "dispatch": 2}[what]
+    assert len(archived) == {"goal": 1, "notes": 2}[what]
     assert archive_mission_overflow(str(tmp_path / ".agent"), mission) is False
 
 

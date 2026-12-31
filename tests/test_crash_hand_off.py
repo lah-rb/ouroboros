@@ -108,7 +108,6 @@ def test_a_crash_comes_back_tied_to_its_goal_and_counts_as_an_attempt(
     )  # fmt: skip
     assert _BOOM in attempt.reason
     assert parked.pending_return["last_goal_id"] == goal.id
-    assert [d.goal_id for d in parked.dispatch_history] == [goal.id]
 
 
 @pytest.mark.parametrize("flow", sorted({s.entry_flow for s in FLOW_SETS.values()}))

@@ -1550,27 +1550,14 @@ class CoherenceVerdict(BaseModel):
         return []
 
 
-# ── Dispatch History ──────────────────────────────────────────────────
-
-
-class DispatchRecord(BaseModel):
-    """Record of a completed dispatch — appended by attach_directive_report
-    when a flow's DirectiveReport lands."""
-
-    cycle: int = 0
-    flow: str = ""
-    goal_id: str = ""
-    target_file_path: str = ""
-    result_status: str = ""
-    timestamp: str = Field(default_factory=_now_iso)
+# ── Workspace Ledger ──────────────────────────────────────────────────
 
 
 class WorkspaceLedgerEntry(BaseModel):
     """A cross-cycle record of durable ops-task workspace effects — what a cycle
     installed / created / downloaded / verified — so a later cycle doesn't re-pip
-    or rewrite work the container filesystem already holds. The ops-mission analog
-    of DispatchRecord; project_ops_workspace_ledger renders a rolling window into
-    plan_provision / plan_charter."""
+    or rewrite work the container filesystem already holds. format_workspace_ledger
+    renders a rolling window into plan_provision / plan_charter."""
 
     kind: str = ""  # "provision" | "session" | "check"
     description: str = ""  # e.g. "installed datasets transformers"
@@ -1684,7 +1671,6 @@ class MissionState(BaseModel):
     # Ops flow set's plan object (terminal-task missions). Additive default
     # keeps non-ops mission.json files loading unchanged.
     task_definition: TaskState | None = None
-    dispatch_history: list[DispatchRecord] = Field(default_factory=list)
     # Bounds and one-time markers. Fields, not notes read back: notes past
     # NOTES_CAP are archived, and a count kept in them starts over.
     # The structural sweep's one-shot batches have been sent.
@@ -1991,11 +1977,6 @@ class NoteAppendOp(BaseModel):
     entry: dict[str, Any]
 
 
-class DispatchAppendOp(BaseModel):
-    op: Literal["dispatch_append"] = "dispatch_append"
-    entry: dict[str, Any]
-
-
 class LedgerAppendOp(BaseModel):
     op: Literal["ledger_append"] = "ledger_append"
     entry: dict[str, Any]
@@ -2035,7 +2016,6 @@ class PlanReplaceOp(BaseModel):
 
 MissionOp = (
     NoteAppendOp
-    | DispatchAppendOp
     | LedgerAppendOp
     | WarningAppendOp
     | CounterIncOp

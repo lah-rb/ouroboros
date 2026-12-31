@@ -40,13 +40,26 @@ def _latest_summary(agent_logs: str):
     return load_summary_any(os.path.join(agent_logs, "ouroboros-mission"))
 
 
+def _reports(task_dir: str, mission: dict) -> list[dict]:
+    """Every report the mission booked: those the archive took, then those on
+    its goals."""
+    kept = os.path.join(task_dir, "agent-logs", "ouroboros-mission", "archive", "goals")
+    rows = []
+    for path in sorted(glob.glob(os.path.join(kept, "*.jsonl"))):
+        with open(path) as f:
+            rows += [json.loads(line) for line in f if line.strip()]
+    rows = [r for r in rows if r["kind"] == "report"]
+    for goal in mission.get("goals") or []:
+        rows += (goal.get("retired_reports") or []) + (goal.get("reports") or [])
+    return rows
+
+
 def _clobber_signals(task_dir: str, mission: dict | None) -> dict:
     touched: list[str] = []
-    if mission:
-        for d in mission.get("dispatch_history", []) or []:
-            tf = str(d.get("target_file_path", "") or "")
-            if os.path.basename(tf) in SCAFFOLD:
-                touched.append(f"{d.get('flow', '?')}:{tf}")
+    for r in _reports(task_dir, mission) if mission else []:
+        tf = r.get("target_file") or next(iter(r.get("files_affected") or []), "")
+        if os.path.basename(tf) in SCAFFOLD:
+            touched.append(f"{r['flow']}:{tf}")
     pytest_choke = ""
     post = os.path.join(task_dir, "panes", "post-test.txt")
     if os.path.isfile(post):

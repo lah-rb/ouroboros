@@ -32,7 +32,6 @@ mission.architecture	agree	latest, through `store_design`	The design parser and 
 mission.common_cause_seen	agree	append; `forget(signature)`	The sweep replaces the list with what it computed, the escalation takes one entry out when it never started.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.polish_entries	agree	count (only up)	Two outcomes of one step.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.regression_dirty	agree	transition: an edit sets it, the sweep clears it	A latch with one writer on each side.	"Blocks 2 and 3 look safe as is." (2026-12-31)
-mission.dispatch_history	agree	append; the archive trims it	Two of the three are the archive.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.status	agree	transition, by the operator's events and the finishing step	Most of it is written outside any step: the loop pauses, and three commands and a raised ceiling set it active again, one command (`mission reopen`) with a count and a directive beside it. Since r107 a gate that could not run parks the mission in a step of its own.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.cycles_consumed	agree	count (only up)	No step writes it. The loop adds to it at three exits, two of them on a whole mission it then saves.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.pending_return	agree	transition: the loop sets it when it parks, the next start takes it	No step writes it.	"Blocks 2 and 3 look safe as is." (2026-12-31)

@@ -762,27 +762,11 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
             logger.info(_dispatch_line(report, goal))
 
         if report and last_goal_id:
-            from agent.persistence.models import DispatchRecord, FailedAttempt
-            from agent.trace import get_step_context
+            from agent.persistence.models import FailedAttempt
 
             for goal in mission.goals:
                 if goal.id == last_goal_id:
                     goal.reports.append(report)
-                    sc = get_step_context() or {}
-                    mission.dispatch_history.append(
-                        DispatchRecord(
-                            cycle=int(sc.get("cycle", 0) or 0),
-                            flow=report.flow,
-                            goal_id=last_goal_id,
-                            target_file_path=report.target_file
-                            or (
-                                report.files_affected[0]
-                                if report.files_affected
-                                else ""
-                            ),
-                            result_status=report.status,
-                        )
-                    )
                     # Cross-goal regression suite: arm the sweep — "a file
                     # changed since the last sweep". regression_dirty is the latch.
                     # A crashed edit cannot say what it wrote: assume it did.
