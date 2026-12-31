@@ -581,7 +581,6 @@ def _bail_updates() -> dict[str, Any]:
     return {
         "rewrite_queue": [],
         "current_symbol": None,
-        "already_rewritten": {},
         "cross_file_queue": [],
         "unresolved_symbols": [],
         "files_changed": [],
@@ -615,11 +614,6 @@ async def action_prepare_next_rewrite(step_input: StepInput) -> StepOutput:
       unresolved_symbols — entries that named nothing resolvable in the
                            current file. Surfaced in edit_summary by
                            finalize (no silent drops).
-      already_rewritten — empty dict initially. Populated by
-                          rewrite_symbol_turn after each successful
-                          rewrite with {file:qual_name: new_body}, so
-                          later rewrites in the same batch can see
-                          what their co-dependents finalized to.
       files_changed — empty list; write_patched_file aggregates into it.
     """
     import os.path as _osp
@@ -743,12 +737,6 @@ async def action_prepare_next_rewrite(step_input: StepInput) -> StepOutput:
             "cross_file_queue": cross_file_queue,
             "unresolved_symbols": unresolved,
             "files_changed": [],
-            # Tracks what's been rewritten so far in this batch.
-            # rewrite_symbol_turn appends to it after each successful
-            # rewrite; the turn template shows the list to subsequent
-            # rewrites so they see what their co-dependents finalized
-            # to and coordinate naturally.
-            "already_rewritten": {},
         },
     )
 
