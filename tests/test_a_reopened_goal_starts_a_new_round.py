@@ -23,6 +23,7 @@ from agent.actions.mission_actions import (
 )
 from agent.effects.mock import MockEffects
 from agent.models import StepInput
+from agent.persistence.archive import archive_mission_overflow
 from agent.persistence.models import (
     ArchitectureState,
     DirectiveReport,
@@ -32,6 +33,7 @@ from agent.persistence.models import (
     ModuleSpec,
 )
 from tests._gate_run import Run
+from tests.conftest import iter_archive
 
 
 @pytest.mark.parametrize("cls", ["quality", "functional"])
@@ -167,3 +169,36 @@ def test_a_polish_finding_reported_again_is_worked_again(tmp_path):
     goal.status, goal.reports = "complete", [_report("file_ops")]
     harvest()
     assert goal.status == "incomplete" and goal.reports == []
+
+
+def test_the_reports_a_reopen_takes_away_go_to_the_archive(tmp_path):
+    """At the next archive sweep, whatever the goal's status, ahead of the new
+    round's; and until then the mission holds them."""
+    agent_dir = str(tmp_path / ".agent")
+    goal = GoalRecord(
+        description="q", status="complete", reports=[_report("diagnose_issue")]
+    )
+    mission = _mission(goal, tmp_path)
+    goal.reopen()
+    goal.reports.append(_report("file_ops"))
+    assert [r.flow for r in goal.retired_reports] == ["diagnose_issue"]
+
+    assert archive_mission_overflow(agent_dir, mission) is True
+    assert [r["flow"] for r in iter_archive(agent_dir, goal_id=goal.id)] == [
+        "diagnose_issue"
+    ]
+    assert goal.retired_reports == [] and goal.reports_archived == 1
+    assert [r.flow for r in goal.reports] == ["file_ops"]  # the round being worked
+    assert archive_mission_overflow(agent_dir, mission) is False
+
+    # Completed and opened again before a sweep: every report, in order.
+    goal.status = "complete"
+    goal.reopen()
+    goal.status, goal.reports = "complete", [_report("interact")]
+    archive_mission_overflow(agent_dir, mission)
+    assert [r["flow"] for r in iter_archive(agent_dir, goal_id=goal.id)] == [
+        "diagnose_issue",
+        "file_ops",
+        "interact",
+    ]
+    assert goal.reports_archived == 3
