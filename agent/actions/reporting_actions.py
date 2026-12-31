@@ -185,16 +185,13 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # stale prior-attempt headline. Proven cache-independent (reproduces
     # identically with flow_kv_cache off). Rebuild it here so the report
     # faithfully records what failed.
-    checks_passed = []
     checks_failed = []
     gate_error_blocks: list[str] = []
     if isinstance(validation_results, list):
         for check in validation_results:
             if isinstance(check, dict):
                 name = check.get("name", "unknown")
-                if check.get("passed"):
-                    checks_passed.append(name)
-                else:
+                if not check.get("passed"):
                     checks_failed.append(name)
                     detail = (
                         check_policy.detail(check)
@@ -401,7 +398,6 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         summary=summary,
         headline=headline,
         files_affected=files_list,
-        checks_passed=checks_passed,
         checks_failed=checks_failed,
         check_findings=check_findings,
         terminal_output=(str(terminal_output) if terminal_output else gate_error),
@@ -545,9 +541,6 @@ def _maybe_complete_goal(goal: Any) -> None:
     checks goal_met through the flow's own evaluation step.
 
     Note: report history is preserved on the goal for retrospectives.
-    The projections system (project_director_overview) already excludes
-    completed goals' reports from the director's context, so no purging
-    is needed here.
     """
     if not hasattr(goal, "reports") or not goal.reports:
         return

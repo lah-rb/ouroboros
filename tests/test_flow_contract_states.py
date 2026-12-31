@@ -84,8 +84,8 @@ def test_a_projection_is_made_however_its_flow_is_entered(flows, steps):
     gate = rows["quality_gate", "quality_overview"]  # only ever run by a step
     assert gate.made and gate.readers
     assert "mission_control.dispatch_quality_gate" in gate.run_by
-    overview = rows["mission_control", "director_overview"]
-    assert overview.made and not overview.readers
+    unread = [at for at, row in rows.items() if not row.readers]
+    assert not unread, "a projection is made for a step that reads it"
     assert rows["file_ops", "file_context"].made
 
     unused = {**flows, "nobody_runs": flows["quality_gate"]}

@@ -174,86 +174,6 @@ def render_file_context(params: dict, namespaces: dict) -> str:
     return "\n".join(lines)
 
 
-def render_director_overview(params: dict, namespaces: dict) -> str:
-    """Render the director_overview projection for mission_control reasoning.
-
-    Replaces the 8 separate pre_compute formatters that mission_control
-    previously used. Produces a single comprehensive brief.
-
-    Input: director_overview projection dict.
-    Output key: director_brief
-    """
-    ctx = params.get("source")
-    if not ctx or not isinstance(ctx, dict):
-        return ""
-
-    lines = []
-
-    # Objective
-    objective = ctx.get("objective", "")
-    if objective:
-        lines.append(f"Mission: {objective}")
-
-    # Goals
-    goals = ctx.get("goals", [])
-    if goals:
-        lines.append("\nGoals:")
-        for i, g in enumerate(goals, 1):
-            lines.append(
-                f"  {i}. [{g['status']:11s}] ({g['type']}) "
-                f"{g['description']}"
-                f" — {g['file_count']} files, {g['report_count']} reports"
-            )
-            # Show recent reports for incomplete goals.
-            # Each report has the LLM summary on the first line,
-            # followed by raw evidence snippets so the director
-            # can verify the summary against ground truth.
-            for r in g.get("recent_reports", []):
-                lines.append(f"       └ {r['flow']} ({r['status']}): {r['summary']}")
-                # Raw evidence — indented under the summary
-                if r.get("files_affected"):
-                    lines.append(f"         files: {', '.join(r['files_affected'])}")
-                if r.get("checks_failed"):
-                    lines.append(f"         FAILED: {', '.join(r['checks_failed'])}")
-                if r.get("checks_passed"):
-                    lines.append(f"         passed: {', '.join(r['checks_passed'])}")
-                if r.get("terminal_output"):
-                    lines.append(f"         output: {r['terminal_output']}")
-    else:
-        lines.append("\nNo goals defined yet. Run design_and_plan to derive goals.")
-
-    # Architecture brief
-    arch_brief = ctx.get("architecture_brief", "")
-    if arch_brief:
-        lines.append(f"\nArchitecture: {arch_brief}")
-
-    # Architecture modules
-    arch_modules = ctx.get("architecture_modules", [])
-    if arch_modules:
-        lines.append("Modules:")
-        for mod in arch_modules:
-            lines.append(f"  {mod['file']}: {mod['responsibility']}")
-
-    # Dispatch history
-    dispatch_history = ctx.get("dispatch_history", [])
-    if dispatch_history:
-        lines.append("\nRecent dispatches:")
-        for d in dispatch_history:
-            lines.append(
-                f"  {d['flow']}: {d.get('target', '')} — {d.get('status', '')}"
-                f" (goal {d.get('goal_id', '')})"
-            )
-
-    # Recent notes
-    recent_notes = ctx.get("recent_notes", [])
-    if recent_notes:
-        lines.append("\nRecent notes:")
-        for note in recent_notes:
-            lines.append(f"  [{note['category']}] {note['content']}")
-
-    return "\n".join(lines)
-
-
 def render_interaction_context(params: dict, namespaces: dict) -> str:
     """Render the interaction_context projection for interact prompts.
 
@@ -976,7 +896,6 @@ RENDERER_REGISTRY: dict[str, Any] = {
     "render_data_contracts": render_data_contracts,
     "render_objective_brief": render_objective_brief,
     "render_design_canon": render_design_canon,
-    "render_director_overview": render_director_overview,
     "render_interaction_context": render_interaction_context,
     "render_project_setup_context": render_project_setup_context,
     "render_batch_blueprint": render_batch_blueprint,

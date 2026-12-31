@@ -34,9 +34,7 @@ def _mission(aspects=None):
     return MissionState(
         objective="HEA research abstract",
         config=MissionConfig(working_directory="/tmp/x", flow_set="scraper_v3"),
-        research_plan=(
-            ResearchPlanState(abstract="a", aspects=aspects) if aspects else None
-        ),
+        research_plan=(ResearchPlanState(aspects=aspects) if aspects else None),
     )
 
 
@@ -65,7 +63,6 @@ async def test_plan_parse_and_goal_derivation_idempotent():
         _si(m, inference_response=f"```json\n{plan_json}\n```")
     )
     assert out.result == {"plan_parsed": True, "aspect_count": 2}
-    assert m.research_plan.abstract == "HEA research abstract"
 
     out = await action_derive_research_goals(_si(m))
     assert out.result["goal_count"] == 3  # 2 discovery + 1 corpus

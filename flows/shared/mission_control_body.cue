@@ -54,8 +54,7 @@ _mission_control: {
 	}
 
 	projections: {
-		director_overview: _projections.director_overview
-		fix_target_menu:   _projections.fix_target_menu
+		fix_target_menu: _projections.fix_target_menu
 	}
 
 	input: {

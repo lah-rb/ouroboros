@@ -78,7 +78,6 @@ async def action_parse_and_store_research_plan(step_input: StepInput) -> StepOut
             aspect.coverage_target = max(1, round(corpus_target * share))
 
     mission.research_plan = ResearchPlanState(
-        abstract=str(getattr(mission, "objective", "") or ""),
         aspects=aspects,
     )
     if effects:

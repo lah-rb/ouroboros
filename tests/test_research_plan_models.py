@@ -37,7 +37,6 @@ def test_mission_round_trips_research_plan():
         objective="abstract text",
         config=MissionConfig(working_directory="/tmp/x"),
         research_plan=ResearchPlanState(
-            abstract="abstract text",
             aspects=[AspectSpec(name="a1", seed_queries=["q"])],
         ),
         goals=[

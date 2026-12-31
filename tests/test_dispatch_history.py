@@ -1,6 +1,4 @@
-"""dispatch_history wiring: attach_directive_report appends a DispatchRecord,
-the director_overview projection windows the last 5 with status, and the
-renderer emits the terse `flow: target — status (goal id)` line."""
+"""dispatch_history wiring: attach_directive_report appends a DispatchRecord."""
 
 from __future__ import annotations
 
@@ -10,13 +8,10 @@ from agent.actions.reporting_actions import action_attach_directive_report
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
-    DispatchRecord,
     GoalRecord,
     MissionConfig,
     MissionState,
 )
-from agent.projections import project_director_overview
-from agent.renderers import render_director_overview
 from agent.trace import step_context
 
 
@@ -105,42 +100,3 @@ async def test_cycle_defaults_to_zero_outside_step_context():
     si = _si(m, last_result={"directive_report": _report()}, last_goal_id=goal.id)
     await action_attach_directive_report(si)
     assert m.dispatch_history[-1].cycle == 0
-
-
-# ── projection + renderer ────────────────────────────────────────────
-
-
-def test_projection_windows_last_five_with_status():
-    m = _mission()
-    for i in range(7):
-        m.dispatch_history.append(
-            DispatchRecord(
-                cycle=i,
-                flow="file_ops",
-                goal_id=f"g{i}",
-                target_file_path=f"f{i}.py",
-                result_status="failed" if i % 2 else "success",
-            )
-        )
-    overview = project_director_overview(m, {})
-    entries = overview["dispatch_history"]
-    assert len(entries) == 5
-    assert entries[0]["goal_id"] == "g2"  # window starts at the 3rd of 7
-    assert all("status" in e for e in entries)
-    assert entries[-1]["status"] == "success"
-
-
-def test_renderer_line_includes_status():
-    m = _mission()
-    m.dispatch_history.append(
-        DispatchRecord(
-            cycle=3,
-            flow="file_ops",
-            goal_id="abc123",
-            target_file_path="parser.py",
-            result_status="failed",
-        )
-    )
-    overview = project_director_overview(m, {})
-    brief = render_director_overview({"source": overview}, {})
-    assert "file_ops: parser.py — failed (goal abc123)" in brief

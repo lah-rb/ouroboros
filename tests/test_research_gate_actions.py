@@ -36,7 +36,7 @@ def _mission(aspects):
     return MissionState(
         objective="t",
         config=MissionConfig(working_directory="/tmp/x", flow_set="scraper_v3"),
-        research_plan=ResearchPlanState(abstract="a", aspects=aspects),
+        research_plan=ResearchPlanState(aspects=aspects),
     )
 
 

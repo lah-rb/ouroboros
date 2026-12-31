@@ -343,7 +343,6 @@ class DirectiveReport(BaseModel):
         ""  # one-line ~10-15 word summary for before/after diffing across retry cycles
     )
     files_affected: list[str] = Field(default_factory=list)
-    checks_passed: list[str] = Field(default_factory=list)
     checks_failed: list[str] = Field(default_factory=list)
     # The failed checks typed, one entry per finding: what the gate decides on
     # (agent/check_policy.py). checks_failed keeps their display names.
@@ -1556,7 +1555,7 @@ class CoherenceVerdict(BaseModel):
 
 class DispatchRecord(BaseModel):
     """Record of a completed dispatch — appended by attach_directive_report
-    when a flow's DirectiveReport lands; director_overview renders the last 5."""
+    when a flow's DirectiveReport lands."""
 
     cycle: int = 0
     flow: str = ""
@@ -1622,7 +1621,6 @@ class ResearchPlanState(BaseModel):
     mission.json stays small.
     """
 
-    abstract: str = ""
     aspects: list[AspectSpec] = Field(default_factory=list)
 
 

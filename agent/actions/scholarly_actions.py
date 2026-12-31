@@ -1782,7 +1782,6 @@ async def action_merge_candidates(step_input: StepInput) -> StepOutput:
             f"aspect '{aspect_name}': +{new_count} candidates ({aspect_total} total)"
             + (f", {dup_count} dup(s) suppressed" if dup_count else "")
         ),
-        "checks_passed": [f"aspect:{aspect_name} candidates:{aspect_total}"],
     }
     return StepOutput(
         result={
@@ -2941,7 +2940,6 @@ async def action_apply_paper_tags(step_input: StepInput) -> StepOutput:
         ),
         "headline": f"cataloged {cataloged}/{len(batch)} ({downloaded} PDFs)",
         "files_affected": [r.get("pdf_path", "") for r in batch if r.get("pdf_path")],
-        "checks_passed": [f"cataloged:{cataloged}", f"downloaded:{downloaded}"],
         "checks_failed": (
             [] if cataloged == len(batch) else [f"untagged:{len(batch) - cataloged}"]
         ),

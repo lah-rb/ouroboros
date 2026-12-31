@@ -30,10 +30,6 @@ research_control_v3: #FlowDefinition & {
 		final_status: {type: "string", from: "context.mission.status", optional: true}
 	}
 
-	projections: {
-		research_overview: _projections.research_overview
-	}
-
 	input: {
 		required: ["mission_id"]
 		optional: ["last_result", "last_status", "last_goal_id"]

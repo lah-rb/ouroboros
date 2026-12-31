@@ -89,52 +89,6 @@ _projections: {
 		required: true
 	}
 
-	// ── director_overview ───────────────────────────────────────
-	//
-	// Goal-level mission overview for director reasoning.
-	// Replaces the 8-formatter pre_compute chain in mission_control.
-	//
-	// Schema shape:
-	//   objective:            string
-	//   goals:                [...{
-	//       id: string, description: string, type: string,
-	//       status: string, file_count: int, report_count: int,
-	//       has_pending_compensation: bool
-	//   }]
-	//   plan_summary:         [...{
-	//       id: string, status: string, flow: string,
-	//       target: string, description: string,
-	//       frustration: int, compensates: string
-	//   }]
-	//   architecture_brief:   string          — one-line summary (for director)
-	//   architecture_modules: [...{           — module list with responsibilities
-	//       file: string, responsibility: string
-	//   }]
-	//   dispatch_history:     [...{
-	//       flow: string, target: string, goal_id: string
-	//   }]
-	//   recent_notes:         [...{
-	//       category: string, content: string
-	//   }]
-	//   frustration_map:      {[string]: int}
-	//   quality_gate_state:   {attempts: int, blocked: bool}
-	//   compensation_needed:  [...{
-	//       original_goal_id: string, target_file: string,
-	//       mismatch_type: string, expected: string, actual: string,
-	//       compensation_goal_id: string
-	//   }]
-	//
-	// Consumer: mission_control (reason step)
-	// Consumed by prompt template: mission_control/reason
-
-	director_overview: #ProjectionSchema & {
-		materializer: "project_director_overview"
-		params: {
-			mission_id: {$ref: "input.mission_id"}
-		}
-		required: true
-	}
-
 	// ── quality_overview ────────────────────────────────────────
 	//
 	// Cross-file structural data for quality gate validation.
@@ -162,26 +116,6 @@ _projections: {
 			mission_id: {$ref: "input.mission_id"}
 		}
 		required: false // quality gate can run without architecture
-	}
-
-	// ── research_overview ───────────────────────────────────────
-	//
-	// Scraper flow set: aspect coverage + databank worklist/corpus
-	// stats, read from the workspace databank (databank/papers.jsonl).
-	//
-	// Schema shape:
-	//   abstract: string
-	//   aspects:  [...{name, target, candidates, strong_tagged}]
-	//   worklist: {candidate, acquired, cataloged, needs_retag, failed}
-	//   corpus:   {papers, pdfs, closed}
-	//
-	// Consumer: research_control
-	research_overview: #ProjectionSchema & {
-		materializer: "project_research_overview"
-		params: {
-			mission_id: {$ref: "input.mission_id"}
-		}
-		required: false // empty databank before discovery begins
 	}
 
 	// ── interaction_context ─────────────────────────────────────

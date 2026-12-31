@@ -10934,15 +10934,6 @@
       }
     },
     "projections": {
-      "director_overview": {
-        "materializer": "project_director_overview",
-        "params": {
-          "mission_id": {
-            "$ref": "input.mission_id"
-          }
-        },
-        "required": true
-      },
       "fix_target_menu": {
         "materializer": "project_fix_target_menu",
         "params": {
@@ -21243,15 +21234,6 @@
       }
     },
     "projections": {
-      "director_overview": {
-        "materializer": "project_director_overview",
-        "params": {
-          "mission_id": {
-            "$ref": "input.mission_id"
-          }
-        },
-        "required": true
-      },
       "fix_target_menu": {
         "materializer": "project_fix_target_menu",
         "params": {
@@ -22898,15 +22880,6 @@
       }
     },
     "projections": {
-      "director_overview": {
-        "materializer": "project_director_overview",
-        "params": {
-          "mission_id": {
-            "$ref": "input.mission_id"
-          }
-        },
-        "required": true
-      },
       "fix_target_menu": {
         "materializer": "project_fix_target_menu",
         "params": {
@@ -24553,15 +24526,6 @@
       }
     },
     "projections": {
-      "director_overview": {
-        "materializer": "project_director_overview",
-        "params": {
-          "mission_id": {
-            "$ref": "input.mission_id"
-          }
-        },
-        "required": true
-      },
       "fix_target_menu": {
         "materializer": "project_fix_target_menu",
         "params": {
@@ -30912,17 +30876,7 @@
         "optional": true
       }
     },
-    "projections": {
-      "research_overview": {
-        "materializer": "project_research_overview",
-        "params": {
-          "mission_id": {
-            "$ref": "input.mission_id"
-          }
-        },
-        "required": false
-      }
-    },
+    "projections": {},
     "input": {
       "required": [
         "mission_id"
