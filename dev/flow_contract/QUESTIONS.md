@@ -1,11 +1,11 @@
 # Decisions for the operator
 
-Q1 to Q14, Q16 and Q17 were answered on 2026-12-30; his answer stands under each. Q15 is open.
+Q1 to Q14, Q16 and Q17 were answered on 2026-12-30; his answer stands under each. Q15 is set aside: nothing is built for it.
 Stage names and numbers are from `PLAN.md`; "before" says which stage waits for the answer.
 
-## Open
+## Set aside
 
-**Q15. When a local model edits a flow, may it widen its own contract?** Before S5.
+**Q15. When a local model edits a flow, may it widen its own contract?** No stage waits for it.
 The contract stops a step that goes beyond its declaration. A model that edits both can add the read to the declaration
 in the same change.
 This is only about a language model that edits a flow and its declaration in one change, not about anything a flow does
@@ -19,6 +19,11 @@ at run time.
 (c) Contract files are closed to local models.
 (c) stops most useful edits, which need some new input. (b) leaves the trust you want to build to chance.
 *Recommendation: (a).*
+
+**Set aside (2026-12-30).** "I am not really sure this is a decision to be making yet. We are closer to the goal than ever
+before, but it has no concrete shape yet. Just a few pontial shapes tucked away in my mind. This is probably a YAGNI
+violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed set of
+contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
 The 39 rulings in `FIELD_RULINGS.md` also wait for approval, before S3. The first 16 change behaviour.
 
