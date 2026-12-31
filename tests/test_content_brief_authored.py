@@ -247,6 +247,26 @@ def test_a_run_writes_every_file_once_and_makes_no_first_stage_call(source, tmp_
     assert again.calls == []
 
 
+def test_another_serving_of_the_model_writes_only_when_it_is_named(source, tmp_path):
+    """The designs' model under another served name (another machine, another
+    quantisation) may write the files only when the run names that serving, and the
+    files then say who wrote them."""
+    with pytest.raises(RouteError, match="a-third"):
+        _run(
+            source, tmp_path, FakeEndpoint(_author, served="another"), author="a-third"
+        )
+    store, endpoint = _run(
+        source, tmp_path, FakeEndpoint(_author, served="another"), author="another"
+    )
+    assert endpoint.calls
+    assert store.served_model("m") == "another"
+    assert source.served_model("m") == "fake-model", "the first stage's record stands"
+    said = asyncio.run(authored.show(source, store))
+    assert "m: designs by fake-model, files by another (ANOTHER SERVING)" in said
+    with pytest.raises(RouteError, match="differs from the one saved"):
+        _run(source, tmp_path)  # one label's files come from one serving
+
+
 def test_the_author_must_be_the_model_of_the_first_stage(source, tmp_path):
     with pytest.raises(RouteError, match="another"):
         _run(source, tmp_path, FakeEndpoint(_author, served="another"))
