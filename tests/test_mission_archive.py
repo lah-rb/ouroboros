@@ -132,7 +132,7 @@ def test_sweep_relocates_completed_goals_only(tmp_path):
 
     assert archive_mission_overflow(agent_dir, mission) is True
     assert done.reports == [] and done.failed_attempts == []
-    assert done.reports_archived == 2 and done.attempts_archived == 1
+    assert done.reports_archived == 2
     assert active.reports and active.reports[0].summary == "report 9"  # untouched
     assert len(list(iter_archive(agent_dir, goal_id=done.id))) == 3
 
@@ -170,9 +170,8 @@ def test_sweep_caps_notes_and_dispatch_oldest_first(tmp_path):
     assert archive_mission_overflow(agent_dir, mission) is True
     assert len(mission.notes) == NOTES_CAP
     assert mission.notes[0].content == "note-007"  # oldest 7 relocated
-    assert mission.notes_archived == 7
     assert len(mission.dispatch_history) == DISPATCH_CAP
-    assert mission.dispatch_archived == 3
+    assert len(list(iter_archive(agent_dir, kind="dispatch"))) == 3
     archived_notes = list(iter_archive(agent_dir, kind="note"))
     assert [r["content"] for r in archived_notes] == [f"note-{i:03d}" for i in range(7)]
 
@@ -231,13 +230,9 @@ def test_the_real_effects_sweep_relocates_the_overflow(tmp_path, what):
     (tmp_path / ".agent").mkdir()
     mission = _overflowing(what)
     asyncio.run(LocalEffects(str(tmp_path)).archive_overflow(mission))
-    assert (
-        mission.notes_archived
-        + mission.dispatch_archived
-        + sum(g.reports_archived for g in mission.goals)
-        == {"goal": 1, "notes": 2, "dispatch": 2}[what]
-    )
-    assert list(iter_archive(str(tmp_path / ".agent")))
+    archived = list(iter_archive(str(tmp_path / ".agent")))
+    assert len(archived) == {"goal": 1, "notes": 2, "dispatch": 2}[what]
+    assert archive_mission_overflow(str(tmp_path / ".agent"), mission) is False
 
 
 def test_archive_lines_are_plain_jq_able(tmp_path):

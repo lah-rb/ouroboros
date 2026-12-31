@@ -119,9 +119,8 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
     Idempotent and cheap when nothing overflows (length checks only).
     Mutates ``mission`` in place; returns True when it changed (the
     caller persists). NEVER deletes — every removed record lands in the
-    archive first, and the additive ``*_archived`` counters keep
-    attempted-work signals readable without the records (e.g. the
-    batch_attempted guard).
+    archive first, and a goal's ``reports_archived`` keeps "work was
+    attempted" readable without the records (the batch_attempted guard).
     """
     changed = False
 
@@ -145,9 +144,6 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
             continue
         append_goal_records(agent_dir, goal.id, reports, attempts)
         goal.reports_archived = int(getattr(goal, "reports_archived", 0)) + len(reports)
-        goal.attempts_archived = int(getattr(goal, "attempts_archived", 0)) + len(
-            attempts
-        )
         goal.reports = []
         goal.failed_attempts = []
         goal.diagnosis_traced = []
@@ -168,9 +164,6 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
     if notes is not None and len(notes) > NOTES_CAP:
         overflow = notes[:-NOTES_CAP]
         append_overflow(agent_dir, "notes", "note", overflow)
-        mission.notes_archived = int(getattr(mission, "notes_archived", 0)) + len(
-            overflow
-        )
         del notes[:-NOTES_CAP]
         changed = True
         logger.info(
@@ -181,9 +174,6 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
     if dispatch is not None and len(dispatch) > DISPATCH_CAP:
         overflow = dispatch[:-DISPATCH_CAP]
         append_overflow(agent_dir, "dispatch", "dispatch", overflow)
-        mission.dispatch_archived = int(getattr(mission, "dispatch_archived", 0)) + len(
-            overflow
-        )
         del dispatch[:-DISPATCH_CAP]
         changed = True
         logger.info(

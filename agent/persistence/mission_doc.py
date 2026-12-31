@@ -25,7 +25,7 @@ semantic conflict to avoid by ownership; the CRDT guarantees they can never
 corrupt the document or diverge replicas.
 
 Field census → container routing (mirrors MissionState):
-  counters:  cycles_consumed, notes_archived, dispatch_archived
+  counters:  cycles_consumed
   logs:      notes, dispatch_history, workspace_ledger, pending_warnings,
              observed_transient_files, principles
   plan map:  research_plan, architecture, task_definition  (owner-replace)
@@ -40,7 +40,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-COUNTER_FIELDS = ("cycles_consumed", "notes_archived", "dispatch_archived")
+COUNTER_FIELDS = ("cycles_consumed",)
 LOG_FIELDS = (
     "notes",
     "dispatch_history",

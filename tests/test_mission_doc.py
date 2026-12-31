@@ -113,8 +113,7 @@ def _corpus_mission(tmp_path) -> MissionState:
         observed_transient_files=["save.json"],
         research_plan=ResearchPlanState(abstract="a", notes="n",
                                         aspects=[AspectSpec(name="libs", seed_queries=["q"])]),
-        cycles_consumed=1641, notes_archived=15160, dispatch_archived=3481,
-        completed_at_phase="milestone", regression_dirty=True,
+        cycles_consumed=1641, completed_at_phase="milestone", regression_dirty=True,
         reopen_count=2, pending_return={"last_goal_id": "g"},
     )  # fmt: skip
 

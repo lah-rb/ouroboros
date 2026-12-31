@@ -333,8 +333,7 @@ class DirectiveReport(BaseModel):
     Once the goal completes, the archive sweep RELOCATES them (with any
     failed_attempts) to .agent/archive/goals/<goal_id>.jsonl — append-
     only, never deleted; the behavioral-mining substrate — and the goal
-    keeps reports_archived/attempts_archived counters. See
-    agent/persistence/archive.py.
+    counts them in reports_archived. See agent/persistence/archive.py.
     """
 
     flow: str  # which flow produced this ("file_ops", "interact", etc.)
@@ -556,13 +555,10 @@ class GoalRecord(BaseModel):
     # What was asked of the goal since, each with its source. A list of its own:
     # pass_criteria is replaced when a consumer reports the goal's finding again.
     added_criteria: list[AddedCriterion] = Field(default_factory=list)
-    # Archive counters (agent/persistence/archive.py): how many reports/
-    # failed attempts were RELOCATED to .agent/archive/goals/<id>.jsonl on
-    # completion. Additive defaults keep old mission.json files loading;
-    # readers that mean "was work ever attempted" must check list OR
-    # counter (see batch_attempted).
+    # How many reports the archive sweep (agent/persistence/archive.py)
+    # RELOCATED to .agent/archive/goals/<id>.jsonl. A reader that means "was
+    # work ever attempted" must check the list OR this (see batch_attempted).
     reports_archived: int = 0
-    attempts_archived: int = 0
     # How often the quality gate has failed with this goal's finding since the
     # gate last passed (_GATE_GOAL_REOPEN_CEILING bounds it). Its own field
     # because the goal completes every round, and the archive sweep then
@@ -1719,11 +1715,6 @@ class MissionState(BaseModel):
     # How often the quality gate's probes refuted a claim, by the finding's
     # signature: at two the harvest takes it for noise.
     refuted_claims: dict[str, int] = Field(default_factory=dict)
-    # Archive counters (agent/persistence/archive.py): notes/dispatch
-    # records RELOCATED to .agent/archive/*.jsonl when the rolling lists
-    # exceed their caps. Additive defaults; nothing is ever deleted.
-    notes_archived: int = 0
-    dispatch_archived: int = 0
     # Workspace ledger — durable effects (installs, downloads, files, checks)
     # recorded per cycle so later cycles build on prior progress instead of
     # re-doing it. Born in the ops flow set; code_core writes it from the
