@@ -209,29 +209,6 @@ def test_only_a_ruling_for_the_proposal_files_it():
     assert not filed.capability_absent, "only a new goal may be flagged absent"
 
 
-# ── the reopen limit ──────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("verdict", [more, same])
-def test_a_goal_out_of_reopens_is_left_as_it_is(verdict):
-    g = existing(pass_criteria="It prints km.")
-    before = g.model_dump()
-    done = obligations.carry_out(
-        mission(g), proposal(), verdict(g), may_reopen=lambda goal: False
-    )
-    assert done.action is Action.OUT_OF_REOPENS and g.model_dump() == before
-
-
-@pytest.mark.parametrize("status", ["incomplete", "complete"])
-def test_only_a_completed_goal_is_asked_whether_it_may_reopen(status):
-    asked = []
-    g = existing(status=status)
-    obligations.carry_out(
-        mission(g), proposal(), more(g), may_reopen=lambda x: asked.append(x) or True
-    )
-    assert asked == ([g] if status == "complete" else [])
-
-
 # ── which goals a verdict can name ────────────────────────────────────
 
 

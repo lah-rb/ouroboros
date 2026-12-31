@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 
 import agent.loop as loop
 from tests._admission_script import AdmissionScript
@@ -60,7 +61,8 @@ class Run:
         other_goals: bool = False,
         edits_land: bool = True,
         polish: bool = False,
-        finding: dict | None = None,
+        finding: dict | Callable[[int], dict] | None = None,
+        admission: dict | None = None,
         max_cycles: int = 60,
     ):
         self.mission = MissionState(
@@ -93,8 +95,11 @@ class Run:
         self._gate = iter(gate)
         self._other_goals = other_goals
         self._edits_land = edits_land
-        #: With one, the gate fails naming it instead of a reason.
+        #: With one, the gate fails naming it instead of a reason; as a function, of
+        #: how often it has failed.
         self._finding = finding
+        #: What the admission step answers (AdmissionScript); else all is new.
+        self._admission = admission
         real_execute = loop.execute_flow
         real_flows, real_actions = loop._load_flows, loop.build_action_registry
 
@@ -127,7 +132,7 @@ class Run:
             asyncio.run(
                 loop.run_agent(
                     mission_id=self.mission.id,
-                    effects=AdmissionScript(mission=self.mission),
+                    effects=AdmissionScript(self._admission, mission=self.mission),
                     flows_dir=str(REPO_ROOT / "flows"),
                     prompts_dir=str(REPO_ROOT / "prompts"),
                     entry_flow="mission_control",
@@ -155,7 +160,10 @@ class Run:
         if self._other_goals:  # worked after the gate's own
             self.mission.goals.append(GoalRecord(description="another", type="quality"))
         if self._finding:
-            results = {"quality_results": {"fix_tasks": [self._finding]}}
+            finding = self._finding
+            if callable(finding):
+                finding = finding(self.log.count("gate fails"))
+            results = {"quality_results": {"fix_tasks": [finding]}}
         else:
             results = {"gate_failure_reason": "x is undeclared"}
         return StepOutput(result={"passed": False}, context_updates=results)

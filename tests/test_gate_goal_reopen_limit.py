@@ -29,7 +29,7 @@ from agent.effects.mock import MockEffects
 from agent.models import StepInput
 from agent.persistence.models import MissionConfig, MissionState
 from tests._gate_run import Run
-from tests._admission_script import then_admitted
+from tests._admission_script import then_admitted, verdict_on_first
 
 REOPENS = _GATE_GOAL_REOPEN_CEILING
 
@@ -53,6 +53,33 @@ def test_a_finding_with_its_issue_named_has_the_same_limit(monkeypatch, tmp_path
     assert run.log.count("gate fails") == failures
     assert run.flows.count("diagnose_issue") == failures - 1
     _parked_on(run, failures, finding["description"])
+
+
+def test_a_finding_the_gate_words_anew_each_time_has_the_same_limit(
+    monkeypatch, tmp_path
+):
+    """The signature is the finding's own words, so another wording was another goal
+    and never met the limit. Goal admission says which goal it is; and a resume
+    works that goal for one round, as it does one the signature found."""
+    (tmp_path / "m.py").write_text("X = 1\n")
+
+    def finding(n):
+        return {"description": f"tonic is misspelt, way {n}", "class": "quality"}
+
+    run = Run(
+        monkeypatch,
+        tmp_path,
+        gate=[],
+        finding=finding,
+        admission={"misspelt": verdict_on_first("same")},
+    )
+    failures = 1 + REOPENS + 1
+    assert run.log.count("gate fails") == failures
+    _parked_on(run, failures, finding(failures)["description"])
+    edits = run.flows.count("file_ops")
+    run.start()
+    assert run.log.count("gate fails") == failures + 1 and run.ended == "paused"
+    assert run.flows.count("file_ops") == edits + 1
 
 
 def test_a_pass_restarts_the_count_of_a_named_finding_too(monkeypatch, tmp_path):

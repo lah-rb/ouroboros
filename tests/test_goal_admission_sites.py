@@ -260,18 +260,52 @@ def test_the_same_findings_harvested_again_carry_nothing_out_twice():
 # ── the reopen limit ──────────────────────────────────────────────────
 
 
-def test_a_reworded_finding_counts_against_its_goals_limit():
+VERDICTS = {
+    "same": verdict_on_first("same"),
+    "add_criteria": verdict_on_first("add_criteria", criteria="In the middle too."),
+}
+
+
+@pytest.mark.parametrize("verdict", VERDICTS)
+def test_a_reworded_finding_counts_against_its_goals_limit(verdict):
+    """Past it the mission parks on the goal, open, with what was found last: as for a
+    finding that comes back in the same words (the operator, 2026-12-31)."""
     g = done()
     m = mission(g)
+    fx = AdmissionScript({"unit is lost": VERDICTS[verdict]}, mission=m)
     for n in range(_GATE_GOAL_REOPEN_CEILING + 2):
+        assert not fx.asked or not out.result.get("blocked")
         g.status, g.pass_criteria = "complete", ""
         gate(m, f"the unit is lost, said in way {n}", verification_evidence="8.05")
-        out = admit(
-            m, AdmissionScript({"unit is lost": verdict_on_first("same")}, mission=m)
-        )
-    assert m.proposals[-1].state == "out_of_reopens"
-    assert g.gate_failures == _GATE_GOAL_REOPEN_CEILING + 2 and g.status == "complete"
-    assert out.result["blocked"] and g.id in out.context_updates["gate_failure_reason"]
+        out = admit(m, fx)
+    assert (g.gate_failures, g.status) == (_GATE_GOAL_REOPEN_CEILING + 2, "incomplete")
+    assert ("In the middle too." in g.pass_criteria) is (verdict == "add_criteria")
+    cause = out.context_updates["gate_failure_reason"]
+    assert out.result["blocked"] and g.id in cause and f"in way {n}" in cause
+
+
+def _at_the_limit(m, g, *others):
+    g.gate_failures = _GATE_GOAL_REOPEN_CEILING + 1
+    gate(m, "the unit is lost", *others, verification_evidence="8.05")
+    fx = AdmissionScript({"unit is lost": verdict_on_first("same")}, mission=m)
+    return admit(m, fx)
+
+
+def test_past_the_limit_the_goal_is_worked_with_what_else_was_found():
+    g = done()
+    m = mission(g)
+    out = _at_the_limit(m, g, "`rates` prints nothing")
+    assert not out.result.get("blocked")
+    assert [x.status for x in m.goals] == ["incomplete", "incomplete"]
+
+
+def test_a_finding_told_twice_by_one_gate_is_one_failure():
+    g = done()
+    m = mission(g)
+    gate(m, "the unit is lost", "the unit is lost again", verification_evidence="8.05")
+    admit(m, AdmissionScript({"unit is lost": verdict_on_first("same")}, mission=m))
+    assert [r.state for r in m.proposals] == ["reopened", "left"]
+    assert g.gate_failures == 1
 
 
 def test_a_finding_admitted_to_a_goal_reopens_it_when_reported_again():
@@ -315,19 +349,19 @@ def test_a_gate_whose_findings_are_all_covered_is_satisfied():
     assert m.proposals[0].state == "left" and m.quality_verified
 
 
-@pytest.mark.parametrize("other", ["open", "out of reopens"])
-def test_a_gate_with_something_else_unsettled_is_not_satisfied(other):
+@pytest.mark.parametrize("out_of_reopens", [False, True])
+def test_a_gate_with_something_else_unsettled_is_not_satisfied(out_of_reopens):
+    """The harvest reopened another goal by its signature. When that one is past its
+    limit and nothing else came of the round, the mission parks on it."""
     g, rest = done(), done("`rates` lists every rate", make=quality_goal)
-    g.acceptance_checks = [CHECK]
-    if other == "open":
-        rest.status = "incomplete"
-    else:
+    g.acceptance_checks, rest.status = [CHECK], "incomplete"
+    if out_of_reopens:
         rest.gate_failures = _GATE_GOAL_REOPEN_CEILING + 2
     m = mission(g, rest)
     gate(m, "the unit reads oddly", **{"class": "quality"})
     out = admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
     assert not m.quality_verified
-    assert bool(out.result.get("blocked")) is (other != "open")
+    assert bool(out.result.get("blocked")) is out_of_reopens
 
 
 # ── a step that fails ─────────────────────────────────────────────────

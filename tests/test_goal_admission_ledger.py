@@ -79,15 +79,11 @@ def test_a_waiting_proposal_is_not_recorded_twice():
     assert len(m.proposals) == 1
 
 
-@pytest.mark.parametrize(
-    "verdict,action", [(SAME, Action.LEFT), (SAME, Action.OUT_OF_REOPENS)]
-)
-def test_a_finding_reported_again_is_known_for_the_goal_it_was_matched_to(
-    verdict, action
-):
+@pytest.mark.parametrize("action", [Action.LEFT, Action.REOPENED])
+def test_a_finding_reported_again_is_known_for_the_goal_it_was_matched_to(action):
     m = mission()
     ledger.propose(m, proposal())
-    decided(m, verdict, action)
+    decided(m, SAME, action)
     assert ledger.propose(m, proposal()) is ProposalEntry.PROPOSED
     (again,) = ledger.waiting(m)
     assert again.repeats == GOAL.id
