@@ -1107,6 +1107,9 @@ class NoteRecord(BaseModel):
     other durable information that should inform future tasks.
     """
 
+    # The tier runner tells one park from the next by it (agent/tier/runner.py
+    # gate_faults), reading mission.json as plain JSON.
+    id: str = Field(default_factory=lambda: _new_id()[:8])
     content: str
     # task_learning / dependency_identified PRUNED 2026-08-02: zero writers,
     # zero archived uses (audited). The coercion validator below maps any
