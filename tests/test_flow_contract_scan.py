@@ -28,7 +28,13 @@ from agent.persistence.models import (
 from dev.flow_contract import carriers, pairing, runs, statuses, survey
 from dev.flow_contract.fields import Scanner, field_path
 from dev.flow_contract.recorder import ChangeWatch, InputWatch, Recorder
-from dev.flow_contract.table import build_steps, field_table
+from dev.flow_contract.rulings import shared_fields
+from dev.flow_contract.table import (
+    build_steps,
+    distinct_writes,
+    field_table,
+    outside_writes,
+)
 
 
 def _mission() -> MissionState:
@@ -388,3 +394,18 @@ async def test_the_watch_sees_a_change_however_it_was_reached():
     assert watch.changes == {
         "changes_a_dict": {"mission.goals", "mission.goals[].acceptance_checks"}
     }
+
+
+def test_the_writes_outside_any_step_are_found(steps):
+    outside = outside_writes(steps)
+    at = {(w.where.split(":")[0], w.path) for w in outside}
+    assert ("agent/persistence/archive.py", "mission.goals[].reports") in at
+    assert ("agent/loop.py", "mission.cycles_consumed") in at
+    assert ("ouroboros.py", "mission.pending_directive") in at
+    assert not {w.where for w in outside} & {w.where for w in distinct_writes(steps)}
+
+
+def test_the_brief_that_replaces_a_goals_text_is_one_of_its_writers(steps):
+    writers = shared_fields(steps)["mission.goals[].description"]
+    brief = next(w for w in writers if w.function == "action_derive_project_goals")
+    assert brief.when == "while building"
