@@ -499,8 +499,9 @@ class GoalRecord(BaseModel):
     # failed edit, a crash): the sweep's bound on one round
     # (_QUALITY_ROUND_EDITS), apart from the gate's own count above.
     round_failures: int = 0
-    # Stamped by the archive sweep each time it relocates this goal's records
-    # (which only happens while status == "complete") — i.e. approximately the
+    # Stamped by reopen() on a goal the archive sweep had not reached yet, and
+    # by the archive sweep each time it relocates this goal's records (which only
+    # happens while status == "complete") — i.e. approximately the
     # goal's most recent completion. Forensics field: a later reopen empties
     # reports and flips status, and without this stamp the final mission.json
     # of a wall-clock-cut run is indistinguishable from a never-verified goal
@@ -750,6 +751,22 @@ class GoalRecord(BaseModel):
     # that cannot write a red test twice will not on the third try, and each
     # attempt costs an in-session inference on the repair path.
     authored_test_attempts: int = 0
+
+    def reopen(self) -> None:
+        """Open a completed goal again, for a new round of work.
+
+        The reports of the round it completed on go. The sweeps act on the
+        LAST report, and the archive sweep takes a completed goal's reports
+        only at the start of the next controller pass: a goal reopened in the
+        pass it completed in would be completed again at once by its old
+        "edit succeeded" or "play test passed", with no work done. The
+        completion itself stays on record (``last_completed_at``), which is
+        what lets a reopened structural goal be certified again by its checks
+        alone."""
+        if self.reports and not self.last_completed_at:
+            self.last_completed_at = _now_iso()
+        self.reports = []
+        self.status = "incomplete"
 
     def statement(self) -> str:
         """The goal as a model is given it to achieve or to judge: the

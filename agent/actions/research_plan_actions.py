@@ -298,9 +298,9 @@ async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
             sig = _discovery_signature(str(issue.get("aspect") or ""))
             goal = by_sig.get(sig)
             if goal is not None and goal.status == "complete":
-                goal.status = "incomplete"
-                # Reset the round budget — the gate has authorized more rounds.
-                goal.reports = []
+                # Drops its reports, the round budget: the gate has authorized
+                # more rounds.
+                goal.reopen()
                 reopened += 1
             # COVERAGE IS MEASURED IN TAGGED PAPERS, and new candidates are
             # untagged until CATALOGED — so a coverage reopen must also

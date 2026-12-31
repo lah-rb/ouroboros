@@ -454,7 +454,7 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         prior = existing.get(sig)
         if prior is not None:
             if getattr(prior, "status", "") == "complete":
-                prior.status = "incomplete"
+                prior.reopen()
                 reopened += 1
                 # The consumer re-reported what the goal passed: the pass
                 # description from THIS session supersedes the one it passed

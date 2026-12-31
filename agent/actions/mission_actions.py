@@ -48,7 +48,7 @@ def apply_startup_verdict(mission, started: bool) -> bool:
     for long stretches while directive goals went first.
 
     The goal is the functional goal marked ``interaction_mode == "deterministic"`` (action_derive_project_goals).
-    Only mutates ``status``. Returns True when it changed."""
+    Returns True when the goal changed."""
     want = "complete" if started else "incomplete"
     changed = False
     for g in mission.goals:
@@ -57,7 +57,10 @@ def apply_startup_verdict(mission, started: bool) -> bool:
             and getattr(g, "interaction_mode", None) == "deterministic"
             and getattr(g, "status", "") != want
         ):
-            g.status = want
+            if started:
+                g.status = "complete"
+            else:
+                g.reopen()
             changed = True
             logger.info(
                 "Startup goal %s by the smoke run after the edit: %s",
@@ -93,7 +96,7 @@ def _reopen_structural_goal(
     for sg in mission.goals:
         if sg.type == "structural" and file_path in (sg.associated_files or []):
             if sg.status == "complete":
-                sg.status = "incomplete"
+                sg.reopen()
                 sg.regression_reopened = not getattr(
                     sg, "regression_autocompleted", False
                 )
@@ -5922,6 +5925,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                 #    minutes, and had to be SIGTERMed). Clearing them routes
                 #    the sweep to its "fresh goal" branch, which dispatches
                 #    diagnose_issue — real work, a real cycle, a drained queue.
+                #    GoalRecord.reopen does it, for every reopen of a goal.
                 #    The history is not lost: it moves to failed_attempts,
                 #    which is what the next diagnosis seed actually reads.
                 from agent.persistence.models import FailedAttempt
@@ -5936,8 +5940,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                         pre_headline=prior_headline,
                     )
                 )
-                existing.reports = []
-            existing.status = "incomplete"
+                existing.reopen()
         else:
             reopened = False
             filed = quality_goal(
@@ -6039,7 +6042,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                             sig,
                         )
                         continue  # do NOT reopen — leave the goal complete
-                existing.status = "incomplete"
+                existing.reopen()
                 reopened += 1
                 # The fresh finding survived a new probe — its repro and
                 # evidence supersede whatever the goal carried before.
@@ -6504,7 +6507,7 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                         skip_id,
                     )
                     continue
-                goal.status = "incomplete"  # reopen idiom (harvester)
+                goal.reopen()
                 # flip-flop guard: a goal already auto-completed once is NOT
                 # eligible again — force it down the interact path (disarm-capable).
                 goal.regression_reopened = not getattr(
@@ -6930,7 +6933,7 @@ async def action_run_test_suite_gate(step_input: StepInput) -> StepOutput:
         existing = by_sig.get(sig)
         if existing is not None:
             if existing.status == "complete":
-                existing.status = "incomplete"
+                existing.reopen()
                 reopened += 1
             continue
         # No pass description. Its pass is the node exiting 0 with the test
