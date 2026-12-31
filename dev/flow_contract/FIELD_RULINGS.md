@@ -21,57 +21,57 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 | `mission.goals[].regression_reopened` **(disagree)** | 6 | goes: derived from `reopened.by` and `completed.by` | answered |
 | `mission.goals[].regression_check_failed` **(disagree)** | 4 | goes: it changed nothing | answered |
 | `mission.goals[].regression_autocompleted` **(disagree)** | 3 | goes: it is `completed.by` | answered |
-| `mission.goals[].capability_absent` **(disagree)** | 3 | widen: once False it stays False; owner `complete` | proposed |
-| `mission.goals[].search_findings` **(disagree)** | 2 | append, one entry a source | proposed |
-| `mission.goals[].search_findings_source` **(disagree)** | 2 | goes: part of the entry above | proposed |
-| `mission.pending_warnings` **(disagree)** | 3 | owner: `raise_warning` | proposed |
-| `mission.pending_directive` **(disagree)** | 5 | append, one entry an author; emptied only by the design pass that read them | proposed |
-| `mission.goals[].acceptance_checks` **(disagree)** | 7 | owner: `ground_goal_acceptance` for derived checks, `_store` for the authored one; `retire(check, why)` for the rest | proposed |
-| `mission.goals[].acceptance_grounded` **(disagree)** | 3 | owner: whoever owns `acceptance_checks` | proposed |
-| `mission.goals[].description` **(disagree)** | 3 | owner: the goal's maker, once; the brief and the contract text are shown from the design, not copied in | proposed |
-| `mission.goals[].lint_reviewed` **(disagree)** | 2 | owner: `check_policy.spend` | proposed |
-| `mission.quality_verified` **(disagree)** | 4 | owner: `pass_quality_gate`; `reopen` clears it | proposed |
-| `mission.goals[].last_completed_at` **(disagree)** | 3 | goes: it is `completed.at` | proposed |
-| `mission.goals` | 14 | append; replaced only by the first design | proposed |
-| `mission.goals[].failed_attempts` | 7 | append; the archive moves them once the goal is complete | proposed |
-| `mission.goals[].gate_failures` | 3 | count; cleared by `pass_quality_gate` alone | proposed |
-| `mission.goals[].round_failures` | 2 | count; cleared by `complete` | proposed |
-| `mission.goals[].retest_streak` | 8 | transition: +1 on a retest, 0 on a fix or a pass | proposed |
-| `mission.goals[].retest_count` | 2 | count (only up) | proposed |
-| `mission.goals[].escalation_count` | 2 | count (only up) | proposed |
-| `mission.goals[].last_escalation_attempts` | 3 | owner: the escalation gate | proposed |
-| `mission.goals[].authored_test` | 2 | owner: `_store`; the landing step sets its result | proposed |
-| `mission.goals[].authored_test_attempts` | 2 | count (only up) | proposed |
-| `mission.goals[].diagnosis_traced` | 3 | owner: the diagnosis conclusion | proposed |
-| `mission.goals[].diagnosis_unresolved` | 3 | owner: the diagnosis conclusion | proposed |
-| `mission.reopen_pairs[].state` | 3 | transition: counting, held, then resolved or unreconciled | proposed |
-| `mission.reopen_pairs[].decision` | 2 | owner: the contention resolution | proposed |
-| `mission.pending_warnings[].status` | 2 | transition: pending, dispatched, abandoned | proposed |
-| `mission.architecture` | 2 | latest, through `store_design` | proposed |
-| `mission.common_cause_seen` | 2 | append; `forget(signature)` | proposed |
-| `mission.polish_entries` | 2 | count (only up) | proposed |
-| `mission.regression_dirty` | 2 | transition: an edit sets it, the sweep clears it | proposed |
-| `mission.dispatch_history` | 4 | append; the archive trims it | proposed |
-| `mission.status` | 8 | transition, by the operator's events and the finishing step | proposed |
-| `mission.cycles_consumed` | 2 | count (only up) | proposed |
-| `mission.pending_return` | 2 | transition: the loop sets it when it parks, the next start takes it | proposed |
-| `mission.updated_at` | 2 | owner: the store | proposed |
-| `mission.notes` | 40 | append; the archive trims it | proposed |
-| `mission.goals[].retired_reports` | 3 | append by `reopen` and `_park_unjudged`; emptied by the archive alone | proposed |
-| `mission.goals[].repro_commands` | 2 | latest, with `verification_evidence` | proposed |
-| `mission.goals[].verification_evidence` | 2 | latest, with `repro_commands` | proposed |
-| `mission.goals[].acceptance_derive_attempts` | 2 | count (only up); 0 when what is to be derived changes | proposed |
-| `mission.proposals` | 2 | owner: `agent/goal_admission/ledger.py`; append, and an entry is replaced whole by its next state | proposed |
-| `mission.pending_directive_round` | 3 | goes with `pending_directive`: one record holding the text and its round | proposed |
-| `mission.goals[].batch_triaged` | 1 | widen: set once, by the triage burst | proposed |
-| `mission.goals[].creation_parked_at` | 1 | owner: `_bounded_creation` | proposed |
-| `mission.structural_batch_sent` | 1 | widen: set once, by `apply_batch_results` | proposed |
-| `mission.content_batch_sent` | 1 | widen: set once, by `generate_content_batch` | proposed |
-| `mission.seam_gate_tries` | 1 | count, one entry a file; owner: the seam gate | proposed |
-| `mission.refuted_claims` | 1 | count, one entry a finding; owner: `count_refuted_claims` | proposed |
-| `mission.goals[].added_criteria` | 1 | append; owner: `agent/goal_admission/obligations.py` | proposed |
-| `mission.consumer_session` | 1 | owner: the polish harvest; the last round's stands | proposed |
-| `mission.goals[].filed` | 0 | owner: the goal's maker (`agent/goal_factory.py`), once; the model refuses a second write | proposed |
+| `mission.goals[].capability_absent` **(disagree)** | 3 | widen: once False it stays False; owner `complete` | answered |
+| `mission.goals[].search_findings` **(disagree)** | 2 | append, one entry a source; the goal keeps the last five, older ones go to the archive | answered |
+| `mission.goals[].search_findings_source` **(disagree)** | 2 | goes: part of the entry above | answered |
+| `mission.pending_warnings` **(disagree)** | 3 | owner: `raise_warning` | answered |
+| `mission.pending_directive` **(disagree)** | 5 | append, one entry an author; emptied only by the design pass that read them | answered |
+| `mission.goals[].acceptance_checks` **(disagree)** | 7 | owner: `ground_goal_acceptance` for derived checks, `_store` for the authored one; `retire(check, why)` for the rest | answered |
+| `mission.goals[].acceptance_grounded` **(disagree)** | 3 | owner: whoever owns `acceptance_checks` | answered |
+| `mission.goals[].description` **(disagree)** | 3 | owner: the goal's maker; the brief and the contract text are shown from the design, not copied in | answered |
+| `mission.goals[].lint_reviewed` **(disagree)** | 2 | owner: `check_policy.spend` | answered |
+| `mission.quality_verified` **(disagree)** | 4 | owner: `pass_quality_gate`; `reopen` clears it | answered |
+| `mission.goals[].last_completed_at` **(disagree)** | 3 | goes: it is `completed.at` | answered |
+| `mission.goals` | 14 | append; replaced only by the first design | answered |
+| `mission.goals[].failed_attempts` | 7 | append; the archive moves them once the goal is complete | answered |
+| `mission.goals[].gate_failures` | 3 | count; cleared by `pass_quality_gate` alone | answered |
+| `mission.goals[].round_failures` | 2 | count; cleared by `complete` | answered |
+| `mission.goals[].retest_streak` | 8 | transition: +1 on a retest, 0 on a fix or a pass | answered |
+| `mission.goals[].retest_count` | 2 | count (only up) | answered |
+| `mission.goals[].escalation_count` | 2 | count (only up) | answered |
+| `mission.goals[].last_escalation_attempts` | 3 | owner: the escalation gate | answered |
+| `mission.goals[].authored_test` | 2 | owner: `_store`; the landing step sets its result | answered |
+| `mission.goals[].authored_test_attempts` | 2 | count (only up) | answered |
+| `mission.goals[].diagnosis_traced` | 3 | owner: the diagnosis conclusion | answered |
+| `mission.goals[].diagnosis_unresolved` | 3 | owner: the diagnosis conclusion | answered |
+| `mission.reopen_pairs[].state` | 3 | transition: counting, held, then resolved or unreconciled | answered |
+| `mission.reopen_pairs[].decision` | 2 | owner: the contention resolution | answered |
+| `mission.pending_warnings[].status` | 2 | transition: pending, dispatched, abandoned | answered |
+| `mission.architecture` | 2 | latest, through `store_design` | answered |
+| `mission.common_cause_seen` | 2 | append; `forget(signature)` | answered |
+| `mission.polish_entries` | 2 | count (only up) | answered |
+| `mission.regression_dirty` | 2 | transition: an edit sets it, the sweep clears it | answered |
+| `mission.dispatch_history` | 4 | append; the archive trims it | answered |
+| `mission.status` | 8 | transition, by the operator's events and the finishing step | answered |
+| `mission.cycles_consumed` | 2 | count (only up) | answered |
+| `mission.pending_return` | 2 | transition: the loop sets it when it parks, the next start takes it | answered |
+| `mission.updated_at` | 2 | owner: the store | answered |
+| `mission.notes` | 40 | append; the archive trims it | answered |
+| `mission.goals[].retired_reports` | 3 | append by `reopen` and `_park_unjudged`; emptied by the archive alone | answered |
+| `mission.goals[].repro_commands` | 2 | latest, with `verification_evidence` | answered |
+| `mission.goals[].verification_evidence` | 2 | latest, with `repro_commands` | answered |
+| `mission.goals[].acceptance_derive_attempts` | 2 | count (only up); 0 when what is to be derived changes | answered |
+| `mission.proposals` | 2 | owner: `agent/goal_admission/ledger.py`; append, and an entry is replaced whole by its next state | answered |
+| `mission.pending_directive_round` | 3 | goes with `pending_directive`: one record holding the text and its round | answered |
+| `mission.goals[].batch_triaged` | 1 | widen: set once, by the triage burst | answered |
+| `mission.goals[].creation_parked_at` | 1 | owner: `_bounded_creation` | answered |
+| `mission.structural_batch_sent` | 1 | widen: set once, by `apply_batch_results` | answered |
+| `mission.content_batch_sent` | 1 | widen: set once, by `generate_content_batch` | answered |
+| `mission.seam_gate_tries` | 1 | count, one entry a file; owner: the seam gate | answered |
+| `mission.refuted_claims` | 1 | count, one entry a finding; owner: `count_refuted_claims` | answered |
+| `mission.goals[].added_criteria` | 1 | append; owner: `agent/goal_admission/obligations.py` | answered |
+| `mission.consumer_session` | 1 | owner: the polish harvest; the last round's stands | answered |
+| `mission.goals[].filed` | 0 | owner: the goal's maker (`agent/goal_factory.py`), once; the model refuses a second write | answered |
 
 ## Writers disagree
 
@@ -489,6 +489,8 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
 Three completions clear it, one only when it is set. The structural ones do not, which is harmless while only functional
 goals carry it.
 
+**Answer:** The rest in the table look solid. (2026-12-31)
+
 - `_verify_only_recert`, `agent/actions/mission_actions.py:4900`
 
   ```python
@@ -516,11 +518,16 @@ goals carry it.
 
 ### `mission.goals[].search_findings`
 
-**append, one entry a source**
+**append, one entry a source; the goal keeps the last five, older ones go to the archive**
 
 Two escalations write one text. Each replaces the other's, so what a stuck goal's own escalation found is lost when a
 common-cause escalation follows, and the reverse. One of them writes a placeholder when it found nothing, over an
 earlier finding.
+
+**Answer:** search_ findings looks good, but I would probably keep the last 5. I think this has precident in
+diagnose_issue (2026-12-31). The diagnosis already reads the last five recent issues and the last five dispatches
+(`agent/projections.py`). That the older entries go to the goal's archive, and are not thrown away, is the coordinator's
+reading, by his ruling on reports.
 
 - `action_store_goal_search_findings`, `agent/actions/diagnosis_session_actions.py:2978`
 
@@ -545,6 +552,8 @@ earlier finding.
 
 Exists only to say which of the two wrote last.
 
+**Answer:** The rest in the table look solid. (2026-12-31)
+
 - `action_store_goal_search_findings`, `agent/actions/diagnosis_session_actions.py:2979`
 
   ```python
@@ -568,6 +577,8 @@ Exists only to say which of the two wrote last.
 
 `raise_warning` finds an existing warning by kind and subject, re-arms it and gives it up after its attempts. Three
 actions append a record themselves, so the same finding can stand twice and never be given up.
+
+**Answer:** The rest in the table look solid. (2026-12-31)
 
 - `action_gate_goal_acceptance`, `agent/actions/pipeline_actions.py:2129`
 
@@ -608,6 +619,8 @@ The contention step and the polish harvest add to what is there, each with its o
 with the objective, and `mission reopen` with the new directive. The design pass then empties the whole field, including
 anything added after it read it. A list of entries, each naming its author, removes both. Since goal admission (r108):
 the ruling on a reversal can add to it too, through the function the contention step uses.
+
+**Answer:** The rest in the table look solid. (2026-12-31)
 
 - `_add_direction`, `agent/actions/contention_actions.py:231`
 
@@ -657,6 +670,8 @@ the ruling on a reversal can add to it too, through the function the contention 
 
 Seven writers. Four of them switch `required` off inside a dict, each for its own reason; `_sweep_first_test` adds a
 required check that no grounding saw.
+
+**Answer:** The rest in the table look solid. (2026-12-31)
 
 - `_store`, `agent/actions/authored_test_actions.py:779`
 
@@ -725,6 +740,8 @@ Set with the checks, cleared by the reconcile step, not touched by the authored 
 change them. Since goal admission (r108): a criterion added to the goal clears it, so that a check is derived for the
 addition.
 
+**Answer:** The rest in the table look solid. (2026-12-31)
+
 - `ground_goal_acceptance`, `agent/actions/pipeline_actions.py:2356`
 
   ```python
@@ -752,7 +769,7 @@ addition.
 
 ### `mission.goals[].description`
 
-**owner: the goal's maker, once; the brief and the contract text are shown from the design, not copied in**
+**owner: the goal's maker; the brief and the contract text are shown from the design, not copied in**
 
 A disagreement of substance, and the seam this plan started from. A module's goal is made with the module's own
 responsibility as its text; when the same file is also a data file, `action_derive_project_goals` then REPLACES that
@@ -764,6 +781,10 @@ A (the brief is shown the design and told what each decides): the brief no longe
 would still erase the responsibility, so it has to go all the same. Route B (a concept first, the design built on it, no
 second brief): the call that feeds this write goes, and the write with it. Under either route the goal keeps its own
 text, and a prompt that needs the brief reads it from the design.
+
+**Answer:** The rest in the table look solid. (2026-12-31) The table he read said "written once by the goal's maker";
+beside it the coordinator proposed "owned by the goal's maker", so that a milestone of `scraper_v3` can go on rewriting
+its own text, and he did not object.
 
 - `_enrich_data_goals`, `agent/actions/contract_swarm_actions.py:556`
 
@@ -797,6 +818,8 @@ text, and a prompt that needs the brief reads it from the design.
 `spend` marks a review as used from the one table of check kinds; the diagnosis burst sets the lint mark itself. Same
 value today, two places to change.
 
+**Answer:** The rest in the table look solid. (2026-12-31)
+
 - `action_swarm_diagnose_batch`, `agent/actions/contract_swarm_actions.py:2286`
 
   ```python
@@ -822,6 +845,8 @@ Since r107 one method says that the gate is satisfied, and a raised ceiling sets
 cannot follow. The polish harvest clears it. The regression sweep does not when it reopens a goal after the gate passed:
 the repair is then not gated again. Since goal admission (r108): the step and the ruling on a reversal clear it when a
 goal is filed or reopened; the polish harvest no longer does for a finding it only proposes.
+
+**Answer:** The rest in the table look solid. (2026-12-31)
 
 - `_book`, `agent/actions/admission_actions.py:144`
 
@@ -862,6 +887,8 @@ goal is filed or reopened; the polish harvest no longer does for a finding it on
 goal the archive stamps it when it moves the reports away, so a goal completed without a report never gets one (7 of 289
 complete goals in the saved missions).
 
+**Answer:** The rest in the table look solid. (2026-12-31)
+
 - `apply_status`, `agent/milestones.py:154`
 
   ```python
@@ -896,6 +923,8 @@ Eleven functions append, each with its own signature against doubles. `derive_pr
 right for a first design, wrong if goals exist, and nothing says so. Since goal admission (r108): the polish harvest and
 the directive planner no longer append behaviours; the admission step does, for all three sources (`carry_out`, and
 `release` after a ruling).
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_derive_curation_goals`, `agent/actions/curation_actions.py:1402`
 
@@ -1035,6 +1064,8 @@ Seven places, one record type; three name a placeholder as the target, because t
 must not be counted from this list: the archive empties it when the goal completes. The quality gate's bound was, and
 since r107 has a field of its own (`gate_failures`).
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_sweep_after_file_ops`, `agent/actions/mission_actions.py:4058`
 
   ```python
@@ -1112,6 +1143,8 @@ purpose, so neither `complete` nor `reopen` touches it. What happens at the limi
 goal admission (r108): a goal the step files for the gate starts at one, as one the harvest files itself, and a verdict
 that reopens a goal is counted as a finding known by its signature is.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_gate_reopens_spent`, `agent/actions/mission_actions.py:5863`
 
   ```python
@@ -1142,6 +1175,8 @@ that reopens a goal is counted as a finding known by its signature is.
 New in r107. Dispatches that fixed nothing since this quality goal last opened. Its clearing belongs to the completion:
 today only `_close_quality_goal` does it.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_close_quality_goal`, `agent/actions/mission_actions.py:7189`
 
   ```python
@@ -1162,6 +1197,8 @@ today only `_close_quality_goal` does it.
 
 The writers agree. `store_goal_search_findings` puts back the value an escalation that never started had changed; under
 S6 that step books only what happened, and the undo goes.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_goal_search_gate`, `agent/actions/diagnosis_session_actions.py:2436`
 
@@ -1234,6 +1271,9 @@ S6 that step books only what happened, and the undo goes.
 
 Two places add one.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31) Whether the field is deleted waits for the proof he asked for:
+"Can you prove that retest_count and attempts_archived are dead and qualifiy whether the death was replacement or rot?"
+
 - `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4408`
 
   ```python
@@ -1255,6 +1295,8 @@ Two places add one.
 **count (only up)**
 
 One adds, one takes back what never started: the same undo as the streak.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_goal_search_gate`, `agent/actions/diagnosis_session_actions.py:2434`
 
@@ -1278,6 +1320,8 @@ One adds, one takes back what never started: the same undo as the streak.
 **owner: the escalation gate**
 
 The second writer is the same undo; since r107 the archive sets it back to 0 with the attempts it counts.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_goal_search_gate`, `agent/actions/diagnosis_session_actions.py:2435`
 
@@ -1310,6 +1354,8 @@ The second writer is the same undo; since r107 the archive sets it back to 0 wit
 
 One makes the record, the other writes the last result into it.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_store`, `agent/actions/authored_test_actions.py:780`
 
   ```python
@@ -1332,6 +1378,8 @@ One makes the record, the other writes the last result into it.
 **count (only up)**
 
 Two places add one, in two outcomes of the same step.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `_drop`, `agent/actions/authored_test_actions.py:729`
 
@@ -1357,6 +1405,8 @@ Two places add one, in two outcomes of the same step.
 **owner: the diagnosis conclusion**
 
 Two functions of one action.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_conclude_diagnosis`, `agent/actions/diagnosis_session_actions.py:1703`
 
@@ -1389,6 +1439,8 @@ Two functions of one action.
 
 As above.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_conclude_diagnosis`, `agent/actions/diagnosis_session_actions.py:1698`
 
   ```python
@@ -1420,6 +1472,8 @@ As above.
 
 Three writers, one for each change. A model of what `status` could be.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_unreconciled`, `agent/actions/contention_actions.py:148`
 
   ```python
@@ -1449,6 +1503,8 @@ Three writers, one for each change. A model of what `status` could be.
 
 Written with the state.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_unreconciled`, `agent/actions/contention_actions.py:149`
 
   ```python
@@ -1470,6 +1526,8 @@ Written with the state.
 **transition: pending, dispatched, abandoned**
 
 Both writers are methods of the mission record.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `raise_warning`, `agent/persistence/models.py:1987`
 
@@ -1495,6 +1553,8 @@ Both writers are methods of the mission record.
 The design parser and the design gate's verdict. Under S3b this is where the design's invariants are checked, so it
 needs one door.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_parse_and_store_architecture`, `agent/actions/mission_actions.py:675`
 
   ```python
@@ -1517,6 +1577,8 @@ needs one door.
 **append; `forget(signature)`**
 
 The sweep replaces the list with what it computed, the escalation takes one entry out when it never started.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_regression_sweep`, `agent/actions/mission_actions.py:6545`
 
@@ -1541,6 +1603,8 @@ The sweep replaces the list with what it computed, the escalation takes one entr
 
 Two outcomes of one step.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_harvest_polish_findings`, `agent/actions/polish_actions.py:535`
 
   ```python
@@ -1564,6 +1628,8 @@ Two outcomes of one step.
 
 A latch with one writer on each side.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_regression_sweep`, `agent/actions/mission_actions.py:6348`
 
   ```python
@@ -1586,6 +1652,8 @@ A latch with one writer on each side.
 **append; the archive trims it**
 
 Two of the three are the archive.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_finalize_mission`, `agent/actions/mission_actions.py:1101`
 
@@ -1629,6 +1697,8 @@ Two of the three are the archive.
 Most of it is written outside any step: the loop pauses, and three commands and a raised ceiling set it active again,
 one command (`mission reopen`) with a count and a directive beside it. Since r107 a gate that could not run parks the
 mission in a step of its own.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_park_on_gate_fault`, `agent/actions/mission_actions.py:1047`
 
@@ -1701,6 +1771,8 @@ mission in a step of its own.
 
 No step writes it. The loop adds to it at three exits, two of them on a whole mission it then saves.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_book_cycles`, `agent/loop.py:195` (outside any step)
 
   ```python
@@ -1723,6 +1795,8 @@ No step writes it. The loop adds to it at three exits, two of them on a whole mi
 **transition: the loop sets it when it parks, the next start takes it**
 
 No step writes it.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `run_agent`, `agent/loop.py:619` (outside any step)
 
@@ -1747,6 +1821,8 @@ No step writes it.
 
 Written with every save and every operation.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `save_mission`, `agent/persistence/manager.py:240` (outside any step)
 
   ```python
@@ -1767,6 +1843,8 @@ Written with every save and every operation.
 **append; the archive trims it**
 
 35 functions in steps and four outside, one operation. The categories and the reader are S7's subject.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `_drop`, `agent/actions/authored_test_actions.py:732`
 
@@ -2157,6 +2235,8 @@ Written with every save and every operation.
 New in r108. Reports a reopened goal no longer acts on, on their way to the archive. It carries out his answer on
 `goals[].reports`.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_park_unjudged`, `agent/actions/mission_actions.py:5054`
 
   ```python
@@ -2188,6 +2268,8 @@ New in goal admission as a shared field. Both writers put in what the newest pro
 signature, one for a finding the model matched to the goal. One function for both, `take_probe(goal, commands,
 printed)`, would keep the pair together.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6155`
 
   ```python
@@ -2210,6 +2292,8 @@ printed)`, would keep the pair together.
 **latest, with `repro_commands`**
 
 The same two writers, the same proposal.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6157`
 
@@ -2234,6 +2318,8 @@ The same two writers, the same proposal.
 
 The derivation counts its tries. A criterion added to the goal is a new thing to derive a check for, so goal admission
 starts the count again.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `ground_goal_acceptance`, `agent/actions/pipeline_actions.py:2367`
 
@@ -2260,6 +2346,8 @@ starts the count again.
 New with goal admission: what was proposed as a goal and what became of it. Both writers are in that module; entries are
 frozen and refuse a state that contradicts itself. The operator's decisions by hand go through it too.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_replace`, `agent/goal_admission/ledger.py:152`
 
   ```python
@@ -2285,6 +2373,8 @@ frozen and refuse a state that contradicts itself. The operator's decisions by h
 
 New with goal admission: says that a directive carries a consumer round's design questions. Its three writers are among
 that field's. One entry an author, as proposed there, would hold both.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:448`
 
@@ -2320,6 +2410,8 @@ that field's. One entry an author, as proposed there, would hold both.
 Replaces a mark read back from the mission's notes, which the archive moves away. One reader, the burst's own choice of
 goals. Whether a reopened goal may be triaged again is not decided anywhere; today it may not.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_swarm_diagnose_batch`, `agent/actions/contract_swarm_actions.py:2289`
 
   ```python
@@ -2337,6 +2429,8 @@ The number of failed creation rounds at which the mission last parked on this fi
 it must be cleared wherever that list is emptied, and nothing does so today. It only matters while the file does not
 exist.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_bounded_creation`, `agent/actions/mission_actions.py:2377`
 
   ```python
@@ -2353,6 +2447,8 @@ exist.
 A one-time marker that was a note. A new design does not clear it, so a redesigned mission gets no second batch: to be
 ruled on or written down.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `action_apply_batch_results`, `agent/actions/batch_structural_actions.py:1716`
 
   ```python
@@ -2367,6 +2463,8 @@ ruled on or written down.
 **widen: set once, by `generate_content_batch`**
 
 As above, for the data files.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_generate_content_batch`, `agent/actions/contract_swarm_actions.py:1942`
 
@@ -2384,6 +2482,8 @@ As above, for the data files.
 The bound on dispatches for one file, was counted in notes. Nothing clears an entry when the file's fault is repaired,
 so a second, later fault starts with fewer tries.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_phase_exit_seam_gate`, `agent/actions/mission_actions.py:3442`
 
   ```python
@@ -2398,6 +2498,8 @@ so a second, later fault starts with fewer tries.
 **count, one entry a finding; owner: `count_refuted_claims`**
 
 How often the gate's probes refuted a claim; at two the harvest takes it for noise. Was counted in notes.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `count_refuted_claims`, `agent/actions/mission_actions.py:5897`
 
@@ -2417,6 +2519,8 @@ consumer round and finding behind it. Beside `pass_criteria` and not in it, beca
 text when a consumer reports the goal's finding again; `pass_criteria` keeps the writers it had. Entries are strict and
 frozen. `GoalRecord.requirements` shows both to a model.
 
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
+
 - `_ask`, `agent/goal_admission/obligations.py:146`
 
   ```python
@@ -2434,6 +2538,8 @@ frozen. `GoalRecord.requirements` shows both to a model.
 
 New with goal admission: the transcript of the last consumer round that led to proposals, and the findings it sent to
 the design pass.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
 - `action_harvest_polish_findings`, `agent/actions/polish_actions.py:542`
 
@@ -2455,4 +2561,6 @@ the design pass.
 New with goal admission: who filed the goal, when, and the consumer round and finding behind it. It is shaped to stand
 beside `completed` and `reopened`. `origin` says the same as `filed.by` and could go once no stored goal lacks the
 record.
+
+**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
 
