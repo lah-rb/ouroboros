@@ -167,7 +167,8 @@ def test_only_a_new_capability_is_flagged_absent():
     admit(m, fx)
     old, new = m.goals
     assert new.capability_absent and not old.capability_absent
-    assert "Always." in old.pass_criteria and old.status == "incomplete"
+    assert [c.text for c in old.added_criteria] == ["Always."]
+    assert old.status == "incomplete"
 
 
 @pytest.mark.parametrize("verified", [True, False])
@@ -240,7 +241,7 @@ def test_a_harvest_cut_short_is_finished_and_nothing_is_done_twice(saves):
         directive(m, "the answer says its rate", "`rates` lists every rate")
     admit(m, AdmissionScript(SCRIPT, mission=m))
     old, new = m.goals
-    assert old.pass_criteria.count("The rate too.") == 1
+    assert [c.text for c in old.added_criteria] == ["The rate too."]
     assert [r.state for r in m.proposals] == ["reopened", "filed"]
 
 
@@ -255,6 +256,23 @@ def test_the_same_findings_harvested_again_carry_nothing_out_twice():
         asked.append(len(fx.asked))
     assert states[0] == states[1]
     assert asked[0] == asked[1], "a decided proposal is not asked about again"
+
+
+def test_added_criteria_outlive_the_same_finding_reported_again():
+    """The polish harvest gives a goal whose finding comes back the new session's pass
+    description in place of the old one."""
+    m = mission(done("`rates` lists every rate"))
+    polish(m, finding("the unit is named", criteria="It ends in km."))
+    admit(m)
+    named = m.goals[1]
+    polish(m, finding("the answer states the rate"))
+    fx = AdmissionScript({"states the rate": MORE}, {"states": "is named"}, mission=m)
+    admit(m, fx)
+    named.status = "complete"
+    polish(m, finding("the unit is named", criteria="It ends in kilometres."))
+    said = named.statement()
+    assert "It ends in kilometres." in said and "It ends in km." not in said
+    assert "The rate too." in said and "consumer session, round 2" in said
 
 
 # ── the reopen limit ──────────────────────────────────────────────────
@@ -275,13 +293,13 @@ def test_a_reworded_finding_counts_against_its_goals_limit(verdict):
     fx = AdmissionScript({"unit is lost": VERDICTS[verdict]}, mission=m)
     parked = []
     for n in range(_GATE_GOAL_REOPEN_CEILING + 2):
-        g.status, g.pass_criteria = "complete", ""
+        g.status, g.added_criteria = "complete", []
         gate(m, f"the unit is lost, said in way {n}", verification_evidence="8.05")
         out = admit(m, fx)
         parked.append(bool(out.result.get("blocked")))
     assert parked == [False] * (_GATE_GOAL_REOPEN_CEILING + 1) + [True]
     assert (g.gate_failures, g.status) == (_GATE_GOAL_REOPEN_CEILING + 2, "incomplete")
-    assert ("In the middle too." in g.pass_criteria) is (verdict == "add_criteria")
+    assert ("In the middle too." in g.statement()) is (verdict == "add_criteria")
     cause = out.context_updates["gate_failure_reason"]
     assert g.id in cause and f"in way {n}" in cause
 
@@ -386,6 +404,7 @@ def test_a_proposal_that_cannot_be_decided_waits_and_the_others_are_carried_out(
     assert out.result["unadmitted"]
     why = out.context_updates["gate_failure_reason"]
     assert "the answer states the rate" in why and cause in why
+    assert "mission proposals" in why and m.proposals[0].id in why
     assert [r.state for r in m.proposals] == ["waiting", "filed"]
     assert len(m.goals) == 2 and "history" in m.goals[1].description
     admit(m)

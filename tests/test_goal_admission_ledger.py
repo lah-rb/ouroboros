@@ -114,6 +114,23 @@ def test_a_failed_asking_leaves_the_proposal_waiting_with_its_cause():
     assert decided(m, NEW, Action.FILED).fault == ""
 
 
+def test_the_operators_hand_is_recorded_as_the_operators():
+    m = mission()
+    for name in ("one", "two"):
+        ledger.propose(m, proposal(name))
+    first, second = ledger.waiting(m)
+    filed = ledger.by_hand(m, first, goal_id="g", why="it is wanted")
+    dropped = ledger.by_hand(m, second)
+    assert (filed.state, filed.goal_id, filed.ruling) == ("filed", "g", "it is wanted")
+    assert (dropped.state, dropped.goal_id) == ("dropped", "")
+    for record in (filed, dropped):
+        assert record.decided_by == "operator" and record.verdict is None
+        assert record.decided_at and record.proposal is None
+    assert ledger.propose(m, proposal("two")) is ProposalEntry.RULED
+    ledger.propose(m, proposal())
+    assert decided(m, SAME, Action.LEFT).decided_by == "admission"
+
+
 def test_the_ledger_survives_the_mission_file():
     m = mission()
     ledger.propose(m, proposal())
@@ -133,6 +150,9 @@ def test_the_ledger_survives_the_mission_file():
         {"state": "filed", "verdict": {"verdict": "new"}, "decided_at": "t"},
         {"state": "lost", "proposal": proposal()},
         {"state": "waiting", "proposal": proposal(), "extra": 1},
+        {"state": "dropped", "decided_by": "admission", "decided_at": "t"},
+        {"state": "dropped", "decided_by": "operator"},
+        {"state": "left", "goal_id": "g", "decided_by": "operator", "decided_at": "t"},
     ],
 )
 def test_a_record_that_contradicts_itself_is_refused(fields):

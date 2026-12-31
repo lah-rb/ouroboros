@@ -119,7 +119,8 @@ def test_same_reopens_a_goal_nothing_shows_working(spoil):
     assert done.action is Action.REOPENED
     assert m.goals == [g] and g.status == "incomplete"
     assert not g.capability_absent
-    assert "round 4" in g.pass_criteria and proposal().pass_criteria in g.pass_criteria
+    (entry,) = g.added_criteria
+    assert (entry.text, entry.round) == (proposal().pass_criteria, 4)
 
 
 def test_a_probe_that_shows_it_failing_beats_the_goals_older_check():
@@ -151,9 +152,14 @@ def test_criteria_are_appended_with_their_source_and_the_goal_is_reopened():
     done = obligations.carry_out(m, proposal(), more(g), absent=True)
     assert done.action is Action.REOPENED and m.goals == [g]
     assert g.status == "incomplete" and not g.capability_absent
-    first, _, added = g.pass_criteria.partition("\n")
-    assert first == "It prints km."
-    assert "round 4" in added and "The reply also states the rate." in added
+    assert g.pass_criteria == "It prints km.", "what it was held to is not rewritten"
+    (entry,) = g.added_criteria
+    assert entry.model_dump(exclude={"at"}) == {
+        "text": "The reply also states the rate.",
+        "by": "polish_gate",
+        "round": 4,
+        "finding": "no rate anywhere",
+    }
     assert g.acceptance_checks == [CHECK], "what it was held to still holds"
     assert not g.acceptance_grounded, "a check for the addition is still owed"
 
@@ -162,9 +168,8 @@ def test_the_same_criteria_are_not_appended_twice():
     g = existing()
     m = mission(g)
     obligations.carry_out(m, proposal(), more(g))
-    once = g.pass_criteria
     obligations.carry_out(m, proposal(), more(g))
-    assert g.pass_criteria == once
+    assert len(g.added_criteria) == 1
 
 
 @pytest.mark.parametrize("verdict", [more, same])

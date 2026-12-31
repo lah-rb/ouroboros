@@ -20,7 +20,12 @@ from agent.goal_factory import functional_goal, structural_goal
 from agent.goal_wording import headline
 from agent.loader import PromptRenderer
 from agent.paths import prompts_dir
-from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
+from agent.persistence.models import (
+    AddedCriterion,
+    DirectiveReport,
+    GoalRecord,
+    Proposal,
+)
 
 SESSION = """\
 [Turn 0] (shell_command)
@@ -110,6 +115,17 @@ def test_a_candidate_is_shown_with_all_that_is_known_of_it():
     assert "8.05 km" in text
     for part in ("no unit", "edited", "broke"):
         assert part not in text
+
+
+def test_a_candidates_added_criteria_are_part_of_what_it_requires():
+    g = goal(pass_criteria="It prints km.")
+    before = view.candidate_details([g], {})
+    g.added_criteria.append(
+        AddedCriterion(text="The rate too.", by="polish_gate", at="t", round=3)
+    )
+    after = view.candidate_details([g], {})
+    assert "The rate too." in after and "consumer session, round 3" in after
+    assert "The rate too." not in before
 
 
 def test_the_reports_still_on_the_goal_count_too():

@@ -249,8 +249,13 @@ def test_a_round_is_admitted_verdict_by_verdict_and_parks_on_the_undecided(arm):
     )
     assert rates.status == "incomplete"
     assert history.status == "incomplete"
-    assert "Answers from the morning are listed." in history.pass_criteria
-    assert "consumer session, round 1" in history.pass_criteria
+    (entry,) = history.added_criteria
+    assert entry.text == "Answers from the morning are listed."
+    assert (entry.by, entry.round, entry.finding) == (
+        "polish_gate",
+        1,
+        "history is short",
+    )
 
     assert mission.status == "paused"
     (note,) = [n for n in mission.notes if "gate_blocked" in n.tags]
