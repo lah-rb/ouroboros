@@ -4217,6 +4217,11 @@
         "type": "list",
         "from": "context.needed_imports",
         "optional": true
+      },
+      "edit_failure": {
+        "type": "string",
+        "from": "context.edit_failure",
+        "optional": true
       }
     },
     "projections": {},
@@ -4387,7 +4392,8 @@
         "publishes": [
           "files_changed",
           "edit_summary",
-          "needed_imports"
+          "needed_imports",
+          "edit_failure"
         ],
         "terminal": false
       },
@@ -4405,28 +4411,42 @@
         "status": "success"
       },
       "report_failure": {
-        "action": "noop",
+        "action": "name_edit_failure",
         "description": "Symbol insertion failed",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "edit_failure",
+            "inference_error",
+            "inference_truncated",
+            "inference_tokens_generated"
+          ]
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "edit_failure"
+        ],
         "terminal": true,
         "status": "failed"
       },
       "failed": {
-        "action": "noop",
+        "action": "name_edit_failure",
         "description": "Inference failed to produce a symbol body",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "edit_failure",
+            "inference_error",
+            "inference_truncated",
+            "inference_tokens_generated"
+          ]
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "edit_failure"
+        ],
         "terminal": true,
         "status": "failed"
       }
@@ -5375,6 +5395,11 @@
         "type": "list",
         "from": "context.files_changed",
         "optional": true
+      },
+      "edit_failure": {
+        "type": "string",
+        "from": "context.edit_failure",
+        "optional": true
       }
     },
     "projections": {},
@@ -5719,7 +5744,8 @@
           ]
         },
         "publishes": [
-          "files_changed"
+          "files_changed",
+          "edit_failure"
         ],
         "terminal": false
       },
@@ -5737,15 +5763,22 @@
         "status": "success"
       },
       "failed": {
-        "action": "noop",
+        "action": "name_edit_failure",
         "description": "",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "edit_failure",
+            "inference_error",
+            "inference_truncated",
+            "inference_tokens_generated"
+          ]
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "edit_failure"
+        ],
         "terminal": true,
         "status": "failed"
       }
@@ -7714,7 +7747,9 @@
           ]
         },
         "publishes": [
-          "files_changed"
+          "files_changed",
+          "edit_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "create",
@@ -8229,7 +8264,9 @@
         "publishes": [
           "files_changed",
           "edit_summary",
-          "needed_imports"
+          "needed_imports",
+          "edit_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "add_symbol",
@@ -8441,7 +8478,9 @@
         "publishes": [
           "files_changed",
           "headline",
-          "edit_refused"
+          "edit_refused",
+          "edit_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "rewrite",
@@ -8863,7 +8902,9 @@
             "files_changed",
             "edit_summary",
             "headline",
-            "edit_refused"
+            "edit_refused",
+            "edit_failure",
+            "subflow_error"
           ]
         },
         "params": {
@@ -14235,7 +14276,8 @@
           ]
         },
         "publishes": [
-          "files_changed"
+          "files_changed",
+          "edit_failure"
         ],
         "terminal": false
       },
@@ -14552,7 +14594,8 @@
         "context": {
           "required": [],
           "optional": [
-            "files_changed"
+            "files_changed",
+            "edit_failure"
           ]
         },
         "params": {
@@ -16585,6 +16628,11 @@
         "from": "context.files_changed",
         "optional": true
       },
+      "edit_failure": {
+        "type": "string",
+        "from": "context.edit_failure",
+        "optional": true
+      },
       "headline": {
         "type": "string",
         "from": "context.headline",
@@ -17048,7 +17096,8 @@
           ]
         },
         "publishes": [
-          "files_changed"
+          "files_changed",
+          "edit_failure"
         ],
         "terminal": false
       },
@@ -17066,15 +17115,22 @@
         "status": "success"
       },
       "failed": {
-        "action": "noop",
+        "action": "name_edit_failure",
         "description": "",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "edit_failure",
+            "inference_error",
+            "inference_truncated",
+            "inference_tokens_generated"
+          ]
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "edit_failure"
+        ],
         "terminal": true,
         "status": "failed"
       }

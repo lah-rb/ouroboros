@@ -38,6 +38,7 @@ rewrite: #FlowDefinition & {
 	context_tier: "session_task"
 	returns: {
 		files_changed: {type: "list",   from: "context.files_changed", optional: true}
+		edit_failure: {type: "string", from: "context.edit_failure", optional: true}
 		// Size-gate headline (2026-08-07): rides the failed report into the
 		// next diagnose seed so it names a symbol-scoped target.
 		headline:      {type: "string", from: "context.headline",      optional: true}
@@ -310,7 +311,7 @@ rewrite: #FlowDefinition & {
 		}
 
 		done: #StepDefinition & _templates.terminal_success
-		failed: #StepDefinition & _templates.terminal_failure
+		failed: #StepDefinition & _templates.edit_failed
 	}
 
 	entry: "read_target"

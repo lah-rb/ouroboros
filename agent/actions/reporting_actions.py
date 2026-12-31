@@ -123,6 +123,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     session_summary = ctx.get("session_summary", "")
     diagnosis = ctx.get("diagnosis", {})
     bail_reason = ctx.get("bail_reason", "")
+    edit_failure = str(ctx.get("edit_failure") or ctx.get("subflow_error") or "")
 
     # Build evidence string for inference
     evidence_parts = []
@@ -264,6 +265,10 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             f"The evaluator returned no verdict: {reason}. "
             "The session's behaviour was not judged."
         )
+    elif flow_role(flow_name) == "edit" and status == "failed" and edit_failure:
+        # Nothing was written: the cause as the write flow stated it, not
+        # re-told by a model.
+        summary = f"Nothing was written: {edit_failure}"
     elif flow_role(flow_name) == "diagnose" and status == "failed" and bail_reason:
         # A diagnosis that ended on a stated reason (a conclusion the project
         # contradicted twice — §16.6/§20.2) reports that reason verbatim: the
@@ -463,7 +468,7 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     summarization is unnecessary. Builds the report directly from
     structured context data.
 
-    Context optional: files_changed
+    Context optional: files_changed, edit_failure
     Params: flow_name (str), status (str)
     Publishes: directive_report
     """
@@ -479,6 +484,8 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     parts = [f"{flow_name} completed with status: {status}"]
     if files_changed:
         parts.append(f"Files: {', '.join(_coerce_files_list(files_changed))}")
+    if status == "failed" and ctx.get("edit_failure"):
+        parts.append(f"Nothing was written: {ctx['edit_failure']}")
 
     summary = ". ".join(parts)
 

@@ -80,9 +80,9 @@ def _reply(text="", **kw) -> InferenceResult:
         (_reply(error="long-cycle repetition"), "long-cycle repetition"),
         (_reply(truncated=True, tokens=32768), "cut at its limit after 32768 tokens"),
         (_reply(), "no answer"),
-        (_reply("```python\n```"), "No file blocks found"),
+        (_reply("```python\nx = 1\n# ... rest of the code\n```"), "Elision guard"),
     ],
-    ids=["generation failed", "cut", "empty", "no file in it"],
+    ids=["generation failed", "cut", "empty", "refused"],
 )
 def test_a_creation_that_wrote_nothing_says_why(reply, cause):
     report = _file_ops(reply)

@@ -413,7 +413,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("diagnostic_actions", ("compile_diagnosis", "create_fix_task_from_diagnosis")),
-    ("file_ops_actions", ("apply_multi_file_changes",)),
+    ("file_ops_actions", ("apply_multi_file_changes", "name_edit_failure")),
     (
         "research_actions",
         ("build_and_query_repomap", "validate_cross_file_consistency"),

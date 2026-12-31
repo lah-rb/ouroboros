@@ -785,6 +785,39 @@ async def guarded_write_file(
 # ── Multi-file front door ─────────────────────────────────────────────
 
 
+async def action_name_edit_failure(step_input: StepInput) -> StepOutput:
+    """End a write flow that wrote nothing, saying why.
+
+    The write's own reason when a write was tried; otherwise the reason the
+    model's turn gave no usable answer: the generation failed, was cut at its
+    limit, or came back empty.
+
+    Context optional: edit_failure, inference_error, inference_truncated,
+        inference_tokens_generated.
+    Publishes: edit_failure.
+    """
+    ctx = step_input.context
+    refused = str(ctx.get("edit_failure") or "").strip()
+    error = str(ctx.get("inference_error") or "").strip()
+    cut = (
+        f"the reply was cut at its limit after "
+        f"{ctx.get('inference_tokens_generated', 0)} tokens"
+        if ctx.get("inference_truncated")
+        else ""
+    )
+    if refused:
+        cause = f"{refused} ({cut})" if cut else refused
+    elif error:
+        cause = f"the generation failed: {error}"
+    else:
+        cause = cut or "the model gave no answer"
+    return StepOutput(
+        result={"written": False},
+        observations=f"Nothing was written: {cause}",
+        context_updates={"edit_failure": cause},
+    )
+
+
 async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
     """Parse multi-file output and write each file through the guarded write.
 
@@ -806,14 +839,15 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
         min_retention_ratio: Anti-gut threshold (default 0.20)
 
     Result: all_written, files_written, errors
-    Publishes: files_changed
+    Publishes: files_changed, edit_failure (why nothing was written; "" when
+    a file was)
     """
     effects = step_input.effects
     if effects is None:
         return StepOutput(
             result={"all_written": False, "files_written": 0, "errors": ["No effects"]},
             observations="No effects interface — cannot write files",
-            context_updates={"files_changed": []},
+            context_updates={"files_changed": [], "edit_failure": "No effects"},
         )
 
     content_key = step_input.params.get("content_key", "integration_code")
@@ -840,7 +874,10 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
                 "errors": ["No file blocks found"],
             },
             observations="Could not parse any file blocks from the output",
-            context_updates={"files_changed": []},
+            context_updates={
+                "files_changed": [],
+                "edit_failure": "No file blocks found in the reply",
+            },
         )
 
     min_retention_ratio = float(step_input.params.get("min_retention_ratio", 0.20))
@@ -904,5 +941,8 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
         observations=f"Wrote {files_written}/{len(file_blocks)} files"
         + (f" ({len(skipped_existing)} existing protected)" if skipped_existing else "")
         + (f", errors: {errors}" if errors else ""),
-        context_updates={"files_changed": files_changed},
+        context_updates={
+            "files_changed": files_changed,
+            "edit_failure": "" if files_written else "; ".join(errors),
+        },
     )

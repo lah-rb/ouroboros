@@ -91,7 +91,22 @@ _templates: {
 		}
 		// LOAD-BEARING: the caller's report names the files, and a report
 		// that names some arms the regression sweep.
-		publishes: ["files_changed"]
+		// edit_failure: why nothing was written.
+		publishes: ["files_changed", "edit_failure"]
+		...
+	}
+
+	// The failed end of a flow that writes: it says why nothing was written,
+	// and the caller's report says it to the goal.
+	edit_failed: {
+		action: "name_edit_failure"
+		context: optional: [
+			"edit_failure", "inference_error", "inference_truncated",
+			"inference_tokens_generated",
+		]
+		terminal: true
+		status:   "failed"
+		publishes: ["edit_failure"]
 		...
 	}
 

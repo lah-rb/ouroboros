@@ -39,6 +39,7 @@ add_symbol: #FlowDefinition & {
 		files_changed:  {type: "list",   from: "context.files_changed",  optional: true}
 		edit_summary:   {type: "string", from: "context.edit_summary",   optional: true}
 		needed_imports: {type: "list",   from: "context.needed_imports", optional: true}
+		edit_failure: {type: "string", from: "context.edit_failure", optional: true}
 	}
 
 	input: {
@@ -156,7 +157,7 @@ add_symbol: #FlowDefinition & {
 			// sub-flows get a fresh accumulator anyway (runtime.py:279).
 			// needed_imports: import lines the reply put above the symbol,
 			// taken off it; file_ops hands them to the module-frame editor.
-			publishes: ["files_changed", "edit_summary", "needed_imports"]
+			publishes: ["files_changed", "edit_summary", "needed_imports", "edit_failure"]
 		}
 
 		// ── Terminal reporting ───────────────────────────────────
@@ -168,18 +169,12 @@ add_symbol: #FlowDefinition & {
 			status:   "success"
 		}
 
-		report_failure: #StepDefinition & {
-			action:      "noop"
+		report_failure: #StepDefinition & _templates.edit_failed & {
 			description: "Symbol insertion failed"
-			terminal: true
-			status:   "failed"
 		}
 
-		failed: #StepDefinition & {
-			action:      "noop"
+		failed: #StepDefinition & _templates.edit_failed & {
 			description: "Inference failed to produce a symbol body"
-			terminal: true
-			status:   "failed"
 		}
 	}
 

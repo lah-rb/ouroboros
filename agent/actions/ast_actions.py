@@ -2348,6 +2348,13 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
     failed insertion returns ``inserted=False`` with a diagnostic
     observation; the flow routes that to report_failure.
     """
+    out = await _insert_new_symbol(step_input)
+    if not out.result["inserted"]:
+        out.context_updates["edit_failure"] = out.observations
+    return out
+
+
+async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
     file_path = step_input.context.get("file_path", "") or step_input.params.get(
         "file_path", ""
     )

@@ -511,7 +511,7 @@ project_ops: #FlowDefinition & {
 		build_report_failure: #StepDefinition & {
 			action:      "build_directive_report"
 			description: "Build mechanical report for failed project setup"
-			context: optional: ["files_changed"]
+			context: optional: ["files_changed", "edit_failure"]
 			params: {
 				flow_name: "project_ops"
 				status:    "failed"

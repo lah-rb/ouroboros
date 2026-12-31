@@ -123,7 +123,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed"]
+			publishes: ["files_changed", "edit_failure", "subflow_error"]
 		}
 
 		// ── Modify path (file exists) — read, extract, route ─────
@@ -487,7 +487,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "needed_imports"]
+			publishes: ["files_changed", "edit_summary", "needed_imports", "edit_failure", "subflow_error"]
 		}
 
 		// ── An import a symbol edit asked for ─────────────────────
@@ -603,7 +603,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "headline", "edit_refused"]
+			publishes: ["files_changed", "headline", "edit_refused", "edit_failure", "subflow_error"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -855,7 +855,9 @@ file_ops: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed file operation for goal report"
-			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline", "edit_refused"]
+			// edit_failure / subflow_error: why nothing was written, or the
+			// write flow's own crash. The report says it as it is.
+			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline", "edit_refused", "edit_failure", "subflow_error"]
 			params: {
 				flow_name: "file_ops"
 				status:    "failed"

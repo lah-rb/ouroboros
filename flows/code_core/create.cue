@@ -33,6 +33,7 @@ create: #FlowDefinition & {
 	context_tier: "session_task"
 	returns: {
 		files_changed: {type: "list", from: "context.files_changed", optional: true}
+		edit_failure: {type: "string", from: "context.edit_failure", optional: true}
 	}
 
 	// No projections — receives file_context from parent file_ops via input
@@ -155,7 +156,7 @@ create: #FlowDefinition & {
 		}
 
 		done:   #StepDefinition & _templates.terminal_success
-		failed: #StepDefinition & _templates.terminal_failure
+		failed: #StepDefinition & _templates.edit_failed
 	}
 
 	entry: "select_prompt"
