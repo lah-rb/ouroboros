@@ -15,10 +15,17 @@ import pytest
 import agent.projections as projections
 from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import InferenceResult
 from agent.errors import FlowRuntimeError, MissionParked
 from agent.loop import run_agent
 from agent.models import FlowDefinition
-from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+from agent.persistence.models import (
+    ArchitectureState,
+    GoalRecord,
+    MissionConfig,
+    MissionState,
+    ModuleSpec,
+)
 from agent.runtime import execute_flow
 from tests.conftest import REPO_ROOT, compiled_flows, load_compiled_flow
 
@@ -79,6 +86,51 @@ def test_the_gates_verdict_prompt_lists_the_behaviours_that_passed(control):
     )
     assert "SETTLED WORK — read this BEFORE" in prompts[0]
     assert _SETTLED in prompts[0]
+
+
+def test_the_whole_gate_brings_the_list_to_its_verdict():
+    """The gate from its own first step, its command and its play session
+    included: the list is there at the end, and the rule that sends the judge
+    to it says where it stands. (The rule is in the prompt's fixed head, which
+    said "above" of a list that comes after it.)"""
+    mission = _mission(
+        GoalRecord(description=_SETTLED, type="functional", status="complete")
+    )
+    mission.architecture = ArchitectureState(
+        run_command="python m.py",
+        creation_order=["m.py"],
+        modules=[ModuleSpec(file="m.py", responsibility="r")],
+    )
+    asked = []
+
+    class Effects(MockEffects):
+        async def run_inference(self, prompt, config_overrides=None, **kw):
+            head = (config_overrides or {}).get("static_prefix", "")
+            asked.append(" ".join(f"{head}\n{prompt}".split()))
+            return InferenceResult(text='{"verdict": "pass"}', tokens_generated=9)
+
+    controller = load_compiled_flow("mission_control")
+    end = {"terminal": True, "status": "end", "resolver": None}
+    passed = controller.steps["mark_quality_verified"].model_copy(update=end)
+    result = _execute(
+        controller.model_copy(
+            update={
+                "entry": "dispatch_quality_gate",
+                "steps": {**controller.steps, "mark_quality_verified": passed},
+            }
+        ),
+        {"mission_id": mission.id, "mission": mission},
+        Effects(mission=mission, files={"m.py": "X = 1\n"}),
+        {
+            name: load_compiled_flow(name)
+            for name in ("quality_gate", "run_commands", "run_session")
+        },
+    )
+    assert result.steps_executed[-1] == "mark_quality_verified"
+    assert len(asked) > 1, "the play session's own turns come before the verdict"
+    verdict = asked[-1]
+    rule = verdict.index("check the SETTLED WORK list below")
+    assert rule < verdict.index("SETTLED WORK — read this") < verdict.index(_SETTLED)
 
 
 # ── Every route, one builder ──────────────────────────────────────────
