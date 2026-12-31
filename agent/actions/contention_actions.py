@@ -38,7 +38,7 @@ import logging
 from typing import Any
 
 from agent.models import StepInput, StepOutput
-from agent.persistence.models import NoteRecord, OperatorWarningTag
+from agent.persistence.models import NoteRecord, OperatorWarningTag, ProposalRecord
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,21 @@ async def action_gather_contention(step_input: StepInput) -> StepOutput:
     if pair is None and mission is not None:
         reversal = await _gather_reversal(mission, step_input.effects)
         if reversal is not None:
-            return reversal
+            record, brief = reversal
+            return StepOutput(
+                result={"pending": False, "reversal": True},
+                observations=(
+                    f"Design question: '{record.sentence}' reverses goal "
+                    f"{record.goal_id}"
+                ),
+                context_updates={
+                    "contention_brief": brief,
+                    "contention_pair": {
+                        "proposal": record.id,
+                        "reopened": record.goal_id,
+                    },
+                },
+            )
     if pair is None:
         return StepOutput(
             result={"pending": False},
@@ -333,8 +347,10 @@ async def action_apply_contention_resolution(step_input: StepInput) -> StepOutpu
 # ── a proposal that reverses a goal ───────────────────────────────────
 
 
-async def _gather_reversal(mission: Any, effects: Any) -> StepOutput | None:
-    """The brief on the first held reversal, or None when none is to be ruled on. One
+async def _gather_reversal(
+    mission: Any, effects: Any
+) -> tuple[ProposalRecord, str] | None:
+    """The first held reversal and the brief on it, or None when none is to be ruled on. One
     whose goal no longer stands (an earlier ruling closed it) goes back to be compared
     with the goals that do."""
     from agent.actions.authored_test_actions import authored_test_exhibit
@@ -362,14 +378,7 @@ async def _gather_reversal(mission: Any, effects: Any) -> StepOutput | None:
         session.transcript if from_session else "",
         record.verdict["why"],
     )
-    return StepOutput(
-        result={"pending": False, "reversal": True},
-        observations=f"Design question: '{record.sentence}' reverses goal {goal.id}",
-        context_updates={
-            "contention_brief": brief,
-            "contention_pair": {"proposal": record.id, "reopened": goal.id},
-        },
-    )
+    return record, brief
 
 
 async def action_apply_reversal_ruling(step_input: StepInput) -> StepOutput:

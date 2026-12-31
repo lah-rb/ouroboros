@@ -99,7 +99,7 @@ more: "agreed", being built on `r108-fixes`.
       goal.status = "complete"
   ```
 
-- `_close`, `agent/actions/contention_actions.py:204`
+- `_close`, `agent/actions/contention_actions.py:218`
 
   ```python
   goal.status = "complete"
@@ -353,7 +353,7 @@ the last completion.
 **Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
 three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
-- `_close`, `agent/actions/contention_actions.py:206`
+- `_close`, `agent/actions/contention_actions.py:220`
 
   ```python
   goal.status = "complete"
@@ -415,7 +415,7 @@ no other goal has checks, so it never changed a route in 194 reopenings.
 **Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
 three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
-- `_close`, `agent/actions/contention_actions.py:207`
+- `_close`, `agent/actions/contention_actions.py:221`
 
   ```python
   goal.superseded_by = superseded_by
@@ -609,7 +609,7 @@ with the objective, and `mission reopen` with the new directive. The design pass
 anything added after it read it. A list of entries, each naming its author, removes both. Since goal admission (r108):
 the ruling on a reversal can add to it too, through the function the contention step uses.
 
-- `_add_direction`, `agent/actions/contention_actions.py:217`
+- `_add_direction`, `agent/actions/contention_actions.py:231`
 
   ```python
   )
@@ -666,7 +666,7 @@ required check that no grounding saw.
   goal.acceptance_checks = [authored_check] + demoted
   ```
 
-- `_retire_checks`, `agent/actions/contention_actions.py:179`
+- `_retire_checks`, `agent/actions/contention_actions.py:193`
 
   ```python
   cmd = str(check.get("command") or "")
@@ -831,7 +831,7 @@ goal is filed or reopened; the polish harvest no longer does for a finding it on
       mission.quality_verified = False
   ```
 
-- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:426`
+- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:435`
 
   ```python
   _close(goal, filed.id)
@@ -1420,13 +1420,13 @@ As above.
 
 Three writers, one for each change. A model of what `status` could be.
 
-- `_unreconciled`, `agent/actions/contention_actions.py:134`
+- `_unreconciled`, `agent/actions/contention_actions.py:148`
 
   ```python
   pair.state = "unreconciled"
   ```
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:278`
+- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:292`
 
   ```python
   retired = await _retire_checks(effects, mission, loser, f"goal {winner.id}")
@@ -1449,14 +1449,14 @@ Three writers, one for each change. A model of what `status` could be.
 
 Written with the state.
 
-- `_unreconciled`, `agent/actions/contention_actions.py:135`
+- `_unreconciled`, `agent/actions/contention_actions.py:149`
 
   ```python
   pair.state = "unreconciled"
   pair.decision = why
   ```
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:278`
+- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:292`
 
   ```python
   retired = await _retire_checks(effects, mission, loser, f"goal {winner.id}")
@@ -1788,7 +1788,7 @@ Written with every save and every operation.
               content=check_policy.notes_text(decision.notes),
   ```
 
-- `_unreconciled`, `agent/actions/contention_actions.py:154`
+- `_unreconciled`, `agent/actions/contention_actions.py:168`
 
   ```python
   )
@@ -1798,7 +1798,7 @@ Written with every save and every operation.
           content=message,
   ```
 
-- `_retire_checks`, `agent/actions/contention_actions.py:188`
+- `_retire_checks`, `agent/actions/contention_actions.py:202`
 
   ```python
   goal.acceptance_checks = kept
@@ -1808,7 +1808,7 @@ Written with every save and every operation.
               content=(
   ```
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:306`
+- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:320`
 
   ```python
       outcome = f"unreconciled ({why[:120]})"
@@ -1818,7 +1818,7 @@ Written with every save and every operation.
               content=(
   ```
 
-- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:445`
+- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:454`
 
   ```python
       )
@@ -2286,7 +2286,7 @@ frozen and refuse a state that contradicts itself. The operator's decisions by h
 New with goal admission: says that a directive carries a consumer round's design questions. Its three writers are among
 that field's. One entry an author, as proposed there, would hold both.
 
-- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:439`
+- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:448`
 
   ```python
       direction,
