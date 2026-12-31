@@ -25,7 +25,7 @@ import re
 import pytest
 
 from agent.effects.mock import MockEffects
-from tests.conftest import dispatch_module_fix
+from tests.conftest import bare_mission, dispatch_module_fix
 
 UTIL = '''"""Formatting helpers."""
 
@@ -47,7 +47,7 @@ class _Model(MockEffects):
     is when the line is there), the localization rung names the same line."""
 
     def __init__(self, files, line, localize_scope="module"):
-        super().__init__(files=files)
+        super().__init__(files=files, mission=bare_mission())
         self.line = line
         self.localize_scope = localize_scope
         self.turns: list[str] = []
