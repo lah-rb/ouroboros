@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from agent.actions.diagnosis_session_actions import action_goal_search_gate
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
@@ -66,3 +68,17 @@ def test_a_goal_archived_with_its_marker_left_is_put_right_too(tmp_path):
     assert archive_mission_overflow(str(tmp_path), mission) is True
     assert goal.last_escalation_attempts == 0
     assert archive_mission_overflow(str(tmp_path), mission) is False
+
+
+@pytest.mark.parametrize(
+    "type_, asks_for", [("functional", "behavioural test"), ("quality", "quality gate")]
+)
+def test_the_brief_names_the_goals_type_and_what_would_settle_it(type_, asks_for):
+    goal = GoalRecord(description="Tonics are not wasted.", type=type_)
+    mission = _mission(goal)
+    _fail_and_ask(mission)
+    brief = _fail_and_ask(mission)
+    assert f"Goal ({type_}): Tonics are not wasted." in brief["search_brief"]
+    assert asks_for in brief["expected_outcome"]
+    assert goal.description in brief["expected_outcome"]
+    assert ("behavioural test" in brief["expected_outcome"]) is (type_ == "functional")
