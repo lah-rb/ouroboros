@@ -109,8 +109,6 @@ class MissionConfig(BaseModel):
     # a tier batch's `--functional-survey off` turns it off.
     functional_survey: bool = True
     effects_profile: EffectsProfile = "local"
-    escalation_budget_usd: float | None = None
-    escalation_tokens_used: int = 0
     llmvp_endpoint: str = DEFAULT_LLMVP_ENDPOINT
     # Per-domain inference routing, e.g.
     #   {"curate_remote": {"endpoint": "http://10.0.0.9:8008/graphql",
@@ -1618,13 +1616,6 @@ class AspectSpec(BaseModel):
     description: str = ""
     seed_queries: list[str] = Field(default_factory=list)
     coverage_target: int = 10
-    # Yield tracking for the discovery stop. A fixed round cap either cuts
-    # a productive aspect short or spins a barren one; what actually
-    # matters is whether the LAST round found anything. last_have is the
-    # candidate count when this aspect was last dispatched, dry_rounds the
-    # run of consecutive rounds that added nothing.
-    last_have: int = 0
-    dry_rounds: int = 0
 
     @classmethod
     def from_llm_dict(cls, d: dict) -> "AspectSpec":
