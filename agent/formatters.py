@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from agent.persistence.models import settled_statement
+
 # ══════════════════════════════════════════════════════════════════════
 # Pre-compute formatters
 # ══════════════════════════════════════════════════════════════════════
@@ -339,6 +341,8 @@ def format_existing_goals(params: dict, namespaces: dict) -> str:
         if superseded:
             # closed by the design pass against another goal (reopen_pairs.py)
             status = f"{status}, superseded by {superseded}"
+        elif status == "complete":
+            desc = settled_statement(get_field(g, "origin"), desc)
         lines.append(f"  - [{gtype}, {status}] {desc}")
     return "\n".join(lines)
 
@@ -546,7 +550,7 @@ def format_polish_verified_behaviors(params: dict, namespaces: dict) -> str:
         if status == "complete" and gtype in ("functional", "quality"):
             text = str(desc or "").strip()
             if text:
-                lines.append(f"- {text}")
+                lines.append(f"- {settled_statement(get_field(g, 'origin'), text)}")
     return "\n".join(lines) if lines else "(none verified yet)"
 
 
