@@ -329,7 +329,15 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "polish_entry_not_run",
         ),
     ),
-    ("contention_actions", ("gather_contention", "apply_contention_resolution")),
+    ("admission_actions", ("admit_proposals",)),
+    (
+        "contention_actions",
+        (
+            "gather_contention",
+            "apply_contention_resolution",
+            "apply_reversal_ruling",
+        ),
+    ),
     (
         "mission_actions",
         (

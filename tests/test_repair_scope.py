@@ -21,6 +21,7 @@ from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import MissionConfig, MissionState
 from tests.conftest import ScriptedCommandEffects as _SeqEffects
+from tests._admission_script import then_admitted
 
 
 def _mission(profile="repair", **cfg) -> MissionState:
@@ -65,7 +66,9 @@ async def test_a_decomposed_capability_is_absent_only_outside_a_repair(profile, 
 
     m = _mission(profile)
     fx = MockEffects(mission=m)
-    await action_derive_directive_goals(_si(m, fx, inference_response=_DECOMP))
+    await then_admitted(action_derive_directive_goals)(
+        _si(m, fx, inference_response=_DECOMP)
+    )
     fns = [g for g in m.goals if g.type == "functional"]
     assert len(fns) == 1
     assert fns[0].capability_absent is absent

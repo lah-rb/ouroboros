@@ -7,7 +7,7 @@ import asyncio
 import json
 
 import agent.loop as loop
-from agent.effects.mock import MockEffects
+from tests._admission_script import AdmissionScript
 from agent.errors import MissionParked
 from agent.models import FlowDefinition, FlowResult, StepOutput
 from agent.persistence.models import (
@@ -127,7 +127,7 @@ class Run:
             asyncio.run(
                 loop.run_agent(
                     mission_id=self.mission.id,
-                    effects=MockEffects(mission=self.mission),
+                    effects=AdmissionScript(mission=self.mission),
                     flows_dir=str(REPO_ROOT / "flows"),
                     prompts_dir=str(REPO_ROOT / "prompts"),
                     entry_flow="mission_control",

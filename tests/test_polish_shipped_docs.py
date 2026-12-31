@@ -19,6 +19,7 @@ import pytest
 
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from tests._admission_script import then_admitted
 
 # The arm's README, as it shipped (the workspace's README.md, unchanged since
 # 2026-12-20 23:29).
@@ -256,7 +257,7 @@ def _harvest(mission, triaged) -> None:
     from agent.actions.polish_actions import action_harvest_polish_findings
 
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(
                 context={"mission": mission, "triaged_findings": triaged}, params={}
             )
@@ -441,7 +442,7 @@ def test_a_failed_triage_reaches_the_harvest_and_files_nothing(control):
     m = _mission()
     step = flow.steps["harvest_polish_findings"]
     out = asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             _build_step_input(
                 step, "harvest_polish_findings", flow, {"mission": m, **published}, {}
             )

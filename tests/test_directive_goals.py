@@ -32,6 +32,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
+from tests._admission_script import then_admitted
 
 
 def _mission(directive="Add a boss room behind a puzzle"):
@@ -91,7 +92,7 @@ _RESPONSE = json.dumps(
 @pytest.mark.asyncio
 async def test_appends_without_wiping_existing_goals():
     m = _mission()
-    out = await action_derive_directive_goals(_si(m, _RESPONSE))
+    out = await then_admitted(action_derive_directive_goals)(_si(m, _RESPONSE))
     assert out.result == {
         "goals_derived": True,
         "structural_count": 1,
@@ -109,7 +110,7 @@ async def test_appends_without_wiping_existing_goals():
 @pytest.mark.asyncio
 async def test_structural_vs_functional_split():
     m = _mission()
-    await action_derive_directive_goals(_si(m, _RESPONSE))
+    await then_admitted(action_derive_directive_goals)(_si(m, _RESPONSE))
     new = [g for g in m.goals if g.origin == "directive"]
     struct = [g for g in new if g.type == "structural"]
     func = [g for g in new if g.type == "functional"]
@@ -127,19 +128,19 @@ async def test_structural_vs_functional_split():
 @pytest.mark.asyncio
 async def test_clears_pending_directive():
     m = _mission()
-    await action_derive_directive_goals(_si(m, _RESPONSE))
+    await then_admitted(action_derive_directive_goals)(_si(m, _RESPONSE))
     assert m.pending_directive == ""
 
 
 @pytest.mark.asyncio
 async def test_dedup_on_rerun_is_noop():
     m = _mission()
-    await action_derive_directive_goals(_si(m, _RESPONSE))
+    await then_admitted(action_derive_directive_goals)(_si(m, _RESPONSE))
     n_after_first = len(m.goals)
     n_modules = len(m.architecture.modules)
     # Re-set the directive and run the SAME response again.
     m.pending_directive = "Add a boss room behind a puzzle"
-    out = await action_derive_directive_goals(_si(m, _RESPONSE))
+    out = await then_admitted(action_derive_directive_goals)(_si(m, _RESPONSE))
     assert out.result["structural_count"] == 0
     assert out.result["functional_count"] == 0
     assert len(m.goals) == n_after_first  # nothing re-appended
@@ -155,7 +156,7 @@ async def test_existing_architecture_file_not_replanned():
             "capabilities": [],
         }
     )
-    out = await action_derive_directive_goals(_si(m, resp))
+    out = await then_admitted(action_derive_directive_goals)(_si(m, resp))
     # engine.py is already in the architecture — skipped.
     assert out.result["structural_count"] == 0
     assert len(m.architecture.modules) == 2
@@ -164,7 +165,7 @@ async def test_existing_architecture_file_not_replanned():
 @pytest.mark.asyncio
 async def test_empty_directive_is_noop():
     m = _mission(directive="")
-    out = await action_derive_directive_goals(_si(m, _RESPONSE))
+    out = await then_admitted(action_derive_directive_goals)(_si(m, _RESPONSE))
     assert out.result["goals_derived"] is False
     assert len(m.goals) == 2  # unchanged
 
@@ -173,7 +174,7 @@ async def test_empty_directive_is_noop():
 async def test_undecomposable_directive_still_clears():
     # 0 goals derived must still clear the directive (else it loops in replan).
     m = _mission()
-    out = await action_derive_directive_goals(
+    out = await then_admitted(action_derive_directive_goals)(
         _si(m, json.dumps({"new_files": [], "capabilities": []}))
     )
     assert out.result["goals_derived"] is False
@@ -199,7 +200,7 @@ def _response(*capabilities) -> str:
 async def test_each_capability_takes_its_pass_description():
     m = _mission()
     criteria = "From the guard room the player types `east`; the boss room shows."
-    await action_derive_directive_goals(
+    await then_admitted(action_derive_directive_goals)(
         _si(m, _response(_capability(pass_criteria=criteria)))
     )
     (goal,) = [g for g in m.goals if g.origin == "directive"]
@@ -226,7 +227,9 @@ async def test_a_capability_that_cannot_carry_a_pass_description_is_refused(
     )
     m = _mission()
     with caplog.at_level("WARNING", logger="agent.actions.mission_actions"):
-        out = await action_derive_directive_goals(_si(m, _response(entry, good)))
+        out = await then_admitted(action_derive_directive_goals)(
+            _si(m, _response(entry, good))
+        )
     assert out.result["functional_count"] == 1
     assert [
         g.description.split("\n")[0] for g in m.goals if g.origin == "directive"
@@ -247,7 +250,9 @@ async def test_a_capability_without_a_pass_description_is_filed(
     m = _mission()
     m.config.task_profile = profile
     with caplog.at_level("WARNING", logger="agent.actions.mission_actions"):
-        await action_derive_directive_goals(_si(m, _response(_capability())))
+        await then_admitted(action_derive_directive_goals)(
+            _si(m, _response(_capability()))
+        )
     (goal,) = [g for g in m.goals if g.origin == "directive"]
     assert goal.pass_criteria == ""
     assert warned == any(
@@ -291,7 +296,7 @@ async def test_the_planners_example_is_a_reply_the_reader_takes():
     start = prompt.index("```json\n", prompt.index("CORRECT")) + len("```json\n")
     example = prompt[start : prompt.index("\n```", start)]
     m = _mission()
-    await action_derive_directive_goals(_si(m, example))
+    await then_admitted(action_derive_directive_goals)(_si(m, example))
     capabilities = json.loads(example)["capabilities"]
     taken = [g.pass_criteria for g in m.goals if g.origin == "directive"]
     assert taken == [c["pass_criteria"] for c in capabilities]
@@ -311,7 +316,7 @@ def test_a_polish_design_finding_reaches_the_planner_with_its_pass_description()
         "In the session `east` from the guard room answered 'You can't go that way.'"
     )
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(
                 context={
                     "mission": m,

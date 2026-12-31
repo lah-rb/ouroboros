@@ -26,6 +26,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from tests.conftest import quality_gate_result as _qg
+from tests._admission_script import then_admitted
 
 
 def _mission(goals=None) -> MissionState:
@@ -56,7 +57,7 @@ async def test_harvest_creates_one_goal_per_finding_classified():
         {"issue": "use command has no effect", "class": "functional"},
         {"issue": "'are here' should be 'is here'", "class": "quality"},
     )
-    out = await action_harvest_quality_findings(_si(m, **qr))
+    out = await then_admitted(action_harvest_quality_findings)(_si(m, **qr))
     assert out.result.get("harvested") is True
     types = {g.type for g in m.goals if g.origin == "quality_gate"}
     assert types == {"functional", "quality"}
@@ -75,7 +76,7 @@ async def test_harvest_reopens_completed_goal_on_recurring_finding():
         finding_signature=sig,
     )
     m = _mission([done])
-    out = await action_harvest_quality_findings(
+    out = await then_admitted(action_harvest_quality_findings)(
         _si(m, **_qg({"issue": "use has no effect", "class": "functional"}))
     )
     assert out.result.get("harvested") is True
@@ -94,7 +95,7 @@ async def test_harvest_skips_in_flight_goal():
         finding_signature=sig,
     )
     m = _mission([inflight])
-    await action_harvest_quality_findings(
+    await then_admitted(action_harvest_quality_findings)(
         _si(m, **_qg({"issue": "x", "class": "quality"}))
     )
     assert len(m.goals) == 1  # not recreated
@@ -111,7 +112,7 @@ async def test_harvest_no_findings_files_the_failure_instead_of_finalizing():
     failed the gate at parse_dep_result and the mission completed in the same
     cycle. See tests/test_failed_gate_blocks_completion.py."""
     m = _mission()
-    out = await action_harvest_quality_findings(
+    out = await then_admitted(action_harvest_quality_findings)(
         _si(m, quality_results={"fix_tasks": []})
     )
     assert out.result.get("done") is False

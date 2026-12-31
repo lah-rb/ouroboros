@@ -226,8 +226,8 @@ def load_cases(agent_dir: Path) -> list[Case]:
         filed[goal_id] = Filed(
             by=goal.origin,
             at=at.isoformat(),
-            round=round_.number if from_round else 0,
-            finding=_finding_of(goal, round_),
+            round=round_.number if from_round else None,
+            finding=_finding_of(goal, round_) or None,
         )
         born[goal_id] = goal = goal.model_copy(update={"filed": filed[goal_id]})
         if goal.origin == "design":

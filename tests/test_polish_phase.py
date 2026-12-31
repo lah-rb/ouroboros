@@ -16,6 +16,7 @@ import pytest
 from agent.flow_sets import FLOW_SETS, PHASE_RANKS, evaluate_phases
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+from tests._admission_script import then_admitted
 
 CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
@@ -115,13 +116,13 @@ def test_harvest_books_the_entry_even_with_no_findings():
     m = _mission(top_phase="polish")
     m.quality_verified = True
     out = asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "polish_findings": "[]"}, params={})
         )
     )
     assert m.polish_entries == 1
     assert m.quality_verified is True, "no findings must not force a re-gate"
-    assert out.result["created"] == 0
+    assert out.result["proposed"] == 0
 
 
 def test_harvest_lands_functional_goals_and_forces_a_re_gate():
@@ -146,7 +147,7 @@ def test_harvest_lands_functional_goals_and_forces_a_re_gate():
         },
     ]
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
@@ -165,14 +166,14 @@ def test_a_repeated_finding_reopens_rather_than_duplicating():
     m = _mission(top_phase="polish", polish_max_entries=2)
     triaged = [{"description": "the help text mentions saving", "route": "fix"}]
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
     for g in m.goals:
         g.status = "complete"
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
@@ -318,7 +319,7 @@ def test_design_findings_become_a_directive_not_goals():
         },
     ]
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )
@@ -350,7 +351,7 @@ def test_a_design_finding_is_not_re_routed_on_a_later_entry():
     for _ in range(2):
         m.pending_directive = ""  # replan consumed it between entries
         asyncio.run(
-            action_harvest_polish_findings(
+            then_admitted(action_harvest_polish_findings)(
                 StepInput(
                     context={"mission": m, "triaged_findings": triaged}, params={}
                 )
@@ -379,7 +380,7 @@ def test_findings_without_a_triage_verdict_file_nothing_and_warn_the_operator():
         '[{"description": "the help text never mentions save", "class": "functional"}]'
     )
     out = asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "polish_findings": findings}, params={})
         )
     )
@@ -424,7 +425,7 @@ def test_a_failed_triage_files_nothing_and_says_why(caplog):
     )
     with caplog.at_level(logging.ERROR):
         asyncio.run(
-            action_harvest_polish_findings(
+            then_admitted(action_harvest_polish_findings)(
                 StepInput(
                     context={
                         "mission": m,
@@ -465,7 +466,7 @@ def _harvest(m, triaged) -> None:
     from agent.actions.polish_actions import action_harvest_polish_findings
 
     asyncio.run(
-        action_harvest_polish_findings(
+        then_admitted(action_harvest_polish_findings)(
             StepInput(context={"mission": m, "triaged_findings": triaged}, params={})
         )
     )

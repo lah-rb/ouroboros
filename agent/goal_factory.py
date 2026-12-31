@@ -133,9 +133,9 @@ def _validate(description: str, origin: str, finding_signature: str) -> str:
     return text
 
 
-def _filed(origin: str, round: int, finding: str) -> Filed:
+def _filed(origin: str, round: int | None, finding: str | None) -> Filed:
     """The goal's provenance (GoalRecord.filed), stamped as it is made."""
-    return Filed(by=origin, at=_now_iso(), round=round, finding=finding.strip())
+    return Filed(by=origin, at=_now_iso(), round=round, finding=finding)
 
 
 def functional_goal(
@@ -150,8 +150,8 @@ def functional_goal(
     capability_absent: bool = False,
     pass_criteria: str = "",
     docs_remedy: bool = False,
-    round: int = 0,
-    finding: str = "",
+    round: int | None = None,
+    finding: str | None = None,
 ) -> GoalRecord:
     """A user-facing behaviour to verify (or, capability_absent, to build).
 
@@ -194,8 +194,8 @@ def quality_goal(
     associated_files: list[str] | None = None,
     repro_commands: list[str] | None = None,
     verification_evidence: str = "",
-    round: int = 0,
-    finding: str = "",
+    round: int | None = None,
+    finding: str | None = None,
 ) -> GoalRecord:
     """A matter of feel, wording or polish — completes on patch, no interact
     re-test, so it never carries an interaction_mode."""
@@ -219,8 +219,8 @@ def structural_goal(
     associated_files: list[str],
     origin: str = "design",
     finding_signature: str = "",
-    round: int = 0,
-    finding: str = "",
+    round: int | None = None,
+    finding: str | None = None,
 ) -> GoalRecord:
     """A file/module deliverable. Files are REQUIRED: the structural gate,
     the sibling-constraint context and the fix-target resolution all key on

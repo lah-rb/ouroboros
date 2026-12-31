@@ -21,7 +21,7 @@ from agent.goal_admission.obligations import CarriedOut
 from agent.persistence.models import MissionState, Proposal, ProposalRecord, _now_iso
 
 
-class Entry(str, Enum):
+class ProposalEntry(str, Enum):
     """What became of an attempt to propose."""
 
     PROPOSED = "proposed"
@@ -33,7 +33,7 @@ class Entry(str, Enum):
 
 def propose(
     mission: MissionState, proposal: Proposal, *, absent: bool = False
-) -> Entry:
+) -> ProposalEntry:
     """Enter a proposal, to be decided by the admission step. ``absent``: its proposer
     takes the behaviour to be missing from the program."""
     earlier = [r for r in mission.proposals if r.signature == proposal.signature]
@@ -41,9 +41,9 @@ def propose(
     if earlier:
         last = earlier[-1]
         if last.state in ("waiting", "held"):
-            return Entry.IN_FLIGHT
+            return ProposalEntry.IN_FLIGHT
         if last.state in ("declined", "undecided"):
-            return Entry.RULED
+            return ProposalEntry.RULED
         repeats = last.goal_id
     mission.proposals.append(
         ProposalRecord(
@@ -57,7 +57,7 @@ def propose(
             repeats=repeats,
         )
     )
-    return Entry.PROPOSED
+    return ProposalEntry.PROPOSED
 
 
 def waiting(mission: MissionState) -> list[ProposalRecord]:
@@ -89,6 +89,13 @@ def settle(
 def fail(mission: MissionState, record: ProposalRecord, why: str) -> ProposalRecord:
     """Enter why a proposal could not be decided. It goes on waiting."""
     return _replace(mission, record, fault=why)
+
+
+def compare_again(mission: MissionState, record: ProposalRecord) -> ProposalRecord:
+    """Take a reversal back to waiting: the goal it was held against stands no more."""
+    return _replace(
+        mission, record, state="waiting", verdict=None, goal_id="", decided_at=""
+    )
 
 
 def rule(

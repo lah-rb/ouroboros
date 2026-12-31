@@ -103,8 +103,19 @@ flow_sets: auto: {
 // The code pipeline's phase rules: code_core and the three contract_swarm
 // arms run them (one controller body, flows/shared/mission_control_body.cue).
 _code_pipeline_phases: [
+	// Goals proposed by the polish harvest, the directive planner or the
+	// quality harvest, not yet compared with the goals there are
+	// (agent/goal_admission/). First: nothing is planned, worked or gated
+	// while it is unknown what they are, and a mission that parked or died
+	// with some waiting comes back to them before anything else.
+	{
+		kind:        "attr_truthy"
+		phase:       "admission"
+		flag:        "proposals_waiting"
+		observation: "Proposed goals wait to be compared with the goals there are"
+	},
 	// Brownfield re-entry: a directive added on reopen must be decomposed
-	// into goals before anything else. First so it intercepts a
+	// into goals before anything else. Early so it intercepts a
 	// reopened-and-complete mission (which would otherwise route straight to
 	// the quality gate). Cleared by action_derive_directive_goals, after
 	// which this falls through.
@@ -117,14 +128,15 @@ _code_pipeline_phases: [
 	// Two goals that reopen each other (agent/reopen_pairs.py): the
 	// regression sweep held the pair at REOPEN_PAIR_TRIGGER reopens, and the
 	// two are one design question the design pass (replan) answers before
-	// either is worked again. Unranked, like replan: a held question blocks
+	// either is worked again. A proposal that reverses a goal is one too.
+	// Unranked, like replan: a held question blocks
 	// nothing else, and every reply moves the pair out of "held", so it
 	// fires once per pair.
 	{
 		kind:        "attr_truthy"
 		phase:       "contention"
 		flag:        "contention_pending"
-		observation: "Two goals keep reopening each other — one design question before either is worked again"
+		observation: "Two goals, or a goal and a proposal, contradict each other — one design question first"
 	},
 	// Cross-goal regression suite (bidirectional): after an edit lands, run
 	// every completed goal's acceptance checks (auto-reopen on a break) AND

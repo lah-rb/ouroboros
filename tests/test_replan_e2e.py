@@ -28,6 +28,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
+from tests._admission_script import then_admitted
 
 
 def _si(mission, **ctx) -> StepInput:
@@ -76,7 +77,9 @@ async def test_replan_handoff_phase_to_planner_to_sweep():
             ],
         }
     )
-    await action_derive_directive_goals(_si(m, inference_response=response))
+    await then_admitted(action_derive_directive_goals)(
+        _si(m, inference_response=response)
+    )
     assert m.pending_directive == ""  # consumed -> replan won't re-fire
     assert m.architecture.has_file("boss.py")
 

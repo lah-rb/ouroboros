@@ -24,11 +24,17 @@ from agent.markdown_fence import extract_fenced_blocks
 from agent.models import StepInput, StepOutput
 from agent.goal_factory import (
     PASS_CRITERIA_KEY,
-    functional_goal,
     pass_criteria_of,
-    quality_goal,
 )
-from agent.persistence.models import NoteRecord, OperatorWarningTag, goal_statement
+from agent.goal_admission import ledger
+from agent.persistence.models import (
+    ConsumerSession,
+    NoteRecord,
+    OperatorWarningTag,
+    Proposal,
+    _now_iso,
+    goal_statement,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -365,8 +371,16 @@ def _findings(raw: Any) -> list[dict]:
     return _findings_reply(raw)[0] or []
 
 
+def _words_of(finding: dict) -> str:
+    return str(finding.get("description") or finding.get("finding") or "").strip()
+
+
 async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
-    """Turn the consumer's experience into goals and book the entry.
+    """Propose goals from the consumer's experience and book the entry.
+
+    A finding whose signature a goal carries reopens that goal. Any other is entered on
+    the ledger of proposals with the round, the person's own words and their session
+    kept for the admission step, in the save that books the entry.
 
     THE ENTRY IS BOOKED EITHER WAY. A consumer who wanted nothing changed is a
     real observation, not a failed run — booking only on findings would let an
@@ -413,11 +427,17 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         if getattr(g, "finding_signature", "")
     }
 
-    created = reopened = skipped = 0
-    for finding in findings:
-        text = str(finding.get("description") or finding.get("finding") or "").strip()
+    entry = mission.polish_entries + 1
+    # Triage answers finding for finding, in the order it was given them; when it did
+    # not, whose words a goal comes from is not guessed.
+    in_order = len(blind) == len(findings)
+    asked_for: list[str] = []  # what went to the design pass, as it was reported
+    proposed = reopened = skipped = 0
+    for position, finding in enumerate(findings):
+        text = _words_of(finding)
         if not text:
             continue
+        reported = (_words_of(blind[position]) if in_order else "") or None
         sig = "polish:" + (_quality_finding_signature(finding) or text.lower()[:120])
         # "quality" only when the consumer's complaint has no clean interact
         # re-test (a matter of taste or wording); everything else is ordinary
@@ -448,6 +468,7 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
             if sig not in designed:
                 designed.append(sig)
                 directives.append(goal_statement(text, criteria))
+                asked_for.append(reported or text)
             else:
                 skipped += 1
             continue
@@ -469,31 +490,30 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
             else:
                 skipped += 1
             continue
-        # Through the factory: functional polish goals now carry
-        # interaction_mode="exploratory" like their quality_gate siblings —
-        # behaviour-identical at every read site (only "deterministic" is
-        # ever tested) but no longer a creation-site divergence.
-        if cls == "functional":
-            goal = functional_goal(
+        # Not filed here: the admission step compares it with the goals first.
+        found = ledger.propose(
+            mission,
+            Proposal(
                 description=text,
+                type=cls,
                 origin="polish_gate",
-                finding_signature=sig,
+                signature=sig,
+                at=_now_iso(),
+                round=entry,
+                finding=reported,
                 pass_criteria=criteria,
-                docs_remedy=docs,
-            )
+                docs_remedy=docs and cls == "functional",
+            ),
+        )
+        if found is ledger.ProposalEntry.PROPOSED:
+            proposed += 1
         else:
-            goal = quality_goal(
-                description=text, origin="polish_gate", finding_signature=sig
-            )
-        mission.goals.append(goal)
-        existing[sig] = goal
-        created += 1
+            skipped += 1
 
     if directives:
-        # replan is FIRST in CODE_CORE_PHASES, so this is decomposed before
-        # any other work is dispatched, and it appends goals rather than
-        # replacing them. action_derive_directive_goals clears the directive,
-        # so each of these decomposes exactly once.
+        # Decomposed by replan before any other work is dispatched, after this
+        # round's proposals are admitted. action_derive_directive_goals clears
+        # the directive, so each of these decomposes exactly once.
         joined = "\n".join(f"- {d}" for d in directives)
         prior_directive = str(getattr(mission, "pending_directive", "") or "").strip()
         preamble = (
@@ -509,20 +529,30 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
             if prior_directive
             else f"{preamble}\n{joined}"
         )
+        mission.pending_directive_round = entry
     mission.polish_designed = designed
 
-    mission.polish_entries = int(getattr(mission, "polish_entries", 0) or 0) + 1
-    landed = created + reopened + len(directives)
+    mission.polish_entries = entry
+    landed = reopened + len(directives)
     if landed:
-        # Nothing a consumer asked for ships without the gate re-passing.
+        # Nothing a consumer asked for ships without the gate re-passing. (A
+        # proposal that becomes work clears it when it is admitted.)
         mission.quality_verified = False
+    if proposed or directives:
+        mission.consumer_session = ConsumerSession(
+            round=entry,
+            transcript=str(step_input.context.get("terminal_output") or "").strip(),
+            designed=asked_for,
+        )
+    if step_input.effects:
+        await step_input.effects.save_mission(mission)
 
     allowed = int(
         getattr(getattr(mission, "config", None), "polish_max_entries", 1) or 1
     )
     return StepOutput(
         result={
-            "created": created,
+            "proposed": proposed,
             "reopened": reopened,
             "designed": len(directives),
             "entry": mission.polish_entries,
@@ -530,11 +560,11 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
         observations=(
             f"Polish entry {mission.polish_entries}/{allowed}: "
             + (
-                f"{created} new + {reopened} reopened goal(s)"
+                f"{proposed} proposed + {reopened} reopened goal(s)"
                 f"{f', {len(directives)} to design' if directives else ''}"
                 f"{f', {skipped} already open' if skipped else ''}"
-                " — quality_verified cleared for re-gate"
-                if landed
+                f"{' — quality_verified cleared for re-gate' if landed else ''}"
+                if landed or proposed or skipped
                 else "the consumer asked for no changes"
             )
         ),
@@ -562,9 +592,7 @@ def _triage_failed(mission: Any, failure: str, blind: list[dict]) -> StepOutput:
     is left as it is, so a later entry runs a fresh consumer session when
     the budget allows."""
     listed = "\n".join(
-        f"- ({f.get('class') or 'functional'}) "
-        f"{str(f.get('description') or f.get('finding') or '').strip()}"
-        for f in blind
+        f"- ({f.get('class') or 'functional'}) " f"{_words_of(f)}" for f in blind
     )
     message = (
         f"Polish entry: triage failed ({failure}); none of the "
@@ -581,7 +609,7 @@ def _triage_failed(mission: Any, failure: str, blind: list[dict]) -> StepOutput:
     mission.polish_entries = int(getattr(mission, "polish_entries", 0) or 0) + 1
     return StepOutput(
         result={
-            "created": 0,
+            "proposed": 0,
             "reopened": 0,
             "designed": 0,
             "entry": mission.polish_entries,
@@ -675,7 +703,7 @@ async def action_route_polish_findings(step_input: StepInput) -> StepOutput:
         )
     routed: list[dict] = []
     for finding in findings:
-        text = str(finding.get("description") or finding.get("finding") or "").strip()
+        text = _words_of(finding)
         if not text:
             continue
         route = str(finding.get("route", "") or "").strip().lower()

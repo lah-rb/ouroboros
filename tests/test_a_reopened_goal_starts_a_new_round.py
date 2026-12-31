@@ -34,6 +34,7 @@ from agent.persistence.models import (
 )
 from tests._gate_run import Run
 from tests.conftest import iter_archive
+from tests._admission_script import then_admitted
 
 
 @pytest.mark.parametrize("cls", ["quality", "functional"])
@@ -162,7 +163,7 @@ def test_a_polish_finding_reported_again_is_worked_again(tmp_path):
             },
             effects=MockEffects(mission=mission),
         )
-        asyncio.run(action_harvest_polish_findings(si))
+        asyncio.run(then_admitted(action_harvest_polish_findings)(si))
 
     harvest()
     goal = mission.goals[-1]

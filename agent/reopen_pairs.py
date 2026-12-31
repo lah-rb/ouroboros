@@ -138,7 +138,7 @@ def _check_line(check: dict) -> str:
     return f"  - [{armed}, {kind}] {name + ': ' if name else ''}{check.get('command')}"
 
 
-def _goal_block(goal: Any, role: str, exhibit: str) -> str:
+def goal_block(goal: Any, role: str, exhibit: str) -> str:
     checks = goal.acceptance_checks or []
     reports = [
         f"  - {r.flow} ({r.status}): {(r.headline or r.summary or '')[:160]}"
@@ -183,12 +183,12 @@ def contention_brief(mission: Any, pair: Any, exhibits: dict[str, str]) -> str:
         )
     return "\n\n".join(
         [
-            _goal_block(
+            goal_block(
                 trigger,
                 "the goal whose work kept reopening the other",
                 exhibits.get(trigger.id, ""),
             ),
-            _goal_block(
+            goal_block(
                 victim, "the goal that kept being reopened", exhibits.get(victim.id, "")
             ),
             f"THE BOUNCE: work on goal {trigger.id} has reopened goal {victim.id} "

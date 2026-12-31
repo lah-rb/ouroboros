@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from agent.goal_admission import ledger
 from agent.goal_admission.contract import AddCriteria, New, Reverses, Same
-from agent.goal_admission.ledger import Entry
+from agent.goal_admission.ledger import ProposalEntry
 from agent.goal_admission.obligations import Action, CarriedOut
 from agent.goal_factory import functional_goal
 from agent.persistence.models import MissionState, Proposal, ProposalRecord
@@ -50,7 +50,7 @@ def decided(m, verdict, action):
 def test_a_proposal_waits_until_it_is_decided():
     m = mission()
     assert not m.proposals_waiting
-    assert ledger.propose(m, proposal(), absent=True) is Entry.PROPOSED
+    assert ledger.propose(m, proposal(), absent=True) is ProposalEntry.PROPOSED
     assert m.proposals_waiting
     (record,) = ledger.waiting(m)
     assert record.absent and record.proposal == proposal()
@@ -75,7 +75,7 @@ def test_the_record_keeps_the_verdict_and_lets_the_proposal_go():
 def test_a_waiting_proposal_is_not_recorded_twice():
     m = mission()
     ledger.propose(m, proposal())
-    assert ledger.propose(m, proposal()) is Entry.IN_FLIGHT
+    assert ledger.propose(m, proposal()) is ProposalEntry.IN_FLIGHT
     assert len(m.proposals) == 1
 
 
@@ -88,7 +88,7 @@ def test_a_finding_reported_again_is_known_for_the_goal_it_was_matched_to(
     m = mission()
     ledger.propose(m, proposal())
     decided(m, verdict, action)
-    assert ledger.propose(m, proposal()) is Entry.PROPOSED
+    assert ledger.propose(m, proposal()) is ProposalEntry.PROPOSED
     (again,) = ledger.waiting(m)
     assert again.repeats == GOAL.id
 
@@ -100,11 +100,11 @@ def test_a_reversal_is_held_until_it_is_ruled_and_not_asked_about_again():
     assert (held.state, held.goal_id) == ("held", GOAL.id)
     assert held.proposal == proposal(), "the ruling still needs it"
     assert ledger.held(m) == held and m.contention_pending
-    assert ledger.propose(m, proposal()) is Entry.IN_FLIGHT
+    assert ledger.propose(m, proposal()) is ProposalEntry.IN_FLIGHT
     ruled = ledger.rule(m, held, "declined", "the unit stays")
     assert (ruled.state, ruled.ruling) == ("declined", "the unit stays")
     assert ledger.held(m) is None and not m.contention_pending
-    assert ledger.propose(m, proposal()) is Entry.RULED
+    assert ledger.propose(m, proposal()) is ProposalEntry.RULED
     assert len(m.proposals) == 1
 
 

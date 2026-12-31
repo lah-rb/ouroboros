@@ -25,6 +25,11 @@ dispatches them, the phase ladder does not count them, the sweep does not
 reopen them against each other) and the operator is warned in `mission
 status` with what each goal's checks demand. It is not asked again: a pair
 leaves "held" on every reply, so the design phase cannot loop.
+
+A PROPOSED GOAL THAT REVERSES A GOAL comes here too (goal admission held it on
+mission.proposals): the same gather step, then a question and a ruling of its own
+(rule_on_reversal, apply_reversal_ruling), since nothing has bounced and only one
+of the two is built.
 """
 
 from __future__ import annotations
@@ -62,6 +67,10 @@ async def action_gather_contention(step_input: StepInput) -> StepOutput:
 
     mission = step_input.context.get("mission")
     pair = pending_pair(mission) if mission is not None else None
+    if pair is None and mission is not None:
+        reversal = await _gather_reversal(mission, step_input.effects)
+        if reversal is not None:
+            return reversal
     if pair is None:
         return StepOutput(
             result={"pending": False},
@@ -198,6 +207,16 @@ def _close(goal: Any, superseded_by: str) -> None:
     goal.regression_check_failed = False
 
 
+def _add_direction(mission: Any, why: str, direction: str) -> None:
+    """Hand the planner a behaviour the design pass decided on."""
+    entry = (
+        f"{why}Decompose it into goals against the existing architecture:\n"
+        f"- {direction}"
+    )
+    prior = str(mission.pending_directive or "").strip()
+    mission.pending_directive = f"{prior}\n\n{entry}" if prior else entry
+
+
 async def action_apply_contention_resolution(step_input: StepInput) -> StepOutput:
     """Carry out the design pass's decision on the held pair.
 
@@ -266,14 +285,12 @@ async def action_apply_contention_resolution(step_input: StepInput) -> StepOutpu
         for goal in (trigger, victim):
             retired += await _retire_checks(effects, mission, goal, "a new direction")
             _close(goal, "directive")
-        entry = (
+        _add_direction(
+            mission,
             "Two goals kept reopening each other and the design pass decided "
-            f"what the product does instead: {decision}\n"
-            "Decompose it into goals against the existing architecture:\n"
-            f"- {direction}"
+            f"what the product does instead: {decision}\n",
+            direction,
         )
-        prior = str(mission.pending_directive or "").strip()
-        mission.pending_directive = f"{prior}\n\n{entry}" if prior else entry
         pair.state, pair.governing, pair.decision = "resolved", "directive", decision
         outcome = "neither governs; both closed, a directive for the planner"
     else:
@@ -309,5 +326,130 @@ async def action_apply_contention_resolution(step_input: StepInput) -> StepOutpu
             "more_pending": pending_pair(mission) is not None,
         },
         observations=f"Design question {trigger.id}/{victim.id}: {outcome}",
+        context_updates={"mission": mission},
+    )
+
+
+# ── a proposal that reverses a goal ───────────────────────────────────
+
+
+async def _gather_reversal(mission: Any, effects: Any) -> StepOutput | None:
+    """The brief on the first held reversal, or None when none is to be ruled on. One
+    whose goal no longer stands (an earlier ruling closed it) goes back to be compared
+    with the goals that do."""
+    from agent.actions.authored_test_actions import authored_test_exhibit
+    from agent.goal_admission import ledger
+    from agent.goal_admission.proposal import nameable
+    from agent.goal_admission.view import reversal_brief
+
+    while (record := ledger.held(mission)) is not None:
+        goal = next((g for g in mission.goals if g.id == record.goal_id), None)
+        if goal is not None and nameable([goal]):
+            break
+        ledger.compare_again(mission, record)
+        await effects.save_mission(mission)
+    else:
+        return None
+    exhibit = ""
+    if goal.authored_test:
+        exhibit = await authored_test_exhibit(effects, goal, "")
+    session = mission.consumer_session
+    from_session = session is not None and session.round == record.proposal.round
+    brief = reversal_brief(
+        goal,
+        exhibit,
+        record.proposal,
+        session.transcript if from_session else "",
+        record.verdict["why"],
+    )
+    return StepOutput(
+        result={"pending": False, "reversal": True},
+        observations=f"Design question: '{record.sentence}' reverses goal {goal.id}",
+        context_updates={
+            "contention_brief": brief,
+            "contention_pair": {"proposal": record.id, "reopened": goal.id},
+        },
+    )
+
+
+async def action_apply_reversal_ruling(step_input: StepInput) -> StepOutput:
+    """Carry out the design pass's ruling on a proposal that reverses a goal
+    (prompts/replan/rule_on_reversal.yaml, typed in goal_admission/contract.py):
+
+    - proposal: it is filed; the goal is closed as superseded by it, its required
+      checks retired.
+    - goal: nothing changes and the proposal is declined.
+    - neither: the goal is closed and its checks retired, the proposal declined, and
+      the direction goes to the planner in this same replan visit.
+    - undecided, or a reply that is none of these: the goal stands, the proposal is not
+      built, and the operator is told. It is not asked again.
+
+    Context: mission, contention_pair, inference_response.  Publishes: mission.
+    """
+    from agent.actions.admission_actions import satisfy_gate_left_with_nothing
+    from agent.goal_admission import contract, ledger, obligations
+    from agent.persistence.models import goal_statement
+
+    effects = step_input.effects
+    mission = step_input.context["mission"]
+    ids = step_input.context["contention_pair"]
+    record = next(r for r in mission.proposals if r.id == ids["proposal"])
+    goal = next(g for g in mission.goals if g.id == ids["reopened"])
+    try:
+        text = str(step_input.context.get("inference_response") or "")
+        ruling = contract.read_ruling(text)
+    except contract.ReplyRefused as e:
+        why = f"its reply could not be used: {e}"
+        ruling = contract.Undecided(governs="undecided", why=why)
+
+    retired = 0
+    if isinstance(ruling, contract.Undecided):
+        said = ruling.why
+        ledger.rule(mission, record, "undecided", said)
+        message = (
+            f"A proposed goal reverses a goal and the design pass could not decide "
+            f"between them ({said}). The goal stands and the proposal is not built, "
+            f"until the operator decides.\n"
+            f"- goal {goal.id} '{goal.description[:120]}'; its checks demand:\n"
+            f"{_checks_demand(goal)}\n"
+            f"- proposed: '{record.sentence}'"
+        )
+        logger.error("contention: %s", message.splitlines()[0])
+        tags = [_CONTESTED_TAG, goal.id, record.id]
+    else:
+        said = ruling.decision
+        filed = obligations.release(mission, record.proposal, ruling)
+        if filed is not None:
+            retired = await _retire_checks(effects, mission, goal, f"goal {filed.id}")
+            _close(goal, filed.id)
+            ledger.rule(mission, record, "filed", said, goal_id=filed.id)
+            mission.quality_verified = False
+        else:
+            ledger.rule(mission, record, "declined", said)
+        if isinstance(ruling, contract.ForNeither):
+            retired = await _retire_checks(effects, mission, goal, "a new direction")
+            _close(goal, "directive")
+            direction = goal_statement(ruling.direction, ruling.pass_criteria)
+            _add_direction(
+                mission,
+                "A proposed goal wanted the opposite of a goal the program had, and "
+                f"the design pass decided what the product does instead: {said}\n",
+                direction,
+            )
+            mission.pending_directive_round = record.proposal.round
+        message = (
+            f"contention resolved between goal {goal.id} and the proposal "
+            f"'{record.sentence}': {ruling.governs} governs. {said}"
+        )
+        tags = ["contention", "resolved", goal.id, record.id]
+    mission.notes.append(
+        NoteRecord(content=message, category="general", tags=tags, source_flow="replan")
+    )
+    if record.origin == "quality_gate":
+        satisfy_gate_left_with_nothing(mission)
+    await effects.save_mission(mission)
+    return StepOutput(
+        result={"governs": ruling.governs, "retired": retired},
+        observations=f"Design question on '{record.sentence}': {ruling.governs}",
         context_updates={"mission": mission},
     )

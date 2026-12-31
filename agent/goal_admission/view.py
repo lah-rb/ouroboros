@@ -19,6 +19,7 @@ from agent.flow_facts import flow_role
 from agent.goal_admission.proposal import nameable
 from agent.goal_wording import Standing, headline, standing
 from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
+from agent.reopen_pairs import goal_block
 
 NOT_ON_RECORD = "not on record"
 PROBED = (
@@ -33,7 +34,7 @@ _QUOTED = re.compile(r"`([^`\n]+)`")
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
 
 
-def made_by(origin: str, round_: int, at: str) -> str:
+def made_by(origin: str, round_: int | None, at: str) -> str:
     """The step that filed a goal or proposes one, as a model or a tester reads it."""
     session = f"consumer session, round {round_}"
     if origin == "polish_gate" and round_:
@@ -187,5 +188,23 @@ def evidence(p: Proposal, session: str = "") -> str:
             "",
             "Their whole session, what they typed after `>`:",
             session.strip(),
+        ]
+    )
+
+
+def reversal_brief(
+    goal: GoalRecord, exhibit: str, p: Proposal, session: str, why: str
+) -> str:
+    """The question the design pass is asked about a proposal that reverses a goal.
+    ``exhibit``: the source of the goal's authored test, when it has one."""
+    filed = goal.filed and made_by(goal.filed.by, goal.filed.round, goal.filed.at)
+    return "\n\n".join(
+        [
+            goal_block(goal, "the goal the project has", exhibit),
+            f"It was filed by: {filed or NOT_ON_RECORD}\n"
+            f"The finding it came from: {_finding(goal)}",
+            f"THE PROPOSAL, for which nothing is built:\n{proposal(p)}",
+            f"The evidence that came with the proposal:\n{evidence(p, session)}",
+            f"WHY BOTH CANNOT HOLD: {why}",
         ]
     )

@@ -35,6 +35,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from tests.conftest import quality_gate_result as _qg
+from tests._admission_script import then_admitted
 
 
 def _mission(goals=None) -> MissionState:
@@ -95,7 +96,7 @@ async def test_harvest_dedups_rephrased_defect_into_one_goal():
     """The acute bug: 5 rephrasings of one crash must yield ONE goal, not 5."""
     m = _mission()
     for v in _SENTINEL_VARIANTS:
-        await action_harvest_quality_findings(
+        await then_admitted(action_harvest_quality_findings)(
             _si(m, **_qg({"issue": v, "class": "functional"}))
         )
         # each round, all prior goals are still incomplete (being worked), so the
@@ -226,7 +227,7 @@ def _verified_task(issue: str, repro: list, evidence: str = "use printed nothing
 @pytest.mark.asyncio
 async def test_harvest_stores_repro_and_evidence_on_created_goal():
     m = _mission()
-    await action_harvest_quality_findings(
+    await then_admitted(action_harvest_quality_findings)(
         _si(m, **_qg(_verified_task("`use` has no effect", ["take map", "use map"])))
     )
     (g,) = [x for x in m.goals if x.origin == "quality_gate"]
@@ -237,13 +238,13 @@ async def test_harvest_stores_repro_and_evidence_on_created_goal():
 @pytest.mark.asyncio
 async def test_harvest_reopen_refreshes_repro_from_fresh_probe():
     m = _mission()
-    await action_harvest_quality_findings(
+    await then_admitted(action_harvest_quality_findings)(
         _si(m, **_qg(_verified_task("`use` has no effect", ["use map"], "old")))
     )
     (g,) = [x for x in m.goals if x.origin == "quality_gate"]
     g.status = "complete"
     # Next gate round re-reports the same signature with a fresh probe.
-    await action_harvest_quality_findings(
+    await then_admitted(action_harvest_quality_findings)(
         _si(
             m,
             **_qg(
@@ -304,7 +305,7 @@ async def test_harvest_preserves_notes_pushed_mid_gate():
         meta=FlowMeta(flow_name="mission_control", step_id="harvest"),
         effects=effects,
     )
-    await action_harvest_quality_findings(si)
+    await then_admitted(action_harvest_quality_findings)(si)
     saved = effects._state["mission"]
     assert any("REFUTED" in n.content for n in saved.notes)
     assert any(g.origin == "quality_gate" for g in saved.goals)
@@ -340,7 +341,7 @@ async def test_harvested_shape_goal_is_data_linked():
         "file": "world/rooms.yaml",
         "signature": "shape|undeclared_key|rooms[2].exits|west",
     }
-    await action_harvest_quality_findings(_si(m, **_qg(shape_task)))
+    await then_admitted(action_harvest_quality_findings)(_si(m, **_qg(shape_task)))
     created = [x for x in m.goals if x.origin == "quality_gate"]
     assert len(created) == 1
     assert created[0].associated_files == ["world/rooms.yaml"]

@@ -3057,6 +3057,15 @@
       "phases": [
         {
           "kind": "attr_truthy",
+          "phase": "admission",
+          "goal_type": "",
+          "flag": "proposals_waiting",
+          "observation": "Proposed goals wait to be compared with the goals there are",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "attr_truthy",
           "phase": "replan",
           "goal_type": "",
           "flag": "pending_directive",
@@ -3069,7 +3078,7 @@
           "phase": "contention",
           "goal_type": "",
           "flag": "contention_pending",
-          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
+          "observation": "Two goals, or a goal and a proposal, contradict each other \u2014 one design question first",
           "attr": "architecture",
           "rank": 0
         },
@@ -3182,6 +3191,15 @@
       "phases": [
         {
           "kind": "attr_truthy",
+          "phase": "admission",
+          "goal_type": "",
+          "flag": "proposals_waiting",
+          "observation": "Proposed goals wait to be compared with the goals there are",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "attr_truthy",
           "phase": "replan",
           "goal_type": "",
           "flag": "pending_directive",
@@ -3194,7 +3212,7 @@
           "phase": "contention",
           "goal_type": "",
           "flag": "contention_pending",
-          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
+          "observation": "Two goals, or a goal and a proposal, contradict each other \u2014 one design question first",
           "attr": "architecture",
           "rank": 0
         },
@@ -3307,6 +3325,15 @@
       "phases": [
         {
           "kind": "attr_truthy",
+          "phase": "admission",
+          "goal_type": "",
+          "flag": "proposals_waiting",
+          "observation": "Proposed goals wait to be compared with the goals there are",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "attr_truthy",
           "phase": "replan",
           "goal_type": "",
           "flag": "pending_directive",
@@ -3319,7 +3346,7 @@
           "phase": "contention",
           "goal_type": "",
           "flag": "contention_pending",
-          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
+          "observation": "Two goals, or a goal and a proposal, contradict each other \u2014 one design question first",
           "attr": "architecture",
           "rank": 0
         },
@@ -3432,6 +3459,15 @@
       "phases": [
         {
           "kind": "attr_truthy",
+          "phase": "admission",
+          "goal_type": "",
+          "flag": "proposals_waiting",
+          "observation": "Proposed goals wait to be compared with the goals there are",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "attr_truthy",
           "phase": "replan",
           "goal_type": "",
           "flag": "pending_directive",
@@ -3444,7 +3480,7 @@
           "phase": "contention",
           "goal_type": "",
           "flag": "contention_pending",
-          "observation": "Two goals keep reopening each other \u2014 one design question before either is worked again",
+          "observation": "Two goals, or a goal and a proposal, contradict each other \u2014 one design question first",
           "attr": "architecture",
           "rank": 0
         },
@@ -11060,6 +11096,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.phase == 'admission'",
+              "transition": "admit_proposals"
+            },
+            {
               "condition": "result.phase == 'replan'",
               "transition": "dispatch_replan"
             },
@@ -11119,6 +11159,62 @@
         },
         "publishes": [],
         "terminal": false
+      },
+      "admit_proposals": {
+        "action": "admit_proposals",
+        "description": "Compare each proposed goal with the goals and carry the verdict out",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.unadmitted == true",
+              "transition": "admission_blocked"
+            },
+            {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
+              "condition": "true",
+              "transition": "check_phase"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "gate_failure_reason"
+        ],
+        "terminal": false
+      },
+      "admission_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "goal admission"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_planning": {
         "action": "noop",
@@ -12106,6 +12202,7 @@
           "experience_summary",
           "triaged_findings",
           "triage_failure",
+          "terminal_output",
           "subflow_error"
         ],
         "terminal": false,
@@ -12133,7 +12230,7 @@
       },
       "harvest_polish_findings": {
         "action": "harvest_polish_findings",
-        "description": "Create/re-open goals from the consumer's experience",
+        "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -12143,6 +12240,7 @@
             "experience_summary",
             "triaged_findings",
             "triage_failure",
+            "terminal_output",
             "subflow_error"
           ]
         },
@@ -12162,7 +12260,7 @@
       },
       "harvest_quality_findings": {
         "action": "harvest_quality_findings",
-        "description": "Create/re-open goals from quality-gate findings",
+        "description": "Propose goals from quality-gate findings, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -16403,6 +16501,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.reversal == true",
+              "transition": "rule_on_reversal"
+            },
+            {
               "condition": "result.pending == true",
               "transition": "resolve_contention"
             },
@@ -16476,6 +16578,93 @@
         },
         "publishes": [
           "inference_response"
+        ],
+        "terminal": false
+      },
+      "rule_on_reversal": {
+        "action": "inference",
+        "description": "Decide between a goal and a proposal that reverses it",
+        "context": {
+          "required": [
+            "mission",
+            "contention_brief"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "replan/rule_on_reversal",
+          "context_keys": [
+            "mission_objective",
+            "existing_architecture",
+            "contention_brief"
+          ],
+          "input_keys": [],
+          "output": "parsed"
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_mission_meta",
+            "output_key": "mission_objective",
+            "params": {
+              "mission": {
+                "$ref": "context.mission"
+              },
+              "field": "objective"
+            }
+          },
+          {
+            "formatter": "format_existing_architecture",
+            "output_key": "existing_architecture",
+            "params": {
+              "source": {
+                "$ref": "context.mission.architecture"
+              }
+            }
+          }
+        ],
+        "config": {
+          "temperature": "t*0.2",
+          "effort": 75
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "apply_reversal_ruling"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_response"
+        ],
+        "terminal": false
+      },
+      "apply_reversal_ruling": {
+        "action": "apply_reversal_ruling",
+        "description": "File the proposal, or leave the goal, as ruled",
+        "context": {
+          "required": [
+            "mission",
+            "contention_pair",
+            "inference_response"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "choose_design"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
         ],
         "terminal": false
       },
@@ -16764,7 +16953,7 @@
       },
       "derive_directive_goals": {
         "action": "derive_directive_goals",
-        "description": "Append structural + functional goals from the directive; clear it",
+        "description": "Append structural goals from the directive and propose the rest; clear it",
         "context": {
           "required": [
             "mission",
@@ -21216,6 +21405,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.phase == 'admission'",
+              "transition": "admit_proposals"
+            },
+            {
               "condition": "result.phase == 'replan'",
               "transition": "dispatch_replan"
             },
@@ -21275,6 +21468,62 @@
         },
         "publishes": [],
         "terminal": false
+      },
+      "admit_proposals": {
+        "action": "admit_proposals",
+        "description": "Compare each proposed goal with the goals and carry the verdict out",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.unadmitted == true",
+              "transition": "admission_blocked"
+            },
+            {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
+              "condition": "true",
+              "transition": "check_phase"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "gate_failure_reason"
+        ],
+        "terminal": false
+      },
+      "admission_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "goal admission"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_planning": {
         "action": "noop",
@@ -22225,6 +22474,7 @@
           "experience_summary",
           "triaged_findings",
           "triage_failure",
+          "terminal_output",
           "subflow_error"
         ],
         "terminal": false,
@@ -22252,7 +22502,7 @@
       },
       "harvest_polish_findings": {
         "action": "harvest_polish_findings",
-        "description": "Create/re-open goals from the consumer's experience",
+        "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -22262,6 +22512,7 @@
             "experience_summary",
             "triaged_findings",
             "triage_failure",
+            "terminal_output",
             "subflow_error"
           ]
         },
@@ -22281,7 +22532,7 @@
       },
       "harvest_quality_findings": {
         "action": "harvest_quality_findings",
-        "description": "Create/re-open goals from quality-gate findings",
+        "description": "Propose goals from quality-gate findings, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -22809,6 +23060,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.phase == 'admission'",
+              "transition": "admit_proposals"
+            },
+            {
               "condition": "result.phase == 'replan'",
               "transition": "dispatch_replan"
             },
@@ -22868,6 +23123,62 @@
         },
         "publishes": [],
         "terminal": false
+      },
+      "admit_proposals": {
+        "action": "admit_proposals",
+        "description": "Compare each proposed goal with the goals and carry the verdict out",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.unadmitted == true",
+              "transition": "admission_blocked"
+            },
+            {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
+              "condition": "true",
+              "transition": "check_phase"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "gate_failure_reason"
+        ],
+        "terminal": false
+      },
+      "admission_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "goal admission"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_planning": {
         "action": "noop",
@@ -23818,6 +24129,7 @@
           "experience_summary",
           "triaged_findings",
           "triage_failure",
+          "terminal_output",
           "subflow_error"
         ],
         "terminal": false,
@@ -23845,7 +24157,7 @@
       },
       "harvest_polish_findings": {
         "action": "harvest_polish_findings",
-        "description": "Create/re-open goals from the consumer's experience",
+        "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -23855,6 +24167,7 @@
             "experience_summary",
             "triaged_findings",
             "triage_failure",
+            "terminal_output",
             "subflow_error"
           ]
         },
@@ -23874,7 +24187,7 @@
       },
       "harvest_quality_findings": {
         "action": "harvest_quality_findings",
-        "description": "Create/re-open goals from quality-gate findings",
+        "description": "Propose goals from quality-gate findings, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -24402,6 +24715,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.phase == 'admission'",
+              "transition": "admit_proposals"
+            },
+            {
               "condition": "result.phase == 'replan'",
               "transition": "dispatch_replan"
             },
@@ -24461,6 +24778,62 @@
         },
         "publishes": [],
         "terminal": false
+      },
+      "admit_proposals": {
+        "action": "admit_proposals",
+        "description": "Compare each proposed goal with the goals and carry the verdict out",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.unadmitted == true",
+              "transition": "admission_blocked"
+            },
+            {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
+              "condition": "true",
+              "transition": "check_phase"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "gate_failure_reason"
+        ],
+        "terminal": false
+      },
+      "admission_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "goal admission"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_planning": {
         "action": "noop",
@@ -25411,6 +25784,7 @@
           "experience_summary",
           "triaged_findings",
           "triage_failure",
+          "terminal_output",
           "subflow_error"
         ],
         "terminal": false,
@@ -25438,7 +25812,7 @@
       },
       "harvest_polish_findings": {
         "action": "harvest_polish_findings",
-        "description": "Create/re-open goals from the consumer's experience",
+        "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
             "mission"
@@ -25448,6 +25822,7 @@
             "experience_summary",
             "triaged_findings",
             "triage_failure",
+            "terminal_output",
             "subflow_error"
           ]
         },
@@ -25467,7 +25842,7 @@
       },
       "harvest_quality_findings": {
         "action": "harvest_quality_findings",
-        "description": "Create/re-open goals from quality-gate findings",
+        "description": "Propose goals from quality-gate findings, or re-open theirs",
         "context": {
           "required": [
             "mission"

@@ -25,6 +25,7 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
 )
+from tests._admission_script import then_admitted
 
 _SUMMARY_WITH_A_KEY_FINDING = """```json
 {"verdict": "fail", "summary": "issues found", "blocking_issues": [
@@ -93,7 +94,7 @@ async def test_twice_refuted_claim_is_suppressed():
     claim = "frobnicator panel shows undeclared widget 'gizmo_dial'"
     mission = _mission({claim: 2})
     fx = MockEffects(mission=mission)
-    out = await action_harvest_quality_findings(
+    out = await then_admitted(action_harvest_quality_findings)(
         _si(
             {
                 "mission": mission,
@@ -121,7 +122,7 @@ async def test_once_refuted_claim_still_harvests():
     claim = "frobnicator panel shows undeclared widget 'gizmo_dial'"
     mission = _mission({claim: 1})
     fx = MockEffects(mission=mission)
-    out = await action_harvest_quality_findings(
+    out = await then_admitted(action_harvest_quality_findings)(
         _si(
             {
                 "mission": mission,
@@ -143,7 +144,7 @@ async def test_suppression_spares_other_findings():
     real = "export command writes an empty file when the list has one entry"
     mission = _mission({noisy: 2})
     fx = MockEffects(mission=mission)
-    out = await action_harvest_quality_findings(
+    out = await then_admitted(action_harvest_quality_findings)(
         _si(
             {
                 "mission": mission,
@@ -227,7 +228,7 @@ async def test_shape_finding_suppressed_after_two_behavior_refutes():
     fx = MockEffects(mission=m)
 
     # Round 1: shape-check re-flags → reopen (fix "didn't hold"), streak 1.
-    out1 = await action_harvest_quality_findings(
+    out1 = await then_admitted(action_harvest_quality_findings)(
         _si({"mission": m, "quality_results": _shape_qg(sig, desc)}, effects=fx)
     )
     assert goal.status == "incomplete"
@@ -238,7 +239,7 @@ async def test_shape_finding_suppressed_after_two_behavior_refutes():
     goal.status = "complete"
 
     # Round 2: second behavior-refute → suppressed, goal STAYS complete.
-    out2 = await action_harvest_quality_findings(
+    out2 = await then_admitted(action_harvest_quality_findings)(
         _si({"mission": m, "quality_results": _shape_qg(sig, desc)}, effects=fx)
     )
     assert goal.status == "complete"
@@ -266,7 +267,7 @@ async def test_behavioral_reopen_not_suppressed():
     )
     m = _shape_mission(goal)
     fx = MockEffects(mission=m)
-    await action_harvest_quality_findings(
+    await then_admitted(action_harvest_quality_findings)(
         _si(
             {"mission": m, "quality_results": _shape_qg(sig, goal.description)},
             effects=fx,
@@ -292,7 +293,7 @@ async def test_in_flight_shape_goal_not_counted():
     )
     m = _shape_mission(goal)
     fx = MockEffects(mission=m)
-    await action_harvest_quality_findings(
+    await then_admitted(action_harvest_quality_findings)(
         _si({"mission": m, "quality_results": _shape_qg(sig, desc)}, effects=fx)
     )
     assert goal.status == "incomplete"

@@ -27,7 +27,13 @@ from agent.goal_factory import (
     quality_goal,
     structural_goal,
 )
-from agent.persistence.models import GoalRecord, OperatorWarningTag
+from agent.goal_admission import ledger
+from agent.persistence.models import (
+    GoalRecord,
+    OperatorWarningTag,
+    Proposal,
+    _now_iso,
+)
 from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
@@ -1693,8 +1699,9 @@ def _directive_slug(text: str) -> str:
 async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
     """Decompose ``mission.pending_directive`` into APPEND-ONLY goals against the
     existing architecture (brownfield replan). New-file modules become structural
-    goals (and append a ModuleSpec to the architecture); capabilities become
-    functional ``capability_absent`` goals. Idempotent by ``finding_signature``;
+    goals (and append a ModuleSpec to the architecture); capabilities are
+    proposed as functional goals taken to be absent, for the admission step to
+    compare with the goals there are. Idempotent by ``finding_signature``;
     clears ``pending_directive`` so the replan phase falls through.
 
     Unlike ``action_derive_project_goals`` (which REPLACES ``mission.goals``),
@@ -1702,7 +1709,7 @@ async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
     touched.
 
     Context: mission, inference_response
-    Result: goals_derived, structural_count, functional_count
+    Result: goals_derived, structural_count, functional_count (proposed)
     Publishes: mission
     """
     from agent.llm_json import parse_llm_json
@@ -1789,6 +1796,12 @@ async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
     # is a pass description that is not text. A repair directive's
     # capability carries none: its pass is the failing test the repair
     # loop runs (replan/decompose_directive_repair does not ask for one).
+    # Each is PROPOSED: the admission step compares it with the goals there
+    # are, and only one it finds new is filed, as absent.
+    session = mission.consumer_session
+    round_ = mission.pending_directive_round
+    designed = session.designed if session and session.round == round_ else []
+    finding = "\n".join(f"- {f}" for f in designed) or None
     functional_count = 0
     for entry in capabilities:
         criteria = pass_criteria_of(entry) if isinstance(entry, dict) else None
@@ -1815,23 +1828,30 @@ async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
                 desc[:80],
             )
         full_desc = desc if not placement else f"{desc}\n\nPlacement: {placement}"
-        mission.goals.append(
-            functional_goal(
+        entry = ledger.propose(
+            mission,
+            Proposal(
                 description=full_desc,
+                type="functional",
                 origin="directive",
-                # Repair goals are FIXES to existing code (diagnose-first);
-                # only a greenfield directive builds an absent capability.
-                capability_absent=not repair,
-                finding_signature=sig,
+                signature=sig,
+                at=_now_iso(),
+                round=round_,
+                finding=finding,
                 pass_criteria=criteria,
-            )
+            ),
+            # Repair goals are FIXES to existing code (diagnose-first);
+            # only a greenfield directive builds an absent capability.
+            absent=not repair,
         )
-        existing_sigs.add(sig)
-        functional_count += 1
+        if entry is ledger.ProposalEntry.PROPOSED:
+            functional_count += 1
 
     # Clear UNCONDITIONALLY (even on 0 goals) so an undecomposable directive
-    # can't loop forever in the replan phase. Dedup makes a re-run a no-op.
+    # can't loop forever in the replan phase. The same save keeps what it was
+    # decomposed into: decomposed again, a model would word it differently.
     mission.pending_directive = ""
+    mission.pending_directive_round = None
     derived = structural_count + functional_count
     if derived == 0:
         logger.warning(
@@ -1848,7 +1868,7 @@ async def action_derive_directive_goals(step_input: StepInput) -> StepOutput:
         },
         observations=(
             f"Directive decomposed: +{structural_count} structural, "
-            f"+{functional_count} functional goal(s)"
+            f"{functional_count} functional goal(s) proposed"
         ),
         context_updates={"mission": mission},
     )
@@ -5878,11 +5898,12 @@ def count_refuted_claims(mission: Any, quality_results: dict) -> None:
 
 
 async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
-    """Turn quality-gate findings into goals — one per finding, classified by the
-    summarize ``class``. Reached from dispatch_quality_gate on failure.
+    """Take the quality gate's findings, classified by the summarize ``class``.
+    Reached from dispatch_quality_gate on failure.
 
     Per finding (keyed by normalized signature):
-      - no existing goal      -> create a new incomplete goal (type = class)
+      - no existing goal      -> propose it (type = class): the admission step
+                                 says what it is to the goals there are
       - existing & complete   -> RE-OPEN it (the fix didn't hold; retry). Past
                                  _GATE_GOAL_REOPEN_CEILING reopens since the
                                  gate last passed, the mission parks on it
@@ -5890,7 +5911,10 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                                  then worked with that
       - existing & incomplete -> skip (already being worked)
 
-    Result: ``harvested`` (-> check_phase routes the new goals to their sweeps)
+    A gate that failed naming no finding is filed as a goal here, unasked: its
+    cause is one the gate worked out, never another goal's behaviour.
+
+    Result: ``harvested`` (-> check_phase: admission, then the sweeps)
     or ``blocked`` (nothing is left but findings out of reopens -> the mission
     parks; gate_failure_reason says on what).
     """
@@ -6059,8 +6083,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
     # harmless (a real regression may legitimately recur); the second
     # suppresses (refuted_claims, count_refuted_claims). Matched on the
     # task's text signature so deterministic and prose findings both match.
-    created = reopened = skipped = suppressed = 0
-    before = len(mission.goals)
+    proposed = reopened = skipped = suppressed = 0
     spent: dict[str, tuple[Any, str]] = {}  # by signature: out of reopens
     for task in fix_tasks:
         sig = _quality_finding_signature(task)
@@ -6135,40 +6158,50 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             else:
                 skipped += 1
             continue
-        # A task that names its file (a data file, typically) is associated
-        # with it, so the diagnose seed surfaces that file instead of losing
-        # the link (files=[] → code-only).
+        # A finding no goal has the signature of is proposed: the admission step
+        # compares it with the goals. A task that names its file (a data file,
+        # typically) is associated with it, so the diagnose seed surfaces that
+        # file instead of losing the link (files=[] → code-only).
         task_file = task.get("file", "") if isinstance(task, dict) else ""
-        _mk = functional_goal if cls == "functional" else quality_goal
-        mission.goals.append(
-            _mk(
-                description=_quality_finding_text(task) or "quality finding",
-                origin="quality_gate",
-                finding_signature=sig,
-                repro_commands=repro,
-                verification_evidence=evidence,
-                associated_files=[task_file] if task_file else [],
-            )
+        # An inconclusive probe's evidence says only that it showed nothing.
+        shown = not isinstance(task, dict) or (
+            task.get("verification") != "inconclusive"
         )
-        created += 1
-    for filed in mission.goals[before:]:
-        filed.gate_failures = 1  # this run is the first to fail on it
+        entry = ledger.propose(
+            mission,
+            Proposal(
+                description=_text or "quality finding",
+                type=cls,
+                origin="quality_gate",
+                signature=sig,
+                at=_now_iso(),
+                repro_commands=repro,
+                observed=evidence if shown else "",
+                associated_files=[task_file] if task_file else [],
+            ),
+        )
+        if entry is ledger.ProposalEntry.PROPOSED:
+            proposed += 1
+        elif entry is ledger.ProposalEntry.RULED:
+            suppressed += 1  # the design pass has decided against it
+        else:
+            skipped += 1
 
     if effects:
         await effects.save_mission(mission)
 
     logger.info(
-        "Quality harvest: %d new + %d reopened goal(s) (%d in flight, %d suppressed, "
-        "%d out of reopens)",
-        created,
+        "Quality harvest: %d proposed + %d reopened goal(s) (%d in flight, "
+        "%d suppressed, %d out of reopens)",
+        proposed,
         reopened,
         skipped,
         suppressed,
         len(spent),
     )
-    if spent and not (created or reopened or skipped):
+    if spent and not (proposed or reopened or skipped):
         return await _park_on_reopen_limit(list(spent.values()), mission, effects)
-    if suppressed and not (created or reopened or skipped):
+    if suppressed and not (proposed or reopened or skipped):
         # Every finding this round was non-actionable — a twice-refuted noise
         # pattern, or a coverage gap a completed goal already establishes. The
         # gate has nothing to act on. A gate failing SOLELY on suppressed
@@ -6202,14 +6235,14 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             ),
             context_updates={"mission": mission},
         )
-    # created+reopened>0 at gate time (the gate only runs when all goals are
-    # complete, so a fresh finding is new or matches a completed goal). skipped
-    # is a safety branch; either way there are now incomplete goals to work, so
-    # re-enter phase routing.
+    # proposed+reopened>0 at gate time (the gate only runs when all goals are
+    # complete, so a fresh finding is proposed or matches a completed goal).
+    # skipped is a safety branch; either way the ladder has something to do
+    # (admission first), so re-enter phase routing.
     return StepOutput(
         result={"harvested": True},
         observations=(
-            f"Quality gate: harvested {created} new + {reopened} reopened goal(s) "
+            f"Quality gate: {proposed} finding(s) proposed + {reopened} reopened goal(s) "
             f"({skipped} already in flight, {suppressed} suppressed, "
             f"{len(spent)} out of reopens)"
         ),

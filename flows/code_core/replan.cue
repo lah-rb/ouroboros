@@ -5,13 +5,17 @@
 // agent/reopen_pairs.py), the pair is decided first (gather_contention ->
 // resolve_contention -> apply_contention), and a decision for a behaviour
 // neither goal stated becomes a pending directive decomposed below in the
-// same visit.
+// same visit. A proposed goal that goal admission found to reverse a goal
+// (held on mission.proposals) is ruled on the same way, in its own terms
+// (rule_on_reversal -> apply_reversal_ruling).
 //
 // Reached from mission_control when mission.pending_directive is set (a new
 // direction added via `reopen --directive`). Decomposes that directive into
 // APPEND-ONLY goals against the EXISTING architecture, then returns to
 // mission_control, which routes the new goals through the normal
-// structural -> functional -> quality flow.
+// structural -> functional -> quality flow. A new capability is PROPOSED,
+// not filed: mission_control's admission step compares it with the goals
+// there are first.
 //
 // Distinct from design_and_plan on purpose: design_and_plan's derive_goals
 // REPLACES mission.goals (greenfield); replan only ever appends, so existing
@@ -109,6 +113,7 @@ replan: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "result.reversal == true", transition: "rule_on_reversal"},
 					{condition: "result.pending == true", transition: "resolve_contention"},
 					{condition: "true", transition: "choose_design"},
 				]
@@ -145,6 +150,48 @@ replan: #FlowDefinition & {
 				rules: [{condition: "true", transition: "apply_contention"}]
 			}
 			publishes: ["inference_response"]
+		}
+
+		// ── A proposed goal that reverses a goal ──
+		// Nobody has worked on it and no check has failed: the goal holds, and
+		// a user or the quality gate wants its opposite. Until the ruling
+		// nothing is built for the proposal. Every reply decides it, an
+		// unusable one as undecided, so this cannot loop.
+		rule_on_reversal: #StepDefinition & {
+			action:      "inference"
+			description: "Decide between a goal and a proposal that reverses it"
+			context: required: ["mission", "contention_brief"]
+			pre_compute: [
+				{formatter: "format_mission_meta", output_key: "mission_objective"
+					params: {mission: {$ref: "context.mission"}, field: "objective"}},
+				{formatter: "format_existing_architecture", output_key: "existing_architecture"
+					params: {source: {$ref: "context.mission.architecture"}}},
+			]
+			prompt_template: {
+				template: "replan/rule_on_reversal"
+				output:   "parsed"
+				context_keys: ["mission_objective", "existing_architecture", "contention_brief"]
+				input_keys: []
+			}
+			// As resolve_contention: a verdict that can close a goal.
+			config: effort:      75
+			config: temperature: "t*0.2"
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "apply_reversal_ruling"}]
+			}
+			publishes: ["inference_response"]
+		}
+
+		apply_reversal_ruling: #StepDefinition & {
+			action:      "apply_reversal_ruling"
+			description: "File the proposal, or leave the goal, as ruled"
+			context: required: ["mission", "contention_pair", "inference_response"]
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "choose_design"}]
+			}
+			publishes: ["mission"]
 		}
 
 		apply_contention: #StepDefinition & {
@@ -299,7 +346,7 @@ replan: #FlowDefinition & {
 
 		derive_directive_goals: #StepDefinition & {
 			action:      "derive_directive_goals"
-			description: "Append structural + functional goals from the directive; clear it"
+			description: "Append structural goals from the directive and propose the rest; clear it"
 			context: required: ["mission", "inference_response"]
 			resolver: {
 				type: "rule"

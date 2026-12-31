@@ -125,6 +125,7 @@ _mission_control: {
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "result.phase == 'admission'", transition: "admit_proposals"},
 					{condition: "result.phase == 'replan'", transition: "dispatch_replan"},
 					// The design pass answers a held pair of goals too.
 					{condition: "result.phase == 'contention'", transition: "dispatch_replan"},
@@ -152,6 +153,33 @@ _mission_control: {
 				]
 			}
 		}
+
+		// ══════════════════════════════════════════════════════════
+		// Goal admission: what each proposed goal is to the goals
+		// ══════════════════════════════════════════════════════════
+		//
+		// The harvests and the directive planner propose goals (the ledger
+		// mission.proposals); this is the one step that files any. It asks
+		// the model two turns a proposal (prompts/goal_admission/) and
+		// carries the verdict out: filed as new, the goal it repeats left or
+		// reopened, criteria added to a goal, or held for the design pass.
+		admit_proposals: #StepDefinition & {
+			action:      "admit_proposals"
+			description: "Compare each proposed goal with the goals and carry the verdict out"
+			context: required: ["mission"]
+			resolver: {
+				type: "rule"
+				rules: [
+					// Not decided is not new: park, naming them. A resume asks again.
+					{condition: "result.unadmitted == true", transition: "admission_blocked"},
+					{condition: "result.blocked == true", transition: "reopen_limit_blocked"},
+					{condition: "true", transition: "check_phase"},
+				]
+			}
+			publishes: ["mission", "gate_failure_reason"]
+		}
+
+		admission_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "goal admission"}
 
 		// ══════════════════════════════════════════════════════════
 		// Phase 0: Planning
@@ -725,7 +753,8 @@ _mission_control: {
 			}
 			// subflow_error: a gate that raised returns none of the others, and
 			// that must not read as a consumer who wanted nothing changed.
-			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
+			// terminal_output: the consumer's session, for the goals proposed from it.
+			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output", "subflow_error"]
 		}
 
 		// Books the entry whether or not anything was found: a consumer who
@@ -734,10 +763,10 @@ _mission_control: {
 		// items — here zero findings is the observation.)
 		harvest_polish_findings: #StepDefinition & {
 			action:      "harvest_polish_findings"
-			description: "Create/re-open goals from the consumer's experience"
+			description: "Propose goals from the consumer's experience, or re-open theirs"
 			context: {
 				required: ["mission"]
-				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
+				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output", "subflow_error"]
 			}
 			resolver: {
 				type: "rule"
@@ -747,13 +776,14 @@ _mission_control: {
 			}
 		}
 
-		// Harvest gate findings into goals (one per finding, classified by the
-		// summarize `class`). Reached from dispatch_quality_gate on failure. New/
-		// reopened goals route through check_phase to their sweeps (functional ->
+		// Harvest gate findings (classified by the summarize `class`): a goal
+		// with the finding's signature is reopened, any other finding is
+		// proposed. Reached from dispatch_quality_gate on failure. Goals
+		// admitted or reopened route through check_phase to their sweeps (functional ->
 		// functional_sweep_next + interact re-test; quality -> quality_sweep_next).
 		harvest_quality_findings: #StepDefinition & {
 			action:      "harvest_quality_findings"
-			description: "Create/re-open goals from quality-gate findings"
+			description: "Propose goals from quality-gate findings, or re-open theirs"
 			context: {
 				required: ["mission"]
 				// gate_failure_reason: set when the gate died before the rung

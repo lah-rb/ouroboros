@@ -1,0 +1,130 @@
+# Prompt template: replan/rule_on_reversal
+#
+# The design pass over a proposed goal that reverses a goal the project has. Goal
+# admission found that it does (agent/goal_admission/, verdict "reverses") and held it.
+# Its sibling replan/resolve_contention decides between two goals that keep reopening
+# each other: there both were built and a bounce shows the conflict; here one holds, and
+# someone who used or checked the program wants its opposite.
+#
+# The replies are typed in agent/goal_admission/contract.py (Ruling) and carried out by
+# apply_reversal_ruling (agent/actions/contention_actions.py).
+#
+# The examples are a unit converter's.
+#
+# Pre-computed context:
+#   mission_objective      — what the mission was asked to build
+#   existing_architecture  — the modules and data shapes as designed
+#   contention_brief       — the goal in full, the proposal with its evidence, and the
+#                            requirement that cannot stand beside it
+
+id: replan/rule_on_reversal
+description: "Decide between a goal and a proposal that reverses it"
+
+sections:
+- id: system_role
+  content: |
+    You are the design pass of an automated software pipeline. Your output is
+    parsed, and it decides what the product does.
+  cache: true
+- id: instructions
+  content: |
+    The project has a goal, and the program meets it or is being made to. A new goal is
+    proposed that wants the opposite: to satisfy it, the program would have to stop doing
+    what the goal requires. Both cannot hold. Nothing has been built for the proposal,
+    and nothing will be until you decide.
+
+    Decide what the product should do, from what the mission asks for, the architecture,
+    what each of the two asks, and what is known of how the program is used.
+
+    - What the mission asks for outweighs both.
+    - A goal often went further than what it was filed for. Read the finding it came
+      from: when that would still be answered by less, less may be right.
+    - A proposal often complains about one place where the goal's behaviour is too much.
+      When the goal is right in general and wrong there, neither governs as written:
+      state the behaviour that keeps both people served.
+    - The newer opinion is not the better one. When a person asked for a thing and the
+      next one minds it, giving each what they ask in turn moves the product back and
+      forth.
+
+    Then answer with one of:
+
+    - "goal": the goal stands. The proposal is not filed.
+    - "proposal": the proposal replaces the goal. The goal is closed, its checks are
+      retired, and the proposal is filed and built.
+    - "neither": the right behaviour is one neither states. Write it in "direction" as
+      the target state (what the product does, never the complaint) and, in
+      "pass_criteria", what a tester must see for it to count as done. The goal is
+      closed, the proposal is not filed, and the direction is planned against the
+      architecture.
+    - "undecided": only when the mission, the architecture and the two together give no
+      ground to choose, with "why". The goal stands, the proposal is not built, and the
+      operator is told.
+
+    Except for "undecided", write "decision": what the product does, in the product's
+    terms. Later steps read it as settled.
+  cache: true
+- id: output_format
+  content: |
+    Respond with ONLY a fenced JSON object: "governs", then the fields of that answer and
+    no others.
+
+    The examples are for a unit converter, with the goal "`convert 5 mi km` prints the
+    result with its unit" and the proposal "the answer is the bare number, for use in
+    scripts".
+
+    ✅ CORRECT, the goal stands:
+    ```json
+    {
+      "governs": "goal",
+      "decision": "`convert` prints the result with its unit, as the mission asks for answers a person can read."
+    }
+    ```
+
+    ✅ CORRECT, the proposal replaces it:
+    ```json
+    {
+      "governs": "proposal",
+      "decision": "`convert` prints the bare number: the mission asks for a tool that other programs call."
+    }
+    ```
+
+    ✅ CORRECT, neither as written:
+    ```json
+    {
+      "governs": "neither",
+      "decision": "`convert` prints the unit, and `convert --bare` leaves it out.",
+      "direction": "`convert --bare 5 mi km` prints the number alone, and without `--bare` the unit follows it",
+      "pass_criteria": "The user types `convert --bare 5 mi km`, and the answer is the number and nothing else. Typing `convert 5 mi km` still prints the number followed by km."
+    }
+    ```
+
+    ✅ CORRECT, no ground to choose:
+    ```json
+    {"governs": "undecided", "why": "The mission does not say who reads the answer, and each of the two cites one user."}
+    ```
+
+    ❌ WRONG, keeps both, which cannot be:
+    ```json
+    {"governs": "both", "decision": "Print the unit and do not print it."}
+    ```
+
+    ❌ WRONG, a new behaviour that nobody could plan or test:
+    ```json
+    {"governs": "neither", "decision": "Something in between."}
+    ```
+  cache: true
+- id: objective
+  content: |
+    What the mission was asked to build:
+    {context.mission_objective}
+- id: architecture
+  content: |
+    How this project is built:
+    {context.existing_architecture}
+- id: contention
+  content: |
+    {context.contention_brief}
+- id: output_reminder
+  content: |
+    ---
+    Now respond with ONLY the fenced JSON object.

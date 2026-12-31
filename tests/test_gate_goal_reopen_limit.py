@@ -29,6 +29,7 @@ from agent.effects.mock import MockEffects
 from agent.models import StepInput
 from agent.persistence.models import MissionConfig, MissionState
 from tests._gate_run import Run
+from tests._admission_script import then_admitted
 
 REOPENS = _GATE_GOAL_REOPEN_CEILING
 
@@ -139,7 +140,7 @@ def _harvest(mission, *issues):
     tasks = [{"description": i, "class": "quality"} for i in issues]
     context = {"mission": mission, "quality_results": {"fix_tasks": tasks}}
     return asyncio.run(
-        action_harvest_quality_findings(
+        then_admitted(action_harvest_quality_findings)(
             StepInput(context=context, effects=MockEffects(mission=mission))
         )
     )

@@ -473,11 +473,11 @@ class Filed(BaseModel):
     by: GoalOrigin
     at: str = Field(min_length=1)
     #: The consumer round behind the goal (MissionState.polish_entries), also when the
-    #: directive planner filed it from that round's design question. 0: none was.
-    round: int = Field(default=0, ge=0)
+    #: directive planner filed it from that round's design question. None: there is none.
+    round: int | None = Field(default=None, ge=1)
     #: The finding in the words it was reported in, where the goal's own sentence is a
-    #: rewording of it. Empty: the goal was filed from no finding, or states it itself.
-    finding: str = ""
+    #: rewording of it. None: the goal was filed from no finding, or states it itself.
+    finding: str | None = Field(default=None, min_length=1)
 
 
 class GoalRecord(BaseModel):
@@ -976,8 +976,8 @@ class Proposal(BaseModel):
     signature: str = Field(min_length=1)
     at: str = Field(min_length=1)
     #: As on ``Filed``: the consumer round behind it, and the finding as reported.
-    round: int = Field(default=0, ge=0)
-    finding: str = ""
+    round: int | None = Field(default=None, ge=1)
+    finding: str | None = Field(default=None, min_length=1)
     pass_criteria: str = ""
     docs_remedy: bool = False
     associated_files: list[str] = Field(default_factory=list)
@@ -1726,8 +1726,8 @@ class MissionState(BaseModel):
     proposals: list[ProposalRecord] = Field(default_factory=list)
     consumer_session: ConsumerSession | None = None
     # The round of consumer_session when pending_directive carries design questions of
-    # that round; 0 when it does not. Set with the directive, cleared with it.
-    pending_directive_round: int = 0
+    # that round; None when it does not. Set with the directive, cleared with it.
+    pending_directive_round: int | None = None
     # The functional survey has been dispatched (config.functional_survey).
     # Set AT dispatch and saved before the survey flow runs, so a survey that
     # crashes, is parked, or books nothing is never dispatched a second time:
