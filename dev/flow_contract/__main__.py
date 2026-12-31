@@ -1,10 +1,14 @@
 """python -m dev.flow_contract smoke FILE
 python -m dev.flow_contract runs FILE EVENT_DIR ...
+python -m dev.flow_contract states [MISSION_JSON ...]
+python -m dev.flow_contract rulings
 python -m dev.flow_contract tables DIR [--observed FILE ...] [--dry-run FILE]
 
 ``smoke`` runs ``ouroboros.py smoke`` with the recorder on. ``runs`` reads the
 history of finished missions (their ``history/events`` directories). ``tables``
-scans the flows and writes every table and DIR/summary.txt.
+scans the flows and writes every table and DIR/summary.txt. ``states`` prints
+why each mission read is sure, the invariants held against saved missions, and
+the projections. ``rulings`` writes FIELD_RULINGS.md.
 """
 
 from __future__ import annotations
@@ -18,7 +22,17 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from dev.flow_contract import carriers, pairing, proof, runs, statuses, survey
+from dev.flow_contract import (
+    carriers,
+    pairing,
+    proof,
+    rulings,
+    runs,
+    snapshots,
+    states,
+    statuses,
+    survey,
+)
 from dev.flow_contract.fields import all_paths
 from dev.flow_contract.recorder import InputWatch, Recorder, all_units, compare
 from dev.flow_contract.table import (
@@ -331,6 +345,47 @@ def served(path: str, directories: list[str]) -> None:
         print(f"{kind}: {len(mine)} keys, {sum(r.count for r in mine)} times")
 
 
+def _saved(path: str) -> tuple[dict, list[dict]]:
+    """A finished mission and the reports its archive holds."""
+    archived = []
+    for part in sorted(Path(path).parent.glob("archive/goals/*.jsonl")):
+        for line in part.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            if record.get("kind") == "report":
+                archived.append(record)
+    return json.loads(Path(path).read_text(encoding="utf-8")), archived
+
+
+def sureness(missions: list[str]) -> None:
+    flows = json.loads(flows_file().read_text(encoding="utf-8"))
+    steps, _ = build(flows)
+    for title, dispatches in (
+        ("a computed dispatch may name any flow", ()),
+        ("it names what the sweeps name", states.CODE_DISPATCHES),
+    ):
+        found = states.reasons(flows, steps, "code_core", dispatches)
+        print(f"code_core, {found.total()} reads; {title}")
+        for why, n in found.most_common():
+            print(f"  {n:5} {why}")
+    left = states.left_fields(flows, steps, "code_core", states.CODE_DISPATCHES)
+    print(f"fields whose absence is an answer: {len(left)}")
+    print(
+        "  " + ", ".join(f"{p.removeprefix('mission.')} {n}" for p, n in left.items())
+    )
+    if missions:
+        print(f"invariants, over {len(missions)} saved missions")
+        held = states.check_records(map(_saved, missions))
+        for (who, path), (have, of) in held.items():
+            print(f"  {have:4} of {of:4}  {who}: {path}")
+    print("projections: flow, name, paths read, made, steps that read it, stale")
+    for row in snapshots.rows(flows, steps):
+        made = "made" if row.made else "NEVER made"
+        readers = " ".join(row.readers) or "NO reader"
+        print(
+            f"  {row.flow} {row.name} {row.reads} {made}: {readers} {row.stale or ''}"
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m dev.flow_contract")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -338,6 +393,8 @@ def main() -> int:
     run = sub.add_parser("runs")
     run.add_argument("file")
     run.add_argument("directories", nargs="+")
+    sub.add_parser("states").add_argument("missions", nargs="*")
+    sub.add_parser("rulings")
     table = sub.add_parser("tables")
     table.add_argument("dir", type=Path)
     table.add_argument("--observed", nargs="*", default=[], metavar="FILE")
@@ -345,7 +402,13 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "smoke":
         return smoke(args.file)
-    if args.command == "runs":
+    if args.command == "states":
+        sureness(args.missions)
+    elif args.command == "rulings":
+        flows = json.loads(flows_file().read_text(encoding="utf-8"))
+        text = rulings.render(build(flows)[0])
+        Path(__file__).with_name("FIELD_RULINGS.md").write_text(text, encoding="utf-8")
+    elif args.command == "runs":
         served(args.file, args.directories)
     else:
         tables(args.dir, args.observed, args.dry_run)

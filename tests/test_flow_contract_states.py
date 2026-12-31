@@ -55,8 +55,9 @@ def test_every_read_gets_one_reason(flows, steps):
     found = states.reasons(flows, steps, "code_core")
     from dev.flow_contract.proof import proved
 
-    assert found.total() == proved(flows, steps, "mission_control").total()
-    assert found["a write on every path"] == 465
+    plain = proved(flows, steps, "mission_control")
+    assert found.total() == plain.total()
+    assert found["a write on every path"] == plain["on every path"]
     assert found["its type"] > 0 and found["mission state"] > 0
 
 
@@ -93,3 +94,41 @@ def test_a_shared_field_lists_the_lines_that_write_it(steps):
     status = found["mission.goals[].status"]
     assert len(status) == 24
     assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))
+
+
+def test_a_sub_flow_does_not_make_its_caller_forget():
+    from dev.flow_contract.fields import Access, Write
+    from dev.flow_contract.proof import certain
+    from dev.flow_contract.table import Step
+
+    def go(to):
+        return {"rules": [{"condition": "true", "transition": to}]}
+
+    flows = {
+        "water": {
+            "flow": "water",
+            "entry": "plan",
+            "steps": {
+                "plan": {"action": "x", "resolver": go("ask")},
+                "ask": {"action": "flow", "flow": "look", "resolver": go("end")},
+                "end": {"action": "noop", "terminal": True, "status": "success"},
+            },
+        },
+        "look": {
+            "flow": "look",
+            "entry": "see",
+            "steps": {"see": {"action": "x", "terminal": True, "status": "success"}},
+        },
+    }
+    access = Access(writes={Write("mission.goals", "set", "", "")})
+    steps = {("water", "plan"): Step("water", "plan", "x", set(), access)}
+    held = certain(flows, steps, "water")
+    assert held["look", "see"] == held["water", "end"] == {"mission.goals"}
+
+
+def test_a_projection_is_held_against_its_documented_shape():
+    text = (
+        "\t// ── plant_view ───\n\t//   name:   string\n\t//   dry:    bool\n"
+        "\tplant_view: #ProjectionSchema & {\n"
+    )
+    assert snapshots.documented_shapes(text) == {"plant_view": {"name", "dry"}}

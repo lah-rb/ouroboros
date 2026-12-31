@@ -221,6 +221,8 @@ class Access:
     unseen: set[str] = field(default_factory=set)
     # Field reads through getattr with a default: a missing field is silent.
     soft_at: set[str] = field(default_factory=set)
+    # Context keys asked for by a constant name.
+    context: set[str] = field(default_factory=set)
 
     @property
     def reads(self) -> set[str]:
@@ -241,6 +243,7 @@ class Access:
         self.save_at |= other.save_at
         self.unseen |= other.unseen
         self.soft_at |= other.soft_at
+        self.context |= other.context
 
 
 # ── Source lookup ─────────────────────────────────────────────────────
@@ -611,6 +614,7 @@ class _Frame:
                 out |= NOTHING.union(*(self.read(value, n, node) for n in names))
             elif value == Marker("context"):
                 known = self.scanner.context
+                self.found.context.update(names)
                 out |= NOTHING.union(*(known.get(n, NOTHING) for n in names))
         return out
 
