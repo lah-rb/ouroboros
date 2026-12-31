@@ -257,6 +257,19 @@ def test_an_endpoint_failure_stops_the_run_and_is_not_saved(mission, tmp_path):
     assert len(list(out.glob("calls/*/*"))) == 6
 
 
+def test_an_endpoint_that_does_not_say_its_window_is_not_asked(mission, tmp_path):
+    """Down, or not LLMVP. Its window would be a guess, and the prompts sized by it."""
+    client = Endpoint()
+
+    async def silent():
+        return {}
+
+    client.cache_health = silent
+    with pytest.raises(ReplayError, match="window"):
+        _run(mission, tmp_path / "out", client)
+    assert client.sent == 0 and not (tmp_path / "out").exists()
+
+
 def test_a_run_keeps_to_one_model_and_one_wording(mission, tmp_path):
     out = tmp_path / "out"
     _run(mission, out, Endpoint())
