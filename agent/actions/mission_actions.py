@@ -7,6 +7,7 @@ adds structured architecture state, removes silent fallbacks.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -4660,7 +4661,8 @@ async def _sweep_interact_failure(
     # produced no answer — an over-window prompt, a busy pool, a degenerate
     # generation — so the session's behaviour was never judged. Not evidence
     # of a defect: 24 such rounds in one run became 24 blind diagnoses.
-    # Retest; the report names the cause. The streak is left alone, as 11.1
+    # Retest, up to a bound (_unjudged_play_tests); the report names the cause.
+    # The streak is left alone, as 11.1
     # leaves an escalation that never started alone — infrastructure never
     # feeds an escalation.
     if getattr(last_report, "verdict_lost", False):
@@ -5014,21 +5016,28 @@ async def _sweep_survey(
     )
 
 
-async def _park_on_dead_terminal(
-    goal: Any, mission: Any, effects: Any, command: str
+def _unjudged_play_tests(goal: Any) -> list[Any]:
+    """The goal's latest play tests in a row that ended without a verdict (the
+    evaluator gave none, the flow crashed, the terminal never started). Any
+    other report ends the row."""
+    row = itertools.takewhile(lambda r: r.verdict_lost, reversed(goal.reports))
+    return list(row)[::-1]
+
+
+async def _park_unjudged(
+    goal: Any, reports: list[Any], cause: str, mission: Any, effects: Any
 ) -> StepOutput:
-    """The goal's play test had no terminal to run in: the mission parks with
-    the cause, as for a gate that could not run (park_on_gate_fault). The
-    report leaves the goal: it judged nothing, and `mission resume` goes on
-    from what the goal knew before it, with the test that never ran."""
-    report = goal.reports.pop()
-    goal.retired_reports.append(report)
+    """Park the mission on a goal its play tests cannot judge, as for a gate
+    that could not run (park_on_gate_fault). ``reports``, the goal's latest,
+    leave it: they judged nothing, and `mission resume` goes on from what the
+    goal knew before them, with a test."""
+    goal.retired_reports += reports
+    del goal.reports[-len(reports) :]
     if effects:
         await effects.save_mission(mission)
     cause = (
-        f"the terminal of a play test did not start: {report.terminal_failure}. "
-        f"Goal {goal.id}: {goal.description}. Program: `{command}`. Nothing was "
-        "run. `mission resume` tests the goal again."
+        f"{cause} Goal {goal.id}: {goal.description}. `mission resume` tests the "
+        "goal again."
     )
     return StepOutput(
         result={"sweep_complete": False, "blocked": True},
@@ -5049,8 +5058,9 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
       - Last interact succeeded (goal_met) → mark complete, continue
       - Last interact failed → needs_fix=True (dispatch diagnose_issue)
       - Last report was a fix attempt → needs_test=True (re-test after fix)
-      - Its play test's terminal never started → blocked=True (the mission
-        parks; gate_failure_reason says why)
+      - Its play test's terminal never started, or _QUALITY_ROUND_EDITS play
+        tests in a row got no verdict → blocked=True (the mission parks;
+        gate_failure_reason says why)
 
     When no goal can be advanced (all tested, all fix targets unknown),
     returns sweep_complete=True to break the loop and advance to quality gate.
@@ -5113,10 +5123,20 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
         run_command = getattr(arch, "effective_smoke_command", "") or ""
 
     for goal in incomplete:
-        if goal.reports and goal.reports[-1].terminal_failure:
+        unjudged = _unjudged_play_tests(goal)
+        if unjudged and unjudged[-1].terminal_failure:
             deterministic = goal.interaction_mode == "deterministic"
             launch = run_command if deterministic or not arch else arch.run_command
-            return await _park_on_dead_terminal(goal, mission, effects, launch)
+            cause = (
+                "the terminal of a play test did not start: "
+                f"{unjudged[-1].terminal_failure}. Program: `{launch}`. Nothing "
+                "was run."
+            )
+            return await _park_unjudged(goal, unjudged[-1:], cause, mission, effects)
+        if len(unjudged) >= _QUALITY_ROUND_EDITS:
+            rounds = " ".join(f"{n}) {r.summary}" for n, r in enumerate(unjudged, 1))
+            cause = f"{len(unjudged)} play tests in a row were never judged: {rounds}"
+            return await _park_unjudged(goal, unjudged, cause, mission, effects)
 
     # Load interactive_prompt from env config (set by set_env). Read via effects
     # so the path resolves against the mission working_directory, not the agent
@@ -5608,8 +5628,10 @@ def _diag_dispatch_from_quality_finding(
 # that does: a gate that keeps failing on one goal must not spin the mission.
 _GATE_GOAL_REOPEN_CEILING = 3
 
-# How many failed dispatches one round of a quality goal gets
-# (GoalRecord.round_failures) before the round ends and the gate looks again.
+# How many failed dispatches in a row one goal gets: a round of a quality goal
+# (GoalRecord.round_failures) before the round ends and the gate looks again, a
+# functional goal's play tests that nobody judged (_unjudged_play_tests) before
+# the mission parks.
 _QUALITY_ROUND_EDITS = 3
 
 # How many rounds the creation of one missing structural file gets before the

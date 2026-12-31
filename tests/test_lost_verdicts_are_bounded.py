@@ -16,7 +16,7 @@ import pytest
 import agent.loop as loop
 from agent.actions.mission_actions import _QUALITY_ROUND_EDITS as LIMIT
 from agent.effects.mock import MockEffects
-from agent.errors import MissionParked
+from agent.errors import FlowRuntimeError, MissionParked
 from agent.models import FlowResult
 from agent.persistence.models import (
     DirectiveReport,
@@ -80,7 +80,7 @@ class _Arm:
         ends = next(self.plays, "lost") if flow == "interact" else flow
         self.log.append(ends)
         if ends == "crash":
-            raise RuntimeError("the seat was lost")
+            raise FlowRuntimeError("the seat was lost")
         report = DirectiveReport(
             flow=flow,
             status={"met": "success", "diagnose_issue": "diagnosed"}.get(
