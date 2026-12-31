@@ -2023,3 +2023,24 @@ Written with every save and every operation.
   mission.notes.append(note)
   ```
 
+## Proposed with goal admission, 2026-12-31: waiting for the operator
+
+Not ruled on. Written by hand, beside the rendered part above: these fields gained a writer, or are new, with the
+admission step (`agent/goal_admission/`, `agent/actions/admission_actions.py`). `rulings.tsv` has no row for them yet, so
+`python -m dev.flow_contract rulings` refuses to render until they are ruled on and entered (it already refused for
+`gate_failures`, `round_failures` and `retired_reports`, which came with r107 and r108).
+
+| field | writers | proposed ruling | why |
+|---|---|---|---|
+| `mission.goals[].pass_criteria` | 2, and the factory | append, one attributed block a source; the factory writes the first | An addition says who asked for it and when, and what the goal was held to stays above it. **Disagree:** the polish harvest replaces the whole text when a consumer reports the same finding again, and with it whatever was added since. |
+| `mission.goals[].repro_commands` | 2, and the factory | latest, with `verification_evidence` | Both writers put in what the newest probe typed, one for a finding the signature finds and one for a finding the model matches. |
+| `mission.goals[].verification_evidence` | 2, and the factory | latest, with `repro_commands` | The same two. One function for both, `take_probe(goal, commands, printed)`, would keep the pair together. |
+| `mission.goals[].acceptance_derive_attempts` | 2 | count (only up); 0 when what is to be derived changes | The derivation counts its tries. An added criterion is a new thing to derive a check for, so the tries start again. |
+| `mission.goals[].acceptance_grounded` | 3, was 2 | owner: whoever owns `acceptance_checks`, as proposed above | The third writer clears it when a criterion is added, for the same reason. |
+| `mission.goals[].gate_failures` | 4, was 3 (the scan sees 3) | count (only up); 0 when the gate passes | The admission step sets it to one on a goal it files for the gate, as the quality harvest does on the one it files itself. |
+| `mission.goals[].filed` | the factory | owner: the goal's maker, once; the model refuses a second write | New: who filed the goal, when, the consumer round and the finding behind it. `origin` says the same as `filed.by` and could go once no stored goal lacks the record. |
+| `mission.proposals` | 2, both in `ledger.py` | owner: `ledger.py`; append, and an entry is replaced whole by its next state | New: what was proposed and what became of it. Entries are frozen. |
+| `mission.consumer_session` | 1 | owner: the polish harvest; the last round's stands | New: the transcript, for the proposals made from it. |
+| `mission.pending_directive_round` | 3 | goes with `pending_directive`: one record holding the text and its round | New: says that a directive carries a round's design questions. Its three writers are three of that field's five; one entry an author, as proposed above, would hold both. |
+| `mission.quality_verified` | 4, was 3 | owner: the quality gate's verdict; `reopen` clears it, as proposed above | The admission step and the reversal's ruling clear it when a goal is filed or reopened. The polish harvest no longer does for a finding it only proposes. |
+| `mission.goals` | was 13, now 14 | append; replaced only by the first design | The polish harvest and the directive planner no longer append behaviours; the admission step does (`carry_out`, `release`). |

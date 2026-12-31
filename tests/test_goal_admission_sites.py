@@ -273,15 +273,17 @@ def test_a_reworded_finding_counts_against_its_goals_limit(verdict):
     g = done()
     m = mission(g)
     fx = AdmissionScript({"unit is lost": VERDICTS[verdict]}, mission=m)
+    parked = []
     for n in range(_GATE_GOAL_REOPEN_CEILING + 2):
-        assert not fx.asked or not out.result.get("blocked")
         g.status, g.pass_criteria = "complete", ""
         gate(m, f"the unit is lost, said in way {n}", verification_evidence="8.05")
         out = admit(m, fx)
+        parked.append(bool(out.result.get("blocked")))
+    assert parked == [False] * (_GATE_GOAL_REOPEN_CEILING + 1) + [True]
     assert (g.gate_failures, g.status) == (_GATE_GOAL_REOPEN_CEILING + 2, "incomplete")
     assert ("In the middle too." in g.pass_criteria) is (verdict == "add_criteria")
     cause = out.context_updates["gate_failure_reason"]
-    assert out.result["blocked"] and g.id in cause and f"in way {n}" in cause
+    assert g.id in cause and f"in way {n}" in cause
 
 
 def _at_the_limit(m, g, *others):
