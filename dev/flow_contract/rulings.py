@@ -77,7 +77,7 @@ HEAD = """# Fields with more than one writer: rulings
 
 For the operator (Q11). Each entry has a ruling, why, and every function that writes the field with the lines that do it.
 A ruling is PROPOSED unless the entry shows his answer. Fields whose writers disagree come first; then those that agree;
-then fields with one writer that are new and need a rule all the same. The rulings are in `rulings.tsv`; the snippets are
+then fields with one writer that are new and need a rule all the same, and those only a record's maker sets. The rulings are in `rulings.tsv`; the snippets are
 read from the source by `python -m dev.flow_contract rulings`, at the commit this file was made on.
 
 Kinds of ruling: `owner` (one function writes it, others ask it to), `append`, `count` (only up), `widen` (never goes
@@ -91,7 +91,8 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 GROUPS = {
     "disagree": "Writers disagree",
     "agree": "Writers agree",
-    "new": "One writer, new in r107",
+    "new": "One writer, new since r107",
+    "made": "Set only where the record is made",
 }
 
 
@@ -109,7 +110,9 @@ def render(steps: dict[tuple[str, str], Step]) -> str:
 
 def compose(found: dict[str, list[Writer]], rows: list[dict[str, str]]) -> str:
     """FIELD_RULINGS.md. A field without a ruling, or a ruling without its
-    field, fails: the code it was about has changed."""
+    field, fails: the code it was about has changed. A field in the group
+    ``made`` has no writer to show."""
+    found = {**{r["field"]: [] for r in rows if r["group"] == "made"}, **found}
     named = {r["field"] for r in rows}
     if named != set(found):
         raise SystemExit(f"rulings.tsv and the scan differ on {named ^ set(found)}")

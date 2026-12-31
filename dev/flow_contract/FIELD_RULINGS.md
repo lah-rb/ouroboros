@@ -2,7 +2,7 @@
 
 For the operator (Q11). Each entry has a ruling, why, and every function that writes the field with the lines that do it.
 A ruling is PROPOSED unless the entry shows his answer. Fields whose writers disagree come first; then those that agree;
-then fields with one writer that are new and need a rule all the same. The rulings are in `rulings.tsv`; the snippets are
+then fields with one writer that are new and need a rule all the same, and those only a record's maker sets. The rulings are in `rulings.tsv`; the snippets are
 read from the source by `python -m dev.flow_contract rulings`, at the commit this file was made on.
 
 Kinds of ruling: `owner` (one function writes it, others ask it to), `append`, `count` (only up), `widen` (never goes
@@ -17,24 +17,24 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 | field | writers | ruling | state |
 |---|---|---|---|
 | `mission.goals[].status` **(disagree)** | 21 | follows from two records, `completed` and `reopened`; only `complete(goal, by)` and `reopen(goal, by, evidence)` write them | answered |
-| `mission.goals[].reports` **(disagree)** | 8 | append; emptied by `reopen` and by the archive | answered |
+| `mission.goals[].reports` **(disagree)** | 9 | append; emptied by `reopen` and by the archive | answered |
 | `mission.goals[].regression_reopened` **(disagree)** | 6 | goes: derived from `reopened.by` and `completed.by` | answered |
 | `mission.goals[].regression_check_failed` **(disagree)** | 4 | goes: it changed nothing | answered |
 | `mission.goals[].regression_autocompleted` **(disagree)** | 3 | goes: it is `completed.by` | answered |
 | `mission.goals[].capability_absent` **(disagree)** | 3 | widen: once False it stays False; owner `complete` | proposed |
 | `mission.goals[].search_findings` **(disagree)** | 2 | append, one entry a source | proposed |
 | `mission.goals[].search_findings_source` **(disagree)** | 2 | goes: part of the entry above | proposed |
-| `mission.pending_warnings` **(disagree)** | 4 | owner: `raise_warning` | proposed |
+| `mission.pending_warnings` **(disagree)** | 3 | owner: `raise_warning` | proposed |
 | `mission.pending_directive` **(disagree)** | 5 | append, one entry an author; emptied only by the design pass that read them | proposed |
 | `mission.goals[].acceptance_checks` **(disagree)** | 7 | owner: `ground_goal_acceptance` for derived checks, `_store` for the authored one; `retire(check, why)` for the rest | proposed |
-| `mission.goals[].acceptance_grounded` **(disagree)** | 2 | owner: whoever owns `acceptance_checks` | proposed |
+| `mission.goals[].acceptance_grounded` **(disagree)** | 3 | owner: whoever owns `acceptance_checks` | proposed |
 | `mission.goals[].description` **(disagree)** | 3 | owner: the goal's maker, once; the brief and the contract text are shown from the design, not copied in | proposed |
 | `mission.goals[].lint_reviewed` **(disagree)** | 2 | owner: `check_policy.spend` | proposed |
-| `mission.quality_verified` **(disagree)** | 2 | owner: `pass_quality_gate`; `reopen` clears it | proposed |
+| `mission.quality_verified` **(disagree)** | 4 | owner: `pass_quality_gate`; `reopen` clears it | proposed |
 | `mission.goals[].last_completed_at` **(disagree)** | 3 | goes: it is `completed.at` | proposed |
-| `mission.goals` | 13 | append; replaced only by the first design | proposed |
+| `mission.goals` | 14 | append; replaced only by the first design | proposed |
 | `mission.goals[].failed_attempts` | 7 | append; the archive moves them once the goal is complete | proposed |
-| `mission.goals[].gate_failures` | 2 | count; cleared by `pass_quality_gate` alone | proposed |
+| `mission.goals[].gate_failures` | 3 | count; cleared by `pass_quality_gate` alone | proposed |
 | `mission.goals[].round_failures` | 2 | count; cleared by `complete` | proposed |
 | `mission.goals[].retest_streak` | 8 | transition: +1 on a retest, 0 on a fix or a pass | proposed |
 | `mission.goals[].retest_count` | 2 | count (only up) | proposed |
@@ -56,13 +56,22 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 | `mission.cycles_consumed` | 2 | count (only up) | proposed |
 | `mission.pending_return` | 2 | transition: the loop sets it when it parks, the next start takes it | proposed |
 | `mission.updated_at` | 2 | owner: the store | proposed |
-| `mission.notes` | 39 | append; the archive trims it | proposed |
+| `mission.notes` | 40 | append; the archive trims it | proposed |
+| `mission.goals[].retired_reports` | 3 | append by `reopen` and `_park_unjudged`; emptied by the archive alone | proposed |
+| `mission.goals[].repro_commands` | 2 | latest, with `verification_evidence` | proposed |
+| `mission.goals[].verification_evidence` | 2 | latest, with `repro_commands` | proposed |
+| `mission.goals[].acceptance_derive_attempts` | 2 | count (only up); 0 when what is to be derived changes | proposed |
+| `mission.proposals` | 2 | owner: `agent/goal_admission/ledger.py`; append, and an entry is replaced whole by its next state | proposed |
+| `mission.pending_directive_round` | 3 | goes with `pending_directive`: one record holding the text and its round | proposed |
 | `mission.goals[].batch_triaged` | 1 | widen: set once, by the triage burst | proposed |
 | `mission.goals[].creation_parked_at` | 1 | owner: `_bounded_creation` | proposed |
 | `mission.structural_batch_sent` | 1 | widen: set once, by `apply_batch_results` | proposed |
 | `mission.content_batch_sent` | 1 | widen: set once, by `generate_content_batch` | proposed |
 | `mission.seam_gate_tries` | 1 | count, one entry a file; owner: the seam gate | proposed |
 | `mission.refuted_claims` | 1 | count, one entry a finding; owner: `count_refuted_claims` | proposed |
+| `mission.goals[].added_criteria` | 1 | append; owner: `agent/goal_admission/obligations.py` | proposed |
+| `mission.consumer_session` | 1 | owner: the polish harvest; the last round's stands | proposed |
+| `mission.goals[].filed` | 0 | owner: the goal's maker (`agent/goal_factory.py`), once; the model refuses a second write | proposed |
 
 ## Writers disagree
 
@@ -90,7 +99,7 @@ more: "agreed", being built on `r108-fixes`.
       goal.status = "complete"
   ```
 
-- `_close`, `agent/actions/contention_actions.py:195`
+- `_close`, `agent/actions/contention_actions.py:204`
 
   ```python
   goal.status = "complete"
@@ -144,7 +153,7 @@ more: "agreed", being built on `r108-fixes`.
           g.status = "incomplete"
   ```
 
-- `action_structural_sweep_next`, `agent/actions/mission_actions.py:2683`
+- `action_structural_sweep_next`, `agent/actions/mission_actions.py:2704`
 
   ```python
   if not file_exists:
@@ -152,7 +161,7 @@ more: "agreed", being built on `r108-fixes`.
           goal.status = "complete"
   ```
 
-- `_sweep_first_test`, `agent/actions/mission_actions.py:3642`
+- `_sweep_first_test`, `agent/actions/mission_actions.py:3668`
 
   ```python
       effects, mission, run_command
@@ -160,7 +169,7 @@ more: "agreed", being built on `r108-fixes`.
       goal.status = "complete"
   ```
 
-- `_verify_only_recert`, `agent/actions/mission_actions.py:4868`
+- `_verify_only_recert`, `agent/actions/mission_actions.py:4895`
 
   ```python
           if res.return_code != 0 or getattr(res, "timed_out", False):
@@ -168,21 +177,13 @@ more: "agreed", being built on `r108-fixes`.
   goal.status = "complete"
   ```
 
-- `complete_functional_goal`, `agent/actions/mission_actions.py:4886`
+- `complete_functional_goal`, `agent/actions/mission_actions.py:4913`
 
   ```python
   goal.status = "complete"
   ```
 
-- `apply_startup_verdict`, `agent/actions/mission_actions.py:61`
-
-  ```python
-  ):
-      if started:
-          g.status = "complete"
-  ```
-
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6562`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6674`
 
   ```python
   if not all(r["passed"] for _, r in rows):
@@ -190,7 +191,15 @@ more: "agreed", being built on `r108-fixes`.
   goal.status = "complete"  # AUTO-COMPLETE (do NOT re-derive)
   ```
 
-- `_close_quality_goal`, `agent/actions/mission_actions.py:7076`
+- `apply_startup_verdict`, `agent/actions/mission_actions.py:68`
+
+  ```python
+  ):
+      if started:
+          g.status = "complete"
+  ```
+
+- `_close_quality_goal`, `agent/actions/mission_actions.py:7188`
 
   ```python
   goal.status = "complete"
@@ -204,7 +213,7 @@ more: "agreed", being built on `r108-fixes`.
       task_goal.status = "complete"
   ```
 
-- `_maybe_complete_goal`, `agent/actions/reporting_actions.py:565`
+- `_maybe_complete_goal`, `agent/actions/reporting_actions.py:566`
 
   ```python
   if flow_role(report_flow) in STRUCTURAL_WRITER_ROLES and report_status == "success":
@@ -236,10 +245,10 @@ more: "agreed", being built on `r108-fixes`.
       g.status = status
   ```
 
-- `reopen`, `agent/persistence/models.py:775`
+- `reopen`, `agent/persistence/models.py:861`
 
   ```python
-      self.last_completed_at = _now_iso()
+  self.retired_reports += self.reports
   self.reports = []
   self.status = "incomplete"
   ```
@@ -283,7 +292,14 @@ the reports away: the archive has them only if it ran while the goal was complet
           flow="diagnose_batch",
   ```
 
-- `action_record_unresolved_fix_target`, `agent/actions/mission_actions.py:7349`
+- `_park_unjudged`, `agent/actions/mission_actions.py:5055`
+
+  ```python
+  goal.retired_reports += reports
+  del goal.reports[-len(reports) :]
+  ```
+
+- `action_record_unresolved_fix_target`, `agent/actions/mission_actions.py:7461`
 
   ```python
           observations=f"Target resolution got no answer ({cause}); no goal to record it on",
@@ -293,7 +309,7 @@ the reports away: the archive has them only if it ran while the goal was complet
           flow=UNRESOLVED_TARGET_FLOW,
   ```
 
-- `action_attach_directive_report`, `agent/actions/reporting_actions.py:745`
+- `action_attach_directive_report`, `agent/actions/reporting_actions.py:746`
 
   ```python
   for goal in mission.goals:
@@ -309,15 +325,15 @@ the reports away: the archive has them only if it ran while the goal was complet
   goal.reports.append(_report_for(entry))
   ```
 
-- `reopen`, `agent/persistence/models.py:774`
+- `reopen`, `agent/persistence/models.py:860`
 
   ```python
-  if self.reports and not self.last_completed_at:
       self.last_completed_at = _now_iso()
+  self.retired_reports += self.reports
   self.reports = []
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:127` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:151` (outside any step)
 
   ```python
       attempts
@@ -337,7 +353,7 @@ the last completion.
 **Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
 three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
-- `_close`, `agent/actions/contention_actions.py:197`
+- `_close`, `agent/actions/contention_actions.py:206`
 
   ```python
   goal.status = "complete"
@@ -345,7 +361,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_reopened = False
   ```
 
-- `_reopen_structural_goal`, `agent/actions/mission_actions.py:100`
+- `_reopen_structural_goal`, `agent/actions/mission_actions.py:107`
 
   ```python
   if sg.status == "complete":
@@ -355,7 +371,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
       )
   ```
 
-- `action_structural_sweep_next`, `agent/actions/mission_actions.py:2726`
+- `action_structural_sweep_next`, `agent/actions/mission_actions.py:2747`
 
   ```python
   if per_file and recert.block is None:
@@ -363,7 +379,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
       goal.regression_reopened = False
   ```
 
-- `_verify_only_recert`, `agent/actions/mission_actions.py:4869`
+- `_verify_only_recert`, `agent/actions/mission_actions.py:4896`
 
   ```python
               return False
@@ -371,14 +387,14 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_reopened = False
   ```
 
-- `complete_functional_goal`, `agent/actions/mission_actions.py:4892`
+- `complete_functional_goal`, `agent/actions/mission_actions.py:4919`
 
   ```python
   goal.status = "complete"
   goal.regression_reopened = False
   ```
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6523`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6635`
 
   ```python
       continue
@@ -399,7 +415,7 @@ no other goal has checks, so it never changed a route in 194 reopenings.
 **Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
 three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
-- `_close`, `agent/actions/contention_actions.py:198`
+- `_close`, `agent/actions/contention_actions.py:207`
 
   ```python
   goal.superseded_by = superseded_by
@@ -407,7 +423,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_check_failed = False
   ```
 
-- `_verify_only_recert`, `agent/actions/mission_actions.py:4870`
+- `_verify_only_recert`, `agent/actions/mission_actions.py:4897`
 
   ```python
   goal.status = "complete"
@@ -415,7 +431,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_check_failed = False
   ```
 
-- `complete_functional_goal`, `agent/actions/mission_actions.py:4894`
+- `complete_functional_goal`, `agent/actions/mission_actions.py:4921`
 
   ```python
   goal.regression_reopened = False
@@ -423,7 +439,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_check_failed = False
   ```
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6529`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6641`
 
   ```python
       goal, "regression_autocompleted", False
@@ -441,7 +457,7 @@ Two readers, both only to decide `regression_reopened`. It says that a check, no
 **Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
 three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
-- `_verify_only_recert`, `agent/actions/mission_actions.py:4871`
+- `_verify_only_recert`, `agent/actions/mission_actions.py:4898`
 
   ```python
   goal.regression_reopened = False
@@ -449,7 +465,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_autocompleted = True  # arm the flip-flop guard
   ```
 
-- `complete_functional_goal`, `agent/actions/mission_actions.py:4893`
+- `complete_functional_goal`, `agent/actions/mission_actions.py:4920`
 
   ```python
   goal.status = "complete"
@@ -457,7 +473,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
   goal.regression_autocompleted = False
   ```
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6565`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6677`
 
   ```python
   goal.regression_reopened = False
@@ -473,7 +489,7 @@ three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not
 Three completions clear it, one only when it is set. The structural ones do not, which is harmless while only functional
 goals carry it.
 
-- `_verify_only_recert`, `agent/actions/mission_actions.py:4873`
+- `_verify_only_recert`, `agent/actions/mission_actions.py:4900`
 
   ```python
   goal.regression_autocompleted = True  # arm the flip-flop guard
@@ -481,7 +497,7 @@ goals carry it.
   goal.capability_absent = False  # a passing check proves it exists
   ```
 
-- `complete_functional_goal`, `agent/actions/mission_actions.py:4908`
+- `complete_functional_goal`, `agent/actions/mission_actions.py:4935`
 
   ```python
   goal.regression_check_failed = False
@@ -489,7 +505,7 @@ goals carry it.
       goal.capability_absent = False
   ```
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6567`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6679`
 
   ```python
   goal.regression_autocompleted = True  # arm the flip-flop guard
@@ -514,7 +530,7 @@ earlier finding.
   goal.search_findings = summary or "(escalation produced no summary)"
   ```
 
-- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6727`
+- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6839`
 
   ```python
   for g in getattr(mission, "goals", []) or []:
@@ -537,7 +553,7 @@ Exists only to say which of the two wrote last.
   goal.search_findings_source = "stuck-goal escalation"
   ```
 
-- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6728`
+- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6840`
 
   ```python
   if g.id in ids:
@@ -552,16 +568,6 @@ Exists only to say which of the two wrote last.
 
 `raise_warning` finds an existing warning by kind and subject, re-arms it and gives it up after its attempts. Three
 actions append a record themselves, so the same finding can stand twice and never be given up.
-
-- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5877`
-
-  ```python
-  if existing.gate_failures > 1 + _GATE_GOAL_REOPEN_CEILING:
-      from agent.persistence.models import WarningRecord
-      mission.pending_warnings.append(
-          WarningRecord(
-              kind="quality_gate_unfixable",
-  ```
 
 - `action_gate_goal_acceptance`, `agent/actions/pipeline_actions.py:2129`
 
@@ -583,7 +589,7 @@ actions append a record themselves, so the same finding can stand twice and neve
               kind="authored_test_harness_broken",
   ```
 
-- `raise_warning`, `agent/persistence/models.py:1758`
+- `raise_warning`, `agent/persistence/models.py:1973`
 
   ```python
   existing = self.find_warning(kind, subject)
@@ -600,9 +606,10 @@ actions append a record themselves, so the same finding can stand twice and neve
 
 The contention step and the polish harvest add to what is there, each with its own joining text; the router replaces it
 with the objective, and `mission reopen` with the new directive. The design pass then empties the whole field, including
-anything added after it read it. A list of entries, each naming its author, removes both.
+anything added after it read it. A list of entries, each naming its author, removes both. Since goal admission (r108):
+the ruling on a reversal can add to it too, through the function the contention step uses.
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:276`
+- `_add_direction`, `agent/actions/contention_actions.py:217`
 
   ```python
   )
@@ -610,15 +617,15 @@ anything added after it read it. A list of entries, each naming its author, remo
   mission.pending_directive = f"{prior}\n\n{entry}" if prior else entry
   ```
 
-- `action_derive_directive_goals`, `agent/actions/mission_actions.py:1833`
+- `action_derive_directive_goals`, `agent/actions/mission_actions.py:1853`
 
   ```python
-      existing_sigs.add(sig)
-      functional_count += 1
+      if entry is ledger.ProposalEntry.PROPOSED:
+          functional_count += 1
   mission.pending_directive = ""
   ```
 
-- `action_persist_routing`, `agent/actions/mission_actions.py:7430`
+- `action_persist_routing`, `agent/actions/mission_actions.py:7542`
 
   ```python
   mission.router_findings = findings  # warm start for the routed flow's prompts
@@ -626,7 +633,7 @@ anything added after it read it. A list of entries, each naming its author, remo
       mission.pending_directive = getattr(mission, "objective", "") or ""
   ```
 
-- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:507`
+- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:527`
 
   ```python
       "into goals against the existing architecture:"
@@ -659,7 +666,7 @@ required check that no grounding saw.
   goal.acceptance_checks = [authored_check] + demoted
   ```
 
-- `_retire_checks`, `agent/actions/contention_actions.py:170`
+- `_retire_checks`, `agent/actions/contention_actions.py:179`
 
   ```python
   cmd = str(check.get("command") or "")
@@ -667,7 +674,7 @@ required check that no grounding saw.
       check["required"] = False
   ```
 
-- `_sweep_first_test`, `agent/actions/mission_actions.py:3544`
+- `_sweep_first_test`, `agent/actions/mission_actions.py:3565`
 
   ```python
   cmds = {c.get("command") for c in (goal.acceptance_checks or [])}
@@ -677,7 +684,7 @@ required check that no grounding saw.
       ]
   ```
 
-- `_authored_test_at_landing`, `agent/actions/mission_actions.py:3919`
+- `_authored_test_at_landing`, `agent/actions/mission_actions.py:3945`
 
   ```python
   for c in goal.acceptance_checks or []:
@@ -715,7 +722,8 @@ required check that no grounding saw.
 **owner: whoever owns `acceptance_checks`**
 
 Set with the checks, cleared by the reconcile step, not touched by the authored test or the first-test check, which also
-change them.
+change them. Since goal admission (r108): a criterion added to the goal clears it, so that a check is derived for the
+addition.
 
 - `ground_goal_acceptance`, `agent/actions/pipeline_actions.py:2356`
 
@@ -731,6 +739,14 @@ change them.
       )
       logger.info("reconcile: disarmed check on '%s'", goal.description[:50])
   goal.acceptance_grounded = False
+  ```
+
+- `carry_out`, `agent/goal_admission/obligations.py:79`
+
+  ```python
+  if isinstance(verdict, AddCriteria):
+      _ask(goal, proposal, verdict.criteria)
+      goal.acceptance_grounded = False
   ```
 
 
@@ -765,7 +781,7 @@ text, and a prompt that needs the brief reads it from the design.
       g.milestone, g.description = spec, describe(s)
   ```
 
-- `action_derive_project_goals`, `agent/actions/mission_actions.py:1483` (while building)
+- `action_derive_project_goals`, `agent/actions/mission_actions.py:1490` (while building)
 
   ```python
   if existing_goal is not None:
@@ -804,17 +820,34 @@ value today, two places to change.
 
 Since r107 one method says that the gate is satisfied, and a raised ceiling sets it through a computed name the scan
 cannot follow. The polish harvest clears it. The regression sweep does not when it reopens a goal after the gate passed:
-the repair is then not gated again.
+the repair is then not gated again. Since goal admission (r108): the step and the ruling on a reversal clear it when a
+goal is filed or reopened; the polish harvest no longer does for a finding it only proposes.
 
-- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:518`
+- `_book`, `agent/actions/admission_actions.py:144`
 
   ```python
-  landed = created + reopened + len(directives)
+      _gate_reopens_spent(done.goal)
+  if done.action in (Action.FILED, Action.REOPENED):
+      mission.quality_verified = False
+  ```
+
+- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:426`
+
+  ```python
+  _close(goal, filed.id)
+  ledger.rule(mission, record, "filed", said, goal_id=filed.id)
+  mission.quality_verified = False
+  ```
+
+- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:540`
+
+  ```python
+  landed = reopened + len(directives)
   if landed:
       mission.quality_verified = False
   ```
 
-- `pass_quality_gate`, `agent/persistence/models.py:1720`
+- `pass_quality_gate`, `agent/persistence/models.py:1935`
 
   ```python
   self.quality_verified = True
@@ -837,14 +870,14 @@ complete goals in the saved missions).
       g.last_completed_at = datetime.now(timezone.utc).isoformat()
   ```
 
-- `reopen`, `agent/persistence/models.py:773`
+- `reopen`, `agent/persistence/models.py:858`
 
   ```python
   if self.reports and not self.last_completed_at:
       self.last_completed_at = _now_iso()
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:134` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:158` (outside any step)
 
   ```python
   goal.diagnosis_traced = []
@@ -860,7 +893,9 @@ complete goals in the saved missions).
 **append; replaced only by the first design**
 
 Eleven functions append, each with its own signature against doubles. `derive_project_goals` replaces the whole list:
-right for a first design, wrong if goals exist, and nothing says so.
+right for a first design, wrong if goals exist, and nothing says so. Since goal admission (r108): the polish harvest and
+the directive planner no longer append behaviours; the admission step does, for all three sources (`carry_out`, and
+`release` after a ruling).
 
 - `action_derive_curation_goals`, `agent/actions/curation_actions.py:1402`
 
@@ -882,7 +917,7 @@ right for a first design, wrong if goals exist, and nothing says so.
           description=(
   ```
 
-- `action_derive_project_goals`, `agent/actions/mission_actions.py:1666`
+- `action_derive_project_goals`, `agent/actions/mission_actions.py:1673`
 
   ```python
   goal_dicts = [g.model_dump() for g in goals]
@@ -890,7 +925,7 @@ right for a first design, wrong if goals exist, and nothing says so.
       mission.goals = goals
   ```
 
-- `action_derive_directive_goals`, `agent/actions/mission_actions.py:1768`
+- `action_derive_directive_goals`, `agent/actions/mission_actions.py:1776`
 
   ```python
       if file_path not in arch.creation_order:
@@ -900,7 +935,7 @@ right for a first design, wrong if goals exist, and nothing says so.
           description=str(
   ```
 
-- `action_handle_events`, `agent/actions/mission_actions.py:319`
+- `action_handle_events`, `agent/actions/mission_actions.py:326`
 
   ```python
       )
@@ -908,7 +943,7 @@ right for a first design, wrong if goals exist, and nothing says so.
   mission.goals.append(functional_goal(description=msg, origin="directive"))
   ```
 
-- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5966`
+- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6055`
 
   ```python
   )
@@ -916,7 +951,7 @@ right for a first design, wrong if goals exist, and nothing says so.
   mission.goals.append(filed)
   ```
 
-- `action_run_test_suite_gate`, `agent/actions/mission_actions.py:6956`
+- `action_run_test_suite_gate`, `agent/actions/mission_actions.py:7068`
 
   ```python
           reopened += 1
@@ -936,15 +971,7 @@ right for a first design, wrong if goals exist, and nothing says so.
               description=f"Accomplish: {task_spec}",
   ```
 
-- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:488`
-
-  ```python
-          description=text, origin="polish_gate", finding_signature=sig
-      )
-  mission.goals.append(goal)
-  ```
-
-- `_backfill_untracked_file_goals`, `agent/actions/reporting_actions.py:656`
+- `_backfill_untracked_file_goals`, `agent/actions/reporting_actions.py:657`
 
   ```python
   if is_infrastructure_file(path):
@@ -962,6 +989,22 @@ right for a first design, wrong if goals exist, and nothing says so.
   mission.goals.append(
       GoalRecord(
           description=(
+  ```
+
+- `carry_out`, `agent/goal_admission/obligations.py:65`
+
+  ```python
+  if isinstance(verdict, New):
+      goal = _as_goal(proposal, absent=absent)
+      mission.goals.append(goal)
+  ```
+
+- `release`, `agent/goal_admission/obligations.py:95`
+
+  ```python
+      return None
+  goal = _as_goal(proposal, absent=False)
+  mission.goals.append(goal)
   ```
 
 - `sync_goals`, `agent/milestones.py:128`
@@ -992,7 +1035,7 @@ Seven places, one record type; three name a placeholder as the target, because t
 must not be counted from this list: the archive empties it when the goal completes. The quality gate's bound was, and
 since r107 has a field of its own (`gate_failures`).
 
-- `_sweep_after_file_ops`, `agent/actions/mission_actions.py:4032`
+- `_sweep_after_file_ops`, `agent/actions/mission_actions.py:4058`
 
   ```python
       )
@@ -1000,7 +1043,7 @@ since r107 has a field of its own (`gate_failures`).
   goal.failed_attempts.append(_edit_attempt(goal, last_report))
   ```
 
-- `_sweep_after_project_ops`, `agent/actions/mission_actions.py:4237`
+- `_sweep_after_project_ops`, `agent/actions/mission_actions.py:4263`
 
   ```python
   prior_diag_summary, prior_interact_headline = _prior_diagnosis_context(goal)
@@ -1010,7 +1053,7 @@ since r107 has a field of its own (`gate_failures`).
           target_file=_ENV_ATTEMPT_TARGET,
   ```
 
-- `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4323`
+- `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4349`
 
   ```python
   if getattr(last_report, "conclusion_rejected", False):
@@ -1020,7 +1063,7 @@ since r107 has a field of its own (`gate_failures`).
               target_file=getattr(last_report, "target_file", "") or "",
   ```
 
-- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5944`
+- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6029`
 
   ```python
   from agent.persistence.models import FailedAttempt
@@ -1030,7 +1073,7 @@ since r107 has a field of its own (`gate_failures`).
           target_file=_ENV_ATTEMPT_TARGET,
   ```
 
-- `action_quality_sweep_next`, `agent/actions/mission_actions.py:7190`
+- `action_quality_sweep_next`, `agent/actions/mission_actions.py:7302`
 
   ```python
   touched = list(_rget(last, "files_affected", []) or [])
@@ -1040,7 +1083,7 @@ since r107 has a field of its own (`gate_failures`).
           target_file=_ENV_ATTEMPT_TARGET,
   ```
 
-- `action_attach_directive_report`, `agent/actions/reporting_actions.py:783`
+- `action_attach_directive_report`, `agent/actions/reporting_actions.py:784`
 
   ```python
       mission.last_edit_cycle = int(sc.get("cycle", 0) or 0)
@@ -1050,7 +1093,7 @@ since r107 has a field of its own (`gate_failures`).
               target_file=report.target_file,
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:128` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:152` (outside any step)
 
   ```python
   )
@@ -1065,22 +1108,30 @@ since r107 has a field of its own (`gate_failures`).
 
 New in r107. How often the quality gate failed with this goal's finding since it last passed. Two writers, one on each
 side. It replaces a count of `failed_attempts`, which the archive emptied each round. It outlives a completion on
-purpose, so neither `complete` nor `reopen` touches it. What happens at the limit is ruled under `goals[].status`.
+purpose, so neither `complete` nor `reopen` touches it. What happens at the limit is ruled under `goals[].status`. Since
+goal admission (r108): a goal the step files for the gate starts at one, as one the harvest files itself, and a verdict
+that reopens a goal is counted as a finding known by its signature is.
 
-- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5873`
+- `_gate_reopens_spent`, `agent/actions/mission_actions.py:5863`
 
   ```python
-  )
-  if existing is not None:
-      existing.gate_failures += 1
+  goal.gate_failures += 1
   ```
 
-- `pass_quality_gate`, `agent/persistence/models.py:1722`
+- `pass_quality_gate`, `agent/persistence/models.py:1937`
 
   ```python
   self.quality_verified = True
   for goal in self.goals:
       goal.gate_failures = 0
+  ```
+
+- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6054` (while building)
+
+  ```python
+      finding_signature=sig,
+  )
+  filed.gate_failures = 1
   ```
 
 
@@ -1091,14 +1142,14 @@ purpose, so neither `complete` nor `reopen` touches it. What happens at the limi
 New in r107. Dispatches that fixed nothing since this quality goal last opened. Its clearing belongs to the completion:
 today only `_close_quality_goal` does it.
 
-- `_close_quality_goal`, `agent/actions/mission_actions.py:7077`
+- `_close_quality_goal`, `agent/actions/mission_actions.py:7189`
 
   ```python
   goal.status = "complete"
   goal.round_failures = 0
   ```
 
-- `_quality_round_failed`, `agent/actions/mission_actions.py:7085`
+- `_quality_round_failed`, `agent/actions/mission_actions.py:7197`
 
   ```python
   goal.round_failures += 1
@@ -1128,7 +1179,7 @@ S6 that step books only what happened, and the undo goes.
           setattr(goal, field, int(prior[field] or 0))
   ```
 
-- `_sweep_after_file_ops`, `agent/actions/mission_actions.py:4026`
+- `_sweep_after_file_ops`, `agent/actions/mission_actions.py:4052`
 
   ```python
           interactive_prompt=interactive_prompt,
@@ -1136,7 +1187,7 @@ S6 that step books only what happened, and the undo goes.
   goal.retest_streak = 0
   ```
 
-- `_sweep_after_project_ops`, `agent/actions/mission_actions.py:4236`
+- `_sweep_after_project_ops`, `agent/actions/mission_actions.py:4262`
 
   ```python
   from agent.persistence.models import FailedAttempt
@@ -1144,7 +1195,7 @@ S6 that step books only what happened, and the undo goes.
   goal.retest_streak = 0  # a fix attempt landed — the streak is over
   ```
 
-- `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4386`
+- `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4412`
 
   ```python
   if guidance:
@@ -1152,7 +1203,7 @@ S6 that step books only what happened, and the undo goes.
       goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
   ```
 
-- `_sweep_interact_failure`, `agent/actions/mission_actions.py:4694`
+- `_sweep_interact_failure`, `agent/actions/mission_actions.py:4721`
 
   ```python
   if getattr(last_report, "acceptance_vetoed", False):
@@ -1160,7 +1211,7 @@ S6 that step books only what happened, and the undo goes.
       goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
   ```
 
-- `_verify_only_recert`, `agent/actions/mission_actions.py:4872`
+- `_verify_only_recert`, `agent/actions/mission_actions.py:4899`
 
   ```python
   goal.regression_check_failed = False
@@ -1168,7 +1219,7 @@ S6 that step books only what happened, and the undo goes.
   goal.retest_streak = 0  # the check passed — the harness works for it
   ```
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6566`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6678`
 
   ```python
   goal.regression_check_failed = False  # episode closed
@@ -1183,7 +1234,7 @@ S6 that step books only what happened, and the undo goes.
 
 Two places add one.
 
-- `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4382`
+- `_sweep_after_diagnose`, `agent/actions/mission_actions.py:4408`
 
   ```python
   retests_used = int(getattr(goal, "retest_count", 0) or 0)
@@ -1191,7 +1242,7 @@ Two places add one.
       goal.retest_count = retests_used + 1
   ```
 
-- `_sweep_interact_failure`, `agent/actions/mission_actions.py:4662`
+- `_sweep_interact_failure`, `agent/actions/mission_actions.py:4689`
 
   ```python
   if getattr(last_report, "verdict_lost", False):
@@ -1244,7 +1295,7 @@ The second writer is the same undo; since r107 the archive sets it back to 0 wit
           setattr(goal, field, int(prior[field] or 0))
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:116` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:140` (outside any step)
 
   ```python
       continue
@@ -1267,7 +1318,7 @@ One makes the record, the other writes the last result into it.
   goal.authored_test = dict(record)
   ```
 
-- `_authored_test_at_landing`, `agent/actions/mission_actions.py:3851`
+- `_authored_test_at_landing`, `agent/actions/mission_actions.py:3877`
 
   ```python
   rec["last_result"] = "green" if observed.get("passed") else "red"
@@ -1323,7 +1374,7 @@ Two functions of one action.
       goal.diagnosis_traced = ledger
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:129` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:153` (outside any step)
 
   ```python
   goal.reports = []
@@ -1354,7 +1405,7 @@ As above.
       goal.diagnosis_unresolved = missing
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:130` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:154` (outside any step)
 
   ```python
   goal.failed_attempts = []
@@ -1369,13 +1420,13 @@ As above.
 
 Three writers, one for each change. A model of what `status` could be.
 
-- `_unreconciled`, `agent/actions/contention_actions.py:125`
+- `_unreconciled`, `agent/actions/contention_actions.py:134`
 
   ```python
   pair.state = "unreconciled"
   ```
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:259`
+- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:278`
 
   ```python
   retired = await _retire_checks(effects, mission, loser, f"goal {winner.id}")
@@ -1398,14 +1449,14 @@ Three writers, one for each change. A model of what `status` could be.
 
 Written with the state.
 
-- `_unreconciled`, `agent/actions/contention_actions.py:126`
+- `_unreconciled`, `agent/actions/contention_actions.py:135`
 
   ```python
   pair.state = "unreconciled"
   pair.decision = why
   ```
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:259`
+- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:278`
 
   ```python
   retired = await _retire_checks(effects, mission, loser, f"goal {winner.id}")
@@ -1420,7 +1471,7 @@ Written with the state.
 
 Both writers are methods of the mission record.
 
-- `raise_warning`, `agent/persistence/models.py:1772`
+- `raise_warning`, `agent/persistence/models.py:1987`
 
   ```python
       return False
@@ -1428,7 +1479,7 @@ Both writers are methods of the mission record.
       existing.status = "abandoned"
   ```
 
-- `dispatch_warning`, `agent/persistence/models.py:1798`
+- `dispatch_warning`, `agent/persistence/models.py:2013`
 
   ```python
       continue
@@ -1444,7 +1495,7 @@ Both writers are methods of the mission record.
 The design parser and the design gate's verdict. Under S3b this is where the design's invariants are checked, so it
 needs one door.
 
-- `action_parse_and_store_architecture`, `agent/actions/mission_actions.py:668`
+- `action_parse_and_store_architecture`, `agent/actions/mission_actions.py:675`
 
   ```python
           observations=f"Architecture failed validation: {e}",
@@ -1452,7 +1503,7 @@ needs one door.
   mission.architecture = arch
   ```
 
-- `action_ground_design_gate_verdict`, `agent/actions/mission_actions.py:954`
+- `action_ground_design_gate_verdict`, `agent/actions/mission_actions.py:961`
 
   ```python
   arch.coherence_reason = ""
@@ -1467,7 +1518,7 @@ needs one door.
 
 The sweep replaces the list with what it computed, the escalation takes one entry out when it never started.
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6433`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6545`
 
   ```python
       if s_ in sig_map
@@ -1475,7 +1526,7 @@ The sweep replaces the list with what it computed, the escalation takes one entr
   mission.common_cause_seen = seen_sigs
   ```
 
-- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6704`
+- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6816`
 
   ```python
   seen = list(getattr(mission, "common_cause_seen", None) or [])
@@ -1490,15 +1541,15 @@ The sweep replaces the list with what it computed, the escalation takes one entr
 
 Two outcomes of one step.
 
-- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:514`
+- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:535`
 
   ```python
-      )
+      mission.pending_directive_round = entry
   mission.polish_designed = designed
-  mission.polish_entries = int(getattr(mission, "polish_entries", 0) or 0) + 1
+  mission.polish_entries = entry
   ```
 
-- `_triage_failed`, `agent/actions/polish_actions.py:581`
+- `_triage_failed`, `agent/actions/polish_actions.py:609`
 
   ```python
       )
@@ -1513,7 +1564,7 @@ Two outcomes of one step.
 
 A latch with one writer on each side.
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6236`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6348`
 
   ```python
   sc = get_step_context() or {}
@@ -1521,7 +1572,7 @@ A latch with one writer on each side.
   mission.regression_dirty = False
   ```
 
-- `action_attach_directive_report`, `agent/actions/reporting_actions.py:774`
+- `action_attach_directive_report`, `agent/actions/reporting_actions.py:775`
 
   ```python
   crashed_edit = report.crashed and flow_role(report.flow) == "edit"
@@ -1536,7 +1587,7 @@ A latch with one writer on each side.
 
 Two of the three are the archive.
 
-- `action_finalize_mission`, `agent/actions/mission_actions.py:1094`
+- `action_finalize_mission`, `agent/actions/mission_actions.py:1101`
 
   ```python
       logger.debug("finalize: transient flush failed", exc_info=True)
@@ -1544,7 +1595,7 @@ Two of the three are the archive.
       await effects.archive_overflow(mission)
   ```
 
-- `action_attach_directive_report`, `agent/actions/reporting_actions.py:747`
+- `action_attach_directive_report`, `agent/actions/reporting_actions.py:748`
 
   ```python
   goal.reports.append(report)
@@ -1562,7 +1613,7 @@ Two of the three are the archive.
   await effects.archive_overflow(mission)
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:163` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:187` (outside any step)
 
   ```python
       overflow
@@ -1579,7 +1630,7 @@ Most of it is written outside any step: the loop pauses, and three commands and 
 one command (`mission reopen`) with a count and a directive beside it. Since r107 a gate that could not run parks the
 mission in a step of its own.
 
-- `action_park_on_gate_fault`, `agent/actions/mission_actions.py:1040`
+- `action_park_on_gate_fault`, `agent/actions/mission_actions.py:1047`
 
   ```python
       )
@@ -1587,7 +1638,7 @@ mission in a step of its own.
   mission.status = "paused"
   ```
 
-- `action_finalize_mission`, `agent/actions/mission_actions.py:1070`
+- `action_finalize_mission`, `agent/actions/mission_actions.py:1077`
 
   ```python
       )
@@ -1595,7 +1646,7 @@ mission in a step of its own.
       mission.status = "aborted"
   ```
 
-- `action_handle_events`, `agent/actions/mission_actions.py:259`
+- `action_handle_events`, `agent/actions/mission_actions.py:266`
 
   ```python
   elif event.type == "pause":
@@ -1737,7 +1788,7 @@ Written with every save and every operation.
               content=check_policy.notes_text(decision.notes),
   ```
 
-- `_unreconciled`, `agent/actions/contention_actions.py:145`
+- `_unreconciled`, `agent/actions/contention_actions.py:154`
 
   ```python
   )
@@ -1747,7 +1798,7 @@ Written with every save and every operation.
           content=message,
   ```
 
-- `_retire_checks`, `agent/actions/contention_actions.py:179`
+- `_retire_checks`, `agent/actions/contention_actions.py:188`
 
   ```python
   goal.acceptance_checks = kept
@@ -1757,7 +1808,7 @@ Written with every save and every operation.
               content=(
   ```
 
-- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:289`
+- `action_apply_contention_resolution`, `agent/actions/contention_actions.py:306`
 
   ```python
       outcome = f"unreconciled ({why[:120]})"
@@ -1765,6 +1816,15 @@ Written with every save and every operation.
       mission.notes.append(
           NoteRecord(
               content=(
+  ```
+
+- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:445`
+
+  ```python
+      )
+      tags = ["contention", "resolved", goal.id, record.id]
+  mission.notes.append(
+      NoteRecord(content=message, category="general", tags=tags, source_flow="replan")
   ```
 
 - `action_generate_content_batch`, `agent/actions/contract_swarm_actions.py:1943`
@@ -1797,7 +1857,7 @@ Written with every save and every operation.
       category="failure_analysis",
   ```
 
-- `_note_flush_mismatch`, `agent/actions/interactive_actions.py:2231`
+- `_note_flush_mismatch`, `agent/actions/interactive_actions.py:2249`
 
   ```python
   writer_line = f" Written by: {', '.join(writers)}." if writers else ""
@@ -1807,7 +1867,15 @@ Written with every save and every operation.
               f"{marker}: the post-session flush declared {patterns}, and {stale} "
   ```
 
-- `_reopen_structural_goal`, `agent/actions/mission_actions.py:103`
+- `action_park_on_gate_fault`, `agent/actions/mission_actions.py:1038`
+
+  ```python
+  fresh = await effects.load_mission()
+  if fresh is not None and len(fresh.notes) > len(mission.notes):
+      mission.notes = fresh.notes
+  ```
+
+- `_reopen_structural_goal`, `agent/actions/mission_actions.py:110`
 
   ```python
       sg, "regression_autocompleted", False
@@ -1817,15 +1885,7 @@ Written with every save and every operation.
           content=(
   ```
 
-- `action_park_on_gate_fault`, `agent/actions/mission_actions.py:1031`
-
-  ```python
-  fresh = await effects.load_mission()
-  if fresh is not None and len(fresh.notes) > len(mission.notes):
-      mission.notes = fresh.notes
-  ```
-
-- `action_finalize_mission`, `agent/actions/mission_actions.py:1094`
+- `action_finalize_mission`, `agent/actions/mission_actions.py:1101`
 
   ```python
       logger.debug("finalize: transient flush failed", exc_info=True)
@@ -1833,7 +1893,7 @@ Written with every save and every operation.
       await effects.archive_overflow(mission)
   ```
 
-- `_note_accepted_findings`, `agent/actions/mission_actions.py:2064`
+- `_note_accepted_findings`, `agent/actions/mission_actions.py:2085`
 
   ```python
       return
@@ -1843,7 +1903,7 @@ Written with every save and every operation.
           content=check_policy.notes_text(decision.notes),
   ```
 
-- `_note_repair_econ`, `agent/actions/mission_actions.py:2107`
+- `_note_repair_econ`, `agent/actions/mission_actions.py:2128`
 
   ```python
       size = 0
@@ -1853,7 +1913,7 @@ Written with every save and every operation.
           content=(
   ```
 
-- `action_handle_events`, `agent/actions/mission_actions.py:297`
+- `action_handle_events`, `agent/actions/mission_actions.py:304`
 
   ```python
   for event_id, msg, as_goal in user_messages:
@@ -1863,7 +1923,7 @@ Written with every save and every operation.
                   content=msg,
   ```
 
-- `_phase_exit_seam_gate`, `agent/actions/mission_actions.py:3304`
+- `_phase_exit_seam_gate`, `agent/actions/mission_actions.py:3325`
 
   ```python
   for line in cruft:
@@ -1873,7 +1933,7 @@ Written with every save and every operation.
           content=(
   ```
 
-- `_authored_test_at_landing`, `agent/actions/mission_actions.py:3921`
+- `_authored_test_at_landing`, `agent/actions/mission_actions.py:3947`
 
   ```python
           c["required"] = False
@@ -1883,7 +1943,7 @@ Written with every save and every operation.
           content=(
   ```
 
-- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5813`
+- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5937`
 
   ```python
   fresh = await effects.load_mission()
@@ -1891,7 +1951,7 @@ Written with every save and every operation.
       mission.notes = fresh.notes
   ```
 
-- `action_regression_sweep`, `agent/actions/mission_actions.py:6533`
+- `action_regression_sweep`, `agent/actions/mission_actions.py:6645`
 
   ```python
   bad_check = next(c for c, r in rows if not r["passed"])
@@ -1901,7 +1961,7 @@ Written with every save and every operation.
           content=(
   ```
 
-- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6730`
+- `action_store_env_escalation_findings`, `agent/actions/mission_actions.py:6842`
 
   ```python
           g.search_findings_source = "common-cause escalation"
@@ -1911,7 +1971,7 @@ Written with every save and every operation.
           content=(
   ```
 
-- `action_parse_and_store_architecture`, `agent/actions/mission_actions.py:695`
+- `action_parse_and_store_architecture`, `agent/actions/mission_actions.py:702`
 
   ```python
       ]
@@ -1921,7 +1981,7 @@ Written with every save and every operation.
           content=arch_summary,
   ```
 
-- `action_ground_design_gate_verdict`, `agent/actions/mission_actions.py:973`
+- `action_ground_design_gate_verdict`, `agent/actions/mission_actions.py:980`
 
   ```python
   mission.architecture = arch
@@ -1961,7 +2021,7 @@ Written with every save and every operation.
               content=(
   ```
 
-- `_triage_failed`, `agent/actions/polish_actions.py:574`
+- `_triage_failed`, `agent/actions/polish_actions.py:602`
 
   ```python
   )
@@ -1991,7 +2051,7 @@ Written with every save and every operation.
           category=category,
   ```
 
-- `action_attach_directive_report`, `agent/actions/reporting_actions.py:911`
+- `action_attach_directive_report`, `agent/actions/reporting_actions.py:912`
 
   ```python
               )
@@ -2063,7 +2123,7 @@ Written with every save and every operation.
   applied = await apply([NoteAppendOp(entry=entry)])
   ```
 
-- `archive_mission_overflow`, `agent/persistence/archive.py:150` (outside any step)
+- `archive_mission_overflow`, `agent/persistence/archive.py:174` (outside any step)
 
   ```python
       overflow
@@ -2090,7 +2150,168 @@ Written with every save and every operation.
   ```
 
 
-## One writer, new in r107
+### `mission.goals[].retired_reports`
+
+**append by `reopen` and `_park_unjudged`; emptied by the archive alone**
+
+New in r108. Reports a reopened goal no longer acts on, on their way to the archive. It carries out his answer on
+`goals[].reports`.
+
+- `_park_unjudged`, `agent/actions/mission_actions.py:5054`
+
+  ```python
+  goal.retired_reports += reports
+  ```
+
+- `reopen`, `agent/persistence/models.py:859`
+
+  ```python
+  if self.reports and not self.last_completed_at:
+      self.last_completed_at = _now_iso()
+  self.retired_reports += self.reports
+  ```
+
+- `archive_mission_overflow`, `agent/persistence/archive.py:132` (outside any step)
+
+  ```python
+  append_goal_records(agent_dir, goal.id, goal.retired_reports, [])
+  goal.reports_archived += len(goal.retired_reports)
+  goal.retired_reports = []
+  ```
+
+
+### `mission.goals[].repro_commands`
+
+**latest, with `verification_evidence`**
+
+New in goal admission as a shared field. Both writers put in what the newest probe typed: one for a finding known by its
+signature, one for a finding the model matched to the goal. One function for both, `take_probe(goal, commands,
+printed)`, would keep the pair together.
+
+- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6155`
+
+  ```python
+  existing.reopen()
+  if repro:
+      existing.repro_commands = repro
+  ```
+
+- `carry_out`, `agent/goal_admission/obligations.py:82`
+
+  ```python
+      goal.acceptance_derive_attempts = 0
+  elif proposal.observed:
+      goal.repro_commands = list(proposal.repro_commands)
+  ```
+
+
+### `mission.goals[].verification_evidence`
+
+**latest, with `repro_commands`**
+
+The same two writers, the same proposal.
+
+- `action_harvest_quality_findings`, `agent/actions/mission_actions.py:6157`
+
+  ```python
+      existing.repro_commands = repro
+  if evidence:
+      existing.verification_evidence = evidence
+  ```
+
+- `carry_out`, `agent/goal_admission/obligations.py:83`
+
+  ```python
+  elif proposal.observed:
+      goal.repro_commands = list(proposal.repro_commands)
+      goal.verification_evidence = proposal.observed
+  ```
+
+
+### `mission.goals[].acceptance_derive_attempts`
+
+**count (only up); 0 when what is to be derived changes**
+
+The derivation counts its tries. A criterion added to the goal is a new thing to derive a check for, so goal admission
+starts the count again.
+
+- `ground_goal_acceptance`, `agent/actions/pipeline_actions.py:2367`
+
+  ```python
+      )
+  else:
+      goal.acceptance_derive_attempts = (
+          int(getattr(goal, "acceptance_derive_attempts", 0) or 0) + 1
+  ```
+
+- `carry_out`, `agent/goal_admission/obligations.py:80`
+
+  ```python
+  _ask(goal, proposal, verdict.criteria)
+  goal.acceptance_grounded = False
+  goal.acceptance_derive_attempts = 0
+  ```
+
+
+### `mission.proposals`
+
+**owner: `agent/goal_admission/ledger.py`; append, and an entry is replaced whole by its next state**
+
+New with goal admission: what was proposed as a goal and what became of it. Both writers are in that module; entries are
+frozen and refuse a state that contradicts itself. The operator's decisions by hand go through it too.
+
+- `_replace`, `agent/goal_admission/ledger.py:152`
+
+  ```python
+  new = ProposalRecord(**{**dict(record), **changes})
+  at = next(i for i, r in enumerate(mission.proposals) if r.id == record.id)
+  mission.proposals[at] = new
+  ```
+
+- `propose`, `agent/goal_admission/ledger.py:48`
+
+  ```python
+          return ProposalEntry.RULED
+      repeats = last.goal_id
+  mission.proposals.append(
+      ProposalRecord(
+          signature=proposal.signature,
+  ```
+
+
+### `mission.pending_directive_round`
+
+**goes with `pending_directive`: one record holding the text and its round**
+
+New with goal admission: says that a directive carries a consumer round's design questions. Its three writers are among
+that field's. One entry an author, as proposed there, would hold both.
+
+- `action_apply_reversal_ruling`, `agent/actions/contention_actions.py:439`
+
+  ```python
+      direction,
+  )
+  mission.pending_directive_round = record.proposal.round
+  ```
+
+- `action_derive_directive_goals`, `agent/actions/mission_actions.py:1854`
+
+  ```python
+          functional_count += 1
+  mission.pending_directive = ""
+  mission.pending_directive_round = None
+  ```
+
+- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:532`
+
+  ```python
+      else f"{preamble}\n{joined}"
+  )
+  mission.pending_directive_round = entry
+  ```
+
+
+## One writer, new since r107
 
 ### `mission.goals[].batch_triaged`
 
@@ -2116,7 +2337,7 @@ The number of failed creation rounds at which the mission last parked on this fi
 it must be cleared wherever that list is emptied, and nothing does so today. It only matters while the file does not
 exist.
 
-- `_bounded_creation`, `agent/actions/mission_actions.py:2356`
+- `_bounded_creation`, `agent/actions/mission_actions.py:2377`
 
   ```python
       return _creation_dispatch(goal, file_path)
@@ -2163,7 +2384,7 @@ As above, for the data files.
 The bound on dispatches for one file, was counted in notes. Nothing clears an entry when the file's fault is repaired,
 so a second, later fault starts with fewer tries.
 
-- `_phase_exit_seam_gate`, `agent/actions/mission_actions.py:3421`
+- `_phase_exit_seam_gate`, `agent/actions/mission_actions.py:3442`
 
   ```python
       None,
@@ -2178,11 +2399,60 @@ so a second, later fault starts with fewer tries.
 
 How often the gate's probes refuted a claim; at two the harvest takes it for noise. Was counted in notes.
 
-- `count_refuted_claims`, `agent/actions/mission_actions.py:5781`
+- `count_refuted_claims`, `agent/actions/mission_actions.py:5897`
 
   ```python
   if signature:
       count = mission.refuted_claims.get(signature, 0)
       mission.refuted_claims[signature] = count + 1
   ```
+
+
+### `mission.goals[].added_criteria`
+
+**append; owner: `agent/goal_admission/obligations.py`**
+
+New with goal admission: what was asked of a goal after it was filed, each entry with its text, who asked, when, and the
+consumer round and finding behind it. Beside `pass_criteria` and not in it, because the polish harvest replaces that
+text when a consumer reports the goal's finding again; `pass_criteria` keeps the writers it had. Entries are strict and
+frozen. `GoalRecord.requirements` shows both to a model.
+
+- `_ask`, `agent/goal_admission/obligations.py:146`
+
+  ```python
+  if text in (goal.pass_criteria, *(c.text for c in goal.added_criteria)):
+      return
+  goal.added_criteria.append(
+      AddedCriterion(
+          text=text,
+  ```
+
+
+### `mission.consumer_session`
+
+**owner: the polish harvest; the last round's stands**
+
+New with goal admission: the transcript of the last consumer round that led to proposals, and the findings it sent to
+the design pass.
+
+- `action_harvest_polish_findings`, `agent/actions/polish_actions.py:542`
+
+  ```python
+      mission.quality_verified = False
+  if proposed or directives:
+      mission.consumer_session = ConsumerSession(
+          round=entry,
+          transcript=str(step_input.context.get("terminal_output") or "").strip(),
+  ```
+
+
+## Set only where the record is made
+
+### `mission.goals[].filed`
+
+**owner: the goal's maker (`agent/goal_factory.py`), once; the model refuses a second write**
+
+New with goal admission: who filed the goal, when, and the consumer round and finding behind it. It is shaped to stand
+beside `completed` and `reopened`. `origin` says the same as `filed.by` and could go once no stored goal lacks the
+record.
 
