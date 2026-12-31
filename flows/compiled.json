@@ -12156,13 +12156,41 @@
               "transition": "completed"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
               "condition": "true",
               "transition": "check_phase"
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "gate_failure_reason"
+        ],
         "terminal": false
+      },
+      "reopen_limit_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "quality_sweep_next": {
         "action": "quality_sweep_next",
@@ -22189,13 +22217,41 @@
               "transition": "completed"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
               "condition": "true",
               "transition": "check_phase"
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "gate_failure_reason"
+        ],
         "terminal": false
+      },
+      "reopen_limit_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "quality_sweep_next": {
         "action": "quality_sweep_next",
@@ -23728,13 +23784,41 @@
               "transition": "completed"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
               "condition": "true",
               "transition": "check_phase"
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "gate_failure_reason"
+        ],
         "terminal": false
+      },
+      "reopen_limit_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "quality_sweep_next": {
         "action": "quality_sweep_next",
@@ -25267,13 +25351,41 @@
               "transition": "completed"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "reopen_limit_blocked"
+            },
+            {
               "condition": "true",
               "transition": "check_phase"
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "gate_failure_reason"
+        ],
         "terminal": false
+      },
+      "reopen_limit_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "quality_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "quality_sweep_next": {
         "action": "quality_sweep_next",

@@ -761,10 +761,15 @@ _mission_control: {
 				type: "rule"
 				rules: [
 					{condition: "result.done == true", transition: "completed"},
+					// Only findings out of reopens are left: park, naming them.
+					{condition: "result.blocked == true", transition: "reopen_limit_blocked"},
 					{condition: "true", transition: "check_phase"},
 				]
 			}
+			publishes: ["gate_failure_reason"]
 		}
+
+		reopen_limit_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "quality_gate"}
 
 		// Work the next incomplete `quality` goal: diagnose -> file_ops ->
 		// complete-on-patch (no interact re-test for cosmetic/content fixes).
