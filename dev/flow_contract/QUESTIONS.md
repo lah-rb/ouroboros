@@ -25,9 +25,11 @@ ever before, but it has no concrete shape yet. Just a few pontial shapes tucked 
 YAGNI violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed
 set of contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
-`FIELD_RULINGS.md` has 47 rulings, before S3. He began on 2026-12-31: `status`, `reports` and the three regression marks
-are agreed, and "The rest I would like to come back to". One question of `GOAL_MARKS.md` is open: what to do with test
-guidance. The loader refuses a mission file of another version, and the invariants are checked when a mission is
+`FIELD_RULINGS.md` has 56 rulings, before S3, and since 2026-12-31 every one has his answer. Three things are open:
+what to do with test guidance (`GOAL_MARKS.md`), what clears each counter (he asked whether trigger spots calling
+something like `clear(id, trigger, why)` would be over-abstracting), and which fields are deleted: "Can you prove that
+retest_count and attempts_archived are dead and qualifiy whether the death was replacement or rot? The other potential
+deletions should undergo the same rigor." The loader refuses a mission file of another version, and the invariants are checked when a mission is
 loaded: "I agree, check the save missions at load and refuse." (2026-12-31)
 
 ## Answered
@@ -125,7 +127,9 @@ and the rest read `latest`. (c) No rulings; the linter lists the fields.
 - Saved missions when the shape changes: "This makes the decision easy. If the artifact is of interest, archieve the
   mission and start the mission brownfield. No change needed. We are not published, so this is a non-issue." They are not
   carried over in any form.
-- Every other field: "The rest I would like to come back to." They stay proposed.
+- Every other field, first: "The rest I would like to come back to." Then, on the table with the flow sets and the use of
+  each field: "search_ findings looks good, but I would probably keep the last 5. I think this has precident in
+  diagnose_issue. The rest in the table look solid. Blocks 2 and 3 look safe as is."
 
 **Q12. When does a step's write reach the disk?** Before S6.
 (a) When the step ends; long drains call `commit()`. (b) At once, as with the 94 saves today.
