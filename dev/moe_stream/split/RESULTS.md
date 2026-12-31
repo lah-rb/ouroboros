@@ -1008,3 +1008,28 @@ The structural tier arm on `kimi-k3.1-pro-mix-d-split-lean05` (batch `tier_20261
 - **Speed inside the arm** (tok/s written): 2.43 in the design turn (47,543 tokens), 2.22 in the goals turn, 2.28 in the build turn; 1.2 to 2.2 in turns of a few hundred tokens. Prompts of 3,500 to 8,000 tokens after the cached head read at 31 to 57 tok/s. The sweep's figure for this shape was 2.19 written.
 - **The server aborted while shutting down,** at 18:17:35, after the mission was finalized and staged: `CUDA error: invalid resource handle` in `ggml_backend_cuda_set_tensor_async` (a host-to-card copy on card 0), while the stack the abort printed is the main thread inside `llama_free`, releasing the context's host buffers. So a copy was still running as the context went. Nothing of the run was lost. **Open:** the streaming loader's upload and read-ahead threads have to be at rest before a context is freed (tree `kimi-member-file`); until then a streamed server's stop can end in an abort.
 - **The arm's server linked the system's cuBLAS,** not the pinned one: its launch left out the library path, and the server said so at boot. The abort known from that build (`cublasGemmEx` on card 1) did not happen. Whether the shutdown abort has to do with it is not known; the next streamed stop on the pinned libraries will say.
+
+## Kimi K3.1 Pro: which experts the Mac should hold, counted on the arm's own text (2026-12-30 to 12-31)
+
+The Mac's first set (5,874 experts, 96 GiB, every expert 17.5 MB, so an uneven placement is the 5,874 most used experts of all layers together) was ranked from the calibration pass's use counts: three domains and ten turns of another model's polish run. The first tier arm gave Kimi's own text, and the operator had asked whether a refined set could be found from it. Five count passes answer: `llama-imatrix` at exact routing on the rig alone, the served part (`kimi-k3.1-pro-mix-d`), chunks of 2,048 tokens, kept for their `experts.tsv`.
+
+**The texts.** `arm_a`, `arm_b`: the arm's eleven turns as the model read and wrote them, cut into pieces of 9,000 characters, the even pieces in one half and the odd in the other (92,160 and 94,208 tokens; 57 and 59 minutes, about 26 tok/s read). `held`: windows of the design, goals and build turns of three other models' arms on the same mission (49,152 tokens). `depth2k`: the arm's design turn whole (49,152 tokens).
+
+**Covered share**, the share of a text's expert uses that fall on the set's experts (HIGHER IS BETTER: those are the uses the Mac answers). A star marks a text the set was ranked from, which is no test.
+
+| set ranked from | calibration text | the arm, the half it did not read | other models' turns, same mission |
+|---|---|---|---|
+| the calibration (the first set, in use) | 28.0* | 29.5 | 28.3 |
+| one half of the arm | 23.0 | 36.4 | 33.2 |
+| the arm whole | 23.2 | 36.5* | 33.3 |
+| other models' turns | 23.1 | 34.5 | 35.0* |
+| calibration + arm, equal weight (the pooled set built below) | 26.3* | 35.2* | 32.6 |
+
+- **The arm's ranking is this mission's ranking, not this arm's.** A set ranked from one half covers 6.9 points more of the other half than the first set does, and 4.9 points more of text other models wrote on the same mission. It covers 5 points less of the calibration text.
+- **Pooling keeps most of it:** 5.7 points more on the arm, 4.3 more on other models' turns, 1.7 fewer on the calibration text (which it has read).
+- The arm's own ranking shares 3,358 of its 5,874 experts with the first set; the pooled one 4,360.
+- In the arm itself the Mac answered 33.3 % of the uses with the first set, where these exact, chunked readings give it 29.5 %: the arm ran at a routing lean of 0.5, which favours the member's experts, and its turns were read whole.
+
+**A pooled placement is built, and no member file yet:** `kimi-k3.1-pro-mix-d.pooled.96g.json` (hash `ef6583690c2d…`, 5,874 experts, 11 to 106 a layer) from a counts table of eight times the calibration's counts plus the arm's two halves (the calibration's weight 51 %), by `placement.py --counts … --budget-mib 98304 --allocation uneven --file-mib 98304`. On the arm's design turn alone it covers 38.9 % where the first set covers 32.1 %. Which set the member loads is the operator's choice; the second arm (temperature floor 1.0) keeps the first set, so that one thing differs from the first arm.
+
+**Not answered here.** Whether routing deep in a turn is what a fresh 2,048-token chunk shows: the pass meant for it (one chunk of 32,768) could not run, since the tool wants two chunks and the design turn is 51,102 tokens; it is repeated in three chunks of 16,384. What the gain is worth in tokens a second: not measured.
