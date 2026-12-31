@@ -339,6 +339,7 @@ def _summarize_flow_effects(flow_ir: FlowIR, ir: BlueprintIR) -> list[str]:
         "start_interactive_session": f"{SYM_SUBPROCESS} terminal (MCP)",
         "send_interaction": f"{SYM_SUBPROCESS} terminal interact",
         "close_interactive_session": f"{SYM_SUBPROCESS} close terminal",
+        "close_terminal": f"{SYM_SUBPROCESS} close terminal",
     }
 
     seen: set[str] = set()

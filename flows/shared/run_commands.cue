@@ -24,9 +24,10 @@ run_commands: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		output:     {type: "string", from: "context.terminal_output"}
+		// Absent, with all_passed, when no command ran: terminal_failure then
+		// says why.
+		output:     {type: "string", from: "context.terminal_output", optional: true}
 		exit_codes: {type: "list",   from: "context.exit_codes",  optional: true}
-		// Absent when no command ran: terminal_failure then says why.
 		all_passed: {type: "bool",   from: "context.all_passed", optional: true}
 		terminal_failure: {type: "string", from: "context.terminal_failure", optional: true}
 	}
@@ -46,6 +47,9 @@ run_commands: #FlowDefinition & {
 			params: {
 				working_directory: {$ref: "input.working_directory"}
 				environment_vars:  {$ref: "input.environment_vars", default: ""}
+				// A batch, not a session: execute_commands writes the output,
+				// and no step keeps or returns a per-turn history.
+				transcript: false
 			}
 			resolver: {
 				type: "rule"
@@ -74,20 +78,20 @@ run_commands: #FlowDefinition & {
 		}
 
 		close_session: #StepDefinition & {
-			action:      "close_interactive_session"
+			action:      "close_terminal"
 			description: "Close PTY session and return results"
 			context: {
 				required: ["mcp_session_id"]
-				optional: ["mcp_connection_id", "terminal_output", "exit_codes", "all_passed", "inference_session_id", "session_history", "session_summary"]
+				optional: ["mcp_connection_id", "inference_session_id"]
 			}
 			terminal: true
 			status:   "success"
 		}
 
 		close_failure: #StepDefinition & {
-			action:      "close_interactive_session"
+			action:      "close_terminal"
 			description: "Terminal failed to start"
-			context: optional: ["mcp_connection_id", "mcp_session_id", "terminal_output", "inference_session_id", "session_history", "session_summary"]
+			context: optional: ["mcp_connection_id", "mcp_session_id", "inference_session_id"]
 			terminal: true
 			status:   "failed"
 		}

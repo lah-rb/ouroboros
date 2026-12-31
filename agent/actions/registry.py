@@ -424,6 +424,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "start_interactive_session",
             "send_interaction",
             "close_interactive_session",
+            "close_terminal",
             "flush_transient_files",
             "snapshot_workspace",
             "probe_eval_context",

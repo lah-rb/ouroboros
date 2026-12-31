@@ -388,10 +388,11 @@ def test_interact_wiring_acceptance_rung():
     # end_eval_session_success.
     steps = _compiled()["interact"]["steps"]
     assert "gate_acceptance" not in steps  # renamed → load_stored_checks
-    assert (
-        steps["run_session"]["resolver"]["rules"][0]["transition"]
-        == "load_stored_checks"
-    )
+    # A terminal that never started has nothing to check or judge.
+    assert [r["transition"] for r in steps["run_session"]["resolver"]["rules"]] == [
+        "flush_transient_failure",
+        "load_stored_checks",
+    ]
     ls = {
         r["condition"]: r["transition"]
         for r in steps["load_stored_checks"]["resolver"]["rules"]

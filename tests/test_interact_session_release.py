@@ -285,7 +285,7 @@ class _CloseFx:
         return True
 
 
-def _close_input(fx, *, keep: bool, history=(), transcript=True, **context):
+def _close_input(fx, *, keep: bool, history=(), **context):
     from agent.models import StepInput
 
     base = {
@@ -294,12 +294,9 @@ def _close_input(fx, *, keep: bool, history=(), transcript=True, **context):
         "inference_session_id": "inf-1",
         "session_history": list(history),
     }
-    params = {"keep_inference_session": keep}
-    if not transcript:
-        params["transcript"] = False
     return StepInput(
         context={**base, **context},
-        params=params,
+        params={"keep_inference_session": keep},
         effects=fx,
     )
 
@@ -327,12 +324,15 @@ async def test_the_transcript_comes_from_the_history_and_a_batch_has_none():
     """run_commands publishes terminal_output itself and has no history: its
     close returns no transcript at all. It used to hand the batch's own text
     back over itself."""
-    from agent.actions.interactive_actions import action_close_interactive_session
-
-    batch = await action_close_interactive_session(
-        _close_input(_CloseFx(), keep=False, transcript=False)
+    from agent.actions.interactive_actions import (
+        action_close_interactive_session,
+        action_close_terminal,
     )
+
+    fx = _CloseFx()
+    batch = await action_close_terminal(_close_input(fx, keep=False))
     assert batch.context_updates == {}
+    assert [c[0] for c in fx.calls] == ["mcp", "end"], "terminal, then its seat"
 
     history = [{"turn": 1, "action": "send", "input": "ls", "output": "a.py"}]
     built = await action_close_interactive_session(

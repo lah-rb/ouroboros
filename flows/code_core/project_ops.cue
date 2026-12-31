@@ -351,7 +351,7 @@ project_ops: #FlowDefinition & {
 					{condition: "true", transition: "escalate_env"},
 				]
 			}
-			publishes: ["all_passed", "terminal_output"]
+			publishes: ["all_passed", "terminal_output", "terminal_failure"]
 		}
 
 		// ── Verify the install actually landed ──────────────────────
@@ -409,9 +409,9 @@ project_ops: #FlowDefinition & {
 			action:      "flow"
 			description: "Dependency install failed — bounded read/run/write recovery"
 			flow:        "escalate"
-			context: optional: ["terminal_output", "install_commands"]
+			context: optional: ["terminal_output", "terminal_failure", "install_commands"]
 			input_map: {
-				failure_evidence:  {$ref: "context.terminal_output", default: "The dependency install commands failed."}
+				failure_evidence:  {$ref: "context.terminal_output", fallback: [{$ref: "context.terminal_failure"}, "The dependency install commands failed."]}
 				expected_outcome:  "The project's declared dependencies are installed and importable by the interpreter that runs the program."
 				invoking_flow:     "project_ops"
 			}

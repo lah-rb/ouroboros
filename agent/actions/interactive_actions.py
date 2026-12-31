@@ -8,6 +8,7 @@ Actions:
   - action_start_interactive_session: connect to MCP terminal, create PTY session
   - action_send_interaction: parse model's structured action, dispatch to MCP
   - action_close_interactive_session: close PTY session, produce transcript
+  - action_close_terminal: close a command batch's PTY session, no transcript
   - action_execute_commands_batch_mcp: run a list of commands sequentially (for run_commands flow)
 """
 
@@ -91,7 +92,9 @@ def _session_persona(name: str) -> str:
 # ── start_interactive_session ─────────────────────────────────────────
 
 
-def _terminal_not_started(cause: str, conn_id: str = "") -> StepOutput:
+def _terminal_not_started(
+    cause: str, conn_id: str = "", history: dict | None = None
+) -> StepOutput:
     """The one result of a terminal that did not start. ``terminal_failure``
     is the typed signal the callers route on: nothing ran, so there is no
     output, no exit code and nothing to judge."""
@@ -103,7 +106,7 @@ def _terminal_not_started(cause: str, conn_id: str = "") -> StepOutput:
             "mcp_connection_id": conn_id,
             "mcp_session_id": "",
             "inference_session_id": "",
-            "session_history": [],
+            **(history or {}),
             "terminal_failure": cause,
         },
     )
@@ -115,8 +118,11 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     Also starts a memoryful inference session so the model retains
     context across plan → execute → evaluate turns.
 
+    Params (with the launch and persona ones): transcript (default True;
+    False for a command batch, run_commands, which keeps no per-turn history).
+
     Publishes: mcp_connection_id, mcp_session_id, inference_session_id,
-               session_history, terminal_failure (why it did not start; ""
+               session_history (with a transcript), terminal_failure (why it did not start; ""
                when it did)
     """
     effects = step_input.effects
@@ -124,9 +130,10 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
 
     working_dir = params.get("working_directory") or "."
     env_vars = params.get("environment_vars")
+    history: dict = {"session_history": []} if params.get("transcript", True) else {}
 
     if not effects:
-        return _terminal_not_started("no effects interface")
+        return _terminal_not_started("no effects interface", history=history)
 
     # Parse env_vars if string
     if isinstance(env_vars, str):
@@ -139,7 +146,9 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     try:
         conn_id = await effects.mcp_connect("terminal")
     except Exception as e:
-        return _terminal_not_started(f"no connection to the terminal server: {e}")
+        return _terminal_not_started(
+            f"no connection to the terminal server: {e}", history=history
+        )
 
     # Create a PTY session. Activate the project's uv venv (if one exists) so the
     # program runs under the per-project interpreter — not whatever bare `python`
@@ -166,10 +175,10 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
         )
         session_id = result.get("session_id", "")
     except Exception as e:
-        return _terminal_not_started(f"no PTY session: {e}", conn_id)
+        return _terminal_not_started(f"no PTY session: {e}", conn_id, history)
     if not session_id:
         return _terminal_not_started(
-            f"the terminal server created no session: {result}", conn_id
+            f"the terminal server created no session: {result}", conn_id, history
         )
 
     # Start memoryful inference session
@@ -186,7 +195,7 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
         "mcp_connection_id": conn_id,
         "mcp_session_id": session_id,
         "inference_session_id": inference_session_id,
-        "session_history": [],
+        **history,
         "terminal_failure": "",
     }
 
@@ -1070,6 +1079,48 @@ def _parse_interaction_action(raw: str) -> dict | None:
 # ── close_interactive_session ─────────────────────────────────────────
 
 
+async def action_close_terminal(step_input: StepInput) -> StepOutput:
+    """Close the step's PTY session and, unless params.keep_inference_session
+    asks for it to be kept, end its inference session.
+
+    run_commands closes a command batch with it. It returns no output of its
+    own: execute_commands_batch wrote the batch's, and is its one writer.
+
+    Result: total_turns (what the server counted; 0 when there was no
+    terminal to close or it did not answer).
+    """
+    effects = step_input.effects
+    conn_id = step_input.context.get("mcp_connection_id", "")
+    session_id = step_input.context.get("mcp_session_id", "")
+    inference_session_id = step_input.context.get("inference_session_id", "")
+
+    turns = 0
+    if effects and conn_id and session_id:
+        try:
+            closed = await effects.mcp_call_tool(
+                conn_id, "close_session", {"session_id": session_id}
+            )
+            turns = closed.get("total_turns", 0)
+        except Exception as e:
+            logger.warning("Failed to close PTY session: %s", e)
+
+    # End inference session ONLY if not keeping it for caller evaluation
+    if (
+        not step_input.params.get("keep_inference_session", False)
+        and effects
+        and inference_session_id
+        and hasattr(effects, "end_inference_session")
+    ):
+        try:
+            await effects.end_inference_session(inference_session_id)
+        except Exception:
+            pass
+    return StepOutput(
+        result={"session_closed": True, "total_turns": turns},
+        observations=f"Terminal closed: {turns} turns",
+    )
+
+
 async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
     """Close the PTY session, optionally preserving the inference session.
 
@@ -1081,35 +1132,12 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
     Publishes: terminal_output, terminal_status, session_summary,
                inference_session_id (when kept alive)
     """
-    effects = step_input.effects
-    conn_id = step_input.context.get("mcp_connection_id", "")
-    session_id = step_input.context.get("mcp_session_id", "")
     inference_session_id = step_input.context.get("inference_session_id", "")
     session_history = step_input.context.get("session_history", [])
     session_summary = step_input.context.get("session_summary", "")
     keep_inference = step_input.params.get("keep_inference_session", False)
-
-    # Close PTY session
-    close_result = {"success": False, "total_turns": 0, "transcript": ""}
-    if effects and conn_id and session_id:
-        try:
-            close_result = await effects.mcp_call_tool(
-                conn_id, "close_session", {"session_id": session_id}
-            )
-        except Exception as e:
-            logger.warning("Failed to close PTY session: %s", e)
-
-    # End inference session ONLY if not keeping it for caller evaluation
-    if (
-        not keep_inference
-        and effects
-        and inference_session_id
-        and hasattr(effects, "end_inference_session")
-    ):
-        try:
-            await effects.end_inference_session(inference_session_id)
-        except Exception:
-            pass
+    closed = await action_close_terminal(step_input)
+    total_turns = closed.result["total_turns"]
 
     # Build terminal output transcript from session history
     transcript_parts = []
@@ -1130,14 +1158,6 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
                 transcript_parts.append(output)
     terminal_output = "\n".join(transcript_parts) if transcript_parts else ""
 
-    # Preserve existing terminal_output from context if the transcript is empty.
-    # This handles the run_commands path where execute_commands_batch publishes
-    # terminal_output directly (not via session_history), and close_session
-    # would otherwise overwrite it with an empty transcript.
-    if not terminal_output:
-        terminal_output = step_input.context.get("terminal_output", "")
-
-    total_turns = close_result.get("total_turns", len(session_history))
     terminal_status = f"{total_turns} turns"
 
     summary = session_summary or f"Terminal session completed: {total_turns} turns"

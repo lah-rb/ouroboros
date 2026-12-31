@@ -2441,7 +2441,7 @@
       "output": {
         "type": "string",
         "from": "context.terminal_output",
-        "optional": false
+        "optional": true
       },
       "exit_codes": {
         "type": "list",
@@ -2489,7 +2489,8 @@
           "environment_vars": {
             "$ref": "input.environment_vars",
             "default": ""
-          }
+          },
+          "transcript": false
         },
         "config": {},
         "resolver": {
@@ -2554,7 +2555,7 @@
         "terminal": false
       },
       "close_session": {
-        "action": "close_interactive_session",
+        "action": "close_terminal",
         "description": "Close PTY session and return results",
         "context": {
           "required": [
@@ -2562,12 +2563,7 @@
           ],
           "optional": [
             "mcp_connection_id",
-            "terminal_output",
-            "exit_codes",
-            "all_passed",
-            "inference_session_id",
-            "session_history",
-            "session_summary"
+            "inference_session_id"
           ]
         },
         "params": {},
@@ -2577,17 +2573,14 @@
         "status": "success"
       },
       "close_failure": {
-        "action": "close_interactive_session",
+        "action": "close_terminal",
         "description": "Terminal failed to start",
         "context": {
           "required": [],
           "optional": [
             "mcp_connection_id",
             "mcp_session_id",
-            "terminal_output",
-            "inference_session_id",
-            "session_history",
-            "session_summary"
+            "inference_session_id"
           ]
         },
         "params": {},
@@ -14334,7 +14327,8 @@
         },
         "publishes": [
           "all_passed",
-          "terminal_output"
+          "terminal_output",
+          "terminal_failure"
         ],
         "terminal": false,
         "flow": "run_commands",
@@ -14381,6 +14375,7 @@
           "required": [],
           "optional": [
             "terminal_output",
+            "terminal_failure",
             "install_commands"
           ]
         },
@@ -14405,7 +14400,12 @@
         "input_map": {
           "failure_evidence": {
             "$ref": "context.terminal_output",
-            "default": "The dependency install commands failed."
+            "fallback": [
+              {
+                "$ref": "context.terminal_failure"
+              },
+              "The dependency install commands failed."
+            ]
           },
           "expected_outcome": "The project's declared dependencies are installed and importable by the interpreter that runs the program.",
           "invoking_flow": "project_ops"
