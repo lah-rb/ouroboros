@@ -27,7 +27,7 @@ from agent.persistence.models import (
 )
 from dev.flow_contract import carriers, pairing, runs, statuses, survey
 from dev.flow_contract.fields import Scanner, field_path
-from dev.flow_contract.recorder import InputWatch, Recorder
+from dev.flow_contract.recorder import ChangeWatch, InputWatch, Recorder
 from dev.flow_contract.table import build_steps, field_table
 
 
@@ -315,3 +315,76 @@ def test_a_return_is_promised_for_the_endings_that_always_have_it():
     may = {("water", "look", "plants")}
     not_sure = {"success": False, "failed": False}
     assert pairing.promised_returns({"water": flow}, may) == {("water", "p"): not_sure}
+
+
+# ── records held in something else ────────────────────────────────────
+
+
+async def action_holds_goals_in_dicts(step_input: StepInput) -> StepOutput:
+    mission = step_input.context["mission"]
+    rows, by_file, groups = [], {}, {}
+    for goal in mission.goals:
+        rows.append({"path": "main.py", "found": goal})
+        by_file["main.py"] = goal
+        groups.setdefault(goal.type, []).append((goal, 1))
+    for row in rows:
+        row["found"].description = "Waters the plants"
+    for held in by_file.values():
+        held.test_guidance = "Look at the soil"
+    for pairs in groups.values():
+        for held, _ in pairs:
+            held.expected_error = "dry"
+    return StepOutput()
+
+
+async def action_rewrites_what_it_built(step_input: StepInput) -> StepOutput:
+    mission = step_input.context["mission"]
+    built = [GoalRecord(description="Creates main.py")]
+    again = next((g for g in built if g.id), None)
+    again.description = "Creates main.py with the brief"
+    made = DataShapeContract.from_llm_dict({"file": "plants.json"})
+    made.content_brief = "Six plants"
+    mission.goals = built
+    return StepOutput()
+
+
+async def action_changes_a_dict_in_a_list(step_input: StepInput) -> StepOutput:
+    mission = step_input.context["mission"]
+    for check in mission.goals[0].acceptance_checks:
+        check["required"] = False
+    mission.goals.append(GoalRecord(description="Counts the plants"))
+    return StepOutput()
+
+
+def test_a_record_is_followed_through_dicts_lists_and_groups():
+    found = Scanner().scan(action_holds_goals_in_dicts)
+    goal = "mission.goals[]"
+    assert {w.path for w in found.writes if not w.fresh} == {
+        f"{goal}.description",
+        f"{goal}.test_guidance",
+        f"{goal}.expected_error",
+    }
+
+
+def test_a_field_set_again_while_building_is_told_from_the_making():
+    found = Scanner().scan(action_rewrites_what_it_built)
+    again = {w.path for w in found.writes if w.fresh and w.kind != "make"}
+    assert again == {
+        "mission.goals[].description",
+        "mission.architecture.data_shapes[].content_brief",
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_watch_sees_a_change_however_it_was_reached():
+    mission = _mission()
+    mission.goals[0].acceptance_checks = [{"command": "true", "required": True}]
+    code = action_changes_a_dict_in_a_list.__code__
+    watch = ChangeWatch({code: "changes_a_dict"})
+    with watch.installed():
+        await action_changes_a_dict_in_a_list(
+            StepInput(context={"mission": mission}, effects=SimpleNamespace())
+        )
+    assert watch.changes == {
+        "changes_a_dict": {"mission.goals", "mission.goals[].acceptance_checks"}
+    }
