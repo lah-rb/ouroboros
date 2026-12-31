@@ -138,7 +138,8 @@ project_ops: #FlowDefinition & {
 				// published it, loaded via effects otherwise.
 				optional: ["mission"]
 			}
-			publishes: []
+			// The mission it loaded: check_declared_deps notes a finding on it.
+			publishes: ["mission"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "plan_setup"}]

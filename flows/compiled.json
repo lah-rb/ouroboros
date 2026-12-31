@@ -14070,7 +14070,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "plan_setup": {
