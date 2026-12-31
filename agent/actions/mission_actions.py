@@ -1245,6 +1245,14 @@ def data_file_lines(data_files: list[dict]) -> str:
     )
 
 
+def data_file_directive(file_path: str, consumed_by: str, content_brief: str) -> str:
+    """A data file's goal description, which is the task its author is given when the
+    file is created on its own (``_creation_dispatch``)."""
+    if content_brief:
+        return f"Create {file_path} with content: {content_brief}"
+    return f"Create data file {file_path} (consumed by {consumed_by})"
+
+
 def content_brief_prompt(objective: str, data_files: list[dict]) -> str:
     """The content-brief call's prompt (goal derivation's pass 1b)."""
     # THE EXAMPLE IS A FLASHCARD APP'S, AND IT NAMES NO AMOUNT (2026-12-25). It
@@ -1472,12 +1480,9 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     # Create GoalRecords for data files with enriched descriptions
     for d in data_file_goals:
         content_brief = d.get("content_brief", "")
-        if content_brief:
-            description = f"Create {d['file_path']} with content: {content_brief}"
-        else:
-            description = (
-                f"Create data file {d['file_path']} (consumed by {d['consumed_by']})"
-            )
+        description = data_file_directive(
+            d["file_path"], d["consumed_by"], content_brief
+        )
 
         # Already covered by a module goal: keep ONE goal for the file (the
         # dedup this branch has always enforced) but give it the brief, which
