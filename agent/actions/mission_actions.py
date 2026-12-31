@@ -2155,16 +2155,22 @@ def _diagnosis_awaiting_its_fix(mission: Any, mode: str) -> bool:
     if mode not in ("batch", "session"):
         return False
     for goal in getattr(mission, "goals", []) or []:
-        if goal.type != "structural" or goal.status == "complete" or not goal.reports:
+        if goal.type != "structural" or goal.status == "complete":
             continue
-        last = goal.reports[-1]
-        if flow_role(getattr(last, "flow", "")) != "diagnose":
+        last = _last_account(goal)
+        if last is None or flow_role(getattr(last, "flow", "")) != "diagnose":
             continue
         if (getattr(last, "recommended_flow", "") or "") == "project_ops" or (
             _fileops_dispatch_from_quality_diagnosis(last) is not None
         ):
             return True
     return False
+
+
+def _last_account(goal: Any) -> Any:
+    """The goal's newest report that is an account of it: a round that crashed
+    (DirectiveReport.crashed) left none. None when no report is."""
+    return next((r for r in reversed(goal.reports or []) if not r.crashed), None)
 
 
 def _gate_report(goal: Any) -> Any:
@@ -2618,7 +2624,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # it); re-run the deterministic checks and re-certify on pass. On
         # fail, fall through to the normal repair paths with real evidence.
         if (
-            not goal.reports
+            _last_account(goal) is None
             and getattr(goal, "regression_reopened", False)
             and (
                 getattr(goal, "reports_archived", 0)
@@ -2665,7 +2671,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # What the branches below read: the goal's last report, and the gate's
         # own result (_gate_report). Both are the re-run's once an import
         # finding has been checked again.
-        last_report = goal.reports[-1] if goal.reports else None
+        last_report = _last_account(goal)
         gate_report = _gate_report(goal)
         if last_report:
             gate = check_policy.goal_verdict(goal, last_report.check_findings)
@@ -2705,7 +2711,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # quality sweep uses. The import fix-or-defer DECISION pass
         # stays on the shared file_ops path below (it's a judgment
         # call, not a defect investigation).
-        if mode in ("batch", "session") and goal.reports and block_reason != "import":
+        if mode in ("batch", "session") and last_report and block_reason != "import":
             last = last_report
             last_flow = getattr(last, "flow", "")
             # diagnose_batch books the same structured diagnosis contract
@@ -2823,7 +2829,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # File exists, goal incomplete, needs fixing
         # Build a fix directive from the last report if available
         fix_directive = f"Fix issues in {file_path}."
-        if block_reason == "import" and goal.reports:
+        if block_reason == "import" and last_report:
             # Surface the import failure as a fix-or-defer DECISION, and mark it
             # reviewed so it won't be re-litigated (one pass only).
             last = last_report
@@ -2843,7 +2849,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 f"that module exists. {getattr(last, 'summary', '')}"
             )
             logger.info("Structural sweep: import review for %s", file_path)
-        elif block_reason == "lint" and goal.reports:
+        elif block_reason == "lint" and last_report:
             # Fallback ask, for the paths the triage burst does not cover
             # (serial mode; a goal already in the triaged ledger). Same
             # one-pass contract: flag set on ASK, persisted before dispatch.
@@ -2873,7 +2879,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 + (f"\n\nLint output:\n{lint_out}" if lint_out else "")
             )
             logger.info("Structural sweep: lint review for %s", file_path)
-        elif goal.reports:
+        elif last_report:
             last = last_report
             if getattr(last, "checks_failed", []):
                 fix_directive = (
@@ -3700,6 +3706,7 @@ def _failed_attempts_context(goal: Any) -> list[dict]:
             "reason": a.reason,
             "diagnosis_summary": a.diagnosis_summary,
             "pre_headline": getattr(a, "pre_headline", ""),
+            "crashed": a.crashed,
             "prior_traced": traced,
             "prior_unresolved": unresolved,
         }
@@ -5058,6 +5065,32 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
         report_flow = getattr(last_report, "flow", "")
         report_role = flow_role(report_flow)
         report_status = getattr(last_report, "status", "")
+
+        # The last round CRASHED (agent/loop.py crash_return). It is booked as
+        # an attempt already (attach_directive_report) and says nothing about
+        # the goal, so the work goes on from the goal's last play test, the
+        # crash as its note; a play test that crashed judged nothing and is
+        # run again below, as every lost verdict is. With no play test on
+        # record, or an exploration that never finished, the goal starts over.
+        if last_report.crashed:
+            crashed_play = report_role == "play_test"
+            if not crashed_play and any(
+                flow_role(r.flow) == "play_test" for r in goal.reports
+            ):
+                return await _sweep_rediagnose_from_play_test(
+                    goal,
+                    mission,
+                    effects,
+                    note=f"Previous round: {last_report.summary}",
+                    fallback_report=last_report,
+                    goal_mode=goal_mode,
+                    run_command=run_command,
+                    interactive_prompt=interactive_prompt,
+                )
+            if not crashed_play or getattr(goal, "capability_absent", False):
+                return await _sweep_first_test(
+                    goal, mission, effects, goal_mode, run_command, interactive_prompt
+                )
 
         # capability_absent goal, BUILD phase: the explore-interact session
         # scouted placement (it produces a build spec, not a working feature),
@@ -6980,6 +7013,22 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
 
     last = goal.reports[-1] if goal.reports else None
     last_role = flow_role(_rget(last, "flow", "")) if last is not None else ""
+
+    # The round crashed: nothing is known to be fixed, and the attempt is
+    # booked already (attach_directive_report). Best-effort complete, as for a
+    # diagnosis with no target below: the gate runs again, re-reports the
+    # finding if it stands, and its reopen ceiling counts the attempt.
+    if last is not None and _rget(last, "crashed", False):
+        goal.status = "complete"
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"sweep_complete": False},
+            observations=(
+                f"Quality sweep: {_rget(last, 'flow')} crashed on '{goal.description[:50]}' "
+                f"— best-effort complete (gate will re-report if unfixed)"
+            ),
+        )
 
     # After project_ops. THIS BRANCH USED NOT TO EXIST, and its absence was the
     # live-lock: a project_ops report matched neither case below, fell through

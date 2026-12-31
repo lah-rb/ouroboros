@@ -213,6 +213,45 @@ def _resolve_tail_call(
     return FlowTermination(result=flow_result)
 
 
+def crash_return(
+    mission_id: str, flow: str, inputs: dict[str, Any], exc: Exception
+) -> dict[str, Any]:
+    """The entry flow's inputs after ``flow`` crashed: what the flow's own
+    tail call would have handed back, with a report that says it crashed.
+
+    The report is tied to the goal the flow was working on (its ``goal_id``
+    input; the batch flows name none), and attach_directive_report books it
+    as an attempt. A play test's verdict is lost, not failed. A controller
+    that crashed was working on no goal: its ``last_goal_id`` is another
+    flow's, booked before it.
+    """
+    from agent.flow_facts import flow_role
+    from agent.flow_sets import FLOW_SETS
+    from agent.persistence.models import DirectiveReport
+
+    back: dict[str, Any] = {"mission_id": mission_id, "last_status": "failed"}
+    if flow in {spec.entry_flow for spec in FLOW_SETS.values()}:
+        return back
+    role = flow_role(flow)
+    # Only an edit's target is the flow's own; a diagnosis names one as its
+    # conclusion, and this one concluded nothing.
+    target = inputs if role == "edit" else {}
+    report = DirectiveReport(
+        flow=flow,
+        status="failed",
+        summary=f"{flow} crashed before it could report: {exc}",
+        headline=f"{flow} crashed ({type(exc).__name__})",
+        target_file=str(target.get("target_file_path") or ""),
+        target_symbol=str(target.get("target_symbol") or ""),
+        crashed=True,
+        verdict_lost=role == "play_test",
+    )
+    back["last_result"] = {"directive_report": report.model_dump()}
+    if inputs.get("goal_id"):
+        back["last_goal_id"] = inputs["goal_id"]
+    return back
+
+
 async def _book_cycles(effects: Any, cycle: int) -> None:
     """Book this process's work cycles on a mission that ENDS without parking.
 
@@ -442,13 +481,10 @@ async def run_agent(
                 entry_flow,
                 exc,
             )
-            failed_inputs: dict[str, Any] = {
-                "mission_id": mission_id,
-                "last_status": "failed",
-            }
-            if "goal_id" in current_inputs:
-                failed_inputs["goal_id"] = current_inputs["goal_id"]
-            outcome = FlowTailCall(target_flow=entry_flow, inputs=failed_inputs)
+            outcome = FlowTailCall(
+                target_flow=entry_flow,
+                inputs=crash_return(mission_id, current_flow, current_inputs, exc),
+            )
         except EmptyMenuError as exc:
             # A menu turn's options resolved to nothing AT RUNTIME (the options_from
             # projection yielded an empty set) — data-dependent, not a static config

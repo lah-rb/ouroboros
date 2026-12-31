@@ -276,3 +276,29 @@ def test_the_seed_says_the_round_crashed_and_counts_no_repeat_edit():
     assert f"Attempt 1: {attempt['reason']}" in seed
     assert "patched m.py" not in seed
     assert repeat_target_warning("m.py:f", 2) not in seed
+
+
+def test_crashed_rounds_do_not_demote_an_authored_test():
+    """The attempt ceiling reads fix attempts; a crash is no evidence that
+    the test cannot be satisfied."""
+    from agent.actions.pipeline_actions import (
+        _AUTHORED_ATTEMPT_CEILING,
+        action_gate_goal_acceptance,
+    )
+
+    check = {"command": "pytest t.py", "source": "authored", "required": True}
+    goal = GoalRecord(
+        description="d",
+        type="functional",
+        acceptance_checks=[check],
+        authored_test={"path": "t.py", "command": "pytest t.py"},
+    )
+    mission = _mission(goal)
+    for _ in range(_AUTHORED_ATTEMPT_CEILING):
+        _booked(goal, "file_ops", mission)
+    fx = MockEffects(mission=mission)
+    asyncio.run(
+        action_gate_goal_acceptance(StepInput(inputs={"goal_id": goal.id}, effects=fx))
+    )
+    assert len(goal.failed_attempts) == _AUTHORED_ATTEMPT_CEILING
+    assert fx.call_count("run_command") == 0 and not mission.pending_warnings

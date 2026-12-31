@@ -459,7 +459,8 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
     prior_attempts: list[dict[str, Any]] = [
         {
             "target": _attempt_target(att),
-            "edited": flow_role(att.get("flow")) != "diagnose",
+            "edited": flow_role(att.get("flow")) != "diagnose"
+            and not att.get("crashed"),
         }
         for att in (failed_attempts if isinstance(failed_attempts, list) else [])
         if isinstance(att, dict)
@@ -482,6 +483,10 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         for idx, (att, prior) in enumerate(zip(recent, prior_attempts)):
             display_n = idx + 1
             pre = att.get("pre_headline", "") or ""
+            if att.get("crashed"):
+                # Not "patched": what it left behind, if anything, is unknown.
+                parts.append(f"Attempt {display_n}: {att.get('reason', '')}")
+                continue
             if not prior["edited"]:
                 parts.append(
                     f"Attempt {display_n}: no edit — the diagnosis concluded "

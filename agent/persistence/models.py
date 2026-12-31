@@ -409,6 +409,11 @@ class DirectiveReport(BaseModel):
     # session's behaviour was never judged. Not evidence of a defect — the
     # sweep retests instead of diagnosing, and the summary names the cause.
     verdict_lost: bool = False
+    # The flow crashed before it could report (agent/loop.py crash_return
+    # wrote this report in its place). It says nothing about the goal: the
+    # sweeps work from the goal's last play test, and attach_directive_report
+    # books the round as an attempt, the one place that does.
+    crashed: bool = False
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete
@@ -793,6 +798,9 @@ class FailedAttempt(BaseModel):
     flow: str  # "file_ops", "project_ops"
     reason: str  # bail reason or error summary
     diagnosis_summary: str  # the diagnosis that led to this attempt
+    # The round crashed (DirectiveReport.crashed): it counts, and it is no
+    # evidence about its target or about the goal's authored test.
+    crashed: bool = False
     pre_headline: str = (
         ""  # headline from the interact that triggered this attempt's diagnose cycle — captures the test's state *before* the patch, enabling before/after comparison when the fix doesn't hold
     )

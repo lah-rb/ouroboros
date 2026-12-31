@@ -674,7 +674,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
             report = None
 
         if report:
-            from agent.persistence.models import DispatchRecord
+            from agent.persistence.models import DispatchRecord, FailedAttempt
             from agent.trace import get_step_context
 
             for goal in mission.goals:
@@ -705,9 +705,26 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                     # changed since the last sweep". regression_dirty is the
                     # authoritative (restart-proof) latch; the cycle field is
                     # telemetry only (the loop counter resets per process).
-                    if report.files_affected:
+                    # A crashed edit cannot say what it wrote: assume it did.
+                    crashed_edit = report.crashed and flow_role(report.flow) == "edit"
+                    if report.files_affected or crashed_edit:
                         mission.regression_dirty = True
                         mission.last_edit_cycle = int(sc.get("cycle", 0) or 0)
+                    # A CRASH IS AN ATTEMPT, booked here and nowhere else:
+                    # every sweep reads its count from failed_attempts, and
+                    # a flow that keeps crashing reaches the stuck-goal
+                    # escalation instead of being dispatched for ever.
+                    if report.crashed:
+                        goal.failed_attempts.append(
+                            FailedAttempt(
+                                target_file=report.target_file,
+                                target_symbol=report.target_symbol,
+                                flow=report.flow,
+                                reason=report.summary,
+                                diagnosis_summary="",
+                                crashed=True,
+                            )
+                        )
                     # ── Goal completion check ──
                     # Structural goals: complete when an edit or build reports success
                     # and all validation checks pass.
