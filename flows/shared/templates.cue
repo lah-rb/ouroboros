@@ -349,6 +349,26 @@ _templates: {
 		...
 	}
 
+	// A completion gate that could not run, or that failed for a reason no
+	// goal covers: the mission is parked (paused, resumable) with the cause,
+	// never finalized and never sent back to sweeps that hold no work. The
+	// step that dispatched the gate declares `subflow_error` in its
+	// `publishes` (agent/models.py SUBFLOW_ERROR), which is how a gate that
+	// raised is told from one that failed.
+	gate_blocked: {
+		action:      "park_on_gate_fault"
+		description: "The gate gave no verdict a sweep can work on: park the mission with its cause"
+		context: {
+			required: ["mission"]
+			optional: ["subflow_error", "gate_failure_reason"]
+		}
+		params: gate: string
+		terminal: true
+		status:   "blocked"
+		publishes: ["mission"]
+		...
+	}
+
 	// ── Session close + transient flush ───────────────────────
 	// One-liner steps repeated across flows; only the onward
 	// transition (and sometimes description/context) varies.

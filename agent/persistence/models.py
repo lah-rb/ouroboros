@@ -806,10 +806,14 @@ class FailedAttempt(BaseModel):
 #: can fix (``token_limit``: a step's reply was cut at its token limit;
 #: ``polish_triage``: a polish entry's findings could not be triaged and none
 #: was filed; ``contested_goals``: two goals reopen each other and the design
-#: pass could not decide between them, so both are held). Every other note is
+#: pass could not decide between them, so both are held; ``gate_blocked``: a
+#: completion gate could not run, or failed on something no sweep can work on,
+#: and the mission was parked). Every other note is
 #: a working note for the agent. `mission status` lists the newest notes
 #: carrying one of these under "Warnings".
-OperatorWarningTag = Literal["token_limit", "polish_triage", "contested_goals"]
+OperatorWarningTag = Literal[
+    "token_limit", "polish_triage", "contested_goals", "gate_blocked"
+]
 OPERATOR_WARNING_TAGS: tuple[str, ...] = get_args(OperatorWarningTag)
 
 

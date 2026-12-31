@@ -27,7 +27,7 @@ from agent.goal_factory import (
     quality_goal,
     structural_goal,
 )
-from agent.persistence.models import GoalRecord
+from agent.persistence.models import GoalRecord, OperatorWarningTag
 from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
@@ -979,6 +979,59 @@ async def action_ground_design_gate_verdict(step_input: StepInput) -> StepOutput
 # ══════════════════════════════════════════════════════════════════════
 # Mission Lifecycle (kept from v1)
 # ══════════════════════════════════════════════════════════════════════
+
+
+_GATE_BLOCKED_TAG: OperatorWarningTag = "gate_blocked"
+
+
+async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
+    """Park the mission (paused, resumable) when its completion gate gave no
+    verdict a sweep can work on, and tell the operator why.
+
+    Two cases end here: the gate could not run (its sub-flow raised:
+    ``subflow_error``), and the gate failed for a reason no goal covers
+    (``gate_failure_reason``: a corpus that cannot be built, a failed verdict
+    that names no issue). Neither is a pass, so the mission is never
+    finalized; neither is work, so no goal is reopened. The cause goes out as
+    an ERROR in the log and a mission note `mission status` lists under
+    "Warnings". `mission resume` runs the gate again.
+
+    Context: mission; optional subflow_error, gate_failure_reason.
+    Params: gate (the gate flow's name).
+    """
+    from agent.persistence.models import NoteRecord
+
+    effects = step_input.effects
+    mission = step_input.context["mission"]
+    gate = str(step_input.params["gate"])
+    raised = str(step_input.context.get("subflow_error") or "").strip()
+    reason = str(step_input.context.get("gate_failure_reason") or "").strip()
+    if raised:
+        message = f"{gate} could not run: {raised}"
+    else:
+        message = f"{gate} failed: {reason or 'it gave no verdict and no reason'}"
+    logger.error("mission parked: %s", message)
+    if effects:
+        # The gate may have pushed notes to disk since this mission was loaded.
+        fresh = await effects.load_mission()
+        if fresh is not None and len(fresh.notes) > len(mission.notes):
+            mission.notes = fresh.notes
+    mission.notes.append(
+        NoteRecord(
+            content=f"The mission is parked and is not complete. {message}",
+            category="failure_analysis",
+            tags=[_GATE_BLOCKED_TAG, gate],
+            source_flow=step_input.meta.flow_name,
+        )
+    )
+    mission.status = "paused"
+    if effects:
+        await effects.save_mission(mission)
+    return StepOutput(
+        result={"status": "blocked"},
+        observations=f"Mission parked: {message}",
+        context_updates={"mission": mission},
+    )
 
 
 async def action_finalize_mission(step_input: StepInput) -> StepOutput:

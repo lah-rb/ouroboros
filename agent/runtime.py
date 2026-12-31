@@ -44,6 +44,7 @@ from agent.models import (
     StepInput,
     StepOutput,
     AMBIENT_CONTEXT_KEYS,
+    SUBFLOW_ERROR,
     action_type_for,
 )
 from agent.persistence.models import OperatorWarningTag
@@ -805,6 +806,11 @@ async def _execute_subflow_action(
         return StepOutput(
             result={"status": "failed", "error": str(e)},
             observations=f"Sub-flow {target_flow_name} failed: {e}",
+            context_updates=(
+                {SUBFLOW_ERROR: str(e) or type(e).__name__}
+                if SUBFLOW_ERROR in step_def.publishes
+                else {}
+            ),
         )
 
     # ── Trace: FlowReturn (success) ──────────────────────────
@@ -823,7 +829,10 @@ async def _execute_subflow_action(
     # Extract published context keys from sub-flow result
     context_updates: dict[str, Any] = {}
     for key in step_def.publishes:
-        if key in sub_result.context:
+        if key == SUBFLOW_ERROR:
+            # It ran to its end: an earlier run's error must not stand.
+            context_updates[key] = ""
+        elif key in sub_result.context:
             context_updates[key] = sub_result.context[key]
         elif key in sub_result.result:
             context_updates[key] = sub_result.result[key]

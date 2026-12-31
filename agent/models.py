@@ -80,6 +80,12 @@ AMBIENT_CONTEXT_KEYS: frozenset[str] = frozenset(
     {"session_injections", "inference_session_id"}
 )
 
+#: What a step that runs a sub-flow declares in ``publishes`` to hear why the
+#: child could not run: the error the child raised, "" when it ran to its end.
+#: A parent that reads a child's outputs declares it wherever their absence
+#: could be taken for an answer ("no issues", "no findings").
+SUBFLOW_ERROR = "subflow_error"
+
 
 # ── Keys the runtime publishes ──────────────────────────────────────
 #

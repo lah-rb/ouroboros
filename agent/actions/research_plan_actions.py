@@ -253,16 +253,25 @@ async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
     and this cycle's context mission predates them (lost-update hazard,
     see action_harvest_quality_findings).
 
-    Context: mission; optional gate_results
-    Result: harvested | done
+    A failed verdict that names no issue is not harvested: the controller
+    parks the mission with the reason, it never finalizes on it.
+
+    Context: mission, gate_results
+    Result: harvested; Publishes: gate_failure_reason (when not harvested)
     """
     from agent.databank import append_records, read_databank
     from agent.milestones import CONTROLLER_NOTE_LABEL
 
     effects = step_input.effects
-    mission = step_input.context.get("mission")
-    if not mission:
-        return StepOutput(result={"done": True}, observations="No mission")
+    mission = step_input.context["mission"]
+    issues = step_input.context["gate_results"].get("blocking_issues") or []
+    if not issues:
+        reason = "its verdict was a failure and it named no issue"
+        return StepOutput(
+            result={"harvested": False},
+            observations=f"Research harvest: the gate failed, but {reason}",
+            context_updates={"gate_failure_reason": reason},
+        )
 
     if effects:
         try:
@@ -271,18 +280,6 @@ async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
                 mission.notes = fresh.notes
         except Exception:
             pass
-
-    gate_results = step_input.context.get("gate_results") or {}
-    issues = (
-        (gate_results.get("blocking_issues") or [])
-        if isinstance(gate_results, dict)
-        else []
-    )
-    if not issues:
-        return StepOutput(
-            result={"done": True},
-            observations="Research gate failed but produced no issues — finalizing",
-        )
 
     by_sig = {
         getattr(g, "finding_signature", ""): g

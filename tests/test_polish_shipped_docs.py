@@ -436,6 +436,7 @@ def test_a_failed_triage_reaches_the_harvest_and_files_nothing(control):
         name: gate_context.get(spec["from"].removeprefix("context."))
         for name, spec in compiled_flow("polish_gate")["returns"].items()
     }
+    returned["subflow_error"] = ""  # the runtime's, for a gate that ran
     flow = load_compiled_flow(control)
     published = {k: returned[k] for k in flow.steps["dispatch_polish_gate"].publishes}
     m = _mission()

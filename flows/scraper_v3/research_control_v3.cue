@@ -142,10 +142,13 @@ research_control_v3: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.status == 'success'", transition: "completed"},
+					// A gate that raised holds no results: it found nothing
+					// out, which is not "no issues".
+					{condition: "context.get('subflow_error', '') != ''", transition: "gate_blocked"},
 					{condition: "true", transition: "harvest_findings"},
 				]
 			}
-			publishes: ["gate_results"]
+			publishes: ["gate_results", "subflow_error"]
 		}
 
 		// Ungrounded tags become retags, which the catalog lane takes first;
@@ -154,22 +157,26 @@ research_control_v3: #FlowDefinition & {
 			action:      "harvest_research_findings"
 			description: "Mark retags from the gate's findings"
 			context: {
-				required: ["mission"]
-				optional: ["gate_results"]
+				required: ["mission", "gate_results"]
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.done == true", transition: "completed"},
-					{condition: "true", transition: "await_lanes"},
+					{condition: "result.harvested == true", transition: "await_lanes"},
+					// A failed gate never finalizes: with no issue to work on
+					// it is a fault of the gate.
+					{condition: "true", transition: "gate_blocked"},
 				]
 			}
+			publishes: ["gate_failure_reason"]
 		}
+
+		gate_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "research_gate"}
 
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission", "gate_results"]
+			context: optional: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

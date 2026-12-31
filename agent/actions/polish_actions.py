@@ -374,6 +374,12 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     if not mission:
         return StepOutput(result={"done": True}, observations="No mission")
 
+    raised = str(step_input.context.get("subflow_error") or "").strip()
+    if raised:
+        # No key of the gate's arrived: nothing is known of what the consumer
+        # wanted, which is not "no changes".
+        return _triage_failed(mission, f"the gate could not finish: {raised}", [])
+
     triaged = step_input.context.get("triaged_findings")
     failure = str(step_input.context.get("triage_failure") or "").strip()
     blind = _findings(step_input.context.get("polish_findings"))

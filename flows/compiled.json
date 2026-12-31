@@ -11851,7 +11851,8 @@
           "consumer_report",
           "experience_summary",
           "triaged_findings",
-          "triage_failure"
+          "triage_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -11888,7 +11889,8 @@
             "consumer_report",
             "experience_summary",
             "triaged_findings",
-            "triage_failure"
+            "triage_failure",
+            "subflow_error"
           ]
         },
         "params": {},
@@ -21651,7 +21653,8 @@
           "consumer_report",
           "experience_summary",
           "triaged_findings",
-          "triage_failure"
+          "triage_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -21688,7 +21691,8 @@
             "consumer_report",
             "experience_summary",
             "triaged_findings",
-            "triage_failure"
+            "triage_failure",
+            "subflow_error"
           ]
         },
         "params": {},
@@ -23130,7 +23134,8 @@
           "consumer_report",
           "experience_summary",
           "triaged_findings",
-          "triage_failure"
+          "triage_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -23167,7 +23172,8 @@
             "consumer_report",
             "experience_summary",
             "triaged_findings",
-            "triage_failure"
+            "triage_failure",
+            "subflow_error"
           ]
         },
         "params": {},
@@ -24609,7 +24615,8 @@
           "consumer_report",
           "experience_summary",
           "triaged_findings",
-          "triage_failure"
+          "triage_failure",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "polish_gate",
@@ -24646,7 +24653,8 @@
             "consumer_report",
             "experience_summary",
             "triaged_findings",
-            "triage_failure"
+            "triage_failure",
+            "subflow_error"
           ]
         },
         "params": {},
@@ -29833,13 +29841,18 @@
               "transition": "completed"
             },
             {
+              "condition": "context.get('subflow_error', '') != ''",
+              "transition": "gate_blocked"
+            },
+            {
               "condition": "true",
               "transition": "harvest_findings"
             }
           ]
         },
         "publishes": [
-          "gate_results"
+          "gate_results",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "research_gate",
@@ -29857,11 +29870,10 @@
         "description": "Mark retags from the gate's findings",
         "context": {
           "required": [
-            "mission"
-          ],
-          "optional": [
+            "mission",
             "gate_results"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "config": {},
@@ -29869,17 +29881,41 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.done == true",
-              "transition": "completed"
+              "condition": "result.harvested == true",
+              "transition": "await_lanes"
             },
             {
               "condition": "true",
-              "transition": "await_lanes"
+              "transition": "gate_blocked"
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "gate_failure_reason"
+        ],
         "terminal": false
+      },
+      "gate_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "research_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "completed": {
         "action": "finalize_mission",
@@ -29887,8 +29923,7 @@
         "context": {
           "required": [],
           "optional": [
-            "mission",
-            "gate_results"
+            "mission"
           ]
         },
         "params": {},
