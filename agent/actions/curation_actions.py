@@ -5343,7 +5343,11 @@ async def action_curate_book_result(step_input):
 
 
 async def action_check_curation_complete(step_input):
-    """Gate: every extracted record terminal for BOTH curation passes."""
+    """Gate: every extracted record terminal for BOTH curation passes.
+
+    Publishes: pending_curation (the keys still owed work; [] when none, which
+    is what tells the controller there is nothing to reopen).
+    """
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -5364,6 +5368,7 @@ async def action_check_curation_complete(step_input):
     return StepOutput(
         result={"gate_passed": True},
         observations="Curation gate: every extracted paper terminal",
+        context_updates={"pending_curation": []},
     )
 
 
@@ -5374,6 +5379,8 @@ async def action_build_corpus_dataset(step_input):
     plus the final key registry, with a per-key consistency re-check
     (a registry that disagrees with the envelopes it admitted is a
     booking bug and must fail the gate loudly).
+
+    Publishes: gate_failure_reason (every inconsistency) when not built.
     """
     from datetime import datetime, timezone
 
@@ -5410,6 +5417,10 @@ async def action_build_corpus_dataset(step_input):
         return StepOutput(
             result={"built": False, "inconsistencies": len(inconsistencies)},
             observations=("Corpus build blocked: " + "; ".join(inconsistencies[:5])),
+            context_updates={
+                "gate_failure_reason": "the corpus cannot be built: "
+                + "; ".join(inconsistencies)
+            },
         )
 
     corpus = {

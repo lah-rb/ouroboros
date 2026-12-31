@@ -25412,13 +25412,19 @@
               "transition": "completed"
             },
             {
-              "condition": "true",
+              "condition": "context.get('subflow_error', '') == '' and len(context.get('pending_curation') or []) > 0",
               "transition": "reopen_goal"
+            },
+            {
+              "condition": "true",
+              "transition": "gate_blocked"
             }
           ]
         },
         "publishes": [
-          "gate_results"
+          "pending_curation",
+          "gate_failure_reason",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "curate_gate",
@@ -25430,6 +25436,28 @@
             "$ref": "context.mission.config.working_directory"
           }
         }
+      },
+      "gate_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "curate_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "reopen_goal": {
         "action": "reopen_curation_goal",
@@ -25518,9 +25546,14 @@
     "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
-      "gate_passed": {
-        "type": "bool",
-        "from": "context.gate_passed",
+      "pending_curation": {
+        "type": "list",
+        "from": "context.pending_curation",
+        "optional": true
+      },
+      "gate_failure_reason": {
+        "type": "string",
+        "from": "context.gate_failure_reason",
         "optional": true
       }
     },
@@ -25560,7 +25593,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "pending_curation"
+        ],
         "terminal": false
       },
       "build_corpus": {
@@ -25585,7 +25620,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "gate_failure_reason"
+        ],
         "terminal": false
       },
       "gate_pass": {
@@ -25603,7 +25640,7 @@
       },
       "gate_fail": {
         "action": "noop",
-        "description": "Papers pending or corpus inconsistent \u2014 controller reopens",
+        "description": "Papers pending (the controller reopens) or corpus inconsistent (it parks)",
         "context": {
           "required": [],
           "optional": []
@@ -26162,13 +26199,18 @@
               "transition": "completed"
             },
             {
-              "condition": "true",
+              "condition": "context.get('subflow_error', '') == '' and len(context.get('pending_extractions') or []) > 0",
               "transition": "reopen_goal"
+            },
+            {
+              "condition": "true",
+              "transition": "gate_blocked"
             }
           ]
         },
         "publishes": [
-          "gate_results"
+          "pending_extractions",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "extract_gate",
@@ -26180,6 +26222,28 @@
             "$ref": "context.mission.config.working_directory"
           }
         }
+      },
+      "gate_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "extract_gate"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "reopen_goal": {
         "action": "reopen_extraction_goal",
@@ -26268,9 +26332,9 @@
     "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
-      "gate_passed": {
-        "type": "bool",
-        "from": "context.gate_passed",
+      "pending_extractions": {
+        "type": "list",
+        "from": "context.pending_extractions",
         "optional": true
       }
     },
@@ -26310,7 +26374,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "pending_extractions"
+        ],
         "terminal": false
       },
       "gate_pass": {

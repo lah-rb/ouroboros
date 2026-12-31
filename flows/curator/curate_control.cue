@@ -196,11 +196,15 @@ curate_control: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.status == 'success'", transition: "completed"},
-					{condition: "true", transition: "reopen_goal"},
+					// Work to reopen only where the gate names a paper owed it.
+					{condition: "context.get('subflow_error', '') == '' and len(context.get('pending_curation') or []) > 0", transition: "reopen_goal"},
+					{condition: "true", transition: "gate_blocked"},
 				]
 			}
-			publishes: ["gate_results"]
+			publishes: ["pending_curation", "gate_failure_reason", "subflow_error"]
 		}
+
+		gate_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "curate_gate"}
 
 		reopen_goal: #StepDefinition & {
 			action:      "reopen_curation_goal"

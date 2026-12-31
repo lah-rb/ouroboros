@@ -3,9 +3,11 @@
 // Fully DERIVED verdict: pass iff every extracted record is terminal
 // for BOTH passes (figtext done/failed/no-figures; review denied /
 // review_failed / accepted+packed / accepted+pack_failed), AND the
-// merged corpus.json builds with a consistent key registry. Failure
-// hands the pending list back to curate_control, which reopens the
-// corpus goals — bounded by the mission cycle/wall-clock budget.
+// merged corpus.json builds with a consistent key registry. A failure
+// hands curate_control the pending list, and it reopens the corpus goals;
+// with nothing pending it hands back the reason the corpus cannot be
+// built, and the controller parks the mission with it: no sweep holds
+// work that would change the answer.
 
 package ouroboros
 
@@ -20,7 +22,8 @@ curate_gate: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		gate_passed: {type: "bool", from: "context.gate_passed", optional: true}
+		pending_curation:    {type: "list",   from: "context.pending_curation",    optional: true}
+		gate_failure_reason: {type: "string", from: "context.gate_failure_reason", optional: true}
 	}
 
 	input: {
@@ -42,7 +45,7 @@ curate_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_fail"},
 				]
 			}
-			publishes: []
+			publishes: ["pending_curation"]
 		}
 
 		build_corpus: #StepDefinition & {
@@ -55,6 +58,7 @@ curate_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_fail"},
 				]
 			}
+			publishes: ["gate_failure_reason"]
 		}
 
 		gate_pass: #StepDefinition & {
@@ -66,7 +70,7 @@ curate_gate: #FlowDefinition & {
 
 		gate_fail: #StepDefinition & {
 			action:      "noop"
-			description: "Papers pending or corpus inconsistent — controller reopens"
+			description: "Papers pending (the controller reopens) or corpus inconsistent (it parks)"
 			terminal:    true
 			status:      "failed"
 		}

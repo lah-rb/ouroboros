@@ -19,7 +19,7 @@ extract_gate: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		gate_passed: {type: "bool", from: "context.gate_passed", optional: true}
+		pending_extractions: {type: "list", from: "context.pending_extractions", optional: true}
 	}
 
 	input: {
@@ -41,7 +41,7 @@ extract_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_fail"},
 				]
 			}
-			publishes: []
+			publishes: ["pending_extractions"]
 		}
 
 		gate_pass: #StepDefinition & {

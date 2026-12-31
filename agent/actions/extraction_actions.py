@@ -1885,6 +1885,7 @@ async def action_check_extraction_complete(step_input: StepInput) -> StepOutput:
             f"Extraction gate PASSED: {extracted} extracted, "
             f"{failed} flagged extract_failed, 0 pending"
         ),
+        context_updates={"pending_extractions": []},
     )
 
 
