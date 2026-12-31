@@ -440,11 +440,13 @@ class TestTheRecord:
         prior=None,
         control=None,
         serve=None,
+        mission=None,
     ):
         """One arm through _run_arm. ``machine`` is what the booted server
         reports (machine_label's pair); ``prior`` is the arm's row from its
         earlier legs, which makes this leg a resume of its parked workspace;
-        ``serve`` is what `tier resume --serve` named for it."""
+        ``serve`` is what `tier resume --serve` named for it; ``mission`` is
+        mission.json (before the leg, after it)."""
         monkeypatch.setattr(runner, "TIER_WORK_ROOT", tmp_path / "tier_work")
         base = tmp_path / "tier_run"
         base.mkdir()
@@ -464,6 +466,13 @@ class TestTheRecord:
 
             def wait(self, timeout=None):
                 return 0
+
+        doc = runner.TIER_WORK_ROOT / "slow[c]" / ".agent" / "mission.json"
+
+        def write_mission(which):
+            if mission:
+                doc.parent.mkdir(parents=True, exist_ok=True)
+                doc.write_text(json.dumps(mission[which]))
 
         def popen(argv, **kw):
             argv_seen.append(argv)
@@ -493,14 +502,16 @@ class TestTheRecord:
         monkeypatch.setattr(run, "_boot_server", boot)
         monkeypatch.setattr(run, "_read_machine", lambda: machine)
         staged: list = []
-        monkeypatch.setattr(
-            run,
-            "_stage",
-            lambda work, slot, config, minutes, machines: staged.append(machines),
-        )
+
+        def stage(work, slot, config, minutes, machines, **parked):
+            staged.append(machines)
+            run._manifest("-", config, "staged", minutes, machines, **parked)
+
+        monkeypatch.setattr(run, "_stage", stage)
         monkeypatch.setattr(run, "_snapshot_agent", lambda work, config: None)
 
         def watched(idx, watch, proc, work, slog, rlog):
+            write_mission(1)
             watch.started -= watch.wall_s + 40 * 60  # 40 minutes past its wall
             watch.inspections += [
                 {"n": 1, "arm_min": 250, "jammed": False},
@@ -510,7 +521,10 @@ class TestTheRecord:
             return control, ended_by
 
         monkeypatch.setattr(run, "_watch_arm", watched)
+        if resume:
+            write_mission(0)
         res, _ = run._run_arm(1, "slow[c]", resume=resume)
+        self.manifest = runner.manifest_rows(base)
         self.staged, self.log = staged, (base / "batch.log").read_text()
         return res, argv_seen[0]
 
@@ -540,6 +554,83 @@ class TestTheRecord:
         res, _ = self._run_arm(tmp_path, monkeypatch, "jammed", [])
         assert res.status == "jammed"
         assert "no answer x2" in res.detail and "jam bound" in res.detail
+
+    # ── a mission that parked itself on a fault ───────────────────────
+
+    CAUSE = "structural_sweep: no round could write engine.py:  1) loop\n2) loop"
+
+    def _mission(self, status, *causes, cycles=4):
+        return {
+            "id": "m",
+            "status": status,
+            "cycles_consumed": cycles,
+            "notes": [{"id": "t", "content": "cut", "tags": ["token_limit"]}]
+            + [
+                {"id": f"n{i}", "content": c, "tags": ["gate_blocked", "gate"]}
+                for i, c in enumerate(causes)
+            ],
+        }
+
+    def test_an_arm_parked_on_a_fault_is_not_a_completed_one(
+        self, tmp_path, monkeypatch
+    ):
+        parked = self._mission("paused", self.CAUSE)
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], mission=({}, parked))
+        said = " ".join(self.CAUSE.split())
+        assert res.status == "parked"
+        assert said in res.detail and "then its mission parked itself" in res.detail
+        # Judged like any ended arm, and its manifest line says how it ended.
+        ((_, arm, ending),) = self.manifest
+        assert self.staged and arm == "slow[c]"
+        assert ending == f"staged; parked: {said}"
+        assert f"!! PARKED ON A FAULT — {said}" in self.log
+        # The unspent cycles are named, as for every arm its budget did not end.
+        assert "SHORT FINISH — 4/" in self.log
+
+    def test_tier_status_says_so(self, tmp_path, monkeypatch, capsys):
+        parked = self._mission("paused", self.CAUSE)
+        self._run_arm(tmp_path, monkeypatch, None, [], mission=({}, parked))
+        base = tmp_path / "tier_run"
+        monkeypatch.setattr(tier_cli, "_active_run", lambda: None)
+        monkeypatch.setattr(tier_cli, "_run_dirs", lambda: [base])
+        tier_cli._status()
+        assert "parked: structural_sweep: no round could" in capsys.readouterr().out
+
+    @pytest.mark.parametrize(
+        "doc",
+        [("completed",), ("paused",)],
+        ids=["finished", "parked by the cycle cap"],
+    )
+    def test_an_arm_that_ended_on_its_own_is_completed(
+        self, tmp_path, monkeypatch, doc
+    ):
+        """A warning that stopped nothing (token_limit) does not make it one."""
+        after = self._mission(*doc)
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], mission=({}, after))
+        assert res.status == "completed" and self.manifest[0][2] == "staged"
+
+    def test_a_fault_of_an_earlier_leg_is_not_this_ones(self, tmp_path, monkeypatch):
+        """Resumed after the fault was cured, the arm then ran out its cycles:
+        the old note is still there."""
+        docs = [self._mission(s, self.CAUSE) for s in ("active", "paused")]
+        prior = runner.ArmResult("slow[c]", "parked", minutes=10)
+        res, _ = self._run_arm(
+            tmp_path, monkeypatch, None, [], prior=prior, mission=docs
+        )
+        assert res.status == "completed"
+        assert "parked" not in res.detail
+
+    def test_the_operators_word_stands_over_the_park(self, tmp_path, monkeypatch):
+        parked = self._mission("paused", self.CAUSE)
+        stop = [{"answer": "stop", "inspection": 2, "by": "op", "arm_min": 283}]
+        res, _ = self._run_arm(
+            tmp_path,
+            monkeypatch,
+            "stopped_after_inspection",
+            stop,
+            mission=({}, parked),
+        )
+        assert res.status == "stopped_after_inspection"
 
     # ── the machine (operator ruling, 2026-12-15) ─────────────────────
 
