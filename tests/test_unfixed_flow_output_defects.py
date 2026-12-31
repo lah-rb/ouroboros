@@ -198,7 +198,7 @@ def test_a_play_test_whose_terminal_did_not_start_reports_that_cause(mode):
     assert not ran & {"evaluate_deterministic", "evaluate_outcome", "parse_evaluation"}
 
 
-def test_a_corpus_that_cannot_be_built_ends_the_curator_with_its_reason():
+def test_a_corpus_that_cannot_be_built_parks_the_curator_with_its_reason():
     """curate_gate fails on an inconsistent corpus with every paper terminal.
     The reason stays in the child (curate_gate publishes no gate_results), the
     controller reopens goals whose worklist is empty, the sweep completes them
@@ -234,5 +234,51 @@ def test_a_corpus_that_cannot_be_built_ends_the_curator_with_its_reason():
         fx,
         entry="dispatch_curate_gate",
     )
-    assert result.steps_executed.count("dispatch_curate_gate") == 1
-    assert "type drift" in str(result.context)
+    assert result.steps_executed == ["dispatch_curate_gate", "gate_blocked"]
+    assert mission.status == "paused"
+    (note,) = [n for n in mission.notes if "gate_blocked" in n.tags]
+    assert "x: yield_strength_mpa type drift" in note.content
+
+
+@pytest.mark.parametrize(
+    "control, gate",
+    [("curate_control", "curate_gate"), ("extract_control", "extract_gate")],
+)
+def test_a_corpus_gate_that_raised_parks_and_one_with_pending_papers_reopens(
+    control, gate
+):
+    """Work is reopened only for the papers the gate says are pending."""
+    goals = {
+        "curate_control": ("fig_review", "curate"),
+        "extract_control": ("pdf_extract",),
+    }[control]
+    pending = {
+        "paper_key": "x",
+        "access_status": "oa_pdf",
+        "extraction_status": "extracted" if control == "curate_control" else "",
+        "pdf_path": "pdfs/x.pdf",
+        "figtext_status": "done",
+    }
+
+    def run(kind):
+        mission = _mission(
+            {"curate_control": "curator", "extract_control": "extractor"}[control],
+            goals=[GoalRecord(description=t, type=t, status="complete") for t in goals],
+        )
+        result = _run(
+            control,
+            {"mission_id": mission.id, "mission": mission},
+            kind(mission=mission, files=databank_files([pending])),
+            entry=f"dispatch_{gate}",
+        )
+        return mission, result
+
+    mission, result = run(_DatabankReadFails)
+    assert result.steps_executed == [f"dispatch_{gate}", "gate_blocked"]
+    (note,) = [n for n in mission.notes if "gate_blocked" in n.tags]
+    assert "input/output error" in note.content
+
+    mission, result = run(MockEffects)
+    assert result.steps_executed[1] == "reopen_goal"
+    assert result.steps_executed.count(f"dispatch_{gate}") == 1
+    assert mission.status == "active"
