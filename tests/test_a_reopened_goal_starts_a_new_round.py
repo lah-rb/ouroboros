@@ -45,7 +45,7 @@ def test_a_finding_the_gate_reports_again_is_worked_each_time(
     finding = {"description": "the help misspells tonic", "class": cls}
     run = Run(monkeypatch, tmp_path, gate=[], finding=finding, max_cycles=12)
     rounds = run.log.count("gate fails")
-    assert run.ended == "parked"  # by the cycle cap, not by a spin
+    assert run.ended == "paused"  # at the reopen limit, not by a spin
     assert run.flows.count("diagnose_issue") >= rounds - 1
     assert run.flows.count("file_ops") >= rounds - 1
 

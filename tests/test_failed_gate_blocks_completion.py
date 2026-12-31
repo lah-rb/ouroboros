@@ -194,10 +194,10 @@ def test_a_code_verdict_still_dispatches_file_ops():
 
 
 @pytest.mark.asyncio
-async def test_an_unfixable_finding_stops_reopening_and_raises_the_dispute():
+async def test_an_unfixable_finding_stops_reopening_and_parks_the_mission():
     """Even with project_ops wired, a finding nothing can dispatch must not
-    reopen forever. Past the ceiling the mission finishes and the finding
-    survives as a warning — the authored-test quarantine's contract."""
+    reopen forever. Past the ceiling the mission parks with the finding as its
+    cause (tests/test_gate_goal_reopen_limit.py)."""
     from agent.actions.mission_actions import _GATE_GOAL_REOPEN_CEILING
 
     m = _mission()
@@ -209,10 +209,9 @@ async def test_an_unfixable_finding_stops_reopening_and_raises_the_dispute():
 
     out = await action_harvest_quality_findings(_si(ctx))
 
-    assert out.result["done"] is True, "the mission must be allowed to finish"
+    assert out.result == {"done": False, "blocked": True}
     assert goal.status == "complete", "it must not be reopened again"
-    warn = [w for w in m.pending_warnings if w.kind == "quality_gate_unfixable"]
-    assert warn, "the finding must survive as a warning, not vanish"
+    assert "something nothing can fix" in out.context_updates["gate_failure_reason"]
 
 
 @pytest.mark.asyncio
@@ -288,14 +287,14 @@ async def test_a_reopen_records_the_fruitless_round():
     rounds = 0
     for _ in range(_GATE_GOAL_REOPEN_CEILING + 3):
         goal.status = "complete"
-        await action_harvest_quality_findings(_si(ctx))
+        out = await action_harvest_quality_findings(_si(ctx))
         if goal.status == "complete":
             break  # ceiling reached — no longer reopening
         rounds += 1
         assert goal.gate_failures - 1 == len(goal.failed_attempts) == rounds
 
     assert rounds == _GATE_GOAL_REOPEN_CEILING, "the ceiling must actually stop it"
-    assert m.pending_warnings, "past the ceiling it must raise the dispute"
+    assert out.result["blocked"], "past the ceiling the mission parks"
 
 
 @pytest.mark.asyncio
