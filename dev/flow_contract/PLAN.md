@@ -610,7 +610,9 @@ reading `mission.json` are outside the scan. Exit: scan and declarations agree b
 access declare it. Removes: nothing yet. `mission` stays in `context` until S5, which is the one overlap between stages.
 
 **S3b. Mission states and invariants.** Section 2.9. The invariants are checked when a design is stored and a record is
-made, never when an old mission is loaded: a saved mission must still open. Exit: every flow requires a
+made, and when a mission is loaded: a file of another version, or one that breaks an invariant, is refused with the
+remedy named (archive the mission and start one on the workspace as brownfield). The operator, 2026-12-31, after ruling
+that saved missions are not carried over: "I agree, check the save missions at load and refuse." Exit: every flow requires a
 state; the linter proves its reads or names the field's absence. Removes: `requires_planning` as a rule that may be
 passed without a plan, and the tests for a missing design in flows that require one.
 

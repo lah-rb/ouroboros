@@ -219,9 +219,9 @@ So saved missions are not carried over in any form: no command, no conversion at
 going on with, its mission is archived and a new one is started on the workspace as brownfield. The rest of this section
 is the analysis behind the ruling; the five-point design in it is **not taken**.
 
-*The coordinator's reading, not his ruling; he will be asked:* when the two records are built, the loader should still
-refuse a mission file of another version and name that remedy. Without it the silent case below remains: finished goals
-of an old file read as open.
+**Ruled, 2026-12-31:** "I agree, check the save missions at load and refuse." When the two records are built, the loader
+refuses a mission file of another version and names that remedy, and the invariants are checked at load. Without it the
+silent case below would remain: finished goals of an old file read as open.
 
 He asked how this affects brownfield missions generally (2026-12-31). A repository without a mission is not affected:
 ingest runs inside a mission that `mission create` has just made, and `create` refuses a directory that has one. What is

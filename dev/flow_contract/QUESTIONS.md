@@ -27,7 +27,8 @@ set of contract files, and S5 does not wait. The question comes back when a loca
 
 `FIELD_RULINGS.md` has 47 rulings, before S3. He began on 2026-12-31: `status`, `reports` and the three regression marks
 are agreed, and "The rest I would like to come back to". One question of `GOAL_MARKS.md` is open: what to do with test
-guidance. Whether the loader refuses a mission file of another version is still to be asked.
+guidance. The loader refuses a mission file of another version, and the invariants are checked when a mission is
+loaded: "I agree, check the save missions at load and refuse." (2026-12-31)
 
 ## Answered
 
