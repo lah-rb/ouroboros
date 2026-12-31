@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two repairs of the content brief, measured against what production does today.
+"""Repairs of the content brief, measured against what production does today.
 
 THE FAULT. The planning flow writes a design, then asks a short call for a "content
 brief" of each data file and shows it only the objective and the file's structure. The
@@ -14,13 +14,16 @@ THE ARMS, for one objective, model and sample:
               design owns and what the brief owns
     route_b   a content concept from the objective alone -> a design built on it (no
               second brief: the concept is the content authority)
+    route_c   route_b's concept and design -> a brief that is shown both and carries
+              the concept into the design's structure
+    route_a2  route_a, with the identifiers of the design's data listed and fixed
 
 The routes' wording is in texts.py. Everything else a call sends is production's: the
 design step is read from flows/compiled.json and rendered by the runtime's own pieces,
 the brief is mission_actions.content_brief_prompt, and the calls go through the agent's
 InferenceEffect.
 
-WHAT DIFFERS FROM A MISSION, in all three arms alike:
+WHAT DIFFERS FROM A MISSION, in every arm alike:
   - No domain research. It needs a web search; the design gets the empty summary that a
     mission with web research off gives it.
   - No design gate. A mission may send a design back for repair before the brief is
@@ -29,16 +32,23 @@ WHAT DIFFERS FROM A MISSION, in all three arms alike:
     draw: the saved call holds ``"seed": null`` and the request id.
 
     P=dev/content_brief/routes.py
-    python $P plan  --objective FILE --name NAME [...] --write-tps 80 [--read-tps 900]
+    python $P plan  --objective FILE --name NAME [...] --write-tps 80 [--read-tps 900] \\
+                    [--out DIR --label MODEL]
     python $P run   --objective FILE --name NAME [...] --endpoint URL --label MODEL \\
                     --out DIR [--samples 4]
     python $P show  --out DIR
     python $P pairs --out DIR --pack PACK --key KEY.json --seed 1
-    python $P tally --key KEY.json --verdicts PACK/verdicts
+    python $P pairs --out DIR --pack PACK2 --key KEY2.json --seed 1 \\
+                    --judged KEY.json PACK/verdicts
+    python $P tally --key KEY.json --verdicts PACK/verdicts [--key ... --verdicts ...]
 
 DIR must lie outside the repository: it holds the objectives' text and every reply. One
 DIR takes several models, each under its own label. ``run`` never repeats a finished
-call.
+call, and ``plan`` with the DIR and label of a run prices only the calls it still lacks.
+
+``pairs`` alone asks what the first run asked: today, route_a and route_b. With
+``--judged`` it asks every question, of all five arms, that the packs named there have
+no verdict for.
 """
 
 from __future__ import annotations
@@ -53,6 +63,7 @@ import re
 import statistics
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
@@ -92,9 +103,11 @@ from agent.reasoning_router import resolve_effort  # noqa: E402
 from agent.trace import flow_cache_key  # noqa: E402
 from dev.content_brief import measures  # noqa: E402
 from dev.content_brief.texts import (  # noqa: E402
+    ROUTE_A2_BRIEF_PROMPT,
     ROUTE_A_BRIEF_PROMPT,
     ROUTE_B_CONCEPT_PROMPT,
     ROUTE_B_DESIGN_ADDITION,
+    ROUTE_C_BRIEF_PROMPT,
     fill,
 )
 
@@ -110,18 +123,29 @@ class RouteError(RuntimeError):
     do not belong to what was asked for."""
 
 
+class NotAskable(Exception):
+    """An earlier reply of the sample leaves a call nothing to ask about; the message
+    says what is wrong with it. The run goes on without the call."""
+
+
 class Arm(str, Enum):
     TODAY = "today"
     ROUTE_A = "route_a"
     ROUTE_B = "route_b"
+    ROUTE_C = "route_c"
+    ROUTE_A2 = "route_a2"
 
 
 class Step(str, Enum):
+    """The calls of a sample, in the order they are made."""
+
     DESIGN = "design"
     BRIEF = "brief"
     QUALIFIED_BRIEF = "qualified_brief"
     CONCEPT = "concept"
     CONCEPT_DESIGN = "concept_design"
+    RECONCILED_BRIEF = "reconciled_brief"
+    FIXED_ID_BRIEF = "fixed_id_brief"
 
 
 #: The (design, content) call of each arm.
@@ -129,8 +153,20 @@ ARM_STEPS = {
     Arm.TODAY: (Step.DESIGN, Step.BRIEF),
     Arm.ROUTE_A: (Step.DESIGN, Step.QUALIFIED_BRIEF),
     Arm.ROUTE_B: (Step.CONCEPT_DESIGN, Step.CONCEPT),
+    Arm.ROUTE_C: (Step.CONCEPT_DESIGN, Step.RECONCILED_BRIEF),
+    Arm.ROUTE_A2: (Step.DESIGN, Step.FIXED_ID_BRIEF),
 }
 DESIGNS = (Step.DESIGN, Step.CONCEPT_DESIGN)
+#: The briefs whose reply holds ``proposals`` beside the briefs.
+WITH_PROPOSALS = (Step.QUALIFIED_BRIEF, Step.RECONCILED_BRIEF, Step.FIXED_ID_BRIEF)
+#: The call whose reply a call is built from (which may itself have one).
+BUILT_ON = {
+    Step.BRIEF: Step.DESIGN,
+    Step.QUALIFIED_BRIEF: Step.DESIGN,
+    Step.CONCEPT_DESIGN: Step.CONCEPT,
+    Step.RECONCILED_BRIEF: Step.CONCEPT_DESIGN,
+    Step.FIXED_ID_BRIEF: Step.DESIGN,
+}
 
 
 class Outcome(str, Enum):
@@ -253,9 +289,77 @@ def qualified_brief_request(objective: str, arch: ArchitectureState) -> Request:
     return Request(prompt, dict(CONTENT_BRIEF_CONFIG))
 
 
+def fixed_id_brief_request(objective: str, arch: ArchitectureState) -> Request:
+    """Raises measures.UnreadableExample when the identifiers cannot be read."""
+    prompt = fill(
+        ROUTE_A2_BRIEF_PROMPT,
+        OBJECTIVE=objective,
+        DESIGN=design_text(arch),
+        IDENTIFIERS=measures.identifier_table(design_view(arch)),
+        DATA_FILES=data_file_lines(data_files_of(arch)),
+    )
+    return Request(prompt, dict(CONTENT_BRIEF_CONFIG))
+
+
 def concept_request(objective: str) -> Request:
     prompt = fill(ROUTE_B_CONCEPT_PROMPT, OBJECTIVE=objective)
     return Request(prompt, dict(CONTENT_BRIEF_CONFIG))
+
+
+def reconciled_brief_request(
+    objective: str,
+    concept: str,
+    arch: ArchitectureState,
+    decisions: list[ConceptDecision],
+) -> Request:
+    lines = [
+        f"- {d.decision.value}: {d.idea}"
+        f" ({d.owner if d.decision is Decision.KEPT else d.reason})"
+        for d in decisions
+    ]
+    prompt = fill(
+        ROUTE_C_BRIEF_PROMPT,
+        OBJECTIVE=objective,
+        CONCEPT=concept.strip(),
+        DESIGN=design_text(arch),
+        DECISIONS="\n".join(lines),
+        DATA_FILES=data_file_lines(data_files_of(arch)),
+    )
+    return Request(prompt, dict(CONTENT_BRIEF_CONFIG))
+
+
+async def step_request(
+    step: Step, objective: str, replies: dict[Step, str | None]
+) -> Request:
+    """A step's call, from the replies of the steps before it (None for a barren one).
+    Raises NotAskable when they leave nothing to ask about."""
+    if step is Step.DESIGN:
+        return await design_request(objective)
+    if step is Step.CONCEPT:
+        return concept_request(objective)
+    reply = replies.get(BUILT_ON[step])
+    if step is Step.CONCEPT_DESIGN:
+        if not reply:
+            raise NotAskable("the concept is empty")
+        return await design_request(objective, reply)
+    arch = await stored_design(objective, reply) if reply else None
+    if arch is None:
+        raise NotAskable("the design does not parse")
+    if not data_files_of(arch):
+        raise NotAskable("the design has no data file to brief")
+    if step is Step.BRIEF:
+        return brief_request(objective, arch)
+    if step is Step.QUALIFIED_BRIEF:
+        return qualified_brief_request(objective, arch)
+    if step is Step.FIXED_ID_BRIEF:
+        try:
+            return fixed_id_brief_request(objective, arch)
+        except measures.UnreadableExample as e:
+            raise NotAskable(str(e)) from e
+    decisions = read_decisions(reply)
+    if decisions is None:
+        raise NotAskable("the design has no readable concept_decisions")
+    return reconciled_brief_request(objective, replies[Step.CONCEPT], arch, decisions)
 
 
 # ── Reading the replies ───────────────────────────────────────────────
@@ -310,12 +414,12 @@ class BriefReading:
 
 
 def read_briefs(step: Step, reply: str, files: list[dict]) -> BriefReading:
-    """Pass 1b's reading of its reply (an object of path to brief, exact paths). Route
-    A's reply holds that object under ``briefs``, beside ``proposals``."""
+    """Pass 1b's reading of its reply (an object of path to brief, exact paths). A
+    reply WITH_PROPOSALS holds that object under ``briefs``, beside ``proposals``."""
     data = parse_llm_json(reply)
     problems: list[str] = []
     proposals: list[dict] = []
-    if step is Step.QUALIFIED_BRIEF and isinstance(data, dict):
+    if step in WITH_PROPOSALS and isinstance(data, dict):
         listed = data.get("proposals")
         if isinstance(listed, list) and all(isinstance(p, dict) for p in listed):
             proposals = listed
@@ -409,17 +513,20 @@ class Store:
                 "objectives' text, so keep them outside it"
             )
 
-    def _agree(self, path: Path, data: dict, what: str) -> None:
-        if not path.exists():
+    def _agree(self, path: Path, data: dict, what: str, write: bool = True) -> None:
+        if path.exists():
+            if json.loads(path.read_text()) != data:
+                raise RouteError(f"{what} differs from the one saved in {path}")
+        elif write:
             write_json(path, data)
-        elif json.loads(path.read_text()) != data:
-            raise RouteError(f"{what} differs from the one saved in {path}")
 
-    def put_objective(self, name: str, text: str) -> None:
+    def put_objective(self, name: str, text: str, write: bool = True) -> None:
+        """Saves the objective; without ``write`` only holds it to a saved one."""
         self._agree(
             self.root / "objectives" / f"{name}.json",
             {"name": name, "text": text},
             f"the objective {name!r}",
+            write,
         )
 
     def put_model(self, label: str, served: str) -> None:
@@ -440,6 +547,17 @@ class Store:
     def call(self, cell: Cell, step: Step) -> dict | None:
         path = self.call_path(cell, step)
         return json.loads(path.read_text()) if path.exists() else None
+
+    def finished(self, cell: Cell, step: Step, request: Request) -> dict | None:
+        """The saved call, if there is one. Raises RouteError when it asked something
+        else than ``request``."""
+        saved = self.call(cell, step)
+        if saved is not None and saved["digest"] != request.digest:
+            raise RouteError(
+                f"{self.call_path(cell, step)} was made with another prompt or "
+                "other settings; use a new run directory"
+            )
+        return saved
 
     def cells(self) -> list[Cell]:
         found = {
@@ -497,6 +615,11 @@ async def make_call(client: Any, step: Step, request: Request) -> dict:
     return {"outcome": Outcome.BARREN.value, "reply": "", "attempts": attempts}
 
 
+def reply_of(call: dict) -> str | None:
+    """A saved call's reply; None when it is barren."""
+    return call["reply"] if call["outcome"] == Outcome.OK.value else None
+
+
 class Runner:
     """Makes the calls a run directory does not hold yet."""
 
@@ -509,7 +632,7 @@ class Runner:
 
     async def _reply(self, cell: Cell, step: Step, request: Request) -> str | None:
         """The step's reply, saved or made now; None when it is barren."""
-        saved = self.store.call(cell, step)
+        saved = self.store.finished(cell, step, request)
         if saved is None:
             made = await make_call(self.client, step, request)
             saved = {
@@ -531,25 +654,18 @@ class Runner:
                 f"{last['seconds']:.0f} s",
                 flush=True,
             )
-        elif saved["digest"] != request.digest:
-            raise RouteError(
-                f"{self.store.call_path(cell, step)} was made with another prompt or "
-                "other settings; use a new run directory"
-            )
-        return saved["reply"] if saved["outcome"] == Outcome.OK.value else None
+        return reply_of(saved)
 
     async def _cell(self, cell: Cell) -> None:
         objective = self.store.objective(cell.objective)
-        reply = await self._reply(cell, Step.DESIGN, await design_request(objective))
-        arch = await stored_design(objective, reply) if reply else None
-        if arch is not None and data_files_of(arch):
-            await self._reply(cell, Step.BRIEF, brief_request(objective, arch))
-            qualified = qualified_brief_request(objective, arch)
-            await self._reply(cell, Step.QUALIFIED_BRIEF, qualified)
-        concept = await self._reply(cell, Step.CONCEPT, concept_request(objective))
-        if concept:
-            request = await design_request(objective, concept)
-            await self._reply(cell, Step.CONCEPT_DESIGN, request)
+        replies: dict[Step, str | None] = {}
+        for step in Step:
+            try:
+                request = await step_request(step, objective, replies)
+            except NotAskable as e:
+                print(f"{cell} {step.value}: not asked: {e}", flush=True)
+                continue
+            replies[step] = await self._reply(cell, step, request)
 
     async def _seated(self, cell: Cell) -> None:
         async with self._seats:
@@ -616,25 +732,33 @@ async def read_arm(store: Store, cell: Cell, arm: Arm) -> ArmReading:
     def unusable(why: str, arch: ArchitectureState | None = None) -> ArmReading:
         return ArmReading(arch, "", None, None, why)
 
-    content = None
-    if arm is Arm.ROUTE_B:
-        content = saved(content_step)
-        if not content["reply"].strip():
+    concept = ""
+    if design_step is Step.CONCEPT_DESIGN:
+        concept = saved(Step.CONCEPT)["reply"].strip()
+        if not concept:
             return unusable("the concept is empty")
     design = saved(design_step)
     arch = await stored_design(objective, design["reply"])
     if arch is None:
         return unusable("the design does not parse")
-    if arm is Arm.ROUTE_B:
+    decisions = None
+    if design_step is Step.CONCEPT_DESIGN:
         decisions = read_decisions(design["reply"])
-        return ArmReading(arch, content["reply"].strip(), None, decisions, "")
+    if content_step is Step.CONCEPT:
+        return ArmReading(arch, concept, None, decisions, "")
     files = data_files_of(arch)
     if not files:
         return unusable("the design has no data file to brief", arch)
+    if store.call(cell, content_step) is None:
+        replies = {s: reply_of(c) for s in Step if (c := store.call(cell, s))}
+        try:
+            await step_request(content_step, objective, replies)
+        except NotAskable as e:
+            return unusable(str(e), arch)
     brief = read_briefs(content_step, saved(content_step)["reply"], files)
     if not brief.briefs:
-        return ArmReading(arch, "", brief, None, "no brief could be read")
-    return ArmReading(arch, brief.text, brief, None, "")
+        return ArmReading(arch, "", brief, decisions, "no brief could be read")
+    return ArmReading(arch, brief.text, brief, decisions, "")
 
 
 # ── show ──────────────────────────────────────────────────────────────
@@ -745,7 +869,8 @@ async def show(store: Store) -> str:
                     )
             if concept and reading.decisions is None:
                 lines.append("      PROBLEM: the design has no readable decisions")
-            for d in reading.decisions or []:
+            # Route C has the same design as route B: its decisions are listed once.
+            for d in (reading.decisions or []) if concept else []:
                 why = d.owner if d.decision is Decision.KEPT else d.reason
                 lines.append(
                     f"      the design says {d.decision.value}: {d.idea} ({why})"
@@ -787,57 +912,137 @@ BRIEF_TOKENS = 750
 CHARS_PER_TOKEN = 4
 
 
+#: A call this model has not made yet is priced as the saved calls of its own kind, or
+#: of the kind named here.
+PRICED_AS = {
+    Step.RECONCILED_BRIEF: Step.QUALIFIED_BRIEF,
+    Step.FIXED_ID_BRIEF: Step.QUALIFIED_BRIEF,
+}
+
+
+async def _expected_reading(step: Step, objective: str, brief_tokens: int) -> float:
+    """The tokens a call reads when the reply it is built on does not exist yet."""
+    blank = ArchitectureState()
+    request, extra = {
+        Step.BRIEF: (brief_request(objective, blank), 0),
+        Step.QUALIFIED_BRIEF: (
+            qualified_brief_request(objective, blank),
+            DESIGN_ANSWER_TOKENS,
+        ),
+        Step.CONCEPT_DESIGN: (await design_request(objective, ""), brief_tokens),
+        Step.RECONCILED_BRIEF: (
+            reconciled_brief_request(objective, "", blank, []),
+            DESIGN_ANSWER_TOKENS + brief_tokens,
+        ),
+        Step.FIXED_ID_BRIEF: (
+            fixed_id_brief_request(objective, blank),
+            DESIGN_ANSWER_TOKENS,
+        ),
+    }[step]
+    return len(request.text) / CHARS_PER_TOKEN + extra
+
+
+def _saved_writing(store: Store, label: str, step: Step) -> list[int]:
+    """The tokens each saved call of a step wrote, over a model's whole store."""
+    calls = (store.call(c, step) for c in store.cells() if c.label == label)
+    return [sum(a["generated_tokens"] for a in c["attempts"]) for c in calls if c]
+
+
 async def plan(
     objectives: dict[str, str],
     samples: int,
     write_tps: float,
     read_tps: float | None,
-    design_tokens: int = DESIGN_TOKENS,
-    long_design_tokens: int = LONG_DESIGN_TOKENS,
-    brief_tokens: int = BRIEF_TOKENS,
+    design_tokens: int | None = None,
+    long_design_tokens: int | None = None,
+    brief_tokens: int | None = None,
+    saved: tuple[Store, str] | None = None,
 ) -> str:
-    blank = ArchitectureState()
-    read = dict.fromkeys(Step, 0.0)
-    for text in objectives.values():
-        for step, request, extra in (
-            (Step.DESIGN, await design_request(text), 0),
-            (Step.BRIEF, brief_request(text, blank), 0),
-            (
-                Step.QUALIFIED_BRIEF,
-                qualified_brief_request(text, blank),
-                DESIGN_ANSWER_TOKENS,
-            ),
-            (Step.CONCEPT, concept_request(text), 0),
-            (Step.CONCEPT_DESIGN, await design_request(text, ""), brief_tokens),
-        ):
-            tokens = len(request.text) / CHARS_PER_TOKEN + extra
-            read[step] += tokens * samples
-    calls = len(objectives) * samples
-    config = {
-        Step.DESIGN: (await design_request("x")).config_overrides,
-        Step.CONCEPT_DESIGN: (await design_request("x", "")).config_overrides,
-    }
+    """The calls ``run`` would make and their price. With ``saved``, a run directory
+    and a model's label in it, the calls it holds are left out, and a call is priced at
+    the mean of what that model wrote, unless its tokens are given."""
+    store, label = saved or (None, "")
+    brief_estimate = brief_tokens or BRIEF_TOKENS
+    read: dict[Step, list[float]] = {step: [] for step in Step}
+    held, skipped = Counter(), Counter()
+    for name, objective in objectives.items():
+        if store is not None:
+            store.put_objective(name, objective, write=False)
+        for sample in range(1, samples + 1):
+            cell = Cell(label, name, sample)
+            replies: dict[Step, str | None] = {}
+            to_make: set[Step] = set()
+            for step in Step:
+                if BUILT_ON.get(step) in to_make:
+                    to_make.add(step)
+                    read[step].append(
+                        await _expected_reading(step, objective, brief_estimate)
+                    )
+                    continue
+                try:
+                    request = await step_request(step, objective, replies)
+                except NotAskable:
+                    skipped[step] += 1
+                    continue
+                call = store.finished(cell, step, request) if store else None
+                if call is None:
+                    to_make.add(step)
+                    read[step].append(len(request.text) / CHARS_PER_TOKEN)
+                else:
+                    held[step] += 1
+                    replies[step] = reply_of(call)
+    design_config = (await design_request("x")).config_overrides
+
     lines = [f"{len(objectives)} objectives x {samples} samples, one model"]
     totals = {"typical": 0.0, "long": 0.0}
     for step in Step:
-        design = step in DESIGNS
-        typical = design_tokens if design else brief_tokens
+        calls = len(read[step])
+        design_given = design_tokens or long_design_tokens
+        given = design_given if step in DESIGNS else brief_tokens
+        own = []
+        if store is not None and given is None:
+            own = _saved_writing(store, label, step) or _saved_writing(
+                store, label, PRICED_AS.get(step, step)
+            )
+        if own:
+            typical = long = statistics.mean(own)
+        elif step in DESIGNS:
+            typical = design_tokens or DESIGN_TOKENS
+            long = long_design_tokens or LONG_DESIGN_TOKENS
+        else:
+            typical = long = brief_estimate
         totals["typical"] += calls * typical
-        totals["long"] += calls * (long_design_tokens if design else brief_tokens)
-        c = config.get(step, CONTENT_BRIEF_CONFIG)
+        totals["long"] += calls * long
+        c = design_config if step in DESIGNS else CONTENT_BRIEF_CONFIG
+        notes = [f"{held[step]} saved"] if held[step] else []
+        notes += [f"{skipped[step]} cannot be asked"] if skipped[step] else []
+        if calls and own:
+            notes.append(f"{typical:,.0f} a call, the mean of {len(own)} saved")
         lines.append(
             f"  {step.value:16} {calls:3} calls  effort {c['effort']:3}"
-            f"  temperature {c['temperature']}  reads ~{read[step]:9,.0f}"
+            f"  temperature {c['temperature']}  reads ~{sum(read[step]):9,.0f}"
             f"  writes ~{calls * typical:9,.0f}"
+            + (f"  ({'; '.join(notes)})" if notes else "")
         )
-    reading = sum(read.values())
-    lines.append(f"  {len(Step) * calls} calls, reading ~{reading:,.0f} tokens")
-    for name, written in totals.items():
+    reading = sum(sum(r) for r in read.values())
+    lines.append(
+        f"  {sum(map(len, read.values()))} calls, reading ~{reading:,.0f} tokens"
+    )
+    if totals["typical"] == totals["long"]:
+        priced = {"": totals["typical"]}
+    else:
+        priced = {
+            f"typical  (a design writes {design_tokens or DESIGN_TOKENS:,}): ": totals[
+                "typical"
+            ],
+            "long     (a design writes "
+            f"{long_design_tokens or LONG_DESIGN_TOKENS:,}): ": totals["long"],
+        }
+    for name, written in priced.items():
         seconds = written / write_tps + (reading / read_tps if read_tps else 0)
-        each = design_tokens if name == "typical" else long_design_tokens
         lines.append(
-            f"  {name:8} (a design writes {each:,}): {written:,.0f} tokens written,"
-            f" {seconds / 3600:.1f} h at {write_tps:g} tok/s"
+            f"  {name}{written:,.0f} tokens written,"
+            f" {seconds / 3600:.2f} h at {write_tps:g} tok/s"
         )
     lines.append(
         "  One call at a time. Reading is "
@@ -872,6 +1077,20 @@ def _objectives(args: argparse.Namespace) -> dict[str, str]:
     }
 
 
+def _paired(keys: list[Path], verdicts: list[Path]) -> list[tuple[Path, Path]]:
+    if len(keys) != len(verdicts):
+        raise RouteError("give one --verdicts for each --key, in the same order")
+    return list(zip(keys, verdicts))
+
+
+def _saved_run(args: argparse.Namespace) -> tuple[Store, str] | None:
+    if (args.out is None) != (args.label is None):
+        raise RouteError("a saved run is named by both --out and --label")
+    if args.out is None:
+        return None
+    return Store(args.out), _checked_name(args.label, "--label")
+
+
 def _positive(kind: type) -> Any:
     def parse(text: str) -> Any:
         value = kind(text)
@@ -898,9 +1117,11 @@ def _parser() -> argparse.ArgumentParser:
     p = command("plan", "print the calls and what they would cost", objectives=True)
     p.add_argument("--write-tps", type=speed, required=True)
     p.add_argument("--read-tps", type=speed)
-    p.add_argument("--design-tokens", type=count, default=DESIGN_TOKENS)
-    p.add_argument("--long-design-tokens", type=count, default=LONG_DESIGN_TOKENS)
-    p.add_argument("--brief-tokens", type=count, default=BRIEF_TOKENS)
+    p.add_argument("--design-tokens", type=count)
+    p.add_argument("--long-design-tokens", type=count)
+    p.add_argument("--brief-tokens", type=count)
+    p.add_argument("--out", type=Path, help="a run whose saved calls are not priced")
+    p.add_argument("--label", help="the model's name in that run")
 
     p = command("run", "make the calls that are not saved yet", objectives=True)
     p.add_argument("--endpoint", required=True, help="LLMVP's GraphQL URL")
@@ -916,10 +1137,19 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--pack", type=Path, required=True)
     p.add_argument("--key", type=Path, required=True, help="outside the pack")
     p.add_argument("--seed", type=int, required=True)
+    p.add_argument(
+        "--judged",
+        type=Path,
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("KEY", "VERDICTS"),
+        help="an answered pack; ask every arm's questions that it does not answer",
+    )
 
-    p = command("tally", "count the verdicts of a pack")
-    p.add_argument("--key", type=Path, required=True)
-    p.add_argument("--verdicts", type=Path, required=True)
+    p = command("tally", "count the verdicts of one or more packs together")
+    p.add_argument("--key", type=Path, action="append", required=True)
+    p.add_argument("--verdicts", type=Path, action="append", required=True)
     return ap
 
 
@@ -954,6 +1184,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.design_tokens,
                     args.long_design_tokens,
                     args.brief_tokens,
+                    _saved_run(args),
                 )
             )
         elif args.command == "run":
@@ -963,10 +1194,12 @@ def main(argv: list[str] | None = None) -> int:
             text = asyncio.run(show(Store(args.out)))
         elif args.command == "pairs":
             text = asyncio.run(
-                judge_pack.write_pack(Store(args.out), args.pack, args.key, args.seed)
+                judge_pack.write_pack(
+                    Store(args.out), args.pack, args.key, args.seed, args.judged
+                )
             )
         else:
-            text = judge_pack.tally(args.key, args.verdicts)
+            text = judge_pack.tally(_paired(args.key, args.verdicts))
     except RouteError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -1,8 +1,11 @@
 """The blind reading pack of a run, and the count of its verdicts.
 
 A pack holds one file per question and names no route, model or sample. What each item
-is stands in the key, which is written outside the pack. A route A brief's proposals
-are left out: they are not part of what an author would be told is decided.
+is stands in the key, which is written outside the pack. A brief's proposals are left out:
+they are not part of what an author would be told is decided.
+
+A later pack can ask only what earlier ones have no verdict for, and the tally reads
+all of them together.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ import json
 import math
 import random
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from enum import Enum
 from pathlib import Path
 from statistics import mean, stdev
@@ -61,11 +65,22 @@ class Place(str, Enum):
 #: invites, and a declined idea is one the design has answered: both are counted apart.
 COUNTED = (Place.CONTRADICTION, Place.UNOWNED)
 
-#: The comparisons, each read as the first arm against the second.
-RICHNESS_PAIRS = (
+#: What the first run asked. A pack made without earlier verdicts asks this, in this
+#: order, so that one seed gives one pack.
+FIRST_ARMS = (Arm.TODAY, Arm.ROUTE_A, Arm.ROUTE_B)
+FIRST_RICHNESS_PAIRS = (
     (Arm.ROUTE_A, Arm.TODAY),
     (Arm.ROUTE_B, Arm.TODAY),
     (Arm.ROUTE_A, Arm.ROUTE_B),
+)
+#: Every comparison, each read as the first arm against the second. Route C has route
+#: B's design and route A2 has today's, so neither adds a question on designs.
+RICHNESS_PAIRS = (
+    *FIRST_RICHNESS_PAIRS,
+    (Arm.ROUTE_C, Arm.TODAY),
+    (Arm.ROUTE_C, Arm.ROUTE_A),
+    (Arm.ROUTE_C, Arm.ROUTE_B),
+    (Arm.ROUTE_A2, Arm.ROUTE_A),
 )
 DESIGN_PAIRS = ((Arm.ROUTE_B, Arm.TODAY),)
 
@@ -88,10 +103,23 @@ def _declined(reading: ArmReading) -> str:
     return "\n".join(lines) or "(none)"
 
 
+def _question(entry: dict) -> tuple:
+    """What a key's entry asks, whatever its id and the order of its sides."""
+    arms = entry["sides"].values() if "sides" in entry else [entry["arm"]]
+    cell = (entry["label"], entry["objective"], entry["sample"])
+    return entry["kind"], *cell, frozenset(arms)
+
+
 def _cell_items(
-    cell: Cell, objective: str, arms: dict[Arm, ArmReading], rng: random.Random
+    cell: Cell,
+    objective: str,
+    arms: dict[Arm, ArmReading],
+    richness_pairs: tuple[tuple[Arm, Arm], ...],
+    answered: set[tuple],
+    rng: random.Random,
 ) -> list[tuple[dict, str, dict]]:
-    """(key entry, item template, its texts) of every question a cell gives."""
+    """(key entry, item template, its texts) of every question a cell gives that is not
+    ``answered``."""
     items = []
     where = {"label": cell.label, "objective": cell.objective, "sample": cell.sample}
 
@@ -103,7 +131,7 @@ def _cell_items(
         }
 
     for kind, template, pairs in (
-        (Kind.RICHNESS, JUDGE_RICHNESS, RICHNESS_PAIRS),
+        (Kind.RICHNESS, JUDGE_RICHNESS, richness_pairs),
         (Kind.DESIGN, JUDGE_DESIGN, DESIGN_PAIRS),
     ):
         for pair in pairs:
@@ -122,6 +150,8 @@ def _cell_items(
                 **where,
                 "sides": {"1": first.value, "2": second.value},
             }
+            if _question(entry) in answered:
+                continue
             texts = {
                 "OBJECTIVE": objective,
                 "FIRST": text(first),
@@ -135,6 +165,8 @@ def _cell_items(
             "arm": arm.value,
             "words": words(arm),
         }
+        if _question(entry) in answered:
+            continue
         texts = {
             "OBJECTIVE": objective,
             "DESIGN": design_text(reading.arch),
@@ -145,7 +177,15 @@ def _cell_items(
     return items
 
 
-async def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
+async def write_pack(
+    store: Store,
+    pack: Path,
+    key: Path,
+    seed: int,
+    judged: Sequence[tuple[Path, Path]] = (),
+) -> str:
+    """Write the first run's questions, or with ``judged``, the (key, verdicts) of
+    earlier packs, every question of every arm that those do not answer."""
     pack, key = pack.expanduser().resolve(), key.expanduser().resolve()
     if key.is_relative_to(pack):
         raise RouteError(f"the key {key} would be inside the pack")
@@ -153,26 +193,41 @@ async def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
         raise RouteError(f"{pack} is not empty")
     if key.exists():
         raise RouteError(f"{key} exists")
+    answered: set[tuple] = set()
+    known_left_out = []
+    for earlier_key, verdicts in judged:
+        earlier, _ = _read_pack(earlier_key, verdicts)
+        answered |= {_question(e) for e in earlier["items"]}
+        known_left_out += earlier["left_out"]
     rng = random.Random(seed)
     items, left_out = [], []
     for cell in store.cells():
         arms = {}
-        for arm in Arm:
+        for arm in Arm if judged else FIRST_ARMS:
             reading = await read_arm(store, cell, arm)
             if reading.unusable:
-                left_out.append(
-                    {
-                        "label": cell.label,
-                        "cell": str(cell),
-                        "arm": arm.value,
-                        "why": reading.unusable,
-                    }
-                )
+                out = {
+                    "label": cell.label,
+                    "cell": str(cell),
+                    "arm": arm.value,
+                    "why": reading.unusable,
+                }
+                if out not in known_left_out:
+                    left_out.append(out)
             else:
                 arms[arm] = reading
-        items += _cell_items(cell, store.objective(cell.objective), arms, rng)
+        items += _cell_items(
+            cell,
+            store.objective(cell.objective),
+            arms,
+            RICHNESS_PAIRS if judged else FIRST_RICHNESS_PAIRS,
+            answered,
+            rng,
+        )
     if not items:
-        raise RouteError("no sample can be judged")
+        raise RouteError(
+            "every question has a verdict" if answered else "no sample can be judged"
+        )
     rng.shuffle(items)
     (pack / "items").mkdir(parents=True)
     (pack / "verdicts").mkdir()
@@ -260,19 +315,35 @@ def read_verdicts(key: dict, directory: Path) -> dict[str, Verdict | Counter]:
     return {i: _read_verdict(files[i], e) for i, e in entries.items()}
 
 
-def tally(key_path: Path, directory: Path) -> str:
+def _read_pack(key_path: Path, directory: Path) -> tuple[dict, dict]:
+    """An answered pack's key and its verdicts by item."""
+    if not key_path.is_file():
+        raise RouteError(f"{key_path} is not a file")
     if not directory.is_dir():
         raise RouteError(f"{directory} is not a directory")
     key = json.loads(key_path.read_text())
-    verdicts = read_verdicts(key, directory)
+    return key, read_verdicts(key, directory)
+
+
+def tally(packs: Sequence[tuple[Path, Path]]) -> str:
+    """The count over every (key, verdicts), as if they were one pack."""
+    judged: list[tuple[dict, Verdict | Counter]] = []
+    left_out: list[dict] = []
+    for key_path, directory in packs:
+        key, verdicts = _read_pack(key_path, directory)
+        judged += [(e, verdicts[e["id"]]) for e in key["items"]]
+        left_out += [x for x in key["left_out"] if x not in left_out]
+    asked = Counter(_question(e) for e, _ in judged)
+    twice = [q for q, n in asked.items() if n > 1]
+    if twice:
+        raise RouteError(f"{len(twice)} questions are judged twice, first {twice[0]}")
     order = {
         frozenset(a.value for a in pair): pair
         for pair in (*RICHNESS_PAIRS, *DESIGN_PAIRS)
     }
     won: dict[tuple, Counter] = defaultdict(Counter)
     audits: dict[tuple, dict[tuple, dict]] = defaultdict(dict)
-    for e in key["items"]:
-        verdict = verdicts[e["id"]]
+    for e, verdict in judged:
         if e["kind"] == Kind.AUDIT.value:
             cell = (e["objective"], e["sample"])
             audits[e["label"], Arm(e["arm"])][cell] = {
@@ -323,7 +394,5 @@ def tally(key_path: Path, directory: Path) -> str:
                 f"{'':{len(label)}}  {'':{len(arm.value)}}  minus today, same sample:"
                 f" {m:+.2f} ({low:+.2f} to {high:+.2f}, n = {len(shared)})"
             )
-    lines += [
-        f"not judged: {x['cell']} {x['arm']}: {x['why']}" for x in key["left_out"]
-    ]
+    lines += [f"not judged: {x['cell']} {x['arm']}: {x['why']}" for x in left_out]
     return "\n".join(lines)

@@ -1,4 +1,4 @@
-"""The wording the two repair routes would add to the planning flow.
+"""The wording the repair routes would add to the planning flow.
 
 Dev-only: nothing here is read by a served mission. Each constant names the
 production text it would replace or extend if its route were adopted. Examples are
@@ -22,24 +22,32 @@ def fill(text: str, **values: str) -> str:
     return _SLOT.sub(lambda m: values[m.group(1)], text)
 
 
-#: ROUTE A. Would REPLACE the text of ``content_brief_prompt``
-#: (agent/actions/mission_actions.py, pass 1b of goal derivation). Its reply has a
-#: ``proposals`` list beside the briefs, which that pass would have to read.
-ROUTE_A_BRIEF_PROMPT = """\
+# What the briefs that are shown a design have in common, each part in one place.
+
+_OBJECTIVE_AND_DESIGN = """\
 Mission objective:
 <<OBJECTIVE>>
 
 The program's design, already decided:
 <<DESIGN>>
 
+"""
+
+_DATA_FILES = """\
 Data files to create:
 <<DATA_FILES>>
 
+"""
+
+_QUALIFIED_TASK = """\
 For each data file, write a CONTENT BRIEF: a short natural language description of \
 the interesting, substantive content that should go in the file. The file's author \
 will work from the design and your brief together. Each of the two decides different \
 things.
 
+"""
+
+_FIXED_BY_THE_DESIGN = """\
 FIXED by the design, because the program's code depends on it:
 - Identifiers: the ids and key names the design states.
 - Mechanics: what the program can do with an entry, and the rules it follows.
@@ -47,6 +55,9 @@ FIXED by the design, because the program's code depends on it:
 - State: what the program keeps track of and saves.
 When your brief mentions one of these, state it as the design does.
 
+"""
+
+_YOURS = """\
 YOURS, which is everything else and the larger part of the work. The design's example \
 data only shows the shape of an entry; it is not the content. Invent freely:
 - The setting, the tone, and the idea that ties the content together.
@@ -54,16 +65,17 @@ data only shows the shape of an entry; it is not the content. Invent freely:
 named: keep the identifier and the numbers, and give the thing whatever display name \
 and story suit it best.
 - How the entries relate to each other.
-- More entries, as many as the objective's amounts ask for, with identifiers and \
-numbers of your own. A new entry is welcome whenever it uses a mechanic the design \
-already has.
-A brief that only repeats the design adds nothing: the author already has the design.
+"""
 
+_NEW_MECHANIC = """\
 A NEW MECHANIC is anything the program would have to do, check or remember that the \
 design does not provide for. Never write one into a brief, because the author would \
 take it as decided. If you have one worth adding, put it in "proposals", which is read \
 separately. An empty list is a normal answer.
 
+"""
+
+_AMOUNTS_AND_REPLY = """\
 Meet every amount the mission objective sets for the content, and write those amounts \
 into the brief as the objective states them.
 
@@ -72,6 +84,30 @@ the content should be.
 
 Return a JSON object with "briefs", which maps each file path to its content brief \
 string, and "proposals", a list.
+"""
+
+_ONLY_THE_JSON = "\n\nReturn ONLY the fenced JSON."
+
+
+#: ROUTE A. Would REPLACE the text of ``content_brief_prompt``
+#: (agent/actions/mission_actions.py, pass 1b of goal derivation). Its reply has a
+#: ``proposals`` list beside the briefs, which that pass would have to read.
+ROUTE_A_BRIEF_PROMPT = (
+    _OBJECTIVE_AND_DESIGN
+    + _DATA_FILES
+    + _QUALIFIED_TASK
+    + _FIXED_BY_THE_DESIGN
+    + _YOURS
+    + """\
+- More entries, as many as the objective's amounts ask for, with identifiers and \
+numbers of your own. A new entry is welcome whenever it uses a mechanic the design \
+already has.
+A brief that only repeats the design adds nothing: the author already has the design.
+
+"""
+    + _NEW_MECHANIC
+    + _AMOUNTS_AND_REPLY
+    + """\
 Example, for a tea shop's tasting guide whose design has a tea with the id `assam`, a \
 steeping time of 240 seconds, and a timer that can run more than once for the same \
 leaves:
@@ -82,9 +118,60 @@ too strong. A new tea, `silver_needle` (300 seconds), is its opposite: pale, slo
 and good for three steepings with the timer the design already has. Its note sends \
 anyone who finds it too quiet back to Night Shift, so the two describe each other."}, \
 "proposals": [{"idea": "Steeping times that change with the hardness of the water", \
-"needs": "a water setting that the design does not have"}]}
+"needs": "a water setting that the design does not have"}]}"""
+    + _ONLY_THE_JSON
+)
 
-Return ONLY the fenced JSON."""
+
+#: ROUTE A2: route A with the identifiers of the design's data listed
+#: (``measures.identifier_table``). A new entry is described without an identifier,
+#: which is the one thing route A allows and this does not.
+ROUTE_A2_BRIEF_PROMPT = (
+    _OBJECTIVE_AND_DESIGN
+    + """\
+The identifiers in the design's data, copied out of it by a script. A name in brackets \
+is what the design's example data calls that thing for a user:
+<<IDENTIFIERS>>
+
+"""
+    + _DATA_FILES
+    + _QUALIFIED_TASK
+    + _FIXED_BY_THE_DESIGN
+    + """\
+The identifiers in the list above are exact. Write each one letter for letter as it \
+stands there, even where it is shorter or plainer than the name a user reads: the tea \
+`assam` stays `assam` when it is sold as Night Shift, and does not become \
+`night_shift`. An identifier that the design does not have is a proposal, never part \
+of a brief.
+
+"""
+    + _YOURS
+    + """\
+- More entries, as many as the objective's amounts ask for, with numbers of your own. A \
+new entry is welcome whenever it uses a mechanic the design already has. Call it by the \
+name a user reads and give it no identifier; if you want to suggest one, put it in \
+"proposals".
+A brief that only repeats the design adds nothing: the author already has the design.
+
+"""
+    + _NEW_MECHANIC
+    + _AMOUNTS_AND_REPLY
+    + """\
+Example, for a tea shop's tasting guide whose design has a tea with the id `assam`, a \
+steeping time of 240 seconds, and a timer that can run more than once for the same \
+leaves:
+{"briefs": {"teas.yaml": "Teas in the amounts the objective states, told by a \
+shopkeeper who remembers who drank what. `assam` (240 seconds) is sold as Night \
+Shift, the tea the bakers next door buy before dawn; its note warns that they like it \
+too strong. A new tea, Silver Needle (300 seconds), is its opposite: pale, slow, and \
+good for three steepings with the timer the design already has. Its note sends anyone \
+who finds it too quiet back to Night Shift, so the two describe each other."}, \
+"proposals": [{"idea": "The identifier `silver_needle` for the new tea Silver Needle", \
+"needs": "an identifier that the design does not have"}, {"idea": "Steeping times that \
+change with the hardness of the water", "needs": "a water setting that the design does \
+not have"}]}"""
+    + _ONLY_THE_JSON
+)
 
 
 #: ROUTE B, first call. Would be a NEW step before ``design_initial``
@@ -164,6 +251,83 @@ Example, for a tea shop's tasting guide:
 "reason": "the program cannot know when the user takes the leaves out"}
 ]
 ```"""
+
+
+#: ROUTE C, the call after route B's two. Would REPLACE ``content_brief_prompt`` as
+#: route A's text would, in a flow that also takes both of route B's texts.
+ROUTE_C_BRIEF_PROMPT = (
+    """\
+Mission objective:
+<<OBJECTIVE>>
+
+The content concept, written before there was any design:
+<<CONCEPT>>
+
+The program's design, built on that concept and now decided:
+<<DESIGN>>
+
+What the design says became of the concept's ideas:
+<<DECISIONS>>
+
+"""
+    + _DATA_FILES
+    + """\
+For each data file, write a CONTENT BRIEF: a natural language description of the \
+interesting, substantive content that should go in the file. The file's author will \
+work from the design and your brief together and will not see the concept. Your briefs \
+carry the concept into the design's structure, so anything of it that you leave out is \
+lost to the author.
+
+"""
+    + _FIXED_BY_THE_DESIGN
+    + """\
+Where the concept says something else about one of these, the design is right.
+
+FROM THE CONCEPT, which is everything else and the larger part of the work. The \
+design's example data only shows the shape of an entry; it is not the content. Carry \
+over, in the detail the concept gives and not as a summary:
+- The setting, the tone, and the idea that ties the content together.
+- Every name and description a user reads, with the names written as the concept writes \
+them. This includes things the design has already named: keep the identifier and the \
+numbers, and give the thing the concept's name and story.
+- How the entries relate to each other.
+- Every entry, in the brief of the file whose structure holds its kind. Where the \
+objective's amounts ask for more entries, add your own. An entry the design does not \
+have yet gets an identifier and numbers from you, and is welcome whenever it uses a \
+mechanic the design already has.
+
+FIND EACH IDEA OF THE CONCEPT A PLACE. An idea has a place when the design's data has a \
+key that holds it and, if the program must act on it, a module or a state field that \
+does. The list of what became of the ideas says where to look; the design itself is \
+what counts.
+- An idea with a place goes into the brief of the file that holds it.
+- An idea without one may still fit the structure as it stands. Put it in a text that a \
+user reads anyway, such as a description, worded so that it promises nothing the \
+program does not do.
+- An idea that would need a change to the design goes in "proposals" and stays out of \
+the briefs.
+- An idea the design declined is settled. Keep the entry it belonged to, without that \
+idea, and do not bring the idea back in other words.
+
+"""
+    + _NEW_MECHANIC
+    + _AMOUNTS_AND_REPLY
+    + """\
+Example, for a tea shop's tasting guide. The concept sells an Assam as Night Shift to \
+the bakers next door, gives Silver Needle a tasting note for each steeping, warns a \
+user who steeps too long, and has a shop cat who sleeps on the tin that sold best that \
+day. The design has the ids `assam` (240 seconds) and `silver_needle` (300 seconds) and \
+a key `steeping_notes`, and it declined the warning:
+{"briefs": {"teas.yaml": "Teas in the amounts the objective states, told by a \
+shopkeeper who remembers who drank what. `assam` (240 seconds) is Night Shift, the \
+strong tea the bakers next door buy before dawn. `silver_needle` (300 seconds) is \
+Silver Needle, its opposite, pale and slow; its `steeping_notes` go from melon to hay to \
+warm stone. Its description says that the shop cat likes to sleep on the tin. The \
+description of each tea sends an unhappy drinker to the other, so the two describe each \
+other."}, "proposals": [{"idea": "The shop cat moves to the tin that sold best that \
+day", "needs": "a count of sales that the design does not keep"}]}"""
+    + _ONLY_THE_JSON
+)
 
 
 #: The judge's standing instructions, one copy in the pack's README.

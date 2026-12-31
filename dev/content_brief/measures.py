@@ -135,6 +135,76 @@ def _keys(node: Any) -> Iterator[str]:
             yield from _keys(value)
 
 
+class UnreadableExample(ValueError):
+    """A data file's example is there and is not data, so its identifiers are unknown."""
+
+
+#: A value written as code: one lower-case word, or several joined by "_" or "-".
+_CODED = re.compile(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*")
+
+
+def _is_id_key(key: str) -> bool:
+    return key in _ID_KEYS or key.endswith(("_id", "_ids"))
+
+
+def _shown_name(entry: dict) -> str:
+    names = (entry.get(k) for k in _NAME_KEYS)
+    return next((n for n in names if isinstance(n, str)), "")
+
+
+def _fixed_values(node: Any, path: str) -> Iterator[tuple[str, str, str]]:
+    """(where, identifier, the name shown to a user or "") of example data, in order."""
+    if isinstance(node, list):
+        for item in node:
+            yield from _fixed_values(item, path)
+    if not isinstance(node, dict):
+        return
+    for key, value in node.items():
+        if _is_keyed_entry(node, value):
+            where = f"{path or 'top level'}, the key of an entry"
+            yield where, str(key), _shown_name(value)
+            yield from _fixed_values(value, path)
+            continue
+        at = f"{path}.{key}" if path else str(key)
+        for single in value if isinstance(value, list) else [value]:
+            if key in _NAME_KEYS or isinstance(single, (dict, list, bool, type(None))):
+                continue
+            coded = isinstance(single, str) and _CODED.fullmatch(single)
+            if coded or _is_id_key(str(key)):
+                yield at, str(single), _shown_name(node) if key in _ID_KEYS else ""
+        if isinstance(value, (dict, list)):
+            yield from _fixed_values(value, at)
+
+
+def identifier_table(design: dict) -> str:
+    """The identifiers of a design's data (``routes.design_view``), by file.
+
+    An identifier is what the example data gives as one: a key; the key of an entry in
+    a mapping of entries; the value of an id field; and any other value written as code
+    (`black`, `oat_biscuit`), because the program compares or looks up such a value. A
+    name or title is not one, whatever its spelling. Identifiers that stand only in the
+    prose of the notes or the state shapes are not found."""
+    blocks = []
+    for shape in design["data_shapes"]:
+        if not shape["example"].strip():
+            blocks.append(f"{shape['file']}\n- the design gives no example data")
+            continue
+        data = _parsed(shape["example"])
+        if not isinstance(data, (dict, list)):
+            raise UnreadableExample(f"the example of {shape['file']} is not data")
+        lines = [shape["file"]]
+        keys = list(dict.fromkeys(_keys(data)))
+        if keys:
+            lines.append("- keys: " + ", ".join(f"`{k}`" for k in keys))
+        found: dict[str, list[str]] = {}
+        for where, value, name in dict.fromkeys(_fixed_values(data, "")):
+            shown = f"`{value}`" + (f" ({name})" if name else "")
+            found.setdefault(where, []).append(shown)
+        lines += [f"- {where}: {', '.join(v)}" for where, v in found.items()]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 @dataclass
 class DesignNames:
     """The names a design fixes, apart from its code symbols (what its modules define
