@@ -146,3 +146,29 @@ The structural arm of 2026-12-29 (`tier_20261229-234551`, the split at lean 0.5,
 **Thinking off is not silence.** At effort 0 the prompt ends with the response element already open. In the arm's one such turn (a summary over an 8,131-token prompt) the model's first word was "I'll" at a probability of 0.35, ahead of the answer's real first word at 0.13, and it planned for 632 tokens inside the response. Then it wrote the close of a think element nobody had opened and opened the response again, and the answer followed. LLMVP files what precedes a think close as reasoning, so the answer was extracted clean; the cost was 632 of the turn's 1,360 tokens, about five minutes at this speed. The short question of sections 1 and 7 never showed this at effort 0. One turn is one sample.
 
 **The end of thinking is a cliff.** In every close read from the arm's token records (the queries, the design, its critique, the goals, the build) the close of the think element sits near 1e-10 through the reasoning, never inside the sampled nucleus, and then near 1.0 in a single step. The model also announces the answer and goes on reasoning: 6,132 more tokens in the design turn, 3,340 and 622 in the goals turn, 3,178 in the build turn.
+
+## 9. A level changed under a long history: the screen (2026-12-31)
+
+Section 5 left one cheap state standing on short histories: the body's last N tokens read again behind the new head (`tail:N`). The question for serving is what it does under 5,000 to 40,000 tokens of history. The full judged test was priced at about 31 hours of cards, so the operator approved a screen first, and a reduced one when the screen as planned priced at 69: four long cases, one sampled write a state of a two-sentence turn, one recall question a state, and the forced reading over 256 tokens.
+
+**The cases** are Kimi's own turns of the first tier arm, assembled into session histories on the CPU (the arm's turns were single requests): a raise at 4,961 tokens of history (three turns written at low), a drop at 9,343 (one turn written at max), a raise at 21,168 (three turns written at max, read under the low head as the old state), a drop at 42,502 (the goals turn). Heads of one length, 1,910 tokens. The recall question asks for a detail from the first thousand tokens of each history.
+
+**How it ran.** `dev/effort_line/splice_parts.py` (branch `kimi-tail-copy`), bundle `kimi-tail-copy`, the served part, routing lean 0.5, ON THE SPLIT with the Mac's member rebuilt from the bundle's commit (the operator: "It might also help to run the screen under a split since it has never shown effect beyond noise"). 4 hours 4 minutes for the four cases, written at 2.2 to 2.3 tok/s, histories read at 19 to 30. The four identity checks read "same bits" on every case, so neither the lean nor the split disturbed them; the member answered 1.2 million requests with none late.
+
+**Distance from the replay** (mean KL in nats over the replay's own greedy continuation, teacher-forced; LOWER IS BETTER; the replay is the new head with the whole history read again):
+
+| case | old level | splice | tail:128 | tail:512 | tail:2048 | tail:2048 as a share of the splice |
+|---|---|---|---|---|---|---|
+| raise, 5k | 0.097 | 0.070 | 0.240 | 0.139 | 0.119 | 170 % |
+| drop, 9k | 0.053 | 0.033 | 0.113 | 0.079 | 0.045 | 136 % |
+| raise, 21k | 0.046 | 0.036 | 0.229 | 0.191 | 0.137 | 381 % |
+| drop, 42k | 0.067 | 0.058 | 0.279 | 0.285 | 0.246 | 427 % |
+
+- **A tail read again stands farther from the replay than the stale splice does, in every case, and the gap grows with the history.** At 42,000 tokens every tail length is about a quarter of a nat away, four to five times the splice. Two exact reads of one prompt were 0.03 to 0.07 apart on the cards in section 4, so the splice here is near what two reads are apart, and the tails are not.
+- A longer tail is nearer at 5,000 to 21,000 tokens and makes no difference at 42,000.
+
+**Does the level take?** One case of four can say. In the drop at 9k the replay closes its reasoning at token 160 of the forced continuation, and the chance of the close there is 0.11 under the old level, 0.74 under the splice and 0.99 to 1.00 under every tail. The two raises do not separate the levels at all (the old, low level reasoned 236 tokens in the median and the replay 300), and at 21k and 42k the 256 forced tokens end before the replay's reasoning does. By sampled reasoning length the drops read: replay 275, old 408, splice 235, tails 150 to 201, two samples each.
+
+**Recall.** Every state gave the early detail in every case, 4 of 4, the splice and the shortest tail included.
+
+**What the screen says.** A tail read again takes the new level where that can be read and loses nothing an early-detail question can find, but its next-token distribution is farther from a replay's than the splice's is, and more so the longer the history. What that distance costs in an answer is not something one sample a state can say; that is the judged run. If it is flown, the screen's own lessons for it: one candidate is enough (tail:2048 against the replay), the forced length has to be 512 or more for the level to read under long histories, the level needs raises whose histories were written at the low level, lanes do not pay (two lanes wrote half as fast together as one), and the split does (2.2 to 2.3 tok/s against 1.5).
