@@ -104,9 +104,8 @@ def test_the_whole_gate_brings_the_list_to_its_verdict():
     asked = []
 
     class Effects(MockEffects):
-        async def run_inference(self, prompt, config_overrides=None, **kw):
-            head = (config_overrides or {}).get("static_prefix", "")
-            asked.append(" ".join(f"{head}\n{prompt}".split()))
+        async def run_inference(self, prompt, static_prefix="", **kw):
+            asked.append(" ".join(f"{static_prefix}\n{prompt}".split()))
             return InferenceResult(text='{"verdict": "pass"}', tokens_generated=9)
 
     controller = load_compiled_flow("mission_control")
