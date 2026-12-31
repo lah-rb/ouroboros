@@ -122,6 +122,29 @@ def get_step_context() -> dict | None:
     return _step_context.get()
 
 
+@dataclass(frozen=True)
+class WorkCycle:
+    """A work flow's run in the agent loop: its cycle number and how long it took."""
+
+    cycle: int
+    seconds: float
+
+
+_work_cycle: contextvars.ContextVar[WorkCycle | None] = contextvars.ContextVar(
+    "ouroboros_work_cycle", default=None
+)
+
+
+def note_work_cycle(ran: WorkCycle | None) -> None:
+    """The loop says which work flow has just run, for the controller pass that
+    books its report. None: none has run in this process."""
+    _work_cycle.set(ran)
+
+
+def last_work_cycle() -> WorkCycle | None:
+    return _work_cycle.get()
+
+
 def new_turn_id() -> str:
     """A turn's id: what the history store names its row by."""
     return uuid.uuid4().hex[:16]

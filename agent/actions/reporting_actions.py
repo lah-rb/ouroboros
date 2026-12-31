@@ -667,6 +667,34 @@ def _backfill_untracked_file_goals(mission: Any, report: Any) -> int:
     return added
 
 
+def _took(seconds: float) -> str:
+    s = round(seconds)
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m{s % 60:02d}s"
+    return f"{s // 3600}h{s % 3600 // 60:02d}m"
+
+
+def _dispatch_line(report: Any, goal: Any) -> str:
+    """The line a person watching the mission reads as a dispatch lands."""
+    from agent.trace import last_work_cycle
+
+    ran = last_work_cycle()
+    line = f"Cycle {ran.cycle}" if ran else "Report from before the pause"
+    line += f" landed: {report.flow}"
+    if goal is not None:
+        head = goal.description.strip().split("\n")[0]
+        line += f" on {goal.id} '{head[:60]}{'…' if len(head) > 60 else ''}'"
+    files = report.files_affected
+    if report.target_file:
+        line += f", {report.target_file}"
+    elif files:
+        line += f", {files[0]}" + (f" (+{len(files) - 1})" if files[1:] else "")
+    line += f": {report.status}"
+    return line + (f" in {_took(ran.seconds)}" if ran else "")
+
+
 async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
     """Attach a DirectiveReport to the goal that was being advanced.
 
@@ -717,7 +745,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
         report_data = last_result.get("directive_report")
 
     # Attach report to goal if we have both
-    if report_data and last_goal_id:
+    if report_data:
         from agent.persistence.models import DirectiveReport
 
         try:
@@ -730,6 +758,10 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
             report = None
 
         if report:
+            goal = next((g for g in mission.goals if g.id == last_goal_id), None)
+            logger.info(_dispatch_line(report, goal))
+
+        if report and last_goal_id:
             from agent.persistence.models import DispatchRecord, FailedAttempt
             from agent.trace import get_step_context
 
@@ -750,12 +782,6 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                             ),
                             result_status=report.status,
                         )
-                    )
-                    logger.info(
-                        "Attached report to goal %s: %s (%s)",
-                        goal.id,
-                        report.flow,
-                        report.status,
                     )
                     # Cross-goal regression suite: arm the sweep — "a file
                     # changed since the last sweep". regression_dirty is the latch.

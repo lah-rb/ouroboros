@@ -29,7 +29,13 @@ from agent.models import FlowDefinition, FlowResult
 from agent.runtime import execute_flow, init_renderers
 from agent.turn_renderer import EmptyMenuError
 from agent.tail_call import FlowOutcome, FlowTailCall, FlowTermination
-from agent.trace import CycleStart, CycleEnd, trace_enabled
+from agent.trace import (
+    CycleEnd,
+    CycleStart,
+    WorkCycle,
+    note_work_cycle,
+    trace_enabled,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +245,7 @@ async def run_agent(
     current_flow = entry_flow
     current_inputs = entry_inputs or {"mission_id": mission_id}
     cycle = 0
+    note_work_cycle(None)
     started_at = time.monotonic()
 
     logger.info("Agent starting: flow=%r, mission=%s", entry_flow, mission_id)
@@ -551,6 +558,7 @@ async def run_agent(
         # tail-call. The entry flow will have already run and recorded
         # the result by the time we reach the next work flow dispatch.
         if current_flow != entry_flow:
+            note_work_cycle(WorkCycle(cycle, time.monotonic() - cycle_start_time))
             cycle += 1
         out_of_cycles = max_cycles is not None and cycle >= max_cycles
         elapsed_s = time.monotonic() - started_at

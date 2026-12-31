@@ -85,7 +85,10 @@ def test_a_flow_that_builds_for_no_single_goal_has_its_line(caplog):
 def test_a_report_kept_over_a_pause_says_so(caplog):
     """The cycle that made it ran in an earlier process."""
     (line,) = _landed(caplog, None)
-    assert line == f"Before the pause: file_ops on a1b2c3 '{GOAL}': success"
+    assert (
+        line
+        == f"Report from before the pause landed: file_ops on a1b2c3 '{GOAL}': success"
+    )
 
 
 def test_no_report_no_line(caplog):
