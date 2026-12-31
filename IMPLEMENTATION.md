@@ -331,10 +331,12 @@ network, or subprocess.
 **Implementations:**
 - `LocalEffects` — real filesystem, real subprocess, real inference, real persistence.
   Production use.
+  The workspace is versioned as git trees in a bare dulwich store under
+  `.agent/history/repo.git` (`agent/history`), with `history rollback`/`replay` on any
+  recorded turn; `history: off` turns that off.
 - `MockEffects` — canned responses, call recording. Testing use.
 - `DryRunEffects` — `effects_profile: dry_run`: the run works in a copy of the working directory and ends, listing what
   it would have done, at its first command or other act outside the copy (`agent/effects/dry_run.py`).
-- `GitManagedEffects` — superseded by `agent/history`: the workspace is versioned as git trees in a bare dulwich store under `.agent/history/repo.git`, with `history rollback`/`replay` on any recorded turn.
 
 ### 2.5 The Agent Cycle — mission_control
 

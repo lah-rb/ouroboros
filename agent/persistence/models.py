@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -28,10 +29,27 @@ from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
 
 #: Where a mission's effects land: the working directory, or, for a dry run, a
-#: copy of it, up to the first command (agent/effects/dry_run.py). git_managed
-#: is local by another name: every run's tree is versioned (agent/history).
-EffectsProfile = Literal["local", "git_managed", "dry_run"]
-EFFECTS_PROFILES: tuple[str, ...] = get_args(EffectsProfile)
+#: copy of it, up to the first command (agent/effects/dry_run.py). A local run's
+#: tree is versioned under .agent/history unless the mission's ``history`` is
+#: "off". That is what a third profile, git_managed, was to be; the operator,
+#: 2026-12-31: "I think it died when the git logic was built into local. As long
+#: as git can be turned off on local, git_managed just morphed in concept and is
+#: now dead. A candidate for deletion."
+_EffectsProfileName = Literal["local", "dry_run"]
+EFFECTS_PROFILES: tuple[str, ...] = get_args(_EffectsProfileName)
+
+
+def known_effects_profile(name: Any) -> Any:
+    """``name``, for the type below to judge, unless it is the deleted one."""
+    if name == "git_managed":
+        raise ValueError(
+            "effects_profile 'git_managed' is gone; use 'local' (it versions the "
+            "working directory unless history is off)"
+        )
+    return name
+
+
+EffectsProfile = Annotated[_EffectsProfileName, BeforeValidator(known_effects_profile)]
 
 #: How much of each turn the history store records (agent/history/store.py):
 #: the full content, metrics with the content blanked, or nothing.

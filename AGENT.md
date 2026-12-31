@@ -118,7 +118,7 @@ uv run ouroboros.py knobs [--working-dir /path] [--json]  # every knob, its valu
 | `--working-dir` | Project working directory |
 | `--principles` | Guiding principles (space-separated) |
 | `--tasks` | Initial task descriptions (space-separated) |
-| `--effects-profile` | `local`, `git_managed`, or `dry_run` |
+| `--effects-profile` | `local` or `dry_run` |
 | `--llmvp-endpoint` | LLMVP GraphQL endpoint URL |
 
 When `--mission_config` is combined with CLI flags, CLI flags win.
@@ -195,7 +195,7 @@ uv run ouroboros.py mission create --mission_config ops_demo --working-dir /othe
 objective: "Build a REST API for user management"   # required
 
 working_dir: "."                                     # default: cwd
-effects_profile: local                               # local | git_managed | dry_run
+effects_profile: local                               # local | dry_run
 llmvp_endpoint: "http://localhost:8008/graphql"
 
 principles:
@@ -211,6 +211,8 @@ post_create:                                         # shell commands after miss
 ```
 
 Both `pre_create` and `post_create` run in the invoking cwd (not `working_dir`), fail-fast on non-zero exit, and are printed-but-not-executed when `effects_profile: dry_run`.
+
+A `local` mission's working directory is versioned as git trees under `.agent/history`; `history: off` (or `--history off`, or `OURO_HISTORY=off`) turns that off, and the record of the turns with it. This is what the `git_managed` profile was to be, and it is gone (the operator, 2026-12-31: "I think it died when the git logic was built into local. As long as git can be turned off on local, git_managed just morphed in concept and is now dead. A candidate for deletion.").
 
 A mission made with `effects_profile: dry_run` leaves its working directory as it is, whenever it is started: the run works in a copy of it (under `$TMPDIR`, kept afterwards, its path printed) and asks the real model. It ends at the first command, terminal input or non-GET request, whose result the next step would need, and prints everything it would have done up to and including that act. Each start begins from the stored mission again. A flow set run by the worker pool (`scraper_v3`) is refused.
 

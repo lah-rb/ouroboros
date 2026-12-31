@@ -890,6 +890,16 @@ def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentP
     return {}
 
 
+def _effects_profile(name: str) -> str:
+    """--effects-profile's value; a deleted one is refused in its own words."""
+    from agent.persistence.models import known_effects_profile
+
+    try:
+        return known_effects_profile(name)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The whole CLI. Every runnable command's parser carries a ``handler``
     default ("module:function", imported only when that command runs);
@@ -1281,7 +1291,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Mission objective (required unless provided by --mission_config)",
     )
     create_p.add_argument("--principles", nargs="*", help="Guiding principles")
-    create_p.add_argument("--effects-profile", choices=EFFECTS_PROFILES)
+    create_p.add_argument(
+        "--effects-profile", type=_effects_profile, choices=EFFECTS_PROFILES
+    )
     create_p.add_argument("--llmvp-endpoint", help="LLMVP GraphQL endpoint URL")
     create_p.add_argument(
         "--flow-set",

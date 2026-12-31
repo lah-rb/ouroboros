@@ -116,7 +116,7 @@ declarations, trace-based investigation, repo map (tree-sitter).
   architecture: issue → localize → fix → run the repo's own test
   suite (test selection + pytest-output interpretation at scale).
 - **Artifact contract.** Emit a git diff of final state — this is where
-  the declared-but-unbuilt `git_managed` effects profile earns its keep.
+  the recorded history's git trees (`agent/history`) earn their keep.
 - **Honest risk:** not framework shape but local-model capability and
   throughput — 500 tasks × big-file contexts at local inference speeds.
   The hardened JIT pool becomes load-bearing here.
