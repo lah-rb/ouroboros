@@ -388,6 +388,20 @@ def test_a_line_inside_a_function_named_for_replacement_takes_symbol_routing(
     )
 
 
+@pytest.mark.parametrize(
+    "content, route",
+    [
+        (FEATURE, "run_localize"),
+        (FEATURE + "\n\ndef module():\n    pass\n", "run_patch"),
+    ],
+    ids=["placeholder", "a function of that name"],
+)
+def test_the_word_module_is_a_target_only_where_the_file_defines_it(content, route):
+    """A diagnosis named `module` for a change to no symbol: add_symbol took
+    it for one to add and spliced a function in that no longer parsed."""
+    assert _routing(content, target_symbol="module").status == route
+
+
 def test_a_top_level_star_import_to_remove_still_goes_to_the_rewrite():
     """F405-typo's triage in live4 (repaired there in 7 turns)."""
     result = _routing(
