@@ -15,6 +15,8 @@ them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows`
 - `pairing.py` says for every declared input whether it is there on every path, on some or on none.
 - `proof.py` asks how many mission reads have a write on every path; `states.py` what else makes a read sure (its type,
   the mission's state, a record's invariant) and holds the invariants against saved missions.
+- `readers.py` says which stored fields some step reads for more than a log line or the field itself: half of the guard
+  in `tests/test_stored_fields_have_readers.py`.
 - `snapshots.py` says which projections are made, read or out of date; `rulings.py` renders `FIELD_RULINGS.md` from
   `rulings.tsv` and the source.
 - `statuses.py`, `carriers.py` count flow endings and what crosses outside the declared context.
