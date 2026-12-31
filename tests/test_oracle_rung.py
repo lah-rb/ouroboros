@@ -36,7 +36,6 @@ def _mission(criteria=None, objective="write the token count to /app/answer.txt"
         config=MissionConfig(working_directory="/app", flow_set="ops"),
     )
     m.task_definition = TaskState(
-        task_spec=objective,
         completion_criteria=criteria if criteria is not None else [],
     )
     return m

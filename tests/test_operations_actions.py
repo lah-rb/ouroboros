@@ -34,7 +34,7 @@ def _mission(objective="create a config.yaml that enables logging", task=False):
         config=MissionConfig(working_directory="/tmp/x", flow_set="ops"),
     )
     if task:
-        m.task_definition = TaskState(task_spec=objective)
+        m.task_definition = TaskState()
         m.goals.append(
             GoalRecord(
                 description=f"Accomplish: {objective}",

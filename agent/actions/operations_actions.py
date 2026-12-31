@@ -228,7 +228,7 @@ async def action_derive_task_goal(step_input: StepInput) -> StepOutput:
         )
 
     if getattr(mission, "task_definition", None) is None:
-        mission.task_definition = TaskState(task_spec=task_spec)
+        mission.task_definition = TaskState()
 
     created = 0
     if not any(

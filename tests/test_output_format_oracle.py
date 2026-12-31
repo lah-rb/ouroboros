@@ -35,7 +35,6 @@ def _mission(spec=None, criteria=None, objective="write the answer to /app/out.t
         config=MissionConfig(working_directory="/app", flow_set="ops"),
     )
     m.task_definition = TaskState(
-        task_spec=objective,
         completion_criteria=criteria or [],
         output_format_spec=spec,
     )

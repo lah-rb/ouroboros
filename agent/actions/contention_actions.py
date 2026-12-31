@@ -146,7 +146,6 @@ def _unreconciled(mission: Any, pair: Any, why: str) -> None:
     """The design pass could not decide: hold both goals for the operator,
     loudly. Not asked again (the state is no longer "held")."""
     pair.state = "unreconciled"
-    pair.decision = why
     trigger, victim = _goals(mission, pair)
     goals_text = "\n".join(
         f"- goal {g.id} '{g.description[:120]}'; its checks demand:\n{_checks_demand(g)}"
@@ -289,7 +288,7 @@ async def action_apply_contention_resolution(step_input: StepInput) -> StepOutpu
         loser = victim if winner is trigger else trigger
         retired = await _retire_checks(effects, mission, loser, f"goal {winner.id}")
         _close(loser, winner.id)
-        pair.state, pair.governing, pair.decision = "resolved", winner.id, decision
+        pair.state, pair.governing = "resolved", winner.id
         outcome = f"goal {winner.id} governs; goal {loser.id} is closed"
     elif governs == _NEITHER and str(reply.get("direction") or "").strip():
         direction = goal_statement(
@@ -305,7 +304,7 @@ async def action_apply_contention_resolution(step_input: StepInput) -> StepOutpu
             f"what the product does instead: {decision}\n",
             direction,
         )
-        pair.state, pair.governing, pair.decision = "resolved", "directive", decision
+        pair.state, pair.governing = "resolved", "directive"
         outcome = "neither governs; both closed, a directive for the planner"
     else:
         why = (

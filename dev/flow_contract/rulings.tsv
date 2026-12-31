@@ -27,7 +27,6 @@ mission.goals[].authored_test_attempts	agree	count (only up)	Two places add one,
 mission.goals[].diagnosis_traced	agree	owner: the diagnosis conclusion	Two functions of one action.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.goals[].diagnosis_unresolved	agree	owner: the diagnosis conclusion	As above.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.reopen_pairs[].state	agree	transition: counting, held, then resolved or unreconciled	Three writers, one for each change. A model of what `status` could be.	"Blocks 2 and 3 look safe as is." (2026-12-31)
-mission.reopen_pairs[].decision	agree	owner: the contention resolution	Written with the state.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.pending_warnings[].status	agree	transition: pending, dispatched, abandoned	Both writers are methods of the mission record.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.architecture	agree	latest, through `store_design`	The design parser and the design gate's verdict. Under S3b this is where the design's invariants are checked, so it needs one door.	"Blocks 2 and 3 look safe as is." (2026-12-31)
 mission.common_cause_seen	agree	append; `forget(signature)`	The sweep replaces the list with what it computed, the escalation takes one entry out when it never started.	"Blocks 2 and 3 look safe as is." (2026-12-31)

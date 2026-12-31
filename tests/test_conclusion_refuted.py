@@ -665,7 +665,6 @@ async def test_a_contradiction_the_diagnosis_stood_by_rides_the_summary():
     )
 
     rep = DirectiveReport(**out.context_updates["directive_report"])
-    assert rep.contradiction == contradiction
     assert rep.summary.startswith("The hint nodes never name the Bishop.")
     assert rep.summary.endswith(contradiction)
 

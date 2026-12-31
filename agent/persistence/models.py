@@ -402,11 +402,6 @@ class DirectiveReport(BaseModel):
     # nothing usable: the sweep books it as an attempt, so repeated
     # rejections reach the stuck-goal escalation instead of spinning.
     conclusion_rejected: bool = False
-    # A contradiction the diagnosis stood by (§16.6): a test it says is
-    # failing passed when run at conclude time. The conclusion was accepted
-    # — one run is a challenge, not a verdict — and this is the record,
-    # also appended to `summary` so the fixer and the next seed read it.
-    contradiction: str = ""
     # Verdict lost (FIX_LIST tier_20260924 §6.1). True when this failed
     # interact report has NO verdict: the evaluation turn produced no answer
     # (an over-window prompt, a busy pool, a degenerate generation) and the
@@ -993,9 +988,6 @@ class ReopenPair(BaseModel):
     events: list[ReopenEvent] = Field(default_factory=list)
     state: Literal["counting", "held", "resolved", "unreconciled"] = "counting"
     governing: str = ""
-    # The design pass's account: what the product should do (resolved), or
-    # why it could not decide (unreconciled).
-    decision: str = ""
 
 
 # ── Goal admission (agent/goal_admission/) ────────────────────────────
@@ -1645,7 +1637,6 @@ class TaskState(BaseModel):
     container state, so these self-checks mirror the grader's shape.
     """
 
-    task_spec: str = ""
     # Definition of done: [{command, description}] — fed to
     # action_run_validation_checks (return_code == 0 ⇒ condition met).
     completion_criteria: list[dict] = Field(default_factory=list)
