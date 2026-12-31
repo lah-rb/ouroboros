@@ -59,27 +59,24 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
             print(f"Error loading mission config: {e}")
             sys.exit(1)
 
-        # Run pre_create commands before mission creation
-        if yaml_config.pre_create:
-            dry_run = (
-                args.effects_profile == "dry_run"
-                or yaml_config.effects_profile == "dry_run"
-            )
-            try:
-                run_lifecycle_commands(
-                    yaml_config.pre_create,
-                    phase="pre_create",
-                    dry_run=dry_run,
-                )
-            except RuntimeError as e:
-                print(f"Error: {e}")
-                sys.exit(1)
-
     # ── Resolve parameters (CLI flags override YAML) ──────────
     from agent.flow_sets import flow_set_error
     from agent.mission_config import merge_create_flags, mission_config_for
 
     merged = merge_create_flags(yaml_config, vars(args))
+    # Both lifecycle hooks ask this: a dry run prints their commands.
+    dry_run = merged.effects_profile == "dry_run"
+
+    # Run pre_create commands before mission creation
+    if yaml_config and yaml_config.pre_create:
+        try:
+            run_lifecycle_commands(
+                yaml_config.pre_create, phase="pre_create", dry_run=dry_run
+            )
+        except RuntimeError as e:
+            print(f"Error: {e}")
+            sys.exit(1)
+
     objective = merged.objective
     if not objective:
         print("Error: --objective is required (via CLI flag or YAML config)")
@@ -100,7 +97,6 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
 
     principles = list(merged.principles)
     tasks_list = list(merged.tasks)
-    effects_profile = merged.effects_profile
 
     # ── Create the mission ────────────────────────────────────
     pm = PersistenceManager(working_dir)
@@ -169,10 +165,7 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
 
     # ── Run post_create commands after mission creation ───────
     if yaml_config and yaml_config.post_create:
-        from agent.mission_config import run_lifecycle_commands
-
         print()
-        dry_run = effects_profile == "dry_run"
         try:
             run_lifecycle_commands(
                 yaml_config.post_create,
