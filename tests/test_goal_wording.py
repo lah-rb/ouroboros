@@ -17,8 +17,9 @@ DEFECT = "`convert 5 mi km` prints the number without its unit"
 
 def goal(origin="quality_gate", status="complete", make=functional_goal, **kw):
     kw.setdefault("description", DEFECT)
+    superseded_by = kw.pop("superseded_by", "")
     g = make(origin=origin, finding_signature="s", **kw)
-    g.status = status
+    g.status, g.superseded_by = status, superseded_by
     return g
 
 
@@ -29,6 +30,8 @@ def goal(origin="quality_gate", status="complete", make=functional_goal, **kw):
         (goal(status="incomplete"), Standing.DEFECT_OPEN),
         (goal(make=quality_goal), Standing.DEFECT_FIXED),
         (goal(description="untested: `rates` was not run"), Standing.PLAY_VERIFIED),
+        (goal(origin="test_gate"), Standing.DEFECT_FIXED),
+        (goal(superseded_by="g9"), Standing.AS_WRITTEN),
         (goal(origin="polish_gate"), Standing.REPORT_SETTLED),
         (goal(origin="polish_gate", status="incomplete"), Standing.REPORT_OPEN),
         (goal(origin="polish_gate", pass_criteria="The unit."), Standing.AS_WRITTEN),

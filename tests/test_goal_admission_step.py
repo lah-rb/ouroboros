@@ -142,6 +142,20 @@ def test_a_probe_and_no_evidence_read_differently():
     assert view.evidence(proposal()) != probed
 
 
+def test_a_probe_is_not_said_to_have_shown_what_it_may_not_have_reached():
+    """The probe's judge confirms a claim it could not disprove: on 2026-12-22 the
+    evidence of a "confirmed" defect read that the run never got as far."""
+    text = view.evidence(proposal(observed="never got there"))
+    assert text.startswith(view.PROBED)
+    assert "shown the failure" not in view.PROBED
+
+
+def test_a_proposal_that_marks_no_command_is_not_said_to_be_untried():
+    p = proposal(session=SESSION, pass_criteria="The user types rates.")
+    assert view.commands_tried(p) == {}
+    assert view.NO_COMMAND_MARKED in view.evidence(p)
+
+
 # ── the turns ─────────────────────────────────────────────────────────
 
 
@@ -284,5 +298,5 @@ def test_the_prompts_examples_are_what_the_reader_takes_and_refuses(turn):
     if turn is Turn.DECIDE:
         assert len(kinds) == 4, "every verdict has an example"
     for body in bad:
-        with pytest.raises(contract.Refused):
+        with pytest.raises(contract.ReplyRefused):
             read(body, shown)

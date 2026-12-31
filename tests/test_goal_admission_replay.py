@@ -114,6 +114,7 @@ def mission(tmp_path):
     def report(hour, summary, flow):
         row = DirectiveReport(flow=flow, status="success", summary=summary)
         row.timestamp = f"2026-01-01T{hour:02}:30:00+00:00"
+        row.change_spec = f"spec: {summary}"
         return json.dumps({"kind": "report", **row.model_dump(mode="json")})
 
     (archive / f"{gate.id}.jsonl").write_text(
@@ -187,7 +188,7 @@ def test_the_proposal_is_rebuilt_as_it_was_made(mission):
 def test_a_goals_history_holds_nothing_that_came_later(mission):
     case = {c.index: c for c in world.load_cases(mission)}[3]
     gate, polish = case.goals[1], case.goals[2]
-    assert case.histories[gate.id].remedy == "rates now prints"
+    assert case.histories[gate.id].remedy == "spec: rates now prints"
     assert case.histories[polish.id].finding == "no way to see the rate"
     assert case.histories[polish.id].remedy == ""
 

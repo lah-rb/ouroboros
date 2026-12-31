@@ -17,7 +17,7 @@ from agent.goal_admission.contract import (
     AddCriteria,
     Cause,
     New,
-    Refused,
+    ReplyRefused,
     Reverses,
     Same,
 )
@@ -86,7 +86,7 @@ def test_each_verdict_is_read_as_its_own_type(fields, expected):
     ],
 )
 def test_anything_else_is_refused_with_its_cause(text, cause):
-    with pytest.raises(Refused) as e:
+    with pytest.raises(ReplyRefused) as e:
         contract.read_verdict(text, SHOWN)
     assert e.value.cause is cause
     assert e.value.detail
@@ -115,6 +115,6 @@ def test_a_nomination_names_goals_it_was_shown():
     ],
 )
 def test_a_nomination_is_refused_with_its_cause(fields, cause):
-    with pytest.raises(Refused) as e:
+    with pytest.raises(ReplyRefused) as e:
         contract.read_nomination(reply(**fields), SHOWN)
     assert e.value.cause is cause
