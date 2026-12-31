@@ -189,7 +189,7 @@ extract_control: #FlowDefinition & {
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission", "gate_results"]
+			context: optional: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

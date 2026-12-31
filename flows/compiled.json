@@ -25590,8 +25590,7 @@
         "context": {
           "required": [],
           "optional": [
-            "mission",
-            "gate_results"
+            "mission"
           ]
         },
         "params": {},
@@ -26376,8 +26375,7 @@
         "context": {
           "required": [],
           "optional": [
-            "mission",
-            "gate_results"
+            "mission"
           ]
         },
         "params": {},
