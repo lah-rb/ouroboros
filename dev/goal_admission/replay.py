@@ -55,7 +55,7 @@ from agent.goal_admission.step import (  # noqa: E402
     Ask,
     EndpointFailed,
     PromptTooLarge,
-    Request,
+    AdmissionRequest,
     Turn,
 )
 from agent.goal_wording import headline  # noqa: E402
@@ -102,11 +102,11 @@ class Store:
         if self.root.is_relative_to(ROOT):
             raise ReplayError(f"{root} must lie outside the repository")
 
-    def _path(self, case: Case, request: Request) -> Path:
+    def _path(self, case: Case, request: AdmissionRequest) -> Path:
         name = f"{request.turn.value}-{request.attempt}.json"
         return self.root / "calls" / f"{case.index:03}" / name
 
-    def saved(self, case: Case, request: Request) -> dict | None:
+    def saved(self, case: Case, request: AdmissionRequest) -> dict | None:
         path = self._path(case, request)
         if not path.exists():
             return None
@@ -118,7 +118,7 @@ class Store:
             )
         return call
 
-    def save(self, case: Case, request: Request, call: dict) -> None:
+    def save(self, case: Case, request: AdmissionRequest, call: dict) -> None:
         _write(self._path(case, request), call)
 
     def begin(self, label: str) -> None:
@@ -155,7 +155,7 @@ def _as_result(call: dict) -> InferenceResult:
 
 
 def _from_store(store: Store, case: Case) -> Ask:
-    async def ask(request: Request) -> InferenceResult:
+    async def ask(request: AdmissionRequest) -> InferenceResult:
         call = store.saved(case, request)
         if call is None:
             raise NotSaved(request.turn.value)
@@ -172,7 +172,7 @@ def _asking(store: Store, client: Any, case: Case) -> Ask:
     is not saved: it is the server's fault and is made again by the next run."""
     live, kept = step.asker(client), _from_store(store, case)
 
-    async def ask(request: Request) -> InferenceResult:
+    async def ask(request: AdmissionRequest) -> InferenceResult:
         try:
             return await kept(request)
         except NotSaved:
@@ -467,7 +467,7 @@ def _any_saved(store: Store, case: Case, turn: Turn) -> bool:
     return any(store.root.glob(f"calls/{case.index:03}/{turn.value}-*.json"))
 
 
-def _expected(case: Case, reference: Reference) -> list[Request]:
+def _expected(case: Case, reference: Reference) -> list[AdmissionRequest]:
     can = nameable(case.goals)
     likely = [case.goals[i] for i in reference.readings[case.index].goals]
     for goal in reversed(can):

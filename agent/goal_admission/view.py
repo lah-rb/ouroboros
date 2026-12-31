@@ -21,6 +21,11 @@ from agent.goal_wording import headline
 from agent.persistence.models import GoalRecord
 
 NOT_ON_RECORD = "not on record"
+PROBED = (
+    "A PROBE. The program was just run to check this failure, and the run did not "
+    "disprove it. What its judge noted and what was printed:"
+)
+NO_COMMAND_MARKED = "it marks no command, so read the session for what was tried"
 NOT_TO_BE_NAMED = "Listed so that you know of them, and never to be named:"
 
 _TURN = re.compile(r"^\[Turn (\d+)\][^\n]*\n {2}> ([^\n]*)", re.MULTILINE)
@@ -131,10 +136,7 @@ def commands_tried(p: Proposal) -> dict[str, list[int]]:
 def evidence(p: Proposal) -> str:
     """What is known to have happened: a probe's output, or the person's session."""
     if p.observed:
-        return (
-            "OBSERVED. A probe has just run the program and shown the failure:\n"
-            + p.observed
-        )
+        return f"{PROBED}\n{p.observed}"
     if not p.session:
         return "NONE. Nothing that was run or typed came with this proposal."
     tried = commands_tried(p)
@@ -146,7 +148,7 @@ def evidence(p: Proposal) -> str:
     return "\n".join(
         [
             "A PERSON'S SESSION. What the proposal quotes, and where they typed it:",
-            *(rows or ["- the proposal quotes nothing they could have typed"]),
+            *(rows or [f"- {NO_COMMAND_MARKED}"]),
             "",
             "Their whole session, what they typed after `>`:",
             p.session.strip(),

@@ -39,8 +39,8 @@ sections:
     once as a wish and once as a defect. A goal that is complete counts as much as an
     open one: it still says what the program must do.
 
-    A list line that starts with FIXED names a defect that is gone. The goal requires
-    that it stays gone.
+    A goal shown as "Fixed, must not return" names a defect that is gone. It requires
+    that the defect stays gone.
 
     When nothing is close, name the goal that comes nearest all the same. Naming a goal
     does not say that it covers the proposal.
@@ -52,7 +52,7 @@ sections:
 
     The examples are for a unit converter, whose list held
     g-4c "`convert 5 mi km` prints the result with its unit",
-    g-9a "FIXED, and must not return: `rates` prints nothing" and
+    g-9a "Fixed, must not return: `rates` prints nothing" and
     g-e1 "the history shows the last conversions".
 
     ✅ CORRECT, for the proposal "the answer also states the rate it used":

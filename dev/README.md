@@ -102,6 +102,9 @@ at `48e9cafb`).
   (`ouroboros.py cli-smoke`) and `agent/flow_smoke.py` (`ouroboros.py smoke`).
 
 ## Curator / scholarly ops
+- **Goal admission** — `goal_admission/` (`replay.py plan | run | show`): every goal a finished mission added, put to
+  the admission step (`agent/goal_admission/`) as the proposal it was, and its verdicts beside one person's reading
+  (`reference.json`).
 - **Field-level flow contract** — `flow_contract/` (`python -m dev.flow_contract`): which mission fields every
   step reads and writes, and the plan and open questions for declaring them (`PLAN.md`, `QUESTIONS.md`).
 - `second_opinion_denials.py` — reflip denials for the gemma second-opinion pass.

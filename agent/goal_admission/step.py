@@ -28,7 +28,7 @@ from typing import Any, TypeVar
 from agent.context_fit import OUTPUT_RESERVE, measure, serving_window
 from agent.effects.protocol import FailureKind, InferenceResult
 from agent.goal_admission import contract, view
-from agent.goal_admission.contract import Cause, New, Refused, Verdict
+from agent.goal_admission.contract import Cause, New, ReplyRefused, Verdict
 from agent.goal_admission.proposal import GoalHistory, Proposal, nameable
 from agent.loader import PromptRenderer
 from agent.paths import prompts_dir
@@ -55,7 +55,7 @@ _CONFIG = {
 
 
 @dataclass(frozen=True)
-class Request:
+class AdmissionRequest:
     """One call, as it is sent."""
 
     turn: Turn
@@ -77,7 +77,7 @@ class Request:
         return hashlib.sha256(whole.encode()).hexdigest()
 
 
-Ask = Callable[[Request], Awaitable[InferenceResult]]
+Ask = Callable[[AdmissionRequest], Awaitable[InferenceResult]]
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,7 @@ class AdmissionFailed(RuntimeError):
     """A turn's replies were refused, the second asking included. The proposal is not
     decided: it is not new, and the caller has to say so."""
 
-    def __init__(self, turn: Turn, refusal: Refused):
+    def __init__(self, turn: Turn, refusal: ReplyRefused):
         super().__init__(f"{turn.value}: {refusal}")
         self.turn = turn
         self.refusal = refusal
@@ -109,7 +109,7 @@ def asker(effects: Any) -> Ask:
     """Ask through ``effects``, refusing a prompt that does not fit. Below this limit
     the effect's own backstop, which would shorten the prompt, never acts."""
 
-    async def ask(request: Request) -> InferenceResult:
+    async def ask(request: AdmissionRequest) -> InferenceResult:
         window, _ = await serving_window(effects)
         (tokens,), how = await measure(effects, [request.text])
         if tokens > window - OUTPUT_RESERVE:
@@ -130,8 +130,8 @@ def asker(effects: Any) -> Ask:
 
 
 def nominate_request(
-    proposal: Proposal, goals: Sequence[GoalRecord], refusal: Refused | None = None
-) -> Request:
+    proposal: Proposal, goals: Sequence[GoalRecord], refusal: ReplyRefused | None = None
+) -> AdmissionRequest:
     return _request(
         Turn.NOMINATE,
         refusal,
@@ -144,8 +144,8 @@ def decide_request(
     proposal: Proposal,
     candidates: Sequence[GoalRecord],
     histories: Mapping[str, GoalHistory],
-    refusal: Refused | None = None,
-) -> Request:
+    refusal: ReplyRefused | None = None,
+) -> AdmissionRequest:
     return _request(
         Turn.DECIDE,
         refusal,
@@ -185,32 +185,36 @@ T = TypeVar("T")
 
 
 async def _turn(
-    ask: Ask, build: Callable[[Refused | None], Request], read: Callable[[str], T]
+    ask: Ask,
+    build: Callable[[ReplyRefused | None], AdmissionRequest],
+    read: Callable[[str], T],
 ) -> T:
-    refusal: Refused | None = None
+    refusal: ReplyRefused | None = None
     for _ in range(ATTEMPTS):
         request = build(refusal)
         result = await ask(request)
         try:
             return read(_text(result))
-        except Refused as e:
+        except ReplyRefused as e:
             refusal = e
     raise AdmissionFailed(request.turn, refusal)
 
 
 def _text(result: InferenceResult) -> str:
     if result.failure is FailureKind.DEGENERATE:
-        raise Refused(Cause.DEGENERATE, "the reply broke down and was stopped")
+        raise ReplyRefused(Cause.DEGENERATE, "the reply broke down and was stopped")
     if result.error:
         raise EndpointFailed(result.error)
     if result.truncated:
-        raise Refused(Cause.TRUNCATED, "the reply was too long and was cut off")
+        raise ReplyRefused(Cause.TRUNCATED, "the reply was too long and was cut off")
     return result.text
 
 
-def _request(turn: Turn, refusal: Refused | None, **context: str) -> Request:
+def _request(
+    turn: Turn, refusal: ReplyRefused | None, **context: str
+) -> AdmissionRequest:
     context["refusal"] = refusal.detail if refusal else ""
     static, prompt = PromptRenderer(prompts_dir()).render_with_cache_split(
         turn.template, {"context": context}
     )
-    return Request(turn, 2 if refusal else 1, static, prompt)
+    return AdmissionRequest(turn, 2 if refusal else 1, static, prompt)

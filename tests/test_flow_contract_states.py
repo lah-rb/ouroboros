@@ -103,7 +103,7 @@ def test_a_projection_is_made_however_its_flow_is_entered(flows, steps):
 
 def test_a_shared_field_lists_the_lines_that_write_it(steps):
     found = rulings.shared_fields(steps)
-    assert len(found) == 42
+    assert len(found) == 46
     status = found["mission.goals[].status"]
     assert len([w for w in status if not w.when]) == 21
     assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))

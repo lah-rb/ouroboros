@@ -23,7 +23,8 @@ class Proposal:
     docs_remedy: bool = False
     associated_files: tuple[str, ...] = ()
     repro_commands: tuple[str, ...] = ()
-    #: What a probe printed that showed the failure. Empty when none was run.
+    #: What a probe of the claimed failure printed, when it did not disprove it. It may
+    #: have ended before it got there. Empty when no probe was run.
     observed: str = ""
     #: The consumer session behind the proposal, as the terminal showed it.
     session: str = ""

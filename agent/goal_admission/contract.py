@@ -12,7 +12,7 @@ WHAT EACH VERDICT OBLIGES THE CALLER TO DO (obligations.py carries them out):
                   question, for the contention ruling (replan's resolve_contention);
                   the proposal is filed only if that rules for it.
 
-A reply that is none of these is ``Refused`` with its cause. It is asked for again
+A reply that is none of these is ``ReplyRefused`` with its cause. It is asked for again
 once (step.py); a second refusal is a failure of the step, and never ``new``.
 """
 
@@ -94,7 +94,7 @@ class Cause(str, Enum):
     REPEATED_GOAL = "repeated_goal"
 
 
-class Refused(Exception):
+class ReplyRefused(Exception):
     """A reply that cannot be used. ``detail`` is written for the model to be told."""
 
     def __init__(self, cause: Cause, detail: str):
@@ -123,7 +123,7 @@ def _once(pairs: list[tuple[str, Any]]) -> dict:
     found: dict = {}
     for key, value in pairs:
         if key in found:
-            raise Refused(Cause.REPEATED_KEY, f'the key "{key}" is given twice')
+            raise ReplyRefused(Cause.REPEATED_KEY, f'the key "{key}" is given twice')
         found[key] = value
     return found
 
@@ -132,14 +132,14 @@ def _decode(text: str) -> Any:
     """The JSON object ``text`` holds, never repaired. Raw newlines inside a string
     are read; anything beside the one object, inside its braces, is not."""
     if not (text or "").strip():
-        raise Refused(Cause.EMPTY, "the reply was empty")
+        raise ReplyRefused(Cause.EMPTY, "the reply was empty")
     span = _BRACED.search(text)
     if span is None:
-        raise Refused(Cause.NOT_JSON, "the reply holds no whole JSON object")
+        raise ReplyRefused(Cause.NOT_JSON, "the reply holds no whole JSON object")
     try:
         return json.loads(span.group(), strict=False, object_pairs_hook=_once)
     except json.JSONDecodeError as e:
-        raise Refused(
+        raise ReplyRefused(
             Cause.NOT_JSON,
             f"the reply is not valid JSON: {e.msg} at line {e.lineno}, "
             f"column {e.colno}",
@@ -149,7 +149,7 @@ def _decode(text: str) -> Any:
 def _refuse(error: ValidationError) -> NoReturn:
     first = error.errors()[0]
     where = ".".join(str(p) for p in first["loc"] if p not in _VERDICTS)
-    raise Refused(
+    raise ReplyRefused(
         _CAUSES.get(first["type"], Cause.WRONG_TYPE),
         f'"{where}": {first["msg"]}' if where else first["msg"],
     ) from error
@@ -169,14 +169,14 @@ def _validated(adapter: TypeAdapter[T], text: str) -> T:
 
 def _known(goal: str, shown: Collection[str]) -> None:
     if goal not in shown:
-        raise Refused(
+        raise ReplyRefused(
             Cause.UNKNOWN_GOAL, f'"{goal}" is not the id of a goal you were shown'
         )
 
 
 def read_verdict(text: str, shown: Collection[str]) -> Verdict:
     """The verdict ``text`` gives on a proposal, naming only goals in ``shown``.
-    Raises Refused for everything else."""
+    Raises ReplyRefused for everything else."""
     verdict = _validated(_VERDICT, text)
     if not isinstance(verdict, New):
         _known(verdict.goal, shown)
@@ -185,10 +185,10 @@ def read_verdict(text: str, shown: Collection[str]) -> Verdict:
 
 def read_nomination(text: str, shown: Collection[str]) -> tuple[str, ...]:
     """The goals ``text`` names as closest to a proposal: at least one, each in
-    ``shown``. Raises Refused for everything else."""
+    ``shown``. Raises ReplyRefused for everything else."""
     named = _validated(_NOMINATION, text).candidates
     for goal in named:
         _known(goal, shown)
         if named.count(goal) > 1:
-            raise Refused(Cause.REPEATED_GOAL, f'"{goal}" is named twice')
+            raise ReplyRefused(Cause.REPEATED_GOAL, f'"{goal}" is named twice')
     return tuple(named)

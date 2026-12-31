@@ -29,7 +29,6 @@ import pyarrow.parquet as pq
 
 from agent.flow_facts import flow_role
 from agent.goal_admission.proposal import GoalHistory, Proposal
-from agent.goal_wording import sentence
 from agent.persistence.models import DirectiveReport, GoalRecord
 
 _FINDINGS = re.compile(
@@ -161,7 +160,7 @@ def _round(number: int, row: dict) -> _Round:
 
 def _finding_of(goal: GoalRecord, round_: _Round | None) -> str:
     if goal.origin == "quality_gate":
-        return sentence(goal)
+        return "the report its sentence gives"
     if round_ is None:
         return ""
     if goal.origin == "directive":
@@ -255,7 +254,7 @@ def load_cases(agent_dir: Path) -> list[Case]:
             histories[g.id] = GoalHistory(
                 source=_source_of(g, when, its_round),
                 finding=_finding_of(g, its_round) if g.origin != "design" else "",
-                remedy=edits[-1].summary if edits else "",
+                remedy=(edits[-1].change_spec or edits[-1].summary) if edits else "",
                 reports=reports,
             )
         source = _source_of(goal, at, round_)

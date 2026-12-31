@@ -26,7 +26,7 @@ class Action(str, Enum):
 
 
 @dataclass(frozen=True)
-class Outcome:
+class CarriedOut:
     action: Action
     #: The goal filed, left or reopened. For HELD, the proposal as a goal that is not
     #: in the mission.
@@ -43,18 +43,18 @@ def carry_out(
     *,
     absent: bool = False,
     reports: Sequence[DirectiveReport] = (),
-) -> Outcome:
+) -> CarriedOut:
     """Do what ``verdict`` obliges. ``absent``: the caller takes the behaviour to be
     missing from the program; it reaches only a goal filed as new. ``reports``: the
     named goal's archived reports, oldest first."""
     if isinstance(verdict, New):
         goal = _as_goal(proposal, absent=absent)
         mission.goals.append(goal)
-        return Outcome(Action.FILED, goal)
+        return CarriedOut(Action.FILED, goal)
     goal = _named(mission, verdict.goal)
     if isinstance(verdict, Same):
         if goal.status != "complete" or _shown_working(goal, proposal, reports):
-            return Outcome(Action.LEFT, goal)
+            return CarriedOut(Action.LEFT, goal)
         if proposal.observed:
             goal.repro_commands = list(proposal.repro_commands)
             goal.verification_evidence = proposal.observed
@@ -76,10 +76,10 @@ def carry_out(
         state="held",
         decision=verdict.why,
     )
-    return Outcome(Action.HELD, held, pair)
+    return CarriedOut(Action.HELD, held, pair)
 
 
-def release(mission: Any, held: Outcome, governs: str) -> GoalRecord | None:
+def release(mission: Any, held: CarriedOut, governs: str) -> GoalRecord | None:
     """File a held proposal if the ruling went to it. ``governs`` is what the ruling
     names: a goal id, ``neither`` or ``undecided``. Closing the goal it reverses and
     retiring that goal's checks is the ruling's own work."""
@@ -119,7 +119,8 @@ def _shown_working(
     goal: GoalRecord, proposal: Proposal, reports: Sequence[DirectiveReport]
 ) -> bool:
     """Whether a completed goal's evidence shows it working. A probe that has just
-    shown the failure is newer than anything on the goal. A required check counts: the
+    failed to disprove the failure is newer than anything on the goal; if it was wrong,
+    the reopened goal passes its play-test and closes. A required check counts: the
     regression sweep runs it after every edit and reopens the goal when it fails."""
     if proposal.observed or goal.regression_check_failed:
         return False
@@ -137,7 +138,7 @@ def _append(goal: GoalRecord, label: str, proposal: Proposal, text: str) -> None
     goal.pass_criteria = "\n".join(filter(None, [goal.pass_criteria, block]))
 
 
-def _reopened(goal: GoalRecord, proposal: Proposal) -> Outcome:
+def _reopened(goal: GoalRecord, proposal: Proposal) -> CarriedOut:
     if goal.type == "quality" and proposal.type == "functional":
         # A quality goal completes when its patch lands: nobody would play what the
         # proposal wants tested.
@@ -145,4 +146,4 @@ def _reopened(goal: GoalRecord, proposal: Proposal) -> Outcome:
         goal.interaction_mode = "exploratory"
     if goal.status == "complete":
         goal.reopen()
-    return Outcome(Action.REOPENED, goal)
+    return CarriedOut(Action.REOPENED, goal)
