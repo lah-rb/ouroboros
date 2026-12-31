@@ -8237,3 +8237,26 @@ floor every step samples at 1.0, which is what the model's maker fixes it at.
 
 **What a result does:** the artifact is smoked and flown as every artifact is (the GUARDIAN first). A second artifact
 past the FRONTIER raises the row's tally; one that is not changes no tier.
+
+---
+
+## 2026-12-31 — PLACEMENT FLIGHTS 51 AND 52: Qwen 3.8 27B's open polish arm, held before its eighth polish round, beats the GUARDIAN (Delivery 4–0 · Character 5–1, "significant") and loses to the FRONTIER (Delivery 2–2 · Character 1–5, "significant", not close) → TIER 1 (provisional)
+
+**The operator**, shown the arm cycling on a goal of its eighth polish round: "I think with these changes we will
+want to hold the artifact here. Revert it to the before round 8 polish opened and have it judged."
+
+**Record:** `dev/blind_panel/records/flight_20261231_qwen38_open_polish_round7_vs_guardian_and_frontier.md`. The
+artifact is the arm's workspace at its history commit `0eaee6d` (2026-12-30 18:35: 140 goals of 140, seven polish
+rounds, about 3,976 minutes), staged with the staging tool, a save left by the gate's own play session set aside.
+The arm (`tier_20261220-225153`, `qwen3.8-27b-cuda`) is paused and held; its live workspace was not touched.
+
+**Flight 51, the GUARDIAN** (`20261231_flight51`, one judge `claude-opus-5-6`, the challenger on side A): the
+challenger, "significant", Delivery 4–0, Character 5–1 (workability to the GUARDIAN), no flag. Pre-registered about
+90 % with Delivery 4–0 at about 60 %: held.
+
+**Flight 52, the FRONTIER** (`20261231_flight52`, one judge, the challenger on side B): the FRONTIER,
+"significant", Delivery 2–2, Character 5–1, no flag and no split; decided by B7, B6, B8, B9. Pre-registered: the
+challenger about 60 %, Delivery to the challenger about 65 %: **missed.** The judge charged the guidance seven
+polish rounds had added as clutter.
+
+**Placement:** `qwen3.8-27b-cuda` is **tier 1, provisional** (§9: one artifact). No tier 0.
