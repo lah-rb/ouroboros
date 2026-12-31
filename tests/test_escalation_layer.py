@@ -351,6 +351,7 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
     from agent.actions.registry import build_action_registry
     from agent.models import FlowDefinition
     from agent.runtime import execute_flow
+    from tests.conftest import bare_mission
 
     compiled = _compiled()
     diag = json.loads(json.dumps(compiled["diagnose_issue"]))
@@ -372,7 +373,6 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
                     "goal_id",
                     "target_file_path",
                     "working_directory",
-                    "file_context",
                 ],
             },
             "steps": {
@@ -396,11 +396,10 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
                 "goal_id": "g1",
                 "target_file_path": "parser.py",
                 "working_directory": ".",
-                "file_context": {},
                 "validation_output": "parser.py:9: E402",
             },
             action_registry=build_action_registry(),
-            effects=MockEffects(),
+            effects=MockEffects(mission=bare_mission()),
             flow_registry={"diagnose_issue": FlowDefinition.model_validate(diag)},
         )
     )

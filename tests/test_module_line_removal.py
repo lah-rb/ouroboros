@@ -24,7 +24,7 @@ import pytest
 from agent.effects.mock import MockEffects
 from agent.models import FlowDefinition, StepInput
 from agent.persistence.models import DirectiveReport, module_operation_of
-from tests.conftest import dispatch_module_fix
+from tests.conftest import bare_mission, dispatch_module_fix
 
 FEATURE = '''"""Reports over the store."""
 
@@ -49,7 +49,7 @@ class _Localizer(MockEffects):
     operation; any other turn is recorded and answered with nothing."""
 
     def __init__(self, files, reply):
-        super().__init__(files=files)
+        super().__init__(files=files, mission=bare_mission())
         self.reply = reply
         self.turns: list[str] = []
 
@@ -349,7 +349,7 @@ def _routing(content, **inputs):
     flow = FlowDefinition.model_validate(
         {**fo, "steps": steps, "entry": "check_exists", "returns": {}}
     )
-    fx = MockEffects(files={"feature.py": content})
+    fx = MockEffects(files={"feature.py": content}, mission=bare_mission())
     return asyncio.run(
         execute_flow(
             flow_def=flow,

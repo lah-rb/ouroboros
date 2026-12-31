@@ -759,7 +759,8 @@ file_ops: #FlowDefinition & {
 				working_directory: {$ref: "input.working_directory"}
 				error_description: "The validation checks failed after the edit"
 				error_output:      {$ref: "context.validation_output", default: ""}
-				file_context:      {$ref: "input.file_context"}
+				// Not file_context: diagnose_issue builds its own, of the file
+				// as this edit left it.
 			}
 			resolver: {
 				type: "rule"

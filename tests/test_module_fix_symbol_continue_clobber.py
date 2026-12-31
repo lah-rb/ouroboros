@@ -40,7 +40,12 @@ from agent.actions.ast_actions import _build_symbol_table
 from agent.effects.mock import MockEffects
 from agent.models import FlowDefinition
 from agent.resolvers.rule import resolve_rule
-from tests.conftest import StubStepOutput, compiled_flow, load_compiled_flow
+from tests.conftest import (
+    StubStepOutput,
+    bare_mission,
+    compiled_flow,
+    load_compiled_flow,
+)
 
 # ── The dispatch, run ────────────────────────────────────────────────
 #
@@ -84,7 +89,7 @@ class _Model(MockEffects):
     symbol rewrite answers with the new `_do_combat_flee`."""
 
     def __init__(self, files):
-        super().__init__(files=files)
+        super().__init__(files=files, mission=bare_mission())
         self.turns: list[str] = []
 
     async def run_inference(self, prompt, config_overrides=None, **kw):

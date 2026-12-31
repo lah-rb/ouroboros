@@ -3,8 +3,9 @@
 Each materializer is registered by name (matching CUE's materializer field).
 Signature: (mission: MissionState, params: dict) -> dict
 
-The runtime calls materializers in loop.py before flow execution begins,
-injecting results as flow inputs. Materializers are read-only operations —
+execute_flow (agent/runtime.py) builds a flow's declared projections before
+its first step, through build_projections below, the one place that does:
+whatever entered the flow, its projections are among its inputs. Materializers are read-only operations —
 they never mutate MissionState, never call inference, and never write files.
 They may read files from disk (loading file content, extracting symbol
 tables via AST) to enrich the projection with current-on-disk state.
@@ -19,7 +20,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from agent.errors import ProjectionError
 from agent.flow_facts import flow_role
+from agent.loader import resolve_mapping
+from agent.models import FlowDefinition
 from agent.persistence.models import MissionState
 
 # Roles (flows/shared/flow.cue) whose report means the workspace changed: a
@@ -71,6 +75,42 @@ def materialize(name: str, mission: MissionState, params: dict) -> ProjectionVal
             f"Registered: {list(_registry.keys())}"
         )
     return _registry[name](mission, params)
+
+
+async def build_projections(
+    flow_def: FlowDefinition, inputs: dict[str, Any], effects: Any
+) -> dict[str, Any]:
+    """The flow's inputs with each projection it declares built into them.
+
+    Params resolve against the inputs as given. A projection is always built
+    here, from the mission and the workspace as they are now: a value handed
+    in under its name is replaced.
+
+    Raises:
+        ProjectionError: a ``required`` projection could not be built (no
+            mission in persistence, or its materializer failed). One that is
+            not required is left out, with a warning.
+    """
+    if not flow_def.projections:
+        return inputs
+    mission = await effects.load_mission() if effects else None
+    built = dict(inputs)
+    for name, spec in flow_def.projections.items():
+        try:
+            if mission is None:
+                raise LookupError("no mission in persistence")
+            params = resolve_mapping(
+                spec.get("params", {}), {"input": inputs, "context": {}, "meta": {}}
+            )
+            built[name] = materialize(spec["materializer"], mission, params)
+        except Exception as e:
+            message = (
+                f"projection {name!r} of flow {flow_def.flow!r} could not be built: {e}"
+            )
+            if spec["required"]:
+                raise ProjectionError(message) from e
+            logger.warning("Optional %s", message)
+    return built
 
 
 # The materializer name → function map, read-only (tests look materializers

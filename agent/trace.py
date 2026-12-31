@@ -241,7 +241,7 @@ class CycleEnd(TraceEvent):
     cycle_duration_ms: float = 0.0
     # Finite-time breakdown: cycle-level work outside any step. Both carried on
     # CycleEnd (CycleStart fires before projections run). projection =
-    # _materialize_projections (before the flow); tail_resolution =
+    # build_projections (before the first step); tail_resolution =
     # _resolve_tail_call ($ref + input_map, after the flow returns).
     projection_ms: float = 0.0
     tail_resolution_ms: float = 0.0

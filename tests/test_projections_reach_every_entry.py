@@ -49,7 +49,14 @@ def test_the_gates_verdict_prompt_lists_the_behaviours_that_passed(control):
     mission = _mission(
         GoalRecord(description=_SETTLED, type="functional", status="complete")
     )
-    fx = MockEffects(mission=mission, inference_responses=['{"verdict": "pass"}'])
+    prompts = []
+
+    class Effects(MockEffects):
+        async def run_inference(self, prompt, *args, **kw):
+            prompts.append(prompt)
+            return await super().run_inference(prompt, *args, **kw)
+
+    fx = Effects(mission=mission, inference_responses=['{"verdict": "pass"}'])
     gate = load_compiled_flow("quality_gate").model_copy(update={"entry": "summarize"})
     controller = load_compiled_flow(control)
     after = {
@@ -70,9 +77,8 @@ def test_the_gates_verdict_prompt_lists_the_behaviours_that_passed(control):
         fx,
         {"quality_gate": gate},
     )
-    verdict = fx.calls_to("run_inference")[0].args["prompt"]
-    assert "SETTLED WORK — read this BEFORE" in verdict
-    assert _SETTLED in verdict
+    assert "SETTLED WORK — read this BEFORE" in prompts[0]
+    assert _SETTLED in prompts[0]
 
 
 # ── Every route, one builder ──────────────────────────────────────────

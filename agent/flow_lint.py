@@ -36,6 +36,8 @@ by ``lint()``:
       (ERROR).
   13. Menu reply limits: a menu turn that states no ``config.max_tokens``
       (ERROR).
+  14. Projections: one with no materializer, one whose params read an input
+      its flow does not declare, or one a caller hands over (ERROR).
 
 Usage:
     python -m agent.flow_lint [--verbose] [--compiled PATH]
@@ -1432,6 +1434,67 @@ def check_menu_reply_limits(flows: dict) -> list[LintResult]:
     return results
 
 
+def check_projections(flows: dict) -> list[LintResult]:
+    """Every declared projection can be built wherever its flow is entered.
+
+    execute_flow builds them on every route (agent/projections.py
+    build_projections), so what is left to prove is the declaration: its
+    materializer exists, its params read inputs the flow declares, and no
+    call site hands the flow a value under the projection's name, which
+    would be replaced."""
+    from agent.projections import MATERIALIZER_REGISTRY
+
+    results = []
+
+    def refuse(flow: str, step: str | None, message: str) -> None:
+        results.append(
+            LintResult(
+                level="ERROR", flow=flow, step=step, check="projection", message=message
+            )
+        )
+
+    declared: dict[str, set[str]] = {}
+    for flow_name, flow_def in _iter_flows(flows):
+        views = flow_def.get("projections") or {}
+        declared[flow_name] = set(views)
+        inputs = flow_def.get("input") or {}
+        accepted = {*(inputs.get("required") or []), *(inputs.get("optional") or [])}
+        for name, spec in views.items():
+            if spec["materializer"] not in MATERIALIZER_REGISTRY:
+                refuse(
+                    flow_name,
+                    None,
+                    f"projection '{name}': no materializer named "
+                    f"'{spec['materializer']}' (agent/projections.py)",
+                )
+            for ref in (spec.get("params") or {}).values():
+                path = ref.get("$ref", "") if isinstance(ref, dict) else ""
+                if path.startswith("input.") and path.split(".")[1] not in accepted:
+                    refuse(
+                        flow_name,
+                        None,
+                        f"projection '{name}' reads {path}, which the flow does "
+                        "not declare as an input",
+                    )
+
+    for flow_name, flow_def in _iter_flows(flows):
+        for step_name, step_def in flow_def["steps"].items():
+            calls = [step_def, step_def.get("tail_call") or {}]
+            for call in [*calls, *(step_def.get("branches") or [])]:
+                target = call.get("flow")
+                views = (
+                    declared.get(target, set()) if isinstance(target, str) else set()
+                )
+                for name in sorted(views & set(call.get("input_map") or {})):
+                    refuse(
+                        flow_name,
+                        step_name,
+                        f"hands it '{name}', a projection '{target}' builds itself: "
+                        "drop it from the input_map",
+                    )
+    return results
+
+
 # ── Shared helpers ───────────────────────────────────────────────────
 
 
@@ -1797,6 +1860,10 @@ def lint(
     # Strategy 13: every menu turn states its reply limit, or that a long
     # reply is expected
     results.extend(check_menu_reply_limits(flows))
+
+    # Strategy 14: every declared projection can be built, and is built by
+    # the flow that declares it
+    results.extend(check_projections(flows))
 
     if not verbose:
         results = [r for r in results if r.level != "INFO"]

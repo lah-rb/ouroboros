@@ -48,6 +48,7 @@ from agent.models import (
     action_type_for,
 )
 from agent.persistence.models import OperatorWarningTag
+from agent.projections import build_projections
 from agent.reasoning_router import resolve_effort
 from agent.resolvers import resolve, ResolverError
 from agent.loader import (
@@ -217,6 +218,12 @@ async def execute_flow(
     """
     # Validate required inputs
     _validate_inputs(flow_def, inputs)
+
+    # The flow's read models of the mission, whoever entered it: the loop, a
+    # parent step, a parallel branch, a lane.
+    _projection_start = time.monotonic()
+    inputs = await build_projections(flow_def, inputs, effects)
+    projection_ms = (time.monotonic() - _projection_start) * 1000
 
     # Initialize execution state
     execution = FlowExecution(
@@ -482,6 +489,7 @@ async def execute_flow(
                     context=execution.accumulator,
                     steps_executed=execution.steps_executed,
                     observations=execution.observations,
+                    projection_ms=projection_ms,
                 )
 
             # Check for tail-call step (non-terminal step with tail_call block)
@@ -520,6 +528,7 @@ async def execute_flow(
                     context=execution.accumulator,
                     steps_executed=execution.steps_executed,
                     observations=execution.observations,
+                    projection_ms=projection_ms,
                     tail_call=step_def.tail_call,
                 )
 

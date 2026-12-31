@@ -42,6 +42,12 @@ class MissingInputError(FlowRuntimeError):
     pass
 
 
+class ProjectionError(FlowRuntimeError):
+    """Raised when a projection a flow requires cannot be built."""
+
+    pass
+
+
 class MissionParked(RuntimeError):
     """The mission loop stopped on purpose and booked the mission paused
     (resumable): a cycle or wall-clock budget ran out, or a menu turn had no

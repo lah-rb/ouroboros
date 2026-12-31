@@ -622,7 +622,7 @@ class TurnRenderer:
                     "field naming the projection slot."
                 )
             # Projections land in inputs keyed by projection name
-            # (see agent/loop.py::_materialize_projections).
+            # (agent/projections.py build_projections).
             value = resolve_path(f"input.{source.projection}", namespaces)
             if value is None:
                 raise TurnRenderError(

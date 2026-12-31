@@ -8729,9 +8729,6 @@
           "error_output": {
             "$ref": "context.validation_output",
             "default": ""
-          },
-          "file_context": {
-            "$ref": "input.file_context"
           }
         }
       },

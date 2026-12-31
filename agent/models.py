@@ -565,6 +565,8 @@ class FlowResult(BaseModel):
     steps_executed: list[str] = Field(default_factory=list)
     observations: list[str] = Field(default_factory=list)
     tail_call: dict[str, Any] | None = None
+    # What building the flow's own projections took, before its first step.
+    projection_ms: float = 0.0
 
 
 class FlowExecution(BaseModel):

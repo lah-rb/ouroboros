@@ -523,7 +523,9 @@ import "list"
 	returns:      #FlowReturns
 
 	// Projections this flow consumes from persistence state.
-	// Each key becomes a flow input, materialized by the runtime.
+	// Each key becomes a flow input, built by execute_flow before the first
+	// step however the flow is entered (agent/projections.py
+	// build_projections); no caller passes one.
 	projections: {[string]: #ProjectionSchema} | *{}
 
 	input:    #FlowInput    | *{required: [], optional: []}

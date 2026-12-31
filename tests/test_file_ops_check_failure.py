@@ -18,7 +18,7 @@ import pytest
 
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
-from tests.conftest import compiled_flow
+from tests.conftest import bare_mission, compiled_flow
 
 FILE = "parser.py"
 COMMANDS = {
@@ -41,6 +41,7 @@ def _effects(*, syntax=True, imports=True, lint=()):
         for c in lint
     ]
     return MockEffects(
+        mission=bare_mission(),
         files={FILE: "x = 1\n"},
         commands={
             "pysyntax": CommandResult(
@@ -129,7 +130,6 @@ def _probe():
                     "goal_id",
                     "target_file_path",
                     "working_directory",
-                    "file_context",
                     "validation_commands",
                 ],
             },
@@ -180,7 +180,6 @@ def test_a_failed_check_runs_one_diagnosis_and_hands_its_report_on(results):
                 "goal_id": "",
                 "target_file_path": FILE,
                 "working_directory": ".",
-                "file_context": {},
                 "validation_commands": COMMANDS,
             },
             action_registry=build_action_registry(),

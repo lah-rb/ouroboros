@@ -116,6 +116,14 @@ def _compiled_flows() -> dict:
         return json.load(f)
 
 
+def bare_mission():
+    """The least mission a flow that declares a required projection runs on
+    (file_ops, diagnose_issue): no goal, no architecture."""
+    from agent.persistence.models import MissionConfig, MissionState
+
+    return MissionState(objective="t", config=MissionConfig(working_directory="."))
+
+
 def load_compiled_flow(name: str) -> FlowDefinition:
     """The real compiled flow by name, VALIDATED (parsed once per run)."""
     return FlowDefinition.model_validate(_compiled_flows()[name])

@@ -24,7 +24,7 @@ from agent.loader import (
     assemble_returns,
     load_compiled,
 )
-from agent.errors import FlowRuntimeError, MissionParked
+from agent.errors import FlowRuntimeError, MissionParked, ProjectionError
 from agent.models import FlowDefinition, FlowResult
 from agent.runtime import execute_flow, init_renderers
 from agent.turn_renderer import EmptyMenuError
@@ -32,82 +32,6 @@ from agent.tail_call import FlowOutcome, FlowTailCall, FlowTermination
 from agent.trace import CycleStart, CycleEnd, trace_enabled
 
 logger = logging.getLogger(__name__)
-
-
-async def _materialize_projections(
-    flow_def: FlowDefinition,
-    inputs: dict[str, Any],
-    effects: Any,
-) -> dict[str, Any]:
-    """Materialize projections declared by the flow.
-
-    For each projection in flow_def.projections, resolves params from
-    the current inputs, calls the registered materializer against
-    MissionState, and injects the result as an additional input.
-
-    This is the single point where MissionState is loaded for read
-    purposes. Actions that need to mutate state still receive mission
-    through the context accumulator (Pattern A).
-
-    Args:
-        flow_def: The flow about to execute.
-        inputs: Current flow inputs (for $ref resolution).
-        effects: Effects interface (for load_mission).
-
-    Returns:
-        Augmented inputs dict with projection results injected.
-    """
-    if not flow_def.projections:
-        return inputs
-
-    from agent.projections import materialize
-
-    mission = await effects.load_mission()
-    if not mission:
-        logger.warning(
-            "Flow %r declares projections but no mission found — skipping",
-            flow_def.flow,
-        )
-        return inputs
-
-    augmented = dict(inputs)
-    for proj_name, proj_def in flow_def.projections.items():
-        materializer_name = proj_def.get("materializer", "")
-        raw_params = proj_def.get("params", {})
-        required = proj_def.get("required", True)
-
-        # Resolve $ref params against current inputs
-        resolved_params = resolve_mapping(
-            raw_params,
-            {
-                "input": inputs,
-                "context": {},
-                "meta": {},
-            },
-        )
-
-        try:
-            projected = materialize(materializer_name, mission, resolved_params)
-            augmented[proj_name] = projected
-            logger.debug(
-                "Materialized projection %r for flow %r",
-                proj_name,
-                flow_def.flow,
-            )
-        except Exception as e:
-            if required:
-                raise RuntimeError(
-                    f"Required projection {proj_name!r} failed for "
-                    f"flow {flow_def.flow!r}: {e}"
-                ) from e
-            logger.warning(
-                "Optional projection %s failed for flow %s: %s",
-                proj_name,
-                flow_def.flow,
-                e,
-            )
-
-    return augmented
 
 
 def _load_flows(flows_dir: str) -> dict[str, FlowDefinition]:
@@ -438,19 +362,11 @@ async def run_agent(
 
         # Finite-time breakdown: projection + tail-resolution are cycle-level
         # work outside any step — time them so cycle_duration_ms decomposes
-        # exhaustively (carried on CycleEnd below).
+        # exhaustively (carried on CycleEnd below). execute_flow builds the
+        # projections and times them.
         projection_ms = 0.0
         tail_resolution_ms = 0.0
         try:
-            # Materialize projections before flow execution
-            _proj_start = time.monotonic()
-            instrumented_inputs = await _materialize_projections(
-                flow_def,
-                instrumented_inputs,
-                effects,
-            )
-            projection_ms = (time.monotonic() - _proj_start) * 1000
-
             flow_result = await execute_flow(
                 flow_def=flow_def,
                 inputs=instrumented_inputs,
@@ -458,6 +374,7 @@ async def run_agent(
                 effects=effects,
                 flow_registry=registry,
             )
+            projection_ms = flow_result.projection_ms
             _tail_start = time.monotonic()
             outcome = _resolve_tail_call(flow_result, flow_def, instrumented_inputs)
             tail_resolution_ms = (time.monotonic() - _tail_start) * 1000
@@ -474,6 +391,10 @@ async def run_agent(
             # Genuine code bugs (bare exceptions) still propagate below.
             if effects and hasattr(effects, "flush_traces"):
                 await effects.flush_traces()
+            if isinstance(exc, ProjectionError) and current_flow == entry_flow:
+                # The controller has no view of the mission: entered again it
+                # would fail the same way, so the run stops with the cause.
+                raise
             logger.warning(
                 "Flow %r raised a flow-runtime error — failing this cycle and "
                 "returning to %r so the mission continues. (%s)",
