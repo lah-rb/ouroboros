@@ -25,7 +25,8 @@ before, but it has no concrete shape yet. Just a few pontial shapes tucked away 
 violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed set of
 contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
-The 39 rulings in `FIELD_RULINGS.md` also wait for approval, before S3. The first 16 change behaviour.
+`FIELD_RULINGS.md` has 47 rulings, before S3. He began on 2026-12-31: `status` and `reports` are agreed, the three
+regression marks wait for his word on the audit (`GOAL_MARKS.md`), and "The rest I would like to come back to".
 
 ## Answered
 
@@ -102,13 +103,21 @@ ends. (c) It pauses at once.
 *Recommendation: (a).*
 **Answer:** Agreed: a pause at the second time in a row.
 
-**Q11. Who rules on a field with several writers?** Before S3; 39 fields,
-`goals[].status` with 24 writing functions first.
+**Q11. Who rules on a field with several writers?** Before S3; `goals[].status`
+first.
 (a) I draft a ruling for each from the code, you approve the table. (b) You rule only on those where writers disagree
 and the rest read `latest`. (c) No rulings; the linter lists the fields.
 `latest` written everywhere proves nothing, so (b) needs the drafts anyway.
 *Recommendation: (a), with the disagreements at the top.*
-**Answer:** "Agreed, context snippets appreciated." The draft is `FIELD_RULINGS.md`.
+**Answer:** "Agreed, context snippets appreciated." The draft is `FIELD_RULINGS.md`. On it, 2026-12-31:
+
+- `goals[].status`, two operations `complete(goal, by)` and `reopen(goal, by, evidence)`: "Agreed. We will probably want
+  to define a fairly strict schema here."
+- `goals[].reports`, append, emptied by `reopen` and by the archive: "agreed". Reports a reopen drops are archived, not
+  thrown away: "agreed".
+- `regression_reopened`, `regression_check_failed`, `regression_autocompleted`: "The shape makes sense, but do the marks
+  hold their weight? If we are rethinking the schema more coheasively I think these should be audited."
+- Every other field: "The rest I would like to come back to." They stay proposed.
 
 **Q12. When does a step's write reach the disk?** Before S6.
 (a) When the step ends; long drains call `commit()`. (b) At once, as with the 94 saves today.

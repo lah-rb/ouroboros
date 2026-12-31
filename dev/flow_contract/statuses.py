@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from agent.flow_lint import _iter_flows, check_path_reachability, subflow_statuses
+from agent.models import SUBFLOW_ERROR
 
 _ROUTED = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
 
@@ -85,7 +86,7 @@ def calls(flows: dict) -> list[Call]:
                     can_end,
                     routed,
                     shared,
-                    set(step.get("publishes") or []),
+                    set(step.get("publishes") or []) - {SUBFLOW_ERROR},
                     set(fields)
                     | {
                         f["from"].partition(".")[2].split(".")[0]

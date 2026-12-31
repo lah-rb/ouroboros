@@ -8,6 +8,7 @@ import functools
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Collection
 
 from dev.flow_contract.fields import REPO
 from dev.flow_contract.table import Step, distinct_writes, outside_writes, rewrites
@@ -49,10 +50,12 @@ def _snippet(file: str, line: int, extra: int = 2) -> str:
     return "\n".join(k[indent:] for k in kept)
 
 
-def shared_fields(steps: dict[tuple[str, str], Step]) -> dict[str, list[Writer]]:
-    """Field -> its writers, one entry a function (its first write): the
-    steps', then what a step sets again while building, then what no step
-    writes."""
+def shared_fields(
+    steps: dict[tuple[str, str], Step], also: Collection[str] = ()
+) -> dict[str, list[Writer]]:
+    """Field with several writers, or named in ``also`` -> its writers, one
+    entry a function (its first write): the steps', then what a step sets
+    again while building, then what no step writes."""
     found: dict[str, dict[str, Writer]] = {}
     for when, writes in (
         ("", distinct_writes(steps)),
@@ -67,15 +70,15 @@ def shared_fields(steps: dict[tuple[str, str], Step]) -> dict[str, list[Writer]]
                 by_function[write.function] = Writer(
                     file, int(line), write.function, write.kind, snippet, when
                 )
-    return {p: list(w.values()) for p, w in found.items() if len(w) > 1}
+    return {p: list(w.values()) for p, w in found.items() if len(w) > 1 or p in also}
 
 
-HEAD = """# Fields with more than one writer: proposed rulings
+HEAD = """# Fields with more than one writer: rulings
 
-For the operator's approval (Q11). Each entry has a proposed ruling, why, and every function that writes the field with
-the lines that do it. Fields whose writers disagree come first; the rest is agreement written down. The rulings are in
-`rulings.tsv`; the snippets are read from the source by `python -m dev.flow_contract rulings`, at the commit this file
-was made on.
+For the operator (Q11). Each entry has a ruling, why, and every function that writes the field with the lines that do it.
+A ruling is PROPOSED unless the entry shows his answer. Fields whose writers disagree come first; then those that agree;
+then fields with one writer that are new and need a rule all the same. The rulings are in `rulings.tsv`; the snippets are
+read from the source by `python -m dev.flow_contract rulings`, at the commit this file was made on.
 
 Kinds of ruling: `owner` (one function writes it, others ask it to), `append`, `count` (only up), `widen` (never goes
 back), `transition` (a named set of changes), `latest` (the last write stands).
@@ -85,38 +88,55 @@ back), `transition` (a named set of changes), `latest` (the last write stands).
 a record it has made and not saved yet. "Outside any step" is the loop, the archive, the store and the command line.
 """
 
+GROUPS = {
+    "disagree": "Writers disagree",
+    "agree": "Writers agree",
+    "new": "One writer, new in r107",
+}
+
 
 def verdicts() -> list[dict[str, str]]:
-    """rulings.tsv, disagreements first, in the file's order."""
+    """rulings.tsv, in the file's order."""
     with Path(__file__).with_name("rulings.tsv").open(encoding="utf-8") as f:
         return list(csv.DictReader(f, delimiter="\t"))
 
 
 def render(steps: dict[tuple[str, str], Step]) -> str:
+    rows = verdicts()
+    single = {r["field"] for r in rows if r["group"] == "new"}
+    return compose(shared_fields(steps, single), rows)
+
+
+def compose(found: dict[str, list[Writer]], rows: list[dict[str, str]]) -> str:
     """FIELD_RULINGS.md. A field without a ruling, or a ruling without its
     field, fails: the code it was about has changed."""
-    found = shared_fields(steps)
-    rows = verdicts()
     named = {r["field"] for r in rows}
     if named != set(found):
         raise SystemExit(f"rulings.tsv and the scan differ on {named ^ set(found)}")
     out = [
         HEAD,
         "## Overview\n",
-        "| field | writers | proposed ruling |",
-        "|---|---|---|",
+        "| field | writers | ruling | state |",
+        "|---|---|---|---|",
     ]
     for row in rows:
-        mark = " **(disagree)**" if row["disagree"] == "yes" else ""
+        mark = " **(disagree)**" if row["group"] == "disagree" else ""
+        state = "answered" if row["answer"] else "proposed"
+        if row["ruling"].startswith("audit:"):
+            state = "audited, waits for him"
         writers = len(found[row["field"]])
-        out.append(f"| `{row['field']}`{mark} | {writers} | {row['ruling']} |")
-    for title, kind in (("Writers disagree", "yes"), ("Writers agree", "no")):
+        out.append(
+            f"| `{row['field']}`{mark} | {writers} | {row['ruling']} | {state} |"
+        )
+    for group, title in GROUPS.items():
         out.append(f"\n## {title}")
         for row in rows:
-            if row["disagree"] != kind:
+            if row["group"] != group:
                 continue
             note = textwrap.fill(row["note"], 120)
             out.append(f"\n### `{row['field']}`\n\n**{row['ruling']}**\n\n{note}\n")
+            if row["answer"]:
+                out.append(textwrap.fill(f"**Answer:** {row['answer']}", 120) + "\n")
             for w in found[row["field"]]:
                 when = f" ({w.when})" if w.when else ""
                 out.append(f"- `{w.function}`, `{w.file}:{w.line}`{when}\n")

@@ -5,6 +5,21 @@ It covers two scheduled changes: enforce a step's outputs (item 2) and declare w
 writes (item 3). Numbers come from `python -m dev.flow_contract` unless another source is named; the README says how to
 run it again.
 
+**Where things stand (2026-12-31, r107, `a46a99f1`).** S0 is done: `fail-on-absence`, `likely-defects` and the dry run
+are on the main line. Section 1 keeps the numbers measured before them, which the plan was priced on; sections 2.10, 5
+and 6 say what r107 changed. The same tools on r107:
+
+| | `759c0e76` | r107 |
+|---|---|---|
+| fields of the mission's records; touched | 244; 216 | 256; 228 |
+| steps; touching a field | 732; 343 | 754; 351 |
+| units to declare; read paths; written paths | 135; 895; 222 | 137; 940; 255 |
+| writes in place inside steps, ops included | 268 | 277 |
+| places that save the whole mission | 94 | 98 |
+| fields with several writers; writers disagree | 39; 16 | 41; 16 |
+| undeclared results; declared and absent | 127; 417 | 106; 420 |
+| reads of a real `code_core` mission that can be proved | 767 of 993 (77 %) | 798 of 1,031 (77 %) |
+
 **Why enforcement is the point.** Ouroboros is meant to edit itself with local models. A model that edits a flow must be
 stopped by the contract, not trusted to keep to it: a declaration that is only read by a linter can be forgotten in the
 same edit that breaks it. S5 and S6 make the runtime hold a step to what it declared, on every read and every write.
@@ -423,8 +438,9 @@ not cover. It would also have caught one surveyed case outright: a data shape ha
 
 ### 2.10 Projections
 
-**Today.** Seven materializers serve 15 declarations in 11 flows. Each takes the whole `MissionState`;
-`agent/runtime.py` calls them once, before the flow's first step.
+**Today.** Seven materializers serve 15 declarations in 11 flows. Each takes the whole `MissionState`. Since r107 the
+runtime makes them when a flow starts, whoever starts it (`execute_flow`, `agent/projections.py` `build_projections`);
+before, only the loop did, and a flow run by another flow's step got none.
 
 | projection | flows | paths read | what happens |
 |---|---|---|---|
@@ -434,16 +450,15 @@ not cover. It would also have caught one surveyed case outright: a data shape ha
 | `fix_target_menu` | the four controllers | 5 | read |
 | `director_overview` | the four controllers | 25 | made every cycle, **read by nothing** |
 | `research_overview` | `research_control_v3` | 5 | made every cycle, **read by nothing** |
-| `quality_overview` | `quality_gate` | 23 | read by `summarize` (never made until r107) |
+| `quality_overview` | `quality_gate` | 23 | read; never made before r107 |
 
-The last row was a live fault, repaired in r107: a flow's projections are now made however it is entered. Until then
-only the loop made them, and `quality_gate` is always run by a step of the controller. Its verdict turn is meant to be
-told which behaviours have already passed a play test, so that it does not report them as untested. That list was empty:
-it was missing from both verdict prompts in the 12 finished missions.
+The last row was a live fault, repaired in r107: `quality_gate` is always run by a step of the controller, so its
+verdict turn was never told which behaviours had already passed a play test. The list was missing from both verdict
+prompts in the 12 finished missions.
 
 **Does a snapshot go stale?** On mission fields, no: in all 15 declarations no step can write a field behind a
-projection before a later step of the same flow reads it. On files, once: `file_ops` hands the `file_context` made
-before its edit to the diagnosis it runs after the edit (3 times in the 12 missions).
+projection before a later step of the same flow reads it. On files there was one case, gone since r107: `file_ops`
+handed the `file_context` made before its edit to the diagnosis it runs after the edit; the diagnosis now gets its own.
 
 **With drafts and recorded operations it works well, and gets simpler.** A projection becomes a read-only step of its
 own kind:
@@ -453,25 +468,25 @@ own kind:
   the field they change, so the runtime knows exactly when that is; for the two that read files, any file write or
   command in between counts too. It then makes the projection again. Raising would be wrong: the reader did nothing
   wrong. Making one costs 11 to 20 ms for `file_context` and under 1 ms for the others in the finished missions.
-- It is made for any flow that declares it, whoever starts the flow. That is what repairs `quality_gate`.
+- It is made for any flow that declares it, whoever starts the flow, as since r107.
 - Writes are applied when a step ends, and running a sub-flow is a step without a draft. So no parent has unapplied
   writes when its child starts, and the child's projections see everything done before. The one exception to state in the
   linter: an action may not run a flow. None does today. Parallel branches would see each other's applied operations; no
   shipped flow uses them.
 
-**The 94 saves and the shared object.** `load_mission` hands everyone the same cached object, so today a projection also
-sees changes nobody saved, until another process writes the file. And applying an operation makes a new object, while
-the step's context still holds the old one: a later whole save from it erases the operation. That is the lost-update
-fault of the survey. With views, no code holds the object; with operations, nothing saves it whole. Both ends have to
-change: with S5 and without S6, a projection still sees unsaved writes, exactly as now.
+**The whole-mission saves and the shared object.** `load_mission` hands everyone the same cached object, so today a
+projection also sees changes nobody saved, until another process writes the file. And applying an operation makes a new
+object, while the step's context still holds the old one: a later whole save from it erases the operation. That is the
+lost-update fault of the survey. With views, no code holds the object; with operations, nothing saves it whole. Both
+ends have to change: with S5 and without S6, a projection still sees unsaved writes, exactly as now.
 
 **Shapes join the contract in the same stage.** `state.cue` describes each shape in a comment, and nothing checks it.
 Four of the six dict-shaped projections differ from their comment: `director_overview` lacks four documented keys, and
 `file_context`, `quality_overview` and `project_setup_context` each return one that is not documented. The shape becomes
 a CUE definition, checked when the projection is made, and the renderers' `$ref`s are linted against it.
 
-**Flows that change behaviour:** `quality_gate` (it gets its list) and `file_ops` with `diagnose_issue` inside it (the
-diagnosis sees the files as edited). `director_overview`, `research_overview`, their code and five declarations go.
+**Flows that change behaviour:** none any more. The two that would have (`quality_gate`, and `diagnose_issue` inside
+`file_ops`) changed with r107. `director_overview`, `research_overview`, their code and five declarations go.
 
 ## 3. What catches a fault, and when
 
@@ -546,34 +561,32 @@ contract error is repaired, and that check runs again from the start on both mod
 
 Sizes are agent-hours of one agent's work. The only calibration is `fail-on-absence`: 56 files and 2,132 changed lines,
 15 minutes from its worktree to its last commit. The hours below allow several times that rate, because these stages
-change behaviour. In all 37 agent-hours, or a little over 4.5 agent-days of 8 hours; the estimate could be off by a
-factor of two either way. Served checks (30 hours) and suites come on top.
+change behaviour. In all 37 agent-hours, S0's one done, or a little over 4.5 agent-days of 8 hours; the estimate could
+be off by a factor of two either way. Served checks (30 hours) and suites come on top.
 
 | stage | hours | size | catches (outright) | risk to a served mission |
 |---|---|---|---|---|
-| S0 merge the three branches | 1 | conflicts in 7 files | 2 (1) | low |
+| S0 merge the three branches | done | r107 | 2 (1) | |
 | S1a nothing undeclared passes | 2 | 46 action keys, 139 context reads in 30 steps, 77 param reads | 5 (4) | low |
 | S1b what is declared arrives | 3 | 273 action keys, 533 inputs | 2 (1) | medium |
 | S1c smoke reaches further | 2.5 | 31 fixtures, saved states, every way out | none itself | none |
 | S2 typed endings | 2.5 | 64 flows, 199 endings, 51 callers | 3 (1) | medium |
-| S3 the mission table, linted | 2.5 | 135 generated declarations, 39 rulings | 7 (0) | none |
+| S3 the mission table, linted | 2.5 | 137 generated declarations, 47 rulings | 7 (0) | none |
 | S3b mission states and invariants | 3 | 2 states a flow set, 64 flows, 12 invariants | 1 (1) | medium |
 | S4 model calls declared | 3 | 38 calls, 20 files | 9 (3) | medium: prompts must not change |
 | S5 read views, projections | 5.5 | 135 units, 447 soft reads, 7 materializers | 0 | medium |
-| S6 writes as operations | 7 | 64 units, 255 writes, 94 saves, 37 writes outside steps, about 7 ops | 2 (1) | highest |
+| S6 writes as operations | 7 | 65 units, 264 writes, 98 saves, 38 writes outside steps, about 7 ops | 2 (1) | highest |
 | S7 databank and notes | 5 | 57 bookings, 10 tools, 37 note writers | 14 (4) | medium, corpus missions |
 
-**S0. Merge `fail-on-absence`, `likely-defects`, `output-dry-run`.** The first two conflict in `interact.cue`,
-`run_commands.cue`, `mission_actions.py`, `pipeline_actions.py`, `diagnosis_session_actions.py`,
-`persistence/models.py` and `compiled.json` (regenerated). No open question is left in them.
+**S0. Merge `fail-on-absence`, `likely-defects`, `output-dry-run`.** Done in r107.
 
 **S1a. Nothing undeclared passes. Start here.** Reject a result no list names. A read of an undeclared context key
 raises, and so does a param the step does not state and the action does not default. A flow refuses an input it does not
-declare: that is how a crashed flow's goal was lost (`goal_id` for `last_goal_id`). A shared action asks
-`step_input.declares("diagnosis")` before a key only some flows have; `compile_directive_report` alone makes 90 of the
-139 undeclared reads. *Why first:* the work list exists, and it closes the fault the survey found most often outright.
-Exit: smoke's undeclared reads and the replay's 47 undeclared keys are 0. Removes: the filter that hides undeclared
-keys, the merge observer, the lint warning the raise replaces.
+declare: that is how a crashed flow's goal was lost (`goal_id` for `last_goal_id`, repaired in r107). A shared action
+asks `step_input.declares("diagnosis")` before a key only some flows have; `compile_directive_report` alone makes 90 of
+the 139 undeclared reads. *Why first:* the work list exists, and it closes the fault the survey found most often
+outright. Exit: smoke's undeclared reads and the replay's 47 undeclared keys are 0. Removes: the filter that hides
+undeclared keys, the merge observer, the lint warning the raise replaces.
 
 **S1b. What is declared arrives.** `may_publish`, `failure`, the three presence rules, placeholders. `returns.py` of the
 dry run moves into the linter, and `dev/output_contract` is deleted.
@@ -588,14 +601,13 @@ Exit: no ending without a status, no caller without a rule for `failed`. Removes
 
 **S3. The mission table.** `mission: {reads, writes}` generated by the scan, reviewed, and checked by the linter
 (`fields.py` and `table.py` move into it). Nothing changes at run time. The rulings of `FIELD_RULINGS.md`, as approved,
-become `mission_fields.cue`; 16 of the 39 fields have writers that disagree, and their repair is part of S6, except the
-small ones.
-The 13 fields written and never read are kept with a reason or deleted: `dispatch_history[].cycle`, four fields of
-`check_findings[]` (`code`, `line`, `member`, `message`), `reports[].contradiction`, `reports[].test_guidance`,
-`pending_warnings[].timestamp`, `reopen_pairs[].decision`, `research_plan.notes`, `task_definition.task_spec`, and
-`workspace_ledger[].cycle` and `.details`. Tools and people reading `mission.json` are outside the scan.
-Exit: scan and declarations agree both ways; the 78 steps that hid their access declare it.
-Removes: nothing yet. `mission` stays in `context` until S5, which is the one overlap between stages.
+become `mission_fields.cue`; 16 of the 41 shared fields have writers that disagree, and their repair is part of S6,
+except the small ones. The 13 fields written and never read are kept with a reason or deleted:
+`dispatch_history[].cycle`, four fields of `check_findings[]` (`code`, `line`, `member`, `message`),
+`reports[].contradiction`, `reports[].test_guidance`, `pending_warnings[].timestamp`, `reopen_pairs[].decision`,
+`research_plan.notes`, `task_definition.task_spec`, and `workspace_ledger[].cycle` and `.details`. Tools and people
+reading `mission.json` are outside the scan. Exit: scan and declarations agree both ways; the 78 steps that hid their
+access declare it. Removes: nothing yet. `mission` stays in `context` until S5, which is the one overlap between stages.
 
 **S3b. Mission states and invariants.** Section 2.9. The invariants are checked when a design is stored and a record is
 made, never when an old mission is loaded: a saved mission must still open. Exit: every flow requires a
@@ -612,14 +624,14 @@ now). Exit: recorder and declarations agree; no projection unmade or unread. Rem
 `architecture`, `goals`; `load_mission` in 31 action places; dict-shaped missions; two projections nobody reads.
 
 **S6. Writes as operations.** The draft, the ops, then one flow set at a time, `code_core` last. `complete(goal, by)`
-and `reopen(goal, by, evidence)` replace 24 ways to change a status. While it runs, a unit is either on the draft or on
-the old object, never both, and the linter lists which. The loop, the archive and the commands use the same operations:
-otherwise a whole save from one of them can still erase a step's. By the ruling proposed
-for `goals[].description`, the brief no longer replaces a goal's text: that write goes under either route of
-`content-brief-routes`.
-Exit: no `save_mission` in an action; a mission replayed from its operations equals the saved one. Removes:
-`save_mission` from an action's effects, the whole-mission write into the document, and the fallback that interprets ops
-without it.
+and `reopen(goal, by, evidence)`, agreed on 2026-12-31 with "a fairly strict schema", replace 21 ways to change a status
+(`GoalRecord.reopen()` of r107 is half of the second). `GOAL_MARKS.md` proposes the schema, and what the three
+regression marks become in it. While it runs, a unit is either on the draft or on the old object, never both, and the
+linter lists which. The loop, the archive and the commands use the same operations: otherwise a whole save from one of
+them can still erase a step's. By the ruling proposed for `goals[].description`, the brief no longer replaces a goal's
+text: that write goes under either route of `content-brief-routes`. Exit: no `save_mission` in an action; a mission
+replayed from its operations equals the saved one. Removes: `save_mission` from an action's effects, the whole-mission
+write into the document, and the fallback that interprets ops without it.
 
 **S7. Databank and notes.** Expanded below. It depends only on S1a.
 
@@ -686,15 +698,15 @@ spectra databank: one round each of acquisition, extraction, translation and cur
 text recognition lane needs its own model on the 3060. It passes when no booking raises, no field changes that its stage
 does not own, and a second run finds nothing to do. About 6 hours. No corpus mission is running, so nothing has to stop.
 
-## 6. What this plan changes in the branches
+## 6. What the merged branches did, and what this plan changes in them
 
-Read at `fail-on-absence` `2bc420b1` and `likely-defects` `b7c580d8`.
+All are part of r107 except where noted.
 
-- `fail-on-absence`: its three open sections are settled and lint is clean, so S0 needs no decision. S2 replaces the three
+- `fail-on-absence`: its three open sections are settled. S2 replaces the three
   returns it had to make optional (it says so itself) by per-ending lists. A section whose key S1b proves present changes
   from `absent_means` to `required`.
 - `likely-defects` does part of three stages:
-  - of S1a: undeclared results fall from 127 to 106 (55 to 46 action and key pairs), and an evaluator's reply can no
+  - of S1a: undeclared results fell from 127 to 106 (55 to 46 action and key pairs), and an evaluator's reply can no
     longer write any key it likes, since its step names the fields. Undeclared reads rise from 133 to 139, as new steps
     share the old report action.
   - of S1b: a flow that finds no mission stops at a `failed` ending that says so. 97 of the 227 unproved `required` keys
@@ -705,7 +717,9 @@ Read at `fail-on-absence` `2bc420b1` and `likely-defects` `b7c580d8`.
   return that reports a failure" is a guess from result keys; `failure` replaces it.
 - `content-brief-routes`: its change to what the brief is shown changes `derive_goals`' reads, so whichever lands second
   regenerates that declaration; S4 uses its split-out prompt.
-- None of them repairs `quality_gate`'s missing list (section 2.10).
+- Also in r107: projections made for every flow (section 2.10), `GoalRecord.reopen()`, and eight counts and
+  markers with fields of their own, most of them read back before from notes or from a list the archive empties
+  (`FIELD_RULINGS.md`).
 
 ## 7. Not measured
 

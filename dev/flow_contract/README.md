@@ -1,7 +1,7 @@
 # flow_contract: what a field-level flow contract would have to declare
 
-`PLAN.md` is the plan for the change, `QUESTIONS.md` the decisions it needs and has, `FIELD_RULINGS.md` the proposed
-ruling for every field with several writers. The rest is the measurements behind
+`PLAN.md` is the plan for the change, `QUESTIONS.md` the decisions it needs and has, `FIELD_RULINGS.md` the ruling,
+proposed or given, for every field with several writers, `GOAL_MARKS.md` the audit of a goal's marks. The rest is the measurements behind
 them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows` does not run it.
 
 - `fields.py` walks an action's, a formatter's or a projection's source and names the mission, goal and architecture
