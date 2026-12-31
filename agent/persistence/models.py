@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 from uuid import uuid4
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -464,6 +465,21 @@ GoalOrigin = Literal[
 ]
 
 
+def made_by(by: str, round_: int | None, at: str) -> str:
+    """The step that filed a goal, asked something of one, or proposes one, as a model
+    or a tester reads it."""
+    session = f"consumer session, round {round_}"
+    if by == "polish_gate" and round_:
+        return session
+    if by == "directive":
+        return "directive planner" + (f", from {session}" if round_ else "")
+    if by == "quality_gate":
+        return f"quality gate of {at[:16].replace('T', ' ')}"
+    if by == "design":
+        return "mission's first design"
+    return by.replace("_", " ")
+
+
 class Filed(BaseModel):
     """Who filed a goal, when, and from what. Written once, by the factory
     (agent/goal_factory.py); read by goal admission (agent/goal_admission/view.py)."""
@@ -477,6 +493,22 @@ class Filed(BaseModel):
     round: int | None = Field(default=None, ge=1)
     #: The finding in the words it was reported in, where the goal's own sentence is a
     #: rewording of it. None: the goal was filed from no finding, or states it itself.
+    finding: str | None = Field(default=None, min_length=1)
+
+
+class AddedCriterion(BaseModel):
+    """Something asked of a goal after it was filed. Written only by goal admission
+    (agent/goal_admission/obligations.py)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    #: What a tester must see besides, readable without what it came from.
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    #: Who asked for it, when, in which consumer round and for what finding: as on
+    #: ``Filed``.
+    by: GoalOrigin
+    at: str = Field(min_length=1)
+    round: int | None = Field(default=None, ge=1)
     finding: str | None = Field(default=None, min_length=1)
 
 
@@ -523,6 +555,9 @@ class GoalRecord(BaseModel):
     # writes (agent/goal_factory.py says which and why).
     # Put to a model through statement(), never on its own.
     pass_criteria: str = ""
+    # What was asked of the goal since, each with its source. A list of its own:
+    # pass_criteria is replaced when a consumer reports the goal's finding again.
+    added_criteria: list[AddedCriterion] = Field(default_factory=list)
     # Archive counters (agent/persistence/archive.py): how many reports/
     # failed attempts were RELOCATED to .agent/archive/goals/<id>.jsonl on
     # completion. Additive defaults keep old mission.json files loading;
@@ -828,7 +863,8 @@ class GoalRecord(BaseModel):
     def statement(self) -> str:
         """The goal as a model is given it to achieve or to judge: the
         headline, and under it the labelled pass description when the goal
-        has one. A goal without one is its headline alone.
+        has one, with the criteria added since (requirements). A goal with
+        neither is its headline alone.
 
         The play-test directive carries this whole, so the charter author,
         the evaluator (interact's eval_objective) and the regression-check
@@ -837,8 +873,17 @@ class GoalRecord(BaseModel):
         for it. A documentation remedy is marked under the headline
         (DOCS_REMEDY_MARKER), by the name the same prompts use for it."""
         return goal_statement(
-            self.description, self.pass_criteria, docs_remedy=self.docs_remedy
+            self.description, self.requirements(), docs_remedy=self.docs_remedy
         )
+
+    def requirements(self) -> str:
+        """All a session must show for the goal: its pass description, and under it
+        what was asked of the goal since, each with who asked."""
+        asked = [
+            f"Also asked for, by the {made_by(c.by, c.round, c.at)}: {c.text}"
+            for c in self.added_criteria
+        ]
+        return "\n".join(filter(None, [self.pass_criteria, *asked]))
 
 
 #: The line statement() puts under the headline of a documentation remedy
@@ -990,7 +1035,7 @@ class Proposal(BaseModel):
 #: ``waiting``: to be asked about. ``held``: it reverses a goal, and the design pass has
 #: not ruled. The rest are final: ``filed`` as a goal; the goal it was matched to
 #: ``left`` as it is or ``reopened``; a reversal ``declined`` by the ruling, or
-#: ``undecided`` because there was none.
+#: ``undecided`` because there was none; ``dropped`` by the operator.
 ProposalState = Literal[
     "waiting",
     "held",
@@ -999,6 +1044,7 @@ ProposalState = Literal[
     "reopened",
     "declined",
     "undecided",
+    "dropped",
 ]
 
 
@@ -1028,7 +1074,11 @@ class ProposalRecord(BaseModel):
     verdict: dict[str, Any] | None = None
     #: The goal filed, or the goal it was matched to.
     goal_id: str = ""
-    #: What the design pass said of a reversal.
+    #: Who decided. ``admission``: the step, by the model's reply or by an earlier
+    #: decision on the same signature, and the design pass where it was a reversal.
+    #: ``operator``: by hand (`mission proposals`), with no verdict of a model's.
+    decided_by: Literal["admission", "operator"] | None = None
+    #: What the design pass said of a reversal, or the operator of a decision by hand.
     ruling: str = ""
     decided_at: str = ""
 
@@ -1037,9 +1087,21 @@ class ProposalRecord(BaseModel):
         undecided = self.state in ("waiting", "held")
         if undecided != (self.proposal is not None):
             raise ValueError(f"a {self.state} entry and its proposal do not agree")
-        said = [bool(self.verdict), bool(self.goal_id), bool(self.decided_at)]
-        if said != [self.state != "waiting"] * len(said):
-            raise ValueError(f"a {self.state} entry and its verdict do not agree")
+        hand = self.decided_by == "operator"
+        if hand and self.state not in ("filed", "dropped"):
+            raise ValueError(f"an operator files or drops, not: {self.state}")
+        decided = self.state != "waiting"
+        needed = {
+            "decided_by": decided,
+            "decided_at": decided,
+            "verdict": decided and not hand,
+            "goal_id": decided and self.state != "dropped",
+        }
+        for field, there in needed.items():
+            if bool(getattr(self, field)) != there:
+                raise ValueError(f"a {self.state} entry and its {field} do not agree")
+        if self.state == "dropped" and not hand:
+            raise ValueError("only the operator drops a proposal")
         return self
 
 

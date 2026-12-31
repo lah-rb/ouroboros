@@ -24,7 +24,7 @@ from agent.actions.mission_actions import (
 )
 from agent.goal_admission import ledger, step
 from agent.goal_admission.contract import New, Same, Verdict
-from agent.goal_admission.obligations import Action, carry_out
+from agent.goal_admission.obligations import Action, CarriedOut, carry_out
 from agent.goal_admission.proposal import nameable
 from agent.models import StepInput, StepOutput
 from agent.persistence.archive import goal_archive_path, read_goal_reports
@@ -68,9 +68,13 @@ async def action_admit_proposals(step_input: StepInput) -> StepOutput:
     done = ", ".join(f"{r.state} ({r.sentence[:60]})" for r in decided) or "none"
     if undecided:
         cause = "; ".join(
-            f"'{r.sentence}' could not be compared with the goals and is not filed "
-            f"({r.fault})"
+            f"'{r.sentence}' (proposal {r.id}) could not be compared with the goals "
+            f"and is not filed ({r.fault})"
             for r in undecided
+        )
+        cause += (
+            ". `mission resume` asks again; `mission proposals` lists what waits, and "
+            "its --file ID or --drop ID decides one by hand."
         )
         return StepOutput(
             result={"unadmitted": True},
@@ -122,19 +126,40 @@ async def _carry_out(
     that could be interrupted, lies between the two."""
     named = not isinstance(verdict, New)
     reports = await _archived_reports(effects, verdict.goal) if named else []
-    closed = {g.id for g in mission.goals if g.status == "complete"}
     done = carry_out(
         mission, record.proposal, verdict, absent=record.absent, reports=reports
     )
-    if record.origin == "quality_gate":
-        if done.action is Action.FILED:
-            done.goal.gate_failures = 1  # this run is the first to fail on it
-        elif done.action is Action.REOPENED and done.goal.id in closed:
-            _gate_reopens_spent(done.goal)
+    _book(mission, record, done)
+    return ledger.settle(mission, record, verdict, done)
+
+
+def _book(mission: MissionState, record: ProposalRecord, done: CarriedOut) -> None:
+    """What a goal filed or reopened means for the quality gate."""
+    if done.action is Action.FILED and record.origin == "quality_gate":
+        done.goal.gate_failures = 1  # this run is the first to fail on it
+    if done.reopened and record.origin == "quality_gate":
+        _gate_reopens_spent(done.goal)
     if done.action in (Action.FILED, Action.REOPENED):
         # Nothing asked for ships without the quality gate passing again.
         mission.quality_verified = False
-    return ledger.settle(mission, record, verdict, done)
+
+
+def file_by_hand(mission: MissionState, record: ProposalRecord, why: str) -> GoalRecord:
+    """File a waiting proposal on the operator's word, as the step files one it finds
+    new."""
+    new = New(difference="The operator filed it.", verdict="new")
+    done = carry_out(mission, record.proposal, new, absent=record.absent)
+    _book(mission, record, done)
+    ledger.by_hand(mission, record, goal_id=done.goal.id, why=why)
+    return done.goal
+
+
+def drop_by_hand(mission: MissionState, record: ProposalRecord, why: str) -> None:
+    """Drop a waiting proposal on the operator's word. Its finding, reported again in
+    the same words, is not proposed again."""
+    ledger.by_hand(mission, record, why=why)
+    if record.origin == "quality_gate":
+        satisfy_gate_left_with_nothing(mission)
 
 
 def _standing_for(mission: MissionState, goal_id: str) -> GoalRecord | None:

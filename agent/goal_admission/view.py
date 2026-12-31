@@ -18,7 +18,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from agent.flow_facts import flow_role
 from agent.goal_admission.proposal import nameable
 from agent.goal_wording import Standing, headline, standing
-from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
+from agent.persistence.models import (
+    DirectiveReport,
+    GoalRecord,
+    Proposal,
+    made_by,
+)
 from agent.reopen_pairs import goal_block
 
 NOT_ON_RECORD = "not on record"
@@ -32,20 +37,6 @@ NOT_TO_BE_NAMED = "Listed so that you know of them, and never to be named:"
 _TURN = re.compile(r"^\[Turn (\d+)\][^\n]*\n {2}> ([^\n]*)", re.MULTILINE)
 _QUOTED = re.compile(r"`([^`\n]+)`")
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
-
-
-def made_by(origin: str, round_: int | None, at: str) -> str:
-    """The step that filed a goal or proposes one, as a model or a tester reads it."""
-    session = f"consumer session, round {round_}"
-    if origin == "polish_gate" and round_:
-        return session
-    if origin == "directive":
-        return "directive planner" + (f", from {session}" if round_ else "")
-    if origin == "quality_gate":
-        return f"quality gate of {at[:16].replace('T', ' ')}"
-    if origin == "design":
-        return "mission's first design"
-    return origin.replace("_", " ")
 
 
 def _line(goal: GoalRecord) -> str:
@@ -125,7 +116,7 @@ def candidate_details(
     for g in goals:
         reports = [*archived.get(g.id, ()), *g.retired_reports, *g.reports]
         filed = g.filed and made_by(g.filed.by, g.filed.round, g.filed.at)
-        requires = g.pass_criteria or f"{NOT_ON_RECORD}; its sentence is all it states"
+        requires = g.requirements() or f"{NOT_ON_RECORD}; its sentence is all it states"
         blocks.append(
             "\n".join(
                 [

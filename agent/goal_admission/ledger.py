@@ -27,7 +27,7 @@ class ProposalEntry(str, Enum):
     PROPOSED = "proposed"
     #: The same proposal is waiting already, or is held for a ruling.
     IN_FLIGHT = "in_flight"
-    #: The design pass has ruled on it.
+    #: The design pass has ruled on it, or the operator has dropped it.
     RULED = "ruled"
 
 
@@ -42,7 +42,7 @@ def propose(
         last = earlier[-1]
         if last.state in ("waiting", "held"):
             return ProposalEntry.IN_FLIGHT
-        if last.state in ("declined", "undecided"):
+        if last.state in ("declined", "undecided", "dropped"):
             return ProposalEntry.RULED
         repeats = last.goal_id
     mission.proposals.append(
@@ -82,6 +82,7 @@ def settle(
         fault="",
         verdict=verdict.model_dump(),
         goal_id=done.goal.id,
+        decided_by="admission",
         decided_at=_now_iso(),
     )
 
@@ -94,7 +95,13 @@ def fail(mission: MissionState, record: ProposalRecord, why: str) -> ProposalRec
 def compare_again(mission: MissionState, record: ProposalRecord) -> ProposalRecord:
     """Take a reversal back to waiting: the goal it was held against stands no more."""
     return _replace(
-        mission, record, state="waiting", verdict=None, goal_id="", decided_at=""
+        mission,
+        record,
+        state="waiting",
+        verdict=None,
+        goal_id="",
+        decided_by=None,
+        decided_at="",
     )
 
 
@@ -116,6 +123,24 @@ def rule(
         ruling=ruling,
         goal_id=goal_id or record.goal_id,
         decided_at=_now_iso(),
+    )
+
+
+def by_hand(
+    mission: MissionState, record: ProposalRecord, *, goal_id: str = "", why: str = ""
+) -> ProposalRecord:
+    """Enter the operator's decision on a waiting proposal: filed as ``goal_id``, or
+    dropped when there is none."""
+    return _replace(
+        mission,
+        record,
+        state="filed" if goal_id else "dropped",
+        proposal=None,
+        fault="",
+        goal_id=goal_id,
+        decided_by="operator",
+        decided_at=_now_iso(),
+        ruling=why,
     )
 
 

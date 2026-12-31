@@ -6,8 +6,9 @@ WHAT EACH VERDICT OBLIGES THE CALLER TO DO (obligations.py carries them out):
                   (GoalRecord.capability_absent): the flag sends it to be built.
     same          files nothing. The named goal is left alone when its evidence shows
                   it working, and reopened with the new evidence when it does not.
-    add_criteria  files nothing. The criteria are appended to the named goal's pass
-                  description with their source, and the goal is reopened.
+    add_criteria  files nothing. The criteria are added to what is asked of the named
+                  goal, with their source (GoalRecord.added_criteria), and the goal is
+                  reopened.
     reverses      files nothing yet. The proposal and the named goal are one design
                   question, for the design pass (replan's rule_on_reversal, whose
                   reply is ``Ruling`` below); the proposal is filed only if that rules

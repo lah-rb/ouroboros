@@ -59,8 +59,7 @@ from agent.goal_admission.step import (  # noqa: E402
     Turn,
 )
 from agent.goal_wording import headline  # noqa: E402
-from agent.persistence.models import DirectiveReport  # noqa: E402
-from agent.goal_admission.view import made_by  # noqa: E402
+from agent.persistence.models import DirectiveReport, made_by  # noqa: E402
 from dev.goal_admission.world import Case, WorldError, load_cases  # noqa: E402
 
 REFERENCE = Path(__file__).with_name("reference.json")

@@ -23,8 +23,12 @@ from agent.goal_admission.contract import (
 )
 from agent.goal_admission.proposal import nameable
 from agent.goal_factory import functional_goal, quality_goal
-from agent.goal_admission.view import made_by
-from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
+from agent.persistence.models import (
+    AddedCriterion,
+    DirectiveReport,
+    GoalRecord,
+    Proposal,
+)
 
 
 class Action(str, Enum):
@@ -41,6 +45,8 @@ class CarriedOut:
     action: Action
     #: The goal filed, or the one the verdict names.
     goal: GoalRecord
+    #: Whether that goal was closed until now.
+    reopened: bool = False
 
 
 def carry_out(
@@ -67,7 +73,7 @@ def carry_out(
     ):
         return CarriedOut(Action.LEFT, goal)
     if isinstance(verdict, AddCriteria):
-        _append(goal, "ADDED", proposal, verdict.criteria)
+        _ask(goal, proposal, verdict.criteria)
         # The checks it has still hold and stay; one for the addition is derived
         # after the next pass (pipeline_actions.acceptance_needs_derive).
         goal.acceptance_grounded = False
@@ -76,8 +82,7 @@ def carry_out(
         goal.repro_commands = list(proposal.repro_commands)
         goal.verification_evidence = proposal.observed
     else:
-        again = proposal.pass_criteria or proposal.description
-        _append(goal, "REPORTED AGAIN", proposal, again)
+        _ask(goal, proposal, proposal.pass_criteria or proposal.description)
     return _reopened(goal, proposal)
 
 
@@ -134,13 +139,19 @@ def _shown_working(
     return bool(played) and played[-1].status == "success"
 
 
-def _append(goal: GoalRecord, label: str, proposal: Proposal, text: str) -> None:
-    """Put ``text`` under the goal's pass description with its source, once."""
-    if text in goal.pass_criteria:
+def _ask(goal: GoalRecord, proposal: Proposal, text: str) -> None:
+    """Add ``text`` to what is asked of the goal, with its source, once."""
+    if text in (goal.pass_criteria, *(c.text for c in goal.added_criteria)):
         return
-    source = made_by(proposal.origin, proposal.round, proposal.at)
-    block = f"{label} by the {source}: {text}"
-    goal.pass_criteria = "\n".join(filter(None, [goal.pass_criteria, block]))
+    goal.added_criteria.append(
+        AddedCriterion(
+            text=text,
+            by=proposal.origin,
+            at=proposal.at,
+            round=proposal.round,
+            finding=proposal.finding,
+        )
+    )
 
 
 def _reopened(goal: GoalRecord, proposal: Proposal) -> CarriedOut:
@@ -149,6 +160,7 @@ def _reopened(goal: GoalRecord, proposal: Proposal) -> CarriedOut:
         # proposal wants tested.
         goal.type = "functional"
         goal.interaction_mode = "exploratory"
-    if goal.status == "complete":
+    closed = goal.status == "complete"
+    if closed:
         goal.reopen()
-    return CarriedOut(Action.REOPENED, goal)
+    return CarriedOut(Action.REOPENED, goal, reopened=closed)

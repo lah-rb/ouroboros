@@ -1382,6 +1382,11 @@ def build_parser() -> argparse.ArgumentParser:
         _here("cmd_mission_history"),
     )
 
+    # mission proposals (agent/goal_admission/)
+    from agent.goal_admission.cli import add_proposals_parser
+
+    add_proposals_parser(mission_sub, wd)
+
     # mission clean (agent/cleanup/)
     from agent.cleanup.cli import add_clean_parser
 
