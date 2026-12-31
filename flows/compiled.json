@@ -10089,15 +10089,21 @@
               "transition": "flush_transient_failure"
             },
             {
-              "condition": "true",
+              "condition": "len(context.get('session_history') or []) > 0",
               "transition": "load_stored_checks"
+            },
+            {
+              "condition": "true",
+              "transition": "note_empty_session"
             }
           ]
         },
         "publishes": [
           "terminal_output",
           "inference_session_id",
-          "terminal_failure"
+          "terminal_failure",
+          "session_history",
+          "subflow_error"
         ],
         "terminal": false,
         "flow": "run_session",
@@ -10113,6 +10119,33 @@
             "default": ""
           }
         }
+      },
+      "note_empty_session": {
+        "action": "note_empty_session",
+        "description": "The session produced no turns: fail the evaluation, saying so",
+        "context": {
+          "required": [],
+          "optional": [
+            "subflow_error"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "end_eval_session_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "headline",
+          "summary",
+          "no_turns"
+        ],
+        "terminal": false
       },
       "load_stored_checks": {
         "action": "gate_goal_acceptance",
@@ -10359,7 +10392,7 @@
                 "$ref": "context.eval_session_tail"
               },
               "fit": "tail",
-              "absent_means": "UNDECIDED: a session can end with no turn played, and this judge then rules on no evidence (survey gives up there). Settled by giving interact that exit; then required"
+              "required": true
             },
             {
               "type": "problem",
@@ -10742,7 +10775,8 @@
             "summary",
             "acceptance_vetoed",
             "inference_error",
-            "terminal_failure"
+            "terminal_failure",
+            "no_turns"
           ]
         },
         "params": {
@@ -13870,7 +13904,8 @@
         "task_description"
       ],
       "optional": [
-        "target_file_path"
+        "target_file_path",
+        "name_every_file"
       ]
     },
     "defaults": {
@@ -13904,7 +13939,11 @@
             "*.vltext",
             "*.transcript.txt"
           ],
-          "signature_depth": "imports_and_exports"
+          "signature_depth": "imports_and_exports",
+          "name_every_file": {
+            "$ref": "input.name_every_file",
+            "default": false
+          }
         },
         "config": {},
         "resolver": {
@@ -14063,6 +14102,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.status == 'success' and len(context.get('project_manifest') or []) == 0",
+              "transition": "skip_setup"
+            },
+            {
               "condition": "true",
               "transition": "declare_artifacts"
             }
@@ -14082,11 +14125,35 @@
             "$ref": "input.flow_directive",
             "default": ""
           },
+          "name_every_file": true,
           "target_file_path": {
             "$ref": "input.target_file_path",
             "default": ""
           }
         }
+      },
+      "skip_setup": {
+        "action": "note_setup_skipped",
+        "description": "The workspace is empty: skip the setup turns, saying so",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_declared_deps"
+            }
+          ]
+        },
+        "publishes": [
+          "setup_skipped"
+        ],
+        "terminal": false
       },
       "declare_artifacts": {
         "action": "inference",
@@ -14111,7 +14178,7 @@
               "ref": {
                 "$ref": "context.project_listing"
               },
-              "absent_means": "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and the answer is a guess. Settled by ruling whether the setup then skips this turn"
+              "required": true
             },
             {
               "type": "instruction",
@@ -14185,9 +14252,10 @@
         "action": "inference",
         "description": "Determine what setup actions are needed",
         "context": {
-          "required": [],
+          "required": [
+            "project_manifest"
+          ],
           "optional": [
-            "project_manifest",
             "repo_map_formatted"
           ]
         },
@@ -14217,7 +14285,7 @@
               "ref": {
                 "$ref": "context.project_listing"
               },
-              "absent_means": "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and writes a README for a program it has not seen (2026-12-03). Settled by ruling whether the setup then skips this turn"
+              "required": true
             },
             {
               "type": "dependencies",
@@ -14595,7 +14663,8 @@
         "context": {
           "required": [],
           "optional": [
-            "files_changed"
+            "files_changed",
+            "setup_skipped"
           ]
         },
         "params": {
@@ -14624,7 +14693,8 @@
           "required": [],
           "optional": [
             "files_changed",
-            "edit_failure"
+            "edit_failure",
+            "setup_skipped"
           ]
         },
         "params": {

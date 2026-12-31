@@ -33,6 +33,9 @@ prepare_context: #FlowDefinition & {
 		required: ["working_directory", "task_description"]
 		optional: [
 			"target_file_path",
+			// true: the manifest also names the files the scan does not read,
+			// so an empty one means an empty workspace (project_ops).
+			"name_every_file",
 		]
 	}
 
@@ -52,6 +55,7 @@ prepare_context: #FlowDefinition & {
 				// digested to text at this scan) — must be listed to render.
 				include_patterns: ["*.py", "*.yaml", "*.yml", "*.md", "*.toml", "*.json", "*.js", "*.ts", "*.rs", "*.vltext", "*.transcript.txt"]
 				signature_depth:  "imports_and_exports"
+				name_every_file:  {$ref: "input.name_every_file", default: false}
 			}
 			resolver: {
 				type: "rule"

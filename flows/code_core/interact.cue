@@ -384,16 +384,35 @@ interact: #FlowDefinition & {
 				working_directory:  {$ref: "input.working_directory"}
 				expected_prompt:    {$ref: "input.interactive_prompt", default: ""}
 			}
+			// A session that ran no turn (the first turn had no answer, it was
+			// closed at once, or it raised) has nothing
+			// to judge, as in survey. Until 2026-12-30 it went on to the
+			// evaluator, whose "goal met" on no evidence completed the goal.
 			resolver: {
 				type: "rule"
 				rules: [
 					// Nothing ran: the report names the terminal, and no evaluator
 					// is asked about output that does not exist.
 					{condition: "context.get('terminal_failure', '') != ''", transition: "flush_transient_failure"},
-					{condition: "true", transition: "load_stored_checks"},
+					{condition: "len(context.get('session_history') or []) > 0", transition: "load_stored_checks"},
+					{condition: "true", transition: "note_empty_session"},
 				]
 			}
-			publishes: ["terminal_output", "inference_session_id", "terminal_failure"]
+			publishes: ["terminal_output", "inference_session_id", "terminal_failure", "session_history", "subflow_error"]
+		}
+
+		// The evaluation fails with its cause, no judge asked, and the round
+		// is booked as an attempt (DirectiveReport.no_turns).
+		// subflow_error: the session raised, which is why nothing was played.
+		note_empty_session: #StepDefinition & {
+			action:      "note_empty_session"
+			description: "The session produced no turns: fail the evaluation, saying so"
+			context: optional: ["subflow_error"]
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "end_eval_session_failure"}]
+			}
+			publishes: ["headline", "summary", "no_turns"]
 		}
 
 		// ── Per-goal grounded acceptance checks (ops DoD port) ─────
@@ -601,8 +620,7 @@ interact: #FlowDefinition & {
 				response_shape: "json_document"
 				sections: [
 					{type: "role", template:        "personas/interact_evaluator", required: true},
-					{type: "evidence", ref:         {$ref: "context.eval_session_tail"}, fit: "tail",
-						absent_means: "UNDECIDED: a session can end with no turn played, and this judge then rules on no evidence (survey gives up there). Settled by giving interact that exit; then required"},
+					{type: "evidence", ref:         {$ref: "context.eval_session_tail"}, fit: "tail", required: true},
 					// The acceptance-check results are DELIBERATELY NOT shown
 					// here (removed 2026-08-06). They used to appear as an
 					// "Acceptance checks" evidence block, and the evaluator
@@ -850,7 +868,8 @@ interact: #FlowDefinition & {
 			// why the evaluation turn had NO answer (§6.1) — the report names it
 			// as a lost verdict and the sweep retests instead of diagnosing.
 			// terminal_failure: the terminal never started, a lost verdict too.
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "terminal_failure"]
+			// no_turns: note_empty_session's; the round is booked as an attempt.
+			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "terminal_failure", "no_turns"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"

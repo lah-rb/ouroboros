@@ -235,6 +235,38 @@ async def test_measuring_a_fitted_section_does_not_fail_it():
     assert 0 < len(ns["context"]["x"]) < len(text)
 
 
+@pytest.mark.usefixtures("real_schema_registry")
+def test_an_absence_inside_a_write_flow_is_the_cause_its_goal_is_told():
+    """create fails inside file_ops for want of the objective: the sub-flow's
+    failure, and file_ops' report names the section (subflow_error)."""
+    from agent.actions.registry import build_action_registry
+    from tests.conftest import bare_mission, load_compiled_flow
+
+    mission = bare_mission()
+    mission.objective = ""
+    effects = MockEffects(mission=mission, inference_responses=["never sent"])
+    result = asyncio.run(
+        execute_flow(
+            load_compiled_flow("file_ops"),
+            {
+                "mission_id": mission.id,
+                "goal_id": "g",
+                "target_file_path": "new.py",
+                "flow_directive": "Create new.py",
+                "working_directory": ".",
+            },
+            build_action_registry(),
+            effects=effects,
+            flow_registry={"create": load_compiled_flow("create")},
+        )
+    )
+    report = result.context["directive_report"]
+    assert report["status"] == "failed"
+    assert "Nothing was written" in report["summary"]
+    assert "context.objective_brief" in report["summary"]
+    assert effects.calls_to("run_inference") == []
+
+
 # ── returns ──────────────────────────────────────────────────────────
 
 

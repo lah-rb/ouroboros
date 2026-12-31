@@ -36,7 +36,7 @@ import re
 from typing import Any
 
 from agent import languages, pytest_output
-from agent.flow_facts import flow_role
+from agent.flow_facts import attempt_edited, flow_role
 from agent.models import StepInput, StepOutput
 from agent.persistence.manager import output_path
 from agent.persistence.models import module_operation_of
@@ -459,8 +459,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
     prior_attempts: list[dict[str, Any]] = [
         {
             "target": _attempt_target(att),
-            "edited": flow_role(att.get("flow")) != "diagnose"
-            and not att.get("crashed"),
+            "edited": attempt_edited(att.get("flow")) and not att.get("crashed"),
         }
         for att in (failed_attempts if isinstance(failed_attempts, list) else [])
         if isinstance(att, dict)
@@ -486,6 +485,10 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             if att.get("crashed"):
                 # Not "patched": what it left behind, if anything, is unknown.
                 parts.append(f"Attempt {display_n}: {att.get('reason', '')}")
+                continue
+            if flow_role(att.get("flow")) == "play_test":
+                # A session of no turns: nothing was played or edited.
+                parts.append(f"Attempt {display_n}: no edit — {att.get('reason', '')}")
                 continue
             if not prior["edited"]:
                 parts.append(

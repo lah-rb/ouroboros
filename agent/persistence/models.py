@@ -419,6 +419,12 @@ class DirectiveReport(BaseModel):
     # back the diagnosis alone, so attach_directive_report books the edit as
     # the goal's failed attempt from here.
     failed_edit: "FailedAttempt | None" = None
+    # No turns (operator, 2026-12). True when this failed interact report's
+    # session ended with nothing played, so there was nothing to judge.
+    # attach_directive_report books the round as an attempt. The sweep then
+    # diagnoses, unless the terminal itself never started (verdict_lost too):
+    # that says nothing about the program, and is tested again.
+    no_turns: bool = False
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete

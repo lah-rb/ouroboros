@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+from collections import Counter
 from typing import Any
 
 from agent.actions.check_result import check_result
@@ -136,9 +137,18 @@ def _bound_minified_lines(signature: str) -> str:
     return "\n".join(out)
 
 
-def _excluded(filepath: str) -> bool:
+def _excluded_root(filepath: str) -> str:
+    """The outermost directory on the path that the scan never enters, with a
+    trailing slash, or ""."""
     parts = filepath.replace("\\", "/").split("/")
-    return any(p in _EXCLUDED_DIRS or p.endswith(".egg-info") for p in parts)
+    for i, part in enumerate(parts):
+        if part in _EXCLUDED_DIRS or part.endswith(".egg-info"):
+            return "/".join(parts[: i + 1]) + "/"
+    return ""
+
+
+def _excluded(filepath: str) -> bool:
+    return bool(_excluded_root(filepath))
 
 
 # ── Modality sidecars (deterministic digestion at the scan position) ──
@@ -268,6 +278,15 @@ async def action_scan_project(step_input: StepInput) -> StepOutput:
     Walks the directory tree via effects.list_directory(),
     reads file signatures via effects.read_file(),
     and produces a {filepath: signature_string} manifest.
+
+    Only files matching ``include_patterns`` are read. With
+    ``name_every_file`` the rest of the workspace follows them by name, so an
+    empty manifest means an empty workspace: a file of another type bare, one
+    over the size cap with its size, and a directory the scan never enters
+    (vendor, datasets, ...) as one entry with its file count. What the
+    listing itself leaves out (version control, virtual environments, caches,
+    build output, .agent: agent/history/excludes.py) is not project source
+    and stays unnamed.
     """
     effects = step_input.effects
     params = step_input.params
@@ -293,16 +312,22 @@ async def action_scan_project(step_input: StepInput) -> StepOutput:
     # binary files (Guard G2) — skip them BEFORE reading, then cap the count. A
     # dataset/cache tree can hold 100k files; that was the 29M-token overflow.
     matched_files = []
+    unread: dict[str, str] = {}
+    unentered: Counter[str] = Counter()
     for entry in listing.entries:
         if not entry.is_file:
             continue
         filepath = entry.path
+        size = getattr(entry, "size", 0)
         if _excluded(filepath):
-            continue
-        if getattr(entry, "size", 0) > _MAX_FILE_SIZE:
-            continue  # data/binary, not navigable source
-        if any(fnmatch.fnmatch(filepath, pat) for pat in include_patterns):
+            unentered[_excluded_root(filepath)] += 1
+        elif size > _MAX_FILE_SIZE:
+            # data/binary, not navigable source
+            unread[filepath] = f"({size:,} bytes — too large to scan)"
+        elif any(fnmatch.fnmatch(filepath, pat) for pat in include_patterns):
             matched_files.append(filepath)
+        else:
+            unread[filepath] = ""
     scan_omitted = max(0, len(matched_files) - _MAX_SCAN_FILES)
     name_only = matched_files[_MAX_SCAN_FILES:]
     matched_files = matched_files[:_MAX_SCAN_FILES]
@@ -323,6 +348,10 @@ async def action_scan_project(step_input: StepInput) -> StepOutput:
             manifest[filepath] = f"(error reading: {e})"
     for filepath in name_only:
         manifest[filepath] = _NOT_SCANNED
+    if params.get("name_every_file"):
+        manifest.update(sorted(unread.items()))
+        for directory, count in sorted(unentered.items()):
+            manifest[directory] = f"({count} files, not listed)"
 
     # Modality sidecars: deterministic digestion at the scan position (never
     # model-elected). Local-effects only; gated on mission config + count caps.

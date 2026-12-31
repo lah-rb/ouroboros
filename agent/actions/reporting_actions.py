@@ -417,6 +417,8 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         acceptance_vetoed=acceptance_vetoed,
         edit_refused=edit_refused,
         verdict_lost=verdict_lost,
+        # A terminal that never started played nothing either.
+        no_turns=bool(ctx.get("no_turns")) or (verdict_lost and bool(terminal_failure)),
         conclusion_rejected=conclusion_rejected,
         contradiction=contradiction,
     )
@@ -461,6 +463,19 @@ async def action_note_failed_edit(step_input: StepInput) -> StepOutput:
     )
 
 
+async def action_note_setup_skipped(step_input: StepInput) -> StepOutput:
+    """project_ops found an empty workspace: its setup turns are skipped, and
+    the report carries this reason.
+
+    Publishes: setup_skipped."""
+    reason = (
+        "Setup skipped: the workspace is empty, so there is no program to "
+        "declare files for or to configure"
+    )
+    logger.warning("%s: %s", step_input.meta.flow_name, reason)
+    return StepOutput(observations=reason, context_updates={"setup_skipped": reason})
+
+
 async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     """Produce a DirectiveReport mechanically from returns data.
 
@@ -468,7 +483,8 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     summarization is unnecessary. Builds the report directly from
     structured context data.
 
-    Context optional: files_changed, edit_failure
+    Context optional: files_changed, edit_failure, setup_skipped (why
+        project_ops asked for no setup)
     Params: flow_name (str), status (str)
     Publishes: directive_report
     """
@@ -486,6 +502,9 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
         parts.append(f"Files: {', '.join(_coerce_files_list(files_changed))}")
     if status == "failed" and ctx.get("edit_failure"):
         parts.append(f"Nothing was written: {ctx['edit_failure']}")
+
+    if ctx.get("setup_skipped"):
+        parts.append(str(ctx["setup_skipped"]))
 
     summary = ". ".join(parts)
 
@@ -758,8 +777,9 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                     # every sweep reads its count from failed_attempts, and
                     # a flow that keeps crashing reaches the stuck-goal
                     # escalation (a structural file's creation: its bound)
-                    # instead of being dispatched for ever.
-                    if report.crashed:
+                    # instead of being dispatched for ever. So is a play test
+                    # that played nothing (no_turns; operator, 2026-12).
+                    if report.crashed or report.no_turns:
                         goal.failed_attempts.append(
                             FailedAttempt(
                                 target_file=report.target_file,
@@ -767,7 +787,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                                 flow=report.flow,
                                 reason=report.summary,
                                 diagnosis_summary="",
-                                crashed=True,
+                                crashed=report.crashed,
                             )
                         )
                     # Nor does a diagnosis of the edit's own failed checks

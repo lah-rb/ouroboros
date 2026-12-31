@@ -169,6 +169,8 @@ SAMPLE_INPUTS: dict[str, object] = {
 # data_patch edits a data file.
 _TODO_SAVE = "class Todo:\n    def save(self):\n        pass\n"
 FLOW_SAMPLES: dict[str, dict[str, object]] = {
+    # The mock workspace's own root: an empty workspace skips the setup turns.
+    "project_ops": {"working_directory": "."},
     "patch": {
         "file_content": _TODO_SAVE,
         "symbol_table": [

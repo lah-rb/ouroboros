@@ -56,10 +56,30 @@ project_ops: #FlowDefinition & {
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
 			params: context_budget: 6
+			// Every file named, not only the types the scan reads: the two
+			// turns below cannot do their job without a listing, and a retry
+			// cannot change one, so only an empty workspace may lack it.
+			input_map: name_every_file: true
 			resolver: {
 				type: "rule"
-				rules: [{condition: "true", transition: "declare_artifacts"}]
+				rules: [
+					{condition: "result.status == 'success' and len(context.get('project_manifest') or []) == 0", transition: "skip_setup"},
+					{condition: "true", transition: "declare_artifacts"},
+				]
 			}
+		}
+
+		// Nothing to read artifacts off and no program to write a README for:
+		// both turns are skipped, the report says why, and the flow goes on
+		// where write_files would have left it.
+		skip_setup: #StepDefinition & {
+			action:      "note_setup_skipped"
+			description: "The workspace is empty: skip the setup turns, saying so"
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "check_declared_deps"}]
+			}
+			publishes: ["setup_skipped"]
 		}
 
 		// ── Phase 1b: Declare the files the program CREATES at runtime ──
@@ -89,10 +109,7 @@ project_ops: #FlowDefinition & {
 				response_shape: "json_document"
 				sections: [
 					{type: "role", template:        "personas/runtime_artifact_auditor", required: true},
-					// A guess is what 2026-07-29 cost (above); failing the step
-					// would strand the environment phase (below).
-					{type: "context_files", ref:    {$ref: "context.project_listing"},
-						absent_means: "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and the answer is a guess. Settled by ruling whether the setup then skips this turn"},
+					{type: "context_files", ref:    {$ref: "context.project_listing"}, required: true},
 					{type: "instruction", template: "project_ops/declare_artifacts_rules", required: true},
 					{type: "envelope", required: true},
 				]
@@ -154,7 +171,10 @@ project_ops: #FlowDefinition & {
 		plan_setup: #StepDefinition & {
 			action:      "inference"
 			description: "Determine what setup actions are needed"
-			context: optional: ["project_manifest", "repo_map_formatted"]
+			context: {
+				required: ["project_manifest"]
+				optional: ["repo_map_formatted"]
+			}
 			turn: #Turn & {
 				// MEDIUM: project setup planning — dev/REASONING_DEPTH_POLICY_2026-08-16.md
 				config: effort: 50
@@ -164,8 +184,7 @@ project_ops: #FlowDefinition & {
 					{type: "problem", template:     "project_ops/task", required: true},
 					{type: "problem", ref:          {$ref: "input.setup_focus"}, title: "Focus",
 						absent_means: "no dispatch narrows the setup: the task alone says what to do"},
-					{type: "context_files", ref:    {$ref: "context.project_listing"},
-						absent_means: "UNDECIDED: the scan lists only some file types, so a project of others reaches this turn with no listing and writes a README for a program it has not seen (2026-12-03). Settled by ruling whether the setup then skips this turn"},
+					{type: "context_files", ref:    {$ref: "context.project_listing"}, required: true},
 					{type: "dependencies", ref:     {$ref: "context.setup_brief"}, required: true},
 					{type: "instruction", template: "project_ops/plan_setup_instruction", required: true},
 					{type: "envelope", required: true},
@@ -501,7 +520,7 @@ project_ops: #FlowDefinition & {
 		build_report_success: #StepDefinition & {
 			action:      "build_directive_report"
 			description: "Build mechanical report for successful project setup"
-			context: optional: ["files_changed"]
+			context: optional: ["files_changed", "setup_skipped"]
 			params: {
 				flow_name: "project_ops"
 				status:    "success"
@@ -516,7 +535,7 @@ project_ops: #FlowDefinition & {
 		build_report_failure: #StepDefinition & {
 			action:      "build_directive_report"
 			description: "Build mechanical report for failed project setup"
-			context: optional: ["files_changed", "edit_failure"]
+			context: optional: ["files_changed", "edit_failure", "setup_skipped"]
 			params: {
 				flow_name: "project_ops"
 				status:    "failed"

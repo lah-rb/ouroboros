@@ -1590,6 +1590,37 @@ async def action_note_lost_ux_assessment(step_input: StepInput) -> StepOutput:
     )
 
 
+_NO_TURNS = "the session produced no turns"
+
+
+async def action_note_empty_session(step_input: StepInput) -> StepOutput:
+    """The play session ended with no turn played: the evaluation fails, and
+    says so, without asking the evaluator.
+
+    ``no_turns`` rides the report (DirectiveReport.no_turns), which books the
+    round as an attempt. It is not a lost verdict, which the sweep
+    retests as it was: a session that cannot start would be replayed without
+    limit.
+
+    Context: subflow_error (why, when the session raised).
+    Publishes: headline, summary, no_turns.
+    """
+    raised = str(step_input.context.get("subflow_error") or "")
+    why = f" (the session failed: {raised})" if raised else ""
+    logger.warning("%s: %s%s", step_input.meta.flow_name, _NO_TURNS, why)
+    return StepOutput(
+        observations=_NO_TURNS,
+        context_updates={
+            "headline": _NO_TURNS,
+            "summary": (
+                f"The evaluation failed: {_NO_TURNS}{why}. Nothing was played, so "
+                f"nothing about the goal was observed."
+            ),
+            "no_turns": True,
+        },
+    )
+
+
 async def action_probe_eval_context(step_input: StepInput) -> StepOutput:
     """Choose the evaluation mode: in the tester's session when the verdict
     FITS there, else stateless over the fitted transcript.

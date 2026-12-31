@@ -18,6 +18,7 @@ import pytest
 
 from agent.actions.mission_actions import action_functional_sweep_next
 from agent.actions.refinement_actions import action_scan_project
+from agent.actions.reporting_actions import action_attach_directive_report
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
 from agent.errors import MissingContextError
@@ -70,7 +71,6 @@ class _Fx(MockEffects):
 
 def _run(name: str, fx, **inputs):
     from agent.actions.registry import build_action_registry
-    from agent.loop import materialize_projections
     from agent.runtime import execute_flow, init_renderers
 
     init_renderers()
@@ -86,7 +86,7 @@ def _run(name: str, fx, **inputs):
     async def go():
         return await execute_flow(
             flow_def=flows[name],
-            inputs=await materialize_projections(flows[name], base, fx),
+            inputs=base,
             action_registry=build_action_registry(),
             effects=fx,
             flow_registry=flows,
@@ -114,13 +114,11 @@ class _NoTerminal(_Fx):
 
 
 @pytest.mark.usefixtures("real_schema_registry")
-@pytest.mark.parametrize(
-    "fx_class, replies",
-    [(_Fx, [_CHARTER, _CLOSE, _CLOSE, _VERDICT]), (_NoTerminal, [_CHARTER, _VERDICT])],
-    ids=["closed at once", "no terminal"],
-)
-def test_a_session_of_no_turns_is_not_judged(fx_class, replies):
-    fx = fx_class(mission=_mission(_goal()), inference_responses=replies)
+def test_a_session_of_no_turns_is_not_judged():
+    fx = _Fx(
+        mission=_mission(_goal()),
+        inference_responses=[_CHARTER, _CLOSE, _CLOSE, _VERDICT],
+    )
     result = _run("interact", fx)
 
     steps = result.steps_executed
@@ -145,6 +143,42 @@ def test_a_session_of_no_turns_is_not_judged(fx_class, replies):
 
 
 @pytest.mark.usefixtures("real_schema_registry")
+def test_a_terminal_that_never_started_is_a_round_of_no_turns_too():
+    """Its own cause and its own route (a lost verdict: tested again, the
+    program not diagnosed; tests/test_absent_output_is_not_an_answer.py), and
+    the round counts all the same."""
+    fx = _NoTerminal(
+        mission=_mission(_goal()), inference_responses=[_CHARTER, _VERDICT]
+    )
+    result = _run("interact", fx)
+    assert "note_empty_session" not in result.steps_executed
+    report = DirectiveReport(**result.context["directive_report"])
+    assert (report.no_turns, report.verdict_lost) == (True, True)
+    assert "no terminal" in report.summary
+    assert len(fx.prompts) == 1, "only the charter was asked for"
+
+    goal = _goal()
+    out = _sweep(_attach(_mission(goal), report))
+    assert out.context_updates["dispatch_config"]["flow"] == "interact"
+    assert len(goal.failed_attempts) == 1
+
+
+def test_a_session_that_raised_is_named_as_the_cause():
+    from agent.actions.interactive_actions import action_note_empty_session
+
+    out = asyncio.run(
+        action_note_empty_session(
+            StepInput(
+                context={"subflow_error": "seat lost"},
+                meta=FlowMeta(flow_name="interact", step_id="note_empty_session"),
+            )
+        )
+    )
+    assert NO_TURNS in out.context_updates["summary"]
+    assert "seat lost" in out.context_updates["summary"]
+
+
+@pytest.mark.usefixtures("real_schema_registry")
 def test_a_played_session_is_still_judged():
     fx = _Fx(
         mission=_mission(_goal()),
@@ -154,6 +188,24 @@ def test_a_played_session_is_still_judged():
     assert "evaluate_outcome" in result.steps_executed
     assert "note_empty_session" not in result.steps_executed
     assert "[Turn 0]" in fx.prompts[1]
+
+
+def _attach(mission, report: DirectiveReport):
+    """The controller books the round's report on its goal."""
+    asyncio.run(
+        action_attach_directive_report(
+            StepInput(
+                context={
+                    "mission": mission,
+                    "last_goal_id": "g1",
+                    "last_result": {"directive_report": report.model_dump()},
+                },
+                meta=FlowMeta(flow_name="mission_control", step_id="attach"),
+                effects=MockEffects(mission=mission),
+            )
+        )
+    )
+    return mission
 
 
 def _sweep(mission):
@@ -179,9 +231,9 @@ def _empty_report() -> DirectiveReport:
 
 
 @pytest.mark.parametrize("absent", [False, True], ids=["verify", "explore"])
-def test_the_sweep_books_an_attempt_and_diagnoses(absent):
-    goal = _goal(reports=[_empty_report()], capability_absent=absent)
-    out = _sweep(_mission(goal))
+def test_the_round_is_booked_as_an_attempt_and_diagnosed(absent):
+    goal = _goal(capability_absent=absent)
+    out = _sweep(_attach(_mission(goal), _empty_report()))
     dispatch = out.context_updates["dispatch_config"]
     assert dispatch["flow"] == "diagnose_issue", "never the same session again"
     assert NO_TURNS in dispatch["what_happened"]
@@ -292,7 +344,7 @@ def test_an_empty_workspace_skips_the_setup_turns_and_says_why():
 def test_a_project_of_an_unread_type_is_listed_not_skipped():
     fx = _Fx(
         mission=_mission(_goal()),
-        files={"main.go": "package main\n"},
+        files={"/tmp/x/main.go": "package main\n"},
         inference_responses=[_ARTIFACTS, _SETUP, "{}"],
     )
     result = _run("project_ops", fx)
@@ -302,7 +354,7 @@ def test_a_project_of_an_unread_type_is_listed_not_skipped():
         "persist_artifacts",
         "plan_setup",
     ]
-    assert "- main.go" in fx.prompts[0] and "- main.go" in fx.prompts[1]
+    assert all("main.go" in prompt for prompt in fx.prompts[:2])
 
 
 @pytest.mark.usefixtures("real_schema_registry")

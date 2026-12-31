@@ -59,6 +59,13 @@ def flow_role(name: str) -> str:
     return str(_flow(name).get("role", "") or "")
 
 
+def attempt_edited(flow: str) -> bool:
+    """Whether an attempt booked on a goal by ``flow`` changed anything. A
+    rejected diagnosis and a play session of no turns are booked so that they
+    count towards the stuck-goal escalation; neither edited a file."""
+    return flow_role(flow) not in ("diagnose", "play_test")
+
+
 def flow_max_steps(name: str) -> int:
     """Flow ``name``'s step ceiling as a sub-flow or parallel branch."""
     return int(_flow(name).get("max_steps") or DEFAULT_MAX_STEPS)
