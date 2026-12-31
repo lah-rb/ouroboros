@@ -2265,6 +2265,97 @@ async def _import_evidence_now(effects: Any, file_path: str, stored: Any) -> Any
     )
 
 
+def _creation_dispatch(goal: Any, file_path: str) -> StepOutput:
+    """Dispatch file_ops to write a structural goal's missing file."""
+    # Use the goal description as the directive — for data files,
+    # this contains the content brief with creative requirements.
+    directive = goal.description
+    if not directive or directive == file_path:
+        directive = f"Create {file_path} according to the architecture specification."
+    dispatch_config = _goal_dispatch(
+        goal,
+        "file_ops",
+        directive,
+        goal_type="structural",
+        files=[file_path],
+        target=file_path,
+        recent_reports=[],
+    )
+    logger.info("Structural sweep: creating %s", file_path)
+    return _dispatch_out(
+        dispatch_config,
+        f"Structural sweep: {file_path} does not exist — creating",
+        "needs_create",
+    )
+
+
+async def _bounded_creation(
+    mission: Any, effects: Any, sweep_files: list[str], working_dir: str
+) -> StepOutput | None:
+    """What to do about missing files once one of them has failed
+    CREATION_ROUNDS creations; None before that (the walk creates them in
+    order) and when no file is missing.
+
+    The other missing files go first. Then each spent file gets one more
+    round, the least tried first, and when that round fails the mission
+    parks with every round's cause: nothing can be built on a file that is
+    not there. Repairs of files that exist wait, since their checks fail on
+    the missing import. A resumed mission gets one more round for the file
+    before it parks again (GoalRecord.creation_parked_at): it was resumed for
+    a reason. While the file is missing, every failed edit round booked on
+    its goal was a creation.
+    """
+    missing: list[tuple[Any, str, list]] = []
+    for file_path in sweep_files:
+        goal = next(
+            (
+                g
+                for g in mission.goals
+                if g.type == "structural" and file_path in (g.associated_files or [])
+            ),
+            None,
+        )
+        if (
+            goal is None
+            or goal.status == "complete"
+            or goal.origin == "create_backfill"  # its removal is an outcome
+            or os.path.isfile(os.path.join(working_dir, file_path))
+        ):
+            continue
+        rounds = [a for a in goal.failed_attempts if flow_role(a.flow) == "edit"]
+        missing.append((goal, file_path, rounds))
+    if all(len(rounds) < CREATION_ROUNDS for _, _, rounds in missing):
+        return None
+
+    for goal, file_path, rounds in missing:
+        if len(rounds) < CREATION_ROUNDS:
+            return _creation_dispatch(goal, file_path)
+
+    spent = [
+        (goal, file_path, rounds)
+        for goal, file_path, rounds in missing
+        if len(rounds) > CREATION_ROUNDS and len(rounds) != goal.creation_parked_at
+    ]
+    if not spent:
+        goal, file_path, _ = min(missing, key=lambda m: len(m[2]))
+        return _creation_dispatch(goal, file_path)
+
+    for goal, _, rounds in spent:
+        goal.creation_parked_at = len(rounds)
+    if effects:
+        await effects.save_mission(mission)
+    reason = "; ".join(
+        f"could not create {file_path} in {len(rounds)} rounds: "
+        + " ".join(f"{n}) {a.reason}" for n, a in enumerate(rounds, 1))
+        for _, file_path, rounds in spent
+    )
+    return StepOutput(
+        result={"sweep_complete": False, "blocked": True},
+        observations=f"Structural sweep: {reason}",
+        context_updates={"gate_failure_reason": reason},
+    )
+
+
 async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
     """Find the next incomplete structural goal and determine what it needs.
 
@@ -2485,6 +2576,11 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                     "needs_content_batch",
                 )
 
+    # ── A missing file no round could write ────────────────────────
+    creation = await _bounded_creation(mission, effects, sweep_files, working_dir)
+    if creation is not None:
+        return creation
+
     # ── Batch mode: failed-goal diagnosis fan-out ─────────────────
     # When ≥2 gate-failed goals would each take a full serial
     # diagnose_issue cycle, dispatch ONE diagnose_batch triage burst
@@ -2588,29 +2684,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 continue
 
             # File doesn't exist — create it.
-            # Use the goal description as the directive — for data files,
-            # this contains the content brief with creative requirements.
-            directive = goal.description
-            if not directive or directive == file_path:
-                directive = (
-                    f"Create {file_path} according to the architecture specification."
-                )
-
-            dispatch_config = _goal_dispatch(
-                goal,
-                "file_ops",
-                directive,
-                goal_type="structural",
-                files=[file_path],
-                target=file_path,
-                recent_reports=[],
-            )
-            logger.info("Structural sweep: creating %s", file_path)
-            return _dispatch_out(
-                dispatch_config,
-                f"Structural sweep: {file_path} does not exist — creating",
-                "needs_create",
-            )
+            return _creation_dispatch(goal, file_path)
 
         # ── Verify-only rung (cheapest): deterministic re-certification ──
         # A regression-reopened goal whose reports were archived at its
@@ -5498,6 +5572,11 @@ _GATE_GOAL_REOPEN_CEILING = 3
 # How many failed dispatches one round of a quality goal gets
 # (GoalRecord.round_failures) before the round ends and the gate looks again.
 _QUALITY_ROUND_EDITS = 3
+
+# How many rounds the creation of one missing structural file gets before the
+# sweep goes on to the other missing files and comes back to it ONCE
+# (_bounded_creation). The one place this number lives.
+CREATION_ROUNDS = 3
 
 
 def _fileops_dispatch_from_quality_diagnosis(

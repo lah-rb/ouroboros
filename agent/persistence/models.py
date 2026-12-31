@@ -489,6 +489,10 @@ class GoalRecord(BaseModel):
     # because the goal completes every round, and the archive sweep then
     # takes its attempts. MissionState.pass_quality_gate clears it.
     gate_failures: int = 0
+    # The failed creation rounds a structural goal's missing file had when the
+    # mission last parked on it (mission_actions._bounded_creation): a resumed
+    # mission tries it once more before it parks again. 0 = never parked.
+    creation_parked_at: int = 0
     # Dispatches that fixed nothing since this quality goal last opened (a
     # failed edit, a crash): the sweep's bound on one round
     # (_QUALITY_ROUND_EDITS), apart from the gate's own count above.

@@ -212,6 +212,8 @@ _mission_control: {
 					// 2026-07-23, zombie no-architecture mission).
 					{condition: "result.needs_replan == true", transition: "dispatch_replan"},
 					{condition: "result.sweep_complete == true", transition: "check_phase"},
+					// A missing file no round could write: park, naming it.
+					{condition: "result.blocked == true", transition: "structural_blocked"},
 					{condition: "result.needs_batch_create == true", transition: "dispatch_batch_create"},
 					if _session_create {{condition: "result.needs_session_create == true", transition: "dispatch_session_create"}},
 					{condition: "result.needs_content_batch == true", transition: "dispatch_content_batch"},
@@ -221,8 +223,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			publishes: ["dispatch_config", "gate_failure_reason"]
 		}
+
+		structural_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "the structural sweep"}
 
 		// SESSION mode, virgin structural phase: one file per turn inside
 		// one session, checked between turns. Same dispatch shape as batch —

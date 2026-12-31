@@ -11153,6 +11153,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "structural_blocked"
+            },
+            {
               "condition": "result.needs_batch_create == true",
               "transition": "dispatch_batch_create"
             },
@@ -11183,9 +11187,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "structural_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the structural sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_session_create": {
         "action": "noop",
@@ -21131,6 +21158,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "structural_blocked"
+            },
+            {
               "condition": "result.needs_batch_create == true",
               "transition": "dispatch_batch_create"
             },
@@ -21157,9 +21188,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "structural_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the structural sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_batch_create": {
         "action": "noop",
@@ -22614,6 +22668,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "structural_blocked"
+            },
+            {
               "condition": "result.needs_batch_create == true",
               "transition": "dispatch_batch_create"
             },
@@ -22640,9 +22698,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "structural_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the structural sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_batch_create": {
         "action": "noop",
@@ -24097,6 +24178,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "structural_blocked"
+            },
+            {
               "condition": "result.needs_batch_create == true",
               "transition": "dispatch_batch_create"
             },
@@ -24123,9 +24208,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "structural_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the structural sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "dispatch_batch_create": {
         "action": "noop",

@@ -757,7 +757,8 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                     # A CRASH IS AN ATTEMPT, booked here and nowhere else:
                     # every sweep reads its count from failed_attempts, and
                     # a flow that keeps crashing reaches the stuck-goal
-                    # escalation instead of being dispatched for ever.
+                    # escalation (a structural file's creation: its bound)
+                    # instead of being dispatched for ever.
                     if report.crashed:
                         goal.failed_attempts.append(
                             FailedAttempt(
@@ -780,6 +781,20 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                         report.failed_edit.diagnosis_summary = diagnosis
                         report.failed_edit.pre_headline = headline
                         goal.failed_attempts.append(report.failed_edit)
+                    # A structural goal's failed write is booked here for the
+                    # same reason: its sweep reads only the last report. It is
+                    # a record with its cause (and what bounds a creation,
+                    # mission_actions._bounded_creation); goal_search_gate
+                    # does not count a structural goal's attempts.
+                    if (
+                        goal.type == "structural"
+                        and flow_role(report.flow) == "edit"
+                        and report.status == "failed"
+                        and not report.crashed
+                    ):
+                        from agent.actions.mission_actions import _edit_attempt
+
+                        goal.failed_attempts.append(_edit_attempt(goal, report))
                     # ── Goal completion check ──
                     # Structural goals: complete when an edit or build reports success
                     # and all validation checks pass.

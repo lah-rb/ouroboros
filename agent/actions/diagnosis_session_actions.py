@@ -2401,6 +2401,14 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
             result={"should_search": False},
             observations="goal-escalation: no goal — skip",
         )
+    if goal.type == "structural":
+        # Its failed attempts are a record of failed writes, with a bound of
+        # their own (mission_actions.CREATION_ROUNDS), and no evidence for an
+        # escalation about behaviour.
+        return StepOutput(
+            result={"should_search": False},
+            observations="goal-escalation: structural goal — skip",
+        )
     attempts = len(getattr(goal, "failed_attempts", None) or [])
     last_at = int(getattr(goal, "last_escalation_attempts", 0) or 0)
     # ── RETEST-STREAK TRIGGER (operator rule, 2026-08-28) ────────────
