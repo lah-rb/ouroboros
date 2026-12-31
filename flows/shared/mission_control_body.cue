@@ -385,6 +385,8 @@ _mission_control: {
 				type: "rule"
 				rules: [
 					{condition: "result.sweep_complete == true", transition: "check_phase"},
+					// A play test had no terminal to run in: park, naming it.
+					{condition: "result.blocked == true", transition: "functional_blocked"},
 					{condition: "result.needs_survey == true", transition: "dispatch_functional_survey"},
 					{condition: "result.needs_test == true", transition: "dispatch_functional_test"},
 					{condition: "result.needs_fix == true", transition: "dispatch_functional_fix"},
@@ -392,8 +394,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			publishes: ["dispatch_config", "gate_failure_reason"]
 		}
+
+		functional_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "the functional sweep"}
 
 		// ── Fix target resolution via LLM menu ──────────────────
 		//

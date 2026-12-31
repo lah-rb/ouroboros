@@ -11546,6 +11546,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "functional_blocked"
+            },
+            {
               "condition": "result.needs_survey == true",
               "transition": "dispatch_functional_survey"
             },
@@ -11568,9 +11572,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "functional_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the functional sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "resolve_fix_target": {
         "action": "inference",
@@ -21552,6 +21579,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "functional_blocked"
+            },
+            {
               "condition": "result.needs_survey == true",
               "transition": "dispatch_functional_survey"
             },
@@ -21574,9 +21605,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "functional_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the functional sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "resolve_fix_target": {
         "action": "inference",
@@ -23064,6 +23118,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "functional_blocked"
+            },
+            {
               "condition": "result.needs_survey == true",
               "transition": "dispatch_functional_survey"
             },
@@ -23086,9 +23144,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "functional_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the functional sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "resolve_fix_target": {
         "action": "inference",
@@ -24576,6 +24657,10 @@
               "transition": "check_phase"
             },
             {
+              "condition": "result.blocked == true",
+              "transition": "functional_blocked"
+            },
+            {
               "condition": "result.needs_survey == true",
               "transition": "dispatch_functional_survey"
             },
@@ -24598,9 +24683,32 @@
           ]
         },
         "publishes": [
-          "dispatch_config"
+          "dispatch_config",
+          "gate_failure_reason"
         ],
         "terminal": false
+      },
+      "functional_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "subflow_error",
+            "gate_failure_reason"
+          ]
+        },
+        "params": {
+          "gate": "the functional sweep"
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "resolve_fix_target": {
         "action": "inference",

@@ -144,9 +144,9 @@ def test_a_session_of_no_turns_is_not_judged():
 
 @pytest.mark.usefixtures("real_schema_registry")
 def test_a_terminal_that_never_started_is_a_round_of_no_turns_too():
-    """Its own cause and its own route (a lost verdict: tested again, the
-    program not diagnosed; tests/test_absent_output_is_not_an_answer.py), and
-    the round counts all the same."""
+    """Its own cause and its own route (the mission parks, the program not
+    diagnosed; tests/test_a_dead_terminal_parks_the_mission.py), and the
+    round counts all the same."""
     fx = _NoTerminal(
         mission=_mission(_goal()), inference_responses=[_CHARTER, _VERDICT]
     )
@@ -159,7 +159,8 @@ def test_a_terminal_that_never_started_is_a_round_of_no_turns_too():
 
     goal = _goal()
     out = _sweep(_attach(_mission(goal), report))
-    assert out.context_updates["dispatch_config"]["flow"] == "interact"
+    assert out.result["blocked"] is True
+    assert "no terminal" in out.context_updates["gate_failure_reason"]
     assert len(goal.failed_attempts) == 1
 
 

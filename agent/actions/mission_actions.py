@@ -5014,6 +5014,29 @@ async def _sweep_survey(
     )
 
 
+async def _park_on_dead_terminal(
+    goal: Any, mission: Any, effects: Any, command: str
+) -> StepOutput:
+    """The goal's play test had no terminal to run in: the mission parks with
+    the cause, as for a gate that could not run (park_on_gate_fault). The
+    report leaves the goal: it judged nothing, and `mission resume` goes on
+    from what the goal knew before it, with the test that never ran."""
+    report = goal.reports.pop()
+    goal.retired_reports.append(report)
+    if effects:
+        await effects.save_mission(mission)
+    cause = (
+        f"the terminal of a play test did not start: {report.terminal_failure}. "
+        f"Goal {goal.id}: {goal.description}. Program: `{command}`. Nothing was "
+        "run. `mission resume` tests the goal again."
+    )
+    return StepOutput(
+        result={"sweep_complete": False, "blocked": True},
+        observations=f"Functional sweep: {cause}",
+        context_updates={"gate_failure_reason": cause},
+    )
+
+
 async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
     """Find the next incomplete functional goal and determine what it needs.
 
@@ -5026,12 +5049,14 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
       - Last interact succeeded (goal_met) → mark complete, continue
       - Last interact failed → needs_fix=True (dispatch diagnose_issue)
       - Last report was a fix attempt → needs_test=True (re-test after fix)
+      - Its play test's terminal never started → blocked=True (the mission
+        parks; gate_failure_reason says why)
 
     When no goal can be advanced (all tested, all fix targets unknown),
     returns sweep_complete=True to break the loop and advance to quality gate.
 
     Context required: mission
-    Publishes: dispatch_config
+    Publishes: dispatch_config, gate_failure_reason
     """
     mission = step_input.context.get("mission")
     effects = step_input.effects
@@ -5086,6 +5111,12 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
     run_command = ""
     if arch:
         run_command = getattr(arch, "effective_smoke_command", "") or ""
+
+    for goal in incomplete:
+        if goal.reports and goal.reports[-1].terminal_failure:
+            deterministic = goal.interaction_mode == "deterministic"
+            launch = run_command if deterministic or not arch else arch.run_command
+            return await _park_on_dead_terminal(goal, mission, effects, launch)
 
     # Load interactive_prompt from env config (set by set_env). Read via effects
     # so the path resolves against the mission working_directory, not the agent

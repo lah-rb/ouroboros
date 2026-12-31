@@ -419,6 +419,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         verdict_lost=verdict_lost,
         # A terminal that never started played nothing either.
         no_turns=bool(ctx.get("no_turns")) or (verdict_lost and bool(terminal_failure)),
+        terminal_failure=terminal_failure if verdict_lost else "",
         conclusion_rejected=conclusion_rejected,
         contradiction=contradiction,
     )

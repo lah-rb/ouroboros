@@ -197,8 +197,8 @@ def test_a_play_test_whose_terminal_did_not_start_reports_that_cause(mode):
     """The deterministic path raised (run_commands.close_failure returned no
     all_passed) and left no report; the exploratory one had a model judge an
     empty transcript. Neither ran anything, so the report is a lost verdict
-    that names the terminal: the sweep tests again, it does not diagnose the
-    program."""
+    that names the terminal: the sweep parks the mission, it does not diagnose
+    the program."""
     mission = _mission("code_core")
     fx = _NoTerminal(mission=mission)
     result = _run(
@@ -216,6 +216,7 @@ def test_a_play_test_whose_terminal_did_not_start_reports_that_cause(mode):
     report = result.context["directive_report"]
     assert report["status"] == "failed"
     assert report["verdict_lost"] is True
+    assert "terminal server is down" in report["terminal_failure"]
     assert "terminal did not start" in report["headline"]
     assert "terminal server is down" in report["summary"]
     assert "exit" not in report["summary"]

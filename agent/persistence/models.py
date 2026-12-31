@@ -422,9 +422,13 @@ class DirectiveReport(BaseModel):
     # No turns (operator, 2026-12). True when this failed interact report's
     # session ended with nothing played, so there was nothing to judge.
     # attach_directive_report books the round as an attempt. The sweep then
-    # diagnoses, unless the terminal itself never started (verdict_lost too):
-    # that says nothing about the program, and is tested again.
+    # diagnoses, unless the terminal itself never started (below).
     no_turns: bool = False
+    # Why the play test's terminal did not start, in the terminal server's
+    # words; "" when it did. Nothing ran, so it says nothing about the
+    # program, and the same dispatch would meet the same terminal: the
+    # functional sweep parks the mission with it (_park_on_dead_terminal).
+    terminal_failure: str = ""
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete
