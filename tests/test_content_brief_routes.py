@@ -1,4 +1,4 @@
-"""dev/content_brief: the content brief's two repairs, measured against production.
+"""dev/content_brief: the content brief's repairs, measured against production.
 
 The endpoint is a fake that answers by the kind of prompt it is given; no model and no
 network. What these hold: the baseline arm sends what a mission sends, a finished call
@@ -65,6 +65,7 @@ DECISIONS = [
     {"idea": "Bitter warnings", "decision": "declined", "reason": "no clock"},
 ]
 BRIEF = "Night Shift steeps for 180 seconds. The guide adds Harbour Fog."
+RECONCILED = "Silver Needle is pale. `night_shift` is sold to bakers."
 CONCEPT = "The guide sells Silver Needle and Harbour Fog."
 
 
@@ -72,6 +73,8 @@ def _reply(prompt: str) -> str:
     """The fake model: told apart by the texts the calls are built from."""
     if "## Content Concept" in prompt:
         return json.dumps({**DESIGN, "concept_decisions": DECISIONS})
+    if "FROM THE CONCEPT" in prompt:
+        return json.dumps({"briefs": {"teas.yaml": RECONCILED}, "proposals": []})
     if '"proposals"' in prompt:
         return json.dumps(
             {
@@ -243,6 +246,43 @@ def test_route_a_shows_the_design_without_any_earlier_brief():
     assert "an earlier brief" not in prompt and "<<" not in prompt
 
 
+def test_the_first_runs_texts_have_not_moved():
+    """Saved calls and verdicts were made with these words: a changed text would set
+    new samples beside old ones that were asked something else."""
+    digests = {
+        name: hashlib.sha256(getattr(texts, name).encode()).hexdigest()
+        for name in (
+            "ROUTE_A_BRIEF_PROMPT",
+            "ROUTE_B_CONCEPT_PROMPT",
+            "ROUTE_B_DESIGN_ADDITION",
+        )
+    }
+    assert digests == {
+        "ROUTE_A_BRIEF_PROMPT": "a9f6e9ded4e29319e5a024e008e6e0b5f40543c64e7d7a37d8af3f3b4d379021",
+        "ROUTE_B_CONCEPT_PROMPT": "360d23fd1f3a0cc8e1728a07e0a30f8ded623c8d88f0698e25a7f193ed349be3",
+        "ROUTE_B_DESIGN_ADDITION": "de592a8fa30ed0b05ffd57397eae886f0e7936e03b0ac511e3b1eb4d02c3cd21",
+    }
+
+
+def test_route_c_shows_the_concept_the_design_and_what_became_of_the_ideas():
+    arch = _arch()
+    decisions = routes.read_decisions(json.dumps({"concept_decisions": DECISIONS}))
+    request = routes.reconciled_brief_request(OBJECTIVE, CONCEPT, arch, decisions)
+    assert CONCEPT in request.prompt and routes.design_text(arch) in request.prompt
+    assert "- kept: Silver Needle (teas.yaml)" in request.prompt
+    assert "- declined: Bitter warnings (no clock)" in request.prompt
+    assert "<<" not in request.prompt
+    assert request.config_overrides == CONTENT_BRIEF_CONFIG
+
+
+def test_route_a2_shows_the_design_and_its_identifiers():
+    arch = asyncio.run(routes.stored_design(OBJECTIVE, json.dumps(DESIGN)))
+    request = routes.fixed_id_brief_request(OBJECTIVE, arch)
+    assert routes.design_text(arch) in request.prompt and "<<" not in request.prompt
+    assert measures.identifier_table(routes.design_view(arch)) in request.prompt
+    assert request.config_overrides == CONTENT_BRIEF_CONFIG
+
+
 def test_fill_refuses_a_slot_without_a_value_and_leaves_values_alone():
     assert texts.fill("<<A>> <<B>>", A="<<B>>", B="x") == "<<B>> x"
     with pytest.raises(KeyError):
@@ -252,13 +292,19 @@ def test_fill_refuses_a_slot_without_a_value_and_leaves_values_alone():
 # ── run ───────────────────────────────────────────────────────────────
 
 
-def test_a_run_makes_five_calls_a_cell_and_pairs_the_first_two_arms(finished):
+def test_a_run_makes_seven_calls_a_cell_and_the_arms_share_their_designs(finished):
     cell = Cell("m", "tea", 1)
     assert finished.cells() == [cell, Cell("m", "tea", 2)]
     assert all(finished.call(cell, s) for s in Step)
     today = asyncio.run(routes.read_arm(finished, cell, Arm.TODAY))
     route_a = asyncio.run(routes.read_arm(finished, cell, Arm.ROUTE_A))
     assert today.arch == route_a.arch and today.content != route_a.content
+    route_a2 = asyncio.run(routes.read_arm(finished, cell, Arm.ROUTE_A2))
+    assert route_a2.arch == today.arch
+    route_b = asyncio.run(routes.read_arm(finished, cell, Arm.ROUTE_B))
+    route_c = asyncio.run(routes.read_arm(finished, cell, Arm.ROUTE_C))
+    assert route_c.arch == route_b.arch and route_c.decisions == route_b.decisions
+    assert (route_b.content, route_c.content) == (CONCEPT, RECONCILED)
     call = finished.call(cell, Step.DESIGN)
     assert call["request"]["static_prefix"] and call["reply"]
     attempt = call["attempts"][0]
@@ -273,6 +319,63 @@ def test_a_finished_call_is_never_repeated(finished):
     finished.call_path(Cell("m", "tea", 2), Step.CONCEPT_DESIGN).unlink()
     _run(finished, again)
     assert len(again.calls) == 1
+
+
+def test_a_store_of_the_first_run_gets_only_the_two_new_calls_a_cell(finished):
+    for cell in finished.cells():
+        for step in (Step.RECONCILED_BRIEF, Step.FIXED_ID_BRIEF):
+            finished.call_path(cell, step).unlink()
+    again = FakeEndpoint()
+    _run(finished, again)
+    assert len(again.calls) == 4
+    assert all('"proposals"' in c["prompt"] for c in again.calls)
+
+
+def _cell_with(tmp_path, **changed) -> tuple[Store, Cell]:
+    """One finished sample whose designs differ from DESIGN by ``changed``."""
+
+    def reply(prompt: str) -> str:
+        out = _reply(prompt)
+        if out.startswith('{"execution"'):
+            return json.dumps({**json.loads(out), **changed})
+        return out
+
+    store = Store(tmp_path / "out")
+    _run(store, FakeEndpoint(reply), samples=1)
+    return store, Cell("m", "tea", 1)
+
+
+@pytest.mark.parametrize(
+    "changed,arm,step,why",
+    [
+        (
+            {"concept_decisions": "all of it"},
+            Arm.ROUTE_C,
+            Step.RECONCILED_BRIEF,
+            "no readable concept_decisions",
+        ),
+        (
+            {"data_shapes": [{**DESIGN["data_shapes"][0], "example": "teas: [}"}]},
+            Arm.ROUTE_A2,
+            Step.FIXED_ID_BRIEF,
+            "the example of teas.yaml is not data",
+        ),
+        (
+            {"data_shapes": []},
+            Arm.ROUTE_C,
+            Step.RECONCILED_BRIEF,
+            "no data file to brief",
+        ),
+    ],
+    ids=["decisions", "example", "no-data-file"],
+)
+def test_a_call_with_nothing_to_be_asked_about_is_not_made_and_says_why(
+    tmp_path, capsys, changed, arm, step, why
+):
+    store, cell = _cell_with(tmp_path, **changed)
+    assert store.call(cell, step) is None
+    assert f"{step.value}: not asked: " in capsys.readouterr().out
+    assert why in asyncio.run(routes.read_arm(store, cell, arm)).unusable
 
 
 def test_saved_calls_of_another_prompt_model_or_objective_are_refused(finished):
@@ -344,8 +447,9 @@ def test_a_brief_that_cannot_be_read_says_why():
     assert read(Step.BRIEF, '{"other.yaml": "x"}', FILES).problems
     assert read(Step.BRIEF, "prose", FILES).problems
     # Route A's reply in production's shape is not route A's reply.
-    flat = read(Step.QUALIFIED_BRIEF, '{"teas.yaml": "x"}', FILES)
-    assert flat.briefs == {} and len(flat.problems) == 2
+    for step in (Step.QUALIFIED_BRIEF, Step.RECONCILED_BRIEF, Step.FIXED_ID_BRIEF):
+        flat = read(step, '{"teas.yaml": "x"}', FILES)
+        assert flat.briefs == {} and len(flat.problems) == 2
 
 
 def test_the_decisions_are_read_whole_or_not_at_all():
@@ -371,6 +475,42 @@ def test_the_design_fixes_its_entries_and_not_its_code():
     names = measures.design_names(_view()).names
     assert {"night_shift", "Night Shift", "silver_needle"} <= names
     assert not {"SteepTimer", "steep_seconds", "tea_id"} & names
+
+
+def _table(example: str) -> str:
+    return measures.identifier_table(
+        {"data_shapes": [{"file": "teas.yaml", "example": example}]}
+    )
+
+
+def test_the_identifier_table_holds_ids_keys_and_coded_values():
+    listed = _table(
+        "teas:\n  - id: assam\n    name: Night Shift\n    family: black\n"
+        "    note: Too strong for some.\n    served_with: [oat_biscuit]\n"
+        "    steep_seconds: 240\n"
+    )
+    assert listed == (
+        "teas.yaml\n"
+        "- keys: `teas`, `id`, `name`, `family`, `note`, `served_with`,"
+        " `steep_seconds`\n"
+        "- teas.id: `assam` (Night Shift)\n"
+        "- teas.family: `black`\n"
+        "- teas.served_with: `oat_biscuit`"
+    )
+
+
+def test_an_entry_under_a_key_has_that_key_as_its_identifier():
+    listed = _table('{"teas": {"T-1": {"name": "Assam", "shelf_id": "Top"}}}')
+    assert "- teas, the key of an entry: `T-1` (Assam)" in listed
+    assert "- teas.shelf_id: `Top`" in listed, "an id field's value, however spelt"
+    assert "- keys: `teas`, `name`, `shelf_id`" in listed
+
+
+def test_a_file_with_no_example_is_listed_and_a_broken_one_is_refused():
+    assert _table("") == "teas.yaml\n- the design gives no example data"
+    for broken in ("teas: [}", "just words"):
+        with pytest.raises(measures.UnreadableExample, match="teas.yaml"):
+            _table(broken)
 
 
 @pytest.mark.parametrize(
@@ -438,6 +578,82 @@ def test_the_pack_holds_every_question_and_names_no_route(finished, tmp_path):
         assert "<<" not in text
 
 
+def _second_pack(store: Store, tmp_path):
+    """The first run's pack, answered, and the pack of what it did not ask."""
+    pack, key, key_path = _pack(store, tmp_path)
+    _answer(pack, key, Arm.ROUTE_B)
+    first = (key_path, pack / "verdicts")
+    new_pack, new_key = tmp_path / "new", tmp_path / "new_key.json"
+    asyncio.run(judge_pack.write_pack(store, new_pack, new_key, 7, [first]))
+    return first, new_pack, new_key
+
+
+def test_a_second_pack_asks_only_what_has_no_verdict(finished, tmp_path):
+    first, pack, key_path = _second_pack(finished, tmp_path)
+    items = json.loads(key_path.read_text())["items"]
+    asked = sorted(
+        {
+            (e["kind"], *sorted(e["sides"].values() if "sides" in e else [e["arm"]]))
+            for e in items
+        }
+    )
+    assert asked == [
+        ("audit", "route_a2"),
+        ("audit", "route_c"),
+        ("richness", "route_a", "route_a2"),
+        ("richness", "route_a", "route_c"),
+        ("richness", "route_b", "route_c"),
+        ("richness", "route_c", "today"),
+    ]
+    assert len(items) == 12, "each question once a sample"
+    for path in pack.rglob("*.md"):
+        assert "route_" not in path.read_text()
+    _answer(pack, {"items": items}, Arm.ROUTE_C)
+    both = [first, (key_path, pack / "verdicts")]
+    with pytest.raises(RouteError, match="every question has a verdict"):
+        asyncio.run(
+            judge_pack.write_pack(finished, tmp_path / "x", tmp_path / "k", 1, both)
+        )
+
+
+def test_a_pack_with_a_verdict_missing_does_not_count_as_judged(finished, tmp_path):
+    pack, key, key_path = _pack(finished, tmp_path)
+    with pytest.raises(RouteError, match="no verdict"):
+        asyncio.run(
+            judge_pack.write_pack(
+                finished,
+                tmp_path / "new",
+                tmp_path / "new_key.json",
+                1,
+                [(key_path, pack / "verdicts")],
+            )
+        )
+
+
+def test_the_first_runs_pack_does_not_wait_for_the_new_arms(finished, tmp_path):
+    whole = _pack(finished, tmp_path, 7, "a")[1]
+    for cell in finished.cells():
+        for step in (Step.RECONCILED_BRIEF, Step.FIXED_ID_BRIEF):
+            finished.call_path(cell, step).unlink()
+    assert _pack(finished, tmp_path, 7, "b")[1] == whole
+
+
+def test_an_arm_the_first_key_left_out_is_not_listed_again(tmp_path):
+    def reply(prompt: str) -> str:
+        out = _reply(prompt)
+        plain = out.startswith('{"execution"') and "concept_decisions" not in out
+        return json.dumps({**DESIGN, "data_shapes": []}) if plain else out
+
+    store = Store(tmp_path / "out")
+    _run(store, FakeEndpoint(reply), samples=1)
+    first, _, key_path = _second_pack(store, tmp_path)
+    left_out = [json.loads(k.read_text())["left_out"] for k in (first[0], key_path)]
+    assert [[x["arm"] for x in part] for part in left_out] == [
+        ["today", "route_a"],
+        ["route_a2"],
+    ]
+
+
 def test_the_order_comes_from_the_seed(finished, tmp_path):
     first = _pack(finished, tmp_path, 7, "a")[1]
     assert first == _pack(finished, tmp_path, 7, "b")[1]
@@ -487,13 +703,31 @@ def _answer(pack, key, preferred: Arm) -> None:
 def test_the_tally_undoes_the_blind_order(finished, tmp_path):
     pack, key, key_path = _pack(finished, tmp_path)
     _answer(pack, key, Arm.ROUTE_B)
-    out = judge_pack.tally(key_path, pack / "verdicts")
+    out = judge_pack.tally([(key_path, pack / "verdicts")])
     assert "richness: route_b against today: 2 won, 0 lost, 0 level" in out
     assert "richness: route_a against route_b: 0 won, 2 lost, 0 level" in out
     assert "richness: route_a against today: 0 won, 0 lost, 2 level" in out
     assert "design: route_b against today: 2 won, 0 lost, 0 level" in out
     assert "today: 1.00 inconsistencies a sample" in out
     assert "route_a: 0.00 inconsistencies a sample" in out
+
+
+def test_the_tally_reads_several_packs_as_one(finished, tmp_path, capsys):
+    first, pack, key_path = _second_pack(finished, tmp_path)
+    _answer(pack, json.loads(key_path.read_text()), Arm.ROUTE_C)
+    argv = ["tally"]
+    for key, verdicts in (first, (key_path, pack / "verdicts")):
+        argv += ["--key", str(key), "--verdicts", str(verdicts)]
+    assert routes.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "richness: route_b against today: 2 won, 0 lost, 0 level" in out
+    assert "richness: route_c against route_b: 2 won, 0 lost, 0 level" in out
+    assert "richness: route_a2 against route_a: 0 won, 0 lost, 2 level" in out
+    assert "route_c: 0.00 inconsistencies a sample" in out
+    assert out.count("minus today, same sample: -1.00") == 4
+    assert routes.main(argv[:-2]) == 1, "a key without its verdicts"
+    with pytest.raises(RouteError, match="twice"):
+        judge_pack.tally([first, first])
 
 
 @pytest.mark.parametrize(
@@ -513,7 +747,7 @@ def test_the_tally_refuses_what_it_cannot_count(finished, tmp_path, spoil):
     pair = next(e["id"] for e in key["items"] if e["kind"] == "richness")
     spoil(pack / "verdicts", pair)
     with pytest.raises(RouteError):
-        judge_pack.tally(key_path, pack / "verdicts")
+        judge_pack.tally([(key_path, pack / "verdicts")])
 
 
 @pytest.mark.parametrize(
@@ -527,7 +761,7 @@ def test_an_audit_must_add_up(finished, tmp_path, places, count):
         json.dumps({"id": audit, "count": count, "places": places})
     )
     with pytest.raises(RouteError):
-        judge_pack.tally(key_path, pack / "verdicts")
+        judge_pack.tally([(key_path, pack / "verdicts")])
 
 
 def test_the_statistics():
@@ -551,5 +785,45 @@ def test_the_plan_counts_calls_and_scales_with_speed(capsys):
         argv += ["--objective", str(f), "--name", f.stem]
     assert routes.main(argv) == 0
     out = capsys.readouterr().out
-    assert "30 calls" in out and "NOT counted" in out
+    assert "42 calls" in out and "NOT counted" in out
     assert routes.main(argv[:-2]) == 1, "an objective without a name"
+
+
+def _plan(store: Store, capsys, *more: str, label: str = "m") -> str:
+    objective = store.root.parent / "tea.txt"
+    objective.write_text(OBJECTIVE)
+    argv = ["plan", "--objective", str(objective), "--name", "tea", "--samples", "2"]
+    argv += ["--write-tps", "30", "--out", str(store.root), "--label", label, *more]
+    assert routes.main(argv) == 0, capsys.readouterr().err
+    return capsys.readouterr().out
+
+
+def test_the_plan_prices_only_the_calls_a_run_would_make(finished, capsys):
+    for cell in finished.cells():
+        finished.call_path(cell, Step.RECONCILED_BRIEF).unlink()
+    finished.call_path(Cell("m", "tea", 1), Step.FIXED_ID_BRIEF).unlink()
+    out = _plan(finished, capsys)
+    assert "  3 calls, reading" in out
+    # The fake writes 30 tokens a call: the model's own saved briefs set the price.
+    assert "90 tokens written" in out
+    assert "  3 calls, reading" in out and "typical" not in out
+    assert "750 tokens written" in _plan(finished, capsys, "--brief-tokens", "250")
+    assert "  14 calls, reading" in _plan(finished, capsys, label="another")
+    assert finished.cells() == [Cell("m", "tea", 1), Cell("m", "tea", 2)]
+
+
+def test_the_plan_leaves_out_a_call_that_cannot_be_asked(tmp_path, capsys):
+    store, cell = _cell_with(tmp_path, data_shapes=[])
+    out = _plan(store, capsys, "--samples", "1")
+    assert "  0 calls, reading" in out and "cannot be asked" in out
+    # A design still to come may have data files: its briefs are counted.
+    store.call_path(cell, Step.CONCEPT_DESIGN).unlink()
+    assert "  2 calls, reading" in _plan(store, capsys, "--samples", "1")
+
+
+def test_the_plan_refuses_another_objective_and_half_a_place(finished, tmp_path):
+    other = tmp_path / "other.txt"
+    other.write_text("Something else.")
+    argv = ["plan", "--objective", str(other), "--name", "tea", "--write-tps", "30"]
+    assert routes.main([*argv, "--out", str(finished.root), "--label", "m"]) == 1
+    assert routes.main([*argv, "--out", str(finished.root)]) == 1
