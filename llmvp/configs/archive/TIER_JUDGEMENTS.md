@@ -8206,3 +8206,34 @@ It is the first artifact in the tier from a structural top phase: one build turn
 **What he asked for next:** "After the planned work, lets try fixing the temp floor to 1 since its artifact is weak in
 the exact direction I would expect temperature to aid." A second arm on the same config with
 `generation.temperature_floor: 1.0`; its expectation is registered in the entry that follows before it starts.
+
+---
+
+## 2026-12-30 — ARM (pending): Kimi K3.1 Pro on the split, routing lean 0.5, TEMPERATURE FLOOR 1.0, top phase structural — pre-registered expectation
+
+**The operator**: "After the planned work, lets try fixing the temp floor to 1 since its artifact is weak in the exact
+direction I would expect temperature to aid." Config `kimi-k3.1-pro-mix-d-split-lean05-t1`.
+
+**One variable.** The same served part, split, member set (5,874 experts), routing lean, mission, protocol and top
+phase as the arm of 2026-12-29, and the agent at the same commit (`759c0e76`) unless a merge is named in the result's
+entry. The first arm's steps ran at 0.0 to 0.7 (the design at 0.14, the goals at 0.4, the build at 0.28); with the
+floor every step samples at 1.0, which is what the model's maker fixes it at.
+
+**Pre-registered (written before launch, never revised):**
+- **The structural phase completes and the arm ends on its own, about 80 %.** What can stop it: a design or goals
+  answer that does not parse at 1.0, about 15 %; a generation the loop guard ends, about 10 %.
+- **At least one gate fails or one repair turn runs, about 40 %** (none did in the first arm). The build's files are
+  sampled at 1.0 where the first arm's were at 0.28.
+- **Wall time 17 to 24 hours if no repair runs, about 60 %;** longer with repairs, each of which is hours at this
+  speed.
+- **The artifact starts and takes a command, about 80 %; won in the smoke, about 60 %** (the first: both).
+- **In the direction the operator expects:** the smoke finds a weakness that is NEEDED to win, or fights with a
+  choice beyond attack, about 45 %; people with more than instructions to give, about 50 %. These are what the judges
+  of flights 49 and 50 charged the first artifact with.
+- **Against the first arm's artifact in a blind flight:** it takes Character, about 55 %; it loses Delivery, about
+  55 %; the overall is a coin.
+- **Risks named:** card 0 has under 500 MiB free at the peak in this shape and carries the desktop; the server of
+  the first arm aborted while shutting down (after staging).
+
+**What a result does:** the artifact is smoked and flown as every artifact is (the GUARDIAN first). A second artifact
+past the FRONTIER raises the row's tally; one that is not changes no tier.

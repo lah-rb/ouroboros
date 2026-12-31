@@ -1,0 +1,20 @@
+# KIMI K3.1 PRO ON THE RIG AND THE MAC WITH A TEMPERATURE FLOOR OF 1.0: kimi-k3.1-pro-mix-d-split-lean05 and nothing else changed.
+# The operator, 2026-12-30, after the first arm's artifact took tier 0 and its judges charged it the same way in two flights (people
+# who "recite tactics", fights that are "fixed arithmetic", a relic the game is won without): "After the planned work, lets try fixing
+# the temp floor to 1 since its artifact is weak in the exact direction I would expect temperature to aid."
+# WHY A FLOOR IS THE VARIABLE: Moonshot's own API fixes temperature 1.0 and top-p 0.95 for this model (kimi-k3.1-pro.yaml, SAMPLING),
+# and the first arm's flows asked for 0.0 to 0.7: the design was written at 0.14, the goals at 0.4, the build at 0.28. With the floor
+# every step samples at 1.0, the build's files included.
+extends: kimi-k3.1-pro-mix-d-split-lean05
+model:
+  name: "kimi-k3.1-pro-mix-d-split-lean05-t1"
+
+generation:
+  temperature_floor: 1.0  # every request under 1.0 is raised to it (core/session_manager.py, _global_temperature_floor)
+
+knowledge:
+  tokens_bin: "./data/kimi-k3.1-pro-mix-d-split-lean05-t1.tokens.bin"
+
+tier:
+  league: contemplator
+  status: not_yet_run
