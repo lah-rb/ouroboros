@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
@@ -445,6 +445,35 @@ class DirectiveReport(BaseModel):
 # ── Goals ─────────────────────────────────────────────────────────────
 
 
+#: The code pipeline's stages that file goals. A new stage adds itself here, which is
+#: also the record of who does. (The scraper's goals carry origins of their own and no
+#: ``filed``.)
+GoalOrigin = Literal[
+    "design",
+    "directive",
+    "quality_gate",
+    "polish_gate",
+    "test_gate",
+    "create_backfill",
+]
+
+
+class Filed(BaseModel):
+    """Who filed a goal, when, and from what. Written once, by the factory
+    (agent/goal_factory.py); read by goal admission (agent/goal_admission/view.py)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    by: GoalOrigin
+    at: str = Field(min_length=1)
+    #: The consumer round behind the goal (MissionState.polish_entries), also when the
+    #: directive planner filed it from that round's design question. 0: none was.
+    round: int = Field(default=0, ge=0)
+    #: The finding in the words it was reported in, where the goal's own sentence is a
+    #: rewording of it. Empty: the goal was filed from no finding, or states it itself.
+    finding: str = ""
+
+
 class GoalRecord(BaseModel):
     """A project goal — functional capability or structural deliverable.
 
@@ -573,6 +602,8 @@ class GoalRecord(BaseModel):
     # whether the description states a defect (agent/goal_wording.py).
     origin: str = "design"
     finding_signature: str = ""
+    # None: made before 2026-12-31, or not by the factory.
+    filed: Filed | None = Field(default=None, frozen=True)
     # Times a COMPLETED goal was reopened by its OWN `shape|` deterministic
     # signature — i.e. the program's behavior PASSED (goal completed) but the
     # shape-check keeps re-flagging it: a probable open-map / under-sampled-

@@ -21,6 +21,10 @@ consumer already enforces implicitly (the reopen path keys on
 sweeps branch on ``interaction_mode``). It makes the contract fail at
 CREATION time, loudly, instead of at consumption time, silently.
 
+Every goal made here says who filed it, when and from what (GoalRecord.filed):
+``round`` is the consumer round behind it, ``finding`` the finding in its own
+words where the goal's sentence rewords it.
+
 Phrasing is the creators' half of the bargain and cannot be enforced here:
 a goal description is read downstream as the TARGET STATE (diagnose renders
 it under "THE GOAL:"), so it must state what the product should do, never
@@ -45,10 +49,10 @@ off goals entirely.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_args
 
 from agent.loader import load_prompt_text
-from agent.persistence.models import GoalRecord
+from agent.persistence.models import Filed, GoalOrigin, GoalRecord, _now_iso
 
 # The field a model's reply carries a goal's pass description in, in every
 # reply that has one (the design derivation's goals, the directive planner's
@@ -95,18 +99,8 @@ def pass_criteria_of(entry: dict[str, Any]) -> str | None:
 
 
 # Origins code_core is allowed to mint. An unknown origin is far more likely
-# a typo than a new pipeline stage — new stages add themselves here, which is
-# also the audit trail of who creates goals.
-KNOWN_ORIGINS = frozenset(
-    {
-        "design",
-        "directive",
-        "quality_gate",
-        "polish_gate",
-        "test_gate",
-        "create_backfill",
-    }
-)
+# a typo than a new pipeline stage.
+KNOWN_ORIGINS = frozenset(get_args(GoalOrigin))
 
 # Origins whose goals are harvested from FINDINGS rather than planned.
 # Idempotency (don't re-file a finding), reopen (re-file one whose fix did
@@ -128,7 +122,7 @@ def _validate(description: str, origin: str, finding_signature: str) -> str:
         raise ValueError(
             f"unknown goal origin {origin!r} — code_core origins are "
             f"{sorted(KNOWN_ORIGINS)}; new pipeline stages register in "
-            f"agent/goal_factory.py"
+            f"GoalOrigin (agent/persistence/models.py)"
         )
     if origin in HARVEST_ORIGINS and not str(finding_signature or "").strip():
         raise ValueError(
@@ -137,6 +131,11 @@ def _validate(description: str, origin: str, finding_signature: str) -> str:
             f"reopen, or be seen by the coverage-equivalence check"
         )
     return text
+
+
+def _filed(origin: str, round: int, finding: str) -> Filed:
+    """The goal's provenance (GoalRecord.filed), stamped as it is made."""
+    return Filed(by=origin, at=_now_iso(), round=round, finding=finding.strip())
 
 
 def functional_goal(
@@ -151,6 +150,8 @@ def functional_goal(
     capability_absent: bool = False,
     pass_criteria: str = "",
     docs_remedy: bool = False,
+    round: int = 0,
+    finding: str = "",
 ) -> GoalRecord:
     """A user-facing behaviour to verify (or, capability_absent, to build).
 
@@ -174,6 +175,7 @@ def functional_goal(
         type="functional",
         status="incomplete",
         origin=origin,
+        filed=_filed(origin, round, finding),
         finding_signature=str(finding_signature or ""),
         interaction_mode=interaction_mode,
         associated_files=list(associated_files or []),
@@ -192,6 +194,8 @@ def quality_goal(
     associated_files: list[str] | None = None,
     repro_commands: list[str] | None = None,
     verification_evidence: str = "",
+    round: int = 0,
+    finding: str = "",
 ) -> GoalRecord:
     """A matter of feel, wording or polish — completes on patch, no interact
     re-test, so it never carries an interaction_mode."""
@@ -201,6 +205,7 @@ def quality_goal(
         type="quality",
         status="incomplete",
         origin=origin,
+        filed=_filed(origin, round, finding),
         finding_signature=str(finding_signature or ""),
         associated_files=list(associated_files or []),
         repro_commands=[str(c) for c in (repro_commands or []) if str(c).strip()],
@@ -214,6 +219,8 @@ def structural_goal(
     associated_files: list[str],
     origin: str = "design",
     finding_signature: str = "",
+    round: int = 0,
+    finding: str = "",
 ) -> GoalRecord:
     """A file/module deliverable. Files are REQUIRED: the structural gate,
     the sibling-constraint context and the fix-target resolution all key on
@@ -232,6 +239,7 @@ def structural_goal(
         type="structural",
         status="incomplete",
         origin=origin,
+        filed=_filed(origin, round, finding),
         finding_signature=str(finding_signature or ""),
         associated_files=files,
     )
