@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from agent.actions.mission_actions import (
-    _GATE_GOAL_REOPEN_CEILING,
+    _QUALITY_ROUND_EDITS,
     action_functional_sweep_next,
     action_quality_sweep_next,
 )
@@ -25,6 +25,7 @@ from agent.effects.mock import MockEffects
 from agent.models import FlowDefinition, FlowMeta, StepInput
 from agent.persistence.models import (
     DirectiveReport,
+    FailedAttempt,
     GoalRecord,
     MissionConfig,
     MissionState,
@@ -120,23 +121,40 @@ def test_a_quality_goal_is_patched_by_an_edit_that_landed():
     assert "patched" in out.observations
 
 
-@pytest.mark.parametrize("last", ["edit", "diagnosis"])
-def test_rounds_that_keep_failing_are_left_to_the_gate(last):
-    """The bound the gate's own findings have: past it the goal closes, not
-    as patched, and the gate reports it again if it stands."""
+def test_edits_that_keep_failing_are_left_to_the_gate():
+    """Past the bound the round ends: the goal closes, not as patched, and
+    the gate reports it again if it stands. A reopened goal has its edits
+    back, whatever attempts it still holds."""
     goal = _goal("quality")
     mission = _mission(goal)
-    for n in range(1, _GATE_GOAL_REOPEN_CEILING + 1):
+    for n in range(1, _QUALITY_ROUND_EDITS + 1):
         assert goal.status == "incomplete", n
         goal.reports += [_DIAGNOSIS, _edit("failed", [])]
         out = _run(action_quality_sweep_next, mission)
-    assert len(goal.failed_attempts) == _GATE_GOAL_REOPEN_CEILING
-    if last == "diagnosis":  # the last failed edit came with its diagnosis
-        goal.status = "incomplete"
-        goal.reports.append(_DIAGNOSIS)
-        out = _run(action_quality_sweep_next, mission)
+    assert len(goal.failed_attempts) == _QUALITY_ROUND_EDITS
     assert goal.status == "complete" and "patched" not in out.observations
     assert "dispatch_config" not in out.context_updates
+
+    goal.status = "incomplete"
+    goal.reports = [_DIAGNOSIS]
+    out = _run(action_quality_sweep_next, mission)
+    assert out.context_updates["dispatch_config"]["flow"] == "file_ops"
+
+
+def test_edits_diagnosed_in_their_own_dispatch_count_in_the_round():
+    """They come back as a diagnosis alone, which names the edit it is about."""
+    goal = _goal("quality")
+    mission = _mission(goal)
+    failed = FailedAttempt(
+        target_file="engine.py", flow="file_ops", reason="lint", diagnosis_summary=""
+    )
+    nested = _DIAGNOSIS.model_copy(update={"failed_edit": failed})
+    for _ in range(_QUALITY_ROUND_EDITS):
+        assert goal.status == "incomplete"
+        goal.reports.append(nested)
+        goal.failed_attempts.append(failed)  # as attach_directive_report does
+        out = _run(action_quality_sweep_next, mission)
+    assert goal.status == "complete" and "patched" not in out.observations
 
 
 def test_a_functional_goal_is_not_retested_after_an_edit_that_wrote_nothing():

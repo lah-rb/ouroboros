@@ -17,7 +17,10 @@ import json
 import pytest
 
 import agent.loop as loop
-from agent.actions.mission_actions import _GATE_GOAL_REOPEN_CEILING
+from agent.actions.mission_actions import (
+    _GATE_GOAL_REOPEN_CEILING,
+    _QUALITY_ROUND_EDITS,
+)
 from agent.effects.mock import MockEffects
 from agent.errors import MissionParked
 from agent.models import FlowDefinition, FlowResult, StepOutput
@@ -235,3 +238,21 @@ def test_the_count_starts_at_the_last_pass(monkeypatch, tmp_path):
     after = run.log[run.log.index("gate passes") :]
     assert after.count("gate fails") == 1 + REOPENS + 1
     assert run.ended == "completed"
+
+
+@pytest.mark.parametrize("other_goals", [False, True], ids=["alone", "among others"])
+def test_every_round_the_limit_allows_is_diagnosed_and_edited(
+    monkeypatch, tmp_path, other_goals
+):
+    run = Run(monkeypatch, tmp_path, gate=[], other_goals=other_goals)
+    rounds = ["gate fails", "diagnosis", "edit"] * (1 + REOPENS)
+    assert run.log == [*rounds, "gate fails"]
+
+
+def test_edits_that_fail_inside_a_round_do_not_spend_the_reopens(monkeypatch, tmp_path):
+    run = Run(monkeypatch, tmp_path, gate=[], edits_land=False)
+    assert run.log.count("gate fails") == 1 + REOPENS + 1
+    edits = run.log.count("edit")
+    assert edits == run.log.count("diagnosis") == (1 + REOPENS) * _QUALITY_ROUND_EDITS
+    (warning,) = run.mission.pending_warnings
+    assert f"has failed {run.log.count('gate fails')} times" in warning.evidence
