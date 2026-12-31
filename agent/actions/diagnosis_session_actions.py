@@ -2459,7 +2459,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
         played = [_play_test_line(r) for r in _streak_play_tests(goal)]
         behaviour_held = bool(played) and all(ok for ok, _line in played)
         evidence = (
-            f"Goal (functional): {goal.description.strip()}\n\n"
+            f"Goal ({goal.type}): {goal.description.strip()}\n\n"
             f"This goal has now been re-verified {streak} consecutive times "
             f"with no code change in between: each diagnosis certified the "
             f"code correct (a retest verdict).\n"
@@ -2554,7 +2554,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
         for a in (getattr(goal, "failed_attempts", None) or [])
     ]
     evidence = (
-        f"Goal (functional): {goal.description.strip()}\n"
+        f"Goal ({goal.type}): {goal.description.strip()}\n"
         f"This goal has failed {attempts} fix attempts. "
         f"Escalation #{goal.escalation_count} for this goal.\n"
     )
@@ -2562,10 +2562,18 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
         evidence += f"Latest observed failure: {headline}\n"
     if attempt_lines:
         evidence += "Prior fix attempts:\n" + "\n".join(attempt_lines)
-    expected = (
-        f"A behavioural test session can observe this working: "
-        f"{goal.statement().strip()}"
-    )
+    # What settles the goal: a play test shows a functional one working; no
+    # play test looks at a quality finding, the gate that filed it does.
+    if goal.type == "functional":
+        expected = (
+            f"A behavioural test session can observe this working: "
+            f"{goal.statement().strip()}"
+        )
+    else:
+        expected = (
+            f"The finding no longer stands when the quality gate looks again: "
+            f"{goal.statement().strip()}"
+        )
     return StepOutput(
         result={"should_search": True},
         observations=(
