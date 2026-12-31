@@ -108,6 +108,7 @@ from agent.fsio import atomic_write_json
 from agent.mission_config import SURVEY_WORDS, parse_duration
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root, runs_root
 from agent.persistence.manager import mission_path
+from agent.persistence.models import PARKED_NOTE, OperatorWarningTag
 from agent.tier import inspection
 from agent.tier.inspection import (
     JUDGEMENTS,
@@ -549,6 +550,20 @@ def mission_state(work: Path) -> tuple[str, int]:
     )
 
 
+def gate_faults(work: Path) -> dict[str, str]:
+    """note id -> cause, oldest first, of every time this workspace's mission
+    parked itself on a fault only the operator can cure (a ``gate_blocked``
+    note, written by action_park_on_gate_fault). On one line each."""
+    tag: OperatorWarningTag = "gate_blocked"
+    return {
+        str(n.get("id")): " ".join(
+            str(n.get("content") or "").removeprefix(PARKED_NOTE).split()
+        )
+        for n in _mission_doc(work).get("notes") or []
+        if tag in (n.get("tags") or [])
+    }
+
+
 def mission_id(work: Path) -> str:
     """The mission this workspace currently holds; "" if unreadable."""
     doc = _mission_doc(work)
@@ -885,6 +900,7 @@ _ENDINGS = {
     "jammed": "then the runner stopped it: the jam bound",
     "skipped": "then the operator abandoned it (skip)",
     "paused": "then the operator paused it",
+    "parked": "then its mission parked itself",
 }
 
 
@@ -1008,6 +1024,9 @@ class ArmResult:
       completed                 it ended on its own: the mission completed, the
                                 contemplator cycle cap parked it, or the agent
                                 exited
+      parked                    the mission parked itself on a fault only the
+                                operator can cure (``detail`` names it): its
+                                work is not finished and no budget ended it
       stopped_after_inspection  the operator answered an inspection with
                                 `tier judge stop` (``judgements`` names who)
       jammed                    the jam bound stopped it (inspection.py)
@@ -1016,6 +1035,10 @@ class ArmResult:
       unsupported | create_failed | resume_lost   it never ran (``detail``)
       workspace_held            nor did this: its label's last workspace holds a
                                 mission `mission clean` refuses to archive
+
+    Rows written before 2026-12-30 read ``completed`` for a ``parked`` arm;
+    they are records and are not rewritten (the arm's `.agent` copy has the
+    ``gate_blocked`` note).
 
     Rows written before 2026-12-12 may read ``wall_killed``: under the hard
     wall the runner killed an arm that had not parked 10 minutes past its
@@ -1479,17 +1502,26 @@ class TierRun:
         ]
 
     def _stage(
-        self, work: Path, slot: int, config: str, minutes: int, machines: list
+        self,
+        work: Path,
+        slot: int,
+        config: str,
+        minutes: int,
+        machines: list,
+        *,
+        parked: str = "",
     ) -> Optional[str]:
         """Strip, blind-scan, and copy somewhere /tmp cannot eat — immediately,
         so judging can begin while the next arm boots. The directory is an index,
         never the model name, and the map lives outside the staged tree.
 
         `slot` comes from _slot_for, NOT the loop index — see its docstring.
+        `parked` is the fault the arm's mission parked itself on, for the
+        manifest rows.
         """
         if not self._authored(work):
             self.log("  no authored files — nothing to stage (tier 3 candidate)")
-            self._manifest("-", config, "NO_ARTIFACT", minutes, machines)
+            self._manifest("-", config, "NO_ARTIFACT", minutes, machines, parked=parked)
             return None
         dest = self.base / "staged" / f"arm{slot:02d}"
         replacing = dest.is_dir()
@@ -1522,7 +1554,9 @@ class TierRun:
             ).returncode
         if rc != 0:
             self.log(f"  STAGE FAILED — see {slog}")
-            self._manifest("-", config, "STAGE_FAILED", minutes, machines)
+            self._manifest(
+                "-", config, "STAGE_FAILED", minutes, machines, parked=parked
+            )
             return None
         (dest / "KEY.json").unlink(
             missing_ok=True
@@ -1568,14 +1602,25 @@ class TierRun:
             ),
             minutes,
             machines,
+            parked=parked,
         )
         return str(dest)
 
     def _manifest(
-        self, dest: str, config: str, status: str, minutes: int, machines: list
+        self,
+        dest: str,
+        config: str,
+        status: str,
+        minutes: int,
+        machines: list,
+        *,
+        parked: str = "",
     ) -> None:
         """One MANIFEST row: where the artifact went, the arm, the batch's run
-        date, the arm's minutes and machines, and the status (always last)."""
+        date, the arm's minutes and machines, and the status (always last),
+        with the fault the arm's mission parked itself on, if one did."""
+        if parked:
+            status = f"{status}; parked: {parked}"
         with open(self.base / "MANIFEST.txt", "a") as fh:
             fh.write(
                 f"{dest}  {config}  {self.run_date or '-'}  {minutes}min  "
@@ -2059,6 +2104,8 @@ class TierRun:
                 + ")"
             )
 
+        # What the mission parked on in an earlier leg is not how this one ends.
+        old_faults = gate_faults(work)
         env = {**os.environ, "OURO_LLMVP": ENDPOINT}
         # No --max-wall-clock: the agent would park itself at the wall, and the
         # wall is an inspection point, not the arm's end (TIER_RUBRIC v2 §2).
@@ -2117,15 +2164,25 @@ class TierRun:
             )
 
         res = self._tally(config, work, rlog, int(elapsed_s / 60))
-        res.status = ended_by or (
-            "skipped" if control in ("skip", "force-stop") else "completed"
-        )
+        fault = ""
+        if ended_by:
+            res.status = ended_by
+        elif control in ("skip", "force-stop"):
+            res.status = "skipped"
+        elif mission_state(work)[0] == "paused" and (
+            new := [c for i, c in gate_faults(work).items() if i not in old_faults]
+        ):
+            res.status, fault = "parked", new[-1]
+        else:
+            res.status = "completed"
         res.wall = wall
         res.inspections = watch.inspections
         res.judgements = watch.judgements
         res.machines = watch.machines
         res.served = watch.served
-        res.detail = _past_wall_record(watch, res.status)
+        res.detail = "; ".join(
+            filter(None, [_past_wall_record(watch, res.status), fault])
+        )
         res.league = league
         res.cycles = cycles_consumed(work)
         rate = (res.cycles / (res.minutes / 60)) if res.minutes else 0.0
@@ -2135,6 +2192,8 @@ class TierRun:
             f"{'leans=' + str(res.leans) + ' ' if res.leans else ''}"
             f"| {res.cycles} cyc ({rate:.1f} cyc/h) | {res.goals}"
         )
+        if fault:
+            self.log(f"  !! PARKED ON A FAULT — {fault}")
         if (
             league == "contemplator"
             and res.cycles < self.cyc_cap
@@ -2152,7 +2211,12 @@ class TierRun:
                 f"--arm {config}"
             )
         res.staged = self._stage(
-            work, self._slot_for(idx, config), config, res.minutes, res.machines
+            work,
+            self._slot_for(idx, config),
+            config,
+            res.minutes,
+            res.machines,
+            parked=fault,
         )
         self._snapshot_agent(work, config)
         return res, control

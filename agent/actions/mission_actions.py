@@ -1012,7 +1012,7 @@ async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
     Context: mission; optional subflow_error, gate_failure_reason.
     Params: gate (the gate flow, or the sweep, that says so).
     """
-    from agent.persistence.models import NoteRecord
+    from agent.persistence.models import PARKED_NOTE, NoteRecord
 
     effects = step_input.effects
     mission = step_input.context["mission"]
@@ -1031,7 +1031,7 @@ async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
             mission.notes = fresh.notes
     mission.notes.append(
         NoteRecord(
-            content=f"The mission is parked and is not complete. {message}",
+            content=f"{PARKED_NOTE}{message}",
             category="failure_analysis",
             tags=[_GATE_BLOCKED_TAG, gate],
             source_flow=step_input.meta.flow_name,

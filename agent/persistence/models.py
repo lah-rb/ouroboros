@@ -860,6 +860,8 @@ OperatorWarningTag = Literal[
     "token_limit", "polish_triage", "contested_goals", "gate_blocked"
 ]
 OPERATOR_WARNING_TAGS: tuple[str, ...] = get_args(OperatorWarningTag)
+#: How a ``gate_blocked`` note opens; the cause follows.
+PARKED_NOTE = "The mission is parked and is not complete. "
 
 
 class ReopenEvent(BaseModel):

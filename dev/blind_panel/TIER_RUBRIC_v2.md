@@ -321,6 +321,9 @@ inspection and report for judgement."*
   prompt looks the same.
 - **The record.** Every arm's result says how it ended: `completed` (it ended
   on its own — the mission completed, or the contemplator cap parked it),
+  `parked` (since 2026-12-30: the mission parked itself on a fault only the
+  operator can cure, which the row and its manifest line name; such an arm read
+  `completed` before),
   `stopped_after_inspection`, `jammed`, or `skipped` (abandoned with `tier
   skip`), and carries every inspection and every answer with who gave it.
 
