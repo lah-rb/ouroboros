@@ -45,8 +45,7 @@ sections:
             "seed_queries": ["interfacial degradation perovskite solar cell", "interface ion migration halide perovskite"],
             "coverage_target": 10
           }
-        ],
-        "notes": "one line on the decomposition rationale"
+        ]
       }
       ```
 

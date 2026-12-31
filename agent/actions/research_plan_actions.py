@@ -30,7 +30,7 @@ async def action_parse_and_store_research_plan(step_input: StepInput) -> StepOut
     """Parse the plan JSON into mission.research_plan.
 
     Expected LLM shape: {"aspects": [{name, description, seed_queries,
-    coverage_target}], "notes": "..."} — AspectSpec.from_llm_dict
+    coverage_target}]} — AspectSpec.from_llm_dict
     tolerates field-name drift; nameless aspects are dropped.
 
     Context: mission, inference_response
@@ -80,7 +80,6 @@ async def action_parse_and_store_research_plan(step_input: StepInput) -> StepOut
     mission.research_plan = ResearchPlanState(
         abstract=str(getattr(mission, "objective", "") or ""),
         aspects=aspects,
-        notes=str(parsed.get("notes") or ""),
     )
     if effects:
         await effects.save_mission(mission)

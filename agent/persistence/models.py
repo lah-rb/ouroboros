@@ -1624,7 +1624,6 @@ class ResearchPlanState(BaseModel):
 
     abstract: str = ""
     aspects: list[AspectSpec] = Field(default_factory=list)
-    notes: str = ""
 
 
 class TaskState(BaseModel):

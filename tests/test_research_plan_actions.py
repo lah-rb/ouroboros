@@ -59,7 +59,6 @@ async def test_plan_parse_and_goal_derivation_idempotent():
                 {"aspect": "phase stability"},  # drifted field names
                 {"description": "nameless — dropped"},
             ],
-            "notes": "n",
         }
     )
     out = await action_parse_and_store_research_plan(

@@ -84,7 +84,6 @@ _PLAN_JSON = json.dumps(
                 "coverage_target": 1,
             }
         ],
-        "notes": "single-aspect smoke",
     }
 )
 

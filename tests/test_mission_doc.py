@@ -111,7 +111,7 @@ def _corpus_mission(tmp_path) -> MissionState:
                           for i in range(50)],
         workspace_ledger=[WorkspaceLedgerEntry(kind="check", status="success")],
         observed_transient_files=["save.json"],
-        research_plan=ResearchPlanState(abstract="a", notes="n",
+        research_plan=ResearchPlanState(abstract="a",
                                         aspects=[AspectSpec(name="libs", seed_queries=["q"])]),
         cycles_consumed=1641, completed_at_phase="milestone", regression_dirty=True,
         reopen_count=2, pending_return={"last_goal_id": "g"},
