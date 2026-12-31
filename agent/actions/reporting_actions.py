@@ -885,11 +885,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
             # it. The coarse environment_verified flag says "ran once"; the
             # ledger says WHAT happened, per cycle, success or failure.
             if hasattr(mission, "add_ledger_entry"):
-                from agent.trace import get_step_context
-
-                sc = get_step_context() or {}
                 mission.add_ledger_entry(
-                    cycle=int(sc.get("cycle", 0) or 0),
                     kind="provision",
                     description=str(
                         report_data.get("summary") or "project environment setup"

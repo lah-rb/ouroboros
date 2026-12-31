@@ -67,28 +67,26 @@ def _si(effects=None, inputs=None, **ctx) -> StepInput:
 def test_add_ledger_entry_dedupes_and_caps():
     m = _mission()
     assert m.add_ledger_entry(
-        cycle=0, kind="provision", description="pip install x", status="success"
+        kind="provision", description="pip install x", status="success"
     )
     # Re-reporting the same successful provision: deduped.
     assert not m.add_ledger_entry(
-        cycle=1, kind="provision", description="pip install x", status="success"
+        kind="provision", description="pip install x", status="success"
     )
     # A FAILED retry of a known entry still records.
     assert m.add_ledger_entry(
-        cycle=2, kind="provision", description="pip install x", status="failed"
+        kind="provision", description="pip install x", status="failed"
     )
     # dedupe=False (per-cycle narrative) always appends.
     assert m.add_ledger_entry(
-        cycle=3, kind="session", description="n", status="attempt", dedupe=False
+        kind="session", description="n", status="attempt", dedupe=False
     )
     assert m.add_ledger_entry(
-        cycle=4, kind="session", description="n", status="attempt", dedupe=False
+        kind="session", description="n", status="attempt", dedupe=False
     )
     # Cap at 60, most recent kept.
     for i in range(70):
-        m.add_ledger_entry(
-            cycle=i, kind="provision", description=f"e{i}", status="success"
-        )
+        m.add_ledger_entry(kind="provision", description=f"e{i}", status="success")
     assert len(m.workspace_ledger) == 60
 
 
@@ -129,7 +127,7 @@ def test_setup_projection_renders_ledger_block():
 
     m = _mission()
     m.add_ledger_entry(
-        cycle=0, kind="provision", description="pip install rich", status="success"
+        kind="provision", description="pip install rich", status="success"
     )
     ctx = MATERIALIZER_REGISTRY["project_setup_context"](m, {})
     assert "pip install rich" in ctx["workspace_ledger_block"]
@@ -563,7 +561,7 @@ async def test_diagnose_seed_surfaces_ledger_and_findings():
     goal.search_findings = "- http://x\n  use pty not pipes for interactive apps"
     m = _mission([goal])
     m.add_ledger_entry(
-        cycle=0, kind="provision", description="pip install rich", status="success"
+        kind="provision", description="pip install rich", status="success"
     )
     fx = MockEffects(mission=m)
     out = await action_start_diagnosis_session(

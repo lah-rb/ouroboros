@@ -22,7 +22,6 @@ from agent.markdown_fence import extract_fenced_blocks
 from agent.actions.check_result import check_result
 from agent.models import StepInput, StepOutput
 from agent.effects.protocol import command_output
-from agent.trace import get_step_context
 
 
 def _record_workspace_ledger(
@@ -32,13 +31,11 @@ def _record_workspace_ledger(
 
     Deterministic provision entries from ``setup_results`` (one per setup action
     that did something) plus one coarse per-cycle ``session`` entry from the
-    judge. Entries carry the running cycle from the trace step context, as
-    code_core's project_ops recording does. Dedupe + the 60-entry bound live in
+    judge. Dedupe + the 60-entry bound live in
     MissionState.add_ledger_entry.
     """
     if getattr(mission, "workspace_ledger", None) is None:
         return  # old state — nothing to record onto
-    cycle = int((get_step_context() or {}).get("cycle", 0) or 0)
     for r in step_input.context.get("setup_results") or []:
         status = (
             "success"
@@ -46,14 +43,12 @@ def _record_workspace_ledger(
             else ("skipped" if r.get("skipped") else "failed")
         )
         mission.add_ledger_entry(
-            cycle=cycle,
             kind="provision",
             description=str(r.get("name", "")),
             status=status,
         )
     if session_desc:
         mission.add_ledger_entry(
-            cycle=cycle,
             kind="session",
             description=session_desc,
             status=session_status,

@@ -935,7 +935,6 @@ class FailedAttempt(BaseModel):
     pre_headline: str = (
         ""  # headline from the interact that triggered this attempt's diagnose cycle — captures the test's state *before* the patch, enabling before/after comparison when the fix doesn't hold
     )
-    timestamp: str = Field(default_factory=_now_iso)
 
 
 # ── Notes ─────────────────────────────────────────────────────────────
@@ -1117,7 +1116,6 @@ class NoteRecord(BaseModel):
     other durable information that should inform future tasks.
     """
 
-    id: str = Field(default_factory=lambda: _new_id()[:8])
     content: str
     # task_learning / dependency_identified PRUNED 2026-08-02: zero writers,
     # zero archived uses (audited). The coercion validator below maps any
@@ -1200,7 +1198,6 @@ class WarningRecord(BaseModel):
     # the first bad record.
     status: Literal["pending", "dispatched", "abandoned"] = "pending"
     attempts: int = 0
-    timestamp: str = Field(default_factory=_now_iso)
 
     @field_validator("status", mode="before")
     @classmethod
@@ -1584,12 +1581,9 @@ class WorkspaceLedgerEntry(BaseModel):
     of DispatchRecord; project_ops_workspace_ledger renders a rolling window into
     plan_provision / plan_charter."""
 
-    cycle: int = 0
     kind: str = ""  # "provision" | "session" | "check"
     description: str = ""  # e.g. "installed datasets transformers"
     status: str = ""  # "success" | "failed" | "partial" | "skipped"
-    details: dict = Field(default_factory=dict)
-    timestamp: str = Field(default_factory=_now_iso)
 
 
 # ── Mission State ─────────────────────────────────────────────────────
@@ -1843,11 +1837,9 @@ class MissionState(BaseModel):
     def add_ledger_entry(
         self,
         *,
-        cycle: int,
         kind: str,
         description: str,
         status: str,
-        details: dict | None = None,
         dedupe: bool = True,
     ) -> bool:
         """Append a durable workspace effect to the ledger, deduped and capped.
@@ -1873,11 +1865,9 @@ class MissionState(BaseModel):
             return False
         self.workspace_ledger.append(
             WorkspaceLedgerEntry(
-                cycle=cycle,
                 kind=kind,
                 description=description,
                 status=status,
-                details=details or {},
             )
         )
         if len(self.workspace_ledger) > 60:
@@ -1957,7 +1947,6 @@ class MissionState(BaseModel):
         existing.status = "pending"
         # The latest sighting is the current evidence.
         existing.evidence = evidence or existing.evidence
-        existing.timestamp = _now_iso()
         return True
 
     def next_pending_warning(self) -> "WarningRecord | None":

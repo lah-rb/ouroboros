@@ -32,7 +32,6 @@ def _step(ctx):
 def test_harvests_setup_results_and_session_entry():
     m = _mission()
     ctx = {
-        "cycle": 0,
         "setup_results": [
             {"name": "datasets transformers", "passed": True},
             {"name": "torch", "passed": False},
@@ -50,12 +49,8 @@ def test_harvests_setup_results_and_session_entry():
 def test_successful_provision_is_deduped_across_cycles():
     m = _mission()
     ok = {"setup_results": [{"name": "datasets", "passed": True}]}
-    _record_workspace_ledger(
-        m, _step({**ok, "cycle": 0}), session_status="attempt", session_desc=""
-    )
-    _record_workspace_ledger(
-        m, _step({**ok, "cycle": 1}), session_status="attempt", session_desc=""
-    )
+    _record_workspace_ledger(m, _step(ok), session_status="attempt", session_desc="")
+    _record_workspace_ledger(m, _step(ok), session_status="attempt", session_desc="")
     provisions = [e for e in m.workspace_ledger if e.kind == "provision"]
     assert len(provisions) == 1, "a re-reported successful provision must not duplicate"
 
@@ -63,12 +58,8 @@ def test_successful_provision_is_deduped_across_cycles():
 def test_failed_provision_is_recorded_each_time():
     m = _mission()
     bad = {"setup_results": [{"name": "torch", "passed": False}]}
-    _record_workspace_ledger(
-        m, _step({**bad, "cycle": 0}), session_status="attempt", session_desc=""
-    )
-    _record_workspace_ledger(
-        m, _step({**bad, "cycle": 1}), session_status="attempt", session_desc=""
-    )
+    _record_workspace_ledger(m, _step(bad), session_status="attempt", session_desc="")
+    _record_workspace_ledger(m, _step(bad), session_status="attempt", session_desc="")
     fails = [
         e for e in m.workspace_ledger if e.kind == "provision" and e.status == "failed"
     ]
@@ -91,7 +82,7 @@ def test_formatter_renders_window_and_empty():
     m = _mission()
     _record_workspace_ledger(
         m,
-        _step({"cycle": 0, "setup_results": [{"name": "datasets", "passed": True}]}),
+        _step({"setup_results": [{"name": "datasets", "passed": True}]}),
         session_status="attempt",
         session_desc="downloaded tokenizer",
     )
@@ -101,14 +92,12 @@ def test_formatter_renders_window_and_empty():
 
 
 @pytest.mark.asyncio
-async def test_the_decide_step_books_provision_on_the_running_cycle():
+async def test_the_decide_step_books_provision():
     """Through the runtime's context filter: ops_task's decide step receives
-    run_provision's setup_results, and entries carry the loop's cycle (the
-    trace step context; no flow has a `cycle` context key)."""
+    run_provision's setup_results."""
     from agent.actions.operations_actions import action_judge_task_completion
     from agent.models import FlowDefinition
     from agent.runtime import _build_step_input
-    from agent.trace import step_context
 
     compiled = json.loads(
         (Path(__file__).resolve().parents[1] / "flows" / "compiled.json").read_text()
@@ -120,11 +109,9 @@ async def test_the_decide_step_books_provision_on_the_running_cycle():
         "inference_response": json.dumps({"task_complete": False, "feedback": "x"}),
         "setup_results": [{"name": "pip install torch", "passed": True}],
     }
-    with step_context("m1", 7, "ops_task", "decide"):
-        si = _build_step_input(
-            flow_def.steps["decide"], "decide", flow_def, accumulator, {}
-        )
-        await action_judge_task_completion(si)
-    booked = {(e.kind, e.description, e.cycle) for e in m.workspace_ledger}
-    assert ("provision", "pip install torch", 7) in booked
-    assert {e.cycle for e in m.workspace_ledger} == {7}
+    si = _build_step_input(
+        flow_def.steps["decide"], "decide", flow_def, accumulator, {}
+    )
+    await action_judge_task_completion(si)
+    booked = {(e.kind, e.description) for e in m.workspace_ledger}
+    assert ("provision", "pip install torch") in booked

@@ -109,7 +109,7 @@ def _corpus_mission(tmp_path) -> MissionState:
         pending_warnings=[WarningRecord(kind="unaccounted_runtime_file", subject="save.json")],
         dispatch_history=[DispatchRecord(cycle=i, flow="curate_drain", goal_id=goals[0].id)
                           for i in range(50)],
-        workspace_ledger=[WorkspaceLedgerEntry(cycle=1, kind="check", status="success")],
+        workspace_ledger=[WorkspaceLedgerEntry(kind="check", status="success")],
         observed_transient_files=["save.json"],
         research_plan=ResearchPlanState(abstract="a", notes="n",
                                         aspects=[AspectSpec(name="libs", seed_queries=["q"])]),
