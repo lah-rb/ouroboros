@@ -1,0 +1,98 @@
+# Prompt template: goal_admission/nominate
+#
+# The first turn of goal admission (agent/goal_admission/step.py): the model reads the
+# headline of every goal the mission has and names those a proposal has to be compared
+# with. The second turn (decide.yaml) shows it those in full.
+#
+# The examples are a unit converter's. Examples from the domain of a real mission would
+# prime the comparison they teach.
+#
+# Pre-computed context (agent/goal_admission/view.py):
+#   proposal   what is proposed, by whom, with its pass description
+#   goals      every goal, a line each; those that cannot be named are set apart
+#   refusal    set when this is asked again: what was wrong with the previous reply
+
+id: goal_admission/nominate
+description: "Name the existing goals a proposed goal has to be compared with"
+
+sections:
+- id: system_role
+  content: |
+    You are the goal admission module of an automated software pipeline. Your output is
+    parsed. A project already has goals, and a new one is proposed. Before it is filed,
+    it is compared with the goals the project has.
+  cache: true
+- id: instructions
+  content: |
+    Read the proposal, then read the whole list of goals, and name every goal the
+    proposal has to be compared with. The next step reads those goals in full and
+    decides; a goal you leave out is not looked at again.
+
+    Name a goal when any of these holds:
+    - it asks for the same behaviour, in other words or in another place;
+    - it is about the same moment of using the program, or the same answer the program
+      gives, and asks for more or for less of it;
+    - it asks for the opposite;
+    - the proposal reads as a complaint about something that goal had built.
+
+    Compare what a user would see, not the wording. The same behaviour is often written
+    once as a wish and once as a defect. A goal that is complete counts as much as an
+    open one: it still says what the program must do.
+
+    A list line that starts with FIXED names a defect that is gone. The goal requires
+    that it stays gone.
+
+    When nothing is close, name the goal that comes nearest all the same. Naming a goal
+    does not say that it covers the proposal.
+  cache: true
+- id: output_format
+  content: |
+    Respond with ONLY a fenced JSON object: "candidates", a list of goal ids copied from
+    the list, the closest first.
+
+    The examples are for a unit converter, whose list held
+    g-4c "`convert 5 mi km` prints the result with its unit",
+    g-9a "FIXED, and must not return: `rates` prints nothing" and
+    g-e1 "the history shows the last conversions".
+
+    ✅ CORRECT, for the proposal "the answer also states the rate it used":
+    ```json
+    {"candidates": ["g-4c", "g-9a"]}
+    ```
+    Both goals concern what the program tells about a rate or an answer.
+
+    ✅ CORRECT, for the proposal "a wrong unit name gets a suggestion":
+    ```json
+    {"candidates": ["g-4c"]}
+    ```
+    Nothing in the list is about wrong names. The nearest goal is named all the same.
+
+    ❌ WRONG, nothing is named:
+    ```json
+    {"candidates": []}
+    ```
+
+    ❌ WRONG, a verdict, which belongs to the next step:
+    ```json
+    {"candidates": ["g-4c"], "verdict": "same"}
+    ```
+  cache: true
+- id: proposal
+  content: |
+    ## The proposal
+    {context.proposal}
+- id: goals
+  content: |
+    ## The goals the project has
+    {context.goals}
+- id: refusal
+  when: context.refusal
+  content: |
+    ---YOUR PREVIOUS REPLY---
+    Your previous reply to this request could not be used: {context.refusal}. Reply
+    again in full.
+    ---END PREVIOUS REPLY---
+- id: output_reminder
+  content: |
+    ---
+    Now respond with ONLY the fenced JSON object.

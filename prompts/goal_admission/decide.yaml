@@ -1,0 +1,156 @@
+# Prompt template: goal_admission/decide
+#
+# The second turn of goal admission (agent/goal_admission/step.py): the model reads the
+# goals it named in full and says what the proposal is to them. The reply's schema, and
+# what each verdict obliges the pipeline to do, are in agent/goal_admission/contract.py.
+#
+# "difference" comes first in the reply because it is the test: the planner that this
+# step checks could argue any repeat into being new ("we can phrase capabilities as new
+# refinements", 2026-12-28) as long as it was asked for a label and not for what a
+# tester would see.
+#
+# The examples are a unit converter's, for the reason given in nominate.yaml.
+#
+# Pre-computed context (agent/goal_admission/view.py):
+#   proposal    what is proposed, by whom, with its pass description
+#   evidence    a probe's output, or the person's session and what they typed in it
+#   candidates  the named goals in full: what each requires, where it came from, what
+#               was changed for it, its latest result
+#   refusal     set when this is asked again: what was wrong with the previous reply
+
+id: goal_admission/decide
+description: "Decide what a proposed goal is to the goals it was compared with"
+
+sections:
+- id: system_role
+  content: |
+    You are the goal admission module of an automated software pipeline. Your output is
+    parsed, and it decides what becomes work. A new goal is proposed for a project. You
+    are given the goals closest to it, in full, and you decide what the proposal is to
+    them.
+  cache: true
+- id: instructions
+  content: |
+    Take the goal closest to the proposal. Imagine a program that already does
+    everything that goal requires. A tester sits down at it with the proposal in hand.
+    What would they still find missing or different? Say it as what they type and what
+    they see. This is your "difference", and it decides the verdict:
+
+    "same": they would find nothing missing. The proposal asks for what the goal already
+    requires, in other words, for one case of it, or because it has broken again. A
+    complaint that a goal's behaviour does not work is that goal, not a new one.
+
+    "add_criteria": they would find something more to ask of the same behaviour: a
+    detail, a case or a place the goal does not state. Write what has to be added as
+    "criteria".
+
+    "reverses": to satisfy the proposal, the program would have to stop doing what the
+    goal requires. Asking for less of what a goal asked for is a reversal, also when the
+    proposal is right and the goal went too far. Say in "why" which requirement of the
+    goal cannot stand beside it.
+
+    "new": what they would find has nothing to do with whether that goal is met. It is
+    another behaviour, and none of the goals given to you is about it.
+
+    How to decide the hard cases:
+    - A shared command, screen or word does not make two goals one. Neither does another
+      wording make a proposal new, nor that it is more specific, nor that the goal it
+      repeats is complete.
+    - A goal that starts with FIXED requires that the defect it names stays gone.
+    - Read what was changed for a goal. When the proposal complains about that change,
+      it is about that goal, and usually reverses it or adds to it.
+    - When the proposal repeats a goal and also touches others, it is "same". When it
+      adds to one goal and reverses another, it is "reverses": the conflict is settled
+      before anything is built.
+    - When more than one goal would do, name the one that requires the most of it.
+
+    The evidence says what is known to have happened. A failure that was observed is a
+    fact about the program. When the proposal comes from a person's session, look
+    whether they tried the behaviour: a command never typed was not tried, and one typed
+    in another situation says nothing about this one. What a person expected and did not
+    try may already work; that makes the goal that covers it no less the same.
+
+    "criteria" is the addition alone, in plain prose: what the user does, what the
+    program answers, and what holds afterwards. It is read under the goal's own
+    requirements by a tester who never saw the proposal, so it names what it is about
+    and repeats nothing the goal already says.
+  cache: true
+- id: output_format
+  content: |
+    Respond with ONLY a fenced JSON object: "difference" first, then "verdict", then the
+    fields of that verdict and no others. "goal" is an id copied from the goals below.
+
+    The examples are for a unit converter, with the goal
+    g-4c "`convert 5 mi km` prints the result with its unit".
+
+    ✅ CORRECT, for "the answer names the unit it is in":
+    ```json
+    {
+      "difference": "None. `convert 5 mi km` already has to print 8.05 km, which names the unit.",
+      "verdict": "same",
+      "goal": "g-4c"
+    }
+    ```
+
+    ✅ CORRECT, for "the answer also states the rate it used":
+    ```json
+    {
+      "difference": "`convert 5 mi km` prints 8.05 km, and the tester looks in vain for the rate.",
+      "verdict": "add_criteria",
+      "goal": "g-4c",
+      "criteria": "After `convert 5 mi km` the reply also states the rate it used, as kilometres for a mile, beside the result."
+    }
+    ```
+
+    ✅ CORRECT, for "the answer is the bare number, for use in scripts":
+    ```json
+    {
+      "difference": "`convert 5 mi km` prints 8.05 km where the tester wants 8.05 alone.",
+      "verdict": "reverses",
+      "goal": "g-4c",
+      "why": "g-4c requires the unit in the reply, and the proposal wants a reply without it."
+    }
+    ```
+
+    ✅ CORRECT, for "the conversions of the day can be listed":
+    ```json
+    {
+      "difference": "However well the converter prints units, no command lists earlier conversions.",
+      "verdict": "new"
+    }
+    ```
+
+    ❌ WRONG, the difference is only in the wording, which no tester sees:
+    ```json
+    {"difference": "The proposal speaks of naming the unit and the goal of printing it.", "verdict": "new", "goal": "g-4c"}
+    ```
+    It is the same goal. A "new" verdict also carries no goal.
+
+    ❌ WRONG, more is asked for and nobody is told what:
+    ```json
+    {"difference": "The rate is missing.", "verdict": "add_criteria", "goal": "g-4c"}
+    ```
+  cache: true
+- id: proposal
+  content: |
+    ## The proposal
+    {context.proposal}
+- id: evidence
+  content: |
+    ## The evidence that came with it
+    {context.evidence}
+- id: candidates
+  content: |
+    ## The goals closest to it
+    {context.candidates}
+- id: refusal
+  when: context.refusal
+  content: |
+    ---YOUR PREVIOUS REPLY---
+    Your previous reply to this request could not be used: {context.refusal}. Reply
+    again in full.
+    ---END PREVIOUS REPLY---
+- id: output_reminder
+  content: |
+    ---
+    Now respond with ONLY the fenced JSON object, the difference first.
