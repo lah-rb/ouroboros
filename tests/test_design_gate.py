@@ -93,7 +93,7 @@ async def test_incoherent_verdict_grounds_persists_and_loops():
     assert a.coherence_criteria and any(
         "src" in c.lower() for c in a.coherence_criteria
     )
-    assert a.coherence_attempts == 1 and a.coherence_grounded is True
+    assert a.coherence_attempts == 1
     assert any(
         n.category == "architecture_blueprint" and "rejected" in n.content
         for n in m.notes
@@ -113,7 +113,6 @@ async def test_coherent_verdict_passes_and_clears():
     out = await action_ground_design_gate_verdict(_si(m, resp))
     assert out.result["coherent"] is True
     assert m.architecture.coherence_criteria == []
-    assert m.architecture.coherence_grounded is True
 
 
 @pytest.mark.asyncio

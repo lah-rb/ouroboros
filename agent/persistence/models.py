@@ -1454,9 +1454,6 @@ class ArchitectureState(BaseModel):
     # produced for THIS blueprint (empty when coherent). Union-merged tighten-
     # only across reconcile loops so a prior-iteration finding is never lost.
     coherence_criteria: list[str] = Field(default_factory=list)
-    # One-shot guard: criteria grounded once (mirrors completion_criteria_grounded)
-    # so re-critique iterations don't re-ground from scratch.
-    coherence_grounded: bool = False
     # Last critic reason (one sentence), surfaced to the reconcile step.
     coherence_reason: str = ""
     # Persisted loop counter — belt-and-suspenders for the in-flow meta.attempt
@@ -1648,7 +1645,6 @@ class ResearchPlanState(BaseModel):
     abstract: str = ""
     aspects: list[AspectSpec] = Field(default_factory=list)
     notes: str = ""
-    schema_version: int = 1
 
 
 class TaskState(BaseModel):
@@ -1690,7 +1686,6 @@ class TaskState(BaseModel):
     # dynamic tool-result delivery (§8), justified because the hits can redirect the
     # fix the agent couldn't reach on its own.
     search_findings: str = ""
-    schema_version: int = 1
 
 
 class MissionState(BaseModel):

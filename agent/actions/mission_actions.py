@@ -957,7 +957,6 @@ async def action_ground_design_gate_verdict(step_input: StepInput) -> StepOutput
     if coherent:
         arch.coherence_criteria = []
         arch.coherence_reason = ""
-        arch.coherence_grounded = True
         mission.architecture = arch
         if effects:
             await effects.save_mission(mission)
@@ -974,7 +973,6 @@ async def action_ground_design_gate_verdict(step_input: StepInput) -> StepOutput
             merged.append(c)
     arch.coherence_criteria = merged
     arch.coherence_reason = reason
-    arch.coherence_grounded = True
     mission.architecture = arch
     feedback = reason + ("\n" + "\n".join(f"- {c}" for c in merged) if merged else "")
     mission.notes.append(
