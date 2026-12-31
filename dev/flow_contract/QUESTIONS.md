@@ -1,7 +1,7 @@
 # Decisions for the operator
 
-Q1 to Q14, Q16 and Q17 were answered on 2026-12-30; his answer stands under each. Q15 is set aside: nothing is built for it.
-Stage names and numbers are from `PLAN.md`; "before" says which stage waits for the answer.
+Q1 to Q14, Q16 and Q17 were answered on 2026-12-30; his answer stands under each. Q15 is set aside: nothing is built for
+it. Stage names and numbers are from `PLAN.md`; "before" says which stage waits for the answer.
 
 ## Set aside
 
@@ -20,14 +20,14 @@ at run time.
 (c) stops most useful edits, which need some new input. (b) leaves the trust you want to build to chance.
 *Recommendation: (a).*
 
-**Set aside (2026-12-30).** "I am not really sure this is a decision to be making yet. We are closer to the goal than ever
-before, but it has no concrete shape yet. Just a few pontial shapes tucked away in my mind. This is probably a YAGNI
-violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed set of
-contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
+**Set aside (2026-12-30).** "I am not really sure this is a decision to be making yet. We are closer to the goal than
+ever before, but it has no concrete shape yet. Just a few pontial shapes tucked away in my mind. This is probably a
+YAGNI violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed
+set of contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
 `FIELD_RULINGS.md` has 47 rulings, before S3. He began on 2026-12-31: `status`, `reports` and the three regression marks
-are agreed, and "The rest I would like to come back to". Two questions of `GOAL_MARKS.md` are open: guidance when the sweep
-reopens a goal, and how saved missions are carried over.
+are agreed, and "The rest I would like to come back to". One question of `GOAL_MARKS.md` is open: what to do with test
+guidance. Whether the loader refuses a mission file of another version is still to be asked.
 
 ## Answered
 
@@ -121,6 +121,9 @@ and the rest read `latest`. (c) No rulings; the linter lists the fields.
   "agreed". They become the two records `completed` and `reopened`, and the status follows from them.
 - A goal at the reopen limit reads as open while the mission is parked on it, and a resume works it once more before the
   gate runs again: "agreed" (being built on `r108-fixes`).
+- Saved missions when the shape changes: "This makes the decision easy. If the artifact is of interest, archieve the
+  mission and start the mission brownfield. No change needed. We are not published, so this is a non-issue." They are not
+  carried over in any form.
 - Every other field: "The rest I would like to come back to." They stay proposed.
 
 **Q12. When does a step's write reach the disk?** Before S6.

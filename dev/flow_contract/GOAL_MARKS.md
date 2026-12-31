@@ -4,8 +4,7 @@ The operator, 2026-12-31, on the three regression marks: "The shape makes sense,
 we are rethinking the schema more coheasively I think these should be audited." Audited at `a46a99f1` (r107).
 
 **Ruled, 2026-12-31: "agreed".** The three marks become the two records `completed` and `reopened`, and the status
-follows from them. Nothing is built yet. Two questions he asked about it are answered with what is known in the last two
-sections (guidance; saved missions) and are his to rule on.
+follows from them. Nothing is built yet. How saved missions are treated is ruled as well (below). Open: what to do with test guidance; the last section says what the stored runs show about it.
 
 **Where the numbers come from.** The logs of the five runs in which the regression sweep did anything (GLM-5.3-Flash
 once, muse three times, Qwen 3.8 with its open polish run), replayed goal by goal: 194 reopenings by the sweep, 169
@@ -119,7 +118,7 @@ for it, and notes are archived. And "complete" stops hiding three different thin
 **What cannot be derived today**, so the two records are needed: the reports are gone after a reopening, and a check in
 `acceptance_checks` keeps its command, never its last result.
 
-**Still his to decide:** the guidance (reader 5), and how saved missions are carried over. Both have a section below.
+**Still his to decide:** the guidance (reader 5). Two sections below are about it.
 
 ## The goal's other marks
 
@@ -213,6 +212,17 @@ check, not the guidance.
 
 ## Saved missions and a change of shape
 
+**Ruled, 2026-12-31:** "This makes the decision easy. If the artifact is of interest, archieve the mission and start the
+mission brownfield. No change needed. We are not published, so this is a non-issue."
+
+So saved missions are not carried over in any form: no command, no conversion at load, no flag. For an artifact worth
+going on with, its mission is archived and a new one is started on the workspace as brownfield. The rest of this section
+is the analysis behind the ruling; the five-point design in it is **not taken**.
+
+*The coordinator's reading, not his ruling; he will be asked:* when the two records are built, the loader should still
+refuse a mission file of another version and name that remedy. Without it the silent case below remains: finished goals
+of an old file read as open.
+
 He asked how this affects brownfield missions generally (2026-12-31). A repository without a mission is not affected:
 ingest runs inside a mission that `mission create` has just made, and `create` refuses a directory that has one. What is
 affected is any mission file written before the change.
@@ -245,7 +255,7 @@ So far that was harmless, since every change added a field. This one is the firs
 follow from a record the old file lacks, and **398 finished goals in 25 of the 30 missions would read as open**, with no
 message.
 
-### The smallest design that rules it out
+### The smallest design that rules it out (not taken)
 
 1. **A number that means something.** `MISSION_SCHEMA` goes to 8. Every save writes the code's own number.
 2. **One door.** One function reads `mission.json`. `load_mission`, the cleaner, the tier runner and the inspection use it.
@@ -288,9 +298,9 @@ Of the 1,273 stored goals, 851 were never completed and need no record. 422 were
 - All of these missions are from the code flow sets. For drains, milestones and research goals the rule would be
   `no_work_left`, by the goal's type; no stored mission tests it.
 
-### A command, or part of loading?
+### A command, or part of loading? (neither)
 
-Not decided here.
+The comparison as it stood before the ruling.
 
 | | a command a person runs | part of loading |
 |---|---|---|
@@ -304,3 +314,138 @@ Not decided here.
 
 A third form takes from both: the loader refuses, and `mission resume`, `mission reopen` and `tier resume` offer the
 same conversion with a flag, so that a script says explicitly that it wants it.
+
+## Does test guidance work, or does it go stale?
+
+His question, 2026-12-31: "Going further, is there evidence the guidance actually works situationally or does it just go
+stale too fast?"
+
+**In short.** It does not go stale fast: of 204 guided tests with a verdict, one failed because the program had moved
+under the steps. 185 (91 %) reached the behaviour. When guidance fails, it was mostly wrong on the day it was written.
+Whether testers would have got there without it cannot be told: there is almost nothing to compare it with.
+
+**The data.** All play tests of single goals in the nine runs whose prompts are stored: 607 tests, 215 with guidance, in
+six runs (Qwen 3.8: 158; muse: 39, 7 and 7; GLM-5.3-Flash: 3 and 1). The other three runs had none. Everything is
+matched by goal id, run and cycle. In all 215 the text in the prompt is, word for word, that of the goal's last
+diagnosis.
+
+### 1. Where it comes from and how long it stays
+
+- **Written by one step,** the conclusion of `diagnose_issue`. 281 of 287 conclusions gave some, whether the verdict was a fix
+  (236) or a re-test (45). They are about 139 goals. The triage burst (`diagnose_batch`, 7 reports) never does.
+- **Replaced only by the next diagnosis** of the goal: 142 of the 281, after a median of 15 minutes and one round of edits (at
+  most 210 hours and 157 rounds).
+- **Never cleared otherwise.** 139 were still on their goal at the end, 127 of them on finished goals.
+- **Used:** 149 once, 12 twice, 14 three times or more. 106 never: 45 were replaced first, 41
+  more are on structural and quality goals, most of which no tester tries again, and 20 were simply not followed by a test
+  that carries guidance.
+
+### 2. The case it was made for
+
+A test without guidance did not get to the behaviour, the diagnosis finds the code right and writes the way there.
+
+| next test | tests | passed (higher is better) | behaviour passed, a check refused it | reached it, program at fault | did not reach it (lower is better) | no verdict |
+|---|---|---|---|---|---|---|
+| with guidance, after an unguided failure | 6 | 4 | 0 | 1 | 1 | 0 |
+| with guidance, after any failure | 18 | 10 | 1 | 4 | 2 | 1 |
+| guidance written but withheld (the mark was on), Qwen | 4 | 0 | 3 | 0 | 0 | 1 |
+
+The withheld tests got there as well, 3 of 3 with a verdict. (Five more, on one GLM goal, are left out: the program
+crashed at the start each time.) These numbers are too small to say that guidance made the difference.
+
+*A diagnosis that wrote no guidance:* one single test follows one. **So the question "would it have worked without?"
+cannot be answered from these runs.**
+
+All 215, by what the test followed:
+
+| | tests with a verdict | passed (higher is better) | behaviour passed, a check refused it | reached it, program at fault | partly reached | did not reach it (lower is better) |
+|---|---|---|---|---|---|---|
+| after a fix | 121 | 68 (56 %) | 7 | 34 | 3 | 9 (7 %) |
+| after "the code is right, test again" | 31 | 23 (74 %) | 1 | 4 | 0 | 3 (10 %) |
+| for a reported defect | 17 | 13 (76 %) | 2 | 0 | 0 | 2 (12 %) |
+| after a check refused a pass | 34 | 17 (50 %) | 16 | 0 | 0 | 1 (3 %) |
+| other | 1 | 0 | 0 | 0 | 0 | 1 |
+| **all** | **204** | **121 (59 %)** | **26** | **38** | **3** | **16 (8 %)** |
+| first guided test of each goal | 90 | 59 (66 %) | 8 | 13 | 2 | 8 (9 %) |
+
+"Reached it, program at fault" is guidance doing its work: the tester got there and saw that the fix had not held. The
+last row keeps goals with many tests from counting many times: 14 of the 23 passes after "test again" are one goal's,
+caught in the loop around `capability_absent`.
+
+### 3. Does it age?
+
+| edits to the program since it was written | tests with a verdict | passed or only refused by a check (higher is better) | did not reach it (lower is better) |
+|---|---|---|---|
+| none | 37 | 29 (78 %) | 3 (8 %) |
+| 1 round (after a fix: the fix itself) | 107 | 82 (77 %) | 9 (8 %) |
+| 2 rounds | 29 | 10 (34 %) | 2 (7 %) |
+| 3 to 5 | 14 | 11 (79 %) | 1 (7 %) |
+| 6 to 74 | 17 | 15 (88 %) | 1 (6 %) |
+
+| use of the same text | tests with a verdict | passed or only refused by a check (higher is better) | did not reach it (lower is better) |
+|---|---|---|---|
+| first | 166 | 113 (68 %) | 13 (8 %) |
+| second | 24 | 21 (88 %) | 2 (8 %) |
+| third or later | 14 | 13 (93 %) | 1 (7 %) |
+
+Missing the behaviour does not become more frequent with edits or with use. The dip at two rounds is two goals whose
+repair failed again and again, with the tester arriving every time; without them it is 9 of 13. Later uses look better
+only because they mostly follow a test that had passed and was refused by a check.
+
+*Do the steps still work as written?* Of what testers typed, 3,263 inputs stand word for word in their guidance:
+
+| edits since | typed from the guidance | the program answered "no" (lower is better) |
+|---|---|---|
+| none | 786 | 18 (2.3 %) |
+| 1 round | 1,766 | 59 (3.3 %) |
+| 2 to 5 | 478 | 13 (2.7 %) |
+| 6 or more | 233 | 9 (3.9 %) |
+
+Most of these answers are ordinary play ("already dead", "not while in combat"), not steps that stopped existing. An
+answer that is wrong without saying so is not seen here.
+
+### 4. Harm
+
+**The 16 tests that did not arrive**, from the evaluator's account and the next diagnosis:
+
+| why | tests |
+|---|---|
+| the way was wrong when written: a fight that was to be lost is won (5), or one that was to be won is lost (2); a saved game is taken for granted that the tester never has (2) | 9 |
+| the way was left open, or the tester stopped or strayed | 5 |
+| the last fix had broken the program before the point | 1 |
+| **stale**: 28 rounds of edits later the steps led to defeat before the point | 1 |
+
+In at least 2 more the written way cost the tester a detour, and he arrived. A wrong way costs one test and one
+diagnosis, which usually corrects it.
+
+**The runaway of August** (the guided walk recreates the state an outdated check looks for, the goal passes, the check
+stands, the goal is reopened) is not in these runs, and the run it was seen in is not stored. The pattern to look for is
+a guided pass with no code change, the check left standing, and the same goal reopened. It occurs on 3 goals, once each,
+and each time the check was retired in the next round. One goal does go round six times with a guided pass in each, but
+another goal demands the opposite of it, and the code was changed every time: that is a quarrel between two goals.
+
+### How firm
+
+- *Firm:* where guidance was written, given and replaced; verdicts; edits in between (from the recorded changes to program
+  files, tests and saved games left out).
+- *My reading:* whether a failed test had arrived. I read the evaluator's account and the next diagnosis for all 58 failed or
+  lost guided tests, alone and knowing the question. In three it was only partly so. For passes and refusals the evaluator's
+  word is taken.
+- *Weak:* anything beyond Qwen (158 of 215) and muse (53). Goals repeat (93 goals), and goals that need a diagnosis are the
+  hard ones, so no comparison with unguided first tests is fair. For what it is worth: the diagnosis said "the test never got
+  there" after 12 of 204 guided tests and after 8 of 286 unguided first ones.
+- *Not answerable here:* whether guidance helps at all, for want of tests without it. An answer needs a trial: withhold it for
+  every second re-test after a fix and count arrivals.
+
+### What the evidence supports
+
+| option | the evidence |
+|---|---|
+| keep it as it is | supported as far as it goes: it arrives in 91 % and hardly ages; that it is needed is not shown |
+| only for its first use | not supported: later uses miss no more often (3 of 38 against 13 of 166) |
+| let it age out by edits | not supported: 1 stale case, and 2 misses in 31 tests after three or more rounds |
+| drop it | not supported, and not refuted: nothing shows what testers would do without it |
+
+If anything is to be repaired, it is how guidance is written: it should not rest on a saved game, nor on losing or
+winning a fight, without having checked the numbers. For the question of sweep reopenings this changes nothing: neither
+giving nor withholding it shows a clear effect.
