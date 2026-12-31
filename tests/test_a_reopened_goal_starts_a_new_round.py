@@ -31,7 +31,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
-from tests.test_gate_goal_reopen_limit import Run
+from tests._gate_run import Run
 
 
 @pytest.mark.parametrize("cls", ["quality", "functional"])
@@ -114,7 +114,8 @@ def test_a_structural_goal_reopened_for_a_fix_is_checked_again(tmp_path):
 
 def test_a_failing_test_the_suite_gate_finds_again_is_worked_again(tmp_path):
     from agent.actions.mission_actions import action_run_test_suite_gate
-    from tests.test_repair_test_loop import CommandResult, _SeqEffects
+    from agent.effects.protocol import CommandResult
+    from tests.conftest import ScriptedCommandEffects
 
     node = "tests/test_x.py::test_y"
     goal = GoalRecord(
@@ -133,7 +134,7 @@ def test_a_failing_test_the_suite_gate_finds_again_is_worked_again(tmp_path):
         stderr="",
         command="pytest",
     )
-    fx = _SeqEffects(
+    fx = ScriptedCommandEffects(
         [red] * 3,
         files={"tests/test_x.py": "def test_y():\n    assert 0\n"},
         mission=mission,

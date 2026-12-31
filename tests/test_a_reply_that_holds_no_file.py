@@ -16,8 +16,8 @@ from agent.actions.mission_actions import CREATION_ROUNDS
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import InferenceResult
 from agent.markdown_fence import parse_file_blocks
+from tests._structural_arm import Arm, _file_ops, _reply
 from tests.conftest import bare_mission
-from tests.test_structural_creation_bound import Arm, _file_ops, _reply
 
 PROSE = "I would rather not."
 WORD = "No"  # parses as Python
