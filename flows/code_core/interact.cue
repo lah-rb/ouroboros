@@ -38,7 +38,6 @@ interact: #FlowDefinition & {
 	context_tier: "flow_directive"
 	returns: {
 		terminal_output:   {type: "string", from: "context.terminal_output",    optional: true}
-		commands_run:      {type: "int",    from: "context.command_count",      optional: true}
 		evaluation_result: {type: "string", from: "context.inference_response", optional: true}
 		directive_report:  {type: "dict",   from: "context.directive_report",   optional: true}
 	}

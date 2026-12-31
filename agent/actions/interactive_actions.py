@@ -1166,7 +1166,6 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
         "terminal_output": terminal_output,
         "terminal_status": terminal_status,
         "session_summary": summary,
-        "command_count": total_turns,
     }
 
     # Pass the inference session ID back so the caller can evaluate
@@ -1198,7 +1197,7 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
         stop_on_error: if true, stop on first non-zero exit code (default true)
         command_timeout: per-command timeout in seconds (default 30)
 
-    Publishes: terminal_output, exit_codes, all_passed, command_count
+    Publishes: terminal_output, exit_codes, all_passed
     """
     effects = step_input.effects
     conn_id = step_input.context.get("mcp_connection_id", "")
@@ -1296,7 +1295,6 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
     return StepOutput(
         result={
             "command_sent": True,
-            "commands_run": len(exit_codes),
             "all_passed": all_passed,
         },
         observations=f"Executed {len(exit_codes)} commands, all_passed={all_passed}",
@@ -1305,7 +1303,6 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
             "terminal_output": terminal_output,
             "exit_codes": exit_codes,
             "all_passed": all_passed,
-            "command_count": len(exit_codes),
         },
     )
 

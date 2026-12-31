@@ -2609,11 +2609,6 @@
         "from": "context.terminal_failure",
         "optional": true
       },
-      "commands_run": {
-        "type": "int",
-        "from": "context.command_count",
-        "optional": true
-      },
       "inference_session_id": {
         "type": "string",
         "from": "context.inference_session_id",
@@ -9413,11 +9408,6 @@
       "terminal_output": {
         "type": "string",
         "from": "context.terminal_output",
-        "optional": true
-      },
-      "commands_run": {
-        "type": "int",
-        "from": "context.command_count",
         "optional": true
       },
       "evaluation_result": {
