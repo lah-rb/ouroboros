@@ -39,6 +39,7 @@ def test_a_finding_the_gate_reports_again_is_worked_each_time(
     monkeypatch, tmp_path, cls
 ):
     """Through the real loop: every gate run is followed by work."""
+    (tmp_path / "m.py").write_text("X = 1\n")
     finding = {"description": "the help misspells tonic", "class": cls}
     run = Run(monkeypatch, tmp_path, gate=[], finding=finding, max_cycles=12)
     rounds = run.log.count("gate fails")
@@ -92,22 +93,23 @@ def test_the_startup_goal_a_broken_program_reopens_is_tested_again(tmp_path):
 def test_a_structural_goal_reopened_for_a_fix_is_checked_again(tmp_path):
     """Its file's checks are run again (the verify-only rung), not its old
     report read."""
-    (tmp_path / "m.py").write_text("def broken(:\n")
+    broken = "rooms: [unclosed\n"
+    (tmp_path / "world.yaml").write_text(broken)
     goal = GoalRecord(
-        description="m",
-        associated_files=["m.py"],
+        description="the world data",
+        associated_files=["world.yaml"],
         status="complete",
         reports=[_report("file_ops")],
     )
     mission = _mission(goal, tmp_path)
-    assert _reopen_structural_goal(mission, "m.py", "g", "functional_sweep")
-    out = _sweep(
-        action_structural_sweep_next, mission, files={"m.py": "def broken(:\n"}
-    )
-    assert goal.status == "incomplete" and goal.regression_reopened
-    assert (
-        "re-certification" in out.context_updates["dispatch_config"]["flow_directive"]
-    )
+    mission.architecture.creation_order = ["world.yaml"]
+    mission.architecture.modules[0].file = "world.yaml"
+    assert _reopen_structural_goal(mission, "world.yaml", "g", "functional_sweep")
+    out = _sweep(action_structural_sweep_next, mission, files={"world.yaml": broken})
+    assert goal.status == "incomplete"
+    # With the checks' own output from now, and the completion still on record.
+    assert out.context_updates["dispatch_config"]["error_output"]
+    assert goal.last_completed_at
 
 
 def test_a_failing_test_the_suite_gate_finds_again_is_worked_again(tmp_path):
