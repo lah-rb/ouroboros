@@ -144,3 +144,30 @@ def test_mission_create_stamps_greenfield_whatever_the_flow_set(flow_set):
     mission an adopted one (the ingest flow stamps that itself)."""
     merged = MissionYAMLConfig.model_construct(objective="x", flow_set=flow_set)
     assert mission_config_for(merged, "/w").origin == "greenfield"
+
+
+@pytest.mark.parametrize(
+    "stored, flag, ran",
+    [
+        ("dry_run", "local", ["post", "pre"]),
+        ("local", "dry_run", []),
+        ("dry_run", None, []),
+        ("local", None, ["post", "pre"]),
+    ],
+)
+def test_one_effects_profile_decides_both_lifecycle_hooks(tmp_path, stored, flag, ran):
+    """The flag over the YAML, as for every setting. pre_create asked for a
+    dry run in either place, post_create for the merged one: a YAML dry_run
+    with ``--effects-profile local`` skipped the first and ran the second."""
+    marks, work = tmp_path / "marks", tmp_path / "w"
+    marks.mkdir()
+    work.mkdir()
+    yaml_path = tmp_path / "m.yaml"
+    yaml_path.write_text(
+        f"objective: x\neffects_profile: {stored}\n"
+        f"pre_create: ['touch {marks}/pre']\npost_create: ['touch {marks}/post']\n"
+    )
+    flags = ["--effects-profile", flag] if flag else []
+    config = _create(work, "--mission_config", str(yaml_path), *flags)
+    assert config["effects_profile"] == (flag or stored)
+    assert sorted(p.name for p in marks.iterdir()) == ran
