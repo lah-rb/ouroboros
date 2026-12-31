@@ -85,7 +85,11 @@ def test_papers_that_wait_on_another_lane_park_the_curator_with_the_reason(
     mission, result = _sweep(
         [record, _paper("done", **_ACCEPTED, pack_status="packed")]
     )
-    assert result.steps_executed == ["check_phase", "curate_sweep_next", "gate_blocked"]
+    assert result.steps_executed == [
+        "check_phase",
+        "curate_sweep_next",
+        "sweep_blocked",
+    ]
     assert mission.status == "paused"
     (note,) = [n for n in mission.notes if "gate_blocked" in n.tags]
     assert f"1 paper(s) wait on {lane}" in note.content

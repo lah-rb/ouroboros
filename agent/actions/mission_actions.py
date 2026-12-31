@@ -996,19 +996,19 @@ _GATE_BLOCKED_TAG: OperatorWarningTag = "gate_blocked"
 
 
 async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
-    """Park the mission (paused, resumable) when its completion gate gave no
-    verdict a sweep can work on, and tell the operator why.
+    """Park the mission (paused, resumable) when nothing it runs can take it
+    further, and tell the operator why.
 
-    Two cases end here: the gate could not run (its sub-flow raised:
-    ``subflow_error``), and the gate failed for a reason no goal covers
+    Two cases end here: the completion gate could not run (its sub-flow
+    raised: ``subflow_error``), and what is left is no work of this mission's
     (``gate_failure_reason``: a corpus that cannot be built, a failed verdict
-    that names no issue). Neither is a pass, so the mission is never
+    that names no issue, papers that wait on a lane it does not run). Neither is a pass, so the mission is never
     finalized; neither is work, so no goal is reopened. The cause goes out as
     an ERROR in the log and a mission note `mission status` lists under
     "Warnings". `mission resume` runs the gate again.
 
     Context: mission; optional subflow_error, gate_failure_reason.
-    Params: gate (the gate flow's name).
+    Params: gate (the gate flow, or the sweep, that says so).
     """
     from agent.persistence.models import NoteRecord
 
@@ -1020,7 +1020,7 @@ async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
     if raised:
         message = f"{gate} could not run: {raised}"
     else:
-        message = f"{gate} failed: {reason or 'it gave no verdict and no reason'}"
+        message = f"{gate}: {reason or 'it gave no verdict and no reason'}"
     logger.error("mission parked: %s", message)
     if effects:
         # The gate may have pushed notes to disk since this mission was loaded.

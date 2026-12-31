@@ -68,6 +68,8 @@ import os
 import time
 import logging
 import re
+from collections import Counter
+from typing import Literal
 from agent.databank import (
     DATABANK_PATH,
     EXTRACTION_PATH,
@@ -1214,11 +1216,12 @@ def _figtext_ready(record: dict) -> bool:
     ) in ("figtext_done", "figtext_failed")
 
 
-def _curation_pending(record: dict) -> bool:
-    """A record the curate pass still owes work to.
+def _curation_owed(record: dict) -> bool:
+    """The curate pass still owes this record a review or a pack, whether or
+    not it can be done now (_curation_waits_on).
 
     Terminal review states: denied, review_failed. An accepted paper
-    stays pending until its pack reaches packed | pack_failed.
+    is owed until its pack reaches packed | pack_failed.
 
     A SUPPLEMENT CHILD RECORD (record_kind == "supplement", spawned by
     tools/supplement_records.py) is never curated or packed on its own: it
@@ -1231,74 +1234,79 @@ def _curation_pending(record: dict) -> bool:
     # A duplicate, or a document held for its OCR loops, is owed nothing.
     if not ocr_loops.lane_may_take(record):
         return False
+    # Nor is one whose extraction or translation ended in failure.
     if record.get("extraction_status") not in _EXTRACTION_USABLE:
         return False
+    review = record.get("review_status") or ""
+    if review in ("denied", "review_failed"):
+        return False
+    return not (
+        review == "accepted" and record.get("pack_status") in ("packed", "pack_failed")
+    )
+
+
+#: The work a paper owed to the curate pass can wait on, as it is named to
+#: the operator.
+CurationWait = Literal["figures", "translation", "table triage"]
+
+
+def _curation_waits_on(record: dict) -> CurationWait | None:
+    """What a paper the curate pass owes work to (_curation_owed) waits on
+    before that work can be done; None when it can be done now."""
     review = record.get("review_status") or ""
     if (
         not review
         and record.get("translate_before_review")
         and not record.get("translated")
     ):
-        return False  # tagged to translate first: its review reads the English
+        return "translation"  # tagged to translate first: its review reads the English
     if not review and ocr_loops.patch_before_review(record):
-        return False  # its English is patched first, for the same reason
-    if not _figtext_ready(record):
-        # Figures unread: only an UNREVIEWED figure-heavy paper is owed work
-        # here (its text-first review); once accepted it waits for its
-        # figure reads before the pack, like the translation wait below.
-        if review or not _figs_after_review(record):
-            return False
-    if review in ("denied", "review_failed"):
-        return False
-    if review == "accepted":
-        if record.get("pack_status") in ("packed", "pack_failed"):
-            return False
-        # AN ACCEPTED LINGUAL PAPER WAITS FOR ITS TRANSLATION. The review may
-        # judge the original -- the curator reads it fine -- but the pack must
-        # be English: the models this corpus feeds for continued pre-training
-        # are too small for multilingual packs (operator ruling 2026-09-06).
-        # The translate lane picks up exactly this state (accepted +
-        # extract_lingual + untranslated) and, on success, sets
-        # extraction_status back to "extracted" and translated=True, at which
-        # point the paper is pack-eligible again; on the third failure it
-        # becomes translate_failed, which is not a usable status and so falls
-        # out above.
-        if record.get("extraction_status") == "extract_lingual" and not record.get(
-            "translated"
-        ):
-            return False
-        # AN ACCEPTED PAPER WITH TABLES WAITS FOR TABLE TRIAGE (2026-10-03),
-        # the same shape as the translation wait: the table_triage lane takes
-        # exactly this state and books a terminal table_triage_status, after
-        # which the pack reads the corrected tables (table_triage_actions).
-        from agent.actions.table_triage_actions import awaiting_table_triage
-
-        if awaiting_table_triage(record):
-            return False
-        return True
-    return True  # review not yet run
-
-
-def _pack_waiting(record: dict) -> bool:
-    """An accepted paper still owed a pack that waits on a prerequisite lane
-    (translation, table triage). Not selectable -- _curation_pending says so
-    -- but still WORK: the completion checks must not read it as done."""
-    if record.get("record_kind") == "supplement" or not ocr_loops.lane_may_take(record):
-        return False
-    if record.get("review_status") != "accepted" or record.get("pack_status") in (
-        "packed",
-        "pack_failed",
-    ):
-        return False
-    if not _figtext_ready(record):
-        return True  # accepted on its text; its figures are being read
+        return "translation"  # its English is patched first, for the same reason
+    # Figures unread: only an UNREVIEWED figure-heavy paper is owed work now
+    # (its text-first review); once accepted it waits for its figure reads
+    # before the pack, like the translation wait below.
+    if not _figtext_ready(record) and (review or not _figs_after_review(record)):
+        return "figures"
+    if review != "accepted":
+        return None
+    # AN ACCEPTED LINGUAL PAPER WAITS FOR ITS TRANSLATION. The review may
+    # judge the original -- the curator reads it fine -- but the pack must
+    # be English: the models this corpus feeds for continued pre-training
+    # are too small for multilingual packs (operator ruling 2026-09-06).
+    # The translate lane picks up exactly this state (accepted +
+    # extract_lingual + untranslated) and, on success, sets
+    # extraction_status back to "extracted" and translated=True, at which
+    # point the paper is pack-eligible again; on the third failure it
+    # becomes translate_failed, which is not a usable status and so is owed
+    # nothing.
     if record.get("extraction_status") == "extract_lingual" and not record.get(
         "translated"
     ):
-        return True
+        return "translation"
+    # AN ACCEPTED PAPER WITH TABLES WAITS FOR TABLE TRIAGE (2026-10-03),
+    # the same shape as the translation wait: the table_triage lane takes
+    # exactly this state and books a terminal table_triage_status, after
+    # which the pack reads the corrected tables (table_triage_actions).
     from agent.actions.table_triage_actions import awaiting_table_triage
 
-    return awaiting_table_triage(record)
+    return "table triage" if awaiting_table_triage(record) else None
+
+
+def _curation_pending(record: dict) -> bool:
+    """A record the curate pass can work on now."""
+    return _curation_owed(record) and _curation_waits_on(record) is None
+
+
+def _curation_waiting(record: dict) -> bool:
+    """A record the curate pass owes work to and cannot do yet. Not
+    selectable, but still WORK: the completion checks must not read it as
+    done."""
+    return _curation_owed(record) and _curation_waits_on(record) is not None
+
+
+def _pack_waiting(record: dict) -> bool:
+    """An ACCEPTED paper among them: its pack is what waits."""
+    return record.get("review_status") == "accepted" and _curation_waiting(record)
 
 
 # ── Drain backlog: owed downstream work ───────────────────────────────
@@ -4691,8 +4699,19 @@ async def action_fig_review_batch(step_input):
 async def action_curate_sweep_next(step_input):
     """Dispatch the next paper to curate (one paper = one session lifecycle).
 
-    needs_repack (one failed pack gate behind it) takes priority; empty
-    worklist completes the corpus goal.
+    needs_repack (one failed pack gate behind it) takes priority; an empty
+    worklist with nothing waiting completes the corpus goal.
+
+    With papers left that all wait on other work (_curation_waits_on) there is
+    nothing to curate now, and the goal is not complete. Unread figures are
+    this controller's own work: the figure goal is reopened. Translation and
+    table triage are lanes of a pooled mission and the curator runs none
+    (flows/curator/set.cue), so standing by would wait for ever: the result's
+    ``waiting`` and gate_failure_reason say what is waited on, and the
+    controller parks the mission with it.
+
+    Result: needs_curate | sweep_complete | waiting ({what: papers}).
+    Publishes: dispatch_config, gate_failure_reason (with ``waiting``).
     """
     from agent.models import StepOutput
 
@@ -4724,7 +4743,32 @@ async def action_curate_sweep_next(step_input):
         if _curation_pending(r) and r.get("pack_status") != "needs_repack"
     )
     worklist = retry + fresh
-    if not worklist and not any(_pack_waiting(r) for r in databank.values()):
+    waiting = Counter(
+        _curation_waits_on(r) for r in databank.values() if _curation_waiting(r)
+    )
+    if not worklist and waiting["figures"]:
+        reopened = [g for g in mission.goals if g.type == "fig_review"]
+        for g in reopened:
+            g.status = "incomplete"
+        await effects.save_mission(mission)
+        if reopened:
+            return StepOutput(
+                result={"waiting": dict(waiting)},
+                observations=(
+                    f"Curation sweep: {waiting['figures']} paper(s) wait on their "
+                    "figures — figure review reopened"
+                ),
+            )
+    if not worklist and waiting:
+        listed = ", ".join(
+            f"{n} paper(s) wait on {w}" for w, n in sorted(waiting.items())
+        )
+        return StepOutput(
+            result={"waiting": dict(waiting), "blocked": True},
+            observations=f"Curation sweep: nothing to curate now, {listed}",
+            context_updates={"gate_failure_reason": f"nothing to curate now: {listed}"},
+        )
+    if not worklist:
         goal.status = "complete"
         await effects.save_mission(mission)
         return StepOutput(
@@ -5355,9 +5399,7 @@ async def action_check_curation_complete(step_input):
         return StepOutput(result={"gate_passed": False}, observations="No effects")
     databank = await read_databank(effects)
     pending = sorted(
-        k
-        for k, r in databank.items()
-        if _fig_pending(r) or _curation_pending(r) or _pack_waiting(r)
+        k for k, r in databank.items() if _fig_pending(r) or _curation_owed(r)
     )
     if pending:
         return StepOutput(

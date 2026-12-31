@@ -159,11 +159,15 @@ curate_control: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.needs_curate == true", transition: "dispatch_curate"},
+					// Every paper left waits on a lane this mission does not run.
+					{condition: "result.blocked == true", transition: "sweep_blocked"},
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			publishes: ["dispatch_config", "gate_failure_reason"]
 		}
+
+		sweep_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "the curation sweep"}
 
 		dispatch_curate: #StepDefinition & {
 			action:      "noop"

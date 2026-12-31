@@ -1103,7 +1103,7 @@ async def action_pdf_extract_sweep_next(step_input: StepInput) -> StepOutput:
     fresh = sorted(
         k
         for k, r in databank.items()
-        if _extraction_pending(r) and not r.get("extraction_status")
+        if _extraction_pending(r) and r.get("extraction_status") != "needs_reextract"
     )
     batch = (retry + fresh)[:EXTRACT_BATCH_SIZE]
 
