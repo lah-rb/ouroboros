@@ -116,6 +116,12 @@ class Run:
             "polish_gate": _stub("polish_gate", "run_polish"),
         }
         monkeypatch.setattr(loop, "_load_flows", lambda p: {**real_flows(p), **stubs})
+        self.start(max_cycles)
+
+    def start(self, max_cycles: int = 60) -> None:
+        """Run the mission until it ends, parks or meets the cycle cap; again
+        for one that is parked, as `mission resume` does."""
+        self.mission.status = "active"
         self.ended = "parked"
         try:
             asyncio.run(

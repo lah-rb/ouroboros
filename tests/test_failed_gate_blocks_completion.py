@@ -194,10 +194,10 @@ def test_a_code_verdict_still_dispatches_file_ops():
 
 
 @pytest.mark.asyncio
-async def test_an_unfixable_finding_stops_reopening_and_parks_the_mission():
+async def test_an_unfixable_finding_parks_the_mission():
     """Even with project_ops wired, a finding nothing can dispatch must not
-    reopen forever. Past the ceiling the mission parks with the finding as its
-    cause (tests/test_gate_goal_reopen_limit.py)."""
+    be worked forever. Past the ceiling the mission parks with the finding as
+    its cause and the goal open (tests/test_gate_goal_reopen_limit.py)."""
     from agent.actions.mission_actions import _GATE_GOAL_REOPEN_CEILING
 
     m = _mission()
@@ -210,7 +210,7 @@ async def test_an_unfixable_finding_stops_reopening_and_parks_the_mission():
     out = await action_harvest_quality_findings(_si(ctx))
 
     assert out.result == {"done": False, "blocked": True}
-    assert goal.status == "complete", "it must not be reopened again"
+    assert goal.status == "incomplete", "the finding stands"
     assert "something nothing can fix" in out.context_updates["gate_failure_reason"]
 
 
@@ -281,15 +281,15 @@ async def test_a_reopen_records_the_fruitless_round():
     goal = m.goals[0]
     assert len(goal.failed_attempts) == 0  # first filing is not a reopen
 
-    # Each reopen banks one round; the ceiling is checked BEFORE the append, so
-    # it stops on the round after the budget is spent. Bounded either way —
+    # Each reopen banks one round, and the mission parks on the round after
+    # the budget is spent. Bounded either way —
     # which is the whole point, since live this ran 12 times and never stopped.
     rounds = 0
     for _ in range(_GATE_GOAL_REOPEN_CEILING + 3):
         goal.status = "complete"
         out = await action_harvest_quality_findings(_si(ctx))
-        if goal.status == "complete":
-            break  # ceiling reached — no longer reopening
+        if out.result.get("blocked"):
+            break  # ceiling reached
         rounds += 1
         assert goal.gate_failures - 1 == len(goal.failed_attempts) == rounds
 

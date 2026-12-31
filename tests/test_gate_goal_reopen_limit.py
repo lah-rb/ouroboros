@@ -1,6 +1,8 @@
 """The limit on reopening a goal the quality gate keeps failing on: the gate's
 fruitless rounds since its last pass. Past it the mission parks with the cause
-(the operator, 2026-12-31); it used to finish as completed with a warning.
+(the operator, 2026-12-31); it used to finish as completed with a warning. The
+goal is open while the mission is parked on it: a resume works it for one round
+before the gate runs again.
 
 It counted the goal's failed attempts, and the archive sweep moves a completed
 goal's attempts out of the mission whenever another goal is worked before the
@@ -37,6 +39,8 @@ def _parked_on(run: Run, failures: int, issue: str) -> None:
     (note,) = [n for n in run.mission.notes if "gate_blocked" in n.tags]
     assert issue in note.content and f"in {failures} gate runs" in note.content
     assert run.mission.pending_warnings == []
+    (goal,) = [g for g in run.mission.goals if g.gate_failures]
+    assert (goal.status, goal.reports) == ("incomplete", [])
 
 
 @pytest.mark.parametrize("cls", ["quality", "functional"])
@@ -59,6 +63,76 @@ def test_a_pass_restarts_the_count_of_a_named_finding_too(monkeypatch, tmp_path)
     assert run.ended == "paused"
 
 
+FINDINGS = pytest.mark.parametrize(
+    "finding",
+    [
+        None,
+        {"description": "the help misspells tonic", "class": "quality"},
+        {"description": "the help misspells tonic", "class": "functional"},
+    ],
+    ids=["no issue named", "quality", "functional"],
+)
+
+
+@FINDINGS
+def test_a_resume_works_the_goal_for_one_round_then_the_gate_runs(
+    monkeypatch, tmp_path, finding
+):
+    """Nothing is sent for the goal between the failure and the park. Each
+    resume buys one round, not a fresh set of reopens."""
+    (tmp_path / "m.py").write_text("X = 1\n")
+    run = Run(monkeypatch, tmp_path, gate=[], finding=finding)
+    failures = 1 + REOPENS + 1
+    for resumed in (1, 2):
+        rounds = run.flows.count("diagnose_issue")
+        assert rounds == failures - 1
+        run.start()
+        failures += 1
+        assert run.log.count("gate fails") == failures
+        assert run.flows.count("diagnose_issue") == rounds + 1
+        assert run.ended == "paused"
+        warnings = [n for n in run.mission.notes if "gate_blocked" in n.tags]
+        assert len(warnings) == 1 + resumed
+        assert f"in {failures} gate runs" in warnings[-1].content
+
+
+@FINDINGS
+def test_the_gate_passing_after_a_resume_ends_it_and_clears_the_count(
+    monkeypatch, tmp_path, finding
+):
+    (tmp_path / "m.py").write_text("X = 1\n")
+    gate = [False] * (1 + REOPENS + 1) + [True]
+    run = Run(monkeypatch, tmp_path, gate=gate, finding=finding)
+    assert run.ended == "paused"
+    run.start()
+    assert run.ended == "completed"
+    assert [g.gate_failures for g in run.mission.goals if g.gate_failures] == []
+
+
+@FINDINGS
+def test_a_finding_that_stands_is_not_listed_as_fixed(monkeypatch, tmp_path, finding):
+    from agent.formatters import (
+        format_existing_goals,
+        format_polish_verified_behaviors,
+        format_quality_verified_behaviors,
+    )
+    from agent.projections import project_quality_overview
+
+    (tmp_path / "m.py").write_text("X = 1\n")
+    run = Run(monkeypatch, tmp_path, gate=[], finding=finding)
+    assert run.ended == "paused"
+    goals = run.mission.goals
+    lists = [
+        format_existing_goals({"source": goals}, {}),
+        format_polish_verified_behaviors({"source": goals}, {}),
+        format_quality_verified_behaviors(
+            {"source": project_quality_overview(run.mission, {})}, {}
+        ),
+    ]
+    assert not [text for text in lists if "Fixed, must not return" in text]
+    assert "incomplete] " in lists[0]
+
+
 def _harvest(mission, *issues):
     from agent.actions.mission_actions import action_harvest_quality_findings
 
@@ -72,8 +146,9 @@ def _harvest(mission, *issues):
 
 
 def test_the_rest_is_worked_before_the_mission_parks():
-    """A finding past the limit is not reopened, and what the same gate run
-    also found is still worked; the mission parks when nothing else is left."""
+    """What a gate run found beside a finding past the limit is worked before
+    the mission parks, and the goal past it, open, is worked with it: the gate
+    run that follows counts that round like any other."""
     mission = MissionState(
         objective="t", config=MissionConfig(working_directory="/w"), goals=[]
     )
@@ -85,12 +160,14 @@ def test_the_rest_is_worked_before_the_mission_parks():
         goal.status = "complete"
     # Reported twice by one run, it is one failure of the gate.
     out = _harvest(mission, stuck, stuck, other)
-    assert out.result["harvested"] and goal.status == "complete"
+    assert out.result["harvested"]
     assert goal.gate_failures == 1 + REOPENS + 1
-    assert mission.goals[1].status == "incomplete"
-    mission.goals[1].status = "complete"
+    assert [g.status for g in mission.goals] == ["incomplete"] * 2
+    for g in mission.goals:
+        g.status = "complete"
     out = _harvest(mission, stuck)
-    assert out.result["blocked"] and goal.status == "complete"
+    assert out.result["blocked"] and goal.status == "incomplete"
+    assert goal.gate_failures == 1 + REOPENS + 2
     cause = out.context_updates["gate_failure_reason"]
     assert stuck in cause and goal.id in cause and other not in cause
 
