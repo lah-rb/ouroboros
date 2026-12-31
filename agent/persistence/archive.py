@@ -79,7 +79,7 @@ def _record_lines(kind: str, records: list[Any]) -> list[dict]:
 def append_goal_records(
     agent_dir: str, goal_id: str, reports: list[Any], attempts: list[Any]
 ) -> int:
-    """Relocate a completed goal's reports + failed attempts to its JSONL."""
+    """Relocate a goal's reports + failed attempts to its JSONL."""
     lines = _record_lines("report", reports) + _record_lines("failed_attempt", attempts)
     path = os.path.join(_archive_root(agent_dir), GOALS_SUBDIR, f"{goal_id}.jsonl")
     _append_jsonl(path, lines)
@@ -95,7 +95,8 @@ def append_overflow(agent_dir: str, name: str, kind: str, records: list[Any]) ->
 
 
 def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
-    """The sweep: relocate completed goals' records + rolling overflow.
+    """The sweep: relocate completed goals' records, every goal's retired
+    reports, and rolling overflow.
 
     Idempotent and cheap when nothing overflows (length checks only).
     Mutates ``mission`` in place; returns True when it changed (the
@@ -107,6 +108,11 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
     changed = False
 
     for goal in getattr(mission, "goals", []):
+        if goal.retired_reports:
+            append_goal_records(agent_dir, goal.id, goal.retired_reports, [])
+            goal.reports_archived += len(goal.retired_reports)
+            goal.retired_reports = []
+            changed = True
         if goal.status != "complete":
             continue
         # "Last escalated at N attempts" refers to attempts a completed goal

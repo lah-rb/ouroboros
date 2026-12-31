@@ -539,6 +539,9 @@ class GoalRecord(BaseModel):
     status: Literal["incomplete", "complete"] = "incomplete"
     associated_files: list[str] = Field(default_factory=list)
     reports: list[DirectiveReport] = Field(default_factory=list)
+    # Reports no sweep acts on any more (reopen(), a play test whose terminal
+    # never started), held here until the next archive sweep relocates them.
+    retired_reports: list[DirectiveReport] = Field(default_factory=list)
     failed_attempts: list["FailedAttempt"] = Field(default_factory=list)
     # Cumulative ledger of symbols traced across this goal's diagnosis rounds
     # (union, refreshed at every conclude). Measured on the 10h muse arm
@@ -764,7 +767,8 @@ class GoalRecord(BaseModel):
     def reopen(self) -> None:
         """Open a completed goal again, for a new round of work.
 
-        The reports of the round it completed on go. The sweeps act on the
+        The reports of the round it completed on leave ``reports`` (for the
+        archive, by way of ``retired_reports``). The sweeps act on the
         LAST report, and the archive sweep takes a completed goal's reports
         only at the start of the next controller pass: a goal reopened in the
         pass it completed in would be completed again at once by its old
@@ -774,6 +778,7 @@ class GoalRecord(BaseModel):
         alone."""
         if self.reports and not self.last_completed_at:
             self.last_completed_at = _now_iso()
+        self.retired_reports += self.reports
         self.reports = []
         self.status = "incomplete"
 
