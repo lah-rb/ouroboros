@@ -90,7 +90,7 @@ def test_a_projection_only_a_sub_flow_declares_is_never_made(flows, steps):
 
 def test_a_shared_field_lists_the_lines_that_write_it(steps):
     found = rulings.shared_fields(steps)
-    assert len(found) == 41
+    assert len(found) == 42
     status = found["mission.goals[].status"]
     assert len([w for w in status if not w.when]) == 21
     assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))
