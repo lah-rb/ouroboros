@@ -105,6 +105,29 @@ def test_a_research_gate_that_could_not_run_does_not_complete_the_mission(faulty
     assert cause in note.content
 
 
+def test_a_research_gate_that_returned_no_results_parks_the_mission():
+    """It ended without raising and without a verdict: nothing to harvest."""
+    mission = _mission("scraper_v3")
+    gate = _flows()["research_gate"]
+    silent = gate.model_copy(
+        update={"entry": "gate_fail", "steps": {"gate_fail": gate.steps["gate_fail"]}}
+    )
+    controller = _flows()["research_control_v3"].model_copy(
+        update={"entry": "dispatch_research_gate"}
+    )
+    result = asyncio.run(
+        execute_flow(
+            flow_def=controller,
+            inputs={"mission_id": mission.id, "mission": mission},
+            action_registry=build_action_registry(),
+            effects=MockEffects(mission=mission),
+            flow_registry={**_flows(), "research_gate": silent},
+        )
+    )
+    assert result.steps_executed == ["dispatch_research_gate", "gate_blocked"]
+    assert mission.status == "paused"
+
+
 def test_a_polish_gate_that_raised_is_not_a_satisfied_consumer():
     """The same shape at the polish gate: every key absent read as "the
     consumer asked for no changes"."""

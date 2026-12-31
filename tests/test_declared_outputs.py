@@ -1,0 +1,102 @@
+"""What a step returns and another reads is declared where it is returned,
+and a flow that needs the mission stops where it finds none.
+
+The runtime merges every key an action returns, declared or not, so an
+undeclared one works until the day it is dropped: no regression check would
+be derived after a pass, no edit would report its files. Review of the steps'
+declared outputs, 2026-12-30.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from agent.actions.registry import build_action_registry
+from agent.effects.mock import MockEffects
+from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+from agent.runtime import _build_step_input, execute_flow
+from tests.conftest import compiled_flows, load_compiled_flow
+
+_FILE = "```python\n# === FILE: a.py ===\nx = 1\n```\n"
+
+
+@pytest.mark.parametrize(
+    "flow, step, key",
+    [
+        ("interact", "load_stored_checks", "acceptance_needs_derive"),
+        ("create", "write_files", "files_changed"),
+        ("rewrite", "write_file", "files_changed"),
+        ("project_ops", "write_files", "files_changed"),
+    ],
+)
+def test_a_key_that_is_read_later_is_declared_where_it_is_returned(flow, step, key):
+    goal = GoalRecord(description="d", type="functional")
+    mission = MissionState(
+        objective="t", config=MissionConfig(working_directory="/w"), goals=[goal]
+    )
+    definition = load_compiled_flow(flow)
+    step_def = definition.steps[step]
+    step_input = _build_step_input(
+        step_def,
+        step,
+        definition,
+        {"inference_response": _FILE},
+        {"goal_id": goal.id, "target_file_path": "a.py"},
+        effects=MockEffects(mission=mission),
+    )
+    out = asyncio.run(build_action_registry().get(step_def.action)(step_input))
+    assert out.context_updates[key] in (True, ["a.py"])
+    assert key in step_def.publishes
+
+
+# ── No mission in persistence ─────────────────────────────────────────
+
+
+def _walks_on_loading() -> list[str]:
+    """Flows entered at a mission load that is not a controller's or a
+    planner's (those route on the mission's status). Not research_gate: a
+    sub-flow, whose caller hears its error and parks the mission
+    (tests/test_absent_output_is_not_an_answer.py)."""
+    return sorted(
+        name
+        for name, flow in compiled_flows().items()
+        if name != "research_gate"
+        and isinstance(flow, dict)
+        and "steps" in flow
+        and flow["steps"][flow["entry"]]["action"] == "load_mission_state"
+        and not any(
+            "result.mission.status" in rule["condition"]
+            for rule in flow["steps"][flow["entry"]]["resolver"]["rules"]
+        )
+    )
+
+
+@pytest.mark.parametrize("flow", _walks_on_loading())
+def test_a_flow_that_finds_no_mission_stops_there_and_says_so(flow):
+    """Each walked on to a step that requires the mission and raised a
+    missing key; catalog_drain could claim a batch first."""
+    definition = load_compiled_flow(flow)
+    result = asyncio.run(
+        execute_flow(
+            flow_def=definition,
+            inputs={"mission_id": "m", **{k: "" for k in definition.input.required}},
+            action_registry=build_action_registry(),
+            effects=MockEffects(),
+        )
+    )
+    assert result.steps_executed == [definition.entry, "no_mission"]
+    assert result.status == "failed"
+    assert result.result["cause"] == "no mission in persistence"
+
+
+def test_the_flows_that_walked_on_are_covered():
+    assert set(_walks_on_loading()) >= {
+        "build_structure",
+        "build_structure_session",
+        "create_content_batch",
+        "diagnose_batch",
+        "catalog_drain",
+        "discover_drain",
+    }
