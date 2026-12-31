@@ -27,8 +27,9 @@ from pydantic import (
 from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
 
-#: Where a mission's effects land: the working directory, a git-managed tree,
-#: or nowhere (dry run).
+#: Where a mission's effects land: the working directory, or, for a dry run, a
+#: copy of it, up to the first command (agent/effects/dry_run.py). git_managed
+#: is local by another name: every run's tree is versioned (agent/history).
 EffectsProfile = Literal["local", "git_managed", "dry_run"]
 EFFECTS_PROFILES: tuple[str, ...] = get_args(EffectsProfile)
 

@@ -8,12 +8,15 @@ other act outside that copy: the next step would read a result nobody has.
 
 from __future__ import annotations
 
+import asyncio
 import tempfile
 from pathlib import Path
 
 import pytest
 
 import ouroboros
+from agent.effects.dry_run import DryRunEffects, DryRunEnded, copy_for_dry_run
+from agent.effects.local import LocalEffects
 from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import ArchitectureState, GoalRecord, ModuleSpec
 from tests.conftest import FakeInferenceClient
@@ -29,15 +32,18 @@ def _tree(root: Path) -> dict[str, bytes]:
     }
 
 
+@pytest.fixture(autouse=True)
+def copies(monkeypatch, tmp_path_factory):
+    """Where the dry runs' copies go."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path_factory.mktemp("copies")))
+
+
 @pytest.fixture
 def start(monkeypatch, tmp_path, capsys):
     """Make a two-file mission with a profile and start it, the model
     answering every turn with one small file: (its directory, what is
     printed). ``ran`` holds every command that reached the machine."""
     monkeypatch.delenv("OURO_FLOW_SET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
-    (tmp_path / "tmp").mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", None)
     work = tmp_path / "work"
     work.mkdir()
     (work / "notes.txt").write_text("a scale has seven tones\n")
@@ -48,8 +54,6 @@ def start(monkeypatch, tmp_path, capsys):
 
         async def cache_health(self):
             return {}
-
-    from agent.effects.local import LocalEffects
 
     monkeypatch.setattr("agent.effects.local.InferenceEffect", Model)
     ran: list[list[str]] = []
@@ -146,3 +150,56 @@ def test_a_flow_set_run_by_the_worker_pool_is_refused(start):
     with pytest.raises(SystemExit):
         start("dry_run", flow_set="scraper_v3")
     assert _tree(start.work) == start.before
+
+
+# ── The effects themselves ────────────────────────────────────────────
+
+
+def _effects(work: Path) -> DryRunEffects:
+    return DryRunEffects(copy_for_dry_run(str(work)), history_mode="off")
+
+
+@pytest.mark.parametrize(
+    "act, said",
+    [
+        (lambda fx: fx.run_command(["rm", "a b"]), "run: rm 'a b'"),
+        (lambda fx: fx.http_request("post", "https://x.test/"), "send POST https"),
+    ],
+    ids=["command", "request that sends"],
+)
+def test_an_act_outside_the_copy_is_not_done_and_no_action_survives_it(
+    tmp_path, act, said
+):
+    """Actions catch ``Exception`` around an effect and carry on."""
+    fx = _effects(tmp_path)
+
+    async def action():
+        try:
+            await act(fx)
+        except Exception:  # noqa: BLE001 — what the actions do
+            return "went on"
+
+    with pytest.raises(DryRunEnded):
+        asyncio.run(action())
+    assert fx.intended[0].startswith(said)
+
+
+def test_a_link_back_to_the_directory_is_not_written_through(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "real.txt").write_text("as it was")
+    (work / "link.txt").symlink_to(work / "real.txt")
+    fx = _effects(work)
+    asyncio.run(fx.write_file("link.txt", "changed"))
+    assert (work / "real.txt").read_text() == "as it was"
+    assert fx.intended == []
+
+
+def test_the_recorded_history_is_not_copied(tmp_path):
+    history = tmp_path / ".agent" / "history"
+    history.mkdir(parents=True)
+    (history.parent / "mission.json").write_text("{}")
+    (tmp_path / "history").mkdir()  # the project's own is
+    copy = Path(copy_for_dry_run(str(tmp_path)))
+    assert sorted(p.name for p in (copy / ".agent").iterdir()) == ["mission.json"]
+    assert (copy / "history").is_dir()

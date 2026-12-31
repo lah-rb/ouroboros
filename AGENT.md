@@ -212,6 +212,8 @@ post_create:                                         # shell commands after miss
 
 Both `pre_create` and `post_create` run in the invoking cwd (not `working_dir`), fail-fast on non-zero exit, and are printed-but-not-executed when `effects_profile: dry_run`.
 
+A mission made with `effects_profile: dry_run` leaves its working directory as it is, whenever it is started: the run works in a copy of it (under `$TMPDIR`, kept afterwards, its path printed) and asks the real model. It ends at the first command, terminal input or non-GET request, whose result the next step would need, and prints everything it would have done up to and including that act. Each start begins from the stored mission again. A flow set run by the worker pool (`scraper_v3`) is refused.
+
 **Implementation:** `agent/mission_config.py` (`MissionYAMLConfig`, `load_mission_config()`, `run_lifecycle_commands()`).
 
 ### Where a setting lives

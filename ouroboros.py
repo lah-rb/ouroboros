@@ -521,6 +521,26 @@ def cmd_start(args: argparse.Namespace) -> None:
         print(f"Mission is '{mission.status}'. Cannot start.")
         sys.exit(1)
 
+    # The mission's effects profile decides where the run's effects land. A
+    # dry run works in a copy, its mission with it, so everything below that
+    # reads or saves the mission does it there.
+    dry_run = mission.config.effects_profile == "dry_run"
+    if dry_run:
+        from agent.effects.dry_run import copy_for_dry_run
+        from agent.flow_sets import FLOW_SETS
+
+        spec = FLOW_SETS.get(mission.config.flow_set)
+        if spec is not None and spec.pooled:
+            print(
+                f"Error: effects_profile dry_run does not cover the flow set "
+                f"{spec.name!r}: its worker pool goes on past a step that cannot "
+                "be done, so nothing would end the dry run at its first command"
+            )
+            sys.exit(1)
+        pm = PersistenceManager(copy_for_dry_run(working_dir))
+        working_dir = pm.working_directory
+        mission = pm.load_mission()
+
     if mission.status == "paused":
         mission.status = "active"
         pm.save_mission(mission)
@@ -535,7 +555,10 @@ def cmd_start(args: argparse.Namespace) -> None:
     print("🚀 Starting Ouroboros agent")
     print(f"   Mission: {mission.id}")
     print(f"   Objective: {mission.objective}")
-    print(f"   Working dir: {working_dir}")
+    print(
+        f"   Working dir: {working_dir}"
+        + (" (a copy: dry run, the mission's own is left as it is)" if dry_run else "")
+    )
     print(f"   LLMVP: {mission.config.llmvp_endpoint}")
     # Code-liveness stamp: a long-running agent process keeps the code it
     # started with. Recording the SHA here makes "were the fixes actually
@@ -583,10 +606,11 @@ def cmd_start(args: argparse.Namespace) -> None:
         print(f"   Knobs: {', '.join(sorted(mission.config.knobs))} (the mission's)")
 
     # Build effects
+    from agent.effects.dry_run import DryRunEffects, DryRunEnded
     from agent.effects.local import LocalEffects
     from agent.history.store import HistoryLocked
 
-    effects = LocalEffects(
+    effects = (DryRunEffects if dry_run else LocalEffects)(
         working_directory=working_dir,
         llmvp_endpoint=mission.config.llmvp_endpoint,
         llmvp_domains=getattr(mission.config, "llmvp_domains", None),
@@ -643,6 +667,11 @@ def cmd_start(args: argparse.Namespace) -> None:
             max_wall_clock_s=max_wall_clock_s,
             entry_inputs=entry_inputs,
         )
+        if dry_run:
+            ended = isinstance(outcome.error, DryRunEnded)
+            print(f"\n{effects.report(ended)}")
+            if ended:
+                return
         if outcome.parked:
             # Budget stop, not a crash — the mission is parked as paused and
             # `mission resume` / `start` continues it.
