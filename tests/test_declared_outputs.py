@@ -10,12 +10,14 @@ declared outputs, 2026-12-30.
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
 from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
 from agent.loader import resolve_value
+from agent.models import StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from agent.runtime import _build_step_input, execute_flow
 from tests.conftest import compiled_flows, load_compiled_flow
@@ -30,6 +32,8 @@ _FILE = "```python\n# === FILE: a.py ===\nx = 1\n```\n"
         ("create", "write_files", "files_changed"),
         ("rewrite", "write_file", "files_changed"),
         ("project_ops", "write_files", "files_changed"),
+        # check_declared_deps reads it (22 times in the tier runs on record).
+        ("project_ops", "persist_artifacts", "mission"),
     ],
 )
 def test_a_key_that_is_read_later_is_declared_where_it_is_returned(flow, step, key):
@@ -48,7 +52,7 @@ def test_a_key_that_is_read_later_is_declared_where_it_is_returned(flow, step, k
         effects=MockEffects(mission=mission),
     )
     out = asyncio.run(build_action_registry().get(step_def.action)(step_input))
-    assert out.context_updates[key] in (True, ["a.py"])
+    assert out.context_updates[key] in (True, ["a.py"], mission)
     assert key in step_def.publishes
 
 
@@ -91,6 +95,61 @@ def test_an_escalation_after_an_unstarted_terminal_is_told_so():
     assert resolve_value(evidence, {"context": cause}) == "no PTY session: x"
     assert resolve_value(evidence, {"context": ran}) == "$ uv sync\nerror"
     assert "terminal_failure" in definition.steps["run_installs"].publishes
+
+
+@pytest.mark.parametrize(
+    "key, flows",
+    [
+        ("command_count", None),
+        ("commands_run", None),
+        ("consumer_report", None),
+        ("gate_results", ("curate_control", "extract_control")),
+    ],
+)
+def test_a_key_nothing_ever_read_is_gone(key, flows):
+    """Returned or declared since it was written, and read by no step,
+    condition, action, renderer, template or tool in any version."""
+    compiled = compiled_flows()
+    named = [flow for flow in flows or compiled if key in json.dumps(compiled[flow])]
+    assert named == []
+
+
+def test_the_terminal_actions_count_no_commands_into_the_context():
+    from agent.actions import interactive_actions as terminal
+
+    inputs = StepInput(
+        context={"mcp_connection_id": "c", "mcp_session_id": "s"},
+        params={"commands": ["true"]},
+        effects=MockEffects(),
+    )
+    for action in (
+        terminal.action_close_interactive_session,
+        terminal.action_execute_commands_batch_mcp,
+    ):
+        assert "command_count" not in asyncio.run(action(inputs)).context_updates
+
+
+@pytest.mark.parametrize("target", ["a", "nowhere"], ids=["resolved", "bail"])
+def test_the_first_rewrite_of_a_batch_starts_with_no_record(target):
+    """rewrite_symbol keeps already_rewritten, and each of its readers takes
+    its absence for "nothing yet": an empty one from the start said the same."""
+    from agent.actions.ast_actions import (
+        _build_symbol_table,
+        action_prepare_next_rewrite,
+    )
+
+    table = _build_symbol_table("m.py", "def a():\n    return 1\n")
+    out = asyncio.run(
+        action_prepare_next_rewrite(
+            StepInput(
+                context={"symbol_table": table},
+                params={"target_symbol": target, "file_path": "m.py"},
+                effects=MockEffects(),
+            )
+        )
+    )
+    assert out.result["has_next"] is (target == "a")
+    assert "already_rewritten" not in out.context_updates
 
 
 # ── No mission in persistence ─────────────────────────────────────────
