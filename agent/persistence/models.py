@@ -484,6 +484,11 @@ class GoalRecord(BaseModel):
     # counter (see batch_attempted).
     reports_archived: int = 0
     attempts_archived: int = 0
+    # How often the quality gate has failed with this goal's finding since the
+    # gate last passed (_GATE_GOAL_REOPEN_CEILING bounds it). Its own field
+    # because the goal completes every round, and the archive sweep then
+    # takes its attempts. MissionState.pass_quality_gate clears it.
+    gate_failures: int = 0
     # Stamped by the archive sweep each time it relocates this goal's records
     # (which only happens while status == "complete") — i.e. approximately the
     # goal's most recent completion. Forensics field: a later reopen empties
@@ -1663,6 +1668,13 @@ class MissionState(BaseModel):
             if w.kind == kind and w.subject == subject:
                 return w
         return None
+
+    def pass_quality_gate(self) -> None:
+        """The quality gate is satisfied: the one place that says so. Every
+        goal's count of gate failures starts again."""
+        self.quality_verified = True
+        for goal in self.goals:
+            goal.gate_failures = 0
 
     def raise_warning(
         self,

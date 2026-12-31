@@ -198,8 +198,6 @@ async def test_an_unfixable_finding_stops_reopening_and_raises_the_dispute():
     """Even with project_ops wired, a finding nothing can dispatch must not
     reopen forever. Past the ceiling the mission finishes and the finding
     survives as a warning — the authored-test quarantine's contract."""
-    from agent.persistence.models import FailedAttempt
-
     from agent.actions.mission_actions import _GATE_GOAL_REOPEN_CEILING
 
     m = _mission()
@@ -207,15 +205,7 @@ async def test_an_unfixable_finding_stops_reopening_and_raises_the_dispute():
     await action_harvest_quality_findings(_si(ctx))
     goal = m.goals[0]
     goal.status = "complete"
-    goal.failed_attempts = [
-        FailedAttempt(
-            target_file="",
-            flow="diagnose_issue",
-            reason="no dispatchable fix",
-            diagnosis_summary="s",
-        )
-        for _ in range(_GATE_GOAL_REOPEN_CEILING)
-    ]
+    goal.gate_failures = 1 + _GATE_GOAL_REOPEN_CEILING
 
     out = await action_harvest_quality_findings(_si(ctx))
 
@@ -283,7 +273,7 @@ async def test_the_signature_ignores_the_drifting_remedy_text():
 
 @pytest.mark.asyncio
 async def test_a_reopen_records_the_fruitless_round():
-    """The ceiling counts failed_attempts; nothing on this path incremented it."""
+    """Every reopen is a counted round, and an attempt the next diagnosis reads."""
     from agent.actions.mission_actions import _GATE_GOAL_REOPEN_CEILING
 
     m = _mission()
@@ -302,7 +292,7 @@ async def test_a_reopen_records_the_fruitless_round():
         if goal.status == "complete":
             break  # ceiling reached — no longer reopening
         rounds += 1
-        assert len(goal.failed_attempts) == rounds
+        assert goal.gate_failures - 1 == len(goal.failed_attempts) == rounds
 
     assert rounds == _GATE_GOAL_REOPEN_CEILING, "the ceiling must actually stop it"
     assert m.pending_warnings, "past the ceiling it must raise the dispute"

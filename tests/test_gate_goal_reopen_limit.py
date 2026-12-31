@@ -205,7 +205,7 @@ class Run:
 @pytest.mark.parametrize("other_goals", [False, True], ids=["alone", "among others"])
 def test_a_gate_goal_is_reopened_up_to_the_limit(monkeypatch, tmp_path, other_goals):
     run = Run(monkeypatch, tmp_path, gate=[], other_goals=other_goals)
-    # The first failure files it, REOPENS of them reopen it, the next ends it.
+    # The first round, one for each reopen, and the failure that ends it.
     failures = 1 + REOPENS + 1
     assert run.log.count("gate fails") == failures
     assert run.ended == "completed"

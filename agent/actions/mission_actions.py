@@ -5487,7 +5487,8 @@ def _diag_dispatch_from_quality_finding(
     }
 
 
-# How many fruitless rounds a gate-failure goal gets before the mission stops
+# How many reopens a gate-failure goal gets after its first round, counted
+# since the gate last passed (GoalRecord.gate_failures), before the mission stops
 # reopening it and raises the dispute instead. A gate that keeps failing with
 # no dispatchable fix must not spin the mission forever — the finding is
 # preserved as a warning, which is the same contract the authored-test
@@ -5777,8 +5778,8 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             # ceiling, leave it complete and raise the dispute instead: the
             # finding is on the record and a reader decides, which is the
             # same contract the authored-test quarantine uses.
-            spent = len(getattr(existing, "failed_attempts", None) or [])
-            if spent >= _GATE_GOAL_REOPEN_CEILING:
+            existing.gate_failures += 1
+            if existing.gate_failures > 1 + _GATE_GOAL_REOPEN_CEILING:
                 from agent.persistence.models import WarningRecord
 
                 mission.pending_warnings.append(
@@ -5786,7 +5787,8 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                         kind="quality_gate_unfixable",
                         subject=reason[:120],
                         evidence=(
-                            f"The quality gate has failed {spent + 1} times with "
+                            f"The quality gate has failed "
+                            f"{existing.gate_failures} times with "
                             f"the same finding and no dispatchable fix: {reason}. "
                             f"The mission is no longer reopening it."
                         ),
@@ -5802,13 +5804,14 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                 logger.warning(
                     "Quality harvest: gate finding unfixable after %d rounds — "
                     "recorded as a warning, not reopened: %s",
-                    spent,
+                    existing.gate_failures,
                     reason[:120],
                 )
                 return StepOutput(
                     result={"done": True},
                     observations=(
-                        f"Quality gate finding unfixable after {spent} rounds — "
+                        f"Quality gate finding unfixable after "
+                        f"{existing.gate_failures} failures — "
                         f"raised as a warning: {reason[:140]}"
                     ),
                     context_updates={"mission": mission},
@@ -5821,14 +5824,12 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                 # inside a SINGLE mission_control cycle. I had called it
                 # bounded. It was not, in either sense.
                 #
-                # 1. COUNT IT. `spent` above reads failed_attempts, and the
-                #    quality sweep's file_ops branch completes a goal on a
-                #    successful edit without recording one — so an edit that
-                #    lands cleanly and does not work leaves the counter at
-                #    zero forever and the ceiling is unreachable. The reopen
-                #    itself is the fruitless round, whatever happened in
-                #    between, so it is recorded here rather than in a sweep
-                #    branch that may not run.
+                # 1. COUNT IT. The gate's failure itself is the fruitless
+                #    round, whatever happened in between: gate_failures,
+                #    above, and nowhere else. The attempt booked below is what the next
+                #    diagnosis reads, not the count: an edit that lands
+                #    cleanly and does not work books none, and the archive
+                #    sweep takes them all when the goal completes.
                 #
                 # 2. DROP THE STALE REPORTS. They describe the round that just
                 #    failed. The sweep dispatches on the LAST report, so a
@@ -5860,17 +5861,17 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             existing.status = "incomplete"
         else:
             reopened = False
-            mission.goals.append(
-                quality_goal(
-                    # Whole. This description IS the diagnosis brief — the only
-                    # channel to the model. 200 chars truncated a two-defect
-                    # manifest report to the first defect and half a sentence;
-                    # the 900 that replaced it still cut a long finding.
-                    description=f"Quality gate failed: {reason}",
-                    origin="quality_gate",
-                    finding_signature=sig,
-                )
+            filed = quality_goal(
+                # Whole. This description IS the diagnosis brief — the only
+                # channel to the model. 200 chars truncated a two-defect
+                # manifest report to the first defect and half a sentence;
+                # the 900 that replaced it still cut a long finding.
+                description=f"Quality gate failed: {reason}",
+                origin="quality_gate",
+                finding_signature=sig,
             )
+            filed.gate_failures = 1
+            mission.goals.append(filed)
         if effects:
             await effects.save_mission(mission)
         logger.warning(
@@ -6029,7 +6030,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
         # ladder, which is the only thing that knows the mission's ceiling. At
         # the default top_phase=quality the ladder returns complete and this
         # is behaviour-identical to the old finalize.
-        mission.quality_verified = True
+        mission.pass_quality_gate()
         if effects:
             await effects.save_mission(mission)
         return StepOutput(
