@@ -1,8 +1,8 @@
 """The projections flows declare: whether one is ever made, who reads it, and
 whether a field behind it can change between its making and a read.
 
-The loop makes a flow's projections before the flow starts (agent/loop.py). A
-flow run by another flow's step is not started by the loop, so it gets none."""
+They are made when the flow starts, however it is entered: by the loop, or by
+another flow's step (agent/runtime.py). Only a flow nothing starts has none."""
 
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ class Row:
     flow: str
     name: str
     materializer: str
-    made: bool  # the loop starts this flow, so the projection exists
-    run_by: list[str] = field(default_factory=list)  # steps that run it instead
+    made: bool  # the loop or a step starts this flow, so the projection exists
+    run_by: list[str] = field(default_factory=list)  # the steps that run it
     reads: int = 0
     readers: list[str] = field(default_factory=list)
     # reader step -> the fields behind it that an earlier step may write
@@ -97,14 +97,16 @@ def rows(flows: dict, steps: dict[tuple[str, str], Step]) -> list[Row]:
     for name, flow in _iter_flows(flows):
         for projection, spec in (flow.get("projections") or {}).items():
             read = steps[name, PROJECTION + projection].reads
-            row = Row(name, projection, spec["materializer"], name in started)
-            row.reads = len(read)
-            row.run_by = [
+            run_by = [
                 f"{other}.{s}"
                 for other, f in _iter_flows(flows)
                 for s, step in f["steps"].items()
-                if step.get("flow") == name
+                if name
+                in [step.get("flow"), *(b["flow"] for b in step.get("branches") or [])]
             ]
+            made = name in started or bool(run_by)
+            row = Row(name, projection, spec["materializer"], made, run_by)
+            row.reads = len(read)
             before = _before(flows, steps, name)
             word = re.compile(rf"\b{projection}\b")
             quoted = f'"{projection}"'

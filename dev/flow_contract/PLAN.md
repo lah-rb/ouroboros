@@ -423,8 +423,8 @@ not cover. It would also have caught one surveyed case outright: a data shape ha
 
 ### 2.10 Projections
 
-**Today.** Seven materializers serve 15 declarations in 11 flows. Each takes the whole `MissionState`; `agent/loop.py`
-calls them once, before the flow's first step.
+**Today.** Seven materializers serve 15 declarations in 11 flows. Each takes the whole `MissionState`;
+`agent/runtime.py` calls them once, before the flow's first step.
 
 | projection | flows | paths read | what happens |
 |---|---|---|---|
@@ -434,12 +434,12 @@ calls them once, before the flow's first step.
 | `fix_target_menu` | the four controllers | 5 | read |
 | `director_overview` | the four controllers | 25 | made every cycle, **read by nothing** |
 | `research_overview` | `research_control_v3` | 5 | made every cycle, **read by nothing** |
-| `quality_overview` | `quality_gate` | 23 | **never made**, read by `summarize` |
+| `quality_overview` | `quality_gate` | 23 | read by `summarize` (never made until r107) |
 
-The last row is a live fault. Only the loop makes projections, and `quality_gate` is always run by a step of the
-controller. Its verdict turn is meant to be told which behaviours have already passed a play test, so that it does not
-report them as untested. That list has been empty: it was missing from both verdict prompts in the 12 finished missions.
-It should be repaired now, before this plan.
+The last row was a live fault, repaired in r107: a flow's projections are now made however it is entered. Until then
+only the loop made them, and `quality_gate` is always run by a step of the controller. Its verdict turn is meant to be
+told which behaviours have already passed a play test, so that it does not report them as untested. That list was empty:
+it was missing from both verdict prompts in the 12 finished missions.
 
 **Does a snapshot go stale?** On mission fields, no: in all 15 declarations no step can write a field behind a
 projection before a later step of the same flow reads it. On files, once: `file_ops` hands the `file_context` made
