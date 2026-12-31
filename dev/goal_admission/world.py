@@ -27,9 +27,8 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from agent.flow_facts import flow_role
-from agent.goal_admission.proposal import GoalHistory, Proposal
-from agent.persistence.models import DirectiveReport, GoalRecord
+from agent.persistence.archive import read_goal_reports
+from agent.persistence.models import DirectiveReport, Filed, GoalRecord, Proposal
 
 _FINDINGS = re.compile(
     r"^What the user reported:\n(.*?)^How this project is built:", re.M | re.S
@@ -42,6 +41,7 @@ _SESSION = re.compile(
 _FINDING = re.compile(r"^- \(\w+\) (.*)$", re.M)
 _MISSION = ".agent/mission.json"
 _BRANCH = "history"
+_FROM_A_ROUND = ("polish_gate", "directive")
 
 
 class WorldError(RuntimeError):
@@ -57,7 +57,10 @@ class Case:
     at: datetime
     proposal: Proposal
     goals: list[GoalRecord]
-    histories: dict[str, GoalHistory]
+    #: Each goal's reports that had left it by then, by its id.
+    archived: dict[str, tuple[DirectiveReport, ...]]
+    #: The consumer session behind the proposal; empty when there was none.
+    session: str
 
 
 @dataclass(frozen=True)
@@ -159,9 +162,7 @@ def _round(number: int, row: dict) -> _Round:
 
 
 def _finding_of(goal: GoalRecord, round_: _Round | None) -> str:
-    if goal.origin == "quality_gate":
-        return "the report its sentence gives"
-    if round_ is None:
+    if round_ is None or goal.origin not in _FROM_A_ROUND:
         return ""
     if goal.origin == "directive":
         return "\n".join(f"- {f}" for f in round_.designed)
@@ -169,18 +170,6 @@ def _finding_of(goal: GoalRecord, round_: _Round | None) -> str:
     if text in round_.findings:
         return text
     return round_.rewritten.get(text, "")
-
-
-def _source_of(goal: GoalRecord, at: datetime, round_: _Round | None) -> str:
-    if goal.origin == "design":
-        return "mission's first design"
-    if goal.origin == "quality_gate":
-        return f"quality gate of {at:%Y-%m-%d %H:%M}"
-    if round_ is None:
-        return goal.origin
-    if goal.origin == "directive":
-        return f"directive planner, from consumer session, round {round_.number}"
-    return f"consumer session, round {round_.number}"
 
 
 class _Archive:
@@ -191,30 +180,25 @@ class _Archive:
     def reports(self, goal_id: str, before: datetime) -> tuple[DirectiveReport, ...]:
         if goal_id not in self._read:
             path = self._dir / f"{goal_id}.jsonl"
-            lines = path.read_text().splitlines() if path.exists() else []
-            rows = [r for r in map(json.loads, lines) if r["kind"] == "report"]
-            fields = DirectiveReport.model_fields
-            self._read[goal_id] = [
-                DirectiveReport.model_validate({k: r[k] for k in r if k in fields})
-                for r in rows
-            ]
+            text = path.read_text() if path.exists() else ""
+            self._read[goal_id] = read_goal_reports(text)
         return tuple(r for r in self._read[goal_id] if _time(r.timestamp) < before)
 
 
-def _proposal(goal: GoalRecord, source: str, round_: _Round | None) -> Proposal:
-    from_session = goal.origin in ("polish_gate", "directive") and round_ is not None
+def _proposal(goal: GoalRecord) -> Proposal:
     return Proposal(
         description=goal.description,
         type="quality" if goal.type == "quality" else "functional",
-        origin=goal.origin,
+        origin=goal.filed.by,
         signature=goal.finding_signature,
-        source=source,
+        at=goal.filed.at,
+        round=goal.filed.round,
+        finding=goal.filed.finding,
         pass_criteria=goal.pass_criteria,
         docs_remedy=goal.docs_remedy,
-        associated_files=tuple(goal.associated_files),
-        repro_commands=tuple(goal.repro_commands),
+        associated_files=goal.associated_files,
+        repro_commands=goal.repro_commands,
         observed=goal.verification_evidence,
-        session=round_.session if from_session else "",
     )
 
 
@@ -228,36 +212,40 @@ def load_cases(agent_dir: Path) -> list[Case]:
     rounds = _rounds(Path(agent_dir))
 
     born: dict[str, GoalRecord] = {}
-    filed: dict[str, tuple[datetime, _Round | None]] = {}
+    filed: dict[str, Filed] = {}
     cases = []
     first = 0
     for index, goal_id in enumerate(ids):
         if goal_id not in snapshots.goals(first):
             first = snapshots.first_with(goal_id)
-        goal = born[goal_id] = snapshots.goals(first)[goal_id]
+        goal = snapshots.goals(first)[goal_id]
         at = snapshots.at(first)
         round_ = next((r for r in reversed(rounds) if r.at <= at), None)
-        filed[goal_id] = (at, round_)
+        from_round = round_ is not None and goal.origin in _FROM_A_ROUND
+        # That mission's goals were made before a goal said where it came from.
+        filed[goal_id] = Filed(
+            by=goal.origin,
+            at=at.isoformat(),
+            round=round_.number if from_round else 0,
+            finding=_finding_of(goal, round_),
+        )
+        born[goal_id] = goal = goal.model_copy(update={"filed": filed[goal_id]})
         if goal.origin == "design":
             continue
         before = snapshots.goals(first - 1) if first else {}
-        goals = [before.get(i) or born[i] for i in ids[:index]]
-        histories = {}
-        for g in goals:
-            when, its_round = filed[g.id]
-            reports = archive.reports(g.id, at)
-            edits = [
-                r
-                for r in (*reports, *g.reports)
-                if flow_role(r.flow) == "edit" and r.status == "success"
-            ]
-            histories[g.id] = GoalHistory(
-                source=_source_of(g, when, its_round),
-                finding=_finding_of(g, its_round) if g.origin != "design" else "",
-                remedy=(edits[-1].change_spec or edits[-1].summary) if edits else "",
-                reports=reports,
+        goals = [
+            (before.get(i) or born[i]).model_copy(update={"filed": filed[i]})
+            for i in ids[:index]
+        ]
+        cases.append(
+            Case(
+                index=index,
+                goal_id=goal_id,
+                at=at,
+                proposal=_proposal(goal),
+                goals=goals,
+                archived={g.id: archive.reports(g.id, at) for g in goals},
+                session=round_.session if from_round else "",
             )
-        source = _source_of(goal, at, round_)
-        proposal = _proposal(goal, source, round_)
-        cases.append(Case(index, goal_id, at, proposal, goals, histories))
+        )
     return cases

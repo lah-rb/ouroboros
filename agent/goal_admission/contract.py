@@ -9,8 +9,9 @@ WHAT EACH VERDICT OBLIGES THE CALLER TO DO (obligations.py carries them out):
     add_criteria  files nothing. The criteria are appended to the named goal's pass
                   description with their source, and the goal is reopened.
     reverses      files nothing yet. The proposal and the named goal are one design
-                  question, for the contention ruling (replan's resolve_contention);
-                  the proposal is filed only if that rules for it.
+                  question, for the design pass (replan's rule_on_reversal, whose
+                  reply is ``Ruling`` below); the proposal is filed only if that rules
+                  for it.
 
 A reply that is none of these is ``ReplyRefused`` with its cause. It is asked for again
 once (step.py); a second refusal is a failure of the step, and never ``new``.
@@ -71,6 +72,33 @@ class Reverses(_Verdict):
 Verdict = Union[New, Same, AddCriteria, Reverses]
 
 
+class ForGoal(_Reply):
+    governs: Literal["goal"]
+    #: What the product does, in the product's terms.
+    decision: Text
+
+
+class ForProposal(_Reply):
+    governs: Literal["proposal"]
+    decision: Text
+
+
+class ForNeither(_Reply):
+    governs: Literal["neither"]
+    decision: Text
+    #: The behaviour neither states, for the planner, and what a tester must see.
+    direction: Text
+    pass_criteria: Text
+
+
+class Undecided(_Reply):
+    governs: Literal["undecided"]
+    why: Text
+
+
+Ruling = Union[ForGoal, ForProposal, ForNeither, Undecided]
+
+
 class _Nomination(_Reply):
     candidates: Annotated[list[Text], Field(min_length=1)]
 
@@ -104,8 +132,21 @@ class ReplyRefused(Exception):
 
 
 _VERDICT = TypeAdapter(Annotated[Verdict, Field(discriminator="verdict")])
+_RULING = TypeAdapter(Annotated[Ruling, Field(discriminator="governs")])
 _NOMINATION = TypeAdapter(_Nomination)
 _BRACED = re.compile(r"\{.*\}", re.DOTALL)
+
+#: Pydantic puts the union's tag into an error's location; a model is told the key.
+_TAGS = (
+    "new",
+    "same",
+    "add_criteria",
+    "reverses",
+    "goal",
+    "proposal",
+    "neither",
+    "undecided",
+)
 
 _CAUSES = {
     "union_tag_not_found": Cause.NO_VERDICT,
@@ -148,15 +189,12 @@ def _decode(text: str) -> Any:
 
 def _refuse(error: ValidationError) -> NoReturn:
     first = error.errors()[0]
-    where = ".".join(str(p) for p in first["loc"] if p not in _VERDICTS)
+    loc = first["loc"]
+    where = ".".join(str(p) for p in (loc[1:] if loc[:1] and loc[0] in _TAGS else loc))
     raise ReplyRefused(
         _CAUSES.get(first["type"], Cause.WRONG_TYPE),
         f'"{where}": {first["msg"]}' if where else first["msg"],
     ) from error
-
-
-#: Pydantic puts the union's tag into an error's location; a model is told the key.
-_VERDICTS = ("new", "same", "add_criteria", "reverses")
 
 
 def _validated(adapter: TypeAdapter[T], text: str) -> T:
@@ -181,6 +219,12 @@ def read_verdict(text: str, shown: Collection[str]) -> Verdict:
     if not isinstance(verdict, New):
         _known(verdict.goal, shown)
     return verdict
+
+
+def read_ruling(text: str) -> Ruling:
+    """The design pass's ruling on a proposal that reverses a goal. Raises ReplyRefused
+    for everything else."""
+    return _validated(_RULING, text)
 
 
 def read_nomination(text: str, shown: Collection[str]) -> tuple[str, ...]:

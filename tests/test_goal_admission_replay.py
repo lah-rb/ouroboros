@@ -179,18 +179,18 @@ def test_the_proposal_is_rebuilt_as_it_was_made(mission):
     cases = {c.index: c for c in world.load_cases(mission)}
     polish, directive = cases[2].proposal, cases[3].proposal
     assert polish.pass_criteria == "It is printed."
-    assert "round 1" in polish.source and "round 1" in directive.source
+    assert (polish.round, directive.round, cases[1].proposal.round) == (1, 1, 0)
     assert "Placement" in directive.description
-    assert polish.session == SESSION.strip() == directive.session
-    assert cases[1].proposal.session == ""
+    assert cases[2].session == SESSION.strip() == cases[3].session
+    assert cases[1].session == ""
 
 
 def test_a_goals_history_holds_nothing_that_came_later(mission):
     case = {c.index: c for c in world.load_cases(mission)}[3]
     gate, polish = case.goals[1], case.goals[2]
-    assert case.histories[gate.id].remedy == "spec: rates now prints"
-    assert case.histories[polish.id].finding == "no way to see the rate"
-    assert case.histories[polish.id].remedy == ""
+    assert [r.summary for r in case.archived[gate.id]] == ["rates now prints"]
+    assert polish.filed.finding == "no way to see the rate"
+    assert case.archived[polish.id] == ()
 
 
 # ── run ───────────────────────────────────────────────────────────────

@@ -6,34 +6,43 @@ model or runs a check: ``same`` reads the evidence already on the goal.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
 from agent.flow_facts import flow_role
-from agent.goal_admission.contract import AddCriteria, New, Same, Verdict
-from agent.goal_admission.proposal import Proposal, nameable
+from agent.goal_admission.contract import (
+    AddCriteria,
+    ForProposal,
+    New,
+    Reverses,
+    Ruling,
+    Same,
+    Verdict,
+)
+from agent.goal_admission.proposal import nameable
 from agent.goal_factory import functional_goal, quality_goal
-from agent.persistence.models import DirectiveReport, GoalRecord, ReopenPair
+from agent.goal_admission.view import made_by
+from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
 
 
 class Action(str, Enum):
+    """What was done. The values are states of the ledger (ProposalState)."""
+
     FILED = "filed"
     LEFT = "left"
     REOPENED = "reopened"
+    #: The goal would have been reopened and has had every reopen it is allowed.
+    OUT_OF_REOPENS = "out_of_reopens"
     HELD = "held"
 
 
 @dataclass(frozen=True)
 class CarriedOut:
     action: Action
-    #: The goal filed, left or reopened. For HELD, the proposal as a goal that is not
-    #: in the mission.
+    #: The goal filed, or the one the verdict names.
     goal: GoalRecord
-    #: HELD only: the design question, in the form the contention ruling takes. It is
-    #: not on the mission either, whose pairs may only name its own goals.
-    pair: ReopenPair | None = None
 
 
 def carry_out(
@@ -43,50 +52,49 @@ def carry_out(
     *,
     absent: bool = False,
     reports: Sequence[DirectiveReport] = (),
+    may_reopen: Callable[[GoalRecord], bool] = lambda goal: True,
 ) -> CarriedOut:
     """Do what ``verdict`` obliges. ``absent``: the caller takes the behaviour to be
     missing from the program; it reaches only a goal filed as new. ``reports``: the
-    named goal's archived reports, oldest first."""
+    named goal's reports that are no longer on it, oldest first. ``may_reopen``: asked
+    once, of a completed goal about to be reopened, before anything on it changes."""
     if isinstance(verdict, New):
         goal = _as_goal(proposal, absent=absent)
         mission.goals.append(goal)
         return CarriedOut(Action.FILED, goal)
     goal = _named(mission, verdict.goal)
-    if isinstance(verdict, Same):
-        if goal.status != "complete" or _shown_working(goal, proposal, reports):
-            return CarriedOut(Action.LEFT, goal)
-        if proposal.observed:
-            goal.repro_commands = list(proposal.repro_commands)
-            goal.verification_evidence = proposal.observed
-        else:
-            again = proposal.pass_criteria or proposal.description
-            _append(goal, "REPORTED AGAIN", proposal, again)
-        return _reopened(goal, proposal)
+    if isinstance(verdict, Reverses):
+        return CarriedOut(Action.HELD, goal)
+    done = goal.status == "complete"
+    if isinstance(verdict, Same) and (
+        not done or _shown_working(goal, proposal, reports)
+    ):
+        return CarriedOut(Action.LEFT, goal)
+    if done and not may_reopen(goal):
+        return CarriedOut(Action.OUT_OF_REOPENS, goal)
     if isinstance(verdict, AddCriteria):
         _append(goal, "ADDED", proposal, verdict.criteria)
         # The checks it has still hold and stay; one for the addition is derived
         # after the next pass (pipeline_actions.acceptance_needs_derive).
         goal.acceptance_grounded = False
         goal.acceptance_derive_attempts = 0
-        return _reopened(goal, proposal)
-    held = _as_goal(proposal, absent=False)
-    pair = ReopenPair(
-        trigger_goal_id=held.id,
-        reopened_goal_id=goal.id,
-        state="held",
-        decision=verdict.why,
-    )
-    return CarriedOut(Action.HELD, held, pair)
+    elif proposal.observed:
+        goal.repro_commands = list(proposal.repro_commands)
+        goal.verification_evidence = proposal.observed
+    else:
+        again = proposal.pass_criteria or proposal.description
+        _append(goal, "REPORTED AGAIN", proposal, again)
+    return _reopened(goal, proposal)
 
 
-def release(mission: Any, held: CarriedOut, governs: str) -> GoalRecord | None:
-    """File a held proposal if the ruling went to it. ``governs`` is what the ruling
-    names: a goal id, ``neither`` or ``undecided``. Closing the goal it reverses and
-    retiring that goal's checks is the ruling's own work."""
-    if held.action is not Action.HELD or governs != held.goal.id:
+def release(mission: Any, proposal: Proposal, ruling: Ruling) -> GoalRecord | None:
+    """File a held proposal if the design pass ruled for it. Closing the goal it
+    reverses and retiring that goal's checks is the ruling's own work."""
+    if not isinstance(ruling, ForProposal):
         return None
-    mission.goals.append(held.goal)
-    return held.goal
+    goal = _as_goal(proposal, absent=False)
+    mission.goals.append(goal)
+    return goal
 
 
 def _named(mission: Any, goal_id: str) -> GoalRecord:
@@ -104,6 +112,8 @@ def _as_goal(proposal: Proposal, *, absent: bool) -> GoalRecord:
         "associated_files": list(proposal.associated_files),
         "repro_commands": list(proposal.repro_commands),
         "verification_evidence": proposal.observed,
+        "round": proposal.round,
+        "finding": proposal.finding,
     }
     if proposal.type == "quality":
         return quality_goal(**common)
@@ -134,7 +144,8 @@ def _append(goal: GoalRecord, label: str, proposal: Proposal, text: str) -> None
     """Put ``text`` under the goal's pass description with its source, once."""
     if text in goal.pass_criteria:
         return
-    block = f"{label} by the {proposal.source}: {text}"
+    source = made_by(proposal.origin, proposal.round, proposal.at)
+    block = f"{label} by the {source}: {text}"
     goal.pass_criteria = "\n".join(filter(None, [goal.pass_criteria, block]))
 
 

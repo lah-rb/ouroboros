@@ -13,12 +13,12 @@ is told what the table does not settle.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 
 from agent.flow_facts import flow_role
-from agent.goal_admission.proposal import GoalHistory, Proposal, nameable
-from agent.goal_wording import headline
-from agent.persistence.models import GoalRecord
+from agent.goal_admission.proposal import nameable
+from agent.goal_wording import Standing, headline, standing
+from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
 
 NOT_ON_RECORD = "not on record"
 PROBED = (
@@ -31,6 +31,20 @@ NOT_TO_BE_NAMED = "Listed so that you know of them, and never to be named:"
 _TURN = re.compile(r"^\[Turn (\d+)\][^\n]*\n {2}> ([^\n]*)", re.MULTILINE)
 _QUOTED = re.compile(r"`([^`\n]+)`")
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
+
+
+def made_by(origin: str, round_: int, at: str) -> str:
+    """The step that filed a goal or proposes one, as a model or a tester reads it."""
+    session = f"consumer session, round {round_}"
+    if origin == "polish_gate" and round_:
+        return session
+    if origin == "directive":
+        return "directive planner" + (f", from {session}" if round_ else "")
+    if origin == "quality_gate":
+        return f"quality gate of {at[:16].replace('T', ' ')}"
+    if origin == "design":
+        return "mission's first design"
+    return origin.replace("_", " ")
 
 
 def _line(goal: GoalRecord) -> str:
@@ -54,7 +68,8 @@ def goal_list(goals: Iterable[GoalRecord]) -> str:
 
 
 def proposal(p: Proposal) -> str:
-    parts = [f"Proposed by the {p.source}, as a {p.type} goal:", p.description]
+    source = made_by(p.origin, p.round, p.at)
+    parts = [f"Proposed by the {source}, as a {p.type} goal:", p.description]
     if p.docs_remedy:
         parts.append("It changes what the program tells its user, not what it does.")
     if p.pass_criteria:
@@ -62,11 +77,9 @@ def proposal(p: Proposal) -> str:
     return "\n".join(parts)
 
 
-def _latest_result(goal: GoalRecord, history: GoalHistory) -> str:
+def _latest_result(goal: GoalRecord, reports: Sequence[DirectiveReport]) -> str:
     lines = []
-    played = [
-        r for r in (*history.reports, *goal.reports) if flow_role(r.flow) == "play_test"
-    ]
+    played = [r for r in reports if flow_role(r.flow) == "play_test"]
     if played:
         lines.append(f"play-test: {played[-1].status}. {played[-1].summary}")
     required = [c for c in goal.acceptance_checks if c.get("required", True)]
@@ -82,13 +95,35 @@ def _latest_result(goal: GoalRecord, history: GoalHistory) -> str:
     return "\n".join(lines) or NOT_ON_RECORD
 
 
+def _remedy(reports: Sequence[DirectiveReport]) -> str:
+    """What the last edit that landed for the goal was asked to change."""
+    landed = [
+        r for r in reports if flow_role(r.flow) == "edit" and r.status == "success"
+    ]
+    if not landed:
+        return NOT_ON_RECORD
+    return landed[-1].change_spec or landed[-1].summary or NOT_ON_RECORD
+
+
+def _finding(goal: GoalRecord) -> str:
+    if goal.filed is None:
+        return NOT_ON_RECORD
+    if goal.filed.finding:
+        return goal.filed.finding
+    if standing(goal) is Standing.AS_WRITTEN:
+        return NOT_ON_RECORD
+    return "the report its sentence gives"
+
+
 def candidate_details(
-    goals: Iterable[GoalRecord], histories: Mapping[str, GoalHistory]
+    goals: Iterable[GoalRecord], archived: Mapping[str, Sequence[DirectiveReport]]
 ) -> str:
-    """Each goal in full: what it requires, where it came from, how it last did."""
+    """Each goal in full: what it requires, where it came from, how it last did.
+    ``archived``: the reports no longer on a goal, by its id, oldest first."""
     blocks = []
     for g in goals:
-        h = histories.get(g.id, GoalHistory())
+        reports = [*archived.get(g.id, ()), *g.retired_reports, *g.reports]
+        filed = g.filed and made_by(g.filed.by, g.filed.round, g.filed.at)
         requires = g.pass_criteria or f"{NOT_ON_RECORD}; its sentence is all it states"
         blocks.append(
             "\n".join(
@@ -96,10 +131,10 @@ def candidate_details(
                     f"=== GOAL {g.id} ({g.type}, {g.status}) ===",
                     headline(g),
                     f"What it requires: {requires}",
-                    f"Filed by: {h.source or NOT_ON_RECORD}",
-                    f"The finding it came from: {h.finding or NOT_ON_RECORD}",
-                    f"What was changed for it: {h.remedy or NOT_ON_RECORD}",
-                    f"Latest result: {_latest_result(g, h)}",
+                    f"Filed by: {filed or NOT_ON_RECORD}",
+                    f"The finding it came from: {_finding(g)}",
+                    f"What was changed for it: {_remedy(reports)}",
+                    f"Latest result: {_latest_result(g, reports)}",
                 ]
             )
         )
@@ -124,22 +159,22 @@ def _pattern(command: str) -> re.Pattern:
     return re.compile(r"\s+".join(words), re.IGNORECASE)
 
 
-def commands_tried(p: Proposal) -> dict[str, list[int]]:
+def commands_tried(p: Proposal, session: str) -> dict[str, list[int]]:
     """Each command the proposal quotes in backticks, with the turns it was typed at."""
-    typed = typed_commands(p.session)
+    typed = typed_commands(session)
     quoted = dict.fromkeys(_QUOTED.findall(f"{p.description}\n{p.pass_criteria}"))
     return {
         q: [turn for turn, line in typed if _pattern(q).fullmatch(line)] for q in quoted
     }
 
 
-def evidence(p: Proposal) -> str:
+def evidence(p: Proposal, session: str = "") -> str:
     """What is known to have happened: a probe's output, or the person's session."""
     if p.observed:
         return f"{PROBED}\n{p.observed}"
-    if not p.session:
+    if not session:
         return "NONE. Nothing that was run or typed came with this proposal."
-    tried = commands_tried(p)
+    tried = commands_tried(p, session)
     rows = [
         f"- `{q}`: "
         + (f"typed at turn {', '.join(map(str, at))}" if at else "never typed")
@@ -151,6 +186,6 @@ def evidence(p: Proposal) -> str:
             *(rows or [f"- {NO_COMMAND_MARKED}"]),
             "",
             "Their whole session, what they typed after `>`:",
-            p.session.strip(),
+            session.strip(),
         ]
     )

@@ -15,7 +15,13 @@ from datetime import datetime, timezone
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
@@ -956,6 +962,101 @@ class ReopenPair(BaseModel):
     decision: str = ""
 
 
+# ── Goal admission (agent/goal_admission/) ────────────────────────────
+
+
+class Proposal(BaseModel):
+    """A goal as a step would file it, before it is one."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    description: str = Field(min_length=1)
+    type: Literal["functional", "quality"]
+    origin: GoalOrigin
+    signature: str = Field(min_length=1)
+    at: str = Field(min_length=1)
+    #: As on ``Filed``: the consumer round behind it, and the finding as reported.
+    round: int = Field(default=0, ge=0)
+    finding: str = ""
+    pass_criteria: str = ""
+    docs_remedy: bool = False
+    associated_files: list[str] = Field(default_factory=list)
+    repro_commands: list[str] = Field(default_factory=list)
+    #: What a probe of the claimed failure printed, when it did not disprove it. It may
+    #: have ended before it got there. Empty when no probe was run.
+    observed: str = ""
+
+
+#: ``waiting``: to be asked about. ``held``: it reverses a goal, and the design pass has
+#: not ruled. The rest are final: ``filed`` as a goal; the goal it was matched to
+#: ``left`` as it is, ``reopened``, or ``out_of_reopens``; a reversal ``declined`` by the
+#: ruling, or ``undecided`` because there was none.
+ProposalState = Literal[
+    "waiting",
+    "held",
+    "filed",
+    "left",
+    "reopened",
+    "out_of_reopens",
+    "declined",
+    "undecided",
+]
+
+
+class ProposalRecord(BaseModel):
+    """One entry of the mission's ledger of proposals. Written only by
+    agent/goal_admission/ledger.py, which replaces an entry and never edits it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: str = Field(default_factory=_new_id)
+    signature: str = Field(min_length=1)
+    origin: GoalOrigin
+    #: The proposal's first line.
+    sentence: str
+    at: str = Field(min_length=1)
+    state: ProposalState
+    #: Whole while the proposal is undecided; what came of it holds it afterwards.
+    proposal: Proposal | None = None
+    #: Its proposer takes the behaviour to be missing from the program.
+    absent: bool = False
+    #: The goal an earlier report under the same signature was matched to. The model is
+    #: not asked about such a one again.
+    repeats: str = ""
+    #: Why the last asking gave no decision.
+    fault: str = ""
+    #: The reply as accepted (agent/goal_admission/contract.py), whatever its fields.
+    verdict: dict[str, Any] | None = None
+    #: The goal filed, or the goal it was matched to.
+    goal_id: str = ""
+    #: What the design pass said of a reversal.
+    ruling: str = ""
+    decided_at: str = ""
+
+    @model_validator(mode="after")
+    def _state_says_what_is_held(self) -> "ProposalRecord":
+        undecided = self.state in ("waiting", "held")
+        if undecided != (self.proposal is not None):
+            raise ValueError(f"a {self.state} entry and its proposal do not agree")
+        said = [bool(self.verdict), bool(self.goal_id), bool(self.decided_at)]
+        if said != [self.state != "waiting"] * len(said):
+            raise ValueError(f"a {self.state} entry and its verdict do not agree")
+        return self
+
+
+class ConsumerSession(BaseModel):
+    """The last consumer round that led to proposals, for the step that compares them
+    with the goals and for the planner's proposals made from it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    round: int = Field(ge=1)
+    #: What the person typed and what the program printed.
+    transcript: str
+    #: The findings of the round that went to the design pass, as they were reported.
+    designed: list[str] = Field(default_factory=list)
+
+
 class NoteRecord(BaseModel):
     """A persistent observation recorded by the agent.
 
@@ -1619,6 +1720,14 @@ class MissionState(BaseModel):
     # and spend a replan each time. Plain list, appended in place (the
     # polish_entries pattern), never a CRDT set.
     polish_designed: list[str] = Field(default_factory=list)
+    # What was proposed as a goal, and what goal admission made of it. The one record
+    # that a proposal was decided, so that it is carried out once
+    # (agent/goal_admission/ledger.py, its only writer).
+    proposals: list[ProposalRecord] = Field(default_factory=list)
+    consumer_session: ConsumerSession | None = None
+    # The round of consumer_session when pending_directive carries design questions of
+    # that round; 0 when it does not. Set with the directive, cleared with it.
+    pending_directive_round: int = 0
     # The functional survey has been dispatched (config.functional_survey).
     # Set AT dispatch and saved before the survey flow runs, so a survey that
     # crashes, is parked, or books nothing is never dispatched a second time:
@@ -1846,9 +1955,16 @@ class MissionState(BaseModel):
 
     @property
     def contention_pending(self) -> bool:
-        """A held pair of goals waits for the design pass (the phase
-        ladder's ``contention`` rule reads this; agent/reopen_pairs.py)."""
-        return any(p.state == "held" for p in self.reopen_pairs)
+        """A held pair of goals (agent/reopen_pairs.py), or a proposal that
+        reverses a goal, waits for the design pass (the phase ladder's
+        ``contention`` rule reads this)."""
+        return any(p.state == "held" for p in (*self.reopen_pairs, *self.proposals))
+
+    @property
+    def proposals_waiting(self) -> bool:
+        """A proposed goal waits to be compared with the goals (the phase
+        ladder's ``admission`` rule reads this)."""
+        return any(p.state == "waiting" for p in self.proposals)
 
 
 # ── Events ────────────────────────────────────────────────────────────

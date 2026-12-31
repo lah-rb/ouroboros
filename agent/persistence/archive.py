@@ -34,7 +34,9 @@ import json
 import logging
 import os
 from typing import Any
-from agent.persistence.models import _now_iso
+
+from agent.persistence.manager import AGENT_DIR
+from agent.persistence.models import DirectiveReport, _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +86,22 @@ def append_goal_records(
     path = os.path.join(_archive_root(agent_dir), GOALS_SUBDIR, f"{goal_id}.jsonl")
     _append_jsonl(path, lines)
     return len(lines)
+
+
+def goal_archive_path(goal_id: str) -> str:
+    """A goal's archive file, relative to the workspace."""
+    return os.path.join(AGENT_DIR, ARCHIVE_DIR, GOALS_SUBDIR, f"{goal_id}.jsonl")
+
+
+def read_goal_reports(text: str) -> list[DirectiveReport]:
+    """The reports in the text of a goal's archive file, oldest first."""
+    fields = DirectiveReport.model_fields
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    return [
+        DirectiveReport.model_validate({k: v for k, v in r.items() if k in fields})
+        for r in rows
+        if r["kind"] == "report"
+    ]
 
 
 def append_overflow(agent_dir: str, name: str, kind: str, records: list[Any]) -> int:

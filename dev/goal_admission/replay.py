@@ -59,6 +59,8 @@ from agent.goal_admission.step import (  # noqa: E402
     Turn,
 )
 from agent.goal_wording import headline  # noqa: E402
+from agent.persistence.models import DirectiveReport  # noqa: E402
+from agent.goal_admission.view import made_by  # noqa: E402
 from dev.goal_admission.world import Case, WorldError, load_cases  # noqa: E402
 
 REFERENCE = Path(__file__).with_name("reference.json")
@@ -244,9 +246,18 @@ async def run(
 
 async def _admission(ask: Ask, case: Case) -> Admission | AdmissionFailed:
     try:
-        return await step.admit(ask, case.proposal, case.goals, case.histories)
+        return await step.admit(
+            ask, case.proposal, case.goals, _reports_of(case), case.session
+        )
     except AdmissionFailed as e:
         return e
+
+
+def _reports_of(case: Case) -> step.ReportsOf:
+    async def reports(goal_id: str) -> Sequence[DirectiveReport]:
+        return case.archived[goal_id]
+
+    return reports
 
 
 def _said(got: Admission | AdmissionFailed) -> str:
@@ -404,9 +415,10 @@ def _disagreement(j: Judged) -> list[str]:
     def quoted(i: int) -> str:
         return f"      {i:03} {headline(j.case.goals[i])}"
 
+    p = j.case.proposal
     lines = [
-        f"{j.case.index:03} {j.case.proposal.description.splitlines()[0]}",
-        f"    filed by the {j.case.proposal.source}",
+        f"{j.case.index:03} {p.description.splitlines()[0]}",
+        f"    filed by the {made_by(p.origin, p.round, p.at)}",
         f"    reference: {j.reading}",
         *map(quoted, j.goals),
     ]
@@ -480,7 +492,7 @@ def _expected(case: Case, reference: Reference) -> list[AdmissionRequest]:
             likely.append(goal)
     return [
         step.nominate_request(case.proposal, case.goals),
-        step.decide_request(case.proposal, likely, case.histories),
+        step.decide_request(case.proposal, likely, case.archived, case.session),
     ]
 
 

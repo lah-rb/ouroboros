@@ -29,10 +29,10 @@ from agent.context_fit import OUTPUT_RESERVE, measure, serving_window
 from agent.effects.protocol import FailureKind, InferenceResult
 from agent.goal_admission import contract, view
 from agent.goal_admission.contract import Cause, New, ReplyRefused, Verdict
-from agent.goal_admission.proposal import GoalHistory, Proposal, nameable
+from agent.goal_admission.proposal import nameable
 from agent.loader import PromptRenderer
 from agent.paths import prompts_dir
-from agent.persistence.models import GoalRecord
+from agent.persistence.models import DirectiveReport, GoalRecord, Proposal
 from agent.trace import flow_cache_key
 
 ATTEMPTS = 2
@@ -78,6 +78,8 @@ class AdmissionRequest:
 
 
 Ask = Callable[[AdmissionRequest], Awaitable[InferenceResult]]
+#: A goal's reports that are no longer on it, oldest first, by its id.
+ReportsOf = Callable[[str], Awaitable[Sequence[DirectiveReport]]]
 
 
 @dataclass(frozen=True)
@@ -143,15 +145,16 @@ def nominate_request(
 def decide_request(
     proposal: Proposal,
     candidates: Sequence[GoalRecord],
-    histories: Mapping[str, GoalHistory],
+    archived: Mapping[str, Sequence[DirectiveReport]],
+    session: str = "",
     refusal: ReplyRefused | None = None,
 ) -> AdmissionRequest:
     return _request(
         Turn.DECIDE,
         refusal,
         proposal=view.proposal(proposal),
-        evidence=view.evidence(proposal),
-        candidates=view.candidate_details(candidates, histories),
+        evidence=view.evidence(proposal, session),
+        candidates=view.candidate_details(candidates, archived),
     )
 
 
@@ -159,9 +162,11 @@ async def admit(
     ask: Ask,
     proposal: Proposal,
     goals: Sequence[GoalRecord],
-    histories: Mapping[str, GoalHistory],
+    reports_of: ReportsOf,
+    session: str = "",
 ) -> Admission:
-    """What ``proposal`` is to ``goals``. Raises AdmissionFailed when the model gives
+    """What ``proposal`` is to ``goals``. ``session``: the consumer session it came
+    from, whole. Raises AdmissionFailed when the model gives
     no usable reply, EndpointFailed and PromptTooLarge when it was not asked."""
     known = {g.id: g for g in nameable(goals)}
     if not known:
@@ -173,9 +178,12 @@ async def admit(
         lambda text: contract.read_nomination(text, known),
     )
     candidates = [known[i] for i in named]
+    archived = {i: await reports_of(i) for i in named}
     verdict = await _turn(
         ask,
-        lambda refusal: decide_request(proposal, candidates, histories, refusal),
+        lambda refusal: decide_request(
+            proposal, candidates, archived, session, refusal
+        ),
         lambda text: contract.read_verdict(text, named),
     )
     return Admission(verdict, named)
