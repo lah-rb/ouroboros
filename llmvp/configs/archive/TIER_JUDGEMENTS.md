@@ -8188,3 +8188,21 @@ on the overall and Character and missed seat j2's level Delivery and its "signif
 
 **A perspective flight** (the operator, 2026-12-20): it gates no tier and moves no row. The ruling owed on flight 49's
 split stands as it was.
+
+---
+
+## 2026-12-30 — RULING: Kimi K3.1 Pro on the split is TIER 0 (the operator accepts flight 49's panel)
+
+**The operator**, shown flight 49's split panel and then flight 50: "I think this is easy to claim a tier 0 win."
+
+Flight 49 had halted the placement: the artifact took the FRONTIER's overall 2–1 across a panel, with Delivery 4–0 on
+every card and Character 3–3, 2–4 and 2–4, every card CLOSE and two split. His first word on it: "My take is it is
+probably safer to assume that the felt misses are easier to rectify than the gap in design." Flight 50, flown for
+another take, went to the Sonnet 5.5 build 3–0; it is a perspective flight and gates nothing.
+
+**Placement:** `kimi-k3.1-pro-mix-d-split-lean05` is **tier 0**, tally one artifact past the FRONTIER of one flown.
+It is the first artifact in the tier from a structural top phase: one build turn, no functional sweep.
+
+**What he asked for next:** "After the planned work, lets try fixing the temp floor to 1 since its artifact is weak in
+the exact direction I would expect temperature to aid." A second arm on the same config with
+`generation.temperature_floor: 1.0`; its expectation is registered in the entry that follows before it starts.

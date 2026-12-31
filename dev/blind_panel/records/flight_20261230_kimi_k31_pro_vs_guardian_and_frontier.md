@@ -104,3 +104,13 @@ card that splits its panels about 35 %. **All held**; both new cards split, wher
   rules. He can accept the panel's overall as called, or make the call himself. The first artifact to take the
   FRONTIER's overall also did it 2–1 across a panel with CLOSE ×3 (2026-12-03), and was promoted by his word.
 - The FRONTIER's known tailwind applies as written in §8: the judges are of its family.
+
+## The ruling (2026-12-30, the same evening)
+
+Shown the panel, the operator asked for one more take before ruling: "I understand the delima for the Kimi artifact. My take
+is it is probably safer to assume that the felt misses are easier to rectify than the gap in design. Let's fly the Kimi
+artifact against the sonnet 5.5 artifact for another take." That was flight 50 (`flight_20261230_kimi_k31_pro_vs_sonnet_cc.md`:
+the build took it 3–0, with ambition three times). Shown both: "I think this is easy to claim a tier 0 win."
+
+**`kimi-k3.1-pro-mix-d-split-lean05` is tier 0**, with a tally of one artifact past the FRONTIER of one flown. A tier-0
+row is never provisional (LADDER.md, "TIER 0").
