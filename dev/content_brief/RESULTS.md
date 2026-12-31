@@ -54,3 +54,44 @@ design (LOWER IS BETTER; in brackets the difference from today's on the same sam
 
 The operator, shown this: "I would like to see all paths covered, so I lean towards 3 when the machines are free to
 test." Hence routes C and A2.
+
+## Second run: C and A2 (132 new items, seven judges; the first run's verdicts stand)
+
+Route C reuses route B's saved concept and design and adds one call; route A2 adds one call on today's saved design. gpt-oss
+made its 24 calls; Qwen made 21 of 22: one reconciling brief was stopped by the server's loop guard after 10,240 tokens, so
+route C has eleven of Qwen's twelve samples.
+
+**Richness** (pairs won):
+
+| pair | gpt-oss 120b | Qwen 3.8 27B |
+|---|---|---|
+| C's brief against today's | 12–0 | 9–0 |
+| C's brief against A's | 12–0 | 9–0 |
+| C's brief against B's concept | 0–12 | 8–3 |
+| A2's brief against A's | 3–9 | 3–7 |
+
+**Consistency**, inconsistencies a sample (LOWER IS BETTER; contradictions + unowned; the difference from today's on the same
+samples in brackets):
+
+| arm | gpt-oss 120b | Qwen 3.8 27B |
+|---|---|---|
+| today | 2.17 (1.00 + 1.17) | 1.50 (1.30 + 0.20) |
+| A | 2.67 (2.00 + 0.67) | 0.40 (0.40 + 0) |
+| **A2** | **1.33** (0.75 + 0.58) [−0.83, −2.13 to +0.46] | **0.30** (0.30 + 0) [−1.20, −2.54 to +0.14] |
+| B | 4.75 (1.25 + 3.50) | 1.00 (0.83 + 0.17) |
+| C | 4.00 (1.25 + 2.75) [+1.83, −0.12 to +3.78] | 1.45 (1.45 + 0) [−0.44, −1.84 to +0.95] |
+
+- **Handing the brief the design's identifiers as a table is the repair that holds on both models.** On gpt-oss the
+  contradictions of the qualified brief fall from 2.00 a sample to 0.75, below today's; on Qwen it is the lowest arm.
+  Against route A its briefs were judged less rich in 16 of 22 pairs: a new entry may no longer bring an identifier of
+  its own, and that is the likeliest reason, not measured.
+- **A reconciling brief keeps the concept's richness and not the design's consistency.** It beat today's brief and the
+  qualified one in every pair, 21 of 21 each. But on gpt-oss it still leaves 2.75 items a sample without a home in the
+  design, and on Qwen it contradicts the design as often as today's brief does. It does not close the seam route B opens.
+- **No arm is both the richest and the most consistent.** A2 is the consistent one at about today's richness; B and C
+  are the rich ones at today's consistency or worse.
+- Content length: A2 359 and 531 words (gpt-oss, Qwen), C 643 and 1,160.
+
+**What was not measured.** Whether an author writes a better data file from any of these briefs: the judges read briefs
+and designs, not files. A2 against today's brief directly on richness. More than one judge an item. Ten to twelve samples
+a model and three objectives decide the large effects above and leave the small ones open.
