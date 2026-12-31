@@ -76,6 +76,7 @@ class Run:
         other_goals: bool = False,
         edits_land: bool = True,
         polish: bool = False,
+        finding: dict | None = None,
         max_cycles: int = 60,
     ):
         self.mission = MissionState(
@@ -104,9 +105,12 @@ class Run:
         )
         #: "gate fails", "gate passes", and the work on the gate's own goal.
         self.log: list[str] = []
+        self.flows: list[str] = []
         self._gate = iter(gate)
         self._other_goals = other_goals
         self._edits_land = edits_land
+        #: With one, the gate fails naming it instead of a reason.
+        self._finding = finding
         real_execute = loop.execute_flow
         real_flows, real_actions = loop._load_flows, loop.build_action_registry
 
@@ -160,10 +164,11 @@ class Run:
             return StepOutput(result={"passed": True})
         if self._other_goals:  # worked after the gate's own
             self.mission.goals.append(GoalRecord(description="another", type="quality"))
-        return StepOutput(
-            result={"passed": False},
-            context_updates={"gate_failure_reason": "x is undeclared"},
-        )
+        if self._finding:
+            results = {"quality_results": {"fix_tasks": [self._finding]}}
+        else:
+            results = {"gate_failure_reason": "x is undeclared"}
+        return StepOutput(result={"passed": False}, context_updates=results)
 
     async def _run_polish(self, step_input):
         finding = {"description": f"finding {len(self.log)}", "class": "quality"}
@@ -177,12 +182,17 @@ class Run:
         )
 
     def _work(self, flow: str, inputs: dict) -> FlowResult:
-        """A diagnosis with a target, or an edit that landed or did not."""
+        """A diagnosis with a target, an edit that landed or did not, or a
+        play test that passed."""
+        self.flows.append(flow)
         edit = flow == "file_ops"
         landed = edit and self._edits_land
         report = DirectiveReport(
             flow=flow,
-            status=("success" if landed else "failed") if edit else "diagnosed",
+            status={
+                "file_ops": "success" if landed else "failed",
+                "interact": "success",
+            }.get(flow, "diagnosed"),
             summary="s",
             target_file="m.py",
             files_affected=["m.py"] if landed else [],
