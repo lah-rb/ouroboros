@@ -47,7 +47,7 @@ class PhaseRule:
                             ``pending_directive`` that, when set, must intercept
                             before the normal phases)
       regression_pending  — a file changed since the last regression sweep
-                            (``last_edit_cycle > last_regression_cycle``) AND
+                            (``mission.regression_dirty``) AND
                             either a grounded completed goal exists (protect it)
                             OR a sweep-reopened grounded incomplete goal exists
                             (re-clear it) -> ``phase`` (runs the bidirectional

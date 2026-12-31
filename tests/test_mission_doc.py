@@ -114,8 +114,8 @@ def _corpus_mission(tmp_path) -> MissionState:
         research_plan=ResearchPlanState(abstract="a", notes="n",
                                         aspects=[AspectSpec(name="libs", seed_queries=["q"])]),
         cycles_consumed=1641, notes_archived=15160, dispatch_archived=3481,
-        completed_at_phase="milestone", regression_dirty=True, last_edit_cycle=108,
-        last_regression_cycle=-1, reopen_count=2, pending_return={"last_goal_id": "g"},
+        completed_at_phase="milestone", regression_dirty=True,
+        reopen_count=2, pending_return={"last_goal_id": "g"},
     )  # fmt: skip
 
 

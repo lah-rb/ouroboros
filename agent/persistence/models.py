@@ -1825,19 +1825,12 @@ class MissionState(BaseModel):
     # instead of setting it, so the functional→fix loop runs first.
     tests_verified: bool = False
     # Cross-goal regression suite arming: "a file changed since the last
-    # sweep". regression_dirty is the AUTHORITATIVE latch — set True by
-    # attach_directive_report on any file-affecting report, cleared by
-    # action_regression_sweep; the `regression_pending` PhaseRule fires on
-    # it (AND a grounded goal exists to act on). A boolean because the
-    # original cycle-comparison latch (last_edit_cycle >
-    # last_regression_cycle) was RESTART-FRAGILE: the loop cycle counter
-    # resets to 0 each process launch while these fields persist, so any
-    # pause/resume left the suite dormant until the new process out-cycled
-    # the old watermark (observed 2026-07-21: 36 vs 538 on the boss-A/B
-    # adaptive arm). The cycle fields remain as telemetry only.
+    # sweep". Set by attach_directive_report on any file-affecting report,
+    # cleared by action_regression_sweep; the `regression_pending` PhaseRule
+    # fires on it (AND a grounded goal exists to act on). Not a comparison of
+    # cycle numbers: the loop counts from 0 in each process, so a stored
+    # number leaves the suite dormant after a resume (2026-07-21).
     regression_dirty: bool = False
-    last_edit_cycle: int = -1
-    last_regression_cycle: int = -1
     # How many times this mission has been reopened after reaching a terminal
     # state (completed/aborted) via `mission reopen`. 0 = original run. Stamped
     # onto goals added in a later generation so reports can distinguish scope

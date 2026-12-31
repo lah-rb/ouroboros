@@ -279,26 +279,6 @@ async def test_regression_pending_phase():
 
 
 @pytest.mark.asyncio
-async def test_regression_dirty_is_restart_proof():
-    # The 2026-07-21 adaptive shape: the persisted watermark (538) dwarfs the
-    # fresh process's cycle counter (36). The FLAG is authoritative — the
-    # cycle fields are telemetry and must not gate arming in either direction.
-    g = _grounded_complete_goal()
-    m = _mission(goals=[g], env_verified=True)
-    m.last_edit_cycle, m.last_regression_cycle = 36, 538  # restart signature
-    m.regression_dirty = True
-    phase, _ = await _phase(m)
-    assert phase == "regression"
-
-    # Conversely: stale cycle arithmetic that LOOKS armed must not fire
-    # when the flag says the sweep already ran.
-    m.last_edit_cycle, m.last_regression_cycle = 5, 3
-    m.regression_dirty = False
-    phase, _ = await _phase(m)
-    assert phase != "regression"
-
-
-@pytest.mark.asyncio
 async def test_regression_preempts_functional_but_not_replan():
     g = _grounded_complete_goal()
     open_fn = _goal("functional", status="incomplete")

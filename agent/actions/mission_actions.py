@@ -6315,8 +6315,8 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     from then on the sweep does not reopen either goal after work on the
     other. A reopen whose failure is a common cause (the same signature
     across _COMMON_CAUSE_MIN_GOALS goals in the wave) is not counted: one
-    shared fault is not a disagreement between two goals. Always advances last_regression_cycle
-    to disarm the PhaseRule until the next edit. A persistently-refuted
+    shared fault is not a disagreement between two goals. Always clears
+    regression_dirty, which disarms the PhaseRule until the next edit. A persistently-refuted
     (brittle/stateful) check is removed by the interact backstop
     (action_reconcile_acceptance) — a false positive cannot immortalize or
     wrongly-close a goal (a genuine regression keeps the check failing).
@@ -6328,7 +6328,6 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     from agent.actions.cold_floor import ColdFloorError, cold_floor
     from agent.persistence.models import NoteRecord
     from agent.reopen_pairs import REOPEN_PAIR_TRIGGER, held_between, record_reopen
-    from agent.trace import get_step_context
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -6340,13 +6339,9 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
         or step_input.context.get("last_goal_id", "")
         or ""
     )
-    sc = get_step_context() or {}
-    cycle = int(sc.get("cycle", 0) or 0)
     # Disarm the regression PhaseRule regardless of outcome (set before the save
     # so it persists; the next file-affecting report re-arms regression_dirty).
-    # The cycle field is telemetry only — restart-fragile, never load-bearing.
     mission.regression_dirty = False
-    mission.last_regression_cycle = cycle
 
     if effects is None:
         return StepOutput(

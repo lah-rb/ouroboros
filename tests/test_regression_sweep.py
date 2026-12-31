@@ -143,9 +143,6 @@ async def test_sweep_all_pass_reopens_nothing_but_clears_trigger():
     assert out.result["reopened"] == 0
     assert beta.status == "complete"
     assert m.regression_dirty is False  # trigger cleared (restart-proof flag)
-    assert (
-        m.last_regression_cycle == 0
-    )  # telemetry still advances (cycle=0 in unit ctx)
 
 
 @pytest.mark.asyncio

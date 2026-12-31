@@ -766,14 +766,11 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                         report.status,
                     )
                     # Cross-goal regression suite: arm the sweep — "a file
-                    # changed since the last sweep". regression_dirty is the
-                    # authoritative (restart-proof) latch; the cycle field is
-                    # telemetry only (the loop counter resets per process).
+                    # changed since the last sweep". regression_dirty is the latch.
                     # A crashed edit cannot say what it wrote: assume it did.
                     crashed_edit = report.crashed and flow_role(report.flow) == "edit"
                     if report.files_affected or crashed_edit or report.failed_edit:
                         mission.regression_dirty = True
-                        mission.last_edit_cycle = int(sc.get("cycle", 0) or 0)
                     # A CRASH IS AN ATTEMPT, booked here and nowhere else:
                     # every sweep reads its count from failed_attempts, and
                     # a flow that keeps crashing reaches the stuck-goal

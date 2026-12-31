@@ -844,7 +844,7 @@ _mission_control: {
 		// a time, each on the cold floor (deterministic, no inference;
 		// agent/actions/cold_floor.py); any that now fail means the
 		// edit regressed that goal -> reopen it. Clears its own trigger
-		// (last_regression_cycle) and re-enters phase routing. last_goal_id
+		// (regression_dirty) and re-enters phase routing. last_goal_id
 		// (optional) lets it skip the just-completed goal's own checks.
 		regression_sweep_next: #StepDefinition & {
 			action:      "regression_sweep"
