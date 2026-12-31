@@ -38,6 +38,7 @@ WHAT DIFFERS FROM A MISSION, in every arrangement alike:
     P=dev/content_brief/authored.py
     python $P plan  --from RUN --out DIR --label MODEL [--arrangement NAME ...]
     python $P run   --from RUN --out DIR --label MODEL --endpoint URL [--concurrency 2]
+                    [--author SERVED_NAME]
     python $P show  --from RUN --out DIR
     python $P pairs --from RUN --out DIR --pack PACK --key KEY.json --seed 1 \\
                     [--audit file | cell] [--arrangement NAME ...]
@@ -356,14 +357,22 @@ async def run(
     label: str,
     arrangements: Sequence[Arrangement],
     concurrency: int = 1,
+    author: str | None = None,
 ) -> None:
+    """``author``: the served name of the model that is to write the files, when it is
+    not the serving that made the designs (the same model on another machine or in
+    another quantisation). The endpoint must serve exactly that, and the files' store
+    records it; one label's files come from one serving."""
     if reasoning_off():
         raise RouteError("OURO_REASONING_OFF is set: no call would carry its effort")
     cells = cells_of(source, label)
     served, wrote = await client.active_model(), source.served_model(label)
-    if served != wrote:
+    if author is not None and served != author:
+        raise RouteError(f"the endpoint serves {served!r}; the run names {author!r}")
+    if author is None and served != wrote:
         raise RouteError(
             f"the endpoint serves {served!r}; {label!r} was designed by {wrote!r}"
+            " (--author names another serving of the same model)"
         )
     store.put_model(label, served)
     await AuthorRunner(source, store, client, arrangements, concurrency).run(cells)
@@ -496,8 +505,25 @@ def _file_lines(file: str, m: dict) -> list[str]:
     return lines
 
 
+def _who_wrote(source: Store, store: AuthoredStore) -> list[str]:
+    """For each label, the serving that made the designs and the one that wrote the
+    files: they differ when a run named its author."""
+    lines = []
+    for label in sorted({cell.label for cell in store.cells()}):
+        designed, wrote = source.served_model(label), store.served_model(label)
+        lines.append(
+            f"{label}: designs by {designed}, files by "
+            + (
+                "the same serving"
+                if wrote == designed
+                else f"{wrote} (ANOTHER SERVING)"
+            )
+        )
+    return lines
+
+
 async def show(source: Store, store: AuthoredStore) -> str:
-    lines = [BLIND_SPOTS]
+    lines = [BLIND_SPOTS, "", *_who_wrote(source, store)]
     totals: dict[tuple[str, Arrangement], list[dict]] = {}
     for cell in store.cells():
         lines += ["", f"== {cell}"]
@@ -760,6 +786,11 @@ def _parser() -> argparse.ArgumentParser:
     arrangements(p)
     p.add_argument("--endpoint", required=True, help="LLMVP's GraphQL URL")
     p.add_argument("--concurrency", type=count, default=1, help="cells at a time")
+    p.add_argument(
+        "--author",
+        help="the served name that writes the files, when it is another serving of "
+        "the designs' model; recorded with the files",
+    )
     command("show", "print what code can measure of the files")
     p = command("pairs", "write the blind reading pack and its key")
     arrangements(p)
@@ -781,7 +812,14 @@ def _parser() -> argparse.ArgumentParser:
 async def _run_command(args: argparse.Namespace, *where: Any) -> None:
     client = InferenceEffect(endpoint=args.endpoint)
     try:
-        await run(*where, client, args.label, args.arrangement, args.concurrency)
+        await run(
+            *where,
+            client,
+            args.label,
+            args.arrangement,
+            args.concurrency,
+            args.author,
+        )
     finally:
         await client.close()
 
