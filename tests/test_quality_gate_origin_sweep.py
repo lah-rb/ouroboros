@@ -167,18 +167,18 @@ async def test_capability_absent_first_dispatch_explores():
 
 
 @pytest.mark.asyncio
-async def test_capability_absent_explore_routes_to_build_not_complete():
-    # The explore-interact session "succeeds" at scouting — but nothing is
-    # built yet, so it must route to diagnose (build), NOT complete the goal.
+async def test_capability_absent_explore_that_found_nothing_routes_to_build():
+    # The explore session did not find the capability (its spec does not meet
+    # the objective), so the goal goes to diagnose (build).
     g = _cgoal(
         reports=[
             DirectiveReport(
-                flow="interact", status="success", summary="spec: add east exit"
+                flow="interact", status="failed", summary="spec: add east exit"
             )
         ]
     )
     out = await action_functional_sweep_next(_si(_mission([g])))
-    assert g.status == "incomplete"  # did NOT complete on the explore success
+    assert g.status == "incomplete"
     assert out.result.get("needs_fix") is True
     assert out.context_updates["dispatch_config"]["flow"] == "diagnose_issue"
 

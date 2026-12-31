@@ -1,23 +1,35 @@
 id: interact/charter_explore
 content: |
-  Write an exploration charter — a self-contained brief for an engineer
-  scouting WHERE a NOT-YET-BUILT capability should fit. The capability in
-  the objective above does NOT exist yet; this is not a pass/fail test. The
-  job is to explore the running program AND the code, then produce a precise
-  build spec: what to build and where it connects to the existing structure.
+  Write an exploration charter — a self-contained brief for an engineer who
+  finds out whether the program already has the capability in the objective
+  above, and, if it does not, WHERE it should fit. It was planned as a new
+  one; whether the program has it by now is the session's first question.
+  The job is to try it in the running program, and only if it is missing to
+  read the code and write a precise build spec: what to build and where it
+  connects to the existing structure.
 
   The charter must contain these labeled parts, in order:
 
   ## ROLE
-  One sentence: an engineer locating where a new capability should be built.
+  One sentence: an engineer finding out whether a capability is there, and
+  where it should be built if it is not.
 
   ## LAUNCH
   The exact shell command to start the program, drawn from the code
   structure and project files above. If data files are required arguments,
   include them.
 
+  ## TRY IT
+  A numbered list, as short as the job allows, of what to type to use the
+  capability as the objective describes it, by the shortest route. When the
+  objective carries a PASS DESCRIPTION block, the steps reach every part of
+  it: the action, the program's answer, a look at the state afterwards, and
+  a try at anything it says must no longer be possible. If all of it works,
+  the session is done: say what was typed and what the program answered.
+
   ## EXPLORE STEPS
-  A numbered list, as short as the job allows, that gathers the placement evidence:
+  Only if it is missing or incomplete. A numbered list that gathers the
+  placement evidence:
   - Navigate the running program to where the feature would naturally live
     (e.g., go to the room it should connect to and `look`), reading the
     world/data files above to find the right spot.
@@ -28,17 +40,17 @@ content: |
     room, the command handler the new verb slots beside).
 
   ## DELIVERABLE
-  Two to four sentences describing the BUILD SPEC: precisely WHAT to build
-  and WHERE — which file(s) and symbol(s) to add or extend, how it connects
-  to existing structure (which exit, which data entry, which handler), and
-  the pattern to follow from existing equivalents. This is the spec the
-  build step starts from — be concrete about placement, not about behavior
-  alone.
+  Whether the capability works now, on the evidence of the session. If it
+  does not, two to four sentences describing the BUILD SPEC: precisely WHAT
+  to build and WHERE — which file(s) and symbol(s) to add or extend, how it
+  connects to existing structure (which exit, which data entry, which
+  handler), and the pattern to follow from existing equivalents. This is the
+  spec the build step starts from — be concrete about placement, not about
+  behavior alone.
 
   ## NOT THIS SESSION
-  This session does NOT pass or fail the capability and does NOT build it —
-  it discovers placement and writes the spec. If the capability turns out to
-  already exist, say so plainly instead of inventing work.
+  This session does NOT build anything, and reading code is not seeing the
+  capability work: only the running program shows that.
 
   Keep it brief — a tester should take it in at a glance. The banner tells the model this is
   prose output — write naturally, no JSON, no code fences around the brief.

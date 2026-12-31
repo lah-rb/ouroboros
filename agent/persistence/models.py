@@ -596,8 +596,11 @@ class GoalRecord(BaseModel):
     # flows/shared/check_policy.cue.
     lint_reviewed: bool = False
     # Brownfield "absent = the task" marker. A functional goal that names a
-    # capability which does NOT exist yet and must be BUILT (not verified or
-    # bug-fixed). Set by the directive planner (action_derive_directive_goals);
+    # capability planned as a new one, to be BUILT (not verified or
+    # bug-fixed). A belief, not a fact: another goal's edit can build it, so
+    # its first play test looks for it, and one that finds it completes the
+    # goal and clears this. Set by the directive planner
+    # (action_derive_directive_goals);
     # the functional sweep routes it to an absence-aware explore-and-build
     # interact session (charter_mode="explore") on first dispatch, instead of
     # the default "test this capability works" verification. Composes with

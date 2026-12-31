@@ -3568,20 +3568,25 @@ async def _sweep_first_test(
         if effects:
             await effects.save_mission(mission)
         # No matching suite — fall through to the normal dispatch.
-    # capability_absent goals (brownfield directive) name a feature that
-    # does NOT exist yet — a thing to BUILD, not verify. Default interact
-    # would charter "prove this works" and immediately fail on absence.
-    # Instead run an absence-aware explore session (charter_mode=explore)
-    # that reads player-view placement, then diagnose explores the code
-    # and patch builds it. Subsequent reports ride the normal report-walk
+    # capability_absent goals (brownfield directive) name a feature that was
+    # planned as a new one. Default interact would charter "prove this works"
+    # and learn nothing from its absence. Instead run an explore session
+    # (charter_mode=explore) that tries it first — another goal's edit may
+    # have built it since — and, when it is missing, reads player-view
+    # placement; then diagnose explores the code and patch builds it. The
+    # directive is also the judge's objective, so it ASKS: told "this does
+    # not exist yet, describe what to build", the judge ruled a written build
+    # spec "goal met". Subsequent reports ride the normal report-walk
     # below (interact success completes; a diagnose->file_ops cycle
     # re-tests), so only the FIRST dispatch differs.
     if getattr(goal, "capability_absent", False):
         directive = (
-            "This capability does not exist yet — it is a feature to "
-            "BUILD, not a bug to reproduce. Explore the running program "
-            "and the code to find where it fits, then describe what to "
-            "build:\n" + goal.statement()
+            "Find out whether the program already does this. Try it in the "
+            "running program first: the objective is met only if the session "
+            "showed it working there. If it does not, explore the program and "
+            "the code to find where it fits, and describe what to build. A "
+            "description of what to build does not meet the objective:\n"
+            + goal.statement()
         )
         dispatch_config = _goal_dispatch(
             goal,
@@ -5170,27 +5175,14 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
                     run_command=run_command,
                     interactive_prompt=interactive_prompt,
                 )
-            if not crashed_play or getattr(goal, "capability_absent", False):
+            if not crashed_play or goal.capability_absent:
                 return await _sweep_first_test(
                     goal, mission, effects, goal_mode, run_command, interactive_prompt
                 )
 
-        # capability_absent goal, BUILD phase: the explore-interact session
-        # scouted placement (it produces a build spec, not a working feature),
-        # so route it to diagnose -> file_ops to actually build — regardless of
-        # the session's pass/fail. Only applies before a build has happened (no
-        # file_ops yet); once built, the normal report-walk below re-tests and
-        # completes it like any functional goal.
-        if (
-            getattr(goal, "capability_absent", False)
-            and report_role == "play_test"
-            and not any(
-                flow_role(getattr(r, "flow", "")) == "edit" for r in goal.reports
-            )
-        ):
-            return await _sweep_capability_build(goal, last_report)
-
-        # interact success means goal_met was true (the flow routes on this)
+        # interact success means goal_met was true (the flow routes on this),
+        # and comes before the build phase below: a play test that found a
+        # capability planned as absent proves that it exists.
         if report_role == "play_test" and report_status == "success":
             complete_functional_goal(goal)
             if effects:
@@ -5205,6 +5197,27 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
             if survey is not None:
                 return survey
             continue
+
+        # capability_absent goal, BUILD phase: the explore session did not find
+        # the capability and scouted its placement, so route it to diagnose ->
+        # file_ops to build it. Only before a build has happened (no file_ops
+        # yet); once built, the normal report-walk re-tests it like any
+        # functional goal. A session nobody judged found nothing out: it is run
+        # again. A replay check's veto is no absence either (the session showed
+        # the behaviour) and takes the normal path.
+        if (
+            goal.capability_absent
+            and report_role == "play_test"
+            and not last_report.acceptance_vetoed
+            and not any(
+                flow_role(getattr(r, "flow", "")) == "edit" for r in goal.reports
+            )
+        ):
+            if last_report.verdict_lost:
+                return await _sweep_first_test(
+                    goal, mission, effects, goal_mode, run_command, interactive_prompt
+                )
+            return await _sweep_capability_build(goal, last_report)
 
         # Last report was file_ops — check if it succeeded or failed
         if report_role == "edit":

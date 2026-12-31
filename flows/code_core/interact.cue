@@ -268,7 +268,7 @@ interact: #FlowDefinition & {
 			publishes: ["world_pulls", "world_pulls_block", "world_feedback"]
 		}
 
-		// charter_mode="explore" (a not-yet-built capability) → the build-spec
+		// charter_mode="explore" (a capability planned as new) → the explore
 		// charter; otherwise the default verify charter. Two steps because CUE
 		// template refs are literals and can't be selected by $ref.
 		choose_charter: #StepDefinition & {
@@ -333,9 +333,9 @@ interact: #FlowDefinition & {
 		}
 
 		// Explore-and-build variant (charter_mode="explore"): identical to
-		// plan_interaction but swaps the verify charter for the build-spec
-		// charter — the capability does not exist yet, so the session explores
-		// for placement and produces a build spec rather than a pass/fail.
+		// plan_interaction but swaps the verify charter for the explore
+		// charter — the capability was planned as a new one, so the session
+		// tries it, and explores for its placement when it is missing.
 		plan_interaction_explore: #StepDefinition & {
 			action:      "inference"
 			description: "Craft an explore-and-build charter for a not-yet-built capability"
