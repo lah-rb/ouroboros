@@ -25,11 +25,13 @@ ever before, but it has no concrete shape yet. Just a few pontial shapes tucked 
 YAGNI violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed
 set of contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
-`FIELD_RULINGS.md` has 56 rulings, before S3, and since 2026-12-31 every one has his answer. Three things are open:
-what to do with test guidance (`GOAL_MARKS.md`), what clears each counter (he asked whether trigger spots calling
-something like `clear(id, trigger, why)` would be over-abstracting), and which fields are deleted: "Can you prove that
-retest_count and attempts_archived are dead and qualifiy whether the death was replacement or rot? The other potential
-deletions should undergo the same rigor." The loader refuses a mission file of another version, and the invariants are checked when a mission is
+`FIELD_RULINGS.md` has a ruling for every shared field, before S3, and since 2026-12-31 every one has his answer. Two
+things are open: what to do with test guidance (`GOAL_MARKS.md`), and what clears each counter (he asked whether trigger
+spots calling something like `clear(id, trigger, why)` would be over-abstracting).
+
+**Which fields are deleted: answered and done (2026-12-31).** He asked: "Can you prove that retest_count and
+attempts_archived are dead and qualifiy whether the death was replacement or rot? The other potential deletions should
+undergo the same rigor." On the proof (`DEAD_FIELDS.md`, which has the list and his words): "agreed, now". The loader refuses a mission file of another version, and the invariants are checked when a mission is
 loaded: "I agree, check the save missions at load and refuse." (2026-12-31)
 
 ## Answered

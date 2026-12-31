@@ -3,7 +3,61 @@
 The operator, 2026-12-31: "Can you prove that retest_count and attempts_archived are dead and qualifiy whether the
 death was replacement or rot? The other potential deletions should undergo the same rigor."
 
-Audited at `3534c744` (the head of `admission-wiring`). No code was changed. Line numbers are of that commit.
+Audited at `3534c744` (the head of `admission-wiring`), before anything was deleted: line numbers, counts and "tests"
+below are of that commit. What came of it is the next section; the rest is the evidence as it was found, with one
+correction (`notes[].id`).
+
+## What was done (2026-12-31)
+
+His word on the deletions was "agreed, now". No compatibility code was written; a saved mission may still carry the
+names, which loading ignores.
+
+| what | done |
+|---|---|
+| `goals[].retest_count` | deleted, with its writers, log lines and texts: "delete and drop" |
+| `goals[].attempts_archived`, `notes_archived`, `dispatch_archived` | deleted |
+| `dispatch_history[]`, whole, with its cap, archive file and mission op | deleted; a line in the log instead (below) |
+| `reports[].contradiction`, `reopen_pairs[].decision`, `task_definition.task_spec` | deleted; their texts stay in the summary, the note and the objective |
+| `pending_warnings[].timestamp`, `failed_attempts[].timestamp`, `workspace_ledger[].cycle`, `.details`, `.timestamp` | deleted |
+| `research_plan.notes` | deleted, and `prompts/scraper/plan_research.yaml` no longer asks for it |
+| `director_overview`, `research_overview`, `reports[].checks_passed`, `research_plan.abstract` | deleted |
+| `config.escalation_budget_usd`, `config.escalation_tokens_used`, `aspects[].last_have`, `.dry_rounds` | deleted |
+| `last_edit_cycle`, `last_regression_cycle` | deleted; the two texts that told the old rule are corrected |
+| `coherence_grounded`; `schema_version` of `research_plan` and `task_definition` | deleted |
+| `check_findings[]`, all fields | kept: alive |
+| `notes[].id` | kept: **alive, this audit was wrong about it** (section E) |
+| `regression_check_failed`, `search_findings_source`, `last_completed_at` | kept until their replacements are built |
+| `reports[].test_guidance` | kept, waiting for the guidance work: "note it, if it looks useful as that work is implemented keep it otherwise drop it" |
+| the mission's `schema_version` | kept: a check at load will read it |
+| `principles` | kept, and not yet wired to any prompt (his words below) |
+| `config.effects_profile` | kept; repaired elsewhere (below) |
+| `created_at`, `updated_at`, `reopen_count` | kept: shown to people |
+| `added_criteria[].finding`; `proposals[].at`, `.ruling`, `.decided_by`, `.decided_at` | kept, still unread: the admission work settles them |
+
+**The dispatches in the log.** He asked: "Would this make since to display in the terminal as the cycles land? If not
+then it either needs a properly scoped consumer or to be deleted." It does, and it needs no stored list. When a report
+is booked, `action_attach_directive_report` writes one line: the cycle, the flow, the goal, the file, the result and
+the time. The history store keeps every step with its cycle, flow and goal for looking back, and `dev/swe_taxonomy.py`
+reads the reports, on the goals and in the archive. On both: "Your execution on 4 looks optimal."
+
+**`principles`.** "I would keep principals as well. Ironically, I have been thinking about this I just did not
+remember that it was implemented at the beginning. I think it will be most useful in chat configs where the active
+model can attend to it at every step and report how decisions relate to the principals to the use." So the field, the
+flag and the YAML key stay as they are. No prompt has it yet.
+
+**The effects profile.** The dry run is repaired on the branch `dry-run-profile`. The operator called `git_managed` "a
+candidate for deletion", on the condition that git can be turned off on `local`; that is handled there too.
+
+**Rulings that went with their fields.** On `retest_count` ("count, only up"), `reopen_pairs[].decision` ("owner: the
+contention resolution") and `dispatch_history` ("append; the archive trims it") he had answered "Blocks 2 and 3 look
+safe as is." (2026-12-31). Their rows left `rulings.tsv` with them.
+
+**What keeps new ones out.** `tests/test_stored_fields_have_readers.py`. Each stored field must be read by a flow step
+for more than a log line or itself, or have its reader run on two values with two outcomes, or be listed with the
+reason it is kept. Run on `3534c744`, the scan's half of it names every field deleted here except two kinds:
+`retest_count`, whose number went through a variable into a step's text, and what only the two projections read. A
+projection no step reads now fails `tests/test_flow_contract_states.py`; a value that ends in an observation is still
+not told from one that is used.
 
 **The answer in short.**
 
@@ -17,7 +71,7 @@ Audited at `3534c744` (the head of `admission-wiring`). No code was changed. Lin
 - `search_findings_source` and `last_completed_at` are alive as well: their rulings are merges, not deletions.
 - The two unread projections are `director_overview` and `research_overview`. With them go the last readers of three
   more things: the whole of `dispatch_history`, `reports[].checks_passed` and `research_plan.abstract`.
-- Two settings a person can give do nothing after `mission create`: `principles` reaches no model, and
+- Two settings a person can give did nothing at this commit after `mission create`: `principles` reaches no model, and
   `effects_profile: dry_run` does not make a run dry.
 
 ## Summary
@@ -80,7 +134,8 @@ Audited at `3534c744` (the head of `admission-wiring`). No code was changed. Lin
 | `dispatch_history[]` as a whole | read by `director_overview` and one tool, `dev/swe_taxonomy.py` | rot | goes with C |
 | `goals[].reports[].checks_passed` | read by `director_overview` only | rot | goes with C |
 | `research_plan.abstract` | read by `research_overview` only | rot: a copy of `objective` | goes with C |
-| `notes[].id`; `timestamp` of `dispatch_history[]`, `workspace_ledger[]`, `failed_attempts[]` | DEAD | rot: never had a reader | never had one |
+| `notes[].id` | **ALIVE** (first called dead here) | | |
+| `timestamp` of `dispatch_history[]`, `workspace_ledger[]`, `failed_attempts[]` | DEAD | rot: never had a reader | never had one |
 | `schema_version` (mission, `research_plan`, `task_definition`) | DEAD at this commit | rot for the mission's; the two others never had a reader | `baa824fa`, 2026-06-10; to be read again (see E) |
 | `principles`, `config.effects_profile`, `created_at`, `updated_at`, `reopen_count` | SHOWN TO PEOPLE ONLY | | alive for `mission status` and `mission reopen` |
 
@@ -137,10 +192,10 @@ holds the field were read one by one (`git grep -nE "dispatch_history|DispatchRe
   observation. It also commits `.agent/mission.json` as a file. `dev/goal_admission/world.py` reads goals back from
   there and shows them through `agent/goal_admission/view.py`, so what it reads is what that file reads.
 - `ouroboros.py mission status` prints named fields (`ouroboros.py:218`). There is no `mission inspect`. The tier
-  runner's inspection takes `status`, each goal's `status` and `cycles_consumed`; judge staging strips `.agent/`.
-  `adapters/swe/report.py`, `dev/swe_taxonomy.py`, `dev/repair_econ.py` and `dev/reverify_oracles.py` read
-  `mission.json` by name and were read in full: of the candidates, only `dispatch_history[].flow` and
-  `.target_file_path` occur.
+  runner's inspection takes `status`, each goal's `status` and `cycles_consumed`, and its `gate_faults` a note's `id`,
+  tags and content; judge staging strips `.agent/`. `adapters/swe/report.py`, `dev/swe_taxonomy.py`,
+  `dev/repair_econ.py` and `dev/reverify_oracles.py` read `mission.json` by name and were read in full: of the
+  candidates, only `dispatch_history[].flow` and `.target_file_path` occur.
 
 **4. A marker in every candidate.** A mission was built with a unique text or number in each field. Every formatter
 use in the compiled flows that takes mission data (66 of 141) was then run on it with its real parameters. No marker
@@ -505,10 +560,18 @@ list was read for good reasons: a warning on repeated dispatches, the director's
 gate. With it would go `DispatchRecord`, `DispatchAppendOp` (which only tests use), the cap of 50, `dispatch.jsonl`
 and `dispatch_archived`.
 
-**`notes[].id`, and three timestamps** (`dispatch_history[]`, `workspace_ledger[]`, `failed_attempts[]`). No reader in
-any commit. They are the ordinary stamps of a log, and the only thing that dates an entry for a person. The other
-timestamps are read: notes (sorting, the status command), reports (what became of a proposal; the archive's replay)
-and reopen events (the design pass's brief).
+**`notes[].id`: alive, a mistake of this audit.** The first version called it dead. `gate_faults`
+(`agent/tier/runner.py:553`, `551aeb0a`, 2026-12-30) reads `mission.json` as plain JSON and takes `n.get("id")` to
+tell one park of a mission from the next; without it a second park of an arm looks like the first and goes unreported.
+The search had looked for `.id` on a note and for named keys in the tools it had listed, and the tier runner was on
+that list for its inspection only. None of the tests of that path failed when the field was gone. It was put back, the
+guard has a witness for it, and all quoted keys of the deleted fields were then searched over the whole tree (`git
+grep -nE "[\[(][\"'](F1|F2|...)[\"']" -- '*.py' '*.sh' '*.js' '*.html'`): no other reader.
+
+**Three timestamps** (`dispatch_history[]`, `workspace_ledger[]`, `failed_attempts[]`). No reader in any commit. They
+are the ordinary stamps of a log, and the only thing that dates an entry for a person. The other timestamps are read:
+notes (sorting, the status command), reports (what became of a proposal; the archive's replay) and reopen events (the
+design pass's brief).
 
 **`schema_version`.** Three declarations, no reader. The mission's was read by `agent/persistence/migrations.py`,
 which `baa824fa` removed without a successor; rot since then. The other two never had a reader. He has ruled on

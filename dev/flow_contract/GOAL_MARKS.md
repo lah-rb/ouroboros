@@ -20,10 +20,10 @@ than r107, which changed what sets the marks nowhere.
 | meant to say | a check may close this goal again without a play test | the sweep reopened it because a check failed | a check, not a play test, closed it last |
 | set | by the sweep (unless the third mark is on), and when a fix needs a structural goal's file | by the sweep, at every reopening | when a check alone closes a goal |
 | cleared | by five of the ways to complete a goal; six leave it | by four of those five | by a play test that passes |
-| read | in 5 places | in 3, each time after the first mark | in 2, only to set the first mark |
+| read | in 5 places | in 3, each time after the first mark; since r108 in 2 more, alone | in 2, only to set the first mark |
 | set in the runs | 126 + 169 times | 194 times | 98 times |
-| changed what happened | 245 goals closed by checks alone | **never** | 68 reopenings sent to a play test |
-| **verdict** | **holds weight, but is derived** | **should go** | **derived: `completed.by`** |
+| changed what happened | 245 goals closed by checks alone | **never**, by the first 3 readers | 68 reopenings sent to a play test |
+| **verdict** | **holds weight, but is derived** | **goes with `reopened`** | **derived: `completed.by`** |
 
 ### `regression_reopened`: the fact is needed, the mark is not
 
@@ -47,13 +47,21 @@ tests when the mark was off, and in none of 116 when it was on. (The first versi
 For a structural goal the mark is always turned on (the third mark is never set on one), so it only says "this goal was
 complete before".
 
-### `regression_check_failed`: goes
+### `regression_check_failed`: goes, with the `reopened` record
 
-All three readers ask it only where the first mark is on and the goal has checks. Only functional goals have checks
+The three readers of r107 ask it only where the first mark is on and the goal has checks. Only functional goals have checks
 (none of the 292 others in the stored missions has one), and a functional goal gets the first mark from the sweep alone,
-which sets this one in the same breath. So wherever it is asked, it is true. It was added to get around
+which sets this one in the same breath. So wherever they ask it, it is true. It was added to get around
 `acceptance_grounded`, which the same condition also asks; since it is always true there, that condition does nothing
-either. Both go, with no change in behaviour. The 23 goals that still carry it at the end of a mission show nothing the
+either: `acceptance_grounded` can leave those two conditions at once.
+
+**Corrected the same day.** Goal admission, built beside this audit, asks the mark in two places without the first one,
+and there it does change something. The model that compares a proposal with the goals reads "failed when last run" of the
+goal's check instead of "not settled" (`agent/goal_admission/view.py`), and a completed goal with the mark does not count
+as shown to work, so a finding reported again reopens it (`obligations.py`). `reopened.by == "regression_check"` answers
+both, so the mark goes when that record is built, not before.
+
+The 23 goals that still carry it at the end of a mission show nothing the
 last reopening would not.
 
 ### `regression_autocompleted`: a true fact under a poor name
@@ -95,6 +103,7 @@ class GoalRecord:
 | reader | today | then |
 |---|---|---|
 | 1, 2, 3 | `regression_reopened` and (`acceptance_grounded` or `regression_check_failed`) | `reopened.by == "regression_check"` and `completed.by != "acceptance_checks"` |
+| goal admission (r108), 2 places | `regression_check_failed` alone | `reopened.by == "regression_check"` |
 | 4 | `regression_reopened` and (`reports_archived` or `last_completed_at`) | `reopened` is set |
 | 5 | `regression_reopened` | `reopened.by == "regression_check"` (changes behaviour, see below) |
 
@@ -129,7 +138,6 @@ out. "Stored" is how many of the 1,273 goals carry a value at the end. No ruling
 |---|---|---|---|
 | `capability_absent` | fact, true until the feature exists; nothing that sees the evidence owned it | the functional sweep (explore and build instead of test, 4 places), the survey (leaves the goal out) | 3 |
 | `retest_streak` | counter: re-tests in a row without a fix; outlives a completion on purpose | the escalation gate (suspects the harness) | 42 |
-| `retest_count` | counter, never cleared | nobody decides on it; two log lines | 57 |
 | `escalation_count` | counter, never cleared | the escalation gate (the third goes to the boss model), its brief | 13 |
 | `last_escalation_attempts` | bookmark into `failed_attempts` | the escalation gate (every second attempt) | 4 |
 | `diagnosis_traced` | cache: symbols earlier diagnoses read; could live on their reports | the next diagnosis's opening prompt | 7 |
@@ -147,12 +155,14 @@ out. "Stored" is how many of the 1,273 goals carry a value at the end. No ruling
 | `acceptance_grounded` | cache: checks were derived and none retired since | the acceptance gate, the survey, and the two places above where it does nothing | 115 |
 | `last_completed_at` | fact, stamped late | the structural sweep; people | 412 |
 | `reports_archived` | cache: a count of the archive | the batch's "already tried", the structural sweep | 412 |
-| `attempts_archived` | cache, as above | nobody | 78 |
 | `superseded_by` | fact: the design pass closed it for another goal | two lists of verified behaviour, two formatters | 2 |
 | `docs_remedy` | fact: the change is to a document | the goal's own statement to a model | 2 |
 | `search_findings_source` | fact about another field; belongs inside it | the diagnosis prompt's label | 45 |
 
-Of these 24, 5 are facts, 14 are a process's counters, bookmarks or markers, and 5 are caches. The counters share one
+`retest_count` (57 stored) and `attempts_archived` (78) stood here until they were deleted on 2026-12-31; he had
+approved "Blocks 2 and 3 look safe as is" for the count, and then: "delete and drop" (`DEAD_FIELDS.md`).
+
+Of these 22, 5 are facts, 13 are a process's counters, bookmarks or markers, and 4 are caches. The counters share one
 question nobody has written down: what clears them. Four answers are in use (a completion, a gate pass, a fix, never),
 and r107 repaired bounds that were kept where something else cleared them.
 
