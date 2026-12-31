@@ -15,6 +15,7 @@ import pytest
 
 from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
+from agent.loader import resolve_value
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from agent.runtime import _build_step_input, execute_flow
 from tests.conftest import compiled_flows, load_compiled_flow
@@ -49,6 +50,47 @@ def test_a_key_that_is_read_later_is_declared_where_it_is_returned(flow, step, k
     out = asyncio.run(build_action_registry().get(step_def.action)(step_input))
     assert out.context_updates[key] in (True, ["a.py"])
     assert key in step_def.publishes
+
+
+@pytest.mark.parametrize("starts", [True, False], ids=["ran", "never started"])
+def test_a_command_batch_keeps_one_writer_per_output(starts):
+    """run_commands: the batch writes the output, and neither its start nor
+    its close writes a session's history or transcript over it."""
+
+    class Terminal(MockEffects):
+        async def mcp_connect(self, *args, **kw):
+            if not starts:
+                raise RuntimeError("terminal server is down")
+            return await super().mcp_connect(*args, **kw)
+
+    result = asyncio.run(
+        execute_flow(
+            flow_def=load_compiled_flow("run_commands"),
+            inputs={"commands": ["true"], "working_directory": "/w"},
+            action_registry=build_action_registry(),
+            effects=Terminal(),
+        )
+    )
+    held = result.context
+    assert not {"session_history", "session_summary", "terminal_status"} & set(held)
+    if starts:
+        assert held["terminal_output"].startswith("$ true")
+        assert held["all_passed"] is True and held["terminal_failure"] == ""
+    else:
+        # Nothing ran: absent, and the cause is typed.
+        assert not {"terminal_output", "all_passed"} & set(held)
+        assert "terminal server is down" in held["terminal_failure"]
+
+
+def test_an_escalation_after_an_unstarted_terminal_is_told_so():
+    """project_ops handed the escalation an empty evidence text."""
+    definition = load_compiled_flow("project_ops")
+    evidence = definition.steps["escalate_env"].input_map["failure_evidence"]
+    cause = {"terminal_failure": "no PTY session: x"}
+    ran = {"terminal_failure": "", "terminal_output": "$ uv sync\nerror"}
+    assert resolve_value(evidence, {"context": cause}) == "no PTY session: x"
+    assert resolve_value(evidence, {"context": ran}) == "$ uv sync\nerror"
+    assert "terminal_failure" in definition.steps["run_installs"].publishes
 
 
 # ── No mission in persistence ─────────────────────────────────────────

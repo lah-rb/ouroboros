@@ -285,7 +285,7 @@ class _CloseFx:
         return True
 
 
-def _close_input(fx, *, keep: bool, history=(), **context):
+def _close_input(fx, *, keep: bool, history=(), transcript=True, **context):
     from agent.models import StepInput
 
     base = {
@@ -294,9 +294,12 @@ def _close_input(fx, *, keep: bool, history=(), **context):
         "inference_session_id": "inf-1",
         "session_history": list(history),
     }
+    params = {"keep_inference_session": keep}
+    if not transcript:
+        params["transcript"] = False
     return StepInput(
         context={**base, **context},
-        params={"keep_inference_session": keep},
+        params=params,
         effects=fx,
     )
 
@@ -320,15 +323,16 @@ async def test_closing_the_terminal_ends_or_hands_up_the_inference_session(keep)
 
 
 @pytest.mark.asyncio
-async def test_the_transcript_comes_from_the_history_or_stays_as_published():
-    """run_commands publishes terminal_output itself and has no history:
-    the close must not overwrite it with an empty transcript."""
+async def test_the_transcript_comes_from_the_history_and_a_batch_has_none():
+    """run_commands publishes terminal_output itself and has no history: its
+    close returns no transcript at all. It used to hand the batch's own text
+    back over itself."""
     from agent.actions.interactive_actions import action_close_interactive_session
 
-    kept = await action_close_interactive_session(
-        _close_input(_CloseFx(), keep=False, terminal_output="$ make\nok\n")
+    batch = await action_close_interactive_session(
+        _close_input(_CloseFx(), keep=False, transcript=False)
     )
-    assert kept.context_updates["terminal_output"] == "$ make\nok\n"
+    assert batch.context_updates == {}
 
     history = [{"turn": 1, "action": "send", "input": "ls", "output": "a.py"}]
     built = await action_close_interactive_session(
