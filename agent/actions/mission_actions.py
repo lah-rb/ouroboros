@@ -4397,15 +4397,12 @@ async def _sweep_after_diagnose(
     # correctly certified the code and the forced fall-through edited that
     # certified-correct code round after round. With the conclude prompt
     # carrying the fork explicitly, an honest retest verdict is honored every
-    # time; retest_count remains as telemetry. The guidance-missing demote
+    # time. The guidance-missing demote
     # (below and at conclude) is still the guard against empty promises.
     if recommended_flow == "retest":
         guidance = (getattr(goal, "test_guidance", "") or "").strip()
-        retests_used = int(getattr(goal, "retest_count", 0) or 0)
         if guidance:
-            goal.retest_count = retests_used + 1
-            # Streak, not telemetry: consecutive honored retests with no
-            # intervening fix. The search gate escalates on it — see
+            # Consecutive honored retests with no intervening fix. The search gate escalates on it — see
             # GoalRecord.retest_streak.
             goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
             dispatch_config = _goal_dispatch(
@@ -4423,10 +4420,9 @@ async def _sweep_after_diagnose(
                 interactive_prompt=interactive_prompt,
             )
             logger.info(
-                "Functional sweep: retest verdict for '%s' (retest #%d) — "
+                "Functional sweep: retest verdict for '%s' — "
                 "re-testing with diagnosis guidance, no fix dispatched",
                 goal.description[:50],
-                goal.retest_count,
             )
             if effects:
                 await effects.save_mission(mission)
@@ -4434,7 +4430,7 @@ async def _sweep_after_diagnose(
                 dispatch_config,
                 f"Functional sweep: diagnosis says the code is right and "
                 f"the test never reached it — guided retest "
-                f"#{goal.retest_count} for '{goal.description[:50]}'",
+                f"for '{goal.description[:50]}'",
                 "needs_test",
             )
         # Guidance missing: an unguided retest would re-run the exact failed
@@ -4443,9 +4439,8 @@ async def _sweep_after_diagnose(
         # diagnosis that can't produce an actionable next step.
         logger.warning(
             "Functional sweep: retest verdict for '%s' NOT honored "
-            "(guidance MISSING, retests_used=%d); falling through to fix path",
+            "(guidance MISSING); falling through to fix path",
             goal.description[:50],
-            retests_used,
         )
         recommended_flow = "file_ops"
 
@@ -4684,7 +4679,6 @@ async def _sweep_interact_failure(
     # leaves an escalation that never started alone — infrastructure never
     # feeds an escalation.
     if getattr(last_report, "verdict_lost", False):
-        goal.retest_count = int(getattr(goal, "retest_count", 0) or 0) + 1
         lost = getattr(last_report, "summary", "") or "the evaluator returned no answer"
         dispatch_config = _functional_retest_dispatch(
             goal,
@@ -4715,7 +4709,6 @@ async def _sweep_interact_failure(
     # directly; the reconcile lane wears the stale check out in parallel
     # (conflict counted this round, disarm at K).
     if getattr(last_report, "acceptance_vetoed", False):
-        goal.retest_count = int(getattr(goal, "retest_count", 0) or 0) + 1
         goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
         dispatch_config = _functional_retest_dispatch(
             goal,

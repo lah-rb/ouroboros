@@ -793,16 +793,14 @@ class GoalRecord(BaseModel):
     # retest directive builder reads it back into every future re-test.
     # Refreshed on each retest verdict, cleared when a later diagnosis
     # returns a code/data fix (the guidance described a session, not the
-    # goal). retest_count is pure telemetry: the original _RETEST_MAX=2 cap
-    # was removed (operator, 2026-08-07) after its fall-through spent rounds
-    # editing code the diagnosis had just certified correct — an honest
-    # retest verdict is now honored every time it arrives with guidance.
+    # goal). An honest retest verdict is honored every time it arrives with
+    # guidance: a cap (removed by the operator, 2026-08-07) spent rounds
+    # editing code the diagnosis had just certified correct.
     test_guidance: str = ""
-    retest_count: int = 0
     # CONSECUTIVE honored retest verdicts with no intervening fix attempt
-    # (operator rule, 2026-08-28). retest_count is monotonic telemetry; this
-    # is the streak the escalation gate reads. Incremented beside both
-    # retest_count sites; reset when a fix attempt lands for the goal
+    # (operator rule, 2026-08-28): the streak the escalation gate reads.
+    # Incremented by a retest verdict and by a check's veto, not by a lost
+    # verdict; reset when a fix attempt lands for the goal
     # (file_ops/project_ops sweep handlers) or its check passes in a sweep
     # (recomplete / verify-only recert) — NOT on completion: the tmp_cleaner
     # incident loop completed and reopened each round, and the streak must
@@ -824,7 +822,7 @@ class GoalRecord(BaseModel):
     # AFTER a passing session from its transcript — session REPLAY, which
     # cannot own its own preconditions: hy3 produced `test -f save.json`
     # against a file our own pre-session flush deletes, and the quit goal
-    # reached retest_count 51 rechecking a behaviour that never broke. An
+    # was re-tested 51 times for a behaviour that never broke. An
     # authored test is written at the ONE moment a negative control exists —
     # while the code is still broken — and is kept only if it was probed RED
     # from a cold workspace, twice, leaving nothing behind.

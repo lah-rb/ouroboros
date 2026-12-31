@@ -9,8 +9,8 @@ modes of that design in one week:
     state that session happened to reach, not the invariant.
   * transient    — ``test -f save.json``: a file the pre-session transient
     flush deletes, so the check fails forever through no fault of the code.
-    Five goals reopened per sweep wave; the quit goal reached retest_count
-    51 — 51 guided rechecks of a behaviour that never broke.
+    Five goals reopened per sweep wave; the quit goal went through
+    51 guided rechecks of a behaviour that never broke.
   * exemplar     — data compared against a frozen day-one design sketch
     (evicted separately; OPEN_TASKS §23).
 

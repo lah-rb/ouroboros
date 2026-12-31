@@ -217,7 +217,6 @@ async def test_a_lost_verdict_is_retested_not_diagnosed_and_leaves_the_streak():
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "interact"
     assert "exceeds context window" in dc["flow_directive"]
-    assert g.retest_count == 1
     assert g.retest_streak == 2  # infrastructure never feeds an escalation
 
 

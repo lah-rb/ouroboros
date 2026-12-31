@@ -772,7 +772,7 @@ class TestAcceptanceVetoRetestsInsteadOfDiagnosing:
         assert out.result.get("needs_test") is True
         dc = out.context_updates["dispatch_config"]
         assert dc["flow"] == "interact"
-        assert g.retest_count == 1
+        assert g.retest_streak == 1
 
     @pytest.mark.asyncio
     async def test_a_genuine_failure_still_diagnoses(self):

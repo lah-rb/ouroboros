@@ -571,8 +571,8 @@ diagnose_issue: #FlowDefinition & {
 		// Per-goal acceptance checks are derived AFTER a passing session from
 		// its transcript alone: session REPLAY, which cannot own its own
 		// preconditions. The hy3 run produced `test -f save.json` — a file the
-		// pre-session transient flush deletes — and the quit goal reached
-		// retest_count 51, rechecking a behaviour that never broke.
+		// pre-session transient flush deletes — and the quit goal was
+		// re-tested 51 times for a behaviour that never broke.
 		//
 		// A real test owns its preconditions, and the only moment a NEGATIVE
 		// CONTROL exists is right here: the diagnosis is concluded and the code

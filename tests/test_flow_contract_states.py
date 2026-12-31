@@ -32,7 +32,7 @@ def steps(flows):
 def test_a_default_that_is_a_value_is_not_an_absence():
     absent = states.can_be_absent
     assert not absent(field_path(GoalRecord, "status"))
-    assert not absent(field_path(GoalRecord, "retest_count")), "0 is a count"
+    assert not absent(field_path(GoalRecord, "retest_streak")), "0 is a count"
     assert not absent(field_path(MissionState, "goals")), "no goals is a list"
     assert absent(field_path(MissionState, "architecture"))
     assert absent(field_path(GoalRecord, "test_guidance"))

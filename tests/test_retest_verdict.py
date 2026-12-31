@@ -314,7 +314,7 @@ async def test_compile_demotes_retest_without_guidance():
 # ── Sweep layer ───────────────────────────────────────────────────────────
 
 
-def _sweep_goal(retest_count: int = 0, guidance: str = GUIDANCE) -> GoalRecord:
+def _sweep_goal(retest_streak: int = 0, guidance: str = GUIDANCE) -> GoalRecord:
     return GoalRecord(
         description="Defeated monsters are marked defeated",
         type="functional",
@@ -322,7 +322,7 @@ def _sweep_goal(retest_count: int = 0, guidance: str = GUIDANCE) -> GoalRecord:
         origin="design",
         interaction_mode="exploratory",
         test_guidance=guidance,
-        retest_count=retest_count,
+        retest_streak=retest_streak,
         reports=[
             DirectiveReport(
                 flow="interact",
@@ -360,7 +360,6 @@ async def test_retest_verdict_dispatches_a_guided_retest_not_a_fix():
     assert dc["flow"] == "interact"
     assert "TEST GUIDANCE" in dc["flow_directive"]
     assert GUIDANCE in dc["flow_directive"]
-    assert g.retest_count == 1
     assert g.retest_streak == 1  # the streak the search gate escalates on
 
 
@@ -370,12 +369,12 @@ async def test_retest_is_uncapped():
     on hy3's Boss Nyx goal every post-cap diagnosis correctly certified the
     code and the forced fall-through edited that certified-correct code
     round after round. An honest verdict with guidance is honored every
-    time; retest_count keeps counting as telemetry."""
-    g = _sweep_goal(retest_count=7)
+    time."""
+    g = _sweep_goal(retest_streak=7)
     out = await action_functional_sweep_next(_sweep_input(_mission([g])))
     assert out.result.get("needs_test") is True
     assert out.context_updates["dispatch_config"]["flow"] == "interact"
-    assert g.retest_count == 8
+    assert g.retest_streak == 8
 
 
 @pytest.mark.asyncio

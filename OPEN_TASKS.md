@@ -490,7 +490,7 @@ signals that actually discriminated.
   **Sharper as of 2026-08-08:** the uncapped retest produced the same shape
   (phase two: 33 honored retests; quit: 23 via the accommodation loop), and
   the raw counters a backoff would key on now EXIST on the goal
-  (`retest_count`, `escalation_count`, `last_escalation_attempts`) — the
+  (`retest_streak`, `escalation_count`, `last_escalation_attempts`) — the
   guard is a policy over data already collected.
 - Standing lint advisory: `add_symbol.generate_new_symbol` string-match
   condition (arguably a linter over-trigger — either exempt emptiness
@@ -1150,7 +1150,7 @@ sits only on interact's exploratory arm); certification by a green test;
 whether `derive_goal_acceptance` should be retired once authored coverage
 is broad; and non-Python artifacts. Live watchlist for the next long run —
 authored/eligible rate, the drop histogram (a `broken`-dominated histogram
-is the kill criterion), max retest_count against the 5-and-51 baseline, and
+is the kill criterion), and
 finally: read a finished artifact's `tests/` and ask whether a human would
 keep them.
 

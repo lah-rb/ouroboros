@@ -4,7 +4,7 @@ THE INCIDENT THESE PIN. A goal's acceptance checks are derived AFTER a passing
 session, from that session's transcript. Replay cannot own its preconditions,
 and on the hy3 run (2026-08-05..09) that produced `test -f save.json` — an
 assertion on a file the pre-session transient flush DELETES. Five goals
-reopened per sweep wave; the `quit` goal reached retest_count 51, fifty-one
+reopened per sweep wave; the `quit` goal went through fifty-one
 guided re-tests of a behaviour that never broke.
 
 The repair: author a real test at the one moment a NEGATIVE CONTROL exists —
