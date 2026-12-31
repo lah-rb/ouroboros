@@ -56,7 +56,8 @@ sections:
     cancelling, a consumable that is never consumed, a save that reports
     success and loses state on load. The message printing is not
     evidence of working; the world afterwards is). If the UX session simply did not
-    exercise a feature, first check the SETTLED WORK list above:
+    exercise a feature, first check the SETTLED WORK list below (there is
+    none when no feature has passed a play-test yet):
     a feature with a verified passing play-test is DONE, and one session
     not re-touring it is not a finding — re-raising it spends a probe
     and a repair cycle re-proving settled work. Only a feature with NO
