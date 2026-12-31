@@ -205,7 +205,7 @@ class Endpoint:
     async def cache_health(self):
         return {"nCtxSeq": 100_000}
 
-    async def get_thinking(self, request_id=""):
+    async def fetch_thinking(self, request_id=""):
         return "because"
 
     async def run_inference(self, prompt, static_prefix="", **kw):
