@@ -25,6 +25,8 @@ at `48e9cafb`).
 - `content_brief/routes.py` — the content brief's repairs (a brief that is shown the design, with or without
   its identifiers listed; a concept written before the design, with or without a brief after it)
   against today's flow: plan, run, show, blind reading pack, tally. The drafted wording is in `content_brief/texts.py`.
+- `content_brief/authored.py` — the data FILES an author writes from each of those arrangements, and from a
+  concept under a new frame: plan, run, show, blind reading pack, tally. Reads a finished `routes.py` run.
 - `debate_ab.py` — the debate-vs-CoT apparatus (two-Opus-referee blind eval; keeper).
 - `oracle_health.sh` — TB1 grader-health sweep. `reverify_oracles.py` — offline oracle re-scorer over preserved traces.
 - **Tiering** — `ouroboros.py tier` (`agent/tier/`) runs the batch; `blind_panel/TIER_RUBRIC_v2.md`

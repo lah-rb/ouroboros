@@ -330,6 +330,45 @@ day", "needs": "a count of sales that the design does not keep"}]}"""
 )
 
 
+#: ROUTE B FRAMED: route B's concept and design, with no call added. Would REPLACE the
+#: content canon in the author's prompt (agent/renderers.py ``render_design_canon``),
+#: after the architecture notes; the file's directive then carries no content.
+ROUTE_B_FRAME = """\
+The content canon of this project is the content concept below. It was written first, \
+and the design was then built on it. The two decide different things.
+
+THE CONCEPT is the source of the content: the setting, the tone, every name and \
+description a user reads, the entries, and how they refer to each other. Write \
+<<FILE>> from it. Write its names as it writes them, bring over its detail and not a \
+summary of it, and invent only where it is silent. An entry that belongs in another \
+data file goes there; refer to it by its identifier.
+
+THE DESIGN decides everything the program depends on: identifiers, key names, numbers, \
+rules, and what the program keeps track of. You find it in the data contracts, the \
+state contracts and the architecture notes.
+- Where the concept says something else about one of these, write what the design says.
+- An entry that the design already names keeps the identifier and the numbers it has \
+there. Its name and its story come from the concept.
+- An entry that the design does not name gets an identifier formed like the design's own.
+- An idea of the concept that the contracts have no key for, or a rule that the \
+contracts and notes do not mention, is not something the program does. Put it in a text \
+that a user reads anyway, worded so that it promises nothing, or leave it out. Never \
+add a key for it.
+
+<<DECLINED>>The content concept:
+<<CONCEPT>>"""
+
+#: The part of the frame that is there when the design declined something. Its lines
+#: are written by code from the design's own ``concept_decisions``.
+ROUTE_B_FRAME_DECLINED = """\
+NOT PART OF THIS DESIGN. The design declined these ideas of the concept, for the reason \
+in brackets. Where the concept speaks of one, pass over it: keep the entry it belongs \
+to, and write the entry without the idea.
+<<IDEAS>>
+
+"""
+
+
 #: The judge's standing instructions, one copy in the pack's README.
 JUDGE_README = """\
 # Reading pack
@@ -424,4 +463,66 @@ descriptions and entries. List each place once. An empty list is a valid answer.
 Write `verdicts/<<ID>>.json`, where `count` is the length of `places`:
 {"id": "<<ID>>", "count": <number>, "places": [{"kind": "contradiction" | "unowned" | \
 "display_name" | "declined", "design": "<what the design says>", "brief": "<what the brief says>"}]}
+"""
+
+JUDGE_FILE_AUDIT = """\
+# <<ID>>
+
+A program was designed, and an author then wrote the data below for it. The program's \
+code follows the design.
+
+## The project's objective
+<<OBJECTIVE>>
+
+## The design
+<<DESIGN>>
+
+## The data as written
+<<FILES>>
+
+## Question
+List every place where the data disagrees with the design. Give each place one of these \
+kinds:
+- "identifier": something the design names has another identifier in the data, a key is \
+spelt differently or was added, or the data refers to an identifier that neither the \
+design nor the data has.
+- "mechanic": the data promises or needs something that the design gives the program no \
+way to do, check or remember, or it breaks a rule the design states.
+- "number": the data gives another value to something the design puts a number on.
+- "name": something the design names for a user to read has another name in the data.
+The design's example data is a minimal sample, and the data is expected to extend it. \
+More entries, names and descriptions are not disagreements, and neither is a sample \
+entry that was left out, unless something else in the design refers to it. A design may \
+declare data files that are not shown here; do not count their absence. List each place \
+once, under the kind that fits best. An empty list is a valid answer.
+
+Write `verdicts/<<ID>>.json`, where `count` is the length of `places`, and quote the \
+lines themselves:
+{"id": "<<ID>>", "count": <number>, "places": [{"kind": "identifier" | "mechanic" | \
+"number" | "name", "design": "<the line of the design>", "file": "<the line of the data>"}]}
+"""
+
+JUDGE_FILE_RICHNESS = """\
+# <<ID>>
+
+Two authors each wrote the data for the same project, each for a program of its own \
+design. What is in the data is what a user of the finished program will read and meet.
+
+## The project's objective
+<<OBJECTIVE>>
+
+## Data 1
+<<FIRST>>
+
+## Data 2
+<<SECOND>>
+
+## Question
+Which data gives a user the richer and more engaging content for this objective? Judge \
+what a user would read and meet: the ideas, the detail, the voice, and how the entries \
+belong together. Do not judge the file format, how many files the data is split into, \
+or the names of keys. Length on its own is not a merit. Answer "1", "2" or "level".
+
+Write `verdicts/<<ID>>.json`:
+{"id": "<<ID>>", "verdict": "1" | "2" | "level", "reason": "<one or two sentences>"}
 """

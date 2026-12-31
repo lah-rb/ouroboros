@@ -365,14 +365,21 @@ async def step_request(
 # ── Reading the replies ───────────────────────────────────────────────
 
 
-async def stored_design(objective: str, reply: str) -> ArchitectureState | None:
-    """The design as the parse step stores it; None when it stores none."""
+async def planned_mission(objective: str, reply: str) -> MissionState | None:
+    """The mission as the parse step leaves it, with the design and its note; None when
+    it stores no design."""
     mission = new_mission(objective)
     context = {"mission": mission, "inference_response": reply}
     out = await action_parse_and_store_architecture(
         _step_input("parse_architecture", context, MockEffects(mission=mission), {})
     )
-    return mission.architecture if out.result["architecture_parsed"] else None
+    return mission if out.result["architecture_parsed"] else None
+
+
+async def stored_design(objective: str, reply: str) -> ArchitectureState | None:
+    """The design as the parse step stores it; None when it stores none."""
+    mission = await planned_mission(objective, reply)
+    return mission.architecture if mission else None
 
 
 def data_files_of(arch: ArchitectureState) -> list[dict]:
@@ -536,6 +543,12 @@ class Store:
             f"the model served for {label!r} ({served})",
         )
 
+    def served_model(self, label: str) -> str:
+        path = self.root / "models" / f"{label}.json"
+        if not path.exists():
+            raise RouteError(f"no saved calls of {label!r} in {self.root}")
+        return json.loads(path.read_text())["served_model"]
+
     def objective(self, name: str) -> str:
         path = self.root / "objectives" / f"{name}.json"
         return json.loads(path.read_text())["text"]
@@ -572,14 +585,14 @@ class Store:
 # ── run ───────────────────────────────────────────────────────────────
 
 
-async def make_call(client: Any, step: Step, request: Request) -> dict:
-    """The call, asked again after a barren generation where production asks again.
+async def make_call(client: Any, what: str, request: Request, tries: int) -> dict:
+    """The call, asked again after a barren generation until it was tried ``tries`` times.
     Raises RouteError when the endpoint, not the model, is what failed."""
     kwargs: dict = {}
     if request.static_prefix is not None:
         kwargs = {"static_prefix": request.static_prefix, "flow_key": request.flow_key}
     attempts: list[dict] = []
-    for _ in range(DESIGN_ATTEMPTS if step in DESIGNS else 1):
+    for _ in range(tries):
         started = time.monotonic()
         result = await client.run_inference(
             prompt=request.prompt,
@@ -587,7 +600,7 @@ async def make_call(client: Any, step: Step, request: Request) -> dict:
             **kwargs,
         )
         if result.error and result.failure is not FailureKind.DEGENERATE:
-            raise RouteError(f"the {step.value} call failed: {result.error}")
+            raise RouteError(f"the {what} call failed: {result.error}")
         attempts.append(
             {
                 "seconds": round(time.monotonic() - started, 2),
@@ -634,7 +647,8 @@ class Runner:
         """The step's reply, saved or made now; None when it is barren."""
         saved = self.store.finished(cell, step, request)
         if saved is None:
-            made = await make_call(self.client, step, request)
+            tries = DESIGN_ATTEMPTS if step in DESIGNS else 1
+            made = await make_call(self.client, step.value, request, tries)
             saved = {
                 "label": cell.label,
                 "objective": cell.objective,

@@ -186,17 +186,11 @@ async def write_pack(
 ) -> str:
     """Write the first run's questions, or with ``judged``, the (key, verdicts) of
     earlier packs, every question of every arm that those do not answer."""
-    pack, key = pack.expanduser().resolve(), key.expanduser().resolve()
-    if key.is_relative_to(pack):
-        raise RouteError(f"the key {key} would be inside the pack")
-    if pack.exists() and any(pack.iterdir()):
-        raise RouteError(f"{pack} is not empty")
-    if key.exists():
-        raise RouteError(f"{key} exists")
+    pack, key = checked_paths(pack, key)
     answered: set[tuple] = set()
     known_left_out = []
     for earlier_key, verdicts in judged:
-        earlier, _ = _read_pack(earlier_key, verdicts)
+        earlier, _ = read_pack(earlier_key, verdicts)
         answered |= {_question(e) for e in earlier["items"]}
         known_left_out += earlier["left_out"]
     rng = random.Random(seed)
@@ -228,6 +222,29 @@ async def write_pack(
         raise RouteError(
             "every question has a verdict" if answered else "no sample can be judged"
         )
+    return write_items(pack, key, seed, rng, items, left_out)
+
+
+def checked_paths(pack: Path, key: Path) -> tuple[Path, Path]:
+    pack, key = pack.expanduser().resolve(), key.expanduser().resolve()
+    if key.is_relative_to(pack):
+        raise RouteError(f"the key {key} would be inside the pack")
+    if pack.exists() and any(pack.iterdir()):
+        raise RouteError(f"{pack} is not empty")
+    if key.exists():
+        raise RouteError(f"{key} exists")
+    return pack, key
+
+
+def write_items(
+    pack: Path,
+    key: Path,
+    seed: int,
+    rng: random.Random,
+    items: list[tuple[dict, str, dict]],
+    left_out: list[dict],
+) -> str:
+    """Write (key entry, template, its texts) in a random order; say what was written."""
     rng.shuffle(items)
     (pack / "items").mkdir(parents=True)
     (pack / "verdicts").mkdir()
@@ -278,7 +295,7 @@ def mean_interval(values: list[float]) -> tuple[float, float, float]:
     return m, m - half, m + half
 
 
-def _read_verdict(path: Path, entry: dict) -> Verdict | Counter:
+def _read_verdict(path: Path, entry: dict, kinds: type[Enum]) -> Verdict | Counter:
     """A pair's verdict, or an audit's places by kind. Raises RouteError on anything
     the item did not offer."""
     try:
@@ -296,12 +313,15 @@ def _read_verdict(path: Path, entry: dict) -> Verdict | Counter:
     if not isinstance(places, list) or data.get("count") != len(places):
         raise RouteError(f"{path.name}: `count` is not the length of `places`")
     try:
-        return Counter(Place(p["kind"]) for p in places)
+        return Counter(kinds(p["kind"]) for p in places)
     except (KeyError, TypeError, ValueError) as e:
         raise RouteError(f"{path.name}: a place of no known kind: {e!r}") from e
 
 
-def read_verdicts(key: dict, directory: Path) -> dict[str, Verdict | Counter]:
+def read_verdicts(
+    key: dict, directory: Path, kinds: type[Enum] = Place
+) -> dict[str, Verdict | Counter]:
+    """Every item's verdict; ``kinds`` are the places an audit of this pack may name."""
     entries = {e["id"]: e for e in key["items"]}
     files = {p.stem: p for p in directory.iterdir()}
     unknown = sorted(p.name for p in files.values() if p.stem not in entries)
@@ -312,17 +332,19 @@ def read_verdicts(key: dict, directory: Path) -> dict[str, Verdict | Counter]:
             f"verdicts of no item: {unknown or 'none'}; items with no verdict: "
             f"{missing or 'none'}"
         )
-    return {i: _read_verdict(files[i], e) for i, e in entries.items()}
+    return {i: _read_verdict(files[i], e, kinds) for i, e in entries.items()}
 
 
-def _read_pack(key_path: Path, directory: Path) -> tuple[dict, dict]:
+def read_pack(
+    key_path: Path, directory: Path, kinds: type[Enum] = Place
+) -> tuple[dict, dict]:
     """An answered pack's key and its verdicts by item."""
     if not key_path.is_file():
         raise RouteError(f"{key_path} is not a file")
     if not directory.is_dir():
         raise RouteError(f"{directory} is not a directory")
     key = json.loads(key_path.read_text())
-    return key, read_verdicts(key, directory)
+    return key, read_verdicts(key, directory, kinds)
 
 
 def tally(packs: Sequence[tuple[Path, Path]]) -> str:
@@ -330,7 +352,7 @@ def tally(packs: Sequence[tuple[Path, Path]]) -> str:
     judged: list[tuple[dict, Verdict | Counter]] = []
     left_out: list[dict] = []
     for key_path, directory in packs:
-        key, verdicts = _read_pack(key_path, directory)
+        key, verdicts = read_pack(key_path, directory)
         judged += [(e, verdicts[e["id"]]) for e in key["items"]]
         left_out += [x for x in key["left_out"] if x not in left_out]
     asked = Counter(_question(e) for e, _ in judged)

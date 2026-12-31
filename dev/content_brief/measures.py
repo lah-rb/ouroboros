@@ -372,5 +372,169 @@ def number_differences(design: dict, brief: str) -> list[NumberDifference]:
     return list({(normal(d.about), *d.design, *d.brief): d for d in found}.values())
 
 
+# ── a written data file against its design's example ───────────────────
+
+
+def _kind(node: Any) -> str:
+    if isinstance(node, dict):
+        return "map"
+    if isinstance(node, list):
+        return "list"
+    if isinstance(node, bool):
+        return "flag"
+    if isinstance(node, (int, float)):
+        return "number"
+    return "nothing" if node is None else "text"
+
+
+@dataclass(frozen=True)
+class ShapeDifferences:
+    """By key path (``teas[].name``): the example's keys that entries lack (how many, of
+    how many), the keys the example does not have (how often), and the values of another
+    kind (the example's kind, the file's). An empty value has no kind."""
+
+    lacking: dict[str, tuple[int, int]]
+    added: dict[str, int]
+    kinds: dict[str, tuple[str, str]]
+
+
+def _is_open_map(models: list[dict], found: list[dict], entry: bool) -> bool:
+    """A map whose keys are data: entries by identifier, or plain values of one kind
+    under keys that differ from one entry to the next. An ``entry`` itself (an item of a
+    list or of a map by identifier) has fixed keys."""
+    if any(_is_keyed_entry(m, v) for m in models for v in m.values()):
+        return True
+    if entry:
+        return False
+    values = [v for m in models for v in m.values()]
+    plain = {_kind(v) for v in values} - {"nothing"}
+    vary = len({frozenset(f) for f in found}) > 1
+    return vary and len(plain) == 1 and not plain & {"map", "list"}
+
+
+def shape_differences(example: Any, data: Any) -> ShapeDifferences:
+    """What cannot be told from one example: whether a lacking key is optional, and
+    whether a map with the same keys in every entry was meant to be open. Both are
+    listed as differences."""
+    out = ShapeDifferences({}, {}, {})
+
+    def compare(models: list, found: list, path: str) -> None:
+        wanted = {_kind(m) for m in models} - {"nothing"}
+        for node in found:
+            if wanted and _kind(node) not in wanted | {"nothing"}:
+                out.kinds.setdefault(
+                    path or "top level", ("/".join(sorted(wanted)), _kind(node))
+                )
+        model_items = [i for m in models if isinstance(m, list) for i in m]
+        if model_items:
+            items = [i for f in found if isinstance(f, list) for i in f]
+            compare(model_items, items, f"{path}[]")
+        model_maps = [m for m in models if isinstance(m, dict) and m]
+        maps = [f for f in found if isinstance(f, dict)]
+        if not model_maps or not maps:
+            return
+        if _is_open_map(model_maps, maps, path.endswith(("[]", ".*"))):
+            values = [v for m in model_maps for v in m.values()]
+            compare(values, [v for f in maps for v in f.values()], f"{path}.*")
+            return
+        prefix = f"{path}." if path else ""
+        known = dict.fromkeys(str(k) for m in model_maps for k in m)
+        for key in known:
+            having = [f for f in maps if key in {str(k) for k in f}]
+            if len(having) < len(maps):
+                out.lacking[prefix + key] = (len(maps) - len(having), len(maps))
+
+            def at(nodes: list[dict]) -> list:
+                return [v for n in nodes for k, v in n.items() if str(k) == key]
+
+            compare(at(model_maps), at(having), prefix + key)
+        for f in maps:
+            for key in map(str, f):
+                if key not in known:
+                    out.added[prefix + key] = out.added.get(prefix + key, 0) + 1
+
+    compare([example], [data], "")
+    return out
+
+
+def _identifiers(data: Any) -> list[str]:
+    """The entries' keys and the id fields' values of parsed data, in order."""
+    return list(
+        dict.fromkeys(
+            value
+            for where, value, _ in _fixed_values(data, "")
+            if where.endswith("the key of an entry") or _is_id_key(where.split(".")[-1])
+        )
+    )
+
+
+def _atoms(node: Any) -> Iterator[str]:
+    """Every key and every plain value of parsed data, as text."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield str(key)
+            yield from _atoms(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _atoms(item)
+    elif node is not None:
+        yield str(node)
+
+
+def identifier_use(example: Any, data: Any) -> NameComparison:
+    """What became of the example's identifiers in a file: there letter for letter, not
+    there while the file has a new one that resembles it, or not there at all."""
+    there = set(_atoms(data))
+    fixed = _identifiers(example)
+    free = [i for i in _identifiers(data) if i not in fixed]
+    result = NameComparison()
+    for name in fixed:
+        if name in there:
+            result.kept.append(name)
+            continue
+        alike = [n for n in free if _alike(normal(name), normal(n))]
+        if alike:
+            best = max(
+                alike,
+                key=lambda n: difflib.SequenceMatcher(None, name, n).ratio(),
+            )
+            result.renamed.append((name, best))
+        else:
+            result.dropped.append(name)
+    return result
+
+
+def declined_in(
+    declined: list[str], kept: list[str], text: str
+) -> tuple[dict[str, list[str]], list[str]]:
+    """({a declined idea: its names found in ``text``}, the ideas that cannot be looked
+    for). An idea is looked for by the names in it that no ``kept`` text has: most declined
+    ideas are a behaviour of an entry that stays, and have no such name."""
+    known = f" {' | '.join(map(normal, kept))} "
+    haystack = f" {normal(text)} "
+    found, blind = {}, []
+    for idea in declined:
+        own = sorted(n for n in names_in(idea) if f" {normal(n)} " not in known)
+        if not own:
+            blind.append(idea)
+        hits = [n for n in own if f" {normal(n)} " in haystack]
+        if hits:
+            found[idea] = hits
+    return found, blind
+
+
+def entry_count(data: Any) -> int:
+    return len({id(fields) for _, fields in _entries(data)})
+
+
+def text_words(data: Any) -> int:
+    """The words of a file's values, without its keys."""
+    if isinstance(data, dict):
+        return sum(text_words(v) for v in data.values())
+    if isinstance(data, list):
+        return sum(text_words(v) for v in data)
+    return words(data) if isinstance(data, str) else 0
+
+
 def words(text: str) -> int:
     return len(text.split())
