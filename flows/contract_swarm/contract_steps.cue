@@ -16,7 +16,8 @@ _contract_steps: {
 		resolver: {
 			type: "rule"
 			rules: [
-				{condition: "context.mission != None and context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2", transition: "author_data_registry"},
+				{condition: "result.mission == None", transition: "no_mission"},
+				{condition: "context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2", transition: "author_data_registry"},
 				{condition: "true", transition: "author_contracts"},
 			]
 		}

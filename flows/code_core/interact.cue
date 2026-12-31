@@ -427,7 +427,9 @@ interact: #FlowDefinition & {
 					{condition: "true", transition: "choose_eval_mode"},
 				]
 			}
-			publishes: ["mission", "goal_acceptance_checks"]
+			// acceptance_needs_derive: LOAD-BEARING, arm_acceptance routes on
+			// it after the pass (whether a regression check is derived).
+			publishes: ["mission", "goal_acceptance_checks", "acceptance_needs_derive"]
 		}
 
 		run_acceptance_checks: #StepDefinition & {

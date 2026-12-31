@@ -142,9 +142,9 @@ research_control_v3: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.status == 'success'", transition: "completed"},
-					// A gate that raised holds no results: it found nothing
-					// out, which is not "no issues".
-					{condition: "context.get('subflow_error', '') != ''", transition: "gate_blocked"},
+					// A gate that raised, or ended without results, found
+					// nothing out, which is not "no issues".
+					{condition: "context.get('gate_results') == None", transition: "gate_blocked"},
 					{condition: "true", transition: "harvest_findings"},
 				]
 			}

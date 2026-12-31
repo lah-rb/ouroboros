@@ -45,6 +45,8 @@ build_structure_contracted: #FlowDefinition & {
 
 		load_state: #StepDefinition & _contract_steps.load_state & {description: "Load mission state; coin the entity-id registry when >=2 data files"}
 
+		no_mission: #StepDefinition & _templates.no_mission
+
 		author_data_registry: #StepDefinition & _contract_steps.author_data_registry
 
 		store_data_registry: #StepDefinition & _contract_steps.store_data_registry

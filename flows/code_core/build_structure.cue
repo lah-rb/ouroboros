@@ -60,17 +60,12 @@ build_structure: #FlowDefinition & {
 
 	steps: {
 
-		load_state: #StepDefinition & {
-			action:      "load_mission_state"
+		load_state: #StepDefinition & _templates.load_mission_or_stop & {
+			_next:       "generate_all_files"
 			description: "Load mission state for architecture and goals"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "generate_all_files"},
-				]
-			}
-			publishes: ["mission", "events"]
 		}
+
+		no_mission: #StepDefinition & _templates.no_mission
 
 		// One completion, every file. The universal multi-language code
 		// envelope (response.language: "") demonstrates the fenced

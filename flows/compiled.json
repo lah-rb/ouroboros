@@ -1043,6 +1043,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "fan_out_content"
             }
@@ -1053,6 +1057,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "fan_out_content": {
         "action": "generate_content_batch",
@@ -4481,6 +4498,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "generate_all_files"
             }
@@ -4491,6 +4512,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "generate_all_files": {
         "action": "inference",
@@ -4870,6 +4904,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "open_session"
             }
@@ -4880,6 +4918,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "open_session": {
         "action": "open_structural_session",
@@ -5679,7 +5730,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "files_changed"
+        ],
         "terminal": false
       },
       "done": {
@@ -10031,7 +10084,8 @@
         },
         "publishes": [
           "mission",
-          "goal_acceptance_checks"
+          "goal_acceptance_checks",
+          "acceptance_needs_derive"
         ],
         "terminal": false
       },
@@ -14167,7 +14221,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "files_changed"
+        ],
         "terminal": false
       },
       "check_declared_deps": {
@@ -16971,7 +17027,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "files_changed"
+        ],
         "terminal": false
       },
       "done": {
@@ -18307,7 +18365,11 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.mission != None and context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2",
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
+              "condition": "context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2",
               "transition": "author_data_registry"
             },
             {
@@ -18321,6 +18383,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "author_data_registry": {
         "action": "inference",
@@ -19029,7 +19104,11 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.mission != None and context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2",
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
+              "condition": "context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2",
               "transition": "author_data_registry"
             },
             {
@@ -19043,6 +19122,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "author_data_registry": {
         "action": "inference",
@@ -19671,7 +19763,11 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.mission != None and context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2",
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
+              "condition": "context.mission.architecture != None and len(context.mission.architecture.data_shapes or []) >= 2",
               "transition": "author_data_registry"
             },
             {
@@ -19685,6 +19781,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "author_data_registry": {
         "action": "inference",
@@ -20530,6 +20639,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "fan_out_triage"
             }
@@ -20540,6 +20653,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "fan_out_triage": {
         "action": "swarm_diagnose_batch",
@@ -28251,6 +28377,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "select"
             }
@@ -28261,6 +28391,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "select": {
         "action": "catalog_lane_select",
@@ -28625,6 +28768,10 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "select"
             }
@@ -28635,6 +28782,19 @@
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "select": {
         "action": "discover_lane_select",
@@ -29983,7 +30143,7 @@
               "transition": "completed"
             },
             {
-              "condition": "context.get('subflow_error', '') != ''",
+              "condition": "context.get('gate_results') == None",
               "transition": "gate_blocked"
             },
             {

@@ -41,16 +41,12 @@ discover_drain: #FlowDefinition & {
 
 	steps: {
 
-		load_mission: #StepDefinition & _templates.load_mission & {
+		load_mission: #StepDefinition & _templates.load_mission_or_stop & {
+			_next:       "select"
 			description: "Load mission (the research plan's aspects)"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "select"},
-				]
-			}
-			publishes: ["mission", "events"]
 		}
+
+		no_mission: #StepDefinition & _templates.no_mission
 
 		select: #StepDefinition & {
 			action:      "discover_lane_select"

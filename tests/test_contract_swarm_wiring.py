@@ -224,8 +224,9 @@ def test_build_contracts_graph():
     # Round-5 entity-id registry: load_state gates ≥2-data-file → registry,
     # else straight to author; the registry step degrades on no_answer.
     ls_rules = steps["load_state"]["resolver"]["rules"]
-    assert ls_rules[0]["transition"] == "author_data_registry"
-    assert "data_shapes" in ls_rules[0]["condition"]
+    assert ls_rules[0]["transition"] == "no_mission"
+    assert ls_rules[1]["transition"] == "author_data_registry"
+    assert "data_shapes" in ls_rules[1]["condition"]
     assert ls_rules[-1]["transition"] == "author_contracts"
     adr = steps["author_data_registry"]
     assert adr["turn"]["response"]["schema_id"] == "data_entity_registry"

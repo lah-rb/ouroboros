@@ -51,15 +51,12 @@ create_content_batch: #FlowDefinition & {
 
 	steps: {
 
-		load_state: #StepDefinition & {
-			action:      "load_mission_state"
+		load_state: #StepDefinition & _templates.load_mission_or_stop & {
+			_next:       "fan_out_content"
 			description: "Load mission state for data-file goals"
-			resolver: {
-				type: "rule"
-				rules: [{condition: "true", transition: "fan_out_content"}]
-			}
-			publishes: ["mission", "events"]
 		}
+
+		no_mission: #StepDefinition & _templates.no_mission
 
 		fan_out_content: #StepDefinition & {
 			action:      "generate_content_batch"

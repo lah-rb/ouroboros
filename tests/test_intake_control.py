@@ -576,7 +576,8 @@ def test_the_lane_flows_end_their_unit_and_never_return_to_a_controller():
         assert not [
             n for n, s in steps.items() if (s.get("tail_call") or {}).get("flow")
         ], flow
-        assert [n for n, s in steps.items() if s.get("terminal")] == ["done"], flow
+        ends = {n for n, s in steps.items() if s.get("terminal")}
+        assert ends - {"no_mission"} == {"done"}, flow
     assert c["discover_drain"]["steps"]["round"]["flow"] == "discover_round"
     assert c["catalog_drain"]["steps"]["acquire"]["params"]["ocr_overlap"] is False
 

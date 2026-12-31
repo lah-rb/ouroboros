@@ -219,6 +219,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "mission_actions",
         (
             "load_mission_state",
+            "stop_without_mission",
             "handle_events",
             "finalize_mission",
             "park_on_gate_fault",

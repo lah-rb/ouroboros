@@ -336,12 +336,17 @@ async def _recorded_units(monkeypatch, drain: str, flow_def, summary: dict) -> f
     """The units WorkerPool._run_flow records for one round of `drain` whose
     action published `summary` under each of its flow's declared returns,
     with the flow result built as the runtime builds it: every drain flow
-    ends at a noop terminal, so the result is the assembled returns alone."""
+    ends its round at a noop terminal, so the result is the assembled returns
+    alone (a round that found no mission did no work and is not this one)."""
     from agent.loader import assemble_returns
     from agent.models import FlowResult
     from agent.scheduler.worker_pool import Lane, WorkerPool
 
-    assert all(s.action == "noop" for s in flow_def.steps.values() if s.terminal)
+    assert all(
+        s.action == "noop"
+        for n, s in flow_def.steps.items()
+        if s.terminal and n != "no_mission"
+    )
     keys = [k for k in flow_def.returns if k != flow_facts.WORK_UNITS]
     context = {k: dict(summary) for k in keys}
 

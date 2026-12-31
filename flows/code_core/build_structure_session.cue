@@ -75,17 +75,12 @@ build_structure_session: #FlowDefinition & {
 
 	steps: {
 
-		load_state: #StepDefinition & {
-			action:      "load_mission_state"
+		load_state: #StepDefinition & _templates.load_mission_or_stop & {
+			_next:       "open_session"
 			description: "Load mission state for architecture and goals"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "open_session"},
-				]
-			}
-			publishes: ["mission", "events"]
 		}
+
+		no_mission: #StepDefinition & _templates.no_mission
 
 		// The seed is render_batch_blueprint — the SAME brief the batch
 		// prompt gets — so the two modes start from identical information.

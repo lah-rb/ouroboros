@@ -164,6 +164,17 @@ async def action_load_mission_state(step_input: StepInput) -> StepOutput:
     )
 
 
+async def action_stop_without_mission(step_input: StepInput) -> StepOutput:
+    """End a flow that found no mission in persistence, naming the cause in
+    its result and as an ERROR in the log. Nothing was claimed or changed."""
+    cause = "no mission in persistence"
+    logger.error("%s stopped: %s", step_input.meta.flow_name, cause)
+    return StepOutput(
+        result={"cause": cause},
+        observations=f"{step_input.meta.flow_name} stopped: {cause}",
+    )
+
+
 def _apply_fleet_event(effects, mission, event) -> None:
     """A LIVE fleet change (symmetric lanes P5): apply the patch to the
     mission's fleet (persisted by this action's save at the end), hand the

@@ -89,6 +89,9 @@ _templates: {
 			content_key: string | *"inference_response"
 			...
 		}
+		// LOAD-BEARING: the caller's report names the files, and a report
+		// that names some arms the regression sweep.
+		publishes: ["files_changed"]
 		...
 	}
 
@@ -483,6 +486,31 @@ _templates: {
 
 	load_mission: {
 		action: "load_mission_state"
+		...
+	}
+
+	// The load of a flow that needs the mission and nothing else about it:
+	// with none in persistence it stops at `no_mission` (below, which the
+	// flow declares) instead of walking on to a step that requires one.
+	load_mission_or_stop: {
+		_next:  string
+		action: "load_mission_state"
+		resolver: {
+			type: "rule"
+			rules: [
+				{condition: "result.mission == None", transition: "no_mission"},
+				{condition: "true", transition: _next},
+			]
+		}
+		publishes: ["mission", "events"]
+		...
+	}
+
+	no_mission: {
+		action:      "stop_without_mission"
+		description: "No mission in persistence: stop, naming the cause"
+		terminal:    true
+		status:      "failed"
 		...
 	}
 

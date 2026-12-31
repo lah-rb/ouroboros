@@ -40,16 +40,12 @@ catalog_drain: #FlowDefinition & {
 
 	steps: {
 
-		load_mission: #StepDefinition & _templates.load_mission & {
+		load_mission: #StepDefinition & _templates.load_mission_or_stop & {
+			_next:       "select"
 			description: "Load mission (research plan aspects for tagging)"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "select"},
-				]
-			}
-			publishes: ["mission", "events"]
 		}
+
+		no_mission: #StepDefinition & _templates.no_mission
 
 		select: #StepDefinition & {
 			action:      "catalog_lane_select"

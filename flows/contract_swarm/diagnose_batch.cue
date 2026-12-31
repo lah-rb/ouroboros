@@ -42,15 +42,12 @@ diagnose_batch: #FlowDefinition & {
 
 	steps: {
 
-		load_state: #StepDefinition & {
-			action:      "load_mission_state"
+		load_state: #StepDefinition & _templates.load_mission_or_stop & {
+			_next:       "fan_out_triage"
 			description: "Load mission state for gate-failed goals"
-			resolver: {
-				type: "rule"
-				rules: [{condition: "true", transition: "fan_out_triage"}]
-			}
-			publishes: ["mission", "events"]
 		}
+
+		no_mission: #StepDefinition & _templates.no_mission
 
 		fan_out_triage: #StepDefinition & {
 			action:      "swarm_diagnose_batch"
