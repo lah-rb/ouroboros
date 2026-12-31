@@ -109,6 +109,12 @@ def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:
     for goal in getattr(mission, "goals", []):
         if goal.status != "complete":
             continue
+        # "Last escalated at N attempts" refers to attempts a completed goal
+        # no longer holds: kept, it silenced the escalation of a reopened
+        # goal until it had failed N + 2 times.
+        if goal.last_escalation_attempts:
+            goal.last_escalation_attempts = 0
+            changed = True
         reports = list(goal.reports or [])
         attempts = list(getattr(goal, "failed_attempts", None) or [])
         if not reports and not attempts:
