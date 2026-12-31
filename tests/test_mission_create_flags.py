@@ -171,3 +171,28 @@ def test_one_effects_profile_decides_both_lifecycle_hooks(tmp_path, stored, flag
     config = _create(work, "--mission_config", str(yaml_path), *flags)
     assert config["effects_profile"] == (flag or stored)
     assert sorted(p.name for p in marks.iterdir()) == ran
+
+
+def test_git_managed_is_refused_by_name_wherever_it_is_given(tmp_path, capsys):
+    """The value is gone, with no alias: its file, flag or stored mission is
+    told what to use."""
+    from agent.persistence.manager import PersistenceError, PersistenceManager
+
+    said = "effects_profile 'git_managed' is gone; use 'local'"
+    yaml_path = tmp_path / "m.yaml"
+    yaml_path.write_text("objective: x\neffects_profile: git_managed\n")
+    with pytest.raises(ValueError, match=said):
+        load_mission_config(str(yaml_path))
+
+    with pytest.raises(SystemExit):
+        _create(tmp_path, "--objective", "x", "--effects-profile", "git_managed")
+    assert said in capsys.readouterr().err
+    assert not (tmp_path / ".agent").exists()
+
+    _create(tmp_path, "--objective", "x")
+    path = tmp_path / ".agent" / "mission.json"
+    stored = json.loads(path.read_text())
+    stored["config"]["effects_profile"] = "git_managed"
+    path.write_text(json.dumps(stored))
+    with pytest.raises(PersistenceError, match=said):
+        PersistenceManager(str(tmp_path)).load_mission()
