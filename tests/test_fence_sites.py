@@ -77,7 +77,7 @@ EXTRACT_CODE = {
     "fence_in_body_line": 's = """',
     "indented_first": "    def method(self):\n        return 1",
     "bash_then_python": "pip install x",  # the larger block; regex: as "several"
-    "no_fence": "def f():\n    return 1",
+    "no_fence": "",  # prose until a fence says otherwise
     "prose_wrapped": "x = 1",
     "empty_fence": "",
     "tag_with_space": "x = 1",  # regex: the raw reply

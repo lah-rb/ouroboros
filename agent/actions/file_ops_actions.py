@@ -505,6 +505,8 @@ def frame_parse_error(
 # ops), or a module-level line taken out (remove_module_line). The writer computes the new content and the text the model authored
 # for it, names its kind, and the guards in EDIT_GUARDS run in this order:
 #   repair     path policy on a repair mission (repair_write_reason)
+#   empty      a blank whole file is written only where an empty file means
+#              something (_MAY_BE_EMPTY) and there is none on disk
 #   elision    the AUTHORED text carries no abbreviation marker: the whole
 #              body of a whole-file write, only the fragment of a splice, so a
 #              marker already in the code around a splice never blocks it;
@@ -522,7 +524,7 @@ EDIT_DATA_OPS = "data_ops"
 EDIT_LINE_REMOVAL = "line_removal"
 
 EDIT_GUARDS: dict[str, tuple[str, ...]] = {
-    EDIT_WHOLE_FILE: ("repair", "elision", "retention", "syntax"),
+    EDIT_WHOLE_FILE: ("repair", "empty", "elision", "retention", "syntax"),
     EDIT_SYMBOLS: ("repair", "elision", "syntax"),
     EDIT_INSERT: ("repair", "elision", "syntax"),
     EDIT_FRAME: ("repair", "elision", "syntax"),
@@ -530,6 +532,13 @@ EDIT_GUARDS: dict[str, tuple[str, ...]] = {
     # Lines out, nothing in: no authored text for elision to read.
     EDIT_LINE_REMOVAL: ("repair", "syntax"),
 }
+
+# Files a project keeps empty on purpose: package and typing markers, a
+# directory kept in git, a requirements list with nothing in it. Any other
+# file a model answers with an empty code block is a reply with no file in it.
+_MAY_BE_EMPTY = frozenset(
+    {"__init__.py", "conftest.py", "py.typed", ".gitkeep", "requirements.txt"}
+)
 
 # kind -> (check, the refusal as the kind's writer reports it). The splice
 # writers put their own prefix in front ("insert_new_symbol: ...",
@@ -728,6 +737,11 @@ async def write_edit(
         error = None
         if guard == "repair":
             error = await _repair_refusal(effects, path, existing, repair_mode)
+        elif guard == "empty":
+            if not content.strip():
+                old = await existing.text()
+                if os.path.basename(path) not in _MAY_BE_EMPTY or (old or "").strip():
+                    error = f"the code block was empty: {path} was not written"
         elif guard == "elision":
             error = await _elision_refusal(kind, path, authored, existing)
         elif guard == "retention":
@@ -832,7 +846,8 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
         content here
         ```
 
-    Also handles bare content (no code fences) after the FILE marker.
+    Also handles bare content (no code fences) after the FILE marker. A reply
+    with neither a fence nor a marker holds no file, and nothing is written.
 
     Params:
         content_key: Context key containing the multi-file text (default: "integration_code")
@@ -861,7 +876,7 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
     file_blocks = parse_file_blocks(raw_text, fallback_path=fallback_path)
 
     if not file_blocks:
-        # parse_failed distinguishes "the response contained no fences at all"
+        # parse_failed distinguishes "the response held no file at all"
         # from "the writes were refused/partial" — both leave files_written at
         # 0, and callers that route on the count alone cannot tell a contract
         # violation from a protected-file no-op. Additive: existing resolvers
@@ -871,12 +886,12 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
                 "all_written": False,
                 "files_written": 0,
                 "parse_failed": True,
-                "errors": ["No file blocks found"],
+                "errors": ["the reply held no file"],
             },
             observations="Could not parse any file blocks from the output",
             context_updates={
                 "files_changed": [],
-                "edit_failure": "No file blocks found in the reply",
+                "edit_failure": "the reply held no file",
             },
         )
 

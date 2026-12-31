@@ -76,10 +76,10 @@ CASES = [
         [],
     ),
     (
-        "bare_text_with_fallback_wraps",
+        "bare_text_is_no_file_even_with_a_fallback",
         "def hello():\n    return 'world'\n",
         "main.py",
-        [("main.py", _contains("def hello"))],
+        [],
     ),
     (
         "empty_fence_with_marker_empty_file",

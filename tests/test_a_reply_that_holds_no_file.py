@@ -52,13 +52,6 @@ def test_a_creation_with_no_file_in_it_is_a_failed_creation(reply, cause, path):
     assert cause in report["summary"]
 
 
-def test_a_package_marker_may_be_empty_but_not_prose():
-    path = "pkg/__init__.py"
-    assert _file_ops(_reply(EMPTY), target_file_path=path)["files_affected"] == [path]
-    report = _file_ops(_reply(PROSE), target_file_path=path)
-    assert report["status"] == "failed" and NO_FILE in report["summary"]
-
-
 @pytest.mark.parametrize("reply, cause", [(PROSE, NO_FILE), (EMPTY, EMPTY_BLOCK)])
 def test_each_one_counts_toward_the_creation_bound(monkeypatch, tmp_path, reply, cause):
     """The mission parks on the file after the bound and the one come-back,
@@ -141,6 +134,14 @@ def test_a_rewrite_never_puts_prose_or_nothing_over_a_file(reply, cause, path, c
     result, after = _run("rewrite", reply, path, content)
     assert after == content and result.status == "failed"
     assert cause in result.context["edit_failure"]
+
+
+def test_a_package_marker_may_be_empty_but_not_prose():
+    path = "pkg/__init__.py"
+    result, _ = _run("create", EMPTY, path, "")
+    assert result.status == "success" and result.context["files_changed"] == [path]
+    result, after = _run("create", PROSE, path, "")
+    assert after == "" and result.context["edit_failure"] == NO_FILE
 
 
 def test_an_empty_block_never_empties_a_file_that_may_be_empty():

@@ -16,7 +16,7 @@ from typing import Any
 from agent import languages
 from agent.models import StepInput, StepOutput
 from agent.repomap import extract_file_symbols, is_tree_sitter_available
-from agent.markdown_fence import extract_code
+from agent.markdown_fence import extract_code, why_no_code
 
 logger = logging.getLogger(__name__)
 
@@ -1328,12 +1328,13 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
     new_body = _symbol_code(response)
 
     if not new_body.strip():
-        logger.warning("Empty rewrite response for %s", name)
+        cause = why_no_code(response)
+        logger.warning("No rewrite for %s: %s", name, cause)
         has_next = len(queue) > 0
-        dropped.append(f"{name} (empty response)")
+        dropped.append(f"{name} ({cause})")
         return StepOutput(
             result={"rewrite_success": False, "has_next": has_next},
-            observations=f"Empty rewrite for {name}",
+            observations=f"No rewrite for {name}: {cause}",
             context_updates={
                 **injection_clears,
                 "current_symbol": queue.pop(0) if queue else None,
@@ -2388,7 +2389,7 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
     if not symbol_code:
         return StepOutput(
             result={"inserted": False},
-            observations="insert_new_symbol: inference_response empty after code extraction",
+            observations=f"insert_new_symbol: {why_no_code(inference_response)}",
         )
 
     # ── Ground-truth presence check via stdlib ast ──────────────

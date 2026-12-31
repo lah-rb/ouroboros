@@ -74,14 +74,6 @@ def extract_fenced_blocks(text: str, *, keep_empty: bool = False) -> list[Fenced
     ]
 
 
-def mentions_fence(text: str) -> bool:
-    """Does the text carry a fence marker anywhere? Wider than a CommonMark
-    parse on purpose: ``parse_file_blocks`` also reads fences a strict parser
-    rejects (one opened at the end of a prose line), so its callers ask this
-    to tell a fenced reply from plain prose."""
-    return "```" in (text or "") or "~~~" in (text or "")
-
-
 def text_outside_fences(text: str) -> str:
     """The text with every fenced block (opener, body and closer lines)
     removed: the prose a reply carries between its blocks."""
@@ -146,19 +138,6 @@ def _is_bare_fence_line(line: str) -> bool:
     return token is not None and not token.info.strip()
 
 
-def strip_fences(text: str) -> str:
-    """Strip markdown fences from text that contains a single code block.
-
-    If the text contains exactly one fenced block, returns its content.
-    If multiple blocks, returns the largest one.
-    If no blocks found, returns the text as-is (stripped).
-    """
-    blocks = extract_fenced_blocks(text)
-    if not blocks:
-        return text.strip()
-    return _largest(blocks).content
-
-
 def _largest(blocks: list[FencedBlock]) -> FencedBlock:
     """The block with the longest content (the first of equals)."""
     return max(blocks, key=lambda b: len(b.content))
@@ -187,66 +166,6 @@ def _is_meaningful_content(content: str) -> bool:
         if lower == pattern:
             return False
     return True
-
-
-def _looks_like_empty_fence(raw_content: str) -> bool:
-    """Detect raw content that is just markdown fence markers with no body.
-
-    Matches patterns like:
-        ```python\\n```
-        ```\\n```
-        ``` python \\n ```
-        ~~~yaml\\n~~~
-
-    These occur when the LLM wraps an intentionally empty file
-    (e.g., ``__init__.py``) in markdown fences.  The fence extractor
-    correctly returns no content, but the caller needs to distinguish
-    "empty fence" (write empty file) from "no fence at all" (use raw text).
-    """
-    stripped = raw_content.strip()
-    # Remove all whitespace, backticks, tildes, and common language tags
-    residue = stripped
-    for char in "`~ \t\n\r":
-        residue = residue.replace(char, "")
-    # After stripping fence characters and whitespace, only a language
-    # tag (e.g., "python", "yaml") should remain — or nothing at all.
-    lang_tags = {
-        "python",
-        "yaml",
-        "yml",
-        "json",
-        "toml",
-        "javascript",
-        "js",
-        "typescript",
-        "ts",
-        "rust",
-        "go",
-        "java",
-        "c",
-        "cpp",
-        "sh",
-        "bash",
-        "markdown",
-        "md",
-        "txt",
-        "ini",
-        "cfg",
-        "xml",
-        "html",
-        "css",
-        "sql",
-        "ruby",
-        "rb",
-        "perl",
-        "lua",
-        "r",
-        "swift",
-        "kotlin",
-        "scala",
-        "php",
-    }
-    return residue.lower() in lang_tags or residue == ""
 
 
 # Pattern matching the FILE marker as the first line inside a fenced
@@ -496,8 +415,9 @@ def parse_file_blocks(text: str, fallback_path: str = "") -> list[tuple[str, str
     for fenced in extract_fenced_blocks(text):
         body = fenced.content
         if not body:
-            # Empty fence — could be an intentionally empty file if the
-            # caller supplied a fallback_path (single-file site).
+            # Empty fence — an empty file if the caller supplied a
+            # fallback_path (single-file site); whether that file may be
+            # empty is the write path's question (write_edit).
             # Without a path, we skip.
             if fallback_path and fallback_path not in seen_paths:
                 blocks.append((fallback_path, ""))
@@ -744,20 +664,13 @@ def parse_file_blocks(text: str, fallback_path: str = "") -> list[tuple[str, str
                         blocks.append((path, body))
                         seen_paths.add(path)
 
-    # Final fallback: no fences extracted. Two sub-cases:
-    #   - An intentionally empty fence (```lang\n```) — the LLM meant an
-    #     empty file. Detected via _looks_like_empty_fence.
-    #   - Bare text with no fences — legacy behavior, wrap in the file.
-    # Both require a fallback_path to know where to write.
+    # The reply's fences hold nothing: the one file of the turn, declared
+    # empty. A reply with no fence and no marker holds no file: prose is
+    # never taken for one.
     if not blocks and fallback_path:
-        if _looks_like_empty_fence(text):
+        fences = extract_fenced_blocks(text, keep_empty=True)
+        if fences and not any(f.content.strip() for f in fences):
             blocks = [(fallback_path, "")]
-        else:
-            content = strip_fences(text)
-            if _is_meaningful_content(content):
-                if not content.endswith("\n"):
-                    content += "\n"
-                blocks = [(fallback_path, content)]
 
     return blocks
 
@@ -769,12 +682,11 @@ def block_for_path(text: str, path: str) -> tuple[str | None, list[str]]:
     For a turn whose file is named by the flow (a walk's current file, a
     menu pick's path), not by the model: a fence without a FILE marker is
     that file's, and a block marked for another file is not. A reply with no
-    fence at all is prose (a refusal, an apology), never the file:
-    ``parse_file_blocks``' last fallback would take bare text for it. Paths
+    fence at all is prose (a refusal, an apology), never the file. Paths
     compare without leading ``./`` and ``/``. The content is None when the
     reply has no block for ``path``; "" is a block that is empty.
     """
-    blocks = parse_file_blocks(text, fallback_path=path if mentions_fence(text) else "")
+    blocks = parse_file_blocks(text, fallback_path=path)
     want = path.lstrip("./")
     body: str | None = None
     others: list[str] = []
@@ -869,15 +781,11 @@ _END_TOKENS = (
 
 
 def extract_code(text: str) -> str:
-    """Extract code from an LLM response, handling multiple wrapper formats.
-
-    Tries multiple extraction strategies in priority order:
-    1. The content of the single fenced block (CommonMark: ``extract_fenced_blocks``)
-    2. The largest fenced block if there are several
-    3. Remove obvious non-code lines (explanations, commentary)
-    4. Fall back to raw response
-
-    Returns the best-effort extracted code.
+    """The code of an LLM response: the content of its fenced block
+    (CommonMark: ``extract_fenced_blocks``), or of the largest one if there
+    are several. "" for a reply with no block, or an empty one
+    (``why_no_code`` says which): every prompt that asks for code asks for a
+    fence, and prose spliced into a file is damage even when it parses.
 
     Whitespace handling is deliberate: we strip wrapper/outer whitespace
     (e.g., blank lines before the fence) but NEVER leading whitespace
@@ -890,44 +798,20 @@ def extract_code(text: str) -> str:
     for token in _END_TOKENS:
         text = text.replace(token, "").strip()
 
-    # Strategies 1-2: the one fenced block, or the largest of several. An
-    # empty fence counts: a reply that is one empty fence is an empty body.
     # Leading blank lines and trailing whitespace go; the first code line's
     # indentation stays.
     blocks = extract_fenced_blocks(text, keep_empty=True)
     if blocks:
         return re.sub(r"\A(?:[ \t]*\n)+", "", _largest(blocks).content).rstrip()
 
-    # Strategy 3: Remove obvious non-code lines
-    lines = text.splitlines()
-    code_lines = []
-    skip_prefixes = (
-        "here is",
-        "here's",
-        "i've ",
-        "i have ",
-        "the following",
-        "this code",
-        "this implementation",
-        "below is",
-        "note:",
-        "explanation:",
-        "i changed",
-        "i fixed",
-        "i modified",
-        "i added",
-        "i updated",
-        "i structured",
-    )
-    for line in lines:
-        stripped_lower = line.strip().lower()
-        if stripped_lower and any(stripped_lower.startswith(p) for p in skip_prefixes):
-            continue
-        code_lines.append(line)
+    return ""
 
-    # If we stripped lines, return the cleaned version
-    if len(code_lines) < len(lines):
-        return "\n".join(code_lines).rstrip()
 
-    # Strategy 4: Return as-is
-    return text
+def why_no_code(text: str) -> str:
+    """Why ``extract_code`` found nothing in a reply, for the record of the
+    edit that then fails."""
+    if not (text or "").strip():
+        return "empty response"
+    if extract_fenced_blocks(text, keep_empty=True):
+        return "the code block was empty"
+    return "the reply held no code"
