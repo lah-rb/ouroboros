@@ -1,9 +1,11 @@
-"""DEMONSTRATIONS OF CONFIRMED, UNFIXED DEFECTS: every test here fails until
-the operator rules on its defect and it is repaired.
+"""An output that never arrived is not an answer.
 
-They come from the review of each step's returned keys against its declared
-``publishes`` (2026-12-30). Each drives the real compiled flow with fakes and
-states the outcome the flow should have had.
+A gate or a play test that could not run leaves its keys absent, and the
+step that reads them used to take the absence for a result: "no issues" (the
+research gate, and the mission completed), "no changes" (the polish gate),
+work to reopen where there was none (the curator, to its step limit), or a
+missing key that raised (the startup check). Each test drives the real
+compiled flow with fakes (review of the steps' declared outputs, 2026-12-30).
 """
 
 from __future__ import annotations
