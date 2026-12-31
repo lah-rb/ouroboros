@@ -70,9 +70,11 @@ def start(monkeypatch, tmp_path, capsys):
         ouroboros.cmd_start(ouroboros.build_parser().parse_args(run))
         return capsys.readouterr().out
 
-    def go(profile: str, goal=False, flow_set="code_core") -> tuple[Path, str]:
+    def go(
+        profile: str, *flags: str, goal=False, flow_set="code_core"
+    ) -> tuple[Path, str]:
         create = ["mission", "create", "--working-dir", str(work), "--objective", "t"]
-        create += ["--effects-profile", profile, "--flow-set", flow_set]
+        create += ["--effects-profile", profile, "--flow-set", flow_set, *flags]
         ouroboros.cmd_mission_create(ouroboros.build_parser().parse_args(create))
         pm = PersistenceManager(str(work))
         mission = pm.load_mission()
@@ -98,13 +100,27 @@ def start(monkeypatch, tmp_path, capsys):
     return go
 
 
-@pytest.mark.parametrize("profile", ["local", "git_managed"])
-def test_the_other_profiles_work_in_the_directory_itself(start, profile):
-    work, said = start(profile)
+def test_local_works_in_the_directory_itself(start):
+    work, said = start("local")
     assert (work / "tones.py").read_text() == "TONES = 7\n"
     assert PersistenceManager(str(work)).load_mission().status == "completed"
-    assert (work / ".agent" / "history").is_dir()
     assert "Dry run" not in said
+
+
+@pytest.mark.parametrize("history, versioned", [(None, True), ("off", False)])
+def test_local_versions_its_tree_unless_history_is_off(
+    monkeypatch, start, history, versioned
+):
+    """The git logic of ``local`` is the mission's recorded history, and
+    ``history: off`` turns it off. The operator's ruling that deleted the
+    ``git_managed`` profile rests on this (2026-12-31)."""
+    monkeypatch.delenv("OURO_HISTORY", raising=False)
+    work, _ = start("local", *(["--history", history] if history else []))
+    assert (work / ".agent" / "history" / "repo.git").is_dir() is versioned
+    assert (work / ".agent" / "history").exists() is versioned
+    assert not (work / ".git").exists()
+    assert (work / "tones.py").read_text() == "TONES = 7\n"
+    assert PersistenceManager(str(work)).load_mission().status == "completed"
 
 
 def test_a_dry_run_leaves_the_working_directory_untouched_and_says_what_it_would_do(
