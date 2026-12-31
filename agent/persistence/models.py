@@ -989,15 +989,14 @@ class Proposal(BaseModel):
 
 #: ``waiting``: to be asked about. ``held``: it reverses a goal, and the design pass has
 #: not ruled. The rest are final: ``filed`` as a goal; the goal it was matched to
-#: ``left`` as it is, ``reopened``, or ``out_of_reopens``; a reversal ``declined`` by the
-#: ruling, or ``undecided`` because there was none.
+#: ``left`` as it is or ``reopened``; a reversal ``declined`` by the ruling, or
+#: ``undecided`` because there was none.
 ProposalState = Literal[
     "waiting",
     "held",
     "filed",
     "left",
     "reopened",
-    "out_of_reopens",
     "declined",
     "undecided",
 ]

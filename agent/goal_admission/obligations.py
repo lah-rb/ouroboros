@@ -6,7 +6,7 @@ model or runs a check: ``same`` reads the evidence already on the goal.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -33,8 +33,6 @@ class Action(str, Enum):
     FILED = "filed"
     LEFT = "left"
     REOPENED = "reopened"
-    #: The goal would have been reopened and has had every reopen it is allowed.
-    OUT_OF_REOPENS = "out_of_reopens"
     HELD = "held"
 
 
@@ -52,12 +50,10 @@ def carry_out(
     *,
     absent: bool = False,
     reports: Sequence[DirectiveReport] = (),
-    may_reopen: Callable[[GoalRecord], bool] = lambda goal: True,
 ) -> CarriedOut:
     """Do what ``verdict`` obliges. ``absent``: the caller takes the behaviour to be
     missing from the program; it reaches only a goal filed as new. ``reports``: the
-    named goal's reports that are no longer on it, oldest first. ``may_reopen``: asked
-    once, of a completed goal about to be reopened, before anything on it changes."""
+    named goal's reports that are no longer on it, oldest first."""
     if isinstance(verdict, New):
         goal = _as_goal(proposal, absent=absent)
         mission.goals.append(goal)
@@ -70,8 +66,6 @@ def carry_out(
         not done or _shown_working(goal, proposal, reports)
     ):
         return CarriedOut(Action.LEFT, goal)
-    if done and not may_reopen(goal):
-        return CarriedOut(Action.OUT_OF_REOPENS, goal)
     if isinstance(verdict, AddCriteria):
         _append(goal, "ADDED", proposal, verdict.criteria)
         # The checks it has still hold and stay; one for the addition is derived

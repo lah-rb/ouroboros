@@ -14,6 +14,7 @@ are carried out, and the mission parks naming it. A resume comes back here and a
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from agent.actions.mission_actions import (
@@ -45,7 +46,8 @@ async def action_admit_proposals(step_input: StepInput) -> StepOutput:
 
     Context: mission.
     Result: ``unadmitted`` (some could not be decided: park), ``blocked`` (nothing is
-    left but findings out of reopens: park).
+    left but goals the gate has failed on past the reopen limit: park, as the quality
+    harvest does on a finding it knows by its signature).
     Publishes: mission, gate_failure_reason (when either).
     """
     mission: MissionState = step_input.context["mission"]
@@ -76,8 +78,8 @@ async def action_admit_proposals(step_input: StepInput) -> StepOutput:
             context_updates={"mission": mission, "gate_failure_reason": cause},
         )
     if any(r.origin == "quality_gate" for r in decided):
-        spent = _out_of_reopens(mission)
-        if not _work_left(mission) and spent:
+        spent = _open_past_the_limit(mission)
+        if spent and not _work_left(mission, besides=spent):
             return await _park_on_reopen_limit(
                 [(g, _reported(mission, g)) for g in spent], mission, effects
             )
@@ -120,17 +122,15 @@ async def _carry_out(
     that could be interrupted, lies between the two."""
     named = not isinstance(verdict, New)
     reports = await _archived_reports(effects, verdict.goal) if named else []
-    by_gate = record.origin == "quality_gate"
+    closed = {g.id for g in mission.goals if g.status == "complete"}
     done = carry_out(
-        mission,
-        record.proposal,
-        verdict,
-        absent=record.absent,
-        reports=reports,
-        may_reopen=lambda goal: not (by_gate and _gate_reopens_spent(goal)),
+        mission, record.proposal, verdict, absent=record.absent, reports=reports
     )
-    if done.action is Action.FILED and by_gate:
-        done.goal.gate_failures = 1  # this run is the first to fail on it
+    if record.origin == "quality_gate":
+        if done.action is Action.FILED:
+            done.goal.gate_failures = 1  # this run is the first to fail on it
+        elif done.action is Action.REOPENED and done.goal.id in closed:
+            _gate_reopens_spent(done.goal)
     if done.action in (Action.FILED, Action.REOPENED):
         # Nothing asked for ships without the quality gate passing again.
         mission.quality_verified = False
@@ -153,32 +153,34 @@ async def _archived_reports(effects: Any, goal_id: str) -> list[DirectiveReport]
     return read_goal_reports(found.content) if found.exists else []
 
 
-def _out_of_reopens(mission: MissionState) -> list[GoalRecord]:
-    """The closed goals whose findings the gate still failed on after their last
-    reopen, since it last passed."""
+def _open_past_the_limit(mission: MissionState) -> list[GoalRecord]:
+    """The open goals the gate has failed on past the reopen limit since it last
+    passed."""
     limit = 1 + _GATE_GOAL_REOPEN_CEILING
     return [
-        g for g in mission.goals if g.status == "complete" and g.gate_failures > limit
+        g for g in mission.goals if g.status != "complete" and g.gate_failures > limit
     ]
 
 
-def _work_left(mission: MissionState) -> bool:
-    """Whether anything stands between the mission and its next quality gate."""
-    held = held_goal_ids(mission)
+def _work_left(mission: MissionState, besides: Sequence[GoalRecord] = ()) -> bool:
+    """Whether anything, ``besides`` some goals, stands between the mission and its next
+    quality gate."""
+    passed_over = held_goal_ids(mission) | {g.id for g in besides}
     return bool(
         mission.pending_directive
         or mission.contention_pending
         or mission.proposals_waiting
-        or any(g.status != "complete" and g.id not in held for g in mission.goals)
+        or any(
+            g.status != "complete" and g.id not in passed_over for g in mission.goals
+        )
     )
 
 
 def satisfy_gate_left_with_nothing(mission: MissionState) -> bool:
     """Pass a failed quality gate none of whose findings led to work: each is covered
     by a goal shown to hold, or was ruled against. Run again on an unchanged program it
-    would report the same in other words, without end. Not when a finding's goal is out
-    of reopens: that one is unsettled, and the mission has to park on it."""
-    if _work_left(mission) or _out_of_reopens(mission):
+    would report the same in other words, without end."""
+    if _work_left(mission):
         return False
     mission.pass_quality_gate()
     return True
