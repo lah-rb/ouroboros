@@ -8160,3 +8160,31 @@ about 70 %, a split card about 35 %: all held, with two split cards.
 **No tier 0 is recorded.** A PANEL SPLIT halts the placement (TIER_RUBRIC §6, and the operator's "Leave the halt" of
 2026-12-27). He can accept the panel's overall as called or make the call himself. If he accepts, the row becomes
 tier 0 with a tally of one artifact past the FRONTIER of one flown.
+
+---
+
+## 2026-12-30 — FLIGHT 50, perspective: the Claude Code build by Sonnet 5.5 takes the overall from Kimi K3.1 Pro's structural artifact 3–0 across a panel (Delivery to the artifact 3–1, 2–2, 3–1 · Character to the build 4–2 ×3), CLOSE ×2, PANEL SPLIT ×2 — no tier, no row
+
+**The operator**, shown flight 49's split panel: "My take is it is probably safer to assume that the felt misses are
+easier to rectify than the gap in design. Let's fly the Kimi artifact against the sonnet 5.5 artifact for another
+take."
+
+**Record:** `dev/blind_panel/records/flight_20261230_kimi_k31_pro_vs_sonnet_cc.md`. `20261230_flight50`, every judge
+`claude-opus-5-6`; seat j1 alone, then j2 and j3 with the sides flipped on its CLOSE flag. Both COMPLETE and 47/47 on
+every card.
+
+| seat | overall | Delivery | Character | flags |
+|---|---|---|---|---|
+| j1 | the build, "near" | the artifact 3–1 | the build 4–2 | CLOSE, PANEL SPLIT |
+| j2 | the build, "significant" | 2–2 | the build 4–2 | none |
+| j3 | the build, "near" | the artifact 3–1 | the build 4–2 | CLOSE, PANEL SPLIT |
+
+The build took ambition, imagination and experience at "significant" on every card and craft narrowly; the artifact
+kept working surface, robustness, workability and documentation on every card. Before the FRONTIER (flight 49) the
+artifact had taken ambition three times.
+
+**Pre-registered:** seat j1 missed the overall (the artifact about 60 %) and Character; the panel's expectation held
+on the overall and Character and missed seat j2's level Delivery and its "significant" overall.
+
+**A perspective flight** (the operator, 2026-12-20): it gates no tier and moves no row. The ruling owed on flight 49's
+split stands as it was.
