@@ -130,3 +130,19 @@ The check's own pass rule had let the first run through (low under max by five t
 | the head it ran on, after | default, 1,842 | low, 1,910 | max, 1,909 | max | max |
 
 Five installs (four stateless, one at a session's first turn), the session's later turn at another level kept its head, the turn at 0 closed its gate on the head it had, and the default head was back for the request after each install. No warning, no fault.
+
+## 8. What the first tier arm asked for, and what it got
+
+The structural arm of 2026-12-29 (`tier_20261229-234551`, the split at lean 0.5, temperatures 0.0 to 0.7) asked for five levels in eleven turns:
+
+| effort | head | turns | reasoning tokens |
+|---|---|---|---|
+| 100 | max | the design, its critique | 39,217 and 1,706 |
+| 75 | max | the build | 23,496 |
+| 50 | max | the goals, three short planning turns | 32,986; 6,160, 1,928 and 431 |
+| 10 | low | three short turns | 90, 131 and 451 |
+| 0 | thinking off | one summary | 632 |
+
+**Thinking off is not silence.** At effort 0 the prompt ends with the response element already open. In the arm's one such turn (a summary over an 8,131-token prompt) the model's first word was "I'll" at a probability of 0.35, ahead of the answer's real first word at 0.13, and it planned for 632 tokens inside the response. Then it wrote the close of a think element nobody had opened and opened the response again, and the answer followed. LLMVP files what precedes a think close as reasoning, so the answer was extracted clean; the cost was 632 of the turn's 1,360 tokens, about five minutes at this speed. The short question of sections 1 and 7 never showed this at effort 0. One turn is one sample.
+
+**The end of thinking is a cliff.** In every close read from the arm's token records (the queries, the design, its critique, the goals, the build) the close of the think element sits near 1e-10 through the reasoning, never inside the sampled nucleus, and then near 1.0 in a single step. The model also announces the answer and goes on reasoning: 6,132 more tokens in the design turn, 3,340 and 622 in the goals turn, 3,178 in the build turn.

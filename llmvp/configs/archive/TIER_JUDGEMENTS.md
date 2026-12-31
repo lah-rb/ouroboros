@@ -8076,3 +8076,41 @@ on that ground (the memory index named no artifact and no title, and flight 47 g
 **A later idea of his, not started:** "At some point it would be interesting to develope an Ouroboros local judge
 flow attending to the same rubric and see how close some models work to claude, but I would characterize that as
 becoming more interesting work when a fast model demonstrates intellegence closer to opus 5.5."
+
+---
+
+## 2026-12-30 — PLACEMENT ARM: Kimi K3.1 Pro on the rig and the Mac, routing lean 0.5, top phase structural, ended on its own at 1,107 minutes — RUNNABLE and WON in the smoke; no flight flown, no tier placed
+
+**The operator** (2026-12-29): "Let's also plan on fitting in a split test on the final shape that looks the best and
+a tier run with the top_phase structural on the split config before resuming the polish arm."
+
+**Record:** `dev/blind_panel/records/smoke_20261230_kimi_k31_pro_split_lean05_structural.md`. Batch
+`~/ouroboros-runs/tier_20261229-234551`, config `kimi-k3.1-pro-mix-d-split-lean05`, the agent at `759c0e76`, staged
+as `staged/arm01` (identifier scan clean).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB), the pack on the stripe; the Mac (M1 Ultra, 128 GB)
+as the split's member, holding 5,874 experts.
+
+**What the arm was.** The contemplator protocol with the top phase at structural: 3 work cycles, 11 calls, 150,466
+tokens generated at 2.2 to 2.4 tok/s, 1,107 minutes from 23:45 on the 29th to 18:17 on the 30th. All 29 inspections
+(the first at four hours) were let pass. Nine structural goals of nine, no gate failed, no repair turn, no degenerate
+or truncated generation. The build was one generation of 50,966 tokens in 378 minutes.
+
+**The smoke:** RUNNABLE as shipped. The game is won three ways and nothing was found broken; the README carries
+another title than the title screen.
+
+**No expectation was registered before launch.** That is the dispatcher's miss, not a choice.
+
+**No tier.** A flight against the GUARDIAN is the next step of the rubric and waits for the operator's word.
+
+**Seen in the arm, about the harness and the server and not the model:**
+- At effort 0 the model reasoned inside the response element for 632 tokens and closed a think element nobody had
+  opened; the parser filed that text as reasoning and the answer came out clean (`dev/effort_line/KIMI_LEVELS.md`,
+  section 8).
+- The build is in the design's world, while about half of the 42 functional goals carry the content brief's names
+  for the same things: the content-brief seam, under test on two faster models since the arm ended.
+- The server aborted while shutting down, after the mission was finalized and staged: the context was freed while a
+  streaming upload was still copying to card 0 (`dev/moe_stream/split/RESULTS.md`, the arm's section).
+- The server ran on the SYSTEM's cuBLAS: the dispatcher's launch left out the library path the server warns about at
+  boot. The abort that build is known for (`cublasGemmEx` on card 1) did not happen in 18.5 hours. Whether the
+  abort at shutdown has to do with it is not known.
