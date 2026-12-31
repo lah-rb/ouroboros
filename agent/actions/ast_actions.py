@@ -250,6 +250,11 @@ def _lookup_symbol(symbol_table: list, qname: str) -> dict | None:
     return None
 
 
+#: Names a diagnosis gives as its target symbol when it means the module and
+#: no symbol in it (`<module>` is one too, and no identifier).
+_MODULE_PLACEHOLDERS = frozenset({"module"})
+
+
 async def action_extract_symbol_bodies(step_input: StepInput) -> StepOutput:
     """Extract the editable symbol table from the target file.
 
@@ -321,8 +326,12 @@ async def action_extract_symbol_bodies(step_input: StepInput) -> StepOutput:
     # Only a name (or a dotted name) can be a symbol to add: `<module>`, a
     # module-level line or a sentence describing a deletion is not one, and
     # file_ops routes such a target to localization instead of add_symbol.
-    target_symbol_is_identifier = bool(target_symbol) and languages.is_symbol_name(
-        file_path, target_symbol
+    # Nor is the word a diagnosis writes for "the file itself", unless the
+    # file defines a symbol of that name.
+    target_symbol_is_identifier = (
+        bool(target_symbol)
+        and languages.is_symbol_name(file_path, target_symbol)
+        and (target_symbol_in_ast or target_symbol not in _MODULE_PLACEHOLDERS)
     )
     # A target defined more than once (a stub or a second copy beside the real
     # one): patch rewrites one definition and cannot delete another, so
