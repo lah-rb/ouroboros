@@ -1,18 +1,22 @@
 """How an existing goal's sentence is shown to a model that has to compare with it.
 
 A goal's description is read as a target state, and most are written as one. Two
-kinds are not: the gates file defect REPORTS (goal_factory's docstring), and
-a polish finding filed without triage is the person's complaint. Listed as written
-once the goal is complete, "`rates` prints nothing" reads as behaviour the product
-commits to. On 2026-12-31 polish triage sent the opposite of a defect that had been
-fixed nine days before to a design pass, as contention with it.
+kinds are not: the gates file defect REPORTS (goal_factory's docstring), and a polish
+finding filed without triage is the person's complaint. Listed as written once the goal
+is complete, "`rates` prints nothing" reads as behaviour the product commits to. On
+2026-12-31 polish triage sent the opposite of a defect that had been fixed nine days
+before to a design pass, as contention with it.
 
-One rule, for every list of existing goals.
+The one rule, for every list of existing goals: goal admission (agent/goal_admission/
+view.py), the directive planner's and polish triage's lists (agent/formatters.py), the
+quality gate's settled work (agent/projections.py) and its question about untested
+behaviour (mission_actions._untested_already_covered).
 """
 
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
 from agent.persistence.models import GoalRecord
 
@@ -46,6 +50,11 @@ _SHOWN = {
 }
 
 
+def _record(goal: Any) -> GoalRecord:
+    """The goal as a record; a formatter's source may hold it as a plain dict."""
+    return GoalRecord.model_validate(goal) if isinstance(goal, dict) else goal
+
+
 def sentence(goal: GoalRecord) -> str:
     """The goal's own first line. What follows it is where to build it."""
     lines = goal.description.strip().splitlines()
@@ -57,7 +66,7 @@ def standing(goal: GoalRecord) -> Standing:
     if goal.superseded_by:
         return Standing.AS_WRITTEN  # ruled against: whether it holds is not asked
     if goal.origin in _DEFECT_ORIGINS:
-        if sentence(goal).lower().startswith(_UNTESTED):
+        if goal.description.strip().lower().startswith(_UNTESTED):
             return Standing.PLAY_VERIFIED if done else Standing.PLAY_OWED
         return Standing.DEFECT_FIXED if done else Standing.DEFECT_OPEN
     if (
@@ -71,9 +80,15 @@ def standing(goal: GoalRecord) -> Standing:
     return Standing.AS_WRITTEN
 
 
+def worded(goal: Any, text: str) -> str:
+    """``text``, the goal's description or the part of it a list shows, worded so that
+    it is true of the program today."""
+    how = standing(_record(goal))
+    if how in (Standing.PLAY_OWED, Standing.PLAY_VERIFIED):
+        text = text.strip()[len(_UNTESTED) :].strip()
+    return _SHOWN[how].format(text)
+
+
 def headline(goal: GoalRecord) -> str:
     """The goal's sentence, worded so that it is true of the program today."""
-    text, how = sentence(goal), standing(goal)
-    if how in (Standing.PLAY_OWED, Standing.PLAY_VERIFIED):
-        text = text[len(_UNTESTED) :].strip()
-    return _SHOWN[how].format(text)
+    return worded(goal, sentence(goal))

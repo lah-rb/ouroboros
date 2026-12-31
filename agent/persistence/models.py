@@ -445,23 +445,6 @@ class DirectiveReport(BaseModel):
 # ── Goals ─────────────────────────────────────────────────────────────
 
 
-#: The goal origins whose description states a DEFECT, in the finding's own
-#: words: the quality gate's findings and the test-suite gate's failing tests.
-#: Every other origin states what the product does or should do (a design or
-#: directive capability; a polish finding, which triage writes as the target
-#: state).
-DEFECT_ORIGINS = ("quality_gate", "test_gate")
-
-
-def settled_statement(origin: str, description: str) -> str:
-    """A completed goal's sentence as the lists of existing goals show it to a
-    model: a defect is marked as fixed, so that nobody can take the sentence
-    for what the product does now."""
-    if origin in DEFECT_ORIGINS:
-        return f"Fixed, must not return: {description}"
-    return description
-
-
 class GoalRecord(BaseModel):
     """A project goal — functional capability or structural deliverable.
 
@@ -587,7 +570,7 @@ class GoalRecord(BaseModel):
     # dedups goal CREATION (don't recreate an existing finding's goal) and lets
     # the harvester re-open a completed goal whose finding the gate re-reports
     # (the fix didn't hold). See action_harvest_quality_findings. It also says
-    # whether the description states a defect (DEFECT_ORIGINS).
+    # whether the description states a defect (agent/goal_wording.py).
     origin: str = "design"
     finding_signature: str = ""
     # Times a COMPLETED goal was reopened by its OWN `shape|` deterministic

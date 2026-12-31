@@ -24,7 +24,8 @@ from agent.errors import ProjectionError
 from agent.flow_facts import flow_role
 from agent.loader import resolve_mapping
 from agent.models import FlowDefinition
-from agent.persistence.models import MissionState, settled_statement
+from agent.goal_wording import worded
+from agent.persistence.models import MissionState
 
 # Roles (flows/shared/flow.cue) whose report means the workspace changed: a
 # code edit, or the environment provisioned.
@@ -470,7 +471,7 @@ def project_quality_overview(mission: MissionState, params: dict) -> dict:
     # goal (the harvester's fix-didn't-hold logic) — verified work would
     # ping-pong on every gate pass that doesn't re-exercise everything.
     verified_behaviors = [
-        settled_statement(g.origin, g.description)
+        worded(g, g.description)
         for g in mission.goals
         if g.type == "functional" and g.status == "complete"
         # closed by the design pass against another goal: not a commitment

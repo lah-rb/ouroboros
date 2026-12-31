@@ -5798,10 +5798,10 @@ async def _untested_already_covered(effects: Any, mission: Any, text: str) -> bo
     """
     if effects is None:
         return False
-    from agent.persistence.models import settled_statement
+    from agent.goal_wording import worded
 
     completed = [
-        settled_statement(g.origin, g.description.strip())
+        worded(g, g.description.strip())
         for g in mission.goals
         if g.status == "complete"
         and g.type in _COVERED_GOAL_TYPES
