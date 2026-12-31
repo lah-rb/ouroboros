@@ -5622,9 +5622,10 @@ def _diag_dispatch_from_quality_finding(
 
 
 # How many reopens a gate-failure goal gets after its first round, counted
-# since the gate last passed (GoalRecord.gate_failures), before the mission stops
-# reopening it and parks with the finding as its cause (the operator,
-# 2026-12-31). The same for a failure that names no issue and for a finding
+# since the gate last passed (GoalRecord.gate_failures), before the mission
+# parks with the finding as its cause (the operator, 2026-12-31). The goal is
+# open while it is parked, and `mission resume` works it for one round before the
+# gate runs again: past the ceiling, each resume buys one round. The same for a failure that names no issue and for a finding
 # that does: a gate that keeps failing on one goal must not spin the mission.
 _GATE_GOAL_REOPEN_CEILING = 3
 
@@ -5847,7 +5848,8 @@ async def _park_on_reopen_limit(
     spent: list[tuple[Any, str]], mission: Any, effects: Any
 ) -> StepOutput:
     """The gate fails only on findings whose goals are out of reopens: the
-    mission parks (park_on_gate_fault) naming each, as the gate last put it."""
+    mission parks (park_on_gate_fault) naming each, as the gate last put it.
+    The caller has opened the goals: their findings stand."""
     if effects:
         await effects.save_mission(mission)
     cause = "; ".join(
@@ -5855,6 +5857,7 @@ async def _park_on_reopen_limit(
         f"runs since the gate last passed: {finding}"
         for goal, finding in spent
     )
+    cause += ". `mission resume` works it for one more round, then the gate runs."
     return StepOutput(
         result={"done": False, "blocked": True},
         observations=f"Quality gate: {cause}",
@@ -5880,9 +5883,11 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
 
     Per finding (keyed by normalized signature):
       - no existing goal      -> create a new incomplete goal (type = class)
-      - existing & complete   -> RE-OPEN it (the fix didn't hold; retry), up to
-                                 _GATE_GOAL_REOPEN_CEILING times since the gate
-                                 last passed
+      - existing & complete   -> RE-OPEN it (the fix didn't hold; retry). Past
+                                 _GATE_GOAL_REOPEN_CEILING reopens since the
+                                 gate last passed, the mission parks on it
+                                 unless this run found other work, and it is
+                                 then worked with that
       - existing & incomplete -> skip (already being worked)
 
     Result: ``harvested`` (-> check_phase routes the new goals to their sweeps)
@@ -5960,14 +5965,10 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
         )
         if existing is not None:
             # REOPEN CEILING. A gate failure whose fix nothing can dispatch
-            # would otherwise reopen every round forever. Past the ceiling the
-            # goal stays closed and the mission parks with the cause: the gate
-            # does not pass, so the mission is not complete, and nothing it
-            # runs takes it further.
-            if _gate_reopens_spent(existing):
-                return await _park_on_reopen_limit(
-                    [(existing, reason)], mission, effects
-                )
+            # would otherwise be worked every round forever. Past the ceiling
+            # the mission parks with the cause, below, the goal open: the gate
+            # does not pass, so neither is complete.
+            out_of_reopens = _gate_reopens_spent(existing)
             reopened = existing.status == "complete"
             if reopened:
                 # A REOPEN STARTS A NEW ROUND. Two things follow, and without
@@ -6011,6 +6012,10 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                     )
                 )
                 existing.reopen()
+            if out_of_reopens:
+                return await _park_on_reopen_limit(
+                    [(existing, reason)], mission, effects
+                )
         else:
             reopened = False
             filed = quality_goal(
@@ -6118,9 +6123,9 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                         continue  # do NOT reopen — leave the goal complete
                 if _gate_reopens_spent(existing):
                     spent[sig] = (existing, _text)
-                    continue
+                else:
+                    reopened += 1
                 existing.reopen()
-                reopened += 1
                 # The fresh finding survived a new probe — its repro and
                 # evidence supersede whatever the goal carried before.
                 if repro:
