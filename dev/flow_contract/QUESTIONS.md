@@ -25,8 +25,9 @@ before, but it has no concrete shape yet. Just a few pontial shapes tucked away 
 violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed set of
 contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
-`FIELD_RULINGS.md` has 47 rulings, before S3. He began on 2026-12-31: `status` and `reports` are agreed, the three
-regression marks wait for his word on the audit (`GOAL_MARKS.md`), and "The rest I would like to come back to".
+`FIELD_RULINGS.md` has 47 rulings, before S3. He began on 2026-12-31: `status`, `reports` and the three regression marks
+are agreed, and "The rest I would like to come back to". Two questions of `GOAL_MARKS.md` are open: guidance when the sweep
+reopens a goal, and how saved missions are carried over.
 
 ## Answered
 
@@ -116,7 +117,10 @@ and the rest read `latest`. (c) No rulings; the linter lists the fields.
 - `goals[].reports`, append, emptied by `reopen` and by the archive: "agreed". Reports a reopen drops are archived, not
   thrown away: "agreed".
 - `regression_reopened`, `regression_check_failed`, `regression_autocompleted`: "The shape makes sense, but do the marks
-  hold their weight? If we are rethinking the schema more coheasively I think these should be audited."
+  hold their weight? If we are rethinking the schema more coheasively I think these should be audited." On the audit:
+  "agreed". They become the two records `completed` and `reopened`, and the status follows from them.
+- A goal at the reopen limit reads as open while the mission is parked on it, and a resume works it once more before the
+  gate runs again: "agreed" (being built on `r108-fixes`).
 - Every other field: "The rest I would like to come back to." They stay proposed.
 
 **Q12. When does a step's write reach the disk?** Before S6.

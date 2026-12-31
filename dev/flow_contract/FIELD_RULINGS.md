@@ -16,11 +16,11 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 
 | field | writers | ruling | state |
 |---|---|---|---|
-| `mission.goals[].status` **(disagree)** | 21 | two operations, `complete(goal, by)` and `reopen(goal, by, evidence)`, own everything that changes with it | answered |
+| `mission.goals[].status` **(disagree)** | 21 | follows from two records, `completed` and `reopened`; only `complete(goal, by)` and `reopen(goal, by, evidence)` write them | answered |
 | `mission.goals[].reports` **(disagree)** | 8 | append; emptied by `reopen` and by the archive | answered |
-| `mission.goals[].regression_reopened` **(disagree)** | 6 | audit: goes, derived from who last reopened and who last completed | audited, waits for him |
-| `mission.goals[].regression_check_failed` **(disagree)** | 4 | audit: goes | audited, waits for him |
-| `mission.goals[].regression_autocompleted` **(disagree)** | 3 | audit: goes, it is `completed.by` | audited, waits for him |
+| `mission.goals[].regression_reopened` **(disagree)** | 6 | goes: derived from `reopened.by` and `completed.by` | answered |
+| `mission.goals[].regression_check_failed` **(disagree)** | 4 | goes: it changed nothing | answered |
+| `mission.goals[].regression_autocompleted` **(disagree)** | 3 | goes: it is `completed.by` | answered |
 | `mission.goals[].capability_absent` **(disagree)** | 3 | widen: once False it stays False; owner `complete` | proposed |
 | `mission.goals[].search_findings` **(disagree)** | 2 | append, one entry a source | proposed |
 | `mission.goals[].search_findings_source` **(disagree)** | 2 | goes: part of the entry above | proposed |
@@ -68,7 +68,7 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 
 ### `mission.goals[].status`
 
-**two operations, `complete(goal, by)` and `reopen(goal, by, evidence)`, own everything that changes with it**
+**follows from two records, `completed` and `reopened`; only `complete(goal, by)` and `reopen(goal, by, evidence)` write them**
 
 Since r107 `GoalRecord.reopen()` opens a goal and clears its old reports, and eight places use it. Five others still set
 the word themselves (curation twice, extraction, the research corpus goal twice), and no reopening says who did it or on
@@ -78,8 +78,9 @@ because a later reopen must not inherit them. The completions in the structural 
 the removed file, the first test and the quality sweep leave them. Milestones follow their counts both ways, through the
 same two operations.
 
-**Answer:** Agreed. We will probably want to define a fairly strict schema here. (2026-12-31). The schema proposed is in
-`GOAL_MARKS.md`.
+**Answer:** Agreed. We will probably want to define a fairly strict schema here. and, on the schema's shape, "agreed"
+(2026-12-31). At the reopen limit the goal reads as open while the mission is parked on it, and a resume works it once
+more: "agreed", being built on `r108-fixes`.
 
 - `action_apply_batch_results`, `agent/actions/batch_structural_actions.py:1661`
 
@@ -327,14 +328,14 @@ the reports away: the archive has them only if it ran while the goal was complet
 
 ### `mission.goals[].regression_reopened`
 
-**audit: goes, derived from who last reopened and who last completed**
+**goes: derived from `reopened.by` and `completed.by`**
 
 Five readers, and it does hold weight: in five runs 245 goals were closed by checks alone because of it. But it means
 two things at once (a check reopened this goal; a check may close it again), and both follow from the last reopening and
 the last completion.
 
-**Answer:** The shape makes sense, but do the marks hold their weight? If we are rethinking the schema more coheasively
-I think these should be audited. (2026-12-31). The audit is `GOAL_MARKS.md`; its verdict waits for him.
+**Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
+three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
 - `_close`, `agent/actions/contention_actions.py:197`
 
@@ -390,13 +391,13 @@ I think these should be audited. (2026-12-31). The audit is `GOAL_MARKS.md`; its
 
 ### `mission.goals[].regression_check_failed`
 
-**audit: goes**
+**goes: it changed nothing**
 
 Three readers, all of which ask `regression_reopened` first. On a functional goal the two are always set together, and
 no other goal has checks, so it never changed a route in 194 reopenings.
 
-**Answer:** The shape makes sense, but do the marks hold their weight? If we are rethinking the schema more coheasively
-I think these should be audited. (2026-12-31). The audit is `GOAL_MARKS.md`; its verdict waits for him.
+**Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
+three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
 - `_close`, `agent/actions/contention_actions.py:198`
 
@@ -433,12 +434,12 @@ I think these should be audited. (2026-12-31). The audit is `GOAL_MARKS.md`; its
 
 ### `mission.goals[].regression_autocompleted`
 
-**audit: goes, it is `completed.by`**
+**goes: it is `completed.by`**
 
 Two readers, both only to decide `regression_reopened`. It says that a check, not a play test, last completed the goal.
 
-**Answer:** The shape makes sense, but do the marks hold their weight? If we are rethinking the schema more coheasively
-I think these should be audited. (2026-12-31). The audit is `GOAL_MARKS.md`; its verdict waits for him.
+**Answer:** The shape makes sense, but do the marks hold their weight? and, on the audit, "agreed" (2026-12-31): the
+three marks become the records `completed` and `reopened` (`GOAL_MARKS.md`). Not built yet.
 
 - `_verify_only_recert`, `agent/actions/mission_actions.py:4871`
 
@@ -1064,7 +1065,7 @@ since r107 has a field of its own (`gate_failures`).
 
 New in r107. How often the quality gate failed with this goal's finding since it last passed. Two writers, one on each
 side. It replaces a count of `failed_attempts`, which the archive emptied each round. It outlives a completion on
-purpose, so neither `complete` nor `reopen` touches it.
+purpose, so neither `complete` nor `reopen` touches it. What happens at the limit is ruled under `goals[].status`.
 
 - `action_harvest_quality_findings`, `agent/actions/mission_actions.py:5873`
 

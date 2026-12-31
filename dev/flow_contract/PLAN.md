@@ -625,8 +625,8 @@ now). Exit: recorder and declarations agree; no projection unmade or unread. Rem
 
 **S6. Writes as operations.** The draft, the ops, then one flow set at a time, `code_core` last. `complete(goal, by)`
 and `reopen(goal, by, evidence)`, agreed on 2026-12-31 with "a fairly strict schema", replace 21 ways to change a status
-(`GoalRecord.reopen()` of r107 is half of the second). `GOAL_MARKS.md` proposes the schema, and what the three
-regression marks become in it. While it runs, a unit is either on the draft or on the old object, never both, and the
+(`GoalRecord.reopen()` of r107 is half of the second). `GOAL_MARKS.md` has the schema, its
+shape agreed: the three regression marks become two records and the status follows from them. While it runs, a unit is either on the draft or on the old object, never both, and the
 linter lists which. The loop, the archive and the commands use the same operations: otherwise a whole save from one of
 them can still erase a step's. By the ruling proposed for `goals[].description`, the brief no longer replaces a goal's
 text: that write goes under either route of `content-brief-routes`. Exit: no `save_mission` in an action; a mission
