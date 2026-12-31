@@ -21,6 +21,7 @@ from agent.actions.mission_actions import (
     data_file_directive,
 )
 from agent.loader import load_compiled
+from agent.effects.protocol import InferenceResult
 from agent.models import FlowMeta, StepInput
 from agent.projections import project_file_context
 from dev.content_brief import authored, authored_pack, measures, routes, texts
@@ -280,6 +281,53 @@ def test_the_author_must_be_the_model_of_the_first_stage(source, tmp_path):
                 tuple(Arrangement),
             )
         )
+
+
+def test_a_run_may_bound_each_reply_and_one_that_reaches_the_bound_stops_it(
+    source, tmp_path
+):
+    """Seats that share one pool each reserve what a reply may write, so a run may
+    bound its replies. The bound is no part of what was asked; a reply it cut is no
+    reply."""
+    one = (Arrangement.TODAY,)
+    store, endpoint = _run(source, tmp_path, arrangements=one, bound=500)
+    assert endpoint.calls
+    assert all(c["config"]["max_tokens"] == 500 for c in endpoint.calls)
+    saved = store.call(CELL, FileKey(Arrangement.TODAY, "teas.yaml"))
+    assert (
+        saved["bound"] == 500
+        and "max_tokens" not in saved["request"]["config_overrides"]
+    )
+    _, again = _run(source, tmp_path, arrangements=one)
+    assert again.calls == [], "a file written under a bound is the file"
+
+    def cut(_):
+        return InferenceResult(
+            text="teas:",
+            tokens_generated=500,
+            generated_tokens=500,
+            reasoning_tokens=0,
+            truncated=True,
+            request_id="r",
+        )
+
+    with pytest.raises(RouteError, match="bound of 500"):
+        asyncio.run(
+            authored.run(
+                source,
+                AuthoredStore(tmp_path / "cut"),
+                FakeEndpoint(cut),
+                "m",
+                one,
+                bound=500,
+            )
+        )
+    assert (
+        AuthoredStore(tmp_path / "cut").call(
+            CELL, FileKey(Arrangement.TODAY, "teas.yaml")
+        )
+        is None
+    ), "a cut reply is not saved"
 
 
 def test_an_empty_reply_is_asked_again_as_the_turn_asks_and_a_missing_file_is_said(
