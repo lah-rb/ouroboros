@@ -174,3 +174,23 @@ def test_a_projection_is_held_against_its_documented_shape():
         "\tplant_view: #ProjectionSchema & {\n"
     )
     assert snapshots.documented_shapes(text) == {"plant_view": {"name", "dry"}}
+
+
+def test_a_field_set_only_where_its_record_is_made_can_have_a_ruling():
+    """It has no writer to show, and says so; any other ruling without one fails."""
+    row = {
+        "field": "plants[].planted",
+        "group": "made",
+        "ruling": "owner: the plant's maker, once",
+        "note": "The record refuses a second write.",
+        "answer": "",
+    }
+    text = rulings.compose({}, [row])
+    assert "`plants[].planted`" in text.split("\n## ")[-1]
+    with pytest.raises(SystemExit, match="planted"):
+        rulings.compose({}, [{**row, "group": "new"}])
+
+
+def test_every_shared_field_has_a_ruling(steps):
+    """`python -m dev.flow_contract rulings` renders."""
+    assert rulings.render(steps)
