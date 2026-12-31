@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import functools
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,9 +106,8 @@ def render(steps: dict[tuple[str, str], Step]) -> str:
         for row in rows:
             if row["disagree"] != kind:
                 continue
-            out.append(
-                f"\n### `{row['field']}`\n\n**{row['ruling']}**\n\n{row['note']}\n"
-            )
+            note = textwrap.fill(row["note"], 120)
+            out.append(f"\n### `{row['field']}`\n\n**{row['ruling']}**\n\n{note}\n")
             for w in found[row["field"]]:
                 out.append(f"- `{w.function}`, `{w.file}:{w.line}`\n")
                 body = w.snippet.replace("\n", "\n  ")

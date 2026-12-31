@@ -82,7 +82,7 @@ f8ec0ec3	D	N		none		the survey: not a contract fault
 b0533be0	D	N		none		the survey: not a contract fault
 7a1741d4	D	N		none		the survey: not a contract fault
 6651755c	D	N		none		the survey: not a contract fault
-03ffa69d	E	P	X	S5	partly	content_brief was empty on disk: the read would have to say what an empty brief means
+03ffa69d	E	P	X	S3b	outright	content_brief was empty on disk: "every data shape has a brief" fails when the design is handed on
 8de680c5	E	P	X	none		a guard cleared the field on purpose
 31e25c3f	E	N		none		the survey: not a contract fault
 7b0205a4	E	N		none		the survey: not a contract fault

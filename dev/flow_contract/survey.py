@@ -22,6 +22,7 @@ STAGES = {
     "S1b": "declared outputs arrive, or say why not",
     "S2": "typed flow endings",
     "S3": "the mission table, checked by the linter",
+    "S3b": "mission states and record invariants",
     "S4": "model calls declared",
     "S5": "read views",
     "S6": "writes as declared operations",
