@@ -489,6 +489,10 @@ class GoalRecord(BaseModel):
     # because the goal completes every round, and the archive sweep then
     # takes its attempts. MissionState.pass_quality_gate clears it.
     gate_failures: int = 0
+    # Dispatches that fixed nothing since this quality goal last opened (a
+    # failed edit, a crash): the sweep's bound on one round
+    # (_QUALITY_ROUND_EDITS), apart from the gate's own count above.
+    round_failures: int = 0
     # Stamped by the archive sweep each time it relocates this goal's records
     # (which only happens while status == "complete") — i.e. approximately the
     # goal's most recent completion. Forensics field: a later reopen empties

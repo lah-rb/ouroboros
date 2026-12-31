@@ -5495,6 +5495,10 @@ def _diag_dispatch_from_quality_finding(
 # quarantine uses.
 _GATE_GOAL_REOPEN_CEILING = 3
 
+# How many failed dispatches one round of a quality goal gets
+# (GoalRecord.round_failures) before the round ends and the gate looks again.
+_QUALITY_ROUND_EDITS = 3
+
 
 def _fileops_dispatch_from_quality_diagnosis(
     report: Any, *, goal_id: str = "", goal_description: str = ""
@@ -6987,19 +6991,27 @@ async def action_warning_sweep_next(step_input: StepInput) -> StepOutput:
     )
 
 
+def _close_quality_goal(goal: Any) -> None:
+    """End a quality goal's round. If the gate opens it again it starts with
+    a round's full number of dispatches."""
+    goal.status = "complete"
+    goal.round_failures = 0
+
+
 async def _quality_round_failed(goal: Any, mission: Any, effects: Any) -> StepOutput:
-    """A quality goal's round fixed nothing, and is booked: diagnose again
-    with every attempt in view, or, after _GATE_GOAL_REOPEN_CEILING of them,
-    leave the finding to the gate. That closes the goal WITHOUT calling it
-    patched: the next gate run reports the finding again if it stands."""
-    attempts = len(goal.failed_attempts)
+    """A quality goal's dispatch fixed nothing, and is booked: diagnose again
+    with every attempt in view, or, after _QUALITY_ROUND_EDITS of them in one
+    round, leave the finding to the gate. That closes the goal WITHOUT calling
+    it patched: the next gate run reports the finding again if it stands."""
+    goal.round_failures += 1
+    attempts = goal.round_failures
     cause = goal.failed_attempts[-1].reason
-    spent = attempts >= _GATE_GOAL_REOPEN_CEILING
+    spent = attempts >= _QUALITY_ROUND_EDITS
     if spent:
-        goal.status = "complete"
+        _close_quality_goal(goal)
         logger.warning(
-            "Quality sweep: '%s' is NOT fixed after %d failed round(s) — left to "
-            "the gate. Last: %s",
+            "Quality sweep: '%s' is NOT fixed after %d failed dispatch(es) — left "
+            "to the gate. Last: %s",
             goal.description[:50],
             attempts,
             cause,
@@ -7011,14 +7023,14 @@ async def _quality_round_failed(goal: Any, mission: Any, effects: Any) -> StepOu
             result={"sweep_complete": False},
             observations=(
                 f"Quality sweep: '{goal.description[:50]}' not fixed after "
-                f"{attempts} failed round(s) — left to the gate, which reports it "
+                f"{attempts} failed dispatch(es) — left to the gate, which reports it "
                 f"again if it stands ({cause})"
             ),
         )
     return StepOutput(
         result={"needs_fix": True},
         observations=(
-            f"Quality sweep: round {attempts} on '{goal.description[:50]}' failed "
+            f"Quality sweep: dispatch {attempts} on '{goal.description[:50]}' failed "
             f"({cause}) — diagnosing again"
         ),
         context_updates={
@@ -7110,7 +7122,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
                 diagnosis_summary=_prior_diagnosis_context(goal)[0],
             )
         )
-        goal.status = "complete"
+        _close_quality_goal(goal)
         if effects:
             await effects.save_mission(mission)
         return StepOutput(
@@ -7128,7 +7140,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
         if not _edit_landed(last):
             goal.failed_attempts.append(_edit_attempt(goal, last))
             return await _quality_round_failed(goal, mission, effects)
-        goal.status = "complete"
+        _close_quality_goal(goal)
         if effects:
             await effects.save_mission(mission)
         return StepOutput(
@@ -7137,11 +7149,14 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
         )
 
     # After diagnose: map to a file_ops fix. One made inside a file_ops
-    # dispatch, of the edit's own failed checks, follows a booked attempt: it
-    # stops at the same bound.
+    # dispatch, of the edit's own failed checks, stands for that failed edit
+    # (booked by attach_directive_report): it counts in the round, and its fix
+    # is the next dispatch unless the round ends here.
     if last_role == "diagnose":
-        if len(goal.failed_attempts) >= _GATE_GOAL_REOPEN_CEILING:
-            return await _quality_round_failed(goal, mission, effects)
+        if _rget(last, "failed_edit", None):
+            again = await _quality_round_failed(goal, mission, effects)
+            if goal.status == "complete":
+                return again
         fileops = _fileops_dispatch_from_quality_diagnosis(
             last, goal_id=goal.id, goal_description=goal.description
         )
@@ -7158,8 +7173,8 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
         # RECORD THE EFFORT (2026-08-10). "Budget-bounded across rounds" was
         # true only while a failed gate ended the mission. Now that a gate
         # failure persists as a goal, an undispatchable finding would reopen
-        # forever — so each fruitless round is logged as a failed attempt,
-        # which is what the harvester's reopen ceiling counts.
+        # forever: the gate counts its own failures (gate_failures), and the
+        # attempt logged here is what the next diagnosis is shown.
         from agent.persistence.models import FailedAttempt
 
         goal.failed_attempts.append(
@@ -7170,7 +7185,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
                 diagnosis_summary=str(_rget(last, "summary", "") or ""),
             )
         )
-        goal.status = "complete"
+        _close_quality_goal(goal)
         if effects:
             await effects.save_mission(mission)
         return StepOutput(

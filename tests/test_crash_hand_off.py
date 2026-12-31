@@ -221,7 +221,7 @@ def test_a_crash_before_any_play_test_starts_the_goal_over(flow):
 
 @pytest.mark.parametrize("flow", ["file_ops", "diagnose_issue", "project_ops"])
 def test_a_quality_goal_is_not_patched_by_a_crash(flow):
-    """The gate re-reports it, and its reopen ceiling counts the attempt."""
+    """Nothing is known to be fixed: it is diagnosed again."""
     goal = GoalRecord(description="A typo in the help.", type="quality")
     mission = _mission(goal)
     _booked(goal, flow, mission)
