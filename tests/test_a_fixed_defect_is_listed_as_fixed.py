@@ -17,6 +17,7 @@ from agent.formatters import (
     format_polish_verified_behaviors,
     format_quality_verified_behaviors,
 )
+from agent.goal_wording import headline
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from agent.projections import project_quality_overview
 
@@ -88,3 +89,37 @@ def test_a_defect_still_open_is_not_called_fixed():
         [_goal("quality_gate", "incomplete"), _goal("test_gate", superseded_by="g9")]
     )
     assert FIXED not in text
+
+
+@LISTS
+def test_a_goal_filed_to_have_something_tried_is_listed_as_tried(render):
+    """Its sentence says that nobody exercised the behaviour, which its completion
+    ended; as a fixed defect it would read as a ban on trying it."""
+    goal = _goal("quality_gate")
+    goal.description = "untested: `rates` was not run"
+    text = render([goal])
+    assert "`rates` was not run" in text
+    assert FIXED not in text and "untested:" not in text
+
+
+@LISTS
+def test_a_complaint_filed_untriaged_is_listed_as_settled(render):
+    """Triage writes every functional finding a pass description; without one the
+    sentence may be the person's complaint."""
+    bare = render([_goal("polish_gate")])
+    triaged = render([_goal("polish_gate", pass_criteria="The rate is printed.")])
+    assert bare != triaged and "sentence of polish_gate" in bare
+
+
+def test_an_open_defect_is_listed_as_one():
+    goal = _goal("quality_gate", "incomplete")
+    text = _existing([goal])
+    assert headline(goal) in text and headline(goal) != goal.description
+
+
+@LISTS
+def test_where_to_build_it_stays_in_the_lists_that_showed_it(render):
+    goal = _goal("quality_gate")
+    goal.description = "`rates` prints nothing\n\nPlacement: convert.py"
+    text = render([goal])
+    assert ("Placement" in text) is (render is not _existing)
