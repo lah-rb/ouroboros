@@ -1,0 +1,75 @@
+"""How an existing goal's sentence is shown to a model that has to compare with it.
+
+A goal's description is read as a target state, and most are written as one. Two
+kinds are not: the quality gate files defect REPORTS (goal_factory's docstring), and
+a polish finding filed without triage is the person's complaint. Listed as written
+once the goal is complete, "`rates` prints nothing" reads as behaviour the product
+commits to. On 2026-12-31 polish triage sent the opposite of a defect that had been
+fixed nine days before to a design pass, as contention with it.
+
+One rule, for every list of existing goals.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from agent.persistence.models import GoalRecord
+
+_UNTESTED = "untested:"
+
+
+class Standing(str, Enum):
+    """What a goal's sentence says about the program today."""
+
+    AS_WRITTEN = "as_written"
+    DEFECT_OPEN = "defect_open"
+    DEFECT_FIXED = "defect_fixed"
+    #: A report that something was never exercised, on a goal still open or closed.
+    PLAY_OWED = "play_owed"
+    PLAY_VERIFIED = "play_verified"
+    #: A sentence that may be a complaint or a target: nothing on the goal says.
+    REPORT_OPEN = "report_open"
+    REPORT_SETTLED = "report_settled"
+
+
+_SHOWN = {
+    Standing.AS_WRITTEN: "{}",
+    Standing.DEFECT_OPEN: "DEFECT, still to be fixed: {}",
+    Standing.DEFECT_FIXED: "FIXED, and must not return: {}",
+    Standing.PLAY_OWED: "TO BE TRIED IN PLAY, after the report that {}",
+    Standing.PLAY_VERIFIED: "TRIED IN PLAY AND WORKING, after the report that {}",
+    Standing.REPORT_OPEN: "TO BE SETTLED, filed from the report: {}",
+    Standing.REPORT_SETTLED: "SETTLED, filed from the report: {}",
+}
+
+
+def sentence(goal: GoalRecord) -> str:
+    """The goal's own first line. What follows it is where to build it."""
+    lines = goal.description.strip().splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def standing(goal: GoalRecord) -> Standing:
+    done = goal.status == "complete"
+    if goal.origin == "quality_gate":
+        if sentence(goal).lower().startswith(_UNTESTED):
+            return Standing.PLAY_VERIFIED if done else Standing.PLAY_OWED
+        return Standing.DEFECT_FIXED if done else Standing.DEFECT_OPEN
+    if (
+        goal.origin == "polish_gate"
+        and goal.type == "functional"
+        and not goal.pass_criteria
+    ):
+        # Triage writes every functional finding a pass description. One without was
+        # filed untriaged (before 2026-12-22), or triage left it out.
+        return Standing.REPORT_SETTLED if done else Standing.REPORT_OPEN
+    return Standing.AS_WRITTEN
+
+
+def headline(goal: GoalRecord) -> str:
+    """The goal's sentence, worded so that it is true of the program today."""
+    text, how = sentence(goal), standing(goal)
+    if how in (Standing.PLAY_OWED, Standing.PLAY_VERIFIED):
+        text = text[len(_UNTESTED) :].strip()
+    return _SHOWN[how].format(text)
