@@ -27,7 +27,6 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
     ModuleSpec,
-    NoteRecord,
 )
 
 # The fair-ablation combat seam, miniaturized: producer returns only
@@ -162,14 +161,10 @@ async def test_seam_gate_inert_below_two_files_says_so(tmp_path, caplog):
 
 @pytest.mark.asyncio
 async def test_seam_gate_fails_open_after_attempt_bound(tmp_path, caplog):
-    """The bound is per file: each dispatch books a note tagged seam_gate and
-    the file it dispatched."""
+    """The bound is per file, counted at each dispatch."""
     _touch(tmp_path, ["combat.py", "engine.py"])
-    notes = [
-        NoteRecord(content=f"seam gate attempt {i}", tags=["seam_gate", "engine.py"])
-        for i in range(3)
-    ]
-    mission = _mission(tmp_path, notes=notes)
+    mission = _mission(tmp_path)
+    mission.seam_gate_tries = {"engine.py": 3}
     with caplog.at_level(logging.WARNING, logger="agent.actions.mission_actions"):
         out = await action_structural_sweep_next(
             _si(mission, {"combat.py": COMBAT_SRC, "engine.py": ENGINE_SRC})
@@ -264,11 +259,8 @@ async def test_the_gate_dispatches_every_failing_file_in_creation_order(tmp_path
 
 @pytest.mark.asyncio
 async def test_a_file_at_its_bound_does_not_stop_the_others(tmp_path):
-    notes = [
-        NoteRecord(content=f"seam gate attempt {i}", tags=["seam_gate", "world.py"])
-        for i in range(3)
-    ]
-    mission = _three_file_mission(tmp_path, notes=notes)
+    mission = _three_file_mission(tmp_path)
+    mission.seam_gate_tries = {"world.py": 3}
     out = await action_structural_sweep_next(
         _si(
             mission,

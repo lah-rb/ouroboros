@@ -26,7 +26,6 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
     ModuleSpec,
-    NoteRecord,
 )
 
 
@@ -133,21 +132,11 @@ async def test_serial_virgin_phase_creates_first_file(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_batch_no_rebatch_after_attempt_note(tmp_path):
-    # An empty generation books no reports; the batch summary note is
-    # the attempted-flag that prevents an endless re-dispatch loop.
-    mission = _mission(
-        tmp_path,
-        "batch",
-        notes=[
-            NoteRecord(
-                content="batch attempt",
-                category="codebase_observation",
-                tags=["batch_structural"],
-                source_flow="build_structure",
-            )
-        ],
-    )
+async def test_batch_no_rebatch_after_an_attempt(tmp_path):
+    # An empty generation books no reports; the flag prevents an endless
+    # re-dispatch loop.
+    mission = _mission(tmp_path, "batch")
+    mission.structural_batch_sent = True
     out = await action_structural_sweep_next(_si(mission))
     assert out.result.get("needs_create") is True  # serial fallback
     assert out.context_updates["dispatch_config"]["flow"] == "file_ops"

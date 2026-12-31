@@ -670,7 +670,10 @@ _mission_control: {
 		mark_quality_verified: #StepDefinition & {
 			action:      "mark_quality_verified"
 			description: "Record that the quality gate passed"
-			context: required: ["mission"]
+			context: {
+				required: ["mission"]
+				optional: ["quality_results"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [

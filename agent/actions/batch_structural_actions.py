@@ -1713,6 +1713,7 @@ async def action_apply_batch_results(step_input: StepInput) -> StepOutput:
     else:
         logger.info("🧱 %s", summary)
 
+    mission.structural_batch_sent = True
     mission.notes.append(
         NoteRecord(
             content=summary

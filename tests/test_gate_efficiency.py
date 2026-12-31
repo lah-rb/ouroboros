@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import pytest
 
-from agent.actions.mission_actions import action_harvest_quality_findings
+from agent.actions.mission_actions import (
+    _quality_finding_signature,
+    action_harvest_quality_findings,
+)
 from agent.actions.refinement_actions import action_apply_quality_gate_results
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
@@ -21,7 +24,6 @@ from agent.persistence.models import (
     GoalRecord,
     MissionConfig,
     MissionState,
-    NoteRecord,
 )
 
 _SUMMARY_WITH_A_KEY_FINDING = """```json
@@ -71,15 +73,7 @@ async def test_no_shape_results_changes_nothing():
 # ── refuted-signature suppression ─────────────────────────────────────
 
 
-def _refuted_note(claim: str) -> NoteRecord:
-    return NoteRecord(
-        content=f"Quality gate claimed: {claim} — probe REFUTED it: behavior worked",
-        category="failure_analysis",
-        source_flow="quality_gate",
-    )
-
-
-def _mission(notes) -> MissionState:
+def _mission(refuted: dict[str, int]) -> MissionState:
     return MissionState(
         objective="t",
         status="active",
@@ -87,14 +81,17 @@ def _mission(notes) -> MissionState:
         goals=[
             GoalRecord(description="d", type="structural", status="complete"),
         ],
-        notes=notes,
+        refuted_claims={
+            _quality_finding_signature({"description": claim}): times
+            for claim, times in refuted.items()
+        },
     )
 
 
 @pytest.mark.asyncio
 async def test_twice_refuted_claim_is_suppressed():
     claim = "frobnicator panel shows undeclared widget 'gizmo_dial'"
-    mission = _mission([_refuted_note(claim), _refuted_note(claim)])
+    mission = _mission({claim: 2})
     fx = MockEffects(mission=mission)
     out = await action_harvest_quality_findings(
         _si(
@@ -122,7 +119,7 @@ async def test_twice_refuted_claim_is_suppressed():
 @pytest.mark.asyncio
 async def test_once_refuted_claim_still_harvests():
     claim = "frobnicator panel shows undeclared widget 'gizmo_dial'"
-    mission = _mission([_refuted_note(claim)])
+    mission = _mission({claim: 1})
     fx = MockEffects(mission=mission)
     out = await action_harvest_quality_findings(
         _si(
@@ -144,7 +141,7 @@ async def test_once_refuted_claim_still_harvests():
 async def test_suppression_spares_other_findings():
     noisy = "frobnicator panel shows undeclared widget 'gizmo_dial'"
     real = "export command writes an empty file when the list has one entry"
-    mission = _mission([_refuted_note(noisy), _refuted_note(noisy)])
+    mission = _mission({noisy: 2})
     fx = MockEffects(mission=mission)
     out = await action_harvest_quality_findings(
         _si(

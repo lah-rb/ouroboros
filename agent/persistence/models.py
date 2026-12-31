@@ -489,6 +489,8 @@ class GoalRecord(BaseModel):
     # because the goal completes every round, and the archive sweep then
     # takes its attempts. MissionState.pass_quality_gate clears it.
     gate_failures: int = 0
+    # A triage burst (diagnose_batch) has looked at this structural goal once.
+    batch_triaged: bool = False
     # The failed creation rounds a structural goal's missing file had when the
     # mission last parked on it (mission_actions._bounded_creation): a resumed
     # mission tries it once more before it parks again. 0 = never parked.
@@ -1489,6 +1491,16 @@ class MissionState(BaseModel):
     # keeps non-ops mission.json files loading unchanged.
     task_definition: TaskState | None = None
     dispatch_history: list[DispatchRecord] = Field(default_factory=list)
+    # Bounds and one-time markers. Fields, not notes read back: notes past
+    # NOTES_CAP are archived, and a count kept in them starts over.
+    # The structural sweep's one-shot batches have been sent.
+    structural_batch_sent: bool = False
+    content_batch_sent: bool = False
+    # Seam-gate dispatches per file (_SEAM_GATE_MAX_ATTEMPTS bounds them).
+    seam_gate_tries: dict[str, int] = Field(default_factory=dict)
+    # How often the quality gate's probes refuted a claim, by the finding's
+    # signature: at two the harvest takes it for noise.
+    refuted_claims: dict[str, int] = Field(default_factory=dict)
     # Archive counters (agent/persistence/archive.py): notes/dispatch
     # records RELOCATED to .agent/archive/*.jsonl when the rolling lists
     # exceed their caps. Additive defaults; nothing is ever deleted.

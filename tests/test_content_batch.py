@@ -28,7 +28,6 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
     ModuleSpec,
-    NoteRecord,
 )
 
 _GOOD_YAML = "rooms:\n  - id: cave\n    name: Cave\n"
@@ -105,15 +104,9 @@ async def test_sweep_dispatches_content_batch_when_two_data_files_missing(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_sweep_content_batch_is_one_shot_via_note(tmp_path):
-    mission = _mission(
-        tmp_path,
-        notes=[
-            NoteRecord(
-                content="done", category="codebase_observation", tags=["content_batch"]
-            )
-        ],
-    )
+async def test_sweep_content_batch_is_one_shot(tmp_path):
+    mission = _mission(tmp_path)
+    mission.content_batch_sent = True
     out = await action_structural_sweep_next(_sweep_si(mission))
     assert out.result.get("needs_content_batch") is None
     assert out.result.get("needs_create") is True  # serial fallback
@@ -156,6 +149,7 @@ async def test_content_batch_generates_books_and_completes(tmp_path):
         assert goal.reports[-1].flow == "create_content_batch"
         assert goal.reports[-1].status == "success"
     assert any("content_batch" in (n.tags or []) for n in mission.notes)
+    assert mission.content_batch_sent is True
     writes = [c for c in fx.calls if c.method == "write_file"]
     assert len(writes) == 2  # fence-stripped output written for both
 
@@ -196,6 +190,7 @@ async def test_content_batch_failure_leaves_goal_for_serial_path(tmp_path):
     assert "syntax: rooms.yaml" in failed_goal.reports[-1].checks_failed
     # the one-shot note still books — the sweep falls back to serial create
     assert any("content_batch" in (n.tags or []) for n in mission.notes)
+    assert mission.content_batch_sent is True
 
 
 @pytest.mark.asyncio

@@ -1712,7 +1712,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
     ramble, without a retry.
     A goal whose worker fails books a failed report and stays incomplete —
     the sweep's serial create path picks it up exactly as today. The
-    "content_batch"-tagged note is the one-shot attempted flag the sweep
+    mission's content_batch_sent is the one-shot attempted flag the sweep
     checks, so this burst never re-dispatches.
     """
     import os
@@ -1939,6 +1939,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
         else:
             failed.append(path)
 
+    mission.content_batch_sent = True
     mission.notes.append(
         NoteRecord(
             content=(
@@ -2008,17 +2009,11 @@ def _diagnose_batch_candidates(mission: Any, working_directory: str) -> list[tup
     from agent.check_policy import block_reason
     from agent.flow_facts import flow_role
 
-    triaged: set[str] = set()
-    for n in mission.notes:
-        if "diagnose_batch" in (getattr(n, "tags", None) or []):
-            triaged.update(
-                t.strip() for t in (getattr(n, "content", "") or "").split(",")
-            )
     out: list[tuple] = []
     for goal in mission.goals:
         if goal.type != "structural" or goal.status == "complete":
             continue
-        if not goal.reports or goal.id in triaged:
+        if not goal.reports or goal.batch_triaged:
             continue
         last = goal.reports[-1]
         if flow_role(getattr(last, "flow", "")) == "diagnose":
@@ -2290,9 +2285,10 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
         if getattr(g, "lint_reviewed", None) is False:
             g.lint_reviewed = True
 
+    for g, _, _ in targets:
+        g.batch_triaged = True
     mission.notes.append(
         NoteRecord(
-            # Content = the triaged goal-id ledger the candidate filter reads.
             content=", ".join(g.id for g, _, _ in targets),
             category="codebase_observation",
             tags=["diagnose_batch"],

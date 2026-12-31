@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -2439,23 +2438,20 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
     # ── Batch mode: one-shot batch creation ───────────────────────
     # Dispatch build_structure exactly once, on a virgin structural
     # phase: no goal has any report, no sweep file exists, and no prior
-    # batch attempt is on record (the batch summary note doubles as the
-    # attempted-flag — an empty generation books no reports, and without
-    # the flag the sweep would re-dispatch the batch forever). After the
+    # batch attempt is on record (structural_batch_sent: an empty
+    # generation books no reports, and without the flag the sweep would
+    # re-dispatch the batch forever). After the
     # batch, this sweep resumes per-file: missing files → serial create,
     # gate-failed files → diagnose-first repair below.
-    # SESSION mode shares this virgin gate verbatim — it writes the same
-    # `batch_structural` note through apply_batch_results, so it is one-shot
+    # SESSION mode shares this virgin gate verbatim — it sets the same
+    # flag through apply_batch_results, so it is one-shot
     # by the identical mechanism. Only the dispatched flow and the directive
     # differ; everything after the structural phase (missing → serial create,
     # gate-failed → diagnose-first repair) is unchanged for both.
     if mode in ("batch", "session"):
         structural_goals = [g for g in mission.goals if g.type == "structural"]
-        batch_attempted = any(
+        batch_attempted = mission.structural_batch_sent or any(
             g.reports or getattr(g, "reports_archived", 0) for g in structural_goals
-        ) or any(
-            "batch_structural" in (getattr(n, "tags", None) or [])
-            for n in mission.notes
         )
         any_file_exists = any(
             os.path.isfile(os.path.join(working_dir, f)) for f in sweep_files
@@ -2522,17 +2518,14 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
     # structural goals generated one-per-cycle through the serial create
     # path — the measured serial residue. When ≥2 are still missing,
     # dispatch ONE create_content_batch burst (stateless completion per
-    # file). One-shot via the "content_batch"-tagged note; any file the
+    # file). One-shot (content_batch_sent); any file the
     # burst fails falls back to the serial walk below unchanged.
     # SESSION shares every post-structural branch with batch. Gating these
     # on batch alone would silently deny session the content fan-out and the
     # diagnose-first repair routing, and the A/B would then be measuring two
     # differences instead of one.
     if mode in ("batch", "session"):
-        content_attempted = any(
-            "content_batch" in (getattr(n, "tags", None) or []) for n in mission.notes
-        )
-        if not content_attempted:
+        if not mission.content_batch_sent:
             _data_exts = (".yaml", ".yml", ".json", ".toml")
             missing_data = []
             for _f in sweep_files:
@@ -3347,15 +3340,10 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
     # GLM placement cycle 14 named combat.py AND engine.py, fixed combat.py,
     # and rediscovered engine.py's defect by play-test in cycles 15-21.
     #
-    # The bound is per file: every dispatch books a note tagged seam_gate +
-    # its file, and a file with _SEAM_GATE_MAX_ATTEMPTS of them fails OPEN
+    # The bound is per file: every dispatch is counted in seam_gate_tries,
+    # and a file with _SEAM_GATE_MAX_ATTEMPTS of them fails OPEN
     # (loudly): a stubborn false positive must not wedge the mission.
-    seam_notes = [
-        n
-        for n in (getattr(mission, "notes", []) or [])
-        if "seam_gate" in (getattr(n, "tags", None) or [])
-    ]
-    attempts = {f: sum(1 for n in seam_notes if f in n.tags) for f in problems}
+    attempts = {f: mission.seam_gate_tries.get(f, 0) for f in problems}
     spent = sorted(f for f, a in attempts.items() if a >= _SEAM_GATE_MAX_ATTEMPTS)
     for f in spent:
         logger.warning(
@@ -3417,6 +3405,7 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         ),
         None,
     )
+    mission.seam_gate_tries[target] = attempts[target] + 1
     mission.notes.append(
         NoteRecord(
             content=(
@@ -5321,12 +5310,6 @@ _SIG_PY_FILE = re.compile(r"\b[\w-]+\.py\b")
 _SIG_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[._][A-Za-z0-9_]+)+")
 
 
-# Claim text inside apply_verification_results' refuted-claim telemetry
-# notes ("Quality gate claimed: <claim> — probe REFUTED it: ...").
-_REFUTED_CLAIM_RE = re.compile(
-    r"Quality gate claimed:\s*(.*?)\s*—\s*probe REFUTED", re.S
-)
-
 # A completed goal reopened this many times by its OWN deterministic shape
 # signature (behavior passed, shape-check keeps re-flagging) is a probable
 # false positive → suppress. Matches the probe-refuted K above.
@@ -5773,6 +5756,18 @@ async def _untested_already_covered(effects: Any, mission: Any, text: str) -> bo
     return False
 
 
+def count_refuted_claims(mission: Any, quality_results: dict) -> None:
+    """Add one gate run's refuted claims (apply_verification_results) to the
+    mission's count. Both ends of the gate call it: a claim refuted by a run
+    that passed was refuted all the same."""
+    for claim in quality_results.get("refuted") or []:
+        text = claim.get("issue") or claim.get("description") or ""
+        signature = _quality_finding_signature({"description": text})
+        if signature:
+            count = mission.refuted_claims.get(signature, 0)
+            mission.refuted_claims[signature] = count + 1
+
+
 async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
     """Turn quality-gate findings into goals — one per finding, classified by the
     summarize ``class``. Reached from dispatch_quality_gate on failure.
@@ -5807,6 +5802,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             pass
 
     quality_results = step_input.context.get("quality_results") or {}
+    count_refuted_claims(mission, quality_results)
     fix_tasks = (
         (quality_results.get("fix_tasks") or [])
         if isinstance(quality_results, dict)
@@ -5983,17 +5979,8 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
     # (live: 7 claims re-raised and re-refuted up to 8x each across 52
     # rounds — 2/3 of all verification effort). One refutation stays
     # harmless (a real regression may legitimately recur); the second
-    # suppresses. Keyed on the prose-normalized signature of the
-    # refuted claim text from the notes, matched against the task's
-    # text signature so deterministic and prose findings both match.
-    refuted_counts: Counter = Counter()
-    for n in mission.notes:
-        rm = _REFUTED_CLAIM_RE.search(getattr(n, "content", "") or "")
-        if rm:
-            rsig = _quality_finding_signature({"description": rm.group(1)})
-            if rsig:
-                refuted_counts[rsig] += 1
-
+    # suppresses (refuted_claims, count_refuted_claims). Matched on the
+    # task's text signature so deterministic and prose findings both match.
     created = reopened = skipped = suppressed = 0
     for task in fix_tasks:
         sig = _quality_finding_signature(task)
@@ -6002,7 +5989,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
         text_sig = _quality_finding_signature(
             {"description": _quality_finding_text(task)}
         )
-        if refuted_counts.get(text_sig, 0) >= 2:
+        if mission.refuted_claims.get(text_sig, 0) >= 2:
             suppressed += 1
             continue
         # Coverage findings only, and only when nothing already tracks this

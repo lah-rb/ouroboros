@@ -51,6 +51,9 @@ async def action_mark_quality_verified(step_input: StepInput) -> StepOutput:
     mission = _mission(step_input)
     if not mission:
         return StepOutput(result={"ok": False}, observations="No mission")
+    from agent.actions.mission_actions import count_refuted_claims
+
+    count_refuted_claims(mission, step_input.context.get("quality_results") or {})
     mission.pass_quality_gate()
     return StepOutput(
         result={"quality_verified": True},

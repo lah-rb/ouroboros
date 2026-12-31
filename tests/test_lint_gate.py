@@ -32,7 +32,6 @@ from agent.persistence.models import (
     CheckFinding,
     DirectiveReport,
     GoalRecord,
-    NoteRecord,
 )
 
 
@@ -115,14 +114,7 @@ class TestItReachesTheTriageBurst:
         (tmp_path / "engine.py").write_text("x = 1\n")
         g = _goal(["lint: engine.py"])
         m = self._mission([g])
-        m.notes.append(
-            NoteRecord(
-                content=g.id,
-                category="codebase_observation",
-                tags=["diagnose_batch"],
-                source_flow="diagnose_batch",
-            )
-        )
+        g.batch_triaged = True
         assert self._candidates(m, tmp_path) == []
 
     def test_hard_gate_failures_are_still_admitted(self, tmp_path):
@@ -234,19 +226,10 @@ class TestTheSweepActuallyAsks:
         """
         import asyncio
 
-        from agent.persistence.models import NoteRecord
-
         mission = self._mission(tmp_path, ["lint: engine.py"])
         g = mission.goals[0]
         # Simulate the burst having run and declined.
-        mission.notes.append(
-            NoteRecord(
-                content=g.id,
-                category="codebase_observation",
-                tags=["diagnose_batch"],
-                source_flow="diagnose_batch",
-            )
-        )
+        g.batch_triaged = True
         asyncio.run(self._sweep(mission))
         assert g.lint_reviewed is True, "the per-file ask is the terminal bound"
         assert block_reason(g, g.reports[-1].check_findings) is None

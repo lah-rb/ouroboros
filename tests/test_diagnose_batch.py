@@ -31,7 +31,6 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
     ModuleSpec,
-    NoteRecord,
 )
 
 _CONFIDENT = (
@@ -117,14 +116,8 @@ def test_candidates_exclude_diagnosed_and_triaged(tmp_path):
     mission.goals[0].reports.append(
         DirectiveReport(flow="diagnose_issue", status="success", summary="d")
     )
-    # second goal is in the triage ledger
-    mission.notes.append(
-        NoteRecord(
-            content=mission.goals[1].id,
-            category="codebase_observation",
-            tags=["diagnose_batch"],
-        )
-    )
+    # the second was in an earlier burst
+    mission.goals[1].batch_triaged = True
     assert _diagnose_batch_candidates(mission, str(tmp_path)) == []
 
 

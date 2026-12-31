@@ -429,6 +429,8 @@ async def action_apply_verification_results(step_input: StepInput) -> StepOutput
                 # action they never existed on quality_results.
                 "verdict": "pass" if all_passing else "fail",
                 "issues": [_finding_text(t) for t in fix_tasks],
+                # counted by the controller (mission_actions.count_refuted_claims)
+                "refuted": refuted,
             },
             "terminal_output": step_input.context.get("gate_terminal_output", ""),
         },

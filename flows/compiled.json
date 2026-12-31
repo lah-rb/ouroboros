@@ -11976,7 +11976,9 @@
           "required": [
             "mission"
           ],
-          "optional": []
+          "optional": [
+            "quality_results"
+          ]
         },
         "params": {},
         "config": {},
@@ -21944,7 +21946,9 @@
           "required": [
             "mission"
           ],
-          "optional": []
+          "optional": [
+            "quality_results"
+          ]
         },
         "params": {},
         "config": {},
@@ -23454,7 +23458,9 @@
           "required": [
             "mission"
           ],
-          "optional": []
+          "optional": [
+            "quality_results"
+          ]
         },
         "params": {},
         "config": {},
@@ -24964,7 +24970,9 @@
           "required": [
             "mission"
           ],
-          "optional": []
+          "optional": [
+            "quality_results"
+          ]
         },
         "params": {},
         "config": {},
