@@ -179,7 +179,7 @@ def test_the_proposal_is_rebuilt_as_it_was_made(mission):
     cases = {c.index: c for c in world.load_cases(mission)}
     polish, directive = cases[2].proposal, cases[3].proposal
     assert polish.pass_criteria == "It is printed."
-    assert (polish.round, directive.round, cases[1].proposal.round) == (1, 1, 0)
+    assert (polish.round, directive.round, cases[1].proposal.round) == (1, 1, None)
     assert "Placement" in directive.description
     assert cases[2].session == SESSION.strip() == cases[3].session
     assert cases[1].session == ""

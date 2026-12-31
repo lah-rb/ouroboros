@@ -32,7 +32,7 @@ def test_the_factory_writes_it_on_every_goal(make):
 
 def test_a_goal_from_no_round_and_no_finding_says_so():
     filed = goal_factory.functional_goal(description="d", origin="design").filed
-    assert (filed.round, filed.finding) == (0, "")
+    assert (filed.round, filed.finding) == (None, None)
 
 
 def test_it_is_written_once():
@@ -49,7 +49,8 @@ def test_it_is_written_once():
         {"by": "someone", "at": "t"},
         {"by": "design", "at": ""},
         {"by": "design"},
-        {"by": "design", "at": "t", "round": -1},
+        {"by": "design", "at": "t", "round": 0},
+        {"by": "design", "at": "t", "finding": ""},
         {"by": "design", "at": "t", "round": "1"},
         {"by": "design", "at": "t", "extra": 1},
     ],

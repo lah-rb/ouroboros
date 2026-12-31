@@ -132,9 +132,9 @@ def test_what_is_not_on_record_is_said_to_be():
     [
         ("polish_gate", 4, "consumer session, round 4"),
         ("directive", 4, "directive planner, from consumer session, round 4"),
-        ("directive", 0, "directive planner"),
-        ("quality_gate", 0, "quality gate of 2026-01-01 00:00"),
-        ("design", 0, "mission's first design"),
+        ("directive", None, "directive planner"),
+        ("quality_gate", None, "quality gate of 2026-01-01 00:00"),
+        ("design", None, "mission's first design"),
     ],
 )
 def test_who_filed_a_goal_is_said_in_words(origin, round_, said):

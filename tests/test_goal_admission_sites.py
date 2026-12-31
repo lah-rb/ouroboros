@@ -119,7 +119,7 @@ def test_a_consumers_finding_is_proposed_with_its_round_and_its_words():
 def test_findings_that_do_not_line_up_are_not_guessed_at():
     m = mission(done())
     polish(m, finding("the answer states the rate"), reported=["one", "two"])
-    assert m.proposals[0].proposal.finding == ""
+    assert m.proposals[0].proposal.finding is None
 
 
 def test_the_planners_proposals_carry_the_round_they_came_from():
@@ -129,13 +129,14 @@ def test_the_planners_proposals_carry_the_round_they_came_from():
     (record,) = m.proposals
     assert record.absent and record.origin == "directive"
     assert (record.proposal.round, record.proposal.finding) == (1, "- hidden rates")
-    assert (m.pending_directive, m.pending_directive_round) == ("", 0)
+    assert (m.pending_directive, m.pending_directive_round) == ("", None)
 
 
 def test_an_operators_directive_comes_from_no_round():
     m = mission(done(), pending_directive="add rates", polish_entries=4)
     directive(m, "`rates` lists every rate")
-    assert (m.proposals[0].proposal.round, m.proposals[0].proposal.finding) == (0, "")
+    made = m.proposals[0].proposal
+    assert (made.round, made.finding) == (None, None)
 
 
 def test_the_session_is_shown_for_both_and_for_no_other():
