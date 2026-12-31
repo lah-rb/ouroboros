@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from agent.context_fit import estimate_tokens  # noqa: E402
+from agent.context_fit import estimate_tokens, serving_window  # noqa: E402
 from agent.effects.inference import InferenceEffect  # noqa: E402
 from agent.effects.protocol import FailureKind, InferenceResult  # noqa: E402
 from agent.goal_admission import step  # noqa: E402
@@ -216,6 +216,9 @@ async def run(
     only: Collection[int] | None = None,
 ) -> None:
     """Make every call that is not saved yet, ``concurrency`` proposals at a time."""
+    _, reported = await serving_window(client)
+    if not reported:
+        raise ReplayError("the endpoint does not answer with its window: is it up?")
     store.begin(label)
     wanted = [c for c in cases if only is None or c.index in only]
     if only is not None and len(wanted) != len(only):

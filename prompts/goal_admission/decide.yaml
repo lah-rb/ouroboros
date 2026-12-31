@@ -67,9 +67,10 @@ sections:
 
     The evidence says what is known to have happened. Read how far a probe got: a run
     that ended before the behaviour shows nothing about it. When the proposal comes from
-    a person's session, look whether they tried the behaviour: a command never typed was not tried, and one typed
-    in another situation says nothing about this one. What a person expected and did not
-    try may already work; that makes the goal that covers it no less the same.
+    a person's session, look whether they tried the behaviour: a command never typed was
+    not tried, and one typed in another situation says nothing about this one. What a
+    person expected and did not try may already work. When a goal covers it, the verdict
+    is still "same".
 
     "criteria" is the addition alone, in plain prose: what the user does, what the
     program answers, and what holds afterwards. It is read under the goal's own
