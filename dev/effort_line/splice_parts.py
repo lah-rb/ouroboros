@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Which part of a stale-body splice holds the old thinking level, and what a cheap recurrent state does under one (2026-12-29)
 
+From branch kimi-tail-copy @ 43805f03, where it was written for Kimi K3.1 Pro; since 2026-12-31 it also runs a model on the plain hybrid memory and a config
+that is not streamed (ON ANOTHER MODEL, below). What needs that branch's bundle (the m: states, Kimi itself) still needs it.
+
     splice_parts.py run  --config NAME --records DIR --case NAME=BODY,OLD,NEW [--case ...] --out DIR
                          [--states parts|cheap|all|KEY,...] [--free LIST] [--bundle B] [--ctx 8192] [--ubatch N] [--forced 64] [--cap 320]
                          [--answer 40] [--warm-turn TEXT] [--lean X]
@@ -14,6 +17,8 @@
     splice_parts.py speed --config NAME --records DIR --case ... [--lane-counts 1,2,3,5,1] [--seconds 60]     how fast lanes write side by side
     splice_parts.py pairs --out DIR [--seed S] [--context-tokens 6000]                         blinded pairs for a judge, from finished sampled runs
     splice_parts.py tally --out DIR                                                            the verdicts, the levels, the recall and THE RULE
+
+    splice_parts.py run  --config qwen3.8-27b-cuda-tensor --records DIR --case NAME=BODY,100,10 ...   heads rendered at two efforts (ON ANOTHER MODEL)
 
 THE QUESTION. A session's thinking level lives in its system head. LLMVP changes it under a session's body by the stale-body splice (inference/batched_engine.py,
 HEAD SWAP ON THE RESTRICTED PROFILE): the new head whole, then the old seat's cells from the head's end on, by the tree's tail copy on Kimi K3.1's memory. On the
@@ -149,6 +154,20 @@ next to each other blindly marking a better answer or level and running enough i
   drives what the host slots happen not to hold and leaving nothing there (the tree's build_moe_ffn, llama-moe-sweep.h). `speed` measures it. Under
   --lean what is loaded steers the routing, so lanes and one alone are then not the same measurement either: keep one count for all states of a run.
 
+ON ANOTHER MODEL: THE CANARY, Qwen 3.8 27B (2026-12-31). The operator, of a level changed in a session of any hybrid: "it can wait until the Kimi strategies
+are tested. I now recomend using the faster Qwen 3.8 27B as the canary instead of Kimi for the planned tests." What differs there:
+  THE HEADS come from the config: --case NAME=BODY,OLD,NEW takes an effort (0 to 100) in place of a head's record, and the head is the one the server would
+                 build, padded to one length whatever the config says (a splice and a tail keep the body's positions). The body and the turn are a record's.
+  THE MEMORY     is the plain hybrid (qwen35): no indexer's keys, and a ranged copy that needs no asking.
+  tail:N         starts from the new head's OWN recurrent state and never from the old one, so N has no old level to wear down: `head` (N of 0) already opened in the
+                 new level's manner in 12 of 12 (HYBRID_CHECK.md section 9, its llama_splice). What N buys is the conversation those layers have forgotten, 48
+                 of 64 layers on this model. Kimi's 32 and 128 are far too short to ask that of 25,000 to 84,000 tokens: 512, 2,048, 8,192 and 16,384.
+  noise:N        REPLAY read a second time in decodes of N tokens: an exact state, and the scale for every distance. (tail:all on a machine that repeats itself
+                 reads 0 and is no scale.)
+  THE OPENING    of a state's answer: the distribution of the first token behind the turn against REPLAY's and against OLD's, and which is nearer ("either" where
+                 those two do not differ); and of the samples, how many begin with words OLD's or REPLAY's samples begin with.
+  THE COST       of the change stands with each state: the tokens it read again and the seconds that took here.
+
 THE JUDGE. `pairs` writes OUT/pairs/<id>.md, sample i of each state beside sample i of REPLAY, and of replay2 for the control: the session's earlier turns
 (without the assistant's reasoning, cut from the front to --context-tokens), the user's message, two answers. No reasoning, no state's name; ids and which
 answer comes first are drawn from --seed, half of a state's pairs each way. The key is OUT/key.json: KEEP IT FROM THE JUDGE, who should be able to read no
@@ -213,9 +232,30 @@ TURN_ROWS = 128
 LEAST_CELLS = 8192
 #: `plan`: a read of fewer tokens than this goes at --short-tps (measured: a micro-batch of 512 reads at a third of the speed of one of 2,048).
 SHORT_READ = 1024
-#: `plan`: what a cell and a sequence of Kimi K3.1 Pro take of the cards (configs/kimi-k3.1-pro/kimi-k3.1-pro.yaml, WHAT THE CARDS HOLD), and the
-#: shape it is served in, which is known to fit: 114,688 cells and two sequences.
-CELL_BYTES, STATE_MIB, SERVED = 33_792, 443.1, (114_688, 2)
+#: Which cache's rows Context.memory_measure_cp_rows copies (ouro_llama.h OURO_ROWS_*, branch kimi-tail-copy): the attention cache's, the indexer's keys.
+ROWS_ATTN, ROWS_IDX = 0, 1
+#: The opening of a sample: its first tokens. And KL(REPLAY || OLD) of the first token below which the two open alike, so that no state is nearer to one.
+OPENING_TOKENS, OPENS_ALIKE = 3, 0.01
+
+
+class Shape(NamedTuple):
+    """What `plan` prices a model with: bytes a cell, MiB a sequence, a (cells, sequences) known to fit, and tokens a second."""
+
+    cell_bytes: int
+    state_mib: float
+    served: tuple
+    read_tps: float
+    short_tps: float
+    write_tps: float
+
+
+#: By family. Kimi K3.1 Pro: what a cell and a sequence take of the cards (configs/kimi-k3.1-pro/kimi-k3.1-pro.yaml, WHAT THE CARDS HOLD) and the shape it is
+#: served in, which is known to fit. Qwen 3.8 27B on the rig's two cards: 64 KiB a cell and 149.6 MiB a sequence without a drafter's ring (the boots of 2026-12-20); read at about 1,200 tokens a
+#: second (the stored arm), written by a probe like this one at about 55 (the checks of 2026-12-31); a short read's 600 is a guess.
+SHAPES = {
+    "kimi3": Shape(33_792, 443.1, (114_688, 2), 30, 7.4, 1.5),
+    "qwen38": Shape(65_536, 149.6, (262_144, 3), 1_200, 600, 55),
+}
 #: A sampled run's heads: a case's two. A third takes the place of the one the case does not need.
 SAMPLED_PINS = 2
 #: `speed`: steps a count of lanes writes before its clock starts.
@@ -237,6 +277,12 @@ class Case(NamedTuple):
     new_head: list
     body: list
     turn: list
+    #: the two heads' efforts where the config renders them (rendered()); until then each head is a stand-in of its index, as long as a head can be
+    efforts: tuple = ()
+
+
+#: What a stand-in head is longer than the record's own: an effort's sentence and its fillers.
+HEAD_ROOM = 64
 
 
 def pieces(prompt_ids: Sequence[int], prompt: dict) -> tuple:
@@ -267,7 +313,7 @@ def find_record(directory: Optional[Path], name: str) -> Path:
 
 
 def parse_case(text: str) -> tuple:
-    """NAME=BODY,OLD,NEW -> (name, body, old, new)."""
+    """NAME=BODY,OLD,NEW -> (name, body, old, new); OLD and NEW two records, or two efforts (effort_of)."""
     name, sep, rest = text.partition("=")
     parts = [p.strip() for p in rest.split(",")]
     if not (sep and name.strip() and len(parts) == 3 and all(parts)):
@@ -275,6 +321,47 @@ def parse_case(text: str) -> tuple:
     if f"{name.strip()}.json" in (KEY, BATCHES):
         raise ValueError(f"--case {text!r}: {name.strip()}.json is a file of the pairs")
     return (name.strip(), *parts)
+
+
+def effort_of(text: str) -> Optional[int]:
+    """The effort a case names in place of a head's record: 0 to 100 in digits; None for a record (its stamp has six)."""
+    return int(text) if text.isdigit() and len(text) <= 3 and int(text) <= 100 else None
+
+
+def effort_case(name: str, body: tuple, old: int, new: int) -> Case:
+    """A case whose heads the config will render at ``old`` and ``new``: stand-ins until then, which `plan` and the context are sized by."""
+    if old == new:
+        raise ValueError(f"{name}: {old} to {new}: nothing is exchanged")
+    room = len(body[0]) + HEAD_ROOM
+    return Case(name, [-1 - old] * room, [-1 - new] * room, list(body[1]), list(body[2]), (old, new))  # fmt: skip
+
+
+def rendered(case: Case, head_at) -> Case:
+    """``case`` with the heads ``head_at(effort)`` gives in the stand-ins' places."""
+    if not case.efforts:
+        return case
+    old, new = ((list(head_at(e)), [], []) for e in case.efforts)
+    made = case_of(case.name, ([], case.body, case.turn), old, new)
+    return made._replace(efforts=case.efforts)
+
+
+def served_head(config):
+    """effort -> the head ``config`` builds for it (preprocessing/builder.py, as the server does), padded to one length where its family can, whatever the
+    config says; each rendered once. From llmvp/: a config's persona is a path from there.
+    """
+    from formats.registry import get_renderer
+    from preprocessing.builder import build_static_tokens
+
+    pads = bool(get_renderer(config.model.family).s.system_block.head_filler)
+    model = config.model.model_copy(update={"reasoning_head_padding": pads})
+    config, made = config.model_copy(update={"model": model}), {}
+
+    def head_at(effort: int) -> list:
+        if effort not in made:
+            made[effort] = build_static_tokens(config, effort=effort)
+        return made[effort]
+
+    return head_at
 
 
 def case_of(name: str, body: tuple, old: tuple, new: tuple) -> Case:
@@ -382,11 +469,14 @@ GROUPS = {"parts": tuple(STATES), "cheap": (*ANCHORS, *CHEAP), "all": (*STATES, 
 
 def parse_cheap(key: str) -> Optional[tuple]:
     """(kind, N) of a cheap state's key: blank, head, warm:N, tail:N, tail-state:N; N a count of tokens, or None for a tail of the whole body
-    (tail:all). None: not a cheap state's key."""
+    (tail:all); and noise:N, which is not cheap, N its tokens a decode. None: not such a key.
+    """
     kind, sep, n = key.partition(":")
     if kind in ("blank", "head"):
         return None if sep else (kind, None)
     if kind == "warm" and n.isdigit():
+        return kind, int(n)
+    if kind == "noise" and n.isdigit() and int(n) > 0:
         return kind, int(n)
     if kind in ("tail", "tail-state") and (n == "all" or (n.isdigit() and int(n) > 0)):
         return kind, None if n == "all" else int(n)
@@ -401,8 +491,10 @@ def state_of(key: str) -> State:
         return REPLAY2
     parsed = parse_cheap(key)
     if parsed is None:
-        raise KeyError(f"no state {key!r}: {', '.join(STATES)}, replay2, blank, head, warm:N, tail:N, tail-state:N, tail:all")  # fmt: skip
+        raise KeyError(f"no state {key!r}: {', '.join(STATES)}, replay2, blank, head, warm:N, tail:N, tail-state:N, tail:all, noise:N")  # fmt: skip
     kind, n = parsed
+    if kind == "noise":
+        return State(key, f"REPLAY again, {n} a decode", "new", "fresh", "fresh", "fresh", f"[new head][body] read again in decodes of {n} tokens")  # fmt: skip
     if kind == "blank":
         return State(key, "SPLICE, no state", "new", "stale", "stale", "blank", "3, then the state of a sequence that holds nothing")  # fmt: skip
     if kind == "head":
@@ -441,11 +533,14 @@ def states_of_run(a, body: int) -> list:
     if not a.samples:
         if REPLAY2.key in keys:
             raise ValueError("replay2 is a second sample set: --samples")
+        if any(k.startswith("noise:") for k in keys):
+            raise ValueError("noise:N is a sampled run's scale: --samples")
         return keys
     both = [k for k in keys if k.startswith("m:") or k == "replay+state"]
     if both:
         raise ValueError(f"{', '.join(both)}: made of the cells of two bodies, and a sampled run holds one at a time")  # fmt: skip
-    first = [k for k in ("replay", REPLAY2.key) if k in keys]
+    # OLD first of the others: what a state opens like is read against both
+    first = [k for k in ("replay", REPLAY2.key, "old") if k in keys]
     return first + [k for k in keys if k not in first]
 
 
@@ -513,6 +608,29 @@ def answer_of(tokens: Sequence[int], close: int, say, frame: Sequence[str] = ())
     return text
 
 
+def opens(row: np.ndarray, replay: np.ndarray, old: np.ndarray, say) -> dict:
+    """How a state's answer opens: the distribution of its first token (``row``) against REPLAY's and OLD's, which of them it is nearer ("either" where those
+    two open alike), and its first choice."""
+    new_kl, old_kl, apart = (compare(x[None], y[None])["kl"] for x, y in ((replay, row), (old, row), (replay, old)))  # fmt: skip
+    near = "either" if apart < OPENS_ALIKE else "new" if new_kl < old_kl else "old"
+    return {"first": say(int(np.argmax(row))), "from_replay": new_kl, "from_old": old_kl, "apart": apart, "nearer": near}  # fmt: skip
+
+
+def manner(states: dict, key: str) -> Optional[dict]:
+    """Of ``key``'s samples of the turn, how many begin (OPENING_TOKENS) as a sample of REPLAY's does and none of OLD's ("new"), the other way round ("old"),
+    as both or as neither; None without an OLD to tell them by, and for the two sets it is told by.
+    """
+    if not {"replay", "old"} <= states.keys() or key in ("replay", "old"):
+        return None
+    told_by = [k for k in ("replay", REPLAY2.key, "old") if k in states and k != key]
+    begin = {k: [tuple(s["tokens"][:OPENING_TOKENS]) for s in states[k]["turn"]] for k in (*told_by, key)}  # fmt: skip
+    old, n = set(begin["old"]), dict.fromkeys(("new", "old", "both", "neither"), 0)
+    new = {t for k in told_by if k != "old" for t in begin[k]}
+    for t in begin[key]:
+        n["both" if t in new & old else "new" if t in new else "old" if t in old else "neither"] += 1  # fmt: skip
+    return n
+
+
 def twin_ok(twin: dict, splice_kl: Optional[float]) -> bool:
     """Whether one state built two ways reads alike: the same bits, or within TWIN_SHARE of the splice's own distance from REPLAY."""
     return bool(twin["same_bits"] or twin["kl"] <= max(TWIN_SHARE * (splice_kl or 0.0), KL_NOTHING))  # fmt: skip
@@ -527,11 +645,12 @@ class Sampling(NamedTuple):
     seed: int
     cap: int
     lanes: int
+    top_k: int = 0
 
 
 def sampling_of(a, ask: str) -> Sampling:
     """How a run samples the question ``ask``: the recall question by its own count and cap, where they are given."""
-    s = Sampling(a.samples, a.temperature, a.top_p, a.seed, a.cap, a.lanes)
+    s = Sampling(a.samples, a.temperature, a.top_p, a.seed, a.cap, a.lanes, a.top_k)
     if ask != "probe":
         return s
     own = {"samples": a.probe_samples, "cap": a.probe_cap}
@@ -544,14 +663,14 @@ def seed_of(seed: int, *names) -> int:
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:6], "big")
 
 
-def choose(logits: np.ndarray, temperature: float, top_p: float, rng) -> int:
-    """A token drawn as the served chain draws it (ouro_llama/sampling.py with top-k, min-p and the penalties off): the likeliest tokens that reach
-    ``top_p`` between them, cut on the model's own probabilities, then the temperature.
+def choose(logits: np.ndarray, temperature: float, top_p: float, rng, top_k: int = 0) -> int:  # fmt: skip
+    """A token drawn as the served chain draws it (ouro_llama/sampling.py with min-p and the penalties off): the ``top_k`` likeliest (0: all), of them those
+    that reach ``top_p`` between them, cut on the model's own probabilities, then the temperature.
     """
     if temperature <= 0:
         raise ValueError(f"a sample needs a temperature above 0, not {temperature}")
     x = np.asarray(logits, np.float64)
-    order = np.argsort(-x, kind="stable")
+    order = np.argsort(-x, kind="stable")[: top_k or None]
     p = np.exp(x[order] - x[order[0]])
     p /= p.sum()
     kept = min(int(np.searchsorted(np.cumsum(p), top_p)) + 1, len(p))
@@ -609,7 +728,8 @@ def join_text(segments: Sequence[tuple]) -> str:
 
 def level_of(renderer, head: str) -> Optional[int]:
     """The effort a head was rendered at, by the family's own effort message in it; None where it has none (then the turn's own depth decides)."""
-    message = renderer.s.system_block.pre_system
+    block = renderer.s.system_block
+    message = block.pre_system or block.reasoning_prefix
     for point in renderer.s.effort.points if message else ():
         if point.line and message.format(reasoning=point.line) in head:
             return point.at
@@ -738,6 +858,8 @@ def cost_samples(cases: Sequence[Case], a, *, probe: int, read_tps: float, short
             items.append(("the warm tokens", warm, "written"))
         for k in keys:
             kind, n = parse_cheap(k) or (None, None)
+            if kind == "noise":
+                items.append((f"{k}, the whole body", len(c.body) * asks, "long" if n >= SHORT_READ else "short"))  # fmt: skip
             if kind in ("tail", "tail-state"):
                 n = len(c.body) if n is None else n
                 read(f"{k} read again", n, asks if kind == "tail" else 1)
@@ -761,7 +883,7 @@ def cells_held(cases: Sequence[Case], a, probe: int) -> int:
     for c in cases:
         keys, body = states_of_run(a, len(c.body)), len(c.body)
         cheap = [parse_cheap(k) for k in keys if parse_cheap(k)]
-        tail = max((body if n is None else n for kind, n in cheap if kind.startswith("tail")), default=0)  # fmt: skip
+        tail = max((body if n is None or kind == "noise" else n for kind, n in cheap if kind.startswith(("tail", "noise"))), default=0)  # fmt: skip
         warm = max((WARM_TURN_GUESS + n for kind, n in cheap if kind == "warm"), default=0)  # fmt: skip
         heads = {tuple(c.old_head), tuple(c.new_head)}
         cap = max(sampling_of(a, ask).cap for ask in ("turn", "probe")[: 1 + bool(probe)])  # fmt: skip
@@ -797,12 +919,13 @@ def sequences(n_heads: int, lanes: int) -> int:
 class Rig:
     """A context and its sequences: one a different head (pinned once), then OLD, REPLAY, the third read and the one a state is assembled on. With
     ``lanes``, a sampled run's: OLD and REPLAY are one sequence, which holds the one and then the other, there is no third read, and the lanes
-    the samples are written on come last."""
+    the samples are written on come last. ``indexed``: the memory with an indexer's cache beside the two, whose tail copy is asked for first.
+    """
 
-    def __init__(self, model, context, n_heads: int, ubatch: int, lanes: int = 0):
+    def __init__(self, model, context, n_heads: int, ubatch: int, lanes: int = 0, indexed: bool = True):  # fmt: skip
         from ouro_llama.core import Batch
 
-        self.m, self.c, self.ubatch = model, context, int(ubatch)
+        self.m, self.c, self.ubatch, self.indexed = model, context, int(ubatch), indexed
         self.n_seq = sequences(n_heads, lanes)
         self.batch = Batch(self.ubatch, 0, self.n_seq)
         self.heads: dict = {}
@@ -821,12 +944,13 @@ class Rig:
         if not self.blank:
             raise RuntimeError("a sequence that holds nothing has no PARTIAL state here: no blank recurrent state to give")  # fmt: skip
 
-    def read(self, seq: int, start: int, ids: Sequence[int], want: int = 0):
-        """``ids`` onto ``seq`` from position ``start``, a decode a micro-batch; the logits behind the last ``want`` of them. Every decode asks for a row
+    def read(self, seq: int, start: int, ids: Sequence[int], want: int = 0, block: int = 0):  # fmt: skip
+        """``ids`` onto ``seq`` from position ``start``, a decode a micro-batch (or ``block`` tokens, where fewer); the logits behind the last ``want`` of them. Every decode asks for a row
         at least: the tree's prompt pool aborts on one that asks none."""
         rows, t0 = [], time.monotonic()
-        for lo in range(0, len(ids), self.ubatch):
-            part = ids[lo : lo + self.ubatch]
+        block = min(block or self.ubatch, self.ubatch)
+        for lo in range(0, len(ids), block):
+            part = ids[lo : lo + block]
             self.batch.reset()
             asked = []
             for j, tok in enumerate(part):
@@ -924,7 +1048,7 @@ class Rig:
     def partial_is_the_recurrent_state_alone(self, seq: int) -> dict:
         """Where the PARTIAL state lies in the whole one. The indexed hybrid writes its attention cells, its recurrent state, its indexer cells, in that order,
         and under PARTIAL a cache without a window writes nothing: the PARTIAL bytes (behind an eight-byte header both have) must be found whole in the full
-        state, with cells before and after them. Asked of a pinned head: the whole state of a long body is gigabytes.
+        state, with cells before and after them (the plain hybrid has no indexer: before them alone). Asked of a pinned head: the whole state of a long body is gigabytes.
         """
         part, full = self.c.state_seq_get(seq, PARTIAL), self.c.state_seq_get(seq, 0)
         at = full.find(part[8:], 8) if len(part) > 8 else -1
@@ -934,7 +1058,7 @@ class Rig:
             "full_bytes": len(full),
             "attention_bytes": before if at >= 0 else None,
             "indexer_bytes": after if at >= 0 else None,
-            "alone": bool(at >= 0 and before > 0 and after > 0),
+            "alone": bool(at >= 0 and before > 0 and (after > 0) == self.indexed),
         }
 
 
@@ -987,7 +1111,7 @@ class Bench:
         """LLMVP's splice on the (cleared) work sequence, in its order (BatchedEngine._splice_stale_body): the head whole, the tree asked, the tail."""
         r, c, w = self.rig, self.rig.c, self.rig.WORK
         r.copy(head, w)
-        if not c.memory_seq_cp_tail_ok(r.OLD, w, self.hlen):
+        if r.indexed and not c.memory_seq_cp_tail_ok(r.OLD, w, self.hlen):
             raise RuntimeError(
                 "the tree says its tail copy cannot run: this is not the indexed hybrid memory (kimi-k31, qwen4exp, glm5-next) on a bundle with "
                 "capability seq_cp_tail_idx, or its pooled keys have no cell free"
@@ -1045,8 +1169,6 @@ class Bench:
         """State ``key`` on the rig's last sequence. ``head``: the pinned new head; ``fresh``: the cold read REPLAY (in the identity checks: the second
         read under the old head); ``state_fresh``: its recurrent state. The cheap states need neither.
         """
-        from ouro_llama.core import ROWS_ATTN, ROWS_IDX
-
         r, c, w = self.rig, self.rig.c, self.rig.WORK
         kind, n = parse_cheap(key) or (None, None)
         last = len(self.case.body) if n is None else n
@@ -1072,6 +1194,9 @@ class Bench:
             c.memory_measure_cp_rows(r.OLD if k == "s" else fresh, r.THIRD, self.hlen, ROWS_IDX)  # fmt: skip
             r.set_state(r.THIRD, self.state_old if s == "s" else state_fresh)
             r.copy(r.THIRD, w)
+        elif kind == "noise":
+            r.copy(head, w)
+            r.read(w, self.hlen, self.case.body, block=n)
         elif kind == "blank":
             self.spliced(head)
             r.set_state(w, r.blank)
@@ -1119,7 +1244,11 @@ class Bench:
                 r.clear(seq)
                 r.copy(r.WORK, seq)
                 rng = np.random.default_rng(seed)
-                lanes[seq] = (i, rng, [choose(row, s.temperature, s.top_p, rng)])
+                lanes[seq] = (
+                    i,
+                    rng,
+                    [choose(row, s.temperature, s.top_p, rng, s.top_k)],
+                )
             over = [q for q, (_i, _rng, t) in lanes.items() if len(t) >= s.cap or r.m.token_is_eog(t[-1])]  # fmt: skip
             for seq in over:
                 i, _rng, tokens = lanes.pop(seq)
@@ -1130,7 +1259,7 @@ class Bench:
                 continue
             rows = r.step([(q, start + len(t) - 1, t[-1]) for q, (_i, _rng, t) in lanes.items()])  # fmt: skip
             for (_i, rng, tokens), after in zip(lanes.values(), rows):
-                tokens.append(choose(after, s.temperature, s.top_p, rng))
+                tokens.append(choose(after, s.temperature, s.top_p, rng, s.top_k))
         return got
 
     def forced(self, continuation: Sequence[int]) -> np.ndarray:
@@ -1398,7 +1527,9 @@ def measure_samples(bench: Bench, a, asks: dict, say, frame: Sequence[str], clos
     keys = states_of_run(a, len(case.body))
     bench.warm_ns = tuple(n for kind, n in filter(None, map(parse_cheap, keys)) if kind == "warm")  # fmt: skip
     partial = say_partial(r, bench.head_new)
+    began = time.monotonic()
     bench.based(r.REPLAY, bench.head_new)
+    reread = {"read": len(case.body), "seconds": round(time.monotonic() - began, 2)}
     floor, checks = identity_one_body(bench, bench.head_new)
     print_identity(floor, checks)
     record = {
@@ -1431,16 +1562,18 @@ def measure_samples(bench: Bench, a, asks: dict, say, frame: Sequence[str], clos
     at = continuation.index(bench.close) if bench.close in continuation else None
     record["continuation"] = {"tokens": continuation, "text": say(continuation), "close_at": at}  # fmt: skip
     print(f"  REPLAY's continuation: {len(continuation)} tokens, its reasoning closed at {at}\n{HEADER}", flush=True)  # fmt: skip
-    ref, old_is_read = None, False
+    ref, old_is_read, rows0 = None, False, {}
     for key in keys:
         if key not in ("replay", REPLAY2.key) and not old_is_read:
             r.clear(r.WORK)  # it shares the cells of REPLAY's body, which must go first
             bench.based(r.OLD, bench.head_old)
             old_is_read = True
-        entry: dict = state_of(key)._asdict()
+        entry: dict = {**state_of(key)._asdict(), "cost": reread if key == "replay" else None}  # fmt: skip
         for ask, ids in asks.items():
             s = how[ask]
+            read, began = r.read_tokens, time.monotonic()
             build(key)
+            entry["cost"] = entry["cost"] or {"read": r.read_tokens - read, "seconds": round(time.monotonic() - began, 2)}  # fmt: skip
             row = bench.ask(ids)
             seeds = [seed_of(s.seed, case.name, ask, key, i) for i in range(s.samples)]
             got = bench.sample(row, bench.end + 1 + len(ids), s, seeds)
@@ -1450,6 +1583,9 @@ def measure_samples(bench: Bench, a, asks: dict, say, frame: Sequence[str], clos
                 ref = rows if key == "replay" else ref
                 entry["forced"] = compare(ref, rows, bench.close)
                 entry["close"] = close_reading(entry["forced"]["p_close"], at)
+                rows0[key] = row
+                if "old" in rows0:
+                    entry["opens"] = opens(row, rows0["replay"], rows0["old"], lambda t: say([t]))  # fmt: skip
         record["states"][key] = entry
         record["minutes"] = round((time.monotonic() - t0) / 60, 1)
         record["speeds"] = {
@@ -1546,11 +1682,22 @@ def print_sampled(e: dict, record: dict) -> None:
         print_state(e, record["states"].get("splice", {}).get("forced", {}).get("kl"))
     else:
         print(f"  {e['key']}  {e['title']}")
+    if e.get("cost"):
+        line = f"      the change: {e['cost']['read']:,} tokens read again, {e['cost']['seconds']:g} s"  # fmt: skip
+        o = e.get("opens")
+        if o:
+            line += f"; opens {o['first']!r}, {o['from_replay']:.3f} from REPLAY, {o['from_old']:.3f} from OLD: {o['nearer']}"  # fmt: skip
+        print(line)
     for ask in ("turn", "probe"):
         if ask in e:
             n = [f"{s['reasoning_tokens']}{'' if s['closed'] else '+'}" for s in e[ask]]
             cut = sum(not s["ended"] for s in e[ask])
             line = f"      {ask}: {len(n)} samples, reasoning tokens {' '.join(n)}; {cut} cut at the cap"  # fmt: skip
+            begins = ask == "turn" and manner(
+                {**record["states"], e["key"]: e}, e["key"]
+            )
+            if begins:
+                line += "; begin as " + ", ".join(f"{k} {n}" for k, n in begins.items())
             if ask == "probe" and record.get("probe"):
                 line += f"; {recalled(record, e['key'])[0]} answers match {record['probe']['expect']!r}"  # fmt: skip
             print(line, flush=True)
@@ -1599,6 +1746,13 @@ def cases_from_records(a) -> list:
     made, read = [], {}
     for text in a.case:
         name, *names = parse_case(text)
+        efforts = [effort_of(n) for n in names[1:]]
+        if None not in efforts:
+            if not a.config:
+                raise ValueError(f"--case {text!r}: a head at an effort is a --config's")  # fmt: skip
+            body = read_pieces(find_record(a.records, names[0]))
+            made.append(effort_case(name, body, *efforts))
+            continue
         paths = [find_record(a.records, n) for n in names]
         for p in paths:
             if p not in read:
@@ -1615,11 +1769,47 @@ class Loaded(NamedTuple):
     bundle: object
     renderer: object  # the family's, for a config; None for a model file
     frame: tuple  # the texts an answer is framed with behind the close token: the close tag, the answer's opener
-    split: Optional[dict] = None  # the split a --split run is made on: its members and its placement
+    split: Optional[dict] = (
+        None  # the split a --split run is made on: its members and its placement
+    )
+    indexed: bool = (
+        True  # whether the memory has an indexer's cache beside the attention's and the recurrent state (indexed_memory)
+    )
+    config: object = None
+
+
+def has(bundle, cap: str) -> bool:
+    """Whether ``bundle`` has ``cap``; one this tree's bindings do not know of (branch kimi-tail-copy has two more) no bundle has here."""
+    try:
+        return bundle.has(cap)
+    except KeyError:
+        return False
+
+
+def indexed_memory(path: str) -> bool:
+    """Whether a model's memory is the indexed hybrid, whose splice is the tail copy; else it is the plain one (qwen35), and a ranged copy does."""
+    from inference import gguf_sizes
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    arch = gguf_sizes.head(path)[0].get("general.architecture")
+    return arch in LlamaCppBackend._WHOLE_SEQ_COPY_ARCHS
+
+
+def plain_shape(config, a) -> tuple:
+    """(model options, context options, environment) of a config that is not streamed: its own, without a drafter or its ring."""
+    from inference.load_options import (
+        bundle_environment,
+        context_options,
+        model_options,
+    )
+
+    m = config.model.model_copy(update={"n_ctx": a.ctx, "n_ubatch": a.ubatch or config.model.n_ubatch})  # fmt: skip
+    co = context_options(m, n_threads=config.resources.cpu_threads)
+    return model_options(m), co, bundle_environment(m, None)
 
 
 def load(a, n_seq: int, rows_asked: int) -> Loaded:
-    """A streamed config in its own shape (config_run), with ``n_seq`` sequences (sequences()) and logits for ``rows_asked`` rows a decode; a
+    """A streamed config in its own shape (config_run), any other in its own options (plain_shape), with ``n_seq`` sequences (sequences()) and logits for ``rows_asked`` rows a decode; a
     model file as a small CPU load.
     """
     from inference.load_options import (
@@ -1628,11 +1818,8 @@ def load(a, n_seq: int, rows_asked: int) -> Loaded:
         model_options,
     )
 
-    close, renderer, frame, split = a.close_id, None, (), None
-    needs = [
-        ("state_seq_ext", "the PARTIAL sequence state carries the recurrent state between sequences"),
-        ("seq_cp_tail_idx", "the splice is the tree's tail copy on the indexed hybrid memory"),
-    ]  # fmt: skip
+    close, renderer, frame, split, config = a.close_id, None, (), None, None
+    needs = [("state_seq_ext", "the PARTIAL sequence state carries the recurrent state between sequences")]  # fmt: skip
     if a.config:
         from core.config import load_named_config, set_config
         from formats.registry import get_renderer
@@ -1641,16 +1828,19 @@ def load(a, n_seq: int, rows_asked: int) -> Loaded:
         config = load_named_config(a.config)
         set_config(config)
         m = config.model
-        if not m.moe_stream:
-            raise ShapeRefused(f"{m.name}: not a streamed model's config: give --model for a plain load")  # fmt: skip
+        if not m.moe_stream and a.lean is not None:
+            raise ShapeRefused(f"--lean: {m.name}: not a streamed model's config: nothing routes")  # fmt: skip
         shape = config
         if a.split:
             if m.split is None:
                 raise ShapeRefused(f"--split: {m.name}: model.moe_stream_split is unset")  # fmt: skip
             off = {f: None for f in type(m).model_fields if f.startswith("moe_stream_split")}  # fmt: skip
             shape = config.model_copy(update={"model": m.model_copy(update=off)})
-        placed = config_run(shape, n_ctx=a.ctx, n_ubatch=a.ubatch)
-        mo, co, env = placed.model, dict(placed.context), dict(placed.env)
+        if m.moe_stream:
+            placed = config_run(shape, n_ctx=a.ctx, n_ubatch=a.ubatch)
+            mo, co, env = placed.model, dict(placed.context), dict(placed.env)
+        else:
+            mo, co, env = plain_shape(config, a)
         if a.split:  # the server's own translation, the lean's switches with it
             leaned = m.model_copy(update={"moe_stream_lean": a.lean})
             mo = model_options(m)
@@ -1675,16 +1865,19 @@ def load(a, n_seq: int, rows_asked: int) -> Loaded:
     import ouro_llama
     from ouro_llama.core import Context, Model
 
+    indexed = indexed_memory(path)
+    if indexed:
+        needs.append(("seq_cp_tail_idx", "the splice is the tree's tail copy on the indexed hybrid memory"))  # fmt: skip
     loaded = ouro_llama.load(ouro_llama.resolve_bundle(bundle))
     if split:
         needs.append(("moe_split", "a member evaluates its experts"))
     for cap, why in needs:
-        if not loaded.has(cap):
+        if not has(loaded, cap):
             sys.exit(f"bundle {bundle}: no capability {cap}: {why}")
     model = Model(path, mo)
     if close is None and close_tag:
         close = model.tokenize(close_tag, add_special=False, parse_special=True)[0]
-    return Loaded(model, Context(model, co), co["n_ubatch"], close, loaded, renderer, frame, split)  # fmt: skip
+    return Loaded(model, Context(model, co), co["n_ubatch"], close, loaded, renderer, frame, split, indexed, config)  # fmt: skip
 
 
 def split_told(got: Loaded) -> dict:
@@ -1788,7 +1981,7 @@ def told(a, got: Loaded, case: Case, say, ids) -> dict:
     else:
         session = messages(r, say(case.body))
         turn = a.turn_text or "\n\n".join(text for _role, text in messages(r, say(case.turn)))  # fmt: skip
-        levels = [level_of(r, say(h)) for h in (case.old_head, case.new_head)]
+        levels = list(case.efforts) or [level_of(r, say(h)) for h in (case.old_head, case.new_head)]  # fmt: skip
         if not turn:
             raise ValueError(f"{case.name}: no user's message can be read out of its turn")  # fmt: skip
     return {
@@ -1811,7 +2004,10 @@ def run(a) -> None:
         )
     if cases is None:
         cases = [synthetic_case(a.synthetic, model.n_vocab, a.syn_head, a.syn_body, a.syn_turn, avoid=[close], differ_at=a.syn_differ_at)]  # fmt: skip
-    rows = got.bundle.has("memory_measure_rows")
+    if any(c.efforts for c in cases):
+        head_at = served_head(got.config)
+        cases = [rendered(c, head_at) for c in cases]
+    rows = has(got.bundle, "memory_measure_rows")
     if not rows and not a.samples:
         print("this bundle has no memory_measure_rows: the m: states (one cache's rows exchanged) are left out", flush=True)  # fmt: skip
     a.out.mkdir(parents=True, exist_ok=True)
@@ -1823,7 +2019,7 @@ def run(a) -> None:
         return model.tokenize(text, add_special=False, parse_special=special)
 
     frame = got.frame or (say([close]),)
-    rig = Rig(model, got.context, n_heads, got.ubatch, a.lanes if a.samples else 0)
+    rig = Rig(model, got.context, n_heads, got.ubatch, a.lanes if a.samples else 0, got.indexed)  # fmt: skip
     failed = False
     for case in cases:
         asks = {}
@@ -1883,8 +2079,10 @@ def speed(a) -> None:
     model, close = got.model, got.close
     if close is None:
         sys.exit("no close token: --close-id")
+    if cases and cases[0].efforts:
+        cases = [rendered(cases[0], served_head(got.config))]
     case = cases[0] if cases else synthetic_case(a.synthetic, model.n_vocab, a.syn_head, a.syn_body, a.syn_turn, avoid=[close])  # fmt: skip
-    rig = Rig(model, got.context, n_heads, got.ubatch, a.lanes)
+    rig = Rig(model, got.context, n_heads, got.ubatch, a.lanes, got.indexed)
     bench = Bench(rig, case, close, False)
     bench.based(rig.REPLAY, bench.head_new)
     bench.build("replay", bench.head_new, rig.REPLAY, None)
@@ -1907,10 +2105,10 @@ def speed(a) -> None:
                 if not 0 < len(tokens) < a.cap or model.token_is_eog(tokens[-1]):
                     rig.clear(seq)
                     rig.copy(rig.WORK, seq)
-                    lanes[seq] = [choose(row, a.temperature, a.top_p, rng)]
+                    lanes[seq] = [choose(row, a.temperature, a.top_p, rng, a.top_k)]
             rows = rig.step([(q, start + len(t) - 1, t[-1]) for q, t in lanes.items()])
             for (_q, tokens), rng, after in zip(lanes.items(), rngs, rows):
-                tokens.append(choose(after, a.temperature, a.top_p, rng))
+                tokens.append(choose(after, a.temperature, a.top_p, rng, a.top_k))
 
         for _ in range(SETTLE):
             advance()
@@ -1932,12 +2130,30 @@ def speed(a) -> None:
     os._exit(0)  # the loader's threads
 
 
+def shape_of(config: Optional[str]) -> tuple:
+    """(the family, its Shape) `plan` prices by: a --config's, Kimi K3.1 Pro's without one."""
+    from core.config import load_named_config
+
+    family = load_named_config(config).model.family if config else "kimi3"
+    if family not in SHAPES:
+        sys.exit(f"{config}: plan has no prices for family {family}: SHAPES")
+    return family, SHAPES[family]
+
+
 def plan(a) -> None:
+    a.family, a.shape = shape_of(a.config)
+    for name in ("read_tps", "short_tps", "write_tps"):
+        if getattr(a, name) is None:
+            setattr(a, name, getattr(a.shape, name))
     cases = cases_from_records(a) if a.case else [sized_case(a)]
     if a.turn_text:
         cases = [c._replace(turn=[0] * tokens_guess(a.turn_text)) for c in cases]
     probe = tokens_guess(a.probe)
     for c in cases:
+        if c.efforts:
+            print(f"{c.name}: efforts {c.efforts[0]} to {c.efforts[1]}, heads of {len(c.old_head)} tokens at most, body {len(c.body)}, turn {len(c.turn)}\n"
+                  f"  states: {', '.join(states_of_run(a, len(c.body)))}")  # fmt: skip
+            continue
         differ = [i for i, (x, y) in enumerate(zip(c.old_head, c.new_head)) if x != y]
         print(
             f"{c.name}: head {len(c.old_head)} (the two differ in {len(differ)} tokens, at {differ[0]} to {differ[-1]}), body {len(c.body)}, "
@@ -1947,13 +2163,15 @@ def plan(a) -> None:
     n_seq = sequences(heads, a.lanes if a.samples else 0)
     ctx = context_cells(cases, a, probe)
 
+    shape, family = a.shape, a.family
+
     def mib(cells, seqs):
-        return cells * CELL_BYTES / 2**20 + seqs * STATE_MIB
+        return cells * shape.cell_bytes / 2**20 + seqs * shape.state_mib
 
     print(
-        f"held at once: {n_seq} sequences and {cells_held(cases, a, probe):,} cells; a context of {ctx:,}. On Kimi K3.1 Pro {mib(ctx, n_seq):,.0f} MiB of "
-        f"the cards, where its served shape ({SERVED[0]:,} cells, {SERVED[1]} sequences) takes {mib(*SERVED):,.0f}; the compute buffers are not in it"
-        + ("" if mib(ctx, n_seq) <= mib(*SERVED) else ": MORE THAN WHAT IS KNOWN TO FIT")  # fmt: skip
+        f"held at once: {n_seq} sequences and {cells_held(cases, a, probe):,} cells; a context of {ctx:,}. On {family} {mib(ctx, n_seq):,.0f} MiB of "
+        f"the cards, where its served shape ({shape.served[0]:,} cells, {shape.served[1]} sequences) takes {mib(*shape.served):,.0f}; the compute buffers are not in it"
+        + ("" if mib(ctx, n_seq) <= mib(*shape.served) else ": MORE THAN WHAT IS KNOWN TO FIT")  # fmt: skip
     )
     if not a.samples:
         n = cost(cases, states=a.states, free=a.free, forced=a.forced, expect=a.expect_tokens, answer=a.answer, read_tps=a.read_tps, write_tps=a.write_tps)  # fmt: skip
@@ -2272,11 +2490,11 @@ def tally(a) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     ap.add_argument("what", choices=("run", "plan", "show", "speed", "pairs", "tally"))
-    ap.add_argument("--config", help="a streamed model's config, run in its own shape")
+    ap.add_argument("--config", help="a model's config, run in its own shape")
     ap.add_argument("--model", type=Path, help="a model file, loaded plainly on the CPU (a rehearsal)")  # fmt: skip
     ap.add_argument("--bundle", help="the bundle (a config's own unless given)")
     ap.add_argument("--records", type=Path, help="where --case's stamps are looked up")
-    ap.add_argument("--case", action="append", default=[], metavar="NAME=BODY,OLD,NEW")
+    ap.add_argument("--case", action="append", default=[], metavar="NAME=BODY,OLD,NEW", help="records, or for OLD and NEW two efforts")  # fmt: skip
     ap.add_argument("--synthetic", type=int, metavar="SEED", help="draw the pieces (a model with no template)")  # fmt: skip
     ap.add_argument("--syn-head", type=int, default=40)
     ap.add_argument("--syn-body", type=int, default=90)
@@ -2314,6 +2532,7 @@ def main() -> None:
     ap.add_argument("--samples", type=int, default=0, help="sampled free writes a state, in place of the greedy one (LONG HISTORIES)")  # fmt: skip
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--top-p", type=float, default=0.95)
+    ap.add_argument("--top-k", type=int, default=0, help="of a sample (0: all; Qwen 3.8 is served 20)")  # fmt: skip
     ap.add_argument("--seed", type=int, default=0, help="of the samples; pairs: of the order and the ids; tally: of the bootstrap")  # fmt: skip
     ap.add_argument("--lanes", type=int, default=1, help="samples written side by side, a sequence each (`speed` says what it gives)")  # fmt: skip
     ap.add_argument("--turn-text", help="a user's message in place of the record's own next turn")  # fmt: skip
@@ -2325,9 +2544,9 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=60, help="speed: on the clock, a count")  # fmt: skip
     ap.add_argument("--context-tokens", type=int, default=6000, help="pairs: the most of the session's earlier turns a pair shows")  # fmt: skip
     ap.add_argument("--expect-tokens", type=int, default=110, help="plan: reasoning tokens a greedy free run writes")  # fmt: skip
-    ap.add_argument("--read-tps", type=float, default=30, help="plan: reads in blocks of 2,048")  # fmt: skip
-    ap.add_argument("--short-tps", type=float, default=7.4, help=f"plan, sampled: reads of fewer than {SHORT_READ} tokens (50 to 250 on the cards, 2026-12-29)")  # fmt: skip
-    ap.add_argument("--write-tps", type=float, default=1.5, help="plan: one sequence alone")  # fmt: skip
+    ap.add_argument("--read-tps", type=float, help="plan: long reads (the family's, SHAPES, unless given; these three alike)")  # fmt: skip
+    ap.add_argument("--short-tps", type=float, help=f"plan, sampled: reads of fewer than {SHORT_READ} tokens (50 to 250 on the cards, 2026-12-29)")  # fmt: skip
+    ap.add_argument("--write-tps", type=float, help="plan: one sequence alone")  # fmt: skip
     ap.add_argument("--batch-gain", type=float, default=1.0, help="plan: how many times faster the lanes together write than one")  # fmt: skip
     a = ap.parse_args()
     a.states = tuple(x for x in a.states.split(",") if x)
@@ -2374,7 +2593,9 @@ def main() -> None:
         ap.error("--bundle with --model")
     try:
         (speed if a.what == "speed" else run)(a)
-    except Exception:  # a lost member among them: the loader's threads are not waited for
+    except (
+        Exception
+    ):  # a lost member among them: the loader's threads are not waited for
         traceback.print_exc()
         sys.stdout.flush()
         sys.stderr.flush()
