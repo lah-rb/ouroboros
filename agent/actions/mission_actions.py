@@ -4596,6 +4596,7 @@ async def _sweep_after_diagnose(
             # (symbol missing from AST). change_spec feeds
             # each sub-flow's authoring prompt.
             target_symbol=struct_target_symbol,
+            root_cause=last_report.root_cause,
             change_spec=struct_change_spec,
             diagnosis_kind=struct_kind,
             module_statement=struct_module_statement,
@@ -5739,6 +5740,7 @@ def _fileops_dispatch_from_quality_diagnosis(
         "target_file_path": target_file,
         "flow_directive": f"Fix the quality issue in {target_file}:\n{summary}",
         "target_symbol": target_symbol,
+        "root_cause": str(_rget(report, "root_cause", "") or ""),
         "change_spec": change_spec,
         "diagnosis_kind": str(_rget(report, "diagnosis_kind", "") or ""),
         "module_statement": str(_rget(report, "module_statement", "") or ""),

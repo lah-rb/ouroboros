@@ -59,6 +59,7 @@ file_ops: #FlowDefinition & {
 			// (patch vs add_symbol vs rewrite). change_spec is the
 			// authoring directive for whichever sub-flow runs.
 			"target_symbol",
+			"root_cause",
 			"change_spec",
 			"diagnosis_kind",
 			// Structured import-fix declaration: the literal statement
@@ -241,6 +242,7 @@ file_ops: #FlowDefinition & {
 				flow_directive:    {$ref: "input.flow_directive"}
 				module_directive:  {$ref: "context.module_directive", default: ""}
 				module_statement:  {$ref: "context.module_statement", default: ""}
+				root_cause:        {$ref: "input.root_cause", default: ""}
 				change_spec:       {$ref: "input.change_spec", default: ""}
 			}
 			on_failed: {
@@ -579,6 +581,7 @@ file_ops: #FlowDefinition & {
 				flow_directive:   {$ref: "input.flow_directive"}
 				module_directive: {$ref: "context.module_directive", default: ""}
 				module_statement: {$ref: "context.module_statement", default: ""}
+				root_cause:       {$ref: "input.root_cause", default: ""}
 				change_spec:      {$ref: "input.change_spec", default: ""}
 			}
 			on_failed: {

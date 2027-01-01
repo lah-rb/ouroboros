@@ -310,6 +310,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # untouched.
     target_file = ""
     target_symbol = ""
+    root_cause = ""
     change_spec = ""
     diagnosis_kind = ""
     module_statement = ""
@@ -322,6 +323,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         recommended_flow = diagnosis.get("recommended_flow", "") or ""
         target_file = str(diagnosis.get("target_file", "") or "")
         target_symbol = str(diagnosis.get("target_symbol", "") or "")
+        root_cause = str(diagnosis.get("root_cause", "") or "")
         change_spec = str(diagnosis.get("change_spec", "") or "")
         diagnosis_kind = str(diagnosis.get("kind", "") or "")
         module_statement = str(diagnosis.get("module_statement", "") or "")
@@ -406,6 +408,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         target_file=target_file,
         target_symbol=target_symbol,
         related_symbols=related_symbols,
+        root_cause=root_cause,
         change_spec=change_spec,
         diagnosis_kind=diagnosis_kind,
         module_statement=module_statement,

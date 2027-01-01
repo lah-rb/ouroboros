@@ -50,6 +50,8 @@ _mission_control: {
 		// add_symbol (symbol missing). change_spec is the authoring
 		// directive consumed by whichever sub-flow runs.
 		target_symbol:    {$ref: "context.dispatch_config.target_symbol", default: ""}
+		// Why the defect is there: the frame editor is told it with the change.
+		root_cause:       {$ref: "context.dispatch_config.root_cause", default: ""}
 		change_spec:      {$ref: "context.dispatch_config.change_spec", default: ""}
 		diagnosis_kind:   {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
 		// Structured module-fix declaration — the literal module-level line

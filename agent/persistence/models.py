@@ -387,6 +387,8 @@ class DirectiveReport(BaseModel):
     # reports that don't come from diagnose or don't surface related
     # symbols.
     related_symbols: list[str] = Field(default_factory=list)
+    # Why the defect is there, for the editor of a module fix (patch_module).
+    root_cause: str = ""
     change_spec: str = ""
     # "fix" | "enhancement" | "new_file" | "module_fix" (diagnose only)
     diagnosis_kind: str = ""

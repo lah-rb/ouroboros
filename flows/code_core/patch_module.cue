@@ -75,10 +75,8 @@ patch_module: #FlowDefinition & {
 		rewrite_frame: #StepDefinition & {
 			action:      "rewrite_frame_turn"
 			description: "Model edits the module frame (single inference turn)"
-			// change_spec + root_cause: file_ops.run_module_frame_edit has
-			// always passed these in and patch_module read NEITHER, so the
-			// frame editor worked from module_directive alone — the literal
-			// line to write, without the diagnosis that motivated it.
+			// change_spec + root_cause: module_directive is the literal line
+			// to write; these are the diagnosis that asks for it.
 			// target_file_path: the prompt names the file it edits (the
 			// operator, 2026-12-31); until then it said "a file".
 			context: {

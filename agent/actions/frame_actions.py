@@ -962,13 +962,9 @@ _FRAME_INSTRUCTION = load_prompt_text("patch_module/frame_instruction")
 def _frame_evidence(root_cause: str, change_spec: str) -> str:
     """The diagnosis behind a module fix, as a prompt block.
 
-    file_ops.run_module_frame_edit has always passed `change_spec` and
-    `root_cause` into patch_module, and patch_module read NEITHER — the
-    frame editor worked from `module_directive` alone, which names the
-    literal line to write but not why. Both fields whole (2026-09-26; the
-    600-char caps cut a diagnosis mid-sentence); an empty return leaves the
-    prompt byte-identical to the pre-wiring version for any fix that
-    carried no diagnosis.
+    `module_directive` names the literal line to write; this says why. Both
+    fields whole (2026-09-26; the 600-char caps cut a diagnosis mid-sentence).
+    Empty for a fix that carried no diagnosis.
     """
     lines = []
     if root_cause.strip():

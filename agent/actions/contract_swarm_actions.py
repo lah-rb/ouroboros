@@ -2260,6 +2260,7 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
                 recommended_flow="file_ops",
                 target_file=path,
                 target_symbol=str(parsed.get("target_symbol", "") or ""),
+                root_cause=str(parsed.get("root_cause", "") or ""),
                 change_spec=str(parsed.get("change_spec", "") or ""),
                 diagnosis_kind=kind,
                 module_statement=str(parsed.get("module_statement", "") or ""),

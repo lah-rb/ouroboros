@@ -1,14 +1,7 @@
-"""The frame editor now sees the diagnosis that sent it there.
-
-file_ops.run_module_frame_edit has always passed `change_spec` and
-`root_cause` into patch_module. patch_module read NEITHER: rewrite_frame
-declared only frame_text/module_directive/flow_directive, and
-action_rewrite_frame_turn built its prompt from `module_directive or
-flow_directive` alone. So a module fix knew the literal line to write but
-not why — the caller supplied the reasoning and the callee discarded it.
-
-Surfaced as `unused_optional_input` on patch_module, which only became
-readable once that check stopped reporting 70 findings (57d9f20).
+"""The frame editor sees the diagnosis that sent it there: what must change,
+and the cause behind it. The cause travels in the diagnosis's report, the
+dispatch, file_ops and patch_module. Until 2027-01-01 patch_module had a place
+for it and nothing handed it over.
 """
 
 from __future__ import annotations
@@ -17,11 +10,25 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
+
 from agent.actions.frame_actions import _frame_evidence
+from agent.actions.mission_actions import (
+    _fileops_dispatch_from_quality_diagnosis,
+    action_functional_sweep_next,
+)
 from agent.actions.registry import build_action_registry
+from agent.actions.reporting_actions import action_compile_directive_report
 from agent.effects.mock import MockEffects
 from agent.runtime import execute_flow
 from agent.loader import load_prompt_text
+from agent.models import FlowMeta, StepInput
+from agent.persistence.models import (
+    DirectiveReport,
+    GoalRecord,
+    MissionConfig,
+    MissionState,
+)
 from tests.conftest import compiled_flow, load_compiled_flow
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -103,33 +110,37 @@ UNIT = "mm"
 ```"""
 
 
+def _frame_prompts(**handed) -> list[str]:
+    """What the editor is asked when patch_module runs on a gauge."""
+    source = 'UNIT = "mm"\n\n\ndef depth(r):\n    return math.pi * r\n'
+    sent = []
+
+    class Model(MockEffects):
+        async def run_inference(self, prompt, *args, **kw):
+            sent.append(prompt)
+            return await super().run_inference(prompt, *args, **kw)
+
+    asyncio.run(
+        execute_flow(
+            flow_def=load_compiled_flow("patch_module"),
+            inputs={
+                "target_file_path": "gauges/rain.py",
+                "file_content": source,
+                "flow_directive": "fix the gauge",
+                "module_directive": "Add `import math`.",
+                "change_spec": "import math",
+                **handed,
+            },
+            action_registry=build_action_registry(),
+            effects=Model(files={"gauges/rain.py": source}, inference_responses=["-"]),
+        )
+    )
+    return sent
+
+
 class TestItNamesItsFile:
     def test_the_prompt_names_the_file_and_is_otherwise_what_it_was(self):
-        source = 'UNIT = "mm"\n\n\ndef depth(r):\n    return math.pi * r\n'
-        sent = []
-
-        class Model(MockEffects):
-            async def run_inference(self, prompt, *args, **kw):
-                sent.append(prompt)
-                return await super().run_inference(prompt, *args, **kw)
-
-        asyncio.run(
-            execute_flow(
-                flow_def=load_compiled_flow("patch_module"),
-                inputs={
-                    "target_file_path": "gauges/rain.py",
-                    "file_content": source,
-                    "flow_directive": "fix the gauge",
-                    "module_directive": "Add `import math`.",
-                    "change_spec": "import math",
-                },
-                action_registry=build_action_registry(),
-                effects=Model(
-                    files={"gauges/rain.py": source}, inference_responses=["-"]
-                ),
-            )
-        )
-        assert sent == [_PROMPT]
+        assert _frame_prompts() == [_PROMPT]
 
     def test_both_callers_hand_the_file_they_edit(self):
         """The two steps that run the editor: the module fix, and the import a
@@ -144,3 +155,92 @@ class TestItNamesItsFile:
             "run_module_frame_edit": "input.target_file_path",
             "run_import_frame_edit": "context.import_fix_file",
         }
+
+
+CAUSE = "`depth` calls math.pi and nothing imports math"
+
+
+def _report() -> DirectiveReport:
+    return DirectiveReport(
+        flow="diagnose_issue",
+        status="success",
+        summary="The depth is never shown.",
+        recommended_flow="file_ops",
+        target_file="gauges/rain.py",
+        root_cause=CAUSE,
+        change_spec="import math",
+        diagnosis_kind="module_fix",
+        module_statement="import math",
+    )
+
+
+class TestTheCauseArrives:
+    def test_the_editor_is_told_the_cause_before_the_change(self):
+        change = "  Required change: "
+        before, _, after = _PROMPT.partition(change)
+        told = f"{before}  Root cause: {CAUSE}\n{change}{after}"
+        assert _frame_prompts(root_cause=CAUSE) == [told]
+
+    @pytest.mark.asyncio
+    async def test_the_report_of_a_diagnosis_holds_it(self):
+        meta = FlowMeta(flow_name="diagnose_issue", step_id="compile_report_done")
+        told = {"root_cause": CAUSE, "target_file": "gauges/rain.py"}
+        out = await action_compile_directive_report(
+            StepInput(context={"diagnosis": told}, params={}, meta=meta)
+        )
+        assert out.context_updates["directive_report"]["root_cause"] == CAUSE
+
+    def test_a_quality_fix_is_sent_with_it(self):
+        sent = _fileops_dispatch_from_quality_diagnosis(_report(), goal_id="g")
+        assert sent["root_cause"] == CAUSE
+
+    @pytest.mark.asyncio
+    async def test_a_functional_fix_is_sent_with_it(self):
+        goal = GoalRecord(
+            description="the depth of the rain is shown",
+            type="functional",
+            associated_files=["gauges/rain.py"],
+            reports=[_report()],
+        )
+        mission = MissionState(
+            objective="A weather station",
+            goals=[goal],
+            config=MissionConfig(working_directory="/tmp/x"),
+        )
+        out = await action_functional_sweep_next(
+            StepInput(
+                context={"mission": mission},
+                params={},
+                meta=FlowMeta(flow_name="mission_control", step_id="functional_sweep"),
+                effects=MockEffects(files={"gauges/rain.py": ""}, mission=mission),
+            )
+        )
+        sent = out.context_updates["dispatch_config"]
+        assert (sent["flow"], sent["root_cause"]) == ("file_ops", CAUSE)
+
+    @pytest.mark.parametrize(
+        "controller",
+        [
+            "mission_control",
+            "mission_control_contracted",
+            "mission_control_integrated",
+            "mission_control_swarm",
+        ],
+    )
+    def test_every_dispatch_of_an_edit_hands_it_on(self, controller):
+        edits = [
+            step["tail_call"]["targets"]["file_ops"]
+            for step in compiled_flow(controller)["steps"].values()
+            if "file_ops" in ((step.get("tail_call") or {}).get("targets") or {})
+        ]
+        assert edits
+        for handed in edits:
+            assert handed["root_cause"]["$ref"] == "context.dispatch_config.root_cause"
+
+    def test_file_ops_hands_it_to_both_frame_edits(self):
+        handed = {
+            step["input_map"]["root_cause"]["$ref"]
+            for step in compiled_flow("file_ops")["steps"].values()
+            if step.get("flow") == "patch_module"
+        }
+        assert handed == {"input.root_cause"}
