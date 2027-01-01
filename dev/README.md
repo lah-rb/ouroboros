@@ -104,9 +104,9 @@ at `48e9cafb`).
   (`ouroboros.py cli-smoke`) and `agent/flow_smoke.py` (`ouroboros.py smoke`).
 
 ## Curator / scholarly ops
-- **Goal admission** — `goal_admission/` (`replay.py plan | run | show`): every goal a finished mission added, put to
-  the admission step (`agent/goal_admission/`) as the proposal it was, and its verdicts beside one person's reading
-  (`reference.json`).
+- **Goal admission** — `goal_admission/` (`replay.py plan | reuse | run | show`): every goal a finished mission added,
+  put to the admission step (`agent/goal_admission/`) as the proposal it was, and its verdicts beside one reader's
+  (`reference.json`). Two replays and two blind readings of them: `goal_admission/RESULTS.md`.
 - **Served checks of the seam work** — `seam_checks/` (`checks.py plan | run | show`): the real controller run from a
   fresh mission and from copies of a stored run's states, several at once, and set beside a baseline
   (`flow_contract/PLAN.md` section 4).
