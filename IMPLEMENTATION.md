@@ -213,7 +213,9 @@ publish/subscribe pattern with explicit declarations:
 - Steps declare what they **consume** (`context.required`, `context.optional`).
 - Steps declare what they **produce** (`publishes`).
 - The runtime validates required keys are present before executing a step.
-- Each step only sees the keys it declared — no ambient access to the full accumulator.
+- Each step only sees the keys it declared — no ambient access to the full accumulator. Asking for
+  another key raises, and so does returning one. A flow refuses an input it does not declare.
+- The same such error twice in a row at the same step pauses the mission (`agent/loop.py`).
 
 This per-step context scoping is architecturally critical for local models with smaller
 context windows. It keeps prompts focused and prevents context bloat that degrades model
@@ -293,8 +295,10 @@ dispatch: #StepDefinition & {
 ```
 
 At tail-call time, the runtime assembles the flow's `returns` declaration into a structured
-dict and passes it as `last_result` in the tail-call inputs. `last_result` is structured
-data (not prose), and the director's prompt template formats it for display.
+dict and passes it as `last_result` to a flow that declares that input. `last_result` is structured
+data (not prose), and the director's prompt template formats it for display. A tail call whose flow
+is a `$ref` lists every flow it may name under `targets`, with what that flow takes beyond the
+`input_map`.
 
 The agent's continuous operation emerges from this: `mission_control` dispatches a task
 flow → task flow completes and tail-calls back to `mission_control` → `mission_control`

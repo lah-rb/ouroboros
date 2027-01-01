@@ -147,7 +147,8 @@ values always win. See `agent/loader.py` for merge logic.
 
 **See `AGENT.md` for the full development cycle.** In summary: code → format with
 `black` → lint with `ruff check` (auto-fix with `--fix`) → test where tests exist →
-`cue-compile` on CUE changes → `ouroboros.py smoke` → `ouroboros.py lint-flows` →
+`cue-compile` on CUE changes (it lints, and writes nothing on an error) →
+`ouroboros.py smoke` → `ouroboros.py lint-flows` (after a change to an action) →
 live verification via `mission create --mission_config <config>` (configs in `missions/`).
 
 Live verification is the only real test for feature work touching flows, actions, or

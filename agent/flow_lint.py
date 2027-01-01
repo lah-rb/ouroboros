@@ -2,7 +2,8 @@
 
 Operates on flows/compiled.json, the prompt files and the action sources.
 This docstring is the list of rules; each is one ``check_*`` function, run
-by ``lint()``:
+by ``lint()`` and as the last step of `cue-compile`, which writes nothing on an
+ERROR:
 
   1. Undeclared reads: an action asks for a context key its step does not
      list, or a param the step does not state and the code does not default
@@ -1918,15 +1919,25 @@ def lint(
     """Run all lint checks and return findings. The paths default to this
     repository's flows/compiled.json, agent/actions and prompts/."""
     compiled = Path(compiled_path or compiled_flows_path())
-    actions = Path(action_dir or Path(_agent_dir()) / "actions")
-    prompts = Path(prompts_dir or _prompts_dir())
-
     if not compiled.exists():
         print(f"ERROR: {compiled} not found")
         sys.exit(1)
 
     with open(compiled) as f:
         flows = json.load(f)
+    return lint_flows(flows, action_dir, prompts_dir, verbose)
+
+
+def lint_flows(
+    flows: dict,
+    action_dir: str | None = None,
+    prompts_dir: str | None = None,
+    verbose: bool = False,
+) -> list[LintResult]:
+    """``lint`` over flows already read: the last step of `cue-compile`
+    (agent/flow_compile.py) runs it on what it is about to write."""
+    actions = Path(action_dir or Path(_agent_dir()) / "actions")
+    prompts = Path(prompts_dir or _prompts_dir())
 
     # Build introspection data
     action_name_map = _action_name_map()

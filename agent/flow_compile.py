@@ -22,8 +22,9 @@ Pipeline per invocation:
   4. every transition target (resolver and turn) names a step of its flow,
      every flow loads into the Pydantic models (agent/models.py) — CUE
      accepts some shapes the models reject — and every flow set's entry
-     flow is a compiled flow. The deep contract checks live in
-     agent/flow_lint.py.
+     flow is a compiled flow.
+  5. the flow contract linter (agent/flow_lint.py) reports no ERROR, so flows
+     that compile hold their contracts and a mission cannot start on others.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from typing import Callable
 
 from pydantic import ValidationError
 
-from agent.flow_lint import step_transitions
+from agent.flow_lint import lint_flows, step_transitions
 from agent.fsio import atomic_write_json
 from agent.models import FlowDefinition, is_flow
 from agent.paths import glob_in
@@ -206,6 +207,14 @@ def compile_flows(
     errors = structural_errors(merged)
     if errors:
         raise FlowCompileError("Structural issues found:\n" + "\n".join(errors))
+
+    # Step 5: the contracts, before writing for the same reason.
+    findings = lint_flows(merged)
+    errors = [str(f) for f in findings if f.level == "ERROR"]
+    if errors:
+        raise FlowCompileError("Flow contract errors found:\n" + "\n".join(errors))
+    for finding in findings:
+        log(str(finding))
 
     # Atomic write — compiled.json is never invalid mid-write. Key order is
     # deterministic without sort_keys: cue export's ordering is stable and
