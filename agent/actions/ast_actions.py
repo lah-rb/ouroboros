@@ -2237,13 +2237,11 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
         except Exception as e:
             logger.warning("Failed to end session %s: %s", session_id, e)
 
+    told = {"files_changed": files_changed, "edit_summary": edit_summary}
+    if not files_changed:
+        return StepOutput.failed("refused", edit_summary, context_updates=told)
     return StepOutput(
-        result={"status": "success" if files_changed else "failed"},
-        observations=edit_summary,
-        context_updates={
-            "files_changed": files_changed,
-            "edit_summary": edit_summary,
-        },
+        result={"closed": True}, observations=edit_summary, context_updates=told
     )
 
 
@@ -2253,14 +2251,10 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
 async def action_close_edit_session(step_input: StepInput) -> StepOutput:
     """Close the inference session without writing (no changes or full rewrite requested).
 
-    End the inference session, return appropriate status.
-    Uses params.return_status to set the status in result (defaults to "closed").
-    This lets the parent flow's resolver match on the correct status.
+    The step that runs it is the flow's ending and has the status.
     """
     effects = step_input.effects
     session_id = step_input.context.get("edit_session_id", "")
-    # Allow the step YAML to configure what status to return
-    return_status = step_input.params.get("return_status", "closed")
 
     if effects and session_id:
         try:
@@ -2269,8 +2263,8 @@ async def action_close_edit_session(step_input: StepInput) -> StepOutput:
             logger.warning("Failed to end session %s: %s", session_id, e)
 
     return StepOutput(
-        result={"status": return_status},
-        observations=f"Edit session {session_id} closed (status={return_status})",
+        result={"closed": True},
+        observations=f"Edit session {session_id} closed",
         context_updates={
             "edit_summary": "Edit session closed — no symbol changes applied",
         },

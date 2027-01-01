@@ -342,7 +342,7 @@ quality_gate: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					// Nothing ran: there is no output for the verdict to judge.
-					{condition: "context.get('terminal_failure', '') != ''", transition: "no_terminal"},
+					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "no_terminal", cause: "no_terminal"},
 					// If startup fails, skip UX verification — no point exploring broken code
 					// all_passed comes from the sub-flow's context (execute_commands_batch publishes it)
 					// Gate on result.status only — the proven action:flow propagation
@@ -358,7 +358,7 @@ quality_gate: #FlowDefinition & {
 					{condition: "true", transition: "summarize"},
 				]
 			}
-			publishes: ["terminal_output", "terminal_failure"]
+			publishes: ["terminal_output"]
 		}
 
 		// Phase 2a-ii: boot-liveness floor (ops sanity-rung port). status ==
@@ -443,7 +443,7 @@ quality_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "context.get('terminal_failure', '') != ''", transition: "no_terminal"},
+					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "no_terminal", cause: "no_terminal"},
 					{condition: "true", transition: "choose_ux_eval_mode"},
 				]
 			}
@@ -451,7 +451,7 @@ quality_gate: #FlowDefinition & {
 			// the verification probes replay it (architecture.run_command
 			// may be the self-terminating startup variant, which would
 			// leave probe stdin lines answering to the bare shell).
-			publishes: ["terminal_output", "inference_session_id", "terminal_failure"]
+			publishes: ["terminal_output", "inference_session_id"]
 			may_publish: {
 				launch_command: "the tester never started the program"
 			}
@@ -912,7 +912,7 @@ quality_gate: #FlowDefinition & {
 			description: "Project passes quality gate"
 		}
 
-		gate_fail: #StepDefinition & _templates.terminal_failure & {
+		gate_fail: #StepDefinition & _templates.terminal_rejected & {
 			description: "Project has quality issues needing attention"
 		}
 
@@ -921,7 +921,7 @@ quality_gate: #FlowDefinition & {
 		no_terminal: #StepDefinition & {
 			action:      "note_gate_without_terminal"
 			description: "The gate's terminal did not start: say why, give no verdict"
-			context: required: ["terminal_failure"]
+			context: required: ["no_terminal"]
 			params: command: {$ref: "input.architecture_run_command", default: ""}
 			terminal: true
 			status:   "blocked"

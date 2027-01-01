@@ -221,6 +221,7 @@ _mission_control: {
 			action:      "noop"
 			description: "No architecture or goals — dispatch design_and_plan"
 			context: required: ["mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "design_and_plan"
 				input_map: {
@@ -236,6 +237,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Pending directive — decompose against the existing codebase"
 			context: required: ["mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "replan"
 				input_map: {
@@ -300,6 +302,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Create every architecture file one per turn, checked between"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "build_structure_session"
 				input_map: {
@@ -318,6 +321,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Batch-create all architecture files in one generation"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: _batch_flow
 				input_map: {
@@ -336,6 +340,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Fan out all missing data-file goals in one burst"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "create_content_batch"
 				input_map: {
@@ -354,6 +359,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Triage all gate-failed goals in one burst"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "diagnose_batch"
 				input_map: {
@@ -369,6 +375,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Create next file in dependency order"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "file_ops"
 				input_map: {
@@ -389,6 +396,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Repair a structural file that failed its gate"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: {$ref: "context.dispatch_config.flow"}
 				input_map: {
@@ -415,6 +423,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Install dependencies and verify tooling"
 			context: required: ["mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "project_ops"
 				input_map: {
@@ -539,6 +548,7 @@ _mission_control: {
 			context: {
 				required: ["mission", "dispatch_config", "inference_error"]
 			}
+			status: "unresolved"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {
@@ -601,6 +611,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Diagnose an evidenced warning (no session behind it)"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "diagnose_issue"
 				input_map: {
@@ -623,6 +634,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Test a functional capability via interact"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "interact"
 				input_map: {
@@ -647,6 +659,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Play-test the whole program once for evidence of many goals"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "survey"
 				input_map: {
@@ -663,6 +676,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Fix a file identified by failed functional test"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: {$ref: "context.dispatch_config.flow"}
 				input_map: {
@@ -774,6 +788,7 @@ _mission_control: {
 			on_failed: {
 				to:      "harvest_polish_findings"
 				because: "the entry is booked as one that could not run, with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -781,10 +796,8 @@ _mission_control: {
 					{condition: "true", transition: "harvest_polish_findings"},
 				]
 			}
-			// subflow_error: a gate that raised returns none of the others, and
-			// that must not read as a consumer who wanted nothing changed.
 			// terminal_output: the consumer's session, for the goals proposed from it.
-			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
+			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure"]
 			may_publish: {
 				terminal_output: "no consumer used the product"
 			}
@@ -798,8 +811,8 @@ _mission_control: {
 			action:      "harvest_polish_findings"
 			description: "Propose goals from the consumer's experience, or re-open theirs"
 			context: {
-				required: ["mission", "subflow_error"]
-				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output"]
+				required: ["mission"]
+				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output", "failure"]
 			}
 			resolver: {
 				type: "rule"
@@ -966,6 +979,7 @@ _mission_control: {
 			action:      "noop"
 			description: "Dispatch a diagnose_issue/file_ops fix for a quality finding"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: {$ref: "context.dispatch_config.flow"}
 				input_map: {

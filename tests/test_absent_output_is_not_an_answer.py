@@ -110,9 +110,8 @@ def test_a_research_gate_that_returned_no_results_parks_the_mission():
     """It ended without raising and without a verdict: nothing to harvest."""
     mission = _mission("scraper_v3")
     gate = _flows()["research_gate"]
-    silent = gate.model_copy(
-        update={"entry": "gate_fail", "steps": {"gate_fail": gate.steps["gate_fail"]}}
-    )
+    end = gate.steps["gate_fail"].model_copy(update={"status": "failed"})
+    silent = gate.model_copy(update={"entry": "end", "steps": {"end": end}})
     controller = _flows()["research_control_v3"].model_copy(
         update={"entry": "dispatch_research_gate"}
     )
@@ -192,7 +191,7 @@ def test_a_polish_entry_that_could_not_run_says_why(case, said):
         },
         fx,
     )
-    assert said in result.context.get("triage_failure", "")
+    assert said in result.failure.message
     assert not {"ask_question", "conclude"} & set(result.steps_executed)
 
 

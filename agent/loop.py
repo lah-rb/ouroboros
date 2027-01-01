@@ -103,7 +103,8 @@ def _resolve_tail_call(
 
     If the FlowResult has a tail_call block, resolve $ref values in the
     flow name and input_map, assemble structured returns as last_result for
-    a flow that takes them, and return a FlowTailCall. Otherwise, wrap in
+    a flow that takes them, hand the ending's status to one that takes
+    ``last_status``, and return a FlowTailCall. Otherwise, wrap in
     FlowTermination. A computed flow name is one of the block's ``targets``,
     each with what that flow takes beyond the input_map.
 
@@ -143,8 +144,11 @@ def _resolve_tail_call(
             input_map = {**input_map, **targets[target_flow]}
         resolved_inputs = resolve_mapping(input_map, namespaces)
 
-        # Assemble structured returns as last_result
         target = flows.get(target_flow)
+        if target and not target.input.undeclared(["last_status"]):
+            resolved_inputs["last_status"] = flow_result.status
+
+        # Assemble structured returns as last_result
         takes_returns = target and not target.input.undeclared(["last_result"])
         if flow_def.returns and takes_returns and "last_result" not in resolved_inputs:
             structured_result = assemble_returns(

@@ -43,7 +43,7 @@ def _spinning_controller(tmp_path, delay: float) -> str:
             "context_tier": "project_goal", "entry": "stand_down",
             "input": {"required": ["mission_id"], "optional": []},
             "steps": {"stand_down": {"action": "noop", "description": "stand down",
-                                     "tail_call": tail}}}  # fmt: skip
+                                     "status": "waiting", "tail_call": tail}}}  # fmt: skip
     (tmp_path / "compiled.json").write_text(json.dumps({"spin": spin}))
     return str(tmp_path)
 

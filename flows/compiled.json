@@ -595,6 +595,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "routed",
         "tail_call": {
           "flow": "ingest_workspace",
           "input_map": {
@@ -615,6 +616,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "routed",
         "tail_call": {
           "flow": "ops_control",
           "input_map": {
@@ -662,11 +664,6 @@
       "launch_command": {
         "type": "string",
         "from": "context.launch_command",
-        "optional": true
-      },
-      "terminal_failure": {
-        "type": "string",
-        "from": "context.terminal_failure",
         "optional": true
       }
     },
@@ -737,8 +734,7 @@
           "mcp_connection_id",
           "mcp_session_id",
           "inference_session_id",
-          "session_history",
-          "terminal_failure"
+          "session_history"
         ],
         "may_publish": {
           "launch_command": "the session was not asked to start a program"
@@ -1131,6 +1127,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -1139,8 +1136,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -1155,6 +1151,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -1163,8 +1160,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -2460,11 +2456,6 @@
         "type": "bool",
         "from": "context.all_passed",
         "optional": true
-      },
-      "terminal_failure": {
-        "type": "string",
-        "from": "context.terminal_failure",
-        "optional": true
       }
     },
     "projections": {},
@@ -2520,8 +2511,7 @@
         },
         "publishes": [
           "mcp_connection_id",
-          "mcp_session_id",
-          "terminal_failure"
+          "mcp_session_id"
         ],
         "terminal": false
       },
@@ -2621,11 +2611,6 @@
         "from": "context.terminal_output",
         "optional": true
       },
-      "terminal_failure": {
-        "type": "string",
-        "from": "context.terminal_failure",
-        "optional": true
-      },
       "inference_session_id": {
         "type": "string",
         "from": "context.inference_session_id",
@@ -2699,8 +2684,7 @@
           "mcp_connection_id",
           "mcp_session_id",
           "inference_session_id",
-          "session_history",
-          "terminal_failure"
+          "session_history"
         ],
         "terminal": false
       },
@@ -4282,11 +4266,6 @@
         "type": "list",
         "from": "context.needed_imports",
         "optional": true
-      },
-      "edit_failure": {
-        "type": "string",
-        "from": "context.edit_failure",
-        "optional": true
       }
     },
     "projections": {},
@@ -4498,9 +4477,7 @@
         },
         "params": {},
         "config": {},
-        "publishes": [
-          "edit_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       },
@@ -4517,9 +4494,7 @@
         },
         "params": {},
         "config": {},
-        "publishes": [
-          "edit_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       }
@@ -4902,6 +4877,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "project_ops",
           "input_map": {
@@ -4927,6 +4903,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -4935,8 +4912,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -5428,6 +5404,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "project_ops",
           "input_map": {
@@ -5450,6 +5427,7 @@
           "optional": []
         },
         "params": {},
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -5458,8 +5436,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         },
         "config": {},
@@ -5480,11 +5457,6 @@
       "files_changed": {
         "type": "list",
         "from": "context.files_changed",
-        "optional": true
-      },
-      "edit_failure": {
-        "type": "string",
-        "from": "context.edit_failure",
         "optional": true
       }
     },
@@ -5863,9 +5835,7 @@
         },
         "params": {},
         "config": {},
-        "publishes": [
-          "edit_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       }
@@ -6802,13 +6772,13 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -7688,8 +7658,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "diagnosed"
+            }
           }
         }
       },
@@ -7716,8 +7685,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -7865,12 +7833,11 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "nothing was written, and the report says so with the cause"
+          "because": "nothing was written, and the report says so with the cause",
+          "cause": "failure"
         },
         "publishes": [
-          "files_changed",
-          "edit_failure",
-          "subflow_error"
+          "files_changed"
         ],
         "terminal": false,
         "flow": "create",
@@ -8401,17 +8368,14 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "nothing was written, and the report says so with the cause"
+          "because": "nothing was written, and the report says so with the cause",
+          "cause": "failure"
         },
         "publishes": [
           "files_changed",
           "edit_summary",
-          "needed_imports",
-          "subflow_error"
+          "needed_imports"
         ],
-        "may_publish": {
-          "edit_failure": "the symbol was inserted"
-        },
         "terminal": false,
         "flow": "add_symbol",
         "input_map": {
@@ -8633,17 +8597,12 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "nothing was written, and the report says so with the cause"
+          "because": "nothing was written, and the report says so with the cause",
+          "cause": "failure"
         },
         "publishes": [
-          "files_changed",
-          "edit_failure",
-          "subflow_error"
+          "files_changed"
         ],
-        "may_publish": {
-          "headline": "the file was written",
-          "edit_refused": "the file was written"
-        },
         "terminal": false,
         "flow": "rewrite",
         "input_map": {
@@ -9072,9 +9031,7 @@
             "files_changed",
             "edit_summary",
             "headline",
-            "edit_refused",
-            "edit_failure",
-            "subflow_error"
+            "failure"
           ]
         },
         "params": {
@@ -9140,6 +9097,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -9149,8 +9107,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -9169,6 +9126,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -9178,8 +9136,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "failed"
+            }
           }
         }
       },
@@ -9196,6 +9153,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "diagnosed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -9205,8 +9163,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "diagnosed"
+            }
           }
         }
       },
@@ -9266,6 +9223,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "bail",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -9275,8 +9233,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -9619,13 +9576,13 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -9764,8 +9721,9 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.get('terminal_failure', '') != ''",
-              "transition": "flush_transient_failure"
+              "condition": "result.failed == true and result.failure.key == 'terminal'",
+              "transition": "flush_transient_failure",
+              "cause": "no_terminal"
             },
             {
               "condition": "true",
@@ -9779,8 +9737,7 @@
         },
         "publishes": [
           "terminal_output",
-          "all_passed",
-          "terminal_failure"
+          "all_passed"
         ],
         "terminal": false,
         "flow": "run_commands",
@@ -10276,8 +10233,9 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.get('terminal_failure', '') != ''",
-              "transition": "flush_transient_failure"
+              "condition": "result.failed == true and result.failure.key == 'terminal'",
+              "transition": "flush_transient_failure",
+              "cause": "no_terminal"
             },
             {
               "condition": "len(context.get('session_history') or []) > 0",
@@ -10291,14 +10249,13 @@
         },
         "on_failed": {
           "to": "note_empty_session",
-          "because": "nothing was played: the report says the verdict was lost, and why"
+          "because": "nothing was played: the report says the verdict was lost, and why",
+          "cause": "failure"
         },
         "publishes": [
           "terminal_output",
           "inference_session_id",
-          "terminal_failure",
-          "session_history",
-          "subflow_error"
+          "session_history"
         ],
         "terminal": false,
         "flow": "run_session",
@@ -10319,10 +10276,10 @@
         "action": "note_empty_session",
         "description": "The session produced no turns: fail the evaluation, saying so",
         "context": {
-          "required": [
-            "subflow_error"
-          ],
-          "optional": []
+          "required": [],
+          "optional": [
+            "failure"
+          ]
         },
         "params": {},
         "config": {},
@@ -10978,7 +10935,7 @@
             "summary",
             "acceptance_vetoed",
             "inference_error",
-            "terminal_failure",
+            "no_terminal",
             "no_turns"
           ]
         },
@@ -11016,6 +10973,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -11025,8 +10983,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -11045,6 +11002,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "rejected",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -11054,8 +11012,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "failed"
+            }
           }
         }
       },
@@ -11070,6 +11027,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -11079,8 +11037,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -11387,6 +11344,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "design_and_plan",
           "input_map": {
@@ -11409,6 +11367,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "replan",
           "input_map": {
@@ -11515,6 +11474,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "build_structure_session",
           "input_map": {
@@ -11548,6 +11508,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "build_structure",
           "input_map": {
@@ -11581,6 +11542,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "create_content_batch",
           "input_map": {
@@ -11614,6 +11576,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_batch",
           "input_map": {
@@ -11647,6 +11610,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "file_ops",
           "input_map": {
@@ -11684,6 +11648,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -11781,6 +11746,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "project_ops",
           "input_map": {
@@ -11948,6 +11914,7 @@
           "mission": "nothing was changed on the mission"
         },
         "terminal": false,
+        "status": "unresolved",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -12033,6 +12000,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_issue",
           "input_map": {
@@ -12079,6 +12047,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "interact",
           "input_map": {
@@ -12128,6 +12097,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "survey",
           "input_map": {
@@ -12164,6 +12134,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -12388,14 +12359,14 @@
         },
         "on_failed": {
           "to": "harvest_polish_findings",
-          "because": "the entry is booked as one that could not run, with the cause"
+          "because": "the entry is booked as one that could not run, with the cause",
+          "cause": "failure"
         },
         "publishes": [
           "polish_findings",
           "experience_summary",
           "triaged_findings",
-          "triage_failure",
-          "subflow_error"
+          "triage_failure"
         ],
         "may_publish": {
           "terminal_output": "no consumer used the product"
@@ -12428,15 +12399,15 @@
         "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
           "optional": [
             "polish_findings",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
-            "terminal_output"
+            "terminal_output",
+            "failure"
           ]
         },
         "params": {},
@@ -12692,6 +12663,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -12804,6 +12776,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -13300,12 +13273,50 @@
         },
         "params": {},
         "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "on_failed": {
+          "to": "nothing_changed",
+          "because": "no file was written, and the ending gives the summary of the walk"
+        },
         "publishes": [
           "files_changed",
           "edit_summary"
         ],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "At least one file was written",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
         "terminal": true,
         "status": "success"
+      },
+      "nothing_changed": {
+        "action": "noop",
+        "description": "The walk ended and no file was written",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "capture_bail_reason": {
         "action": "capture_bail_turn",
@@ -13380,9 +13391,7 @@
           ],
           "optional": []
         },
-        "params": {
-          "return_status": "bail"
-        },
+        "params": {},
         "config": {},
         "publishes": [
           "edit_summary"
@@ -13812,8 +13821,9 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.get('terminal_failure', '') != ''",
-              "transition": "no_terminal"
+              "condition": "result.failed == true and result.failure.key == 'terminal'",
+              "transition": "no_terminal",
+              "cause": "no_terminal"
             },
             {
               "condition": "true",
@@ -13827,8 +13837,7 @@
         },
         "publishes": [
           "terminal_output",
-          "inference_session_id",
-          "terminal_failure"
+          "inference_session_id"
         ],
         "terminal": false,
         "flow": "consumer_session",
@@ -14264,9 +14273,7 @@
           "cause": "the workspace scan found no file, so there was no product to use"
         },
         "config": {},
-        "publishes": [
-          "triage_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       },
@@ -14281,9 +14288,7 @@
           "cause": "the consumer brief held no orientation, so nobody was asked to use the product"
         },
         "config": {},
-        "publishes": [
-          "triage_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       },
@@ -14292,19 +14297,17 @@
         "description": "The consumer's terminal did not start",
         "context": {
           "required": [
-            "terminal_failure"
+            "no_terminal"
           ],
           "optional": []
         },
         "params": {
           "cause": {
-            "$ref": "context.terminal_failure"
+            "$ref": "context.no_terminal.message"
           }
         },
         "config": {},
-        "publishes": [
-          "triage_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       }
@@ -14913,6 +14916,11 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.failed == true and result.failure.key == 'terminal'",
+              "transition": "escalate_env",
+              "cause": "no_terminal"
+            },
+            {
               "condition": "context.get('all_passed') == true",
               "transition": "verify_env"
             },
@@ -14928,8 +14936,7 @@
         },
         "publishes": [
           "all_passed",
-          "terminal_output",
-          "terminal_failure"
+          "terminal_output"
         ],
         "terminal": false,
         "flow": "run_commands",
@@ -14978,7 +14985,7 @@
           ],
           "optional": [
             "terminal_output",
-            "terminal_failure"
+            "no_terminal"
           ]
         },
         "params": {},
@@ -15008,7 +15015,7 @@
             "$ref": "context.terminal_output",
             "fallback": [
               {
-                "$ref": "context.terminal_failure"
+                "$ref": "context.no_terminal.message"
               },
               "The dependency install commands failed."
             ]
@@ -15182,6 +15189,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -15191,8 +15199,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -15209,6 +15216,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -15218,8 +15226,7 @@
             "last_goal_id": {
               "$ref": "input.goal_id",
               "default": ""
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -15702,8 +15709,9 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.get('terminal_failure', '') != ''",
-              "transition": "no_terminal"
+              "condition": "result.failed == true and result.failure.key == 'terminal'",
+              "transition": "no_terminal",
+              "cause": "no_terminal"
             },
             {
               "condition": "result.status == 'success'",
@@ -15720,8 +15728,7 @@
           "because": "the verdict is written without having seen the program start"
         },
         "publishes": [
-          "terminal_output",
-          "terminal_failure"
+          "terminal_output"
         ],
         "terminal": false,
         "flow": "run_commands",
@@ -15834,8 +15841,9 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "context.get('terminal_failure', '') != ''",
-              "transition": "no_terminal"
+              "condition": "result.failed == true and result.failure.key == 'terminal'",
+              "transition": "no_terminal",
+              "cause": "no_terminal"
             },
             {
               "condition": "true",
@@ -15849,8 +15857,7 @@
         },
         "publishes": [
           "terminal_output",
-          "inference_session_id",
-          "terminal_failure"
+          "inference_session_id"
         ],
         "may_publish": {
           "launch_command": "the tester never started the program"
@@ -16586,14 +16593,14 @@
         "config": {},
         "publishes": [],
         "terminal": true,
-        "status": "failed"
+        "status": "rejected"
       },
       "no_terminal": {
         "action": "note_gate_without_terminal",
         "description": "The gate's terminal did not start: say why, give no verdict",
         "context": {
           "required": [
-            "terminal_failure"
+            "no_terminal"
           ],
           "optional": []
         },
@@ -17274,13 +17281,13 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -17313,21 +17320,6 @@
       "files_changed": {
         "type": "list",
         "from": "context.files_changed",
-        "optional": true
-      },
-      "edit_failure": {
-        "type": "string",
-        "from": "context.edit_failure",
-        "optional": true
-      },
-      "headline": {
-        "type": "string",
-        "from": "context.headline",
-        "optional": true
-      },
-      "edit_refused": {
-        "type": "bool",
-        "from": "context.edit_refused",
         "optional": true
       }
     },
@@ -17397,10 +17389,7 @@
         },
         "params": {},
         "config": {},
-        "publishes": [
-          "headline",
-          "edit_refused"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       },
@@ -17822,9 +17811,7 @@
         },
         "params": {},
         "config": {},
-        "publishes": [
-          "edit_failure"
-        ],
+        "publishes": [],
         "terminal": true,
         "status": "failed"
       }
@@ -19006,14 +18993,14 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
             },
-            "last_goal_id": "",
-            "last_status": "success"
+            "last_goal_id": ""
           }
         }
       },
@@ -19074,14 +19061,14 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "unconfirmed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
             },
-            "last_goal_id": "",
-            "last_status": "failed"
+            "last_goal_id": ""
           }
         }
       }
@@ -19785,6 +19772,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -19793,8 +19781,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -19809,6 +19796,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -19817,8 +19805,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -20444,6 +20431,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -20452,8 +20440,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -20468,6 +20455,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -20476,8 +20464,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -21327,6 +21314,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -21335,8 +21323,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -21351,6 +21338,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -21359,8 +21347,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -21483,6 +21470,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -21491,8 +21479,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -21507,6 +21494,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -21515,8 +21503,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -21823,6 +21810,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "design_and_plan",
           "input_map": {
@@ -21845,6 +21833,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "replan",
           "input_map": {
@@ -21947,6 +21936,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "build_structure_contracted",
           "input_map": {
@@ -21980,6 +21970,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "create_content_batch",
           "input_map": {
@@ -22013,6 +22004,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_batch",
           "input_map": {
@@ -22046,6 +22038,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "file_ops",
           "input_map": {
@@ -22083,6 +22076,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -22180,6 +22174,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "project_ops",
           "input_map": {
@@ -22347,6 +22342,7 @@
           "mission": "nothing was changed on the mission"
         },
         "terminal": false,
+        "status": "unresolved",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -22432,6 +22428,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_issue",
           "input_map": {
@@ -22478,6 +22475,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "interact",
           "input_map": {
@@ -22527,6 +22525,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "survey",
           "input_map": {
@@ -22563,6 +22562,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -22787,14 +22787,14 @@
         },
         "on_failed": {
           "to": "harvest_polish_findings",
-          "because": "the entry is booked as one that could not run, with the cause"
+          "because": "the entry is booked as one that could not run, with the cause",
+          "cause": "failure"
         },
         "publishes": [
           "polish_findings",
           "experience_summary",
           "triaged_findings",
-          "triage_failure",
-          "subflow_error"
+          "triage_failure"
         ],
         "may_publish": {
           "terminal_output": "no consumer used the product"
@@ -22827,15 +22827,15 @@
         "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
           "optional": [
             "polish_findings",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
-            "terminal_output"
+            "terminal_output",
+            "failure"
           ]
         },
         "params": {},
@@ -23091,6 +23091,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -23203,6 +23204,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "mission_control_contracted",
           "input_map": {
@@ -23533,6 +23535,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "design_and_plan",
           "input_map": {
@@ -23555,6 +23558,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "replan",
           "input_map": {
@@ -23657,6 +23661,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "build_structure_integrated",
           "input_map": {
@@ -23690,6 +23695,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "create_content_batch",
           "input_map": {
@@ -23723,6 +23729,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_batch",
           "input_map": {
@@ -23756,6 +23763,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "file_ops",
           "input_map": {
@@ -23793,6 +23801,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -23890,6 +23899,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "project_ops",
           "input_map": {
@@ -24057,6 +24067,7 @@
           "mission": "nothing was changed on the mission"
         },
         "terminal": false,
+        "status": "unresolved",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -24142,6 +24153,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_issue",
           "input_map": {
@@ -24188,6 +24200,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "interact",
           "input_map": {
@@ -24237,6 +24250,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "survey",
           "input_map": {
@@ -24273,6 +24287,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -24497,14 +24512,14 @@
         },
         "on_failed": {
           "to": "harvest_polish_findings",
-          "because": "the entry is booked as one that could not run, with the cause"
+          "because": "the entry is booked as one that could not run, with the cause",
+          "cause": "failure"
         },
         "publishes": [
           "polish_findings",
           "experience_summary",
           "triaged_findings",
-          "triage_failure",
-          "subflow_error"
+          "triage_failure"
         ],
         "may_publish": {
           "terminal_output": "no consumer used the product"
@@ -24537,15 +24552,15 @@
         "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
           "optional": [
             "polish_findings",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
-            "terminal_output"
+            "terminal_output",
+            "failure"
           ]
         },
         "params": {},
@@ -24801,6 +24816,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -24913,6 +24929,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "mission_control_integrated",
           "input_map": {
@@ -25243,6 +25260,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "design_and_plan",
           "input_map": {
@@ -25265,6 +25283,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "replan",
           "input_map": {
@@ -25367,6 +25386,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "build_contracts",
           "input_map": {
@@ -25400,6 +25420,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "create_content_batch",
           "input_map": {
@@ -25433,6 +25454,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_batch",
           "input_map": {
@@ -25466,6 +25488,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "file_ops",
           "input_map": {
@@ -25503,6 +25526,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -25600,6 +25624,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "project_ops",
           "input_map": {
@@ -25767,6 +25792,7 @@
           "mission": "nothing was changed on the mission"
         },
         "terminal": false,
+        "status": "unresolved",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -25852,6 +25878,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "diagnose_issue",
           "input_map": {
@@ -25898,6 +25925,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "interact",
           "input_map": {
@@ -25947,6 +25975,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "survey",
           "input_map": {
@@ -25983,6 +26012,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -26207,14 +26237,14 @@
         },
         "on_failed": {
           "to": "harvest_polish_findings",
-          "because": "the entry is booked as one that could not run, with the cause"
+          "because": "the entry is booked as one that could not run, with the cause",
+          "cause": "failure"
         },
         "publishes": [
           "polish_findings",
           "experience_summary",
           "triaged_findings",
-          "triage_failure",
-          "subflow_error"
+          "triage_failure"
         ],
         "may_publish": {
           "terminal_output": "no consumer used the product"
@@ -26247,15 +26277,15 @@
         "description": "Propose goals from the consumer's experience, or re-open theirs",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
           "optional": [
             "polish_findings",
             "experience_summary",
             "triaged_findings",
             "triage_failure",
-            "terminal_output"
+            "terminal_output",
+            "failure"
           ]
         },
         "params": {},
@@ -26511,6 +26541,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": {
             "$ref": "context.dispatch_config.flow"
@@ -26623,6 +26654,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "mission_control_swarm",
           "input_map": {
@@ -26893,6 +26925,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "fig_review",
           "input_map": {
@@ -26983,6 +27016,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "curate_paper",
           "input_map": {
@@ -27023,7 +27057,7 @@
               "transition": "completed"
             },
             {
-              "condition": "context.get('subflow_error', '') == '' and len(context.get('pending_curation') or []) > 0",
+              "condition": "result.status == 'rejected' and len(context.get('pending_curation') or []) > 0",
               "transition": "reopen_goal"
             },
             {
@@ -27034,11 +27068,11 @@
         },
         "on_failed": {
           "to": "gate_blocked",
-          "because": "a gate that broke, or failed with nothing left to curate, parks the mission"
+          "because": "a gate that could not run parks the mission, with the cause",
+          "cause": "failure"
         },
         "publishes": [
-          "pending_curation",
-          "subflow_error"
+          "pending_curation"
         ],
         "may_publish": {
           "gate_failure_reason": "the gate passed"
@@ -27059,10 +27093,10 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
           "optional": [
+            "failure",
             "gate_failure_reason"
           ]
         },
@@ -27125,6 +27159,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "curate_control",
           "input_map": {
@@ -27266,7 +27301,7 @@
         "config": {},
         "publishes": [],
         "terminal": true,
-        "status": "failed"
+        "status": "rejected"
       }
     },
     "entry": "check"
@@ -27401,6 +27436,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "curate_control",
           "input_map": {
@@ -27409,8 +27445,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -27425,6 +27460,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "curate_control",
           "input_map": {
@@ -27433,8 +27469,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -27509,6 +27544,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "curate_control",
           "input_map": {
@@ -27517,8 +27553,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -27533,6 +27568,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "curate_control",
           "input_map": {
@@ -27541,8 +27577,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -27785,6 +27820,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "extract_pdfs",
           "input_map": {
@@ -27825,7 +27861,7 @@
               "transition": "completed"
             },
             {
-              "condition": "context.get('subflow_error', '') == '' and len(context.get('pending_extractions') or []) > 0",
+              "condition": "result.status == 'rejected' and len(context.get('pending_extractions') or []) > 0",
               "transition": "reopen_goal"
             },
             {
@@ -27836,11 +27872,11 @@
         },
         "on_failed": {
           "to": "gate_blocked",
-          "because": "a gate that broke, or failed with nothing left to extract, parks the mission"
+          "because": "a gate that could not run parks the mission, with the cause",
+          "cause": "failure"
         },
         "publishes": [
-          "pending_extractions",
-          "subflow_error"
+          "pending_extractions"
         ],
         "terminal": false,
         "flow": "extract_gate",
@@ -27858,10 +27894,11 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
-          "optional": []
+          "optional": [
+            "failure"
+          ]
         },
         "params": {
           "gate": "extract_gate"
@@ -27922,6 +27959,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "extract_control",
           "input_map": {
@@ -28030,7 +28068,7 @@
         "config": {},
         "publishes": [],
         "terminal": true,
-        "status": "failed"
+        "status": "rejected"
       }
     },
     "entry": "check"
@@ -28103,6 +28141,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "extract_control",
           "input_map": {
@@ -28111,8 +28150,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -28127,6 +28165,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "extract_control",
           "input_map": {
@@ -28135,8 +28174,7 @@
             },
             "last_goal_id": {
               "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
+            }
           }
         }
       }
@@ -28351,6 +28389,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "ops_task",
           "input_map": {
@@ -28389,6 +28428,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "ops_control",
           "input_map": {
@@ -29690,13 +29730,13 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "ops_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -29711,13 +29751,13 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "in_progress",
         "tail_call": {
           "flow": "ops_control",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
-            },
-            "last_status": "in_progress"
+            }
           }
         }
       }
@@ -31275,13 +31315,13 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "success",
         "tail_call": {
           "flow": "research_control_v3",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
-            },
-            "last_status": "success"
+            }
           }
         }
       },
@@ -31571,6 +31611,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "dispatched",
         "tail_call": {
           "flow": "plan_research",
           "input_map": {
@@ -31618,6 +31659,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "waiting",
         "tail_call": {
           "flow": "research_control_v3",
           "input_map": {
@@ -31647,22 +31689,18 @@
               "transition": "completed"
             },
             {
-              "condition": "context.get('gate_results') == None",
-              "transition": "gate_blocked"
-            },
-            {
               "condition": "true",
               "transition": "harvest_findings"
             }
           ]
         },
         "on_failed": {
-          "to": "harvest_findings",
-          "because": "the gate's findings are filed, and a gate that left none parks the mission"
+          "to": "gate_blocked",
+          "because": "a gate that could not run parks the mission, with the cause",
+          "cause": "failure"
         },
         "publishes": [
-          "gate_results",
-          "subflow_error"
+          "gate_results"
         ],
         "terminal": false,
         "flow": "research_gate",
@@ -31711,10 +31749,10 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "subflow_error"
+            "mission"
           ],
           "optional": [
+            "failure",
             "gate_failure_reason"
           ]
         },
@@ -31754,6 +31792,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "research_control_v3",
           "input_map": {
@@ -32064,7 +32103,7 @@
         "config": {},
         "publishes": [],
         "terminal": true,
-        "status": "failed"
+        "status": "rejected"
       }
     },
     "entry": "load_mission"
@@ -32451,6 +32490,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "round_done",
         "tail_call": {
           "flow": "synth_control",
           "input_map": {
@@ -32487,6 +32527,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "idle",
         "tail_call": {
           "flow": "synth_control",
           "input_map": {

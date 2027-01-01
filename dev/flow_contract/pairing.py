@@ -58,9 +58,7 @@ def promised_returns(flows: dict) -> dict[tuple[str, str], dict[str, bool]]:
             space, _, path = spec["from"].partition(".")
             key = path.split(".")[0]
             for end, status, _, sure, _, _ in presence.flow(name).ends:
-                tail = flow["steps"][end].get("tail_call") or {}
-                said = (tail.get("input_map") or {}).get("last_status") or status
                 there = space == "input" or key in sure
                 ends = out.setdefault((name, ret), {})
-                ends[said] = ends.get(said, True) and there
+                ends[status] = ends.get(status, True) and there
     return out

@@ -126,7 +126,10 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     edit_summary = held("edit_summary", "")
     diagnosis = held("diagnosis", {})
     bail_reason = held("bail_reason", "")
-    edit_failure = str(held("edit_failure") or held("subflow_error") or "")
+    # Why the flow could not do its job, where the step before says so.
+    failure = held("failure", None)
+    too_large = failure is not None and failure.key == "too_large"
+    edit_failure = failure.message if failure and not too_large else ""
 
     # Build evidence string for inference
     evidence_parts = []
@@ -233,7 +236,8 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # error, and the sweep retests instead of diagnosing.
     # So is a play test whose terminal never started: nothing ran, so there is
     # no behaviour and no command result to judge.
-    terminal_failure = str(held("terminal_failure", "") or "").strip()
+    no_terminal = held("no_terminal", None)
+    terminal_failure = no_terminal.message if no_terminal else ""
     verdict_lost = (
         play_test
         and status == "failed"
@@ -365,15 +369,17 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # it alongside goal_met/summary from the evaluation JSON. Other flows
     # won't have it; default to empty string and propagate whatever's there.
     headline = held("headline", "") or ""
+    if too_large:
+        headline = failure.message
     if verdict_lost and terminal_failure:
         headline = "The terminal did not start; nothing was run"
     # acceptance_vetoed (operator, 2026-08-07): behaviour passed, replay check
     # failed. Published by reconcile_acceptance and read above; the sweep
     # reads it off the report to retest instead of diagnosing.
-    # Size-gate refusal (FIX_LIST tier_20260924 §11.4): rewrite's too_large
-    # terminal publishes it; nothing was written. Rides the report so the
-    # sweep can tell a refused dispatch from a failed edit.
-    edit_refused = bool(held("edit_refused", False))
+    # Size-gate refusal (FIX_LIST tier_20260924 §11.4): rewrite ended at
+    # too_large and nothing was written. Rides the report so the sweep can
+    # tell a refused dispatch from a failed edit.
+    edit_refused = too_large
     # Rejected conclusion (§20.2): the diagnosis named, again after being
     # told, a target the project does not hold. The refuted target rides the
     # report so the sweep can book the round as an attempt.

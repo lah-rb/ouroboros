@@ -48,12 +48,12 @@ extract_pdfs: #FlowDefinition & {
 		return_success: #StepDefinition & {
 			action:      "noop"
 			description: "Report batch results to extract_control"
+			status: "success"
 			tail_call: {
 				flow: "extract_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id"}
-					last_status:  "success"
 				}
 			}
 		}
@@ -61,12 +61,12 @@ extract_pdfs: #FlowDefinition & {
 		return_failed: #StepDefinition & {
 			action:      "noop"
 			description: "Report batch failure to extract_control"
+			status: "failed"
 			tail_call: {
 				flow: "extract_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id"}
-					last_status:  "failed"
 				}
 			}
 		}

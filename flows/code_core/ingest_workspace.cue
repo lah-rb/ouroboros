@@ -207,11 +207,11 @@ ingest_workspace: #FlowDefinition & {
 		handoff: #StepDefinition & {
 			action:      "noop"
 			description: "Architecture ingested — hand off to mission_control for repair"
+			status: "success"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {
 					mission_id:  {$ref: "input.mission_id"}
-					last_status: "success"
 				}
 			}
 		}

@@ -414,7 +414,7 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
         "note_failed_edit",
         "report_diagnosed",
     ]
-    assert result.tail_call["input_map"]["last_status"] == "diagnosed"
+    assert result.status == "diagnosed"
     report = result.context["directive_report"]
     assert (report["flow"], report["status"]) == ("diagnose_issue", "diagnosed")
 

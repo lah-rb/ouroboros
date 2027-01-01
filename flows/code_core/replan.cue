@@ -364,11 +364,11 @@ replan: #FlowDefinition & {
 		complete: #StepDefinition & {
 			action:      "noop"
 			description: "Directive decomposed — return to mission_control"
+			status: "success"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {
 					mission_id:  {$ref: "input.mission_id"}
-					last_status: "success"
 				}
 			}
 		}

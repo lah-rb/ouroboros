@@ -89,7 +89,7 @@ def _parent_running(child: str) -> FlowDefinition:
                     "rules": [
                         {
                             "condition": "result.status == 'failed' "
-                            "and 'child_boom' in result.error",
+                            "and 'child_boom' in result.failure.message",
                             "transition": "contained",
                         },
                         {"condition": "true", "transition": "not_contained"},
@@ -129,7 +129,7 @@ async def test_a_sub_flow_that_raises_is_a_failed_step_of_its_parent(
 ):
     """The containment boundary between nested flows (file_ops ->
     diagnose_issue -> escalate): a child that raises becomes the parent
-    step's result {"status": "failed", "error": ...}, and the parent routes
+    step's result {"status": "failed", "failure": ...}, and the parent routes
     on it. Re-raising would end the whole parent flow (and the mission
     cycle); a drifted result shape would send the parent down its default
     edge."""

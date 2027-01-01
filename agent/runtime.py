@@ -55,7 +55,6 @@ from agent.models import (
     StepInput,
     StepOutput,
     AMBIENT_CONTEXT_KEYS,
-    SUBFLOW_ERROR,
     action_type_for,
 )
 from agent.persistence.models import OperatorWarningTag
@@ -561,7 +560,13 @@ async def execute_flow(
                         flow=flow_def.flow, step=step_name, keys=missing
                     )
             else:
+                failure = step_output.failure.at(flow_def.flow, step_name)
+                step_output.failure = execution.failure = failure
                 step_output.result["failed"] = True
+                step_output.result["failure"] = failure.model_dump()
+            # What an earlier visit failed on does not stand.
+            for key in step_def.cause_keys():
+                execution.accumulator.pop(key, None)
 
             if watch is not None and (step_def.terminal or step_def.tail_call):
                 watch.ended(flow_def, step_name, step_output, {}, None)
@@ -573,7 +578,7 @@ async def execute_flow(
                     step_output,
                     step_start_time,
                     "terminal",
-                    step_def.status or "completed",
+                    step_def.status,
                 )
                 logger.info(
                     "Flow %r reached terminal step %r with status %r",
@@ -595,7 +600,8 @@ async def execute_flow(
                     result["_returns"] = structured_returns
 
                 return FlowResult(
-                    status=step_def.status or "completed",
+                    status=step_def.status,
+                    failure=_cause_of_ending(flow_def, step_name, execution),
                     result=result,
                     context=execution.accumulator,
                     steps_executed=execution.steps_executed,
@@ -634,7 +640,8 @@ async def execute_flow(
                     tail_flow_display,
                 )
                 return FlowResult(
-                    status=step_def.status or "tail_call",
+                    status=step_def.status,
+                    failure=_cause_of_ending(flow_def, step_name, execution),
                     result=step_output.result,
                     context=execution.accumulator,
                     steps_executed=execution.steps_executed,
@@ -679,17 +686,20 @@ async def execute_flow(
                     },
                 }
                 try:
-                    next_step = _next_step(step_def, step_output, facts)
+                    next_step, kept = _next_step(step_def, step_output, facts)
                 except ResolverError as e:
                     if step_output.failure is not None:
                         raise StepFailedError(
                             flow=flow_def.flow,
                             step=step_name,
-                            cause=step_output.failure.message,
+                            failure=step_output.failure,
                         ) from e
                     raise FlowRuntimeError(
                         f"Resolver failed for step {step_name!r}: {e}"
                     ) from e
+
+                if kept:
+                    execution.accumulator[kept] = step_output.failure
 
             # Validate the transition target exists
             if next_step not in flow_def.steps:
@@ -785,6 +795,19 @@ async def execute_flow(
     if (watch := _step_watch.get()) is not None:
         watch.broke(flow_def, execution.current_step, error)
     raise error
+
+
+def _cause_of_ending(
+    flow_def: FlowDefinition, step_name: str, execution: FlowExecution
+) -> Failure | None:
+    """Why the flow ends ``failed`` at this step: the last failure a step
+    reported, else what the ending says of itself. None on another ending."""
+    step_def = flow_def.steps[step_name]
+    if step_def.status != FAILED_STATUS:
+        return None
+    message = step_def.description or f"{flow_def.flow} ended at {step_name}"
+    told = Failure(kind="action", message=message).at(flow_def.flow, step_name)
+    return execution.failure or told
 
 
 async def _cleanup_orphaned_sessions(
@@ -938,14 +961,9 @@ async def _execute_subflow_action(
                 )
             )
         return StepOutput(
-            result={"status": FAILED_STATUS, "error": str(e)},
-            failure=Failure(kind="action", message=str(e) or type(e).__name__),
+            result={"status": FAILED_STATUS},
+            failure=_failure_of(e, target_flow_name),
             observations=f"Sub-flow {target_flow_name} failed: {e}",
-            context_updates=(
-                {SUBFLOW_ERROR: str(e) or type(e).__name__}
-                if SUBFLOW_ERROR in step_def.publishes
-                else {}
-            ),
         )
 
     # ── Trace: FlowReturn (success) ──────────────────────────
@@ -964,20 +982,14 @@ async def _execute_subflow_action(
     # Extract published context keys from sub-flow result
     context_updates: dict[str, Any] = {}
     for key in (*step_def.publishes, *step_def.may_publish):
-        if key == SUBFLOW_ERROR:
-            # It ran to its end: an earlier run's error must not stand.
-            context_updates[key] = ""
-        elif key in sub_result.context:
+        if key in sub_result.context:
             context_updates[key] = sub_result.context[key]
         elif key in sub_result.result:
             context_updates[key] = sub_result.result[key]
 
-    failure = None
-    if sub_result.status == FAILED_STATUS:
-        failure = Failure(kind="action", message=f"{target_flow_name} ended failed")
     return StepOutput(
-        result={"status": sub_result.status, **sub_result.result},
-        failure=failure,
+        result={**sub_result.result, "status": sub_result.status},
+        failure=sub_result.failure,
         observations=f"Sub-flow {target_flow_name}: {sub_result.status} "
         f"({len(sub_result.steps_executed)} steps)",
         context_updates=context_updates,
@@ -2360,24 +2372,42 @@ def _missing_menu_arg(
 
 def _next_step(
     step_def: StepDefinition, step_output: StepOutput, facts: dict[str, Any]
-) -> str:
-    """Where the resolver sends the flow. A failure is asked of the rules with a
-    condition of their own, then goes where ``on_failed`` says; the catch-all
-    never takes one.
+) -> tuple[str, str]:
+    """Where the resolver sends the flow, and the context key a failure is kept
+    under there ("" for none). A failure is asked of the rules with a condition
+    of their own, then goes where ``on_failed`` says; the catch-all never takes
+    one.
 
     Raises:
         ResolverError: no rule matched; for a failure, the flow fails too.
     """
-    rules = step_def.resolver.model_dump()
+    resolver = step_def.resolver.model_dump()
     if step_output.failure is None:
-        return resolve(resolver_def=rules, step_output=step_output, **facts)
-    rules["rules"] = [r for r in rules["rules"] if r["condition"] != CATCH_ALL]
+        return resolve(resolver_def=resolver, step_output=step_output, **facts), ""
+    own = [r for r in step_def.resolver.rules if r.condition != CATCH_ALL]
+    resolver["rules"] = [
+        {"condition": rule.condition, "transition": rule} for rule in own
+    ]
     try:
-        return resolve(resolver_def=rules, step_output=step_output, **facts)
+        taken = resolve(resolver_def=resolver, step_output=step_output, **facts)
     except ResolverError:
         if step_def.on_failed is None:
             raise
-        return step_def.on_failed.to
+        return step_def.on_failed.to, step_def.on_failed.cause
+    return taken.transition, taken.cause
+
+
+def _failure_of(error: Exception, flow: str) -> Failure:
+    """The cause of an exception that ended the sub-flow ``flow``: the one a
+    step stated, else what the exception tells."""
+    if isinstance(error, StepFailedError):
+        return error.failure
+    message = str(error) or type(error).__name__
+    if isinstance(error, ContractError):
+        where = {"flow": error.flow, "step": error.step, "key": error.key}
+        return Failure(kind="contract", message=message, **where)
+    limit = isinstance(error, MaxStepsExceeded)
+    return Failure(kind="limit" if limit else "action", message=message, flow=flow)
 
 
 def _resolve_turn_transition(

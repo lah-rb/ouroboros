@@ -80,13 +80,6 @@ AMBIENT_CONTEXT_KEYS: frozenset[str] = frozenset(
     {"session_injections", "inference_session_id"}
 )
 
-#: What a step that runs a sub-flow declares in ``publishes`` to hear why the
-#: child could not run: the error the child raised, "" when it ran to its end.
-#: A parent that reads a child's outputs declares it wherever their absence
-#: could be taken for an answer ("no issues", "no findings").
-SUBFLOW_ERROR = "subflow_error"
-
-
 #: The status of a flow that could not do its job. A step that ran one reports a
 #: failure, as it does for a sub-flow that raised.
 FAILED_STATUS = "failed"
@@ -152,6 +145,8 @@ class RuleCondition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     condition: str
     transition: str
+    # A context key the Failure is kept under, where the rule takes one.
+    cause: str = ""
 
 
 class ResolverDefinition(BaseModel):
@@ -477,6 +472,7 @@ class OnFailed(BaseModel):
     model_config = ConfigDict(extra="forbid")
     to: str
     because: str = Field(min_length=1)
+    cause: str = ""  # as on RuleCondition
 
 
 class StepDefinition(BaseModel):
@@ -508,6 +504,11 @@ class StepDefinition(BaseModel):
     # push_note rewrites to a mission op, traces stamp the branch).
     branches: list[BranchSpec] | None = None
     max_parallel: int = 3
+
+    def cause_keys(self) -> frozenset[str]:
+        """The context keys a Failure of this step is kept under."""
+        rules = self.resolver.rules if self.resolver else []
+        return frozenset({r.cause for r in (*rules, self.on_failed) if r} - {""})
 
     def context_keys(self) -> frozenset[str]:
         """Every context key the step may ask for: its ``context`` lists, what
@@ -544,9 +545,9 @@ class StepDefinition(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def terminal_requires_status(self) -> "StepDefinition":
-        if self.terminal and not self.status:
-            raise ValueError("Terminal steps must declare a 'status' value.")
+    def an_ending_has_a_status(self) -> "StepDefinition":
+        if (self.terminal or self.tail_call) and not self.status:
+            raise ValueError("An ending must declare a 'status' value.")
         return self
 
     @model_validator(mode="after")
@@ -741,11 +742,26 @@ class Failure(BaseModel):
     """Why a step could not do its job. ``kind``: ``contract`` (it was not
     given what it needs), ``no_answer`` (the model gave nothing usable),
     ``action`` (something it ran raised or was refused by the system),
-    ``limit`` (a budget ran out), ``refused`` (a guard refused the result)."""
+    ``limit`` (a budget ran out), ``refused`` (a guard refused the result).
 
-    model_config = ConfigDict(extra="forbid")
+    ``key`` names what was missing or refused where a rule asks for it. The
+    runtime adds the ``flow`` and ``step`` it happened in, and to ``via`` each
+    step it passed through on its way up."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["contract", "no_answer", "action", "limit", "refused"]
     message: str = Field(min_length=1)
+    key: str = ""
+    flow: str = ""
+    step: str = ""
+    via: tuple[str, ...] = ()
+
+    def at(self, flow: str, step: str) -> "Failure":
+        """The failure as ``step`` reports it: where it happened, or one step
+        further up."""
+        if not self.flow:
+            return self.model_copy(update={"flow": flow, "step": step})
+        return self.model_copy(update={"via": (*self.via, f"{flow}.{step}")})
 
 
 class StepOutput(BaseModel):
@@ -765,6 +781,7 @@ class StepOutput(BaseModel):
         kind: str,
         message: str,
         *,
+        key: str = "",
         result: dict[str, Any] | None = None,
         context_updates: dict[str, Any] | None = None,
     ) -> "StepOutput":
@@ -774,7 +791,7 @@ class StepOutput(BaseModel):
             result=result or {},
             observations=message,
             context_updates=context_updates or {},
-            failure=Failure(kind=kind, message=message),
+            failure=Failure(kind=kind, message=message, key=key),
         )
 
 
@@ -785,6 +802,8 @@ class FlowResult(BaseModel):
     steps_executed: list[str] = Field(default_factory=list)
     observations: list[str] = Field(default_factory=list)
     tail_call: dict[str, Any] | None = None
+    # Why the flow ended `failed`; None on any other ending.
+    failure: Failure | None = None
     # What building the flow's own projections took, before its first step.
     projection_ms: float = 0.0
 
@@ -797,3 +816,4 @@ class FlowExecution(BaseModel):
     step_count: int = 0
     max_steps: int = 100
     observations: list[str] = Field(default_factory=list)
+    failure: Failure | None = None  # the last one a step reported

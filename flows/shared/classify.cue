@@ -239,6 +239,7 @@ classify: #FlowDefinition & {
 		handoff_code_core: #StepDefinition & {
 			action:      "noop"
 			description: "Routed code_core — ingest the workspace, then mission_control"
+			status: "routed"
 			tail_call: {
 				flow: "ingest_workspace"
 				input_map: {mission_id: {$ref: "input.mission_id"}}
@@ -248,6 +249,7 @@ classify: #FlowDefinition & {
 		handoff_ops: #StepDefinition & {
 			action:      "noop"
 			description: "Routed ops — enter the ops controller"
+			status: "routed"
 			tail_call: {
 				flow: "ops_control"
 				input_map: {mission_id: {$ref: "input.mission_id"}}

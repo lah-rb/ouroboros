@@ -49,12 +49,12 @@ fig_review: #FlowDefinition & {
 		return_success: #StepDefinition & {
 			action:      "noop"
 			description: "Report batch results to curate_control"
+			status: "success"
 			tail_call: {
 				flow: "curate_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id"}
-					last_status:  "success"
 				}
 			}
 		}
@@ -62,12 +62,12 @@ fig_review: #FlowDefinition & {
 		return_failed: #StepDefinition & {
 			action:      "noop"
 			description: "Report batch failure to curate_control"
+			status: "failed"
 			tail_call: {
 				flow: "curate_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id"}
-					last_status:  "failed"
 				}
 			}
 		}

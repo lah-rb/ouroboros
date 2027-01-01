@@ -138,7 +138,7 @@ def _run(flow: str, reply: str, path: str, content: str, **inputs):
 def test_a_rewrite_never_puts_prose_or_nothing_over_a_file(reply, cause, path, content):
     result, after = _run("rewrite", reply, path, content)
     assert after == content and result.status == "failed"
-    assert cause in result.context["edit_failure"]
+    assert cause in result.failure.message
 
 
 def test_a_package_marker_may_be_empty_but_not_prose():
@@ -146,7 +146,7 @@ def test_a_package_marker_may_be_empty_but_not_prose():
     result, _ = _run("create", EMPTY, path, "")
     assert result.status == "success" and result.context["files_changed"] == [path]
     result, after = _run("create", PROSE, path, "")
-    assert after == "" and result.context["edit_failure"] == NO_FILE
+    assert after == "" and result.failure.message == NO_FILE
 
 
 def test_an_empty_block_never_empties_a_file_that_may_be_empty():
@@ -161,12 +161,15 @@ def test_an_empty_block_never_empties_a_file_that_may_be_empty():
 )
 @pytest.mark.parametrize(
     "flow, symbol, said",
-    [("patch", "a", "edit_summary"), ("add_symbol", "c", "edit_failure")],
+    [
+        ("patch", "a", lambda r: r.context["edit_summary"]),
+        ("add_symbol", "c", lambda r: r.failure.message),
+    ],
 )
 def test_a_symbol_edit_never_splices_prose_or_nothing(flow, symbol, said, reply, cause):
     result, after = _run(flow, reply, "m.py", TWO, target_symbol=symbol)
     assert after == TWO
-    assert cause in result.context[said]
+    assert cause in said(result)
 
 
 def test_a_module_edit_never_puts_prose_or_nothing_in_the_file():

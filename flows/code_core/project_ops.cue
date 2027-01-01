@@ -378,13 +378,14 @@ project_ops: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "escalate_env", cause: "no_terminal"},
 					// all_passed lives in context (via publishes), not in
 					// result (sub-flow returns nest under result._returns).
 					{condition: "context.get('all_passed') == true", transition: "verify_env"},
 					{condition: "true", transition: "escalate_env"},
 				]
 			}
-			publishes: ["all_passed", "terminal_output", "terminal_failure"]
+			publishes: ["all_passed", "terminal_output"]
 		}
 
 		// ── Verify the install actually landed ──────────────────────
@@ -444,10 +445,10 @@ project_ops: #FlowDefinition & {
 			flow:        "escalate"
 			context: {
 				required: ["install_commands"]
-				optional: ["terminal_output", "terminal_failure"]
+				optional: ["terminal_output", "no_terminal"]
 			}
 			input_map: {
-				failure_evidence:  {$ref: "context.terminal_output", fallback: [{$ref: "context.terminal_failure"}, "The dependency install commands failed."]}
+				failure_evidence:  {$ref: "context.terminal_output", fallback: [{$ref: "context.no_terminal.message"}, "The dependency install commands failed."]}
 				expected_outcome:  "The project's declared dependencies are installed and importable by the interpreter that runs the program."
 				invoking_flow:     "project_ops"
 			}
@@ -574,13 +575,13 @@ project_ops: #FlowDefinition & {
 				required: ["directive_report"]
 				optional: ["files_changed"]
 			}
-			tail_call: input_map: last_status: "success"
+			status: "success"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Setup failed"
 			context: required: ["directive_report"]
-			tail_call: input_map: last_status: "failed"
+			status: "failed"
 		}
 	}
 

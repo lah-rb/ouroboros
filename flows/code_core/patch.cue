@@ -387,9 +387,23 @@ patch: #FlowDefinition & {
 					"dropped_rewrites",
 				]
 			}
-			terminal: true
-			status:   "success"
+			on_failed: {
+				to:      "nothing_changed"
+				because: "no file was written, and the ending gives the summary of the walk"
+			}
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "done"}]
+			}
 			publishes: ["files_changed", "edit_summary"]
+		}
+
+		done: #StepDefinition & _templates.terminal_success & {
+			description: "At least one file was written"
+		}
+
+		nothing_changed: #StepDefinition & _templates.terminal_failure & {
+			description: "The walk ended and no file was written"
 		}
 
 		// Bail path: the rare case where begin_rewrite can't locate
@@ -439,7 +453,6 @@ patch: #FlowDefinition & {
 			context: {
 				required: ["edit_session_id", "bail_reason"]
 			}
-			params: return_status: "bail"
 			terminal: true
 			status:   "bail"
 			publishes: ["edit_summary"]

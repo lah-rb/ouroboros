@@ -61,7 +61,7 @@ def test_ingest_workspace_hands_off_to_mission_control():
     # the director, where the pending_directive drives replan/repair.
     handoff = steps["handoff"]
     assert handoff["tail_call"]["flow"] == "mission_control"
-    assert handoff["tail_call"]["input_map"]["last_status"] == "success"
+    assert handoff["status"] == "success"
     # No greenfield goal derivation in this flow.
     assert "derive_goals" not in steps
     assert all(s.get("action") != "derive_project_goals" for s in steps.values())

@@ -23,7 +23,7 @@ import pytest
 
 from agent.actions.reporting_actions import action_compile_directive_report
 from agent.effects.mock import MockEffects
-from agent.models import FlowMeta, StepInput
+from agent.models import Failure, FlowMeta, StepInput
 
 # The exact shape run_checks publishes: a list of check dicts, each carrying the
 # captured stderr/stdout for that check (pipeline_actions.run_checks).
@@ -113,14 +113,15 @@ async def test_no_output_anywhere_stays_empty():
     "refused", [True, False], ids=["size-gate-refusal", "ordinary-failure"]
 )
 async def test_a_size_gate_refusal_rides_the_report(refused):
-    """FIX_LIST tier_20260924 §11.4. rewrite's too_large terminal publishes
-    edit_refused; the report must carry it so the sweep can tell a refused
+    """FIX_LIST tier_20260924 §11.4. rewrite ends at too_large; the report must carry it so the sweep can tell a refused
     dispatch (nothing written, not an attempt) from a failed edit."""
-    ctx = {"headline": "engine.py is too large (50KB) for a whole-file rewrite"}
-    if refused:
-        ctx["edit_refused"] = True
+    said = "engine.py is too large (50KB) for a whole-file rewrite"
+    key = "too_large" if refused else ""
+    ctx = {"failure": Failure(kind="limit", message=said, key=key)}
     out = await action_compile_directive_report(
         _step_input(MockEffects(), "file_ops", "failed", **ctx)
     )
     report = out.context_updates["directive_report"]
     assert report["edit_refused"] is refused
+    assert report["headline"] == (said if refused else "")
+    assert ("Nothing was written" in report["summary"]) is not refused

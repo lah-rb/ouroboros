@@ -832,14 +832,14 @@ diagnose_issue: #FlowDefinition & {
 			description: "Diagnosis complete — fix task created"
 			context: required: ["directive_report"]
 			status: "diagnosed"
-			tail_call: input_map: last_status: "diagnosed"
+			status: "diagnosed"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis failed"
 			context: required: ["directive_report"]
 			status: "failed"
-			tail_call: input_map: last_status: "failed"
+			status: "failed"
 		}
 	}
 

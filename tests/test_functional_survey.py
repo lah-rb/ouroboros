@@ -793,7 +793,7 @@ async def test_a_played_survey_books_what_it_confirmed_and_returns():
         "flush_transient_booked",
         "report_booked",
     ]
-    assert (flow, returned["last_status"], returned["last_goal_id"]) == (
+    assert (flow, result.status, returned["last_goal_id"]) == (
         "mission_control",
         "success",
         "",
@@ -873,7 +873,7 @@ async def test_the_repair_derivation_runs_once_and_the_goal_is_booked_either_way
     assert booked["g1"].status == "complete"
     assert booked["g1"].acceptance_checks == []
     assert booked["g1"].acceptance_derive_attempts == 2
-    assert returned["last_status"] == "success"
+    assert result.status == "success"
     # The fifth reply was never asked for.
     assert fx._inference_index == len(_PLAYED) + 3
 
@@ -937,9 +937,9 @@ async def test_every_give_up_books_nothing_closes_the_session_and_returns(case):
     assert steps[steps.index(turned_back_at) + 1] == "end_session_gave_up", case
     assert steps[-3:] == ["end_session_gave_up", "flush_transient_gave_up", "gave_up"]
     assert not {"derive_checks", "store_checks", "book_results"} & set(steps)
-    assert (flow, returned["last_status"], returned["last_goal_id"]) == (
+    assert (flow, result.status, returned["last_goal_id"]) == (
         "mission_control",
-        "failed",
+        "unconfirmed",
         "",
     )
     m = fx._state["mission"]

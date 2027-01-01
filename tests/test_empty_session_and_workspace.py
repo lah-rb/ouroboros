@@ -24,7 +24,7 @@ from agent.effects.protocol import CommandResult
 from agent.errors import MissingContextError
 from agent.formatters import format_project_listing
 from agent.loader import load_compiled
-from agent.models import FlowMeta, StepInput
+from agent.models import Failure, FlowMeta, StepInput
 from agent.paths import flows_dir
 from agent.persistence.models import (
     ArchitectureState,
@@ -130,7 +130,7 @@ def test_a_session_of_no_turns_is_not_judged():
         "compile_report_failure",
         "report_with_issues",
     ]
-    assert result.tail_call["input_map"]["last_status"] == "failed"
+    assert result.status == "rejected"
     report = DirectiveReport(**result.context["directive_report"])
     assert (report.status, report.no_turns, report.verdict_lost) == (
         "failed",
@@ -170,7 +170,7 @@ def test_a_session_that_raised_is_named_as_the_cause():
     out = asyncio.run(
         action_note_empty_session(
             StepInput(
-                context={"subflow_error": "seat lost"},
+                context={"failure": Failure(kind="action", message="seat lost")},
                 meta=FlowMeta(flow_name="interact", step_id="note_empty_session"),
             )
         )

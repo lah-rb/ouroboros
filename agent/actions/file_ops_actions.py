@@ -808,7 +808,6 @@ async def action_name_edit_failure(step_input: StepInput) -> StepOutput:
 
     Context optional: edit_failure, inference_error, inference_truncated,
         inference_tokens_generated.
-    Publishes: edit_failure.
     """
     ctx = step_input.context
     refused = error = cut = ""
@@ -828,11 +827,11 @@ async def action_name_edit_failure(step_input: StepInput) -> StepOutput:
         cause = f"the generation failed: {error}"
     else:
         cause = cut or "the model gave no answer"
-    return StepOutput(
-        result={"written": False},
-        observations=f"Nothing was written: {cause}",
-        context_updates={"edit_failure": cause},
+    out = StepOutput.failed(
+        "refused" if refused else "no_answer", cause, result={"written": False}
     )
+    out.observations = f"Nothing was written: {cause}"
+    return out
 
 
 async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:

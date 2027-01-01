@@ -69,7 +69,7 @@ import "list"
 //   ]}
 //
 //   // Literal value — no ref needed
-//   last_status: "success"
+//   mode: "completion"
 
 #Ref: {
 	"$ref": string & =~"^(input|context|meta)\\." // Dotted path into namespace
@@ -103,6 +103,10 @@ import "list"
 #RuleCondition: {
 	condition:  string // Python expression evaluated in restricted namespace
 	transition: string // Target step name (validated by Python linter)
+	// Where the rule takes a failure: the context key it is kept under (a
+	// Failure, agent/models.py), for the steps it leads to. Gone again once
+	// this step runs anew.
+	cause?: string & =~"^[a-z][a-z0-9_]*$"
 }
 
 // The one resolver type: ordered rules, the first true condition wins
@@ -121,6 +125,7 @@ import "list"
 #OnFailed: {
 	to:      string & =~"^[a-z][a-z0-9_]*$"
 	because: string & !=""
+	cause?:  string & =~"^[a-z][a-z0-9_]*$" // as on #RuleCondition
 }
 
 // ── Context Requirements ────────────────────────────────────────────
@@ -356,9 +361,13 @@ import "list"
 	// (turn.cue). In one list or the other, never in both.
 	may_publish?: {[string]: string & !=""}
 
-	// Terminal step config
+	// A flow ends at a terminal step or at a tail call, and says how: the
+	// status. "failed" means only that the flow could not do its job, and the
+	// runtime gives it a cause; a verdict ("rejected", "blocked") has a name
+	// of its own. What takes `last_status` gets the status of the flow that
+	// called it.
 	terminal: bool | *false
-	status?:  string
+	status?:  string & !=""
 
 	// Tail call — chains to another flow without nesting
 	tail_call?: #TailCall
@@ -380,8 +389,11 @@ import "list"
 
 	// ── Cross-field constraints ──────────────────────────────────
 
-	// Terminal steps must declare a status
+	// Every ending declares a status
 	if terminal == true {
+		status: string
+	}
+	if tail_call != _|_ {
 		status: string
 	}
 

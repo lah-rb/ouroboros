@@ -494,11 +494,11 @@ design_and_plan: #FlowDefinition & {
 		complete: #StepDefinition & {
 			action:      "noop"
 			description: "Architecture designed, goals derived"
+			status: "success"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {
 					mission_id:  {$ref: "input.mission_id"}
-					last_status: "success"
 				}
 			}
 		}

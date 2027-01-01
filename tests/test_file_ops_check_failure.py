@@ -199,5 +199,5 @@ def test_a_failed_check_runs_one_diagnosis_and_hands_its_report_on(results):
         "note_failed_edit",
         "report_diagnosed",
     ]
-    assert result.tail_call["input_map"]["last_status"] == "diagnosed"
+    assert result.status == "diagnosed"
     assert fx.call_count("run_inference") == 0

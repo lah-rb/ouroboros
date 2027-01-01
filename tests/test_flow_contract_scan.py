@@ -272,11 +272,11 @@ def test_a_served_run_is_read_against_what_its_steps_declare():
 
 def test_a_return_is_promised_for_the_endings_that_always_have_it():
     """Over two shipped flows: the tester's transcript is there however the
-    session ends, and a refused rewrite says so only where it failed."""
+    session ends, and an edit's summary only where the edit was made."""
     flows = json.loads(Path(compiled_flows_path()).read_text())
     promised = pairing.promised_returns(flows)
     assert all(promised["run_session", "terminal_output"].values())
-    assert promised["rewrite", "edit_refused"]["success"] is False
+    assert promised["add_symbol", "edit_summary"] == {"success": True, "failed": False}
 
 
 # ── records held in something else ────────────────────────────────────

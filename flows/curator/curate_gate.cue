@@ -74,7 +74,7 @@ curate_gate: #FlowDefinition & {
 			action:      "noop"
 			description: "Papers pending (the controller reopens) or corpus inconsistent (it parks)"
 			terminal:    true
-			status:      "failed"
+			status:      "rejected"
 		}
 	}
 

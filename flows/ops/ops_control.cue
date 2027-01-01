@@ -115,6 +115,7 @@ ops_control: #FlowDefinition & {
 			action:      "noop"
 			description: "Run one work cycle (charter → run_session → check → judge)"
 			context: required: ["mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "ops_task"
 				input_map: {

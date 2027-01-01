@@ -260,7 +260,7 @@ async def test_finalize_closes_session_without_writing():
             },
         )
     )
-    assert out.result["status"] == "success"
+    assert out.failure is None
     assert effects.call_count("write_file") == 0
     assert effects.call_count("end_inference_session") == 1
     summary = out.context_updates["edit_summary"]
@@ -276,7 +276,7 @@ async def test_finalize_failed_when_nothing_changed():
     out = await action_finalize_edit_session(
         _si(effects=effects, context={"edit_session_id": session_id})
     )
-    assert out.result["status"] == "failed"
+    assert out.failure.message == "No changes applied"
     assert out.context_updates["edit_summary"] == "No changes applied"
 
 

@@ -534,7 +534,7 @@ survey: #FlowDefinition & {
 		report_booked: #StepDefinition & _templates.return_to_director & {
 			_goal_id:    ""
 			description: "Survey booked — the one-by-one sweep takes the rest"
-			tail_call: input_map: last_status: "success"
+			status: "success"
 		}
 
 		// ── Give up: book nothing, close, return ──────────────────────
@@ -552,7 +552,7 @@ survey: #FlowDefinition & {
 		gave_up: #StepDefinition & _templates.return_to_director & {
 			_goal_id:    ""
 			description: "Survey gave up — the one-by-one sweep tests every goal"
-			tail_call: input_map: last_status: "failed"
+			status: "unconfirmed"
 		}
 	}
 

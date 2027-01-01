@@ -1025,14 +1025,14 @@ async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
     further, and tell the operator why.
 
     Two cases end here: the completion gate could not run (its sub-flow
-    raised: ``subflow_error``), and what is left is no work of this mission's
+    gave a ``failure``), and what is left is no work of this mission's
     (``gate_failure_reason``: a corpus that cannot be built, a failed verdict
     that names no issue, papers that wait on a lane it does not run). Neither is a pass, so the mission is never
     finalized; neither is work, so no goal is reopened. The cause goes out as
     an ERROR in the log and a mission note `mission status` lists under
     "Warnings". `mission resume` runs the gate again.
 
-    Context: mission; optional subflow_error, gate_failure_reason.
+    Context: mission; optional failure, gate_failure_reason.
     Params: gate (the gate flow, or the sweep, that says so).
     """
     from agent.persistence.models import PARKED_NOTE, NoteRecord
@@ -1040,16 +1040,13 @@ async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     mission = step_input.context["mission"]
     gate = str(step_input.params["gate"])
-    raised, reason = (
-        (
-            str(step_input.context.get(key) or "").strip()
-            if step_input.declares(key)
-            else ""
-        )
-        for key in ("subflow_error", "gate_failure_reason")
+    failure, reason = (
+        step_input.context.get(key) if step_input.declares(key) else None
+        for key in ("failure", "gate_failure_reason")
     )
-    if raised:
-        message = f"{gate} could not run: {raised}"
+    reason = str(reason or "").strip()
+    if failure:
+        message = f"{gate} could not run: {failure.message}"
     else:
         message = f"{gate}: {reason or 'it gave no verdict and no reason'}"
     logger.error("mission parked: %s", message)

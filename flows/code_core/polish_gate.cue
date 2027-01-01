@@ -173,11 +173,11 @@ polish_gate: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					// Nobody used the product: there is no one to question.
-					{condition: "context.get('terminal_failure', '') != ''", transition: "no_terminal"},
+					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "no_terminal", cause: "no_terminal"},
 					{condition: "true", transition: "prepare_questionnaire"},
 				]
 			}
-			publishes: ["terminal_output", "inference_session_id", "terminal_failure"]
+			publishes: ["terminal_output", "inference_session_id"]
 		}
 
 		// ── The questionnaire, one question per turn ──────────────
@@ -497,13 +497,12 @@ polish_gate: #FlowDefinition & {
 		// No product to use, no usable brief, or no terminal to use it in. The
 		// caller books the entry either way — an entry that could not run is
 		// still an entry spent, and re-entering on the same broken state would
-		// spend the whole budget on it. triage_failure carries the cause, so
+		// spend the whole budget on it. The failure carries the cause, so
 		// the harvest never reads it as a consumer who wanted nothing changed.
 		_entry_not_run: {
 			action:      "polish_entry_not_run"
 			terminal:    true
 			status:      "failed"
-			publishes: ["triage_failure"]
 			...
 		}
 		no_product: #StepDefinition & _entry_not_run & {
@@ -516,8 +515,8 @@ polish_gate: #FlowDefinition & {
 		}
 		no_terminal: #StepDefinition & _entry_not_run & {
 			description: "The consumer's terminal did not start"
-			context: required: ["terminal_failure"]
-			params: cause: {$ref: "context.terminal_failure"}
+			context: required: ["no_terminal"]
+			params: cause: {$ref: "context.no_terminal.message"}
 		}
 	}
 

@@ -205,15 +205,18 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
 async def action_polish_entry_not_run(step_input: StepInput) -> StepOutput:
     """End a polish entry in which no consumer used the product, saying why.
 
-    Params: cause.  Publishes: triage_failure (the harvest books the entry,
-    files nothing and tells the operator).
+    Params: cause. The harvest books the entry, files nothing and tells the
+    operator.
     """
     cause = str(step_input.params["cause"])
-    return StepOutput(
+    out = StepOutput.failed(
+        "action",
+        f"the entry did not run: {cause}",
+        key="not_run",
         result={"ran": False},
-        observations=f"Polish entry not run: {cause}",
-        context_updates={"triage_failure": f"the entry did not run: {cause}"},
     )
+    out.observations = f"Polish entry not run: {cause}"
+    return out
 
 
 # ── questionnaire queue ───────────────────────────────────────────────
@@ -404,11 +407,14 @@ async def action_harvest_polish_findings(step_input: StepInput) -> StepOutput:
     if not mission:
         return StepOutput(result={"done": True}, observations="No mission")
 
-    raised = str(step_input.context.get("subflow_error") or "").strip()
-    if raised:
-        # No key of the gate's arrived: nothing is known of what the consumer
-        # wanted, which is not "no changes".
-        return _triage_failed(mission, f"the gate could not finish: {raised}", [])
+    broke = step_input.context.get("failure")
+    if broke:
+        # Nothing is known of what the consumer wanted, which is not "no
+        # changes".
+        why = broke.message
+        if broke.key != "not_run":
+            why = f"the gate could not finish: {why}"
+        return _triage_failed(mission, why, [])
 
     triaged = step_input.context.get("triaged_findings")
     failure = str(step_input.context.get("triage_failure") or "").strip()

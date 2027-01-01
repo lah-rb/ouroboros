@@ -121,6 +121,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "nothing was written, and the report says so with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -129,7 +130,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_failure", "subflow_error"]
+			publishes: ["files_changed"]
 		}
 
 		// ── Modify path (file exists) — read, extract, route ─────
@@ -521,6 +522,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "nothing was written, and the report says so with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -529,10 +531,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "needed_imports", "subflow_error"]
-			may_publish: {
-				edit_failure: "the symbol was inserted"
-			}
+			publishes: ["files_changed", "edit_summary", "needed_imports"]
 		}
 
 		// ── An import a symbol edit asked for ─────────────────────
@@ -661,6 +660,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "nothing was written, and the report says so with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -669,11 +669,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_failure", "subflow_error"]
-			may_publish: {
-				headline: "the file was written"
-				edit_refused: "the file was written"
-			}
+			publishes: ["files_changed"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -936,9 +932,8 @@ file_ops: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed file operation for goal report"
-			// edit_failure / subflow_error: why nothing was written, or the
-			// write flow's own crash. The report says it as it is.
-			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline", "edit_refused", "edit_failure", "subflow_error"]
+			// failure: why nothing was written. The report says it as it is.
+			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline", "failure"]
 			params: {
 				flow_name: "file_ops"
 				status:    "failed"
@@ -965,7 +960,7 @@ file_ops: #FlowDefinition & {
 				required: ["directive_report"]
 				optional: ["files_changed", "edit_summary"]
 			}
-			tail_call: input_map: last_status: "success"
+			status: "success"
 		}
 
 		report_failure: #StepDefinition & _templates.return_to_director & {
@@ -974,13 +969,13 @@ file_ops: #FlowDefinition & {
 				required: ["directive_report"]
 				optional: ["validation_results"]
 			}
-			tail_call: input_map: last_status: "failed"
+			status: "failed"
 		}
 
 		report_diagnosed: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis complete — its report goes to the goal"
 			context: required: ["directive_report"]
-			tail_call: input_map: last_status: "diagnosed"
+			status: "diagnosed"
 		}
 
 		compile_report_bail: #StepDefinition & {
@@ -1023,12 +1018,12 @@ file_ops: #FlowDefinition & {
 				]
 				source_flow: "file_ops"
 			}
+			status: "bail"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id", default: ""}
-					last_status:  "failed"
 				}
 			}
 		}

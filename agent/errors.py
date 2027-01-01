@@ -13,6 +13,11 @@ boundaries in the execution pipeline.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.models import Failure
+
 
 class FlowRuntimeError(Exception):
     """Raised when the flow execution pipeline encounters an unrecoverable error.
@@ -169,11 +174,12 @@ class MissingInputError(ContractError):
 
 
 class StepFailedError(FlowRuntimeError):
-    """A step reported a failure (``StepOutput.failure``) and no rule of its
-    resolver takes it."""
+    """A step reported a failure (``StepOutput.failure``, kept as ``failure``)
+    and no rule of its resolver takes it."""
 
-    def __init__(self, *, flow: str, step: str, cause: str) -> None:
-        super().__init__(f"Flow {flow!r}, step {step!r} failed: {cause}")
+    def __init__(self, *, flow: str, step: str, failure: Failure) -> None:
+        self.failure = failure
+        super().__init__(f"Flow {flow!r}, step {step!r} failed: {failure.message}")
 
 
 class ProjectionError(FlowRuntimeError):

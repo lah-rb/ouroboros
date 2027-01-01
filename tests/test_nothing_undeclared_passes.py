@@ -541,12 +541,13 @@ class _Mission:
         control["steps"] = {
             "act": {
                 "action": "noop",
+                "status": "sent",
                 "tail_call": {"flow": "dig", "input_map": {"goal_id": "g"}},
             }
         }
         back = {
             "flow": "mission_control",
-            "input_map": {"mission_id": self.mission.id, "last_status": "success"},
+            "input_map": {"mission_id": self.mission.id},
         }
         ask = {"action": "act", "resolver": _rule("back")}
         sieve = {**_flow({}), "flow": "sieve"}
@@ -562,7 +563,7 @@ class _Mission:
                 if nested
                 else ask
             ),
-            "back": {"action": "noop", "tail_call": back},
+            "back": {"action": "noop", "status": "success", "tail_call": back},
         }
         flows = {
             f["flow"]: FlowDefinition.model_validate(f) for f in (control, dig, sieve)

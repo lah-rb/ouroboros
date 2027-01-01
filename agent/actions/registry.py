@@ -165,8 +165,8 @@ async def action_flag_rewrite_too_large(step_input: StepInput) -> StepOutput:
     """Terminal for rewrite's size gate: the target is too large for a
     whole-file regeneration (the prompt would overflow the context window —
     engine.py at 40KB built a 39k-token prompt against a 32k window, burning
-    the round). Publishes a headline that rides the failed report into the
-    next diagnose seed, steering it to name a SYMBOL-scoped target (patch
+    the round). The failure's message becomes the failed report's headline and
+    rides into the next diagnose seed, steering it to name a SYMBOL-scoped target (patch
     works at any file size)."""
     tf = step_input.context.get("target_file") or {}
     path = tf.get("path", "the target") if isinstance(tf, dict) else "the target"
@@ -177,13 +177,11 @@ async def action_flag_rewrite_too_large(step_input: StepInput) -> StepOutput:
         f"specific function/method in target_symbol"
     )
     logger.warning("rewrite size gate: %s", headline)
-    return StepOutput(
-        result={"too_large": True},
-        observations=headline,
-        # edit_refused rides the failed report (DirectiveReport.edit_refused):
-        # nothing was written, so the sweep must not book an attempt or seed
-        # the next diagnosis from this refusal (FIX_LIST tier_20260924 §11.4).
-        context_updates={"headline": headline, "edit_refused": True},
+    # The key marks the failed report (DirectiveReport.edit_refused): nothing
+    # was written, so the sweep must not book an attempt or seed the next
+    # diagnosis from this refusal (FIX_LIST tier_20260924 §11.4).
+    return StepOutput.failed(
+        "limit", headline, key="too_large", result={"too_large": True}
     )
 
 

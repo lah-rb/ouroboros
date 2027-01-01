@@ -50,7 +50,6 @@ run_session: #FlowDefinition & {
 	returns: {
 		terminal_output:      {type: "string", from: "context.terminal_output",      optional: true}
 		// Why the terminal did not start: nothing was played, nothing to judge.
-		terminal_failure: {type: "string", from: "context.terminal_failure", optional: true}
 		inference_session_id: {type: "string", from: "context.inference_session_id",  optional: true}
 		// The session's actual interactive launch command (captured by
 		// send_interaction; the close question names it as the command that
@@ -90,7 +89,7 @@ run_session: #FlowDefinition & {
 					{condition: "true", transition: "close_failure"},
 				]
 			}
-			publishes: ["mcp_connection_id", "mcp_session_id", "inference_session_id", "session_history", "terminal_failure"]
+			publishes: ["mcp_connection_id", "mcp_session_id", "inference_session_id", "session_history"]
 		}
 
 		plan_interaction: #StepDefinition & {

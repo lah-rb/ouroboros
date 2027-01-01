@@ -137,6 +137,7 @@ curate_control: #FlowDefinition & {
 			action:      "noop"
 			description: "Run the fig-review sidecar over the batch"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "fig_review"
 				input_map: {
@@ -178,6 +179,7 @@ curate_control: #FlowDefinition & {
 			action:      "noop"
 			description: "Review + pack one paper in a session lifecycle"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "curate_paper"
 				input_map: {
@@ -203,18 +205,19 @@ curate_control: #FlowDefinition & {
 			}
 			on_failed: {
 				to:      "gate_blocked"
-				because: "a gate that broke, or failed with nothing left to curate, parks the mission"
+				because: "a gate that could not run parks the mission, with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					{condition: "result.status == 'success'", transition: "completed"},
 					// Work to reopen only where the gate names a paper owed it.
-					{condition: "context.get('subflow_error', '') == '' and len(context.get('pending_curation') or []) > 0", transition: "reopen_goal"},
+					{condition: "result.status == 'rejected' and len(context.get('pending_curation') or []) > 0", transition: "reopen_goal"},
 					{condition: "true", transition: "gate_blocked"},
 				]
 			}
-			publishes: ["pending_curation", "subflow_error"]
+			publishes: ["pending_curation"]
 			may_publish: {
 				gate_failure_reason: "the gate passed"
 			}
@@ -222,8 +225,8 @@ curate_control: #FlowDefinition & {
 
 		gate_blocked: #StepDefinition & _templates.gate_blocked & {
 			params: gate: "curate_gate"
-			_requires: ["mission", "subflow_error"]
-			context: optional: ["gate_failure_reason"]
+			_requires: ["mission"]
+			context: optional: ["failure", "gate_failure_reason"]
 		}
 
 		reopen_goal: #StepDefinition & {

@@ -239,7 +239,7 @@ async def test_measuring_a_fitted_section_does_not_fail_it():
 @pytest.mark.usefixtures("real_schema_registry")
 def test_an_absence_inside_a_write_flow_is_the_cause_its_goal_is_told():
     """create fails inside file_ops for want of the objective: the sub-flow's
-    failure, and file_ops' report names the section (subflow_error)."""
+    failure, and file_ops' report names the section."""
     from agent.actions.registry import build_action_registry
     from tests.conftest import bare_mission, load_compiled_flow
 

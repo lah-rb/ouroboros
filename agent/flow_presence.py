@@ -27,7 +27,6 @@ from agent.models import (
     FAILED_STATUS,
     INFERENCE_RUNTIME_KEYS,
     RUNTIME_ACTIONS,
-    SUBFLOW_ERROR,
     TURN_RUNTIME_KEYS,
 )
 from agent.step_returns import Keys, Output, action_outputs
@@ -183,12 +182,21 @@ def _routes(
         except _Raises:
             break
         if value is _MAYBE or value:
-            yield rule["transition"], proved | _proves(condition, True)
+            kept = {rule["cause"]} if failed and rule.get("cause") else set()
+            yield rule["transition"], proved | _proves(condition, True) | kept
         if value is not _MAYBE and value:
             return
         proved |= _proves(condition, False)
     if failed and step.get("on_failed"):
-        yield step["on_failed"]["to"], proved
+        on = step["on_failed"]
+        yield on["to"], proved | ({on["cause"]} if on.get("cause") else set())
+
+
+def cause_keys(step: dict) -> frozenset[str]:
+    """The context keys a failure of the step is kept under."""
+    rules = (step.get("resolver") or {}).get("rules") or []
+    kept = {(r or {}).get("cause") for r in (*rules, step.get("on_failed"))}
+    return frozenset(kept - {None, ""})
 
 
 def _routed_on(steps: dict) -> frozenset[str]:
@@ -245,10 +253,6 @@ class FlowPresence:
     )  # (step, status, after a failure, keys certain, keys possible, its result)
 
 
-def status_of(step: dict) -> str:
-    return step.get("status") or ("tail_call" if step.get("tail_call") else "completed")
-
-
 class Presence:
     """Every flow of a compiled export."""
 
@@ -300,7 +304,9 @@ class Presence:
             may = o.updates.may | (
                 may_publish(step) if o.updates.opaque else frozenset()
             )
-            result = o.result.with_key("failed", True) if o.failed else o.result
+            result = o.result
+            if o.failed:
+                result = result.with_key("failed", True).with_key("failure")
             out.append(Way(gives, gives | may - o.cleared, o.cleared, o.failed, result))
         return list(dict.fromkeys(out))
 
@@ -338,20 +344,19 @@ class Presence:
     def _child_ways(self, step: dict) -> list[Way]:
         listed = frozenset(step.get("publishes") or [])
         may = may_publish(step)
-        told = frozenset({SUBFLOW_ERROR}) & (listed | may)
-        raised = Keys().with_key("status", FAILED_STATUS).with_key("error")
-        raised = raised.with_key("failed", True)
-        out = [Way(told, told, failed=True, result=raised)]
+        none: frozenset[str] = frozenset()
+        raised = Keys().with_key("status", FAILED_STATUS).with_key("failed", True)
+        out = [Way(none, none, failed=True, result=raised.with_key("failure"))]
         for _, status, _, sure, some, result in self.flow(step["flow"]).ends:
             failed = status == FAILED_STATUS
             held = sure | result.must
             maybe = some | result.may
-            gives = (listed | may) & held | told
+            gives = (listed | may) & held
             if not failed:
                 gives |= listed
             seen = Keys().with_key("status", status).merged(result.without("status"))
             if failed:
-                seen = seen.with_key("failed", True)
+                seen = seen.with_key("failed", True).with_key("failure")
             possible = maybe | gives if not result.opaque else listed | may
             out.append(
                 Way(
@@ -390,7 +395,7 @@ class Presence:
         returns = self._returns(step)
         for key in step.get("publishes") or []:
             lack = sorted({w for w, has, read in returns if read and key not in has})
-            if lack and key != SUBFLOW_ERROR:
+            if lack:
                 yield "output_may_be_absent", (
                     f"publishes '{key}', which {', '.join(lack[:4])} may end without: "
                     f"return it, report a failure there, or list it in may_publish "
@@ -548,14 +553,18 @@ class Presence:
             node, way_in = todo.pop()
             (step_name, after_failure), (held, maybe) = node, states[node][way_in]
             step = steps[step_name]
+            causes = cause_keys(step)
             for way in self.ways(name, step_name):
                 failed = after_failure or way.failed
-                new_sure = (held - way.takes) | way.gives
-                new_some = (maybe - way.takes) | way.gives | way.may
+                takes = way.takes | causes
+                new_sure = (held - takes) | way.gives
+                new_some = (maybe - takes) | way.gives | way.may
+                if way.failed:
+                    new_some |= causes
                 if step.get("terminal") or step.get("tail_call"):
                     ends[
                         step_name,
-                        status_of(step),
+                        step["status"],
                         failed,
                         new_sure,
                         new_some,

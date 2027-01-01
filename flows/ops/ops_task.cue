@@ -682,11 +682,11 @@ ops_task: #FlowDefinition & {
 		return_success: #StepDefinition & {
 			action:      "noop"
 			description: "Task complete — return to ops_control"
+			status: "success"
 			tail_call: {
 				flow: "ops_control"
 				input_map: {
 					mission_id:  {$ref: "input.mission_id"}
-					last_status: "success"
 				}
 			}
 		}
@@ -694,11 +694,11 @@ ops_task: #FlowDefinition & {
 		return_loop: #StepDefinition & {
 			action:      "noop"
 			description: "Not done — return to ops_control for another cycle"
+			status: "in_progress"
 			tail_call: {
 				flow: "ops_control"
 				input_map: {
 					mission_id:  {$ref: "input.mission_id"}
-					last_status: "in_progress"
 				}
 			}
 		}

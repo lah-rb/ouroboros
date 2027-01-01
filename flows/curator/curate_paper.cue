@@ -93,12 +93,12 @@ curate_paper: #FlowDefinition & {
 		return_success: #StepDefinition & {
 			action:      "noop"
 			description: "Report the paper's outcome to curate_control"
+			status: "success"
 			tail_call: {
 				flow: "curate_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id"}
-					last_status:  "success"
 				}
 			}
 		}
@@ -106,12 +106,12 @@ curate_paper: #FlowDefinition & {
 		return_failed: #StepDefinition & {
 			action:      "noop"
 			description: "Report a booking failure to curate_control"
+			status: "failed"
 			tail_call: {
 				flow: "curate_control"
 				input_map: {
 					mission_id:   {$ref: "input.mission_id"}
 					last_goal_id: {$ref: "input.goal_id"}
-					last_status:  "failed"
 				}
 			}
 		}

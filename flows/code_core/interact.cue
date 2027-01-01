@@ -113,11 +113,11 @@ interact: #FlowDefinition & {
 				rules: [
 					// Nothing ran: the report names the terminal, and no evaluator
 					// is asked about output that does not exist.
-					{condition: "context.get('terminal_failure', '') != ''", transition: "flush_transient_failure"},
+					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "flush_transient_failure", cause: "no_terminal"},
 					{condition: "true", transition: "evaluate_deterministic"},
 				]
 			}
-			publishes: ["terminal_output", "all_passed", "terminal_failure"]
+			publishes: ["terminal_output", "all_passed"]
 		}
 
 		// Evaluate run_commands result without inference.
@@ -404,27 +404,29 @@ interact: #FlowDefinition & {
 			on_failed: {
 				to:      "note_empty_session"
 				because: "nothing was played: the report says the verdict was lost, and why"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					// Nothing ran: the report names the terminal, and no evaluator
 					// is asked about output that does not exist.
-					{condition: "context.get('terminal_failure', '') != ''", transition: "flush_transient_failure"},
+					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "flush_transient_failure", cause: "no_terminal"},
 					{condition: "len(context.get('session_history') or []) > 0", transition: "load_stored_checks"},
 					{condition: "true", transition: "note_empty_session"},
 				]
 			}
-			publishes: ["terminal_output", "inference_session_id", "terminal_failure", "session_history", "subflow_error"]
+			publishes: ["terminal_output", "inference_session_id", "session_history"]
 		}
 
 		// The evaluation fails with its cause, no judge asked, and the round
 		// is booked as an attempt (DirectiveReport.no_turns).
-		// subflow_error: the session raised, which is why nothing was played.
+		// failure: the session could not do its job, which is why nothing was
+		// played.
 		note_empty_session: #StepDefinition & {
 			action:      "note_empty_session"
 			description: "The session produced no turns: fail the evaluation, saying so"
-			context: required: ["subflow_error"]
+			context: optional: ["failure"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "end_eval_session_failure"}]
@@ -898,9 +900,9 @@ interact: #FlowDefinition & {
 			// summary + headline: the evaluator's verdict, verbatim. inference_error:
 			// why the evaluation turn had NO answer (§6.1) — the report names it
 			// as a lost verdict and the sweep retests instead of diagnosing.
-			// terminal_failure: the terminal never started, a lost verdict too.
+			// no_terminal: the terminal never started, a lost verdict too.
 			// no_turns: note_empty_session's; the round is booked as an attempt.
-			context: optional: ["terminal_output", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "terminal_failure", "no_turns"]
+			context: optional: ["terminal_output", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "no_terminal", "no_turns"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"
@@ -920,7 +922,7 @@ interact: #FlowDefinition & {
 				required: ["directive_report"]
 				optional: ["terminal_output"]
 			}
-			tail_call: input_map: last_status: "success"
+			status: "success"
 		}
 
 		report_with_issues: #StepDefinition & _templates.return_to_director & {
@@ -929,12 +931,12 @@ interact: #FlowDefinition & {
 				required: ["directive_report"]
 				optional: ["terminal_output"]
 			}
-			tail_call: input_map: last_status: "failed"
+			status: "rejected"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Could not plan interaction"
-			tail_call: input_map: last_status: "failed"
+			status: "failed"
 		}
 	}
 

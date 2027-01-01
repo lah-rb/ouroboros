@@ -103,7 +103,6 @@ _templates: {
 		}
 		terminal: true
 		status:   "failed"
-		publishes: ["edit_failure"]
 		...
 	}
 
@@ -336,6 +335,7 @@ _templates: {
 		_self:       string
 		action:      "enter_idle"
 		description: "Wait for events"
+		status: "idle"
 		tail_call: {
 			flow: _self
 			input_map: {
@@ -356,6 +356,7 @@ _templates: {
 		_delay:      number | *1
 		action:      "noop"
 		description: "Next round"
+		status: "round_done"
 		tail_call: {
 			flow: _self
 			input_map: {
@@ -379,14 +380,13 @@ _templates: {
 	// A completion gate that could not run, or that failed for a reason no
 	// goal covers: the mission is parked (paused, resumable) with the cause,
 	// never finalized and never sent back to sweeps that hold no work. The
-	// step that dispatched the gate declares `subflow_error` in its
-	// `publishes` (agent/models.py SUBFLOW_ERROR), which is how a gate that
-	// raised is told from one that failed.
+	// step that dispatched the gate keeps its Failure (`on_failed.cause`),
+	// which a gate that said no does not have.
 	gate_blocked: {
 		action:      "park_on_gate_fault"
 		description: "The gate gave no verdict a sweep can work on: park the mission with its cause"
 		// Every step that parks states which of the two causes it was reached
-		// with: a sweep's reason, as here, or the gate's own error.
+		// with: a sweep's reason, as here, or the gate's own failure.
 		_requires: [...string] | *["mission", "gate_failure_reason"]
 		context: required: [for k in _requires {k}]
 		params: gate: string
@@ -444,12 +444,12 @@ _templates: {
 
 	return_success: {
 		action: "noop"
+		status: "success"
 		tail_call: {
 			flow: "mission_control"
 			input_map: {
 				mission_id:   {$ref: "input.mission_id"}
 				last_goal_id: {$ref: "input.goal_id"}
-				last_status:  "success"
 			}
 			...
 		}
@@ -458,12 +458,12 @@ _templates: {
 
 	return_failed: {
 		action: "noop"
+		status: "failed"
 		tail_call: {
 			flow: "mission_control"
 			input_map: {
 				mission_id:   {$ref: "input.mission_id"}
 				last_goal_id: {$ref: "input.goal_id"}
-				last_status:  "failed"
 			}
 			...
 		}
@@ -560,6 +560,14 @@ _templates: {
 		...
 	}
 
+	// A gate's no: it did its job, and what it judged did not pass.
+	terminal_rejected: {
+		action:   "noop"
+		terminal: true
+		status:   "rejected"
+		...
+	}
+
 	terminal_failure: {
 		action:   "noop"
 		terminal: true
@@ -570,8 +578,8 @@ _templates: {
 	// ── Return to Mission Director ────────────────────────────
 	//
 	// Tail-call back to mission_control with the standard mission_id +
-	// goal_id + last_status input_map. Callers specify last_status
-	// (and optionally description).
+	// goal_id input_map. Callers give the ending its status (and optionally
+	// a description).
 
 	return_to_director: {
 		_goal_id: _ | *{$ref: "input.goal_id", default: ""} // a flow that works no one goal: ""
@@ -581,7 +589,6 @@ _templates: {
 			input_map: {
 				mission_id:   {$ref: "input.mission_id"}
 				last_goal_id: _goal_id
-				last_status:  string
 			}
 		}
 		...

@@ -39,7 +39,6 @@ add_symbol: #FlowDefinition & {
 		files_changed:  {type: "list",   from: "context.files_changed",  optional: true}
 		edit_summary:   {type: "string", from: "context.edit_summary",   optional: true}
 		needed_imports: {type: "list",   from: "context.needed_imports", optional: true}
-		edit_failure: {type: "string", from: "context.edit_failure", optional: true}
 	}
 
 	input: {

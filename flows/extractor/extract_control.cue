@@ -135,6 +135,7 @@ extract_control: #FlowDefinition & {
 			action:      "noop"
 			description: "Run the extraction toolchain over the batch"
 			context: required: ["dispatch_config", "mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "extract_pdfs"
 				input_map: {
@@ -160,23 +161,25 @@ extract_control: #FlowDefinition & {
 			}
 			on_failed: {
 				to:      "gate_blocked"
-				because: "a gate that broke, or failed with nothing left to extract, parks the mission"
+				because: "a gate that could not run parks the mission, with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					{condition: "result.status == 'success'", transition: "completed"},
 					// Work to reopen only where the gate names a paper owed it.
-					{condition: "context.get('subflow_error', '') == '' and len(context.get('pending_extractions') or []) > 0", transition: "reopen_goal"},
+					{condition: "result.status == 'rejected' and len(context.get('pending_extractions') or []) > 0", transition: "reopen_goal"},
 					{condition: "true", transition: "gate_blocked"},
 				]
 			}
-			publishes: ["pending_extractions", "subflow_error"]
+			publishes: ["pending_extractions"]
 		}
 
 		gate_blocked: #StepDefinition & _templates.gate_blocked & {
 			params: gate: "extract_gate"
-			_requires: ["mission", "subflow_error"]
+			_requires: ["mission"]
+			context: optional: ["failure"]
 		}
 
 		reopen_goal: #StepDefinition & {

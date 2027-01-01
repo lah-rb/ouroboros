@@ -95,22 +95,24 @@ def _session_persona(name: str) -> str:
 def _terminal_not_started(
     cause: str, conn_id: str = "", history: dict | None = None
 ) -> StepOutput:
-    """The one result of a terminal that did not start. ``terminal_failure``
-    is the typed signal the callers route on: nothing ran, so there is no
+    """The one result of a terminal that did not start. The failure's key,
+    ``terminal``, is what the callers route on: nothing ran, so there is no
     output, no exit code and nothing to judge."""
     logger.error("The terminal did not start: %s", cause)
-    return StepOutput.failed(
+    out = StepOutput.failed(
         "action",
-        f"The terminal did not start: {cause}",
+        cause,
+        key="terminal",
         result={"session_started": False},
         context_updates={
             "mcp_connection_id": conn_id,
             "mcp_session_id": "",
             "inference_session_id": "",
             **(history or {}),
-            "terminal_failure": cause,
         },
     )
+    out.observations = f"The terminal did not start: {cause}"
+    return out
 
 
 async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
@@ -123,8 +125,7 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     False for a command batch, run_commands, which keeps no per-turn history).
 
     Publishes: mcp_connection_id, mcp_session_id, inference_session_id,
-               session_history (with a transcript), terminal_failure (why it did not start; ""
-               when it did)
+               session_history (with a transcript)
     """
     effects = step_input.effects
     params = step_input.params
@@ -197,7 +198,6 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
         "mcp_session_id": session_id,
         "inference_session_id": inference_session_id,
         **history,
-        "terminal_failure": "",
     }
 
     # Queue the operator persona + session charter (execution_persona) as a
@@ -1595,11 +1595,11 @@ async def action_note_empty_session(step_input: StepInput) -> StepOutput:
     retests as it was: a session that cannot start would be replayed without
     limit.
 
-    Context: subflow_error (why, when the session raised).
+    Context optional: failure (why, when the session could not do its job).
     Publishes: headline, summary, no_turns.
     """
-    raised = str(step_input.context.get("subflow_error") or "")
-    why = f" (the session failed: {raised})" if raised else ""
+    failure = step_input.context.get("failure")
+    why = f" (the session failed: {failure.message})" if failure else ""
     logger.warning("%s: %s%s", step_input.meta.flow_name, _NO_TURNS, why)
     return StepOutput(
         observations=_NO_TURNS,
@@ -1618,11 +1618,11 @@ async def action_note_gate_without_terminal(step_input: StepInput) -> StepOutput
     """A gate had no terminal to run the program in: it ends without a
     verdict, and its cause parks the mission.
 
-    Context: terminal_failure. Params: command (the program's launch).
+    Context: no_terminal (the Failure). Params: command (the program's launch).
     Publishes: gate_failure_reason.
     """
     cause = (
-        f"its terminal did not start: {step_input.context['terminal_failure']}. "
+        f"its terminal did not start: {step_input.context['no_terminal'].message}. "
         f"Program: `{step_input.params['command']}`. Nothing was run, so nothing "
         "was judged. `mission resume` runs the gate again."
     )

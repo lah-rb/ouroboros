@@ -147,6 +147,7 @@ build_structure: #FlowDefinition & {
 		report_success: #StepDefinition & {
 			action:      "noop"
 			description: "Batch written and booked — chain into environment setup"
+			status: "success"
 			tail_call: {
 				flow: "project_ops"
 				input_map: {

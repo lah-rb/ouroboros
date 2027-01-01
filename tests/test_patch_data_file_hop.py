@@ -158,7 +158,7 @@ class TestFinalizeMergesTheDataHop:
                 "data_edit": _edit("world.json", "changed", "guardian.health 25 -> 8"),
             }
         )
-        assert out.result["status"] == "success"
+        assert out.failure is None
         assert out.context_updates["files_changed"] == ["world.json"]
 
     def test_no_data_hop_changes_nothing(self):
@@ -166,7 +166,7 @@ class TestFinalizeMergesTheDataHop:
             {"files_changed": ["engine.py"], "edit_summary_parts": ["x"]}
         )
         assert out.context_updates["files_changed"] == ["engine.py"]
-        assert out.result["status"] == "success"
+        assert out.failure is None
 
 
 class TestTheFlowGraphRoutesTheHop:

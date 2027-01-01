@@ -171,7 +171,7 @@ research_gate: #FlowDefinition & {
 			description: "Corpus covered and grounded"
 		}
 
-		gate_fail: #StepDefinition & _templates.terminal_failure & {
+		gate_fail: #StepDefinition & _templates.terminal_rejected & {
 			description: "Coverage or grounding issues need attention"
 		}
 	}

@@ -67,7 +67,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from agent.flow_presence import calls_of, load_presence
+from agent.flow_presence import calls_of, cause_keys, load_presence
 from agent.loader import REF_PATTERN
 from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
@@ -827,11 +827,31 @@ def check_failure_rules(flows: dict) -> list[LintResult]:
     failure_unruled      a step that runs a flow, with neither `on_failed` nor
                          a rule that names the failure
     on_failed_unneeded   an `on_failed` on a step that never fails
+    cause_unread         a failure kept under a key no step of the flow lists
+    last_status_written  a tail call that writes the status the loop hands over
     """
     found: list[LintResult] = []
     presence = load_presence(flows)
     for flow_name, flow_def in presence.flows.items():
+        read = {
+            key
+            for step_def in flow_def["steps"].values()
+            for keys in (step_def.get("context") or {}).values()
+            for key in keys
+        }
         for step_name, step_def in flow_def["steps"].items():
+            for key in sorted(cause_keys(step_def) - read):
+                message = f"keeps its failure as '{key}', and no step lists that key"
+                found.append(
+                    LintResult("ERROR", flow_name, step_name, "cause_unread", message)
+                )
+            if "last_status" in (step_def.get("tail_call") or {}).get("input_map", {}):
+                message = "writes last_status: it is the status this ending declares"
+                found.append(
+                    LintResult(
+                        "ERROR", flow_name, step_name, "last_status_written", message
+                    )
+                )
             rules = (step_def.get("resolver") or {}).get("rules") or []
             on_failed = step_def.get("on_failed")
             if on_failed is None:
@@ -1297,21 +1317,12 @@ _STATUS_ROUTE = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
 
 def subflow_statuses(child: dict) -> set[str]:
     """Every ``result.status`` a parent can see from ``child`` run as a
-    sub-flow (runtime._execute_sub_flow): a terminal's declared status, a
-    tail-call step's declared status or ``"tail_call"``, a terminal action's
-    ``params.return_status`` (the action's result status wins the merge), and
-    ``"failed"``, which the runtime returns when the child raises."""
+    sub-flow: the status each ending declares, and ``"failed"``, which it also
+    is when the child raises."""
     found = {"failed"}
     for step_def in child["steps"].values():
-        if step_def.get("terminal"):
-            found.add(step_def.get("status") or "completed")
-        elif step_def.get("tail_call"):
-            found.add(step_def.get("status") or "tail_call")
-        else:
-            continue
-        returned = (step_def.get("params") or {}).get("return_status")
-        if isinstance(returned, str):
-            found.add(returned)
+        if step_def.get("terminal") or step_def.get("tail_call"):
+            found.add(step_def["status"])
     return found
 
 

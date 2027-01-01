@@ -55,7 +55,7 @@ extract_gate: #FlowDefinition & {
 			action:      "noop"
 			description: "Papers still pending — controller reopens the sweep"
 			terminal:    true
-			status:      "failed"
+			status:      "rejected"
 		}
 	}
 

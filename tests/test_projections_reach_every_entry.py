@@ -172,10 +172,13 @@ def built(monkeypatch):
     return seen
 
 
+KEPT = {"to": "end", "because": "the cause is kept"}
+
+
 def _parent(step: dict) -> FlowDefinition:
     rules = [{"condition": "true", "transition": "end"}]
     if step["action"] == "flow":
-        step = {**step, "on_failed": {"to": "end", "because": "the cause is kept"}}
+        step = {**step, "on_failed": {**KEPT, "cause": "why"}}
     return FlowDefinition.model_validate(
         {
             "flow": "parent",
@@ -246,11 +249,10 @@ def test_a_required_view_that_cannot_be_built_fails_its_flow(
             "action": "flow",
             "flow": "probe",
             "input_map": _INPUTS,
-            "publishes": ["subflow_error"],
         }
     )
     result = _execute(parent, {"mission_id": "m"}, fx, {"probe": probe})
-    assert said in result.context["subflow_error"]
+    assert said in result.context["why"].message
 
 
 def test_a_controller_without_its_views_stops_the_run_at_once(monkeypatch):

@@ -91,6 +91,7 @@ research_control_v3: #FlowDefinition & {
 			action:      "noop"
 			description: "No research plan or goals — dispatch plan_research"
 			context: required: ["mission"]
+			status: "dispatched"
 			tail_call: {
 				flow: "plan_research"
 				input_map: {
@@ -116,6 +117,7 @@ research_control_v3: #FlowDefinition & {
 		await_lanes: #StepDefinition & {
 			action:      "noop"
 			description: "Lanes are working — stand down for a cycle"
+			status: "waiting"
 			tail_call: {
 				flow: "research_control_v3"
 				input_map: {
@@ -135,20 +137,18 @@ research_control_v3: #FlowDefinition & {
 				working_directory: {$ref: "context.mission.config.working_directory"}
 			}
 			on_failed: {
-				to:      "harvest_findings"
-				because: "the gate's findings are filed, and a gate that left none parks the mission"
+				to:      "gate_blocked"
+				because: "a gate that could not run parks the mission, with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					{condition: "result.status == 'success'", transition: "completed"},
-					// A gate that raised, or ended without results, found
-					// nothing out, which is not "no issues".
-					{condition: "context.get('gate_results') == None", transition: "gate_blocked"},
 					{condition: "true", transition: "harvest_findings"},
 				]
 			}
-			publishes: ["gate_results", "subflow_error"]
+			publishes: ["gate_results"]
 		}
 
 		// Ungrounded tags become retags, which the catalog lane takes first;
@@ -175,8 +175,8 @@ research_control_v3: #FlowDefinition & {
 
 		gate_blocked: #StepDefinition & _templates.gate_blocked & {
 			params: gate: "research_gate"
-			_requires: ["mission", "subflow_error"]
-			context: optional: ["gate_failure_reason"]
+			_requires: ["mission"]
+			context: optional: ["failure", "gate_failure_reason"]
 		}
 
 		completed: #StepDefinition & {

@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 
 from agent.flow_lint import _iter_flows, subflow_statuses
 from agent.flow_presence import declared_outputs, load_presence
-from agent.models import SUBFLOW_ERROR
 
 _ROUTED = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
 
@@ -43,8 +42,7 @@ class Call:
 
 
 def endings(flows: dict) -> dict[str, list[Ending]]:
-    """A tail call's status is the ``last_status`` it hands over, else the
-    step's own."""
+    """Every step a flow ends at, with its status."""
     out: dict[str, list[Ending]] = {}
     for name, flow in _iter_flows(flows):
         ends = out.setdefault(name, [])
@@ -53,10 +51,8 @@ def endings(flows: dict) -> dict[str, list[Ending]]:
             if step.get("terminal"):
                 ends.append(Ending(step_name, step["status"]))
             elif tail:
-                said = (tail.get("input_map") or {}).get("last_status")
-                status = said or step.get("status") or ""
                 target = tail["flow"] if isinstance(tail["flow"], str) else "(computed)"
-                ends.append(Ending(step_name, status, target))
+                ends.append(Ending(step_name, step["status"], target))
     return out
 
 
@@ -87,7 +83,7 @@ def calls(flows: dict) -> list[Call]:
                     can_end,
                     routed,
                     shared,
-                    set(declared_outputs(step)) - {SUBFLOW_ERROR},
+                    set(declared_outputs(step)),
                     set(fields)
                     | {
                         f["from"].partition(".")[2].split(".")[0]

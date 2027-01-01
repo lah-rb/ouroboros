@@ -47,7 +47,6 @@ consumer_session: #FlowDefinition & {
 		terminal_output:      {type: "string", from: "context.terminal_output",     optional: true}
 		inference_session_id: {type: "string", from: "context.inference_session_id", optional: true}
 		launch_command:       {type: "string", from: "context.launch_command",       optional: true}
-		terminal_failure: {type: "string", from: "context.terminal_failure", optional: true}
 	}
 
 	input: {
@@ -85,7 +84,7 @@ consumer_session: #FlowDefinition & {
 					{condition: "true", transition: "close_failure"},
 				]
 			}
-			publishes: ["mcp_connection_id", "mcp_session_id", "inference_session_id", "session_history", "terminal_failure"]
+			publishes: ["mcp_connection_id", "mcp_session_id", "inference_session_id", "session_history"]
 			may_publish: {
 				launch_command: "the session was not asked to start a program"
 			}
