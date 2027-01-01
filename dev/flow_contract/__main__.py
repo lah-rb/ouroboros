@@ -5,7 +5,9 @@ python -m dev.flow_contract rulings
 python -m dev.flow_contract tables DIR [--observed FILE ...] [--dry-run FILE]
 
 ``smoke`` runs ``ouroboros.py smoke`` with the recorder on. ``runs`` reads the
-history of finished missions (their ``history/events`` directories). ``tables``
+history of finished missions (their ``history/events`` directories): the keys
+their steps published undeclared, those a step cannot return any more apart
+(``retired``), and the declared keys that did not arrive. ``tables``
 scans the flows and writes every table and DIR/summary.txt. ``states`` prints
 why each mission read is sure, the invariants held against saved missions, and
 the projections. ``rulings`` writes FIELD_RULINGS.md.
@@ -337,7 +339,7 @@ def tables(out: Path, observed: list[str], dry_run: str | None) -> None:
 def served(path: str, directories: list[str]) -> None:
     flows = json.loads(flows_file().read_text(encoding="utf-8"))
     seen = runs.published([Path(d) for d in directories])
-    rows = runs.against_flows(seen, flows)
+    rows = runs.against_flows(seen, flows, runs.returned_today())
     data: dict[str, Any] = {
         "runs": len(directories),
         "step_ends": sum(seen.values()),
@@ -345,7 +347,7 @@ def served(path: str, directories: list[str]) -> None:
         "rows": [asdict(r) for r in rows],
     }
     Path(path).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-    for kind in ("undeclared", "missing"):
+    for kind in ("undeclared", "retired", "missing"):
         mine = [r for r in rows if r.kind == kind]
         print(f"{kind}: {len(mine)} keys, {sum(r.count for r in mine)} times")
 

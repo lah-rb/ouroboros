@@ -58,10 +58,18 @@ async def by_param(step_input):
 
 
 async def by_mode(step_input):
-    mode = (step_input.params.get("mode") or "route").strip().lower()
+    mode = str(step_input.params.get("mode", "route") or "route").strip().lower()
     updates = {}
     if mode == "facts":
         updates["facts"] = 1
+    return StepOutput(context_updates=updates)
+
+
+async def by_flag(step_input):
+    launch = str(step_input.params.get("launch", "") or "").strip()
+    updates = {"log": []} if step_input.params.get("keep", True) else {}
+    if launch and step_input.effects:
+        updates["launched"] = launch
     return StepOutput(context_updates=updates)
 
 
@@ -110,6 +118,21 @@ class TestReturns:
     def test_a_branch_the_steps_param_rules_out_is_not_walked(self, params, keys):
         (out,) = action_outputs(by_mode, params)
         assert out.updates.must == out.updates.may == keys
+
+    @pytest.mark.parametrize(
+        "params, keys",
+        [
+            ({}, {"log"}),
+            ({"keep": False}, set()),
+            ({"keep": False, "launch": "run"}, {"launched"}),
+            ({"launch": {"$ref": "input.launch"}}, {"log", "launched"}),
+        ],
+    )
+    def test_a_flag_or_an_empty_param_rules_its_branch_out(self, params, keys):
+        assert (
+            set().union(*(o.updates.may for o in action_outputs(by_flag, params)))
+            == keys
+        )
 
     def test_keys_that_are_not_in_the_source_are_named_as_unseen(self):
         (out,) = action_outputs(from_the_model)
@@ -282,6 +305,18 @@ def test_every_registered_action_can_be_read():
         }
     )
     assert lost == ["parse_inference_json"]
+
+
+def test_no_shipped_step_can_return_a_key_it_does_not_list():
+    """The runtime would refuse it when the line runs."""
+    from dev.output_contract.findings import load_world
+
+    found = [
+        (f.flow, f.step, f.key)
+        for f in load_world().findings()
+        if f.kind == "undeclared"
+    ]
+    assert found == []
 
 
 def test_lint_flows_does_not_run_the_dry_run():

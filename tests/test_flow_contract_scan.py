@@ -257,10 +257,13 @@ def test_a_served_run_is_read_against_what_its_steps_declare():
             "steps": {"read": {"action": "x", "publishes": ["plants", "dry"]}},
         }
     }
-    seen = Counter({("water", "read", "plants\tnotes"): 3, ("gone", "read", ""): 1})
-    rows = runs.against_flows(seen, flows)
+    seen = Counter(
+        {("water", "read", "plants\tnotes\told"): 3, ("gone", "read", ""): 1}
+    )
+    rows = runs.against_flows(seen, flows, lambda step, key: key != "old")
     assert rows == [
         runs.Row("undeclared", "water", "read", "notes", 3, 3),
+        runs.Row("retired", "water", "read", "old", 3, 3),
         runs.Row("missing", "water", "read", "dry", 3, 3),
     ]
 

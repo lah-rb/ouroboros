@@ -8,10 +8,10 @@ them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows`
   fields it reads and writes, through helpers, searches and accessors. It ignores the order of statements, so it can
   name a field a branch never reaches; where it loses a record it says so (`unseen`).
 - `table.py` runs it over every compiled step and turns the result into field -> writers -> readers.
-- `recorder.py` records the same while code runs (`Recorder`), compares the mission before and after a unit
-  (`ChangeWatch`), and the context keys and params a step asks for
-  without declaring them (`InputWatch`). `pytest_plugin.py` does it under the test suite.
-- `runs.py` reads what the steps of finished missions published from their history.
+- `recorder.py` records the same while code runs (`Recorder`) and compares the mission before and after a unit
+  (`ChangeWatch`). `pytest_plugin.py` does it under the test suite.
+- `runs.py` reads what the steps of finished missions published from their history: undeclared keys, those their step
+  cannot return any more apart, and declared keys that did not arrive.
 - `pairing.py` says for every declared input whether it is there on every path, on some or on none.
 - `proof.py` asks how many mission reads have a write on every path; `states.py` what else makes a read sure (its type,
   the mission's state, a record's invariant) and holds the invariants against saved missions.
@@ -32,7 +32,7 @@ Run from the repository root:
     python -m dev.flow_contract tables DIR --observed SMOKE.json TESTS.json --dry-run WORKLIST.json
 
 For a pass over the whole suite, give the second command `tests` in place of the one file. `--dry-run` takes the
-`worklist.json` of `dev/output_contract` (branch `output-dry-run`).
+`worklist.json` of `dev/output_contract`.
 
 Limits: a change to a dict inside a list is invisible to `Recorder` (`ChangeWatch` sees it); code in other tasks of a
 gather is booked on no unit; a field name taken from a table at run time (`agent/flow_sets.py`) is invisible to the

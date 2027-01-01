@@ -382,8 +382,9 @@ class _Walk:
 
     def _x_IfExp(self, expr, env):
         listed = self._listed(expr.test, env)
-        if isinstance(listed, bool):
-            return self.value(expr.body if listed else expr.orelse, env)
+        decided = listed if isinstance(listed, bool) else self._decided(expr.test, env)
+        if decided is not None:
+            return self.value(expr.body if decided else expr.orelse, env)
         return _join(self.value(expr.body, env), self.value(expr.orelse, env))
 
     def _x_BoolOp(self, expr, env):
@@ -442,6 +443,9 @@ class _Walk:
                 else:
                     keys = keys.with_key(k.arg, self.value(k.value, env))
             return keys
+        if isinstance(func, ast.Name) and func.id == "str" and len(expr.args) == 1:
+            held = self.value(expr.args[0], env)
+            return held if isinstance(held, str) else UNKNOWN
         if isinstance(func, ast.Attribute):
             done, value = self._method(expr, func, kwargs, env)
             if done:
@@ -700,8 +704,20 @@ class _Walk:
         return env
 
     def _decided(self, test: ast.expr, env: dict) -> bool | None:
-        """``name == "literal"`` where the local name holds a known string (a
-        mode the step's params chose); None when it is not decided."""
+        """``name == "literal"``, or ``name`` alone, where the local name holds
+        a known string (a mode the step's params chose), and a flag among the
+        params; None when it is not decided."""
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            return (
+                False
+                if any(self._decided(v, env) is False for v in test.values)
+                else None
+            )
+        if isinstance(test, ast.Name) and isinstance(env.get(test.id), str):
+            return bool(env[test.id])
+        if isinstance(test, ast.Call):
+            held = self.value(test, env)
+            return held if isinstance(held, bool) else None
         if not (
             isinstance(test, ast.Compare)
             and isinstance(test.left, ast.Name)

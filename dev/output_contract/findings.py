@@ -227,6 +227,12 @@ class World:
             return _step_publishes(step)
         return set().union(*(o.updates.may for o in self.outputs(step)))
 
+    def unseen(self, step: dict) -> bool:
+        """Whether an action returns keys its source does not show."""
+        if step["action"] in RUNTIME_ACTIONS:
+            return False
+        return any(o.updates.opaque for o in self.outputs(step))
+
     def _reads_here(self, step: dict, key: str) -> str:
         """How the step itself reads ``key`` when it runs ('' : it does not)."""
         ctx = step.get("context") or {}
