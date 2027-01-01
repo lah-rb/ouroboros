@@ -12,12 +12,10 @@
 // FIVE places. Shared context is necessary for cross-file coherence, not
 // sufficient."
 //
-// The swarm's entity-id registry would help and was never ported here — not
-// because it is infeasible (it is one turn producing a pruned
-// defines/references map) but because it would not WORK in batch: one
-// completion means the contract is read at token 0 and nothing re-asserts it
-// at file five. A CONTRACT WITH NO CHECKPOINT IS A SUGGESTION. In the swarm it
-// binds because each isolated worker has nothing else.
+// The swarm's entity-id registry would not WORK in batch: one completion means
+// the contract is read at token 0 and nothing re-asserts it at file five. A
+// CONTRACT WITH NO CHECKPOINT IS A SUGGESTION. In the swarm it binds because
+// each isolated worker has nothing else.
 //
 // This flow supplies the checkpoint. Between every pair of files a
 // deterministic check runs against BOTH the architecture's contracts and the
@@ -221,9 +219,8 @@ build_structure_session: #FlowDefinition & {
 			publishes: ["files_changed", "session_files_written", "session_truncated_files"]
 		}
 
-		// THE CHECKPOINT. Shares batch's gates verbatim and adds the two
-		// checks no existing gate can make: the file-mediated round trip and
-		// the entity registry read back off disk.
+		// THE CHECKPOINT. Shares batch's gates verbatim and adds the check no
+		// existing gate can make: the file-mediated round trip.
 		check_file: #StepDefinition & {
 			action:      "check_session_file"
 			description: "Gate this file and the fileset it now belongs to"

@@ -8,13 +8,11 @@ corpus says it out loud: "nine files written TOGETHER in one shared-context
 generation disagree in FIVE places. Shared context is necessary for cross-file
 coherence, not sufficient."
 
-The swarm has an entity-id registry that would help, and it was never ported
-here. Not because it is infeasible — it is one turn producing a pruned
-defines/references map (``build_contracts.cue:78`` -> ``store_data_registry``),
-and it could be pasted into a batch prompt tomorrow. It would not WORK there:
-batch is one completion, so the contract is read at token 0 and nothing
-re-asserts it at file five. A CONTRACT WITH NO CHECKPOINT IS A SUGGESTION. In
-the swarm it binds because each isolated worker has nothing else.
+The swarm's entity-id registry is not used here: it is a prediction of the ids
+made before anything is written, and this mode has the files. Batch could not use
+it either: one completion reads the contract at token 0 and nothing re-asserts it
+at file five. A CONTRACT WITH NO CHECKPOINT IS A SUGGESTION. In the swarm it binds
+because each isolated worker has nothing else.
 
 This mode supplies the missing checkpoint. Files are generated one per turn
 inside ONE inference session, so each file is written with its real siblings in
@@ -22,16 +20,12 @@ context (not a prediction of them), and between every pair of turns a
 deterministic check runs against BOTH the architecture's contracts and the
 vocabulary the earlier files actually declared.
 
-Two checks here are new because two blind spots are proven:
-
-  * the serialized round trip (``roundtrip_contract.py``) —
-    ``_transfer_shape_violations`` (batch_structural_actions.py) only indexes
-    producers that return dict LITERALS, so a contract mediated by a FILE
-    (``save_state`` dumps -> ``load_state`` returns ``json.load(f)``) has
-    nothing to bind. That is exactly the seam that shipped. It is held to the
-    persisted shape the design DECLARED, and names the file to fix.
-  * ``_data_registry_violations`` — nothing anywhere re-reads a written data
-    file to confirm its ids. The registry is enforced by prompt injection only.
+One check here is new because its blind spot is proven: the serialized round
+trip (``roundtrip_contract.py``). ``_transfer_shape_violations``
+(batch_structural_actions.py) only indexes producers that return dict LITERALS,
+so a contract mediated by a FILE (``save_state`` dumps -> ``load_state`` returns
+``json.load(f)``) has nothing to bind. That is exactly the seam that shipped. It
+is held to the persisted shape the design DECLARED, and names the file to fix.
 
 Everything else is reuse: the blueprint renderer, the slice/write primitives,
 the per-file and cross-module gates, and the goal bookkeeping are all the
@@ -55,94 +49,6 @@ logger = logging.getLogger(__name__)
 # and the quality-gate probe walk all record-and-skip), and an unbounded
 # repair loop is the shape that produced a 12-round live-lock on 2026-08-10.
 _SESSION_REPAIR_ATTEMPTS = 2
-
-
-# ══════════════════════════════════════════════════════════════════════
-# The two checks the batch path structurally cannot make
-# ══════════════════════════════════════════════════════════════════════
-
-
-def _implicated_file(message: str, written: list[str]) -> str:
-    """The written file a cross-file violation names first, if any.
-
-    Violation text carries its own provenance ("entity registry: data/world.yaml
-    was to define …"), so the owner is recoverable without restructuring the
-    checks' return type. The round-trip check does not come through here — it
-    returns the file to fix alongside each message.
-    """
-    best, best_pos = "", len(message) + 1
-    for path in written:
-        if not path:
-            continue
-        i = message.find(path)
-        if i >= 0 and i < best_pos:
-            best, best_pos = path, i
-    return best
-
-
-def _data_registry(step_input: StepInput) -> list:
-    """The registry of data ids, where the flow makes one (contract_swarm's
-    store_data_registry); the session flow does not."""
-    if not step_input.declares("data_registry"):
-        return []
-    return step_input.context.get("data_registry") or []
-
-
-def _data_registry_violations(
-    data_sources: dict[str, str], registry: list[dict] | None
-) -> list[str]:
-    """Re-read written data files and hold them to the id registry.
-
-    The registry is authored once, before generation, and broadcast into
-    prompts. NOTHING has ever read a file back to confirm the ids landed —
-    which makes it advice, not a contract. This is the verification half.
-    """
-    if not registry or not data_sources:
-        return []
-    from agent.data_ops import Document, DataOpsError, detect_fmt
-
-    present: dict[str, set[str]] = {}
-    for path, content in data_sources.items():
-        try:
-            doc = Document.read(content, detect_fmt(path, content))
-        except DataOpsError:
-            continue  # unparseable is the syntax gate's business, not ours
-        ids: set[str] = set()
-        for node in doc.walk():
-            ptr = node.pointer
-            if not ptr:
-                continue
-            tail = ptr.rsplit("/", 1)[-1]
-            if tail and not tail.isdigit():
-                ids.add(tail)
-            if isinstance(node.value, dict) and isinstance(node.value.get("id"), str):
-                ids.add(node.value["id"])
-        present[path] = ids
-
-    out: list[str] = []
-    for entry in registry:
-        path = str(entry.get("file") or "")
-        if path not in present:
-            continue  # not written yet — the walk has not reached it
-        declared = {str(i) for i in (entry.get("defines") or [])}
-        missing = sorted(declared - present[path])
-        if missing:
-            out.append(
-                f"entity registry: {path} was to define "
-                f"{', '.join(missing)} — not present in the file as "
-                f"written. Siblings are being told to reference these ids."
-            )
-        for sibling, ids in (entry.get("references") or {}).items():
-            if sibling not in present:
-                continue
-            dangling = sorted({str(i) for i in ids} - present[sibling])
-            if dangling:
-                out.append(
-                    f"entity registry: {path} references "
-                    f"{', '.join(dangling)} in {sibling}, which does not "
-                    f"define them."
-                )
-    return out
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -222,9 +128,7 @@ def _observed_ids(data_sources: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def _binding_vocabulary(
-    mission: Any, written: dict[str, str], registry: list[dict] | None
-) -> str:
+def _binding_vocabulary(mission: Any, written: dict[str, str]) -> str:
     """Contracts + observed, as one prompt block.
 
     DISAGREEMENT RULE, and it is the whole point of deriving from disk: where
@@ -238,7 +142,6 @@ def _binding_vocabulary(
     from agent.actions.contract_digest import (
         data_contracts,
         data_digest,
-        registry_digest,
         state_contracts,
         state_digest,
     )
@@ -251,7 +154,6 @@ def _binding_vocabulary(
     contract_bits = [
         data_digest(data_contracts(mission)),
         state_digest(state_contracts(mission)),
-        registry_digest(registry),
     ]
     contract_text = "\n\n".join(b for b in contract_bits if b)
     if contract_text:
@@ -458,8 +360,7 @@ async def action_session_next_file(step_input: StepInput) -> StepOutput:
 
     current = pending.pop(0)
     written = await _read_written(effects, written_paths) if effects else {}
-    registry = _data_registry(step_input)
-    vocabulary = _binding_vocabulary(mission, written, registry)
+    vocabulary = _binding_vocabulary(mission, written)
 
     logger.info(
         "session walk: file %d/%d — %s (%d sibling(s) binding)",
@@ -614,9 +515,8 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
     THE CHECKPOINT. Reuses the batch path's own gates so the standard is
     identical — `run_batch_file_checks` (syntax/lint/env per file, plus the
     data-boundary and in-process transfer-shape checks) and
-    `run_contract_typecheck` (call shape across modules) — then adds the two
-    checks no existing gate can make: the file-mediated round trip and the
-    id registry read back off disk.
+    `run_contract_typecheck` (call shape across modules) — then adds the check
+    no existing gate can make: the file-mediated round trip.
 
     Publishes: batch_check_results, violations. Result: file_ok, repairs_left.
     """
@@ -661,7 +561,6 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
     results = dict(typed_out.context_updates.get("batch_check_results") or results)
 
     sources = await _read_written(effects, written_paths)
-    data = {p: s for p, s in sources.items() if languages.is_data_path(p)}
 
     # ── FILESET CHECKS RUN ONCE, WHEN THE FILESET EXISTS ──────────────
     # A whole-project check applied after every file asks a question the
@@ -672,8 +571,7 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
     # the consumer was still unwritten, and the model burned repair turns on
     # a condition it had no way to satisfy.
     pending = list(ctx.get("pending_files") or [])
-    # (file to fix, message). The round trip names its file itself; the
-    # registry's messages name theirs in the text.
+    # (file to fix, message).
     cross: list[tuple[str, str]] = []
     if not pending:
         cross.extend(
@@ -681,8 +579,6 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
                 sources, declared_persisted_contracts(ctx.get("mission"))
             ).findings
         )
-        for msg in _data_registry_violations(data, _data_registry(step_input)):
-            cross.append((_implicated_file(msg, written_paths) or current, msg))
 
     entry = results.setdefault(
         current, {"passed": True, "checks_failed": [], "output": ""}

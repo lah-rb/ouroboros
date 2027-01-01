@@ -7,10 +7,9 @@ written by the batch generation and never touched again. The corpus states the
 mechanism outright: "nine files written TOGETHER in one shared-context
 generation disagree in FIVE places."
 
-The swarm's entity-id registry would help and was never ported. Not because it
-is infeasible, but because in a single completion the contract is read at token
-0 and nothing re-asserts it at file five. A contract with no checkpoint is a
-suggestion. These tests pin the checkpoint.
+In a single completion the contract is read at token 0 and nothing re-asserts it
+at file five. A contract with no checkpoint is a suggestion. These tests pin the
+checkpoint.
 """
 
 from __future__ import annotations
@@ -27,10 +26,8 @@ from agent.actions.roundtrip_contract import (
     parse_declared_shape,
 )
 from agent.actions.session_structural_actions import (
-    _implicated_file,
     _SESSION_REPAIR_ATTEMPTS,
     _binding_vocabulary,
-    _data_registry_violations,
     _observed_ids,
     _observed_symbols,
     action_check_session_file,
@@ -355,55 +352,12 @@ def test_prose_after_the_schema_is_ignored():
 
 
 # ══════════════════════════════════════════════════════════════════════
-# The entity registry, verified off disk
+# The binding vocabulary — contracts AND what is actually on disk
 # ══════════════════════════════════════════════════════════════════════
-#
-# The registry is authored once before generation and broadcast into prompts.
-# NOTHING has ever read a file back to confirm the ids landed, which makes it
-# advice rather than a contract. This is the verification half.
 
 _STOPS_YAML = (
     "stops:\n  central:\n    name: Central\n  riverside:\n    name: Riverside\n"
 )
-
-
-def test_a_promised_id_absent_from_the_written_file_is_flagged():
-    reg = [{"file": "stops.yaml", "defines": ["central", "riverside", "aerodrome"]}]
-    out = _data_registry_violations({"stops.yaml": _STOPS_YAML}, reg)
-    assert out and "aerodrome" in out[0]
-
-
-def test_a_reference_that_resolves_nowhere_is_flagged():
-    reg = [
-        {"file": "stops.yaml", "defines": ["central", "riverside"], "references": {}},
-        {
-            "file": "routes.yaml",
-            "defines": ["north_wd"],
-            "references": {"stops.yaml": ["central", "harbour"]},
-        },
-    ]
-    sources = {
-        "stops.yaml": _STOPS_YAML,
-        "routes.yaml": "routes:\n  north_wd:\n    name: Northern\n",
-    }
-    out = _data_registry_violations(sources, reg)
-    assert out and "harbour" in " ".join(out)
-
-
-def test_a_registry_kept_is_silent():
-    reg = [{"file": "stops.yaml", "defines": ["central", "riverside"]}]
-    assert _data_registry_violations({"stops.yaml": _STOPS_YAML}, reg) == []
-
-
-def test_a_file_not_yet_written_is_not_a_violation():
-    """The walk has simply not reached it — that is not drift."""
-    reg = [{"file": "later.yaml", "defines": ["x"]}]
-    assert _data_registry_violations({"stops.yaml": _STOPS_YAML}, reg) == []
-
-
-# ══════════════════════════════════════════════════════════════════════
-# The binding vocabulary — contracts AND what is actually on disk
-# ══════════════════════════════════════════════════════════════════════
 
 
 def test_symbols_come_off_the_written_bytes():
@@ -436,7 +390,7 @@ def test_the_vocabulary_carries_both_sources_and_states_the_precedence():
         "ledger.py": "class Ledger:\n    def add(self, rec):\n        return rec\n",
         "stops.yaml": _STOPS_YAML,
     }
-    out = _binding_vocabulary(m, written, [])
+    out = _binding_vocabulary(m, written)
     assert "Ledger" in out, "observed symbols missing"
     assert "central" in out, "observed ids missing"
     assert "stops.yaml" in out, "declared contract missing"
@@ -466,7 +420,7 @@ def test_a_large_contract_block_never_crowds_out_what_is_on_disk():
         "def save_game(state, path):\n    return None\n\n"
         "def load_game(path):\n    return None\n"
     )
-    out = _binding_vocabulary(m, {"save.py": save_src}, [])
+    out = _binding_vocabulary(m, {"save.py": save_src})
     assert len(out) > 4000, "fixture must exceed the old cap to mean anything"
     assert "truncated" not in out
     for name in ("state_to_dict", "save_game", "load_game", "helper_59"):
@@ -474,7 +428,7 @@ def test_a_large_contract_block_never_crowds_out_what_is_on_disk():
 
 
 def test_the_vocabulary_is_empty_when_nothing_is_written_and_nothing_declared():
-    assert _binding_vocabulary(_mission(["a.py"]), {}, []) == ""
+    assert _binding_vocabulary(_mission(["a.py"]), {}) == ""
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1465,21 +1419,8 @@ def test_the_repair_backstop_cannot_revoke_a_files_budget():
 # And a cross-file violation booked against whatever file was current is
 # how a defect in game.py's save payload became a diagnosis aimed at
 # data/world.yaml — which was then patched to satisfy it. The round trip
-# now returns its file; the registry's messages name theirs.
+# now returns its file.
 # ══════════════════════════════════════════════════════════════════════
-
-
-def test_the_implicated_file_is_recovered_from_the_message():
-    written = ["game.py", "save_load.py", "data/world.yaml"]
-    msg = "entity registry: data/world.yaml was to define cellar — not present"
-    assert _implicated_file(msg, written) == "data/world.yaml"
-    assert _implicated_file("no file named here", written) == ""
-
-
-def test_the_full_path_wins_over_a_bare_name_inside_it():
-    written = ["game.py", "src/game.py"]
-    msg = "entity registry: src/game.py was to define hall"
-    assert _implicated_file(msg, written) == "src/game.py"
 
 
 @pytest.mark.asyncio
