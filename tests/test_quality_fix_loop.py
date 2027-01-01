@@ -5,7 +5,7 @@ Evaluates the COMPILED flow so these track what the runtime executes:
     (a PASS stopped finalizing the mission on 2026-08-23, when the polish phase
     landed at rank 60 above the gate; the flag it sets is what lets the ladder
     exhaust to 'complete' one cycle later, or run polish when the ceiling allows)
-  - harvest_quality_findings: done -> completed, else -> check_phase
+  - harvest_quality_findings: -> check_phase, or parked when out of reopens
   - check_phase: phase 'quality_fix' -> quality_sweep_next
   - quality_sweep_next: needs_fix -> dispatch_quality_fix, else -> check_phase
   - dispatch_quality_fix tail-calls the diagnose/file_ops flow (work flows ->
@@ -58,7 +58,6 @@ def test_a_gate_pass_still_reaches_completion():
 
 def test_harvest_routing():
     r = _steps()["harvest_quality_findings"]["resolver"]
-    assert resolve_rule(r, _Out({"done": True}), {}, {}) == "completed"
     assert resolve_rule(r, _Out({"harvested": True}), {}, {}) == "check_phase"
 
 

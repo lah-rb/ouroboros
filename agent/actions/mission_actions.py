@@ -5885,9 +5885,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
     """
 
     effects = step_input.effects
-    mission = step_input.context.get("mission")
-    if not mission:
-        return StepOutput(result={"done": True}, observations="No mission — finalize")
+    mission = step_input.context["mission"]
 
     # The gate just pushed notes (survivor + refuted-claim telemetry from
     # apply_verification_results) via effects.push_note, which persisted

@@ -848,7 +848,6 @@ _mission_control: {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.done == true", transition: "completed"},
 					// Only findings out of reopens are left: park, naming them.
 					{condition: "result.blocked == true", transition: "reopen_limit_blocked"},
 					{condition: "true", transition: "check_phase"},

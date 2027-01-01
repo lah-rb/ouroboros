@@ -721,20 +721,20 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
             context_updates={"mission": mission},
         )
 
-    # Check if goals exist
-    if not mission.goals:
-        return StepOutput(
-            result={"needs_plan": True, "events_pending": False},
-            observations="Mission has no goals — needs planning",
-            context_updates={"mission": mission},
-        )
-
-    # Check for pending events
+    # What the operator asked for comes first: a pause or an abort does not wait
+    # for the goals to be made.
     events = step_input.context.get("events", [])
     if events:
         return StepOutput(
             result={"needs_plan": False, "events_pending": True},
             observations=f"{len(events)} events pending",
+            context_updates={"mission": mission},
+        )
+
+    if not mission.goals:
+        return StepOutput(
+            result={"needs_plan": True, "events_pending": False},
+            observations="Mission has no goals — needs planning",
             context_updates={"mission": mission},
         )
 

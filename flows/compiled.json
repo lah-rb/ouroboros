@@ -16668,10 +16668,6 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.done == true",
-              "transition": "completed"
-            },
-            {
               "condition": "result.blocked == true",
               "transition": "reopen_limit_blocked"
             },
@@ -28878,10 +28874,6 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.done == true",
-              "transition": "completed"
-            },
-            {
               "condition": "result.blocked == true",
               "transition": "reopen_limit_blocked"
             },
@@ -31412,10 +31404,6 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.done == true",
-              "transition": "completed"
-            },
-            {
               "condition": "result.blocked == true",
               "transition": "reopen_limit_blocked"
             },
@@ -33945,10 +33933,6 @@
         "resolver": {
           "type": "rule",
           "rules": [
-            {
-              "condition": "result.done == true",
-              "transition": "completed"
-            },
             {
               "condition": "result.blocked == true",
               "transition": "reopen_limit_blocked"
