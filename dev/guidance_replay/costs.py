@@ -11,13 +11,14 @@ from dev.guidance_replay.walk import commands
 
 #: A measure of one answered run; None when the run has no such figure.
 Measure = Callable[[dict], float | None]
-LABEL, CELL, GAP = 44, 18, 28
+LABEL, CELL, GAP = 44, 18, 30
 
 #: The arms set side by side, the first against the second.
 PAIRS = (
     (Arm.GUIDED, Arm.UNGUIDED),
     (Arm.REUSED, Arm.UNGUIDED),
     (Arm.REUSED, Arm.GUIDED),
+    (Arm.LOW_EFFORT, Arm.UNGUIDED),
 )
 
 
@@ -180,7 +181,7 @@ def table(answers: Sequence[dict], tps: Sequence[int]) -> str:
     missed = [a for a in read if not _arrived(a)]
     lines = [
         "WHAT A RE-TEST COST: medians, lower is better in every row; n counts sessions. The "
-        "last three columns are of the cases that have both arms: the first less the "
+        "last columns are of the cases that have both arms: the first less the "
         "second (- means the first was cheaper), and in how many it was",
         f"{'':{LABEL}}"
         + "".join(f"{arm.value:{CELL}}" for arm in Arm)

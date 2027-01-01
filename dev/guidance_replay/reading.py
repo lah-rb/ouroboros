@@ -42,7 +42,7 @@ class Why(str, Enum):
 README = """\
 # Did the session get there?
 
-Each file in `part1/items`, `part2/items` and `part3/items` has the goal of a play test and the
+Each file in the `items` folder of a part (`part1`, `part2`, ...) has the goal of a play test and the
 transcript of one session with the program, its turns numbered from 0 (`[Turn 0]`). Read
 it and answer: did this session get to the behaviour the goal speaks of, and at which turn
 did it first get there?
@@ -116,7 +116,9 @@ def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
     parts: list[list[tuple[Job, dict]]] = [[] for _ in Arm]
     left_out = {}
     for case in store.cases():
-        runs = [(job, store.result(job)) for job in (Job(case, a) for a in case.arms)]
+        runs = [
+            (job, store.result(job)) for job in (Job(case, a) for a in store.arms(case))
+        ]
         if any(result is None for _, result in runs):
             left_out[case.name] = "a run is missing"
             continue
@@ -251,32 +253,33 @@ def _by_arm(answers: Sequence[dict]) -> list[str]:
 
 
 def _paired(answers: Sequence[dict]) -> list[str]:
-    """Two arms at a time over the cases that have both; a partly counts as not arrived.
-    The p is the exact sign test's over the cases in which the two differ."""
+    """Two arms at a time over the cases that have both, for arriving (a partly counts as
+    not arrived) and for passing. The p is the exact sign test's over the cases in which
+    the two differ."""
     arrived = {(a["case"], a["arm"]): a["reached"] is Reached.YES for a in answers}
-    heads = (
-        "both arrived",
-        "only the first",
-        "only the second",
-        "neither",
-        "cases",
-        "p",
-    )
-    lines = [f"{'':30}" + "".join(f"{h:>17}" for h in heads)]
+    passed = {
+        (a["case"], a["arm"]): a["verdict"] == Verdict.PASSED.value for a in answers
+    }
+    return [*_pairs("ARRIVED", arrived), *_pairs("PASSED, by the flow", passed)]
+
+
+def _pairs(name: str, did: dict[tuple[str, str], bool]) -> list[str]:
+    heads = ("both", "only the first", "only the second", "neither", "cases", "p")
+    lines = [f"{name:30}" + "".join(f"{h:>17}" for h in heads)]
     for first, second in PAIRS:
         both = [
-            (arrived[case, first.value], arrived[case, second.value])
-            for case in {a["case"] for a in answers}
-            if (case, first.value) in arrived and (case, second.value) in arrived
+            (did[case, first.value], did[case, second.value])
+            for case in {case for case, _ in did}
+            if (case, first.value) in did and (case, second.value) in did
         ]
         if not both:
             continue
         pairs = Counter(both)
         one, other = pairs[True, False], pairs[False, True]
         counts = (pairs[True, True], one, other, pairs[False, False], len(both))
-        name = f"{first.value} against {second.value}"
+        arms = f"{first.value} against {second.value}"
         lines.append(
-            f"{name:30}"
+            f"{arms:30}"
             + "".join(f"{n:>17}" for n in counts)
             + f"{sign_test(one, other):>17.3f}"
         )

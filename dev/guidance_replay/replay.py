@@ -3,12 +3,13 @@
 without a charter written for the occasion?
 
 A stored play test that carried guidance is run again on the program as it stood when it
-was dispatched, in three arms:
+was dispatched, in four arms:
 
     guided     with the goal's guidance
     unguided   with the goal's guidance empty
     reused     with the guidance empty, and the charter the same goal had at its play
                test before this one; no charter is written
+    low_effort with the guidance empty, and the charter written at effort 10
 
 Every run is made now, on today's code; what the stored test came to is shown beside them
 and is not an arm. A case whose goal had no earlier charter has no reused run.
@@ -17,6 +18,7 @@ and is not an arm. A case whose goal had no earlier charter has no reused run.
     python $P plan  --stored WORKSPACE/.agent [--stored ...] --out DIR [--seed 1]
                     [--size 45] [--later 12] [--seats 2]
     python $P run   --out DIR --endpoint URL --label MODEL [--concurrency 2]
+                    [--effort N] [--arm guided --arm unguided ...]
     python $P show  --out DIR
     python $P pack  --out DIR --pack PACK --key KEY.json --seed 1
     python $P tally --key KEY.json --verdicts PACK/verdicts [--tps 100 --tps 8 ...]
@@ -33,6 +35,13 @@ goal is put through production's re-test dispatch, and the flow that dispatch na
 executed once; its return to the controller is not followed. The workspace's name says
 nothing of the arm. In the reused arm the harness answers the call of the flow's charter
 step itself (``answering``); every other call goes to the endpoint.
+
+EFFORT. A call is sent at the effort its step states, or all of them at --effort N, except
+the charter step's in the low_effort arm. A server need not follow: one whose config has
+``thinking: "on"`` serves every call at one level, and two efforts can be one level under
+two numbers. So before a low_effort run ``run`` asks the endpoint for one token at each of
+the two efforts, and refuses when they are not two levels. A mission that was served under
+"on" is matched by a server that follows the request and --effort at the level it had.
 
 WHAT MUST BE RUNNING: the LLMVP server at --endpoint, with a seat for each run at once.
 The terminal server is no service: every run starts one as its own child process and ends
@@ -74,7 +83,6 @@ from agent.actions.mission_actions import _functional_retest_dispatch  # noqa: E
 from agent.actions.pipeline_actions import _load_env_config  # noqa: E402
 from agent.actions.registry import build_action_registry  # noqa: E402
 from agent.context_fit import serving_window  # noqa: E402
-from agent.effects.inference import InferenceEffect  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.effects.protocol import InferenceResult  # noqa: E402
 from agent.effects.teardown import drain_effects  # noqa: E402
@@ -88,6 +96,7 @@ from agent.tail_call import FlowTailCall  # noqa: E402
 from agent.trace import get_step_context  # noqa: E402
 from agent.turn_renderer import EmptyMenuError  # noqa: E402
 from dev.guidance_replay import charters  # noqa: E402
+from dev.guidance_replay.served import PointClient  # noqa: E402
 from dev.guidance_replay.stored import (  # noqa: E402
     TEST_FLOWS,
     GUIDANCE_MARK,
@@ -106,6 +115,11 @@ from dev.guidance_replay.stored import (  # noqa: E402
 from dev.guidance_replay.walk import GIVEN, WalkError, read_walk  # noqa: E402
 
 NOT_ARRIVED = Path(__file__).with_name("not_arrived.json")
+#: The effort of the charter step in the low_effort arm.
+LOW = 10
+#: A GUESS, for the price alone: a charter's own text (a median of 837 tokens in the Qwen
+#: run) and a short thought before it.
+LOW_CHARTER_TOKENS = 1300
 CONTROLLER, DISPATCH_STEP = "mission_control", "dispatch_functional_test"
 
 
@@ -117,6 +131,7 @@ class Arm(str, Enum):
     GUIDED = "guided"
     UNGUIDED = "unguided"
     REUSED = "reused"
+    LOW_EFFORT = "low_effort"
 
 
 # ── the cases ─────────────────────────────────────────────────────────
@@ -289,12 +304,21 @@ class Store:
     def cases(self) -> list[Case]:
         return [Case(**c) for c in self._choice()["cases"]]
 
+    def arms(self, case: Case) -> list[Arm]:
+        """The arms of a case that this directory's run makes: all, until it is begun."""
+        path = self.root / "run.json"
+        if not path.exists():
+            return case.arms
+        made = json.loads(path.read_text())["arms"]
+        return [a for a in case.arms if a.value in made]
+
     def jobs(self) -> list[Job]:
         """The runs of every case, one after the other, in a random order."""
         rng = random.Random(self._choice()["seed"])
         jobs = []
         for case in self.cases():
-            jobs += [Job(case, a) for a in rng.sample(case.arms, len(case.arms))]
+            order = rng.sample(case.arms, len(case.arms))
+            jobs += [Job(case, a) for a in order if a in self.arms(case)]
         return jobs
 
     def workspace(self, job: Job) -> Path:
@@ -311,12 +335,12 @@ class Store:
     def save(self, job: Job, result: dict) -> None:
         _write(self._result(job), result)
 
-    def begin(self, label: str, code: str) -> None:
+    def begin(self, **settings: Any) -> None:
+        """Settle what the runs of this directory are made with."""
         path = self.root / "run.json"
-        now = {"label": label, "code": code}
-        if path.exists() and (before := json.loads(path.read_text())) != now:
-            raise ReplayError(f"{self.root} is a run of {before}, not of {now}")
-        _write(path, now)
+        if path.exists() and (before := json.loads(path.read_text())) != settings:
+            raise ReplayError(f"{self.root} is a run of {before}, not of {settings}")
+        _write(path, settings)
 
 
 def _write(path: Path, data: Any) -> None:
@@ -327,6 +351,9 @@ def _write(path: Path, data: Any) -> None:
 
 
 # ── one run ───────────────────────────────────────────────────────────
+
+#: What a call made outside any step is made from.
+NO_STEP = {"flow": "", "step": ""}
 
 #: Builds the effects of a workspace: (workspace, endpoint, history mode, the charter the
 #: harness answers the charter step with, or None to have one written).
@@ -347,7 +374,7 @@ def answering(factory: Callable[..., Any], charter: str | None) -> Callable[...,
         ask = client.run_inference
 
         async def run_inference(*args: Any, **more: Any) -> InferenceResult:
-            if not is_charter(get_step_context() or {"flow": "", "step": ""}):
+            if not is_charter(get_step_context() or NO_STEP):
                 return await ask(*args, **more)
             return InferenceResult(
                 text=charter, tokens_generated=0, finished=True, end_reason=GIVEN
@@ -359,6 +386,31 @@ def answering(factory: Callable[..., Any], charter: str | None) -> Callable[...,
     return make
 
 
+def set_efforts(effects: LocalEffects, every: int | None, charter: int | None) -> None:
+    """Send every call of ``effects`` at the effort ``every`` and the charter step's at
+    ``charter``; None leaves a call at its step's own. Nothing else of a call changes, and
+    the history records the effort that was sent."""
+    ask, turn = effects.run_inference, effects.session_inference
+
+    def settings(own: dict | None) -> dict | None:
+        at_charter = charter is not None and is_charter(get_step_context() or NO_STEP)
+        effort = charter if at_charter else every
+        return own if effort is None else {**(own or {}), "effort": effort}
+
+    async def run_inference(
+        prompt: str, config_overrides: dict | None = None, **more: Any
+    ) -> InferenceResult:
+        return await ask(prompt, settings(config_overrides), **more)
+
+    async def session_inference(
+        session_id: str, prompt: str, config_overrides: dict | None = None
+    ) -> InferenceResult:
+        return await turn(session_id, prompt, settings(config_overrides))
+
+    effects.run_inference = run_inference  # type: ignore[method-assign]
+    effects.session_inference = session_inference  # type: ignore[method-assign]
+
+
 def real_effects(
     workspace: Path, endpoint: str, history: str, charter: str | None = None
 ) -> LocalEffects:
@@ -368,7 +420,7 @@ def real_effects(
         llmvp_endpoint=endpoint,
         history_mode=history,
         history_snapshot=False,
-        inference_factory=answering(InferenceEffect, charter),
+        inference_factory=answering(PointClient, charter),
     )
 
 
@@ -421,7 +473,12 @@ async def dispatch(effects: LocalEffects, goal_id: str, after: str) -> dict:
 
 
 async def replay(
-    job: Job, state: State, workspace: Path, endpoint: str, make_effects: MakeEffects
+    job: Job,
+    state: State,
+    workspace: Path,
+    endpoint: str,
+    make_effects: MakeEffects,
+    effort: int | None = None,
 ) -> dict:
     """Restore the workspace, run the play test and gather what is kept of it."""
     if workspace.exists():
@@ -430,14 +487,17 @@ async def replay(
     restore(state, workspace, endpoint=endpoint, guided=guided)
     reused = previous_charter(state, workspace) if job.arm is Arm.REUSED else None
     effects = make_effects(workspace, endpoint, "full", reused)
+    set_efforts(effects, effort, LOW if job.arm is Arm.LOW_EFFORT else None)
     started = time.monotonic()
     try:
         left = await dispatch(effects, job.case.goal_id, state.after)
+        left["charter_point"] = charter_point(effects)
     finally:
         await drain_effects(effects)
     seconds = time.monotonic() - started
     events = reader.load_events(str(workspace / ".agent"))
     turns = [e for e in events if e["event_type"] == "inference_call"]
+    asked = None
     for turn in filter(is_charter, turns):
         as_asked = (GUIDANCE_MARK in turn["prompt_content"]) is guided
         given = turn.get("end_reason") == GIVEN
@@ -445,6 +505,7 @@ async def replay(
             raise ReplayError(
                 f"{job.case.name}: the {job.arm.value} charter is not that"
             )
+        asked = None if given else turn.get("effort")
     report, context = left["report"] or {}, left["context"]
     cost = Cost(
         calls=sum(t.get("end_reason") != GIVEN for t in turns),
@@ -471,6 +532,7 @@ async def replay(
         "crash": left["crash"],
         "terminal_failure": report.get("terminal_failure", ""),
         "turn_errors": [t["error"] for t in turns if t.get("error")],
+        "charter_effort": {"asked": asked, "served": left["charter_point"]},
         "directive": left["directive"],
         "charter": context.get("execution_persona", ""),
         "typed": [e["input"] for e in session if e.get("input")],
@@ -481,6 +543,51 @@ async def replay(
 
 
 # ── run ───────────────────────────────────────────────────────────────
+
+
+def charter_point(effects: LocalEffects) -> int | None:
+    """The effort the server said it served the charter at; the turns table holds only
+    the effort that was asked for."""
+    return getattr(effects._get_inference(), "charter_point", None)
+
+
+def _step_effort() -> int:
+    """The effort the charter step states."""
+    flow = load_compiled(paths.flows_dir())["interact"]
+    return flow.steps["plan_interaction"].turn.config["effort"]
+
+
+async def check_efforts(
+    endpoint: str, make_effects: MakeEffects, effort: int | None
+) -> None:
+    """Raise unless the endpoint serves the low effort and the one the other arms'
+    charters are asked at as two levels. Two that share a level's text have prompts of
+    one length, which is how they are found out."""
+    fresh = _step_effort() if effort is None else effort
+    got = []
+    with tempfile.TemporaryDirectory() as empty:
+        effects = make_effects(Path(empty), endpoint, "off", None)
+        client = effects._get_inference()
+        try:
+            for asked in (LOW, fresh):
+                settings = {"effort": asked, "max_tokens": 1}
+                result = await client.run_inference("Say yes.", settings)
+                if result.error:
+                    raise ReplayError(f"one token at effort {asked}: {result.error}")
+                point = getattr(client, "last_point", None)
+                got.append((point, result.prompt_tokens))
+        finally:
+            await drain_effects(effects)
+    (low, low_length), (high, high_length) = got
+    if low is None or high is None:
+        raise ReplayError("the endpoint does not say at which effort it serves a call")
+    if low == high or low_length == high_length:
+        raise ReplayError(
+            f"the low_effort arm would be the unguided arm again: the endpoint serves "
+            f"effort {LOW} at {low} and {fresh} at {high}, with prompts of {low_length} "
+            f"and {high_length} tokens. Serve a config that follows the request's effort, "
+            "give --effort another level, or leave the arm out with --arm"
+        )
 
 
 async def _answers(effects: LocalEffects) -> bool:
@@ -508,14 +615,20 @@ async def run(
     endpoint: str,
     *,
     concurrency: int = 1,
+    effort: int | None = None,
+    arms: Sequence[Arm] = tuple(Arm),
     make_effects: MakeEffects = real_effects,
 ) -> None:
     """Make every run that is not finished yet, ``concurrency`` at a time."""
-    jobs = store.jobs()
+    cases = store.cases()
     init_renderers()
     await check_servers(endpoint, make_effects)
-    store.begin(label, _code())
-    states = _states(store.cases())
+    if Arm.LOW_EFFORT in arms:
+        await check_efforts(endpoint, make_effects, effort)
+    made = [a.value for a in Arm if a in arms]
+    store.begin(label=label, code=_code(), effort=effort, arms=made)
+    jobs = store.jobs()
+    states = _states(cases)
     seats = asyncio.Semaphore(concurrency)
     stopped = asyncio.Event()
 
@@ -525,7 +638,9 @@ async def run(
                 return
             workspace, state = store.workspace(job), states[job.case.name]
             try:
-                result = await replay(job, state, workspace, endpoint, make_effects)
+                result = await replay(
+                    job, state, workspace, endpoint, make_effects, effort
+                )
                 await _must_count(result, endpoint, make_effects)
             except BaseException:
                 stopped.set()
@@ -667,7 +782,11 @@ def _price(cases: Sequence[Case], main: Sequence[StoredTest], seats: int) -> lis
         seconds = 0.0
         got = [c for c in cases if arm in c.arms]
         for c in got:
-            plan = {k: 0 for k in c.planning} if arm is Arm.REUSED else c.planning
+            plan = dict(c.planning)
+            if arm is Arm.REUSED:
+                plan = {k: 0 for k in plan}
+            elif arm is Arm.LOW_EFFORT:
+                plan["written"] = min(plan["written"], LOW_CHARTER_TOKENS)
             rest = {k: c.cost[k] - c.planning[k] for k in c.cost}
             calls += rest["calls"] + plan["calls"]
             read += rest["read"] + plan["read"]
@@ -679,6 +798,10 @@ def _price(cases: Sequence[Case], main: Sequence[StoredTest], seats: int) -> lis
             f"  {arm.value:10}{len(got):3} test{'s' * (len(got) != 1)}, {calls:,} calls, "
             f"{read:,} tokens read anew, {written:,} written: {_hours(seconds)}"
         )
+    lines.append(
+        f"  (low_effort: a GUESS of {LOW_CHARTER_TOKENS:,} tokens a charter, its own text "
+        "and a short thought, or the stored length where that is less)"
+    )
     lines[0] = lines[0].replace("PRICE", f"PRICE: {runs} play tests")
     lines.append(
         f"  one at a time, at the first stored run's {planned * 1000:.1f} s a 1,000 "
@@ -713,8 +836,8 @@ def show(store: Store) -> str:
     for case in store.cases():
         row = f"{case.name:6}{case.verdict:20}"
         for arm in Arm:
-            if arm not in case.arms:
-                row += "no earlier charter"
+            if arm not in store.arms(case):
+                row += f"{'not made' if arm in case.arms else 'no earlier charter':20}"
                 continue
             got = store.result(Job(case, arm))
             row += f"{got['verdict'] if got else 'not run':20}"
@@ -728,6 +851,14 @@ def show(store: Store) -> str:
     for arm, got in results.items():
         if not got:
             continue
+        efforts = Counter(
+            (e["asked"], e["served"]) for e in (r["charter_effort"] for r in got)
+        )
+        notes += [
+            f"{arm.value}: {n} charters asked for at effort {asked}, served at {served}"
+            for (asked, served), n in efforts.items()
+            if asked is not None
+        ]
         counts = Counter(r["verdict"] for r in got)
         said = ", ".join(f"{counts[v.value]} {v.value}" for v in Verdict)
         seconds = sum(r["cost"]["seconds"] for r in got) / len(got)
@@ -737,7 +868,7 @@ def show(store: Store) -> str:
             f"{written:,.0f} tokens written"
         )
     if notes:
-        lines += ["", "Faults of single turns and crashes:", *notes]
+        lines += ["", "Efforts, and faults of single turns:", *notes]
     return "\n".join(lines)
 
 
@@ -771,6 +902,15 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--endpoint", required=True, help="LLMVP's GraphQL URL")
     p.add_argument("--label", required=True, help="the model's name in the results")
     p.add_argument("--concurrency", type=_positive, default=1)
+
+    p.add_argument(
+        "--effort",
+        type=int,
+        help="the effort of every call, in place of its step's own",
+    )
+    p.add_argument(
+        "--arm", type=Arm, action="append", help="an arm to run; all when not given"
+    )
 
     p = command("show", "print the flow's verdicts beside the stored ones")
     p.add_argument("--out", type=Path, required=True)
@@ -820,6 +960,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     args.label,
                     args.endpoint,
                     concurrency=args.concurrency,
+                    effort=args.effort,
+                    arms=args.arm or tuple(Arm),
                 )
             )
         elif args.command == "show":
