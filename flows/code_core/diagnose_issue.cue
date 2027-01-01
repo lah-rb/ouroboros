@@ -86,10 +86,9 @@ diagnose_issue: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "goal_id", "flow_directive", "working_directory"]
+		required: ["mission_id", "goal_id", "flow_directive", "working_directory", "target_file_path"]
 		optional: [
 			"goal_description",
-			"target_file_path",
 			"error_description",
 			"error_output",
 			"what_happened",
@@ -783,8 +782,7 @@ diagnose_issue: #FlowDefinition & {
 			action:      "create_fix_task_from_diagnosis"
 			description: "Create a follow-up fix task from the diagnosis"
 			context: {
-				required: ["diagnosis", "error_analysis"]
-				optional: ["target_file_path"]
+				required: ["diagnosis", "error_analysis", "target_file_path"]
 			}
 			resolver: {
 				type: "rule"

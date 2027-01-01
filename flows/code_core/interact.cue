@@ -49,9 +49,11 @@ interact: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "goal_id", "flow_directive", "working_directory"]
-		optional: [
-			"interaction_context",
+		required: [
+			"mission_id",
+			"goal_id",
+			"flow_directive",
+			"working_directory",
 			"interaction_mode",
 			"run_command",
 			"interactive_prompt",
@@ -59,6 +61,7 @@ interact: #FlowDefinition & {
 			// not-yet-built capability); default/empty uses the verify charter.
 			"charter_mode",
 		]
+		optional: ["interaction_context"]
 	}
 
 	defaults: config: temperature: "t*0.6"
@@ -83,7 +86,7 @@ interact: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "input.get('interaction_mode', '') == 'deterministic'", transition: "run_deterministic"},
+					{condition: "input.interaction_mode == 'deterministic'", transition: "run_deterministic"},
 					{condition: "true", transition: "gather_context"},
 				]
 			}
@@ -284,7 +287,7 @@ interact: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "input.get('charter_mode', '') == 'explore'", transition: "plan_interaction_explore"},
+					{condition: "input.charter_mode == 'explore'", transition: "plan_interaction_explore"},
 					{condition: "true", transition: "plan_interaction"},
 				]
 			}

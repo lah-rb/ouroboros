@@ -188,6 +188,8 @@ def test_a_polish_entry_that_could_not_run_says_why(case, said):
             "working_directory": "/w",
             "mission_id": "m",
             "architecture_run_command": "python m.py",
+            "architecture": "",
+            "mission_goals": [],
         },
         fx,
     )
@@ -218,6 +220,8 @@ def test_a_play_test_whose_terminal_did_not_start_reports_that_cause(mode):
             "working_directory": "/w",
             "interaction_mode": mode,
             "run_command": "python main.py",
+            "interactive_prompt": "",
+            "charter_mode": "",
         },
         fx,
     )

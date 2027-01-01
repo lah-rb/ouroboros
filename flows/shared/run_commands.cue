@@ -32,8 +32,8 @@ run_commands: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["commands", "working_directory"]
-		optional: ["timeout", "environment_vars", "stop_on_error"]
+		required: ["commands", "working_directory", "timeout", "stop_on_error"]
+		optional: ["environment_vars"]
 	}
 
 	defaults: config: {}

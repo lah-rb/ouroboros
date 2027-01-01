@@ -48,8 +48,12 @@ create: #FlowDefinition & {
 	input: {
 		// file_context carries the objective and the architecture, which the
 		// prompt cannot go without.
-		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "file_context"]
-		optional: [
+		required: [
+			"mission_id",
+			"goal_id",
+			"target_file_path",
+			"flow_directive",
+			"file_context",
 			"prompt_variant", // "test_generation" or empty for default
 		]
 	}
@@ -64,7 +68,7 @@ create: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "input.get('prompt_variant') == 'test_generation'", transition: "generate_tests"},
+					{condition: "input.prompt_variant == 'test_generation'", transition: "generate_tests"},
 					{condition: "true", transition:                                              "generate_content"},
 				]
 			}

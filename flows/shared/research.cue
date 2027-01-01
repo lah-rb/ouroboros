@@ -44,10 +44,12 @@ research: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["research_query"]
+		required: [
+			"research_query",
+			"max_results",
+		]
 		optional: [
 			"research_context", // Background for the summarizer
-			"max_results",      // Default 3
 		]
 	}
 

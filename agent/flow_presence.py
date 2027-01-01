@@ -460,6 +460,27 @@ class Presence:
                 if not _has_value(value, held.sure, own):
                     yield target, key
 
+    def handed_always(self) -> Iterator[tuple[str, str, list[str]]]:
+        """(flow, input, its callers) for every optional input that each call of
+        the flow hands a value for. A flow no step calls is not judged."""
+        handed: dict[str, list[tuple[str, set[str]]]] = {}
+        for flow, flow_def in self.flows.items():
+            reach = self.flow(flow)
+            for name, step in flow_def["steps"].items():
+                held = reach.clean.get(name) or reach.any.get(name)
+                if held is None:
+                    continue
+                for target, values, at_the_end in calls_of(step):
+                    own = held.sure if at_the_end else self._given(flow)
+                    has = {
+                        k for k, v in values.items() if _has_value(v, held.sure, own)
+                    }
+                    handed.setdefault(target, []).append((f"{flow}.{name}", has))
+        for target, calls in handed.items():
+            for key in (self.flows[target].get("input") or {}).get("optional") or []:
+                if all(key in has for _, has in calls):
+                    yield target, key, [caller for caller, _ in calls]
+
     def _given(self, flow: str) -> set[str]:
         """What the flow is handed or builds itself, for certain."""
         views = self.flows[flow].get("projections") or {}

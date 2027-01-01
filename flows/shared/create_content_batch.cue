@@ -50,8 +50,7 @@ create_content_batch: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "flow_directive"]
-		optional: ["goal_id", "working_directory"]
+		required: ["mission_id", "flow_directive", "goal_id", "working_directory"]
 	}
 
 	defaults: config: temperature: "t*0.6"

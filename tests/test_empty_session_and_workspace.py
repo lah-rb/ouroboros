@@ -69,6 +69,11 @@ class _Fx(MockEffects):
         return await super().run_inference(prompt, *args, **kwargs)
 
 
+_PLAYED = dict.fromkeys(
+    ("interaction_mode", "run_command", "interactive_prompt", "charter_mode"), ""
+)
+
+
 def _run(name: str, fx, **inputs):
     from agent.actions.registry import build_action_registry
     from agent.runtime import execute_flow, init_renderers
@@ -80,6 +85,7 @@ def _run(name: str, fx, **inputs):
         "goal_id": "g1",
         "flow_directive": "Adding a task lists it",
         "working_directory": "/tmp/x",
+        **(_PLAYED if name == "interact" else {}),
         **inputs,
     }
 

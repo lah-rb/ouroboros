@@ -52,8 +52,7 @@ deep_research: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["brief"]
-		optional: ["working_directory"]
+		required: ["brief", "working_directory"]
 	}
 
 	defaults: config: temperature: "t*0.4"

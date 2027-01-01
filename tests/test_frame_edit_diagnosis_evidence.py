@@ -128,6 +128,8 @@ def _frame_prompts(**handed) -> list[str]:
                 "file_content": source,
                 "flow_directive": "fix the gauge",
                 "module_directive": "Add `import math`.",
+                "module_statement": "",
+                "root_cause": "",
                 "change_spec": "import math",
                 **handed,
             },

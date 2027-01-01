@@ -62,8 +62,19 @@ patch: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["file_path", "file_content", "symbol_table", "target_symbol", "flow_directive", "change_spec"]
-		optional: ["mode", "file_context", "working_directory", "validation_errors", "related_symbols"]
+		required: [
+			"file_path",
+			"file_content",
+			"symbol_table",
+			"target_symbol",
+			"flow_directive",
+			"change_spec",
+			"mode",
+			"file_context",
+			"working_directory",
+			"validation_errors",
+			"related_symbols",
+		]
 	}
 
 	defaults: config: temperature: "t*0.6"
@@ -74,9 +85,14 @@ patch: #FlowDefinition & {
 			action:      "start_edit_session"
 			description: "Open memoryful inference session"
 			context: {
-				required: ["file_content", "file_path", "flow_directive", "symbol_table"]
-				optional: [
-					"mode", "file_context", "working_directory",
+				required: [
+					"file_content",
+					"file_path",
+					"flow_directive",
+					"symbol_table",
+					"mode",
+					"file_context",
+					"working_directory",
 					"validation_errors",
 				]
 			}
@@ -158,8 +174,7 @@ patch: #FlowDefinition & {
 			action:      "build_call_graph"
 			description: "Scan project for callers of current_symbol; extract callees; format structural block"
 			context: {
-				required: ["current_symbol", "symbol_table", "file_path"]
-				optional: ["working_directory"]
+				required: ["current_symbol", "symbol_table", "file_path", "working_directory"]
 			}
 			params: {
 				working_directory: {$ref: "input.working_directory", default: ""}
@@ -311,11 +326,8 @@ patch: #FlowDefinition & {
 			// step folds them into data_hop_files / data_hop_edits and clears
 			// them — a walk with two data files keeps both.
 			context: {
-				required: ["cross_file_queue", "unresolved_symbols"]
-				optional: [
-					"working_directory",
-					"data_files_changed", "data_edit", "data_hop_files", "data_hop_edits",
-				]
+				required: ["cross_file_queue", "unresolved_symbols", "working_directory"]
+				optional: ["data_files_changed", "data_edit", "data_hop_files", "data_hop_edits"]
 			}
 			resolver: {
 				type: "rule"
@@ -354,8 +366,7 @@ patch: #FlowDefinition & {
 			description: "Apply the diagnosed change to a data file via data_patch"
 			flow:        "data_patch"
 			context: {
-				required: ["file_path", "file_content", "data_sections"]
-				optional: ["file_context"]
+				required: ["file_path", "file_content", "data_sections", "file_context"]
 			}
 			input_map: {
 				target_file_path: {$ref: "context.file_path"}

@@ -63,11 +63,8 @@ survey: #FlowDefinition & {
 
 	input: {
 		// survey_goals: [{id, description}] — the goals the session exercises.
-		required: ["mission_id", "flow_directive", "survey_goals", "working_directory"]
-		optional: [
-			"interaction_context",
-			"interactive_prompt",
-		]
+		required: ["mission_id", "flow_directive", "survey_goals", "working_directory", "interactive_prompt"]
+		optional: ["interaction_context"]
 	}
 
 	defaults: config: temperature: "t*0.6"

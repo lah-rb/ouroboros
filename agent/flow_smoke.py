@@ -82,6 +82,26 @@ SAMPLE_INPUTS: dict[str, object] = {
     "aspect_description": "How fast lichens grow on stone",
     "have_count": 3,
     "coverage_target": 10,
+    "seed_queries": [],
+    "corpus_languages": [],
+    "mode": "fix",
+    "prompt_variant": "",
+    "related_symbols": [],
+    "module_directive": "Add `import json`.",
+    "module_statement": "import json",
+    "root_cause": "`save` writes JSON and nothing imports json.",
+    "invoking_flow": "project_ops",
+    "interaction_mode": "",
+    "run_command": "python main.py",
+    "interactive_prompt": "",
+    "charter_mode": "",
+    "architecture": "",
+    "architecture_smoke_command": "python main.py --help",
+    "mission_goals": "",
+    "task_profile": "",
+    "max_results": 3,
+    "timeout": 20,
+    "stop_on_error": True,
 }
 
 # Flows whose input shapes must fit together: patch edits a symbol the
@@ -91,6 +111,7 @@ _TODO_SAVE = "class Todo:\n    def save(self):\n        pass\n"
 FLOW_SAMPLES: dict[str, dict[str, object]] = {
     # The mock workspace's own root: an empty workspace skips the setup turns.
     "project_ops": {"working_directory": "."},
+    "quality_gate": {"mode": "completion"},
     "patch": {
         "file_content": _TODO_SAVE,
         "symbol_table": [

@@ -288,6 +288,31 @@ def test_a_call_hands_every_input_the_flow_requires(value, lost):
 
 
 @pytest.mark.parametrize(
+    "calls, found",
+    [
+        ([{"site": "a"}, {"site": {"$ref": "input.yard"}}], ["site"]),
+        ([{"site": {"$ref": "input.site", "default": ""}}], ["site"]),
+        ([{"site": "a"}, {"site": {"$ref": "input.site"}}], []),
+        ([{"site": "a"}, {}], []),
+        ([], []),
+    ],
+)
+def test_an_optional_input_that_every_call_hands_is_required(calls, found):
+    hole = _flow({"end": _reader()}, name="hole", maybe=["site", "light"])
+    steps = {
+        f"act{i}": _step("flow", flow="hole", input_map=handed, **END)
+        for i, handed in enumerate(calls)
+    }
+    yards = {
+        f"yard{i}": {**_flow({at: step}, maybe=["site"], given=["yard"]), "entry": at}
+        for i, (at, step) in enumerate(steps.items())
+    }
+    told = list(Presence({**yards, "hole": hole}, ACTIONS).handed_always())
+    assert [key for _, key, _ in told] == found
+    assert all(flow == "hole" and len(by) == len(calls) for flow, _, by in told)
+
+
+@pytest.mark.parametrize(
     "ends, faults",
     [
         # The flow's end asks for them after a failure too.

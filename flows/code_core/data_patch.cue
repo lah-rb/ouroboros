@@ -45,8 +45,7 @@ data_patch: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["target_file_path", "file_content", "flow_directive"]
-		optional: ["change_spec", "file_context"]
+		required: ["target_file_path", "file_content", "flow_directive", "change_spec", "file_context"]
 	}
 
 	defaults: config: temperature: "t*0.3"

@@ -831,6 +831,7 @@ async def _run_escalation(fx):
         inputs={
             "failure_evidence": "[FAIL] syntax: ui.py — SyntaxError line 3",
             "expected_outcome": "The validation checks pass for ui.py.",
+            "invoking_flow": "",
         },
         action_registry=build_action_registry(),
         effects=fx,

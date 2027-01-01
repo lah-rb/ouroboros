@@ -1088,12 +1088,11 @@
     "input": {
       "required": [
         "mission_id",
-        "flow_directive"
-      ],
-      "optional": [
+        "flow_directive",
         "goal_id",
         "working_directory"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -1284,11 +1283,10 @@
     "projections": {},
     "input": {
       "required": [
-        "brief"
-      ],
-      "optional": [
+        "brief",
         "working_directory"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -1948,11 +1946,11 @@
     "input": {
       "required": [
         "failure_evidence",
-        "expected_outcome"
+        "expected_outcome",
+        "invoking_flow"
       ],
       "optional": [
         "target_file_path",
-        "invoking_flow",
         "force_consult"
       ]
     },
@@ -4643,12 +4641,12 @@
     "input": {
       "required": [
         "commands",
-        "working_directory"
+        "working_directory",
+        "timeout",
+        "stop_on_error"
       ],
       "optional": [
-        "timeout",
-        "environment_vars",
-        "stop_on_error"
+        "environment_vars"
       ]
     },
     "defaults": {
@@ -6935,11 +6933,11 @@
     "projections": {},
     "input": {
       "required": [
-        "research_query"
+        "research_query",
+        "max_results"
       ],
       "optional": [
-        "research_context",
-        "max_results"
+        "research_context"
       ]
     },
     "defaults": {
@@ -7221,14 +7219,13 @@
         "symbol_table",
         "flow_directive",
         "target_symbol",
-        "change_spec"
-      ],
-      "optional": [
+        "change_spec",
         "mode",
         "file_context",
         "working_directory",
         "validation_errors"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -7280,13 +7277,12 @@
             "target_symbol",
             "flow_directive",
             "current_symbol",
-            "change_spec"
-          ],
-          "optional": [
+            "change_spec",
             "file_context",
             "mode",
             "validation_errors"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "turn": {
@@ -7359,11 +7355,10 @@
             "file_content",
             "symbol_table",
             "target_symbol",
-            "inference_response"
-          ],
-          "optional": [
+            "inference_response",
             "working_directory"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {
@@ -8587,11 +8582,10 @@
         "goal_id",
         "target_file_path",
         "flow_directive",
-        "file_context"
-      ],
-      "optional": [
+        "file_context",
         "prompt_variant"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -8612,7 +8606,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "input.get('prompt_variant') == 'test_generation'",
+              "condition": "input.prompt_variant == 'test_generation'",
               "transition": "generate_tests"
             },
             {
@@ -9019,12 +9013,11 @@
       "required": [
         "target_file_path",
         "file_content",
-        "flow_directive"
-      ],
-      "optional": [
+        "flow_directive",
         "change_spec",
         "file_context"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -10141,11 +10134,11 @@
         "mission_id",
         "goal_id",
         "flow_directive",
-        "working_directory"
+        "working_directory",
+        "target_file_path"
       ],
       "optional": [
         "goal_description",
-        "target_file_path",
         "error_description",
         "error_output",
         "what_happened",
@@ -10946,11 +10939,10 @@
         "context": {
           "required": [
             "diagnosis",
-            "error_analysis"
-          ],
-          "optional": [
+            "error_analysis",
             "target_file_path"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {
@@ -13178,14 +13170,14 @@
         "mission_id",
         "goal_id",
         "flow_directive",
-        "working_directory"
-      ],
-      "optional": [
-        "interaction_context",
+        "working_directory",
         "interaction_mode",
         "run_command",
         "interactive_prompt",
         "charter_mode"
+      ],
+      "optional": [
+        "interaction_context"
       ]
     },
     "defaults": {
@@ -13239,7 +13231,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "input.get('interaction_mode', '') == 'deterministic'",
+              "condition": "input.interaction_mode == 'deterministic'",
               "transition": "run_deterministic"
             },
             {
@@ -13561,7 +13553,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "input.get('charter_mode', '') == 'explore'",
+              "condition": "input.charter_mode == 'explore'",
               "transition": "plan_interaction_explore"
             },
             {
@@ -17348,15 +17340,14 @@
         "symbol_table",
         "target_symbol",
         "flow_directive",
-        "change_spec"
-      ],
-      "optional": [
+        "change_spec",
         "mode",
         "file_context",
         "working_directory",
         "validation_errors",
         "related_symbols"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -17372,14 +17363,13 @@
             "file_content",
             "file_path",
             "flow_directive",
-            "symbol_table"
-          ],
-          "optional": [
+            "symbol_table",
             "mode",
             "file_context",
             "working_directory",
             "validation_errors"
-          ]
+          ],
+          "optional": []
         },
         "params": {
           "task_description": {
@@ -17469,11 +17459,10 @@
           "required": [
             "current_symbol",
             "symbol_table",
-            "file_path"
-          ],
-          "optional": [
+            "file_path",
             "working_directory"
-          ]
+          ],
+          "optional": []
         },
         "params": {
           "working_directory": {
@@ -17659,10 +17648,10 @@
         "context": {
           "required": [
             "cross_file_queue",
-            "unresolved_symbols"
+            "unresolved_symbols",
+            "working_directory"
           ],
           "optional": [
-            "working_directory",
             "data_files_changed",
             "data_edit",
             "data_hop_files",
@@ -17714,11 +17703,10 @@
           "required": [
             "file_path",
             "file_content",
-            "data_sections"
-          ],
-          "optional": [
+            "data_sections",
             "file_context"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "config": {},
@@ -17979,14 +17967,13 @@
       "required": [
         "target_file_path",
         "file_content",
-        "flow_directive"
-      ],
-      "optional": [
+        "flow_directive",
         "module_directive",
         "module_statement",
         "change_spec",
         "root_cause"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -18032,13 +18019,12 @@
           "required": [
             "target_file_path",
             "frame_text",
-            "flow_directive"
-          ],
-          "optional": [
+            "flow_directive",
             "module_directive",
             "change_spec",
             "root_cause"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "config": {},
@@ -18068,11 +18054,10 @@
             "target_file_path",
             "model_frame",
             "preserved_bodies",
-            "frame_text"
-          ],
-          "optional": [
+            "frame_text",
             "module_statement"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {
@@ -18199,12 +18184,11 @@
       "required": [
         "working_directory",
         "mission_id",
-        "architecture_run_command"
-      ],
-      "optional": [
+        "architecture_run_command",
         "architecture",
         "mission_goals"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -19913,15 +19897,14 @@
       "required": [
         "working_directory",
         "mission_id",
-        "mission_objective"
-      ],
-      "optional": [
+        "mission_objective",
         "architecture_run_command",
         "architecture_smoke_command",
         "architecture",
         "mode",
         "task_profile"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -20279,7 +20262,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "input.get('mode', 'completion') == 'completion'",
+              "condition": "input.mode == 'completion'",
               "transition": "run_startup_check"
             },
             {
@@ -20845,7 +20828,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.has_findings == true and input.get('mode', 'completion') == 'completion'",
+              "condition": "result.has_findings == true and input.mode == 'completion'",
               "transition": "prepare_finding_verification"
             },
             {
@@ -22247,13 +22230,12 @@
         "target_file_path",
         "flow_directive",
         "working_directory",
-        "validation_errors"
-      ],
-      "optional": [
+        "validation_errors",
         "file_context",
         "change_spec",
         "module_directive"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -22357,9 +22339,10 @@
         "action": "inference",
         "description": "Optionally pull full symbol bodies from related files before rewriting",
         "context": {
-          "required": [],
+          "required": [
+            "file_context"
+          ],
           "optional": [
-            "file_context",
             "repo_map_formatted",
             "target_file",
             "drilldown_bodies",
@@ -22977,11 +22960,11 @@
         "mission_id",
         "flow_directive",
         "survey_goals",
-        "working_directory"
+        "working_directory",
+        "interactive_prompt"
       ],
       "optional": [
-        "interaction_context",
-        "interactive_prompt"
+        "interaction_context"
       ]
     },
     "defaults": {
@@ -26809,12 +26792,11 @@
     "input": {
       "required": [
         "mission_id",
-        "flow_directive"
-      ],
-      "optional": [
+        "flow_directive",
         "goal_id",
         "working_directory"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {
@@ -39552,12 +39534,11 @@
         "aspect_description",
         "have_count",
         "coverage_target",
-        "working_directory"
-      ],
-      "optional": [
+        "working_directory",
         "seed_queries",
         "corpus_languages"
-      ]
+      ],
+      "optional": []
     },
     "defaults": {
       "config": {

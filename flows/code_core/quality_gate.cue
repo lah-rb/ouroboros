@@ -58,12 +58,14 @@ quality_gate: #FlowDefinition & {
 
 
 	input: {
-		required: ["working_directory", "mission_id", "mission_objective"]
-		optional: [
-			"architecture_run_command",   // interactive launch (probes, UX charter)
+		required: [
+			"working_directory",
+			"mission_id",
+			"mission_objective",
+			"architecture_run_command", // interactive launch (probes, UX charter)
 			"architecture_smoke_command", // non-interactive startup check
 			"architecture",
-			"mode", // "checkpoint" or "completion", default "completion"
+			"mode", // "checkpoint" or "completion"
 			"task_profile", // gates the profile oracle (repair → regression rung)
 		]
 	}
@@ -284,7 +286,7 @@ quality_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "input.get('mode', 'completion') == 'completion'", transition: "run_startup_check"},
+					{condition: "input.mode == 'completion'", transition: "run_startup_check"},
 					{condition: "true", transition: "summarize"},
 				]
 			}
@@ -645,7 +647,7 @@ quality_gate: #FlowDefinition & {
 					// blocking_issues and a "fail" both get their claims
 					// checked, and the final verdict is derived from the
 					// survivors. Checkpoint mode keeps the direct routing.
-					{condition: "result.has_findings == true and input.get('mode', 'completion') == 'completion'", transition: "prepare_finding_verification"},
+					{condition: "result.has_findings == true and input.mode == 'completion'", transition: "prepare_finding_verification"},
 					{condition: "result.all_passing == true", transition: "gate_pass"},
 					{condition: "result.all_passing == false", transition: "gate_fail"},
 					{condition: "true", transition: "gate_pass"},

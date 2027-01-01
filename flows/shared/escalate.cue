@@ -64,7 +64,7 @@ escalate: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["failure_evidence", "expected_outcome"]
+		required: ["failure_evidence", "expected_outcome", "invoking_flow"]
 		// mission_id + working_directory retired 2026-08-05: escalate never
 		// read either. Their only use was forwarding them to deep_search,
 		// which ignored them too — plumbing three levels deep with no
@@ -75,7 +75,7 @@ escalate: #FlowDefinition & {
 		// as the FIRST action — a stuck goal's third escalation means two
 		// self-recovery loops already failed and the agent needs direction,
 		// not more tooling. The loop proceeds normally after the fold.
-		optional: ["target_file_path", "invoking_flow", "force_consult"]
+		optional: ["target_file_path", "force_consult"]
 	}
 
 	defaults: config: temperature: "t*0.3"

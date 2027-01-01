@@ -426,6 +426,8 @@ def _run_patch_module(content, model_frame):
                 "flow_directive": "fix lint",
                 "module_directive": check.context_updates["module_directive"],
                 "module_statement": check.context_updates["module_statement"],
+                "change_spec": "",
+                "root_cause": "",
             },
             action_registry=build_action_registry(),
             effects=fx,

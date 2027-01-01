@@ -42,8 +42,10 @@ patch_module: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["target_file_path", "file_content", "flow_directive"]
-		optional: [
+		required: [
+			"target_file_path",
+			"file_content",
+			"flow_directive",
 			"module_directive",
 			// The literal line(s) the edit is for: a Python import must end
 			// up once, in the import block, or the splice is refused.
@@ -80,11 +82,7 @@ patch_module: #FlowDefinition & {
 			// target_file_path: the prompt names the file it edits (the
 			// operator, 2026-12-31); until then it said "a file".
 			context: {
-				required: ["target_file_path", "frame_text", "flow_directive"]
-				optional: [
-					"module_directive",
-					"change_spec", "root_cause",
-				]
+				required: ["target_file_path", "frame_text", "flow_directive", "module_directive", "change_spec", "root_cause"]
 			}
 			resolver: {
 				type: "rule"
@@ -102,8 +100,7 @@ patch_module: #FlowDefinition & {
 			// frame_text: the frame the model was shown; the lines it wrote
 			// are the ones not in it (the write path's elision guard reads only those).
 			context: {
-				required: ["target_file_path", "model_frame", "preserved_bodies", "frame_text"]
-				optional: ["module_statement"]
+				required: ["target_file_path", "model_frame", "preserved_bodies", "frame_text", "module_statement"]
 			}
 			on_failed: {
 				to:      "report_failure"

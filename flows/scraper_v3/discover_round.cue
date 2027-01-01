@@ -27,8 +27,7 @@ discover_round: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["aspect_name", "aspect_description", "have_count", "coverage_target", "working_directory"]
-		optional: ["seed_queries", "corpus_languages"]
+		required: ["aspect_name", "aspect_description", "have_count", "coverage_target", "working_directory", "seed_queries", "corpus_languages"]
 	}
 
 	defaults: config: temperature: "t*0.5"

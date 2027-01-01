@@ -759,6 +759,7 @@ async def _run_survey(fx):
         "working_directory": "/tmp/x",
         # The loop materializes the projection from the mission.
         "interaction_context": {"objective": "A task list."},
+        "interactive_prompt": "",
     }
     result = await execute_flow(
         flow_def=flows["survey"],

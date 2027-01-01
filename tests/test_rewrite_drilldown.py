@@ -209,6 +209,8 @@ def _run_drilldown(replies):
                 "working_directory": "",
                 "file_context": {},
                 "validation_errors": "",
+                "change_spec": "",
+                "module_directive": "",
             },
             action_registry=build_action_registry(),
             effects=fx,

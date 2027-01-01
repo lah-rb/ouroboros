@@ -50,8 +50,13 @@ rewrite: #FlowDefinition & {
 
 
 	input: {
-		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "working_directory", "validation_errors"]
-		optional: [
+		required: [
+			"mission_id",
+			"goal_id",
+			"target_file_path",
+			"flow_directive",
+			"working_directory",
+			"validation_errors",
 			"file_context",
 			// The diagnosis's change for this file, when one was dispatched.
 			"change_spec",
@@ -126,15 +131,17 @@ rewrite: #FlowDefinition & {
 			fit: {"input.validation_errors": "tail"}
 			action:      "inference"
 			description: "Optionally pull full symbol bodies from related files before rewriting"
-			context: optional: [
-				"file_context",
-				"repo_map_formatted",
-				"target_file",
-				"drilldown_bodies",
-				"drilldown_feedback",
-				"drilldown_picks",
-				"drilldown_corrections",
-			]
+			context: {
+				required: ["file_context"]
+				optional: [
+					"repo_map_formatted",
+					"target_file",
+					"drilldown_bodies",
+					"drilldown_feedback",
+					"drilldown_picks",
+					"drilldown_corrections",
+				]
+			}
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [

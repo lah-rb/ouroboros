@@ -70,7 +70,12 @@ def test_a_command_batch_keeps_one_writer_per_output(starts):
     result = asyncio.run(
         execute_flow(
             flow_def=load_compiled_flow("run_commands"),
-            inputs={"commands": ["true"], "working_directory": "/w"},
+            inputs={
+                "commands": ["true"],
+                "working_directory": "/w",
+                "timeout": 20,
+                "stop_on_error": True,
+            },
             action_registry=build_action_registry(),
             effects=Terminal(),
         )

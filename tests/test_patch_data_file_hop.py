@@ -275,6 +275,7 @@ def _run_hop(inference: str, *, world: str = WORLD, effects_cls=MockEffects):
                         "file_content": world,
                         "change_spec": CODE_ONLY_SPEC,
                         "flow_directive": CODE_ONLY_SPEC,
+                        "file_context": "",
                     },
                     "resolver": {
                         "type": "rule",

@@ -798,6 +798,7 @@ def check_presence(flows: dict) -> list[LintResult]:
       return_never_there      a `may_return` no path to that ending has
       input_unproved          a call that may hand a flow nothing for an input it
                               requires
+      input_always_handed     an `optional` input every call of the flow hands
       failed_is_a_count       a rule routes on `result.failed`, and the action
                               returns a value of its own under that name
     """
@@ -818,6 +819,12 @@ def check_presence(flows: dict) -> list[LintResult]:
                 )
         for step_name, check, message in presence.ending_faults(flow_name):
             found.append(LintResult("ERROR", flow_name, step_name, check, message))
+    for flow_name, key, callers in presence.handed_always():
+        message = (
+            f"takes '{key}' as an optional input, and every call hands it "
+            f"({', '.join(callers[:3])}): require it"
+        )
+        found.append(LintResult("ERROR", flow_name, "", "input_always_handed", message))
     return found
 
 
