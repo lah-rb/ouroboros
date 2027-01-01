@@ -616,28 +616,27 @@ got to the step does not matter. Only S6 needs a mission driven from its first s
 A mission's history keeps its whole workspace at every step. A state can be copied into a new directory and the real
 controller run from there for a fixed time; the guidance replay does this for single play tests, and restored 214 of 215
 with the very directive that had been sent. A fresh start and four stored ones reach the whole ladder. Of the 404 steps
-a `code_core` mission can run, the stages S1a to S6 change 302 (with S1a's and S1b's own lists in place of the dry run's); this is how many the stored
+a `code_core` mission can run, the stages S1a to S6 change 309 (with S1a's, S1b's and S2's own lists in place of the earlier ones); this is how many the stored
 Qwen run reached:
 
-| what is run | minutes | of the 302 (higher is better) | S1b | S2 | S3b | S5 | S6 |
+| what is run | minutes | of the 309 (higher is better) | S1b | S2 | S3b | S5 | S6 |
 |---|---|---|---|---|---|---|---|
-| from nothing, ceiling `functional`, as planned | 150 | 115 | 84 of 234 | 11 of 33 | 54 of 127 | 56 of 133 | 27 of 63 |
-| from nothing to an hour past the first gate | 330 | 145 | 108 | 15 | 68 | 73 | 37 |
-| from nothing to an hour past the first polish round | 456 | 179 | 136 | 18 | 80 | 85 | 40 |
-| **the segments: four of 45 minutes, one of 20** | **200** | **171** | 130 | 17 | 76 | 80 | 35 |
-| every arm ever stored, together | | 228 | 172 | 29 | 98 | 103 | 47 |
-| smoke, without a model (S1c) | 0.5 | 300 | 232 | 33 | 127 | 132 | 62 |
+| from nothing, ceiling `functional`, as planned | 150 | 115 | 84 of 234 | 33 of 91 | 54 of 127 | 56 of 133 | 27 of 63 |
+| from nothing to an hour past the first gate | 330 | 146 | 108 | 39 | 68 | 73 | 37 |
+| from nothing to an hour past the first polish round | 456 | 180 | 136 | 46 | 80 | 85 | 40 |
+| **the segments: four of 45 minutes, one of 20** | **200** | **172** | 130 | 45 | 76 | 80 | 35 |
+| every arm ever stored, together | | 229 | 172 | 66 | 98 | 103 | 47 |
+| smoke, without a model (S1c) | 0.5 | 307 | 232 | 90 | 127 | 132 | 62 |
 
 *The segments:* a fresh mission (design, build, set-up, first tests); before the first diagnosis (repairs); before the
 first gate (gate, harvest, quality sweep); before the first polish round (consumer, triage, replan); before the first
 escalation. They miss 8 steps of the full 456 minutes, 7 of them the survey.
 
-*How firm.* Which steps S1a and S1b changed is from the stages themselves, the rest from the flows
+*How firm.* Which steps S1a, S1b and S2 changed is from the stages themselves, the rest from the flows
 (`dev/seam_checks/changed.json`). The counts are of what one run did in those minutes; another run takes other branches. In that run nine windows of 45 minutes around a
 gate reached 92 to 124 of the steps (305 then), and eight around a polish round 78 to 121. So I expect a check to come within a
-quarter of the table. For gpt-oss-120b no step list is stored. 74 of the 302 steps have never been run by any arm;
-smoke runs 72 of them since S1c. The two left are `file_ops`'s report of a patch that bailed.
-S2's own list, in the file since it is done, has 91 steps (309 in all); the table counts its 33 callers.
+quarter of the table. For gpt-oss-120b no step list is stored. 80 of the 309 steps have never been run by any arm;
+smoke runs 78 of them since S1c. The two left are `file_ops`'s report of a patch that bailed.
 
 *What it needs:* a small tool, 2 to 3 agent-hours, most of it there in the guidance replay: restore, replace the old
 path, start with a wall clock, and compare the steps and errors with the last check's. *The states:* copies of the
