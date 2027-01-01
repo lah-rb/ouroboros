@@ -117,16 +117,15 @@ model:
   seed: -1
   verbose: false
   # ── THINKING LEVERS ────────────────────────────────────────────────
-  # Always-on thinking with a depth dial (the step-3.7 shape), NOT a
-  # think/no-think switch. The router supplies the level per step; `on` keeps
-  # the <think> opener prefilled on every turn and lets the effort sentence do
-  # the work. Unrouted calls fall to the neutral medium baseline. (2026-12-04:
-  # policy "on" serves the family's top point — the xhigh sentence — for
-  # every request, as "on" served canonical high before; the per-step effort
-  # does not move the head under "on".)
+  # As the base since 2026-12-31 (qwen3.8-27b.yaml, THINKING LEVERS: what it was, what each effort gets, what it
+  # costs): the request's effort is served. The operator, that day: "Good finding, that config likely predates session
+  # thinking changes during sessions. Please update it and any other's where the feature is now avaliable." Until then
+  # `thinking: "on"`, the top sentence for every request. An image request renders its own head, so it follows its
+  # effort without the swap; the swap is for the text turns.
   thinking_available: true
-  thinking: "on"
-  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
+  thinking: "per_request"
+  reasoning_head_swap: true
+  default_effort: 100  # a request without an effort: qwen38's top, what every request was served until 2026-12-31
   # Native four-tier support: low / medium / high / xhigh, with high and xhigh
   # collapsing onto the same sentence because the OFFICIAL template aliases
   # them. No clamp ladder needed — this family answers every canonical name.
@@ -164,9 +163,9 @@ model:
   # back (the private path went the same day).
   # THE POOL HOLDS ONE: the largest image is 4,096 cells (the projector's cap,
   # 2,048 x 2,048 px), its prompt about 130 tokens, and the rest of the 32,768,
-  # about 28,500, is the answer's: under thinking "on" a read measured 949 to
-  # 2,091 tokens with its thought (qwen3.8-27b.yaml, THE ANSWER BUDGET; a
-  # reader's cap below that is the risk, as it says).
+  # about 28,500, is the answer's: a read measured 949 to 2,091 tokens with its
+  # thought (under thinking "on", until 2026-12-31; qwen3.8-27b.yaml, THE ANSWER
+  # BUDGET). A reader that asks effort 0 writes no thought since.
   # SEATS: kept at one. Two measured here 2026-12-21 bought +24 % on four
   # reads at once (qwen3.8-27b.yaml, SEATS).
   # GATED on the Mac 2026-12-21 as the base was, at this n_ctx (two seats for

@@ -3,8 +3,10 @@
 # also drops the effort sentence, as the template's enable_thinking=false
 # form does). For short judgement calls -- the
 # long-document pre-OCR screen (dev/bench_long_doc_screen.py, operator
-# 2026-10-12) -- where the base config's `thinking: on` spends its budget
+# 2026-10-12) -- where the base config's `thinking: on` spent its budget
 # reasoning before a five-line verdict.
+# SINCE 2026-12-31 THE BASE SERVES THIS TO ANY REQUEST THAT ASKS EFFORT 0 (the same head, the same closed block). This
+# file is left for callers that name it and send no effort; deleting it is the operator's.
 #
 # n_ctx is the base's since 2026-12-20, as on the other variants. The
 # operator: "I don't think the Metal out-of-memory following a model swap for
@@ -20,5 +22,6 @@ extends: qwen3.8-flash-next-177b-a6-apex
 model:
   name: qwen3.8-flash-next-177b-a6-apex-nothink
   thinking: "off"
+  reasoning_head_swap: false  # the base swaps heads since 2026-12-31; "off" has one head, and the load refuses the key
 knowledge:
   tokens_bin: "./data/qwen3.8-flash-next-177b-a6-apex-nothink.tokens.bin"

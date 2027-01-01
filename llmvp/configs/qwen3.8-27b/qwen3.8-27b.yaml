@@ -104,16 +104,31 @@ model:
   seed: -1
   verbose: false
   # ── THINKING LEVERS ────────────────────────────────────────────────
-  # Always-on thinking with a depth dial (the step-3.7 shape), NOT a
-  # think/no-think switch. The router supplies the level per step; `on` keeps
-  # the <think> opener prefilled on every turn and lets the effort sentence do
-  # the work. Unrouted calls fall to the neutral medium baseline. (2026-12-04:
-  # policy "on" serves the family's top point — the xhigh sentence — for
-  # every request, as "on" served canonical high before; the per-step effort
-  # does not move the head under "on".)
+  # THE REQUEST'S EFFORT IS SERVED SINCE 2026-12-31. The operator, that day: "Good finding, that config likely
+  # predates session thinking changes during sessions. Please update it and any other's where the feature is now
+  # avaliable." What a request gets (formats/qwen38.yaml): 0 no thinking; 10 to 62 the brief sentence; 63 to 100 the
+  # top one; no effort the top one, as before (default_effort).
+  # It was `thinking: "on"` from the intake (2026-08-17) until then: the top sentence for every request, whatever
+  # the step asked (canonical high at first; since 2026-12-04 default_effort's point, D4). "on" was written for a
+  # router that would move the sentence under it, and it never could: the level lives in the cached head.
+  # TWO KEYS, and per_request alone is half of it: the turn's own prompt opens or closes the thought, and
+  # reasoning_head_swap puts the sentence asked for in the head (on this strategy since 2026-12-15). Two more heads
+  # are pinned, no sentence and the brief one.
+  # WHERE IT REACHES. A stateless request and a session's FIRST turn take their level's head whole (exact). A later
+  # turn of a session at the other sentence KEEPS THE HEAD THE SESSION STARTED ON: the heads are 18, 44 and 56 tokens
+  # long before the persona and only heads of one length can change places under a body
+  # (reasoning_head_kept_unequal_length in health, a warning in the log, headEffortPoint in the turn's response).
+  # A turn at 0 keeps the head too and closes its own thought. So a session that opens at 10 or 50 stays brief, a
+  # later verdict turn at 75 included.
+  # WHAT IT COSTS. Three more sequences of recurrent state (two heads and the splice's scratch), 150 MiB each
+  # without a drafter and 898 with one at speculative_n_max 4 (read off the rig's boots of 2026-12-20), and the two
+  # heads' cells in the pool.
+  # NOT BOOTED YET with these keys. The speeds, ceilings and gates recorded in this file were taken under "on"; the
+  # seat layout has three more sequences now, so parity and the session-history gate are owed.
   thinking_available: true
-  thinking: "on"
-  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
+  thinking: "per_request"
+  reasoning_head_swap: true
+  default_effort: 100  # a request without an effort: qwen38's top, what every request was served until 2026-12-31
   # Native four-tier support: low / medium / high / xhigh, with high and xhigh
   # collapsing onto the same sentence because the OFFICIAL template aliases
   # them. No clamp ladder needed — this family answers every canonical name.
@@ -185,8 +200,11 @@ model:
   # 2,048 x 2,048 px; an M-RoPE image takes a cell per image token, though its
   # positions advance only by the grid's longer side), its prompt about 130
   # tokens, and the rest of the 262,144 is the answer's.
-  # THE ANSWER BUDGET: under thinking "on" every image request thinks at the
-  # xhigh sentence, whatever effort it asks (the readers ask 0). Measured on
+  # THE ANSWER BUDGET, AS IT WAS UNDER thinking "on": every image request thought
+  # at the xhigh sentence, whatever effort it asked. Since 2026-12-31 a reader
+  # that asks 0 gets no thought, so the figures below are a read's WITH a
+  # thought: an upper bound for the readers, still right for a request that
+  # asks 75 or nothing. Measured on
   # the Mac 2026-12-21, batched, no cap (the window), this config's
   # temperatures: a table page (extract_batch's page prompt) wrote 949 tokens,
   # 506 of them thought; two paper figures (fig_review's prompt) 1,448 (798

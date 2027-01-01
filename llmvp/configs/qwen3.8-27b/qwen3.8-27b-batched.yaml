@@ -11,8 +11,8 @@
 # KEPT — the model on this machine, as Kippa measured it:
 #   the drafter and its scheme, attention over the whole cache (kv_rows off),
 #   batched seats with the shared head counted once, 128-token joins, and
-#   thinking at low (batched bakes one level into the head for every seat;
-#   see inkling-2-mini-26b-a3-batched.yaml).
+#   thinking at low for a request that names no effort (until 2026-12-31 the low
+#   sentence for EVERY request that thought: one level was baked into the head).
 #
 # LEFT OUT — Kippa's service, which is not this server's:
 #   the public face (`app.public`, which narrows the API to health,
@@ -39,6 +39,12 @@ model:
   # effort is set to low. Keep your thinking brief ..."). Kippa's measured
   # pick (thinking_levels_20261130: low 164, xhigh 176 correct of 224, low at
   # half xhigh's time).
+  # THE HEAD FOLLOWS THE REQUEST TOO SINCE 2026-12-31 (reasoning_head_swap, from the base: its THINKING LEVERS has the
+  # rule for sessions). The operator, that day, of the configs that served one level: "Please update it and any other's
+  # where the feature is now avaliable." per_request alone moved only the thinking gate here, so a request at 75 or
+  # 100 was answered as effort point 75 or 100 and thought under the LOW sentence. It gets the top one now: slower,
+  # and what was asked. The three more sequences take about 2.7 GB with this drafter (898 MiB each, read on the rig).
+  # Not booted yet with them; the scheme below was measured at the low sentence.
   thinking: "per_request"
   default_effort: 10  # the resting point: qwen38's low sentence (thinking_mode: low until the 2026-12-09 sync)
   # One attention over the whole cache for every row of a pass, not a slice

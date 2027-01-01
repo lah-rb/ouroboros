@@ -82,7 +82,10 @@ model:
   # Since 2026-12-04 "off" serves the effort line's 0 point, whose head drops
   # the effort sentence too (the template writes it only when thinking is
   # on); until then the head carried the low sentence.
+  # Kept "off" on 2026-12-31, when the base began to serve each request's effort: a translator whose every request
+  # must not think does not depend on its callers asking 0.
   thinking: "off"
+  reasoning_head_swap: false  # the base's; "off" has one head, and the load refuses the key there
 
 resources:
   # One seat: the test's design (above). Tensor split allows more: the batched

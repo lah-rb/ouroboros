@@ -92,11 +92,17 @@
 # Measured on one rules question (one sample each, so a direction, not a
 # curve): none 327 reasoning tokens, low 589, high 500, before answers of
 # about 65 tokens. `none` shortens the reasoning and does not remove it.
-# NOT DONE: steps 3–5 of the dial procedure (reasoning_head_swap on a
-# resident boot, the pinned-heads line, a swap line per level). The level
-# here is the BAKED head: `thinking: per_request` with `thinking_mode`
-# naming it. A variant that wants another level states its own
-# thinking_mode.
+# THE HEAD FOLLOWS THE REQUEST SINCE 2026-12-31 (reasoning_head_swap below). The
+# operator, that day, of the configs that served one level: "Please update it
+# and any other's where the feature is now avaliable." The rig's variant has
+# run so since 2026-12-17 (inkling-2-mini-26b-a3-cuda.yaml, THE EFFORT LINE:
+# whole installs, the splice inside a session, its two A/B rounds), and the
+# splice was first measured on this Mac (dev/effort_line/HYBRID_CHECK.md §3).
+# Until then the level here was the BAKED head's, 0.9, for every request that
+# thought: `thinking: per_request` moved the gate alone.
+# STILL OWED ON THIS MACHINE: steps 4-5 of the dial procedure (the pinned-heads
+# line, a swap line per level), parity and the session-history gate. The
+# records in this file were made on the one head.
 #
 # ── 4. STRATEGY AND swa_full ─────────────────────────────────────────
 # hybrid_batched (S4), one seat (resident, S2, until 2026-12-11).
@@ -105,9 +111,10 @@
 # a model is the restricted profile: fork / append / clear seats, nothing
 # else. It forfeits what reference.yaml step 4 lists (the session flow-fork,
 # the prior-reasoning strip, per-request sampling and levels, the cold
-# snapshot rebuild), so the thinking effort is the baked head's for every
-# seat. swa_full TRUE: interleaved SWA; S4 does not require it, and it is
-# what the -batched variant's boots (2026-11-22 and 12-09) ran.
+# snapshot rebuild). (Levels are back since 2026-12-15, used here since
+# 2026-12-31: 3d.) swa_full TRUE: interleaved SWA; S4 does not require it, the
+# head swap does, and it is what the -batched variant's boots (2026-11-22 and
+# 12-09) ran.
 #
 # ── 5. BOOT VERDICT (read under the batched variant, 2026-11-22) ─────
 #   🧬 Hybrid/recurrent model detected   (a recurrent-state buffer beside
@@ -161,6 +168,7 @@ model:
   n_batch: 2048
   thinking_available: true
   thinking: "per_request"
+  reasoning_head_swap: true  # since 2026-12-31 (3d above)
   default_effort: 75  # the resting point; 75 = inkling's 0.9 (thinking_mode: high until the 2026-12-07 sync)
   # A turn that did not reason stays as decoded (3c above: measured on this Mac, 2026-12-16).
   unreasoned_turns: as_decoded

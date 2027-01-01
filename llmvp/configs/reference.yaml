@@ -289,6 +289,13 @@
 #      budget the deliberation cannot hit, the card's own sampling — and
 #      read the spread off swap-confirmed rows only.
 #
+#   6. A LIVE CONFIG FOLLOWS THE REQUEST. `thinking: per_request`, and with a
+#      dial in the head the swap of step 3: per_request alone moves the gate and
+#      serves every depth on the resting head, while effortPoint reports the
+#      point that was asked. A config that fixes one level on purpose is listed
+#      with its reason in tests/test_config_effort_follows.py (the operator,
+#      2026-12-31).
+#
 # ── 4. CHOOSE THE STRATEGY, THEN STATE swa_full ──────────────────────
 #   cache_strategy: batched | hybrid_batched | windowed_batched  (see below)
 # `batched` (S3) for an attention model the resident seq machinery serves;

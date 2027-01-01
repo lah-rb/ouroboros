@@ -89,9 +89,13 @@
 # ── What is deliberately NOT copied from the gpt-oss swarm ───────────
 #   * flow_kv_cache — stays FALSE. It has regressed gpt-oss twice, subtly,
 #     and a brand-new family is the worst place to debug it.
-#   * reasoning_head_swap — needs resident AND a family with reasoning
-#     levels. Muse has the levels, but the head-swap is unproven here and a
-#     swarm is not where you prove it.
+#   * (reasoning_head_swap stood here until 2026-12-31: "the head-swap is
+#     unproven here and a swarm is not where you prove it". It has been on in
+#     the single-stream configs since 2026-08-16 and on the rig's twelve seats,
+#     so it is on here too. The operator, 2026-12-31, of the configs that served
+#     one level: "Please update it and any other's where the feature is now
+#     avaliable." Until then every worker thought at high, and the contract
+#     swarm's workers ask 50 and 10.)
 #   * a low resting level (thinking_mode: low then, default_effort 10 since
 #     2026-12-04). The gpt-oss swarm rests at low; Muse's card recommends
 #     high/xhigh for agentic work and the single-stream config ran high, so
@@ -132,6 +136,11 @@ model:
   thinking: "per_request"
   # muse's high point (thinking_mode: high until 2026-12-04)
   default_effort: 75
+  # Each request under its own level's head (the header). Three more heads are pinned, by graft, so they share the
+  # resting head's cells; the pool (n_ctx) is unchanged. THREE MORE SEQUENCES ON A POOL SIZED NEAR ITS CEILING: read
+  # the first boot's memory before giving it work (the header's margin was left for this). Not booted yet with it; the
+  # parity figures above were read at the one level.
+  reasoning_head_swap: true
   # ARCHITECTURE-determined: sliding_window=2048. Required, or any pinned or
   # forked prefix corrupts at the window boundary.
   swa_full: true
@@ -162,9 +171,10 @@ generation:
   streaming_default: true
 
 knowledge:
-  # Shared with the single-stream config — same persona, same family framing,
-  # so the static prefix is byte-identical and there is nothing to rebuild.
-  tokens_bin: "./data/muse-glimmer-30b.tokens.bin"
+  # Its own since 2026-12-31. It shared the single-stream config's ("same persona, same family framing"), but that
+  # config rests at low and this one at high: the file is rebuilt by file times, not by what the head says, so whichever
+  # ran last decided the level of both.
+  tokens_bin: "./data/muse-glimmer-30b-swarm.tokens.bin"
   token_limit: 16384
 
 resources:

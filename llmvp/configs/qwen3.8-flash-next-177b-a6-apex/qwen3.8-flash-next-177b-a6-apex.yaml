@@ -165,9 +165,19 @@ model:
   # Thinking is ALWAYS-ON with a depth dial (the template prefills an open
   # <think> on every generation prompt); only `thinking: off` seals it via
   # the family's prefill_closed_literal.
+  # THE REQUEST'S EFFORT IS SERVED SINCE 2026-12-31. The operator, that day: "Good finding, that config likely predates
+  # session thinking changes during sessions. Please update it and any other's where the feature is now avaliable."
+  # Until then `thinking: "on"` (from the intake, 2026-09-20): the top sentence for every request. Now 0 gets no
+  # thinking, 10 to 62 the brief sentence, 63 to 100 and a request without an effort the top one.
+  # This memory copies whole sequences only (arch qwen4exp, an indexer cache beside the recurrent state), so a
+  # stateless request and a session's first turn take their level's head whole and a session keeps that head to its
+  # end (reasoning_head_kept_no_splice). Two heads pinned: two more recurrent states of 113 MiB, no scratch.
+  # The maker's warning on lower efforts in agent work is at the foot of this file: watch retries on the first arm.
+  # NOT BOOTED YET with these keys; the record below was made at the top sentence.
   thinking_available: true
-  thinking: "on"
-  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
+  thinking: "per_request"
+  reasoning_head_swap: true
+  default_effort: 100  # a request without an effort: qwen38's top, what every request was served until 2026-12-31
   # EARLIER REASONING KEPT: THE TEMPLATE RULES (2026-12-14, the owner). The
   # family's spec states the template's verdict (formats/qwen38.yaml
   # thinking.history: keep), no config key overrides it, and the onboarding's
@@ -217,7 +227,7 @@ generation:
   #              presence_penalty 0.0, repetition_penalty 1.0   <- WE RUN THIS
   #   instruct : temp 0.7, top_p 0.80, top_k 20, min_p 0.0,
   #              presence_penalty 1.5                           <- REJECTED
-  # Rejected because `thinking: on` below: the instruct profile is the
+  # Rejected because this model thinks by default (above): the instruct profile is the
   # non-thinking one, and its presence_penalty 1.5 is a degeneration remedy,
   # not a default. The GGUF corroborates the choice independently — it embeds
   # general.sampling.{temp=1.0, top_p=0.95, top_k=20}.

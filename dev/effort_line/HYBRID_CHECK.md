@@ -43,6 +43,9 @@ measured. The code refuses the same operations on every hybrid either way.
   - flash-next is `cache_strategy: replay` (Mac: `qwen3.8-flash-next-177b-a6-apex.yaml:104`).
   - The swap is off there all the same: `_reasoning_head_swap` requires `_resident_requested` (Mac:
     `llama_cpp_backend.py:445-449`; box: `:482-487`).
+- **Since 2026-12-31 the swap is on in every live Qwen 3.8 config that thinks** (this section is the state of
+  2026-12-04). Stateless requests and a session's first turn take their level's head; reason 3 below still holds, so a
+  later turn at the other sentence keeps the session's first head (`reasoning_head_kept_unequal_length`).
 - **Three more reasons hold on both lines, so "no resident cache" is not the only bar:**
   1. Every qwen3.8 config runs `thinking: "on"` or `"off"`, which serves one point to every request
      (`llmvp/formats/effort.py:17-23`; `qwen3.8-27b.yaml:116-117`).
