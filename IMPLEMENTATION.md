@@ -178,7 +178,10 @@ Each step in the `steps` map has:
   (`reasoning: "high"`) were retired 2026-12-04 — see `CONTRIBUTING.md` for when to use
   which value.
 - **`resolver`**: How the next step is chosen. See §2.1.4.
-- **`publishes`**: List of context keys this step adds to the accumulator.
+- **`publishes`**: The context keys this step adds to the accumulator every time it does not fail.
+  Leaving one out, or returning it as `None`, raises (`MissingOutputError`).
+- **`may_publish`**: The ones that may be absent though the step did its job, each with what its
+  absence means: `may_publish: {target_file: "there is no such file"}`.
 - **`terminal`**: If true, this step ends the flow. Must include a `status` value.
 - **`tail_call`**: If present on a terminal step, triggers a tail call instead of
   returning to caller. See §2.3.
@@ -211,7 +214,15 @@ The context accumulator is the shared data store for a flow execution. It follow
 publish/subscribe pattern with explicit declarations:
 
 - Steps declare what they **consume** (`context.required`, `context.optional`).
-- Steps declare what they **produce** (`publishes`).
+- Steps declare what they **produce** (`publishes`, `may_publish`).
+- A step that could not do its job says so: `StepOutput.failed(kind, message)`, with `kind` one of
+  `contract`, `no_answer`, `action`, `limit`, `refused`. It then owes no output, and its rules see
+  `result.failed`. A failure no rule takes ends the flow with its cause.
+- `lint-flows` reads what each action returns from its source and follows every path
+  (`agent/flow_presence.py`): a `required` key must be there on every path on which nothing failed,
+  and an `optional` one on some path and not on all. A prompt placeholder is held to the same: one
+  that may have no value is named in its section's `may_lack`, with what that means, or the render
+  fails.
 - The runtime validates required keys are present before executing a step.
 - Each step only sees the keys it declared — no ambient access to the full accumulator. Asking for
   another key raises, and so does returning one. A flow refuses an input it does not declare.

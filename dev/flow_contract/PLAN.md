@@ -7,7 +7,7 @@ run it again.
 
 **Where things stand (2026-12-31, evening, `4ddeeedd`).** The stack this plan builds on holds r107, the defect repairs of
 `r108-fixes`, the goal admission step, the deletion of the dead fields (`DEAD_FIELDS.md`) and the repaired dry run. S0 is
-done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31); S1b is next. Section 1 keeps the numbers measured before S0, which the plan was priced
+done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`); S1c is next. Section 1 keeps the numbers measured before S0, which the plan was priced
 on; sections 2.10, 5 and 6 say what r107 changed. The same tools since:
 
 | | `759c0e76` | r107, `a46a99f1` | `4ddeeedd` |
@@ -625,7 +625,8 @@ a `code_core` mission can run, the stages S1a to S6 change 305; this is how many
 first gate (gate, harvest, quality sweep); before the first polish round (consumer, triage, replan); before the first
 escalation. They miss 8 steps of the full 456 minutes, 7 of them the survey.
 
-*How firm.* Which steps S1a and S1b change is from the dry run on r107, the rest from today's flows. The counts are of
+*How firm.* Which steps S1a and S1b change is from the dry run on r107, the rest from today's flows. (Since then
+each stage wrote down its own in `dev/seam_checks/changed.json`; S1b changed 234 steps, not 260.) The counts are of
 what one run did in those minutes; another run takes other branches. In that run nine windows of 45 minutes around a
 gate reached 92 to 124 of the 305 steps, and eight around a polish round 78 to 121. So I expect a check to come within a
 quarter of the table. For gpt-oss-120b no step list is stored. 65 of the 305 steps have never been run by any arm: S1c
@@ -746,8 +747,11 @@ exists, and it closes the fault the survey found most often outright. Exit: smok
 undeclared keys are 0. Removes: the filter that hides undeclared keys, the merge observer, the lint warning the raise
 replaces.
 
-**S1b. What is declared arrives.** `may_publish`, `failure`, the three presence rules, placeholders. `returns.py` of the
-dry run moves into the linter, and `dev/output_contract` is deleted.
+**S1b. What is declared arrives.** Done: `may_publish`, `StepOutput.failed`, the presence rules over outputs, context
+keys, required inputs and returns (`agent/step_returns.py`, `agent/flow_presence.py`), and `may_lack` for a placeholder
+that may have no value. Two readings the plan left open: `None` is no value while an empty text or list is one, and a
+required key may be missing on a path where something failed earlier, where its step then refuses to start; S2 routes
+those (`python -m dev.flow_contract tables` counts them). `dev/output_contract` is deleted.
 Exit: no `required` key without a proof, no `optional` one on every path or none. Removes: the ad hoc failure spellings.
 
 **S1c. Smoke reaches further.** Section 3. Exit: no unit without a run; smoke fails on an unannounced failure.
@@ -895,8 +899,9 @@ does not own, and a second run finds nothing to do. About 6 hours. No corpus mis
 The first three are part of r107.
 
 - `fail-on-absence`: its three open sections are settled. S2 replaces the three
-  returns it had to make optional (it says so itself) by per-ending lists. A section whose key S1b proves present changes
-  from `absent_means` to `required`.
+  returns it had to make optional (it says so itself) by per-ending lists. A section whose key S1b proves present was
+  to change from `absent_means` to `required`. Not done: such a key can still hold an empty text, and `required` would
+  fail the step on it. Open for the operator.
 - `likely-defects` does part of three stages:
   - of S1a: undeclared results fell from 127 to 106 (55 to 46 action and key pairs), and an evaluator's reply can no
     longer write any key it likes, since its step names the fields. Undeclared reads rise from 133 to 139, as new steps

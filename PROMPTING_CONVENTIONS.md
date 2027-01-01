@@ -69,7 +69,7 @@ sections:
       ... format spec with ✅/❌ examples ...
 ```
 
-Variable syntax: `{input.X}`, `{context.X}`, `{meta.X}`. Resolved via `string.format_map()` — no expressions, no filters, no method calls. Missing values render as empty string.
+Variable syntax: `{input.X}`, `{context.X}`, `{meta.X}`. Plain substitution — no expressions, no filters, no method calls. A placeholder without a value fails the step, unless its section names it in `may_lack: {"context.X": "what its absence means"}` (in the turn's section, or in the section of a legacy file) and then renders as nothing; an empty text is a value.
 
 ---
 
