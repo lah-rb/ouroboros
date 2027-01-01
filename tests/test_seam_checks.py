@@ -180,7 +180,8 @@ def test_the_plan_says_what_each_segment_reaches_and_what_none_does(stored):
     text = checks.plan_text(check, stored, {1: 80.0, 2: 100.0})
     assert "expected 2 steps" in text
     assert "1 at once: 0.8 h" in text and "4 at once: no speed measured" in text
-    assert "NO SEGMENT IS EXPECTED TO REACH, of S1a: 46" in text
+    every = len(changed.read()["S1a"])
+    assert f"NO SEGMENT IS EXPECTED TO REACH, of S1a: {every}" in text
     assert "cannot run it" in checks.plan_text(CHECKS[6], stored, {1: 80.0})
 
 

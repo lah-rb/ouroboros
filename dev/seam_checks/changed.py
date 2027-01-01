@@ -2,7 +2,9 @@
 
 Made before the first stage and kept: once a stage is in, the code no longer shows what
 it changed. S1a and S1b come from the work list of the dry run (dev/output_contract), the
-others from the flows and the scan."""
+others from the flows and the scan. The dry run knows outputs only: S1a's steps that asked
+for an undeclared key, param or input, or handed a flow an undeclared input, were added from
+the stage's own work lists, and ``find`` does not find them."""
 
 from __future__ import annotations
 
