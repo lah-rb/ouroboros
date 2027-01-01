@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+#: The end_reason of a turn the harness answered itself: no call to the model.
+GIVEN = "given by the harness"
 SESSION = "run_session"
 TURN_STEP = "execute_interaction"
 
@@ -24,7 +26,11 @@ def _at(event: dict) -> int:
 
 
 def _tokens(events: Iterable[dict]) -> dict[str, int]:
-    calls = [e for e in events if e["event_type"] == "inference_call"]
+    calls = [
+        e
+        for e in events
+        if e["event_type"] == "inference_call" and e.get("end_reason") != GIVEN
+    ]
     return {
         "calls": len(calls),
         "written": sum(

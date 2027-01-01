@@ -1,9 +1,9 @@
 """The blind reading pack of a replay, and the count of the answers.
 
 A reader is shown a goal and one session's transcript and says whether the session got
-to the behaviour. Nothing in the pack names an arm. It has two parts, each with one run
-of every case: a reader who is given items of one part only never sees both runs of a
-case.
+to the behaviour. Nothing in the pack names an arm. It has a part for each arm there is,
+and no part has two runs of one case: a reader who is given items of one part only never
+sees a second run of a case.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from pathlib import Path
 from dev.content_brief.judge_pack import checked_paths, sign_test, wilson
 from dev.content_brief.routes import RouteError
 from dev.guidance_replay import costs, routes
+from dev.guidance_replay.costs import PAIRS
 from dev.guidance_replay.replay import Arm, Job, ReplayError, Store, _write
 from dev.guidance_replay.stored import Verdict
 
@@ -41,7 +42,7 @@ class Why(str, Enum):
 README = """\
 # Did the session get there?
 
-Each file in `part1/items` and `part2/items` has the goal of a play test and the
+Each file in `part1/items`, `part2/items` and `part3/items` has the goal of a play test and the
 transcript of one session with the program, its turns numbered from 0 (`[Turn 0]`). Read
 it and answer: did this session get to the behaviour the goal speaks of, and at which turn
 did it first get there?
@@ -104,27 +105,28 @@ def _route(route: routes.Route | None) -> dict | None:
 
 
 def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
-    """Write an item for both runs of every case that has both and a transcript."""
+    """Write an item for every run of every case whose runs are all there, each with a
+    transcript."""
     try:
         pack, key = checked_paths(pack, key)
     except RouteError as e:
         raise ReplayError(str(e)) from e
     rng = random.Random(seed)
     known = routes.read()
-    parts: list[list[tuple[Job, dict]]] = [[], []]
+    parts: list[list[tuple[Job, dict]]] = [[] for _ in Arm]
     left_out = {}
     for case in store.cases():
-        pair = [(job, store.result(job)) for job in (Job(case, a) for a in Arm)]
-        if any(result is None for _, result in pair):
+        runs = [(job, store.result(job)) for job in (Job(case, a) for a in case.arms)]
+        if any(result is None for _, result in runs):
             left_out[case.name] = "a run is missing"
             continue
-        if any(not result["transcript"] for _, result in pair):
+        if any(not result["transcript"] for _, result in runs):
             left_out[case.name] = "a run has no transcript"
             continue
-        for part, one in zip(parts, rng.sample(pair, 2)):
+        for part, one in zip(rng.sample(parts, len(runs)), runs):
             part.append(one)
-    if not parts[0]:
-        raise ReplayError("no case has both of its runs")
+    if not any(parts):
+        raise ReplayError("no case has all of its runs")
     (pack / "verdicts").mkdir(parents=True)
     (pack / "README.md").write_text(README)
     entries = []
@@ -155,12 +157,14 @@ def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
                     "verdict": result["verdict"],
                     "known_not_arrived": job.case.known_not_arrived,
                     "use": job.case.use,
+                    "previous": job.case.previous,
                     "walk": result["walk"],
                     "route": _route(known.get((job.case.run_id, job.case.cycle))),
                 }
             )
     _write(key, {"seed": seed, "items": entries, "left_out": left_out})
-    lines = [f"{len(entries)} items of {len(parts[0])} cases, in two parts"]
+    cases = len({e["case"] for e in entries})
+    lines = [f"{len(entries)} items of {cases} cases, in {len(parts)} parts"]
     lines += [f"left out: {case}: {why}" for case, why in left_out.items()]
     return "\n".join(lines)
 
@@ -211,6 +215,8 @@ def _turns_shown(entry: dict) -> int:
 
 
 def _share(count: int, whole: int) -> str:
+    if not whole:
+        return "none"
     low, high = wilson(count, whole)
     return f"{count} of {whole} ({count / whole:.0%}; 95 % {low:.0%} to {high:.0%})"
 
@@ -237,31 +243,44 @@ def _by_arm(answers: Sequence[dict]) -> list[str]:
         )
         for why in Why
     ]
-    lines = [f"{'':50}{'guided':40}unguided"]
+    lines = [f"{'':60}" + "".join(f"{arm.value:36}" for arm in Arm).rstrip()]
     for name, test in rows:
         shares = [_share(sum(map(test, got)), len(got)) for got in of.values()]
-        lines.append(f"{name:50}{shares[0]:40}{shares[1]}")
+        lines.append(f"{name:60}" + "".join(f"{s:36}" for s in shares).rstrip())
     return lines
 
 
 def _paired(answers: Sequence[dict]) -> list[str]:
-    """Each case's two runs together; a partly counts as not arrived."""
+    """Two arms at a time over the cases that have both; a partly counts as not arrived.
+    The p is the exact sign test's over the cases in which the two differ."""
     arrived = {(a["case"], a["arm"]): a["reached"] is Reached.YES for a in answers}
-    pairs = Counter(
-        tuple(arrived[case, arm.value] for arm in Arm)
-        for case in {a["case"] for a in answers}
+    heads = (
+        "both arrived",
+        "only the first",
+        "only the second",
+        "neither",
+        "cases",
+        "p",
     )
-    whole = pairs.total()
-    only_guided, only_unguided = pairs[True, False], pairs[False, True]
-    return [
-        f"both arrived        {pairs[True, True]} of {whole}",
-        f"only the guided     {only_guided} of {whole}",
-        f"only the unguided   {only_unguided} of {whole}",
-        f"neither             {pairs[False, False]} of {whole}",
-        "guided against unguided, exact sign test over the "
-        f"{only_guided + only_unguided} cases that differ: "
-        f"p = {sign_test(only_guided, only_unguided):.3f}",
-    ]
+    lines = [f"{'':30}" + "".join(f"{h:>17}" for h in heads)]
+    for first, second in PAIRS:
+        both = [
+            (arrived[case, first.value], arrived[case, second.value])
+            for case in {a["case"] for a in answers}
+            if (case, first.value) in arrived and (case, second.value) in arrived
+        ]
+        if not both:
+            continue
+        pairs = Counter(both)
+        one, other = pairs[True, False], pairs[False, True]
+        counts = (pairs[True, True], one, other, pairs[False, False], len(both))
+        name = f"{first.value} against {second.value}"
+        lines.append(
+            f"{name:30}"
+            + "".join(f"{n:>17}" for n in counts)
+            + f"{sign_test(one, other):>17.3f}"
+        )
+    return lines
 
 
 def tally(key_path: Path, directory: Path, tps: Sequence[int] = ()) -> str:
@@ -281,6 +300,14 @@ def tally(key_path: Path, directory: Path, tps: Sequence[int] = ()) -> str:
         ("THE OTHER CASES, drawn at random", lambda a: not a["known_not_arrived"]),
         ("FIRST USES of a guidance", lambda a: a["use"] == 1),
         ("LATER USES of a guidance", lambda a: a["use"] > 1),
+        (
+            "CASES WHOSE REUSED CHARTER WAS WRITTEN WITH GUIDANCE (it carries a route)",
+            lambda a: a["previous"] and a["previous"]["guided"],
+        ),
+        (
+            "CASES WHOSE REUSED CHARTER WAS WRITTEN WITHOUT GUIDANCE",
+            lambda a: a["previous"] and not a["previous"]["guided"],
+        ),
     ]
     blocks = []
     for name, test in groups:

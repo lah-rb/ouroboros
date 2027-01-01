@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Do testers get to the behaviour without the guidance a diagnosis wrote for them?
+"""Do testers get to the behaviour without the guidance a diagnosis wrote for them, and
+without a charter written for the occasion?
 
-A stored play test that carried guidance is run again, twice, on the program as it stood
-when it was dispatched: once with its guidance and once with the goal's guidance empty.
-Both runs are made now, on today's code; what the stored test came to is shown beside
-them and is not an arm.
+A stored play test that carried guidance is run again on the program as it stood when it
+was dispatched, in three arms:
+
+    guided     with the goal's guidance
+    unguided   with the goal's guidance empty
+    reused     with the guidance empty, and the charter the same goal had at its play
+               test before this one; no charter is written
+
+Every run is made now, on today's code; what the stored test came to is shown beside them
+and is not an arm. A case whose goal had no earlier charter has no reused run.
 
     P=dev/guidance_replay/replay.py
     python $P plan  --stored WORKSPACE/.agent [--stored ...] --out DIR [--seed 1]
@@ -15,7 +22,7 @@ them and is not an arm.
     python $P tally --key KEY.json --verdicts PACK/verdicts [--tps 100 --tps 8 ...]
 
 WHICH CASES. ``plan`` decides them from the stored runs and a seed, before anything is
-run, and writes them to DIR/cases.json, which it never changes afterwards:
+run, and writes them to DIR/cases.json, which is settled once a run has begun:
   1. every test that is known not to have arrived (not_arrived.json) and can be restored;
   2. from the FIRST --stored run, at random, one test a goal and no goal twice: tests of
      guidance that had been used before until --later of them are in, then tests of fresh
@@ -24,7 +31,8 @@ run, and writes them to DIR/cases.json, which it never changes afterwards:
 ONE RUN. The stored workspace is written into a directory of its own under DIR/work, the
 goal is put through production's re-test dispatch, and the flow that dispatch names is
 executed once; its return to the controller is not followed. The workspace's name says
-nothing of the arm.
+nothing of the arm. In the reused arm the harness answers the call of the flow's charter
+step itself (``answering``); every other call goes to the endpoint.
 
 WHAT MUST BE RUNNING: the LLMVP server at --endpoint, with a seat for each run at once.
 The terminal server is no service: every run starts one as its own child process and ends
@@ -53,6 +61,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum
+from statistics import median
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +74,9 @@ from agent.actions.mission_actions import _functional_retest_dispatch  # noqa: E
 from agent.actions.pipeline_actions import _load_env_config  # noqa: E402
 from agent.actions.registry import build_action_registry  # noqa: E402
 from agent.context_fit import serving_window  # noqa: E402
+from agent.effects.inference import InferenceEffect  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
+from agent.effects.protocol import InferenceResult  # noqa: E402
 from agent.effects.teardown import drain_effects  # noqa: E402
 from agent.errors import FlowRuntimeError  # noqa: E402
 from agent.history import reader  # noqa: E402
@@ -74,7 +85,9 @@ from agent.loop import _resolve_tail_call  # noqa: E402
 from agent.models import FlowResult  # noqa: E402
 from agent.runtime import execute_flow, init_renderers  # noqa: E402
 from agent.tail_call import FlowTailCall  # noqa: E402
+from agent.trace import get_step_context  # noqa: E402
 from agent.turn_renderer import EmptyMenuError  # noqa: E402
+from dev.guidance_replay import charters  # noqa: E402
 from dev.guidance_replay.stored import (  # noqa: E402
     TEST_FLOWS,
     GUIDANCE_MARK,
@@ -84,11 +97,13 @@ from dev.guidance_replay.stored import (  # noqa: E402
     StoredTest,
     Verdict,
     is_charter,
+    previous_charter,
+    read_charters,
     read_tests,
     restore,
     verdict_of,
 )
-from dev.guidance_replay.walk import WalkError, read_walk  # noqa: E402
+from dev.guidance_replay.walk import GIVEN, WalkError, read_walk  # noqa: E402
 
 NOT_ARRIVED = Path(__file__).with_name("not_arrived.json")
 CONTROLLER, DISPATCH_STEP = "mission_control", "dispatch_functional_test"
@@ -101,6 +116,7 @@ class ReplayError(RuntimeError):
 class Arm(str, Enum):
     GUIDED = "guided"
     UNGUIDED = "unguided"
+    REUSED = "reused"
 
 
 # ── the cases ─────────────────────────────────────────────────────────
@@ -119,9 +135,18 @@ class Case:
     verdict: str
     known_not_arrived: bool
     cost: dict
+    #: The part of ``cost`` before the tester's first turn.
+    planning: dict
+    #: The charter the reused arm takes: its run_id and cycle, whether it was ``guided``
+    #: and ``explored`` (stored.Charter), and the ``edits`` to the program since.
+    previous: dict | None
     #: The mission's own statement of the goal, and whether it is a reported defect.
     goal: str
     defect: bool
+
+    @property
+    def arms(self) -> list[Arm]:
+        return [a for a in Arm if a is not Arm.REUSED or self.previous]
 
 
 @dataclass(frozen=True)
@@ -203,6 +228,15 @@ def choose(
             verdict=test.verdict.value,
             known_not_arrived=test.key in not_arrived,
             cost=asdict(test.cost),
+            planning=asdict(test.planning),
+            previous=test.previous
+            and {
+                "run_id": test.previous.run_id,
+                "cycle": test.previous.cycle,
+                "guided": test.previous.guided,
+                "explored": test.previous.explored,
+                "edits": test.edits_since,
+            },
             goal=state.goal.statement(),
             defect=state.goal.origin == "quality_gate",
         )
@@ -241,7 +275,8 @@ class Store:
             "cases": [asdict(c) for c in choice.cases],
             "left_out": choice.left_out,
         }
-        if path.exists() and json.loads(path.read_text()) != data:
+        begun = (self.root / "run.json").exists()
+        if begun and json.loads(path.read_text()) != data:
             raise ReplayError(f"{path} holds other cases; use a new directory")
         _write(path, data)
 
@@ -255,11 +290,11 @@ class Store:
         return [Case(**c) for c in self._choice()["cases"]]
 
     def jobs(self) -> list[Job]:
-        """Both runs of every case, one after the other, which one first at random."""
+        """The runs of every case, one after the other, in a random order."""
         rng = random.Random(self._choice()["seed"])
         jobs = []
         for case in self.cases():
-            jobs += [Job(case, arm) for arm in rng.sample(list(Arm), 2)]
+            jobs += [Job(case, a) for a in rng.sample(case.arms, len(case.arms))]
         return jobs
 
     def workspace(self, job: Job) -> Path:
@@ -293,17 +328,47 @@ def _write(path: Path, data: Any) -> None:
 
 # ── one run ───────────────────────────────────────────────────────────
 
-#: Builds the effects of a workspace: (workspace, endpoint, history mode).
-MakeEffects = Callable[[Path, str, str], LocalEffects]
+#: Builds the effects of a workspace: (workspace, endpoint, history mode, the charter the
+#: harness answers the charter step with, or None to have one written).
+MakeEffects = Callable[[Path, str, str, str | None], LocalEffects]
 
 
-def real_effects(workspace: Path, endpoint: str, history: str) -> LocalEffects:
+def answering(factory: Callable[..., Any], charter: str | None) -> Callable[..., Any]:
+    """``factory``, its clients answering the charter step with ``charter``.
+
+    The call is known by the step it is made from: the flow and step the runtime binds
+    around every action (trace.step_context), which are also what the history files the
+    call under. The prompt is not looked at. No other call is touched."""
+    if charter is None:
+        return factory
+
+    def make(**kw: Any) -> Any:
+        client = factory(**kw)
+        ask = client.run_inference
+
+        async def run_inference(*args: Any, **more: Any) -> InferenceResult:
+            if not is_charter(get_step_context() or {"flow": "", "step": ""}):
+                return await ask(*args, **more)
+            return InferenceResult(
+                text=charter, tokens_generated=0, finished=True, end_reason=GIVEN
+            )
+
+        client.run_inference = run_inference
+        return client
+
+    return make
+
+
+def real_effects(
+    workspace: Path, endpoint: str, history: str, charter: str | None = None
+) -> LocalEffects:
     """What ``mission start`` builds, without the snapshots of the workspace."""
     return LocalEffects(
         working_directory=str(workspace),
         llmvp_endpoint=endpoint,
         history_mode=history,
         history_snapshot=False,
+        inference_factory=answering(InferenceEffect, charter),
     )
 
 
@@ -363,7 +428,8 @@ async def replay(
         shutil.rmtree(workspace)
     guided = job.arm is Arm.GUIDED
     restore(state, workspace, endpoint=endpoint, guided=guided)
-    effects = make_effects(workspace, endpoint, "full")
+    reused = previous_charter(state, workspace) if job.arm is Arm.REUSED else None
+    effects = make_effects(workspace, endpoint, "full", reused)
     started = time.monotonic()
     try:
         left = await dispatch(effects, job.case.goal_id, state.after)
@@ -372,12 +438,16 @@ async def replay(
     seconds = time.monotonic() - started
     events = reader.load_events(str(workspace / ".agent"))
     turns = [e for e in events if e["event_type"] == "inference_call"]
-    charters = [t for t in turns if is_charter(t)]
-    if any((GUIDANCE_MARK in t["prompt_content"]) is not guided for t in charters):
-        raise ReplayError(f"{job.case.name}: the {job.arm.value} charter is not that")
+    for turn in filter(is_charter, turns):
+        as_asked = (GUIDANCE_MARK in turn["prompt_content"]) is guided
+        given = turn.get("end_reason") == GIVEN
+        if not as_asked or given is not (reused is not None):
+            raise ReplayError(
+                f"{job.case.name}: the {job.arm.value} charter is not that"
+            )
     report, context = left["report"] or {}, left["context"]
     cost = Cost(
-        calls=len(turns),
+        calls=sum(t.get("end_reason") != GIVEN for t in turns),
         read=sum(t.get("fresh_prefill_tokens") or 0 for t in turns),
         written=sum(t.get("generated_tokens") or 0 for t in turns),
         seconds=round(seconds, 1),
@@ -420,7 +490,7 @@ async def _answers(effects: LocalEffects) -> bool:
 async def check_servers(endpoint: str, make_effects: MakeEffects) -> None:
     """Raise unless the endpoint reports its window and a terminal server starts."""
     with tempfile.TemporaryDirectory() as empty:
-        effects = make_effects(Path(empty), endpoint, "off")
+        effects = make_effects(Path(empty), endpoint, "off", None)
         try:
             if not await _answers(effects):
                 raise ReplayError("the endpoint does not answer with its window")
@@ -518,13 +588,13 @@ def plan_text(choice: Choice, runs: Sequence[Sequence[StoredTest]], seats: int) 
     cases = choice.cases
     lines = [
         f"{'case':5}{'stored test':32}{'goal':14}{'use':>4}  {'stored verdict':20}"
-        "did it arrive"
+        f"{'did it arrive':20}charter before it"
     ]
     for c in cases:
         known = "no" if c.known_not_arrived else "not read as a miss"
         lines.append(
             f"{c.name:5}{c.run_id + f' {c.cycle}':32}{c.goal_id:14}{c.use:>4}  "
-            f"{c.verdict:20}{known}"
+            f"{c.verdict:20}{known:20}{_before(c)}"
         )
     missed = sum(c.known_not_arrived for c in cases)
     lines += [
@@ -532,6 +602,8 @@ def plan_text(choice: Choice, runs: Sequence[Sequence[StoredTest]], seats: int) 
         f"{len(cases)} cases of {len({c.goal_id for c in cases})} goals: {missed} that "
         f"did not arrive, {len(cases) - missed} others; {sum(c.use == 1 for c in cases)}"
         f" first uses of a guidance, {sum(c.use > 1 for c in cases)} later ones",
+        "",
+        *_reuse(cases),
         "",
         f"LEFT OUT: {len(choice.left_out)} tests",
     ]
@@ -541,41 +613,109 @@ def plan_text(choice: Choice, runs: Sequence[Sequence[StoredTest]], seats: int) 
     return "\n".join([*lines, "", *_price(cases, runs[0], seats)])
 
 
-def _price(cases: Sequence[Case], main: Sequence[StoredTest], seats: int) -> list[str]:
-    """Two runs a case, each as long as the stored test wrote, at the first run's pace."""
-    written = sum(t.cost.written for t in main)
-    pace = sum(t.cost.seconds for t in main) / written if written else 0.0
-    total = {
-        key: 2 * sum(c.cost[key] for c in cases) for key in ("calls", "read", "written")
-    }
-    alone = total["written"] * pace
+def _before(case: Case) -> str:
+    if not case.previous:
+        return "none"
+    edits = case.previous["edits"]
+    return (
+        f"{edits} edit round{'' if edits == 1 else 's'} ago"
+        + (", with guidance" if case.previous["guided"] else "")
+        + (", for a capability not built yet" if case.previous["explored"] else "")
+    )
+
+
+def _reuse(cases: Sequence[Case]) -> list[str]:
+    """Which cases have a reused arm, and how old its charters are."""
+    have = [c.previous for c in cases if c.previous]
     lines = [
-        f"PRICE: {2 * len(cases)} play tests, {total['calls']:,} calls, "
-        f"{total['read']:,} tokens read anew and {total['written']:,} written, if each "
-        "run is as long as the stored test was",
-        f"  one at a time, at the {pace * 1000:.1f} s a 1,000 written tokens that the "
-        f"first stored run took for everything: {_hours(alone)}",
+        f"REUSED ARM: {len(have)} of the {len(cases)} cases have an earlier charter of "
+        "their goal"
     ]
+    if have:
+        edits = [p["edits"] for p in have]
+        lines.append(
+            f"  {sum(p['guided'] for p in have)} of them were written with guidance, "
+            f"{sum(p['explored'] for p in have)} for a capability not built yet; rounds "
+            f"of edits to the program since: median {median(edits):g}, from "
+            f"{min(edits)} to {max(edits)}, none in {edits.count(0)}"
+        )
+    lines += [
+        f"  {c.name}: not in this arm, its goal had no play test with a charter before"
+        for c in cases
+        if not c.previous
+    ]
+    return lines
+
+
+def _price(cases: Sequence[Case], main: Sequence[StoredTest], seats: int) -> list[str]:
+    """Each run as long as the stored test, the reused ones without its planning. The
+    planning and the rest have a pace each, both taken from the first stored run."""
+
+    def pace(seconds: float, written: int) -> float:
+        return seconds / written if written else 0.0
+
+    plans = [t.planning for t in main]
+    planned = pace(sum(p.seconds for p in plans), sum(p.written for p in plans))
+    after = pace(
+        sum(t.cost.seconds - t.planning.seconds for t in main),
+        sum(t.cost.written - t.planning.written for t in main),
+    )
+    lines = ["PRICE, if each run is as long as the stored test was:"]
+    total, runs = 0.0, 0
+    for arm in Arm:
+        calls = read = written = 0
+        seconds = 0.0
+        got = [c for c in cases if arm in c.arms]
+        for c in got:
+            plan = {k: 0 for k in c.planning} if arm is Arm.REUSED else c.planning
+            rest = {k: c.cost[k] - c.planning[k] for k in c.cost}
+            calls += rest["calls"] + plan["calls"]
+            read += rest["read"] + plan["read"]
+            written += rest["written"] + plan["written"]
+            seconds += rest["written"] * after + plan["written"] * planned
+        total += seconds
+        runs += len(got)
+        lines.append(
+            f"  {arm.value:10}{len(got):3} test{'s' * (len(got) != 1)}, {calls:,} calls, "
+            f"{read:,} tokens read anew, {written:,} written: {_hours(seconds)}"
+        )
+    lines[0] = lines[0].replace("PRICE", f"PRICE: {runs} play tests")
+    lines.append(
+        f"  one at a time, at the first stored run's {planned * 1000:.1f} s a 1,000 "
+        f"tokens of planning and {after * 1000:.1f} s a 1,000 of the rest: "
+        f"{_hours(total)}"
+    )
     if seats > 1:
         lines.append(
-            f"  {seats} at once: between {_hours(alone / seats)} (each as fast as alone) "
-            f"and {_hours(alone)} (no gain)"
+            f"  {seats} at once: between {_hours(total / seats)} (each as fast as alone) "
+            f"and {_hours(total)} (no gain)"
         )
     return lines
 
 
 def show(store: Store) -> str:
-    """The flow's own verdicts, each case's two runs beside the stored outcome."""
-    lines = [
+    """The stored runs' charters, then the flow's own verdicts, each case's runs beside
+    the stored outcome."""
+    lines = []
+    for folder in dict.fromkeys(c.agent_dir for c in store.cases()):
+        lines += [
+            f"STORED RUN {folder}",
+            charters.about(read_charters(Path(folder))),
+            "",
+        ]
+    lines += [
         "The flow's own verdict; whether the tester ARRIVED is for the readers (pack).",
         "",
-        f"{'case':6}{'stored':20}{'guided':20}{'unguided':20}",
+        f"{'case':6}{'stored':20}" + "".join(f"{a.value:20}" for a in Arm),
     ]
     results: dict[Arm, list[dict]] = {arm: [] for arm in Arm}
     notes = []
     for case in store.cases():
         row = f"{case.name:6}{case.verdict:20}"
         for arm in Arm:
+            if arm not in case.arms:
+                row += "no earlier charter"
+                continue
             got = store.result(Job(case, arm))
             row += f"{got['verdict'] if got else 'not run':20}"
             if got:

@@ -11,7 +11,14 @@ from dev.guidance_replay.walk import commands
 
 #: A measure of one answered run; None when the run has no such figure.
 Measure = Callable[[dict], float | None]
-LABEL, CELL = 44, 20
+LABEL, CELL, GAP = 44, 18, 28
+
+#: The arms set side by side, the first against the second.
+PAIRS = (
+    (Arm.GUIDED, Arm.UNGUIDED),
+    (Arm.REUSED, Arm.UNGUIDED),
+    (Arm.REUSED, Arm.GUIDED),
+)
 
 
 def _arrived(a: dict) -> bool:
@@ -79,28 +86,49 @@ def _cell(values: Sequence[float]) -> str:
     return f"{_shown(median(values))} (n {len(values)})" if values else "none"
 
 
+def _gap(first: dict[str, float], second: dict[str, float]) -> str:
+    """The median of first less second over the cases that have both."""
+    gaps = [first[case] - second[case] for case in first if case in second]
+    if not gaps:
+        return "no pair"
+    gap = median(gaps)
+    return (
+        f"{'-' if gap < 0 else '+'}{_shown(abs(gap))} (n {len(gaps)}, "
+        f"less in {sum(g < 0 for g in gaps)})"
+    )
+
+
 def _rows(answers: Sequence[dict], measures: list[tuple[str, Measure]]) -> list[str]:
-    """Each measure's median by arm, and over the cases that have both of their runs in
-    ``answers`` the median of unguided less guided."""
+    """Each measure's median by arm, and the arms of ``answers`` against each other."""
     lines = []
     for name, measure in measures:
         of = {
             arm: {a["case"]: measure(a) for a in answers if a["arm"] == arm.value}
             for arm in Arm
         }
-        guided, unguided = of[Arm.GUIDED], of[Arm.UNGUIDED]
-        gaps = [unguided[c] - guided[c] for c in guided if c in unguided]
-        paired = "no pair"
-        if gaps:
-            gap = median(gaps)
-            less = sum(g > 0 for g in gaps)
-            paired = (
-                f"{'-' if gap < 0 else '+'}{_shown(abs(gap))} (n {len(gaps)}, "
-                f"guided less in {less})"
-            )
-        cells = [_cell(list(by_case.values())) for by_case in of.values()]
-        lines.append(f"  {name:{LABEL - 2}}{cells[0]:{CELL}}{cells[1]:{CELL}}{paired}")
+        cells = "".join(f"{_cell(list(got.values())):{CELL}}" for got in of.values())
+        gaps = "".join(f"{_gap(of[a], of[b]):{GAP}}" for a, b in PAIRS)
+        lines.append(f"  {name:{LABEL - 2}}{cells}{gaps}".rstrip())
     return lines
+
+
+def _by_charter(arrived: Sequence[dict]) -> list[str]:
+    """The reused arm's way to the behaviour, split by what its charter was written
+    from."""
+    reused = [a for a in arrived if a["arm"] == Arm.REUSED.value]
+    split = [[a for a in reused if a["previous"]["guided"] is g] for g in (True, False)]
+    if not reused:
+        return []
+    return [
+        "",
+        "REUSED SESSIONS THAT ARRIVED, to the turn of arrival, by their charter",
+        f"  {'':{LABEL - 2}}{'had guidance':{CELL}}had none",
+        *(
+            f"  {name:{LABEL - 2}}"
+            + "".join(f"{_cell([measure(a) for a in got]):{CELL}}" for got in split)
+            for name, measure in TO_ARRIVAL
+        ),
+    ]
 
 
 def _routes(arrived: Sequence[dict]) -> list[str]:
@@ -109,8 +137,8 @@ def _routes(arrived: Sequence[dict]) -> list[str]:
         "THE ROUTE THE GUIDANCE NAMES beside the turns to get there (complete: a harness "
         "could type it as it stands; loops: has a repeat without a number; gaps: names a "
         "place or a state, and not how)",
-        f"  {'':{LABEL - 2}}{'commands named':{CELL}}{'guided turns':{CELL}}"
-        "unguided turns",
+        f"  {'':{LABEL - 2}}{'commands named':{CELL}}"
+        + "".join(f"{arm.value + ' turns':{CELL}}" for arm in Arm),
     ]
     for kind in Kind:
         got = [a for a in arrived if a["route"] and a["route"]["kind"] == kind.value]
@@ -122,7 +150,7 @@ def _routes(arrived: Sequence[dict]) -> list[str]:
         ]
         lines.append(
             f"  {kind.value:{LABEL - 2}}{_shown(median(named.values())):{CELL}}"
-            f"{cells[0]:{CELL}}{cells[1]}"
+            + "".join(f"{cell:{CELL}}" for cell in cells)
         )
     return lines
 
@@ -133,13 +161,12 @@ def _at_speeds(
     middles = {
         arm: [measure(a) for a in answers if a["arm"] == arm.value] for arm in Arm
     }
-    if not all(middles.values()):
-        return f"{what}: an arm has no such session"
     speeds = [
         f"at {speed} tokens a second: "
         + ", ".join(
             f"{median(values) / speed / 60:,.1f} min {arm.value}"
             for arm, values in middles.items()
+            if values
         )
         for speed in tps
     ]
@@ -152,9 +179,12 @@ def table(answers: Sequence[dict], tps: Sequence[int]) -> str:
     arrived = [a for a in read if _arrived(a)]
     missed = [a for a in read if not _arrived(a)]
     lines = [
-        "WHAT A RE-TEST COST: medians, lower is better in every row; n counts sessions, or "
-        "pairs in the last column (unguided less guided: + means guidance was cheaper)",
-        f"{'':{LABEL}}{'guided':{CELL}}{'unguided':{CELL}}paired",
+        "WHAT A RE-TEST COST: medians, lower is better in every row; n counts sessions. The "
+        "last three columns are of the cases that have both arms: the first less the "
+        "second (- means the first was cheaper), and in how many it was",
+        f"{'':{LABEL}}"
+        + "".join(f"{arm.value:{CELL}}" for arm in Arm)
+        + "".join(f"{f'{a.value} - {b.value}':{GAP}}" for a, b in PAIRS),
         "to plan the test, before the tester's first turn (the charter); all sessions",
         *_rows(read, _phase("planning")),
         "SESSIONS THAT ARRIVED, from the first turn to the turn of arrival",
@@ -167,6 +197,7 @@ def table(answers: Sequence[dict], tps: Sequence[int]) -> str:
         *_rows(missed, WHOLE_SESSION),
         "to judge the session, after it; all sessions",
         *_rows(read, _phase("judging")),
+        *_by_charter(arrived),
         "",
         *_routes(arrived),
     ]

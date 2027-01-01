@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -79,6 +79,25 @@ class Cost:
 
 
 @dataclass(frozen=True)
+class Charter:
+    """A charter as the model wrote it, and what writing it took."""
+
+    run_id: str
+    cycle: int
+    goal_id: str
+    at: int
+    text: str
+    #: Whether the directive it was written from carried guidance.
+    guided: bool
+    #: Whether it is one for a capability that was not built yet.
+    explored: bool
+    #: Tokens; the reasoning is part of the written.
+    written: int
+    reasoning: int
+    effort: int | None
+
+
+@dataclass(frozen=True)
 class StoredTest:
     """One play test that carried guidance."""
 
@@ -91,6 +110,12 @@ class StoredTest:
     use: int
     verdict: Verdict
     cost: Cost
+    #: The part of ``cost`` before the tester's first turn.
+    planning: Cost
+    #: The charter of the goal's play test before this one; None when it had none.
+    previous: Charter | None
+    #: The rounds that changed the program between that test and this one.
+    edits_since: int
     #: The last commit before the test's first step; "" when the history has none.
     commit: str
 
@@ -103,14 +128,22 @@ class StoredTest:
         return self.directive.partition(GUIDANCE_MARK)[2].partition("\n")[2]
 
 
-def _rows(agent_dir: Path, table: str, schema: pa.Schema, *names: str) -> list[dict]:
-    """The ``names`` columns of a history table; one that a file lacks is None there."""
+def _rows(
+    agent_dir: Path,
+    table: str,
+    schema: pa.Schema,
+    *names: str,
+    flows: Sequence[str] = (),
+) -> list[dict]:
+    """The ``names`` columns of a history table, of ``flows`` only when they are given;
+    a column that a file lacks is None there."""
     files = sorted((agent_dir / "history" / table).glob("run=*/*.parquet"))
     if not files:
         raise StoredError(f"{agent_dir} has no stored {table}")
     columns = pa.schema([schema.field(n) for n in names])
     read = ds.dataset([str(f) for f in files], format="parquet", schema=columns)
-    return read.to_table().to_pylist()
+    wanted = ds.field("flow").isin(list(flows)) if flows else None
+    return read.to_table(filter=wanted).to_pylist()
 
 
 def _reports(agent_dir: Path) -> dict[str, list[dict]]:
@@ -132,78 +165,155 @@ def _reported_at(report: dict) -> float:
     return datetime.fromisoformat(report["timestamp"]).timestamp() * 1000
 
 
+def _key(row: dict) -> tuple[str, int]:
+    return row["run_id"], row["cycle"]
+
+
+def read_charters(agent_dir: Path) -> list[Charter]:
+    """Every charter of a stored mission, in the order they were written. A test whose
+    charter was asked for twice has the one that was answered."""
+    rows = _rows(
+        agent_dir, "turns", TURNS_SCHEMA,
+        "run_id", "cycle", "seq", "ts_ms", "flow", "step", "goal_id", "flow_directive",
+        "response_content", "generated_tokens", "reasoning_tokens", "effort",
+        flows=["interact"],
+    )  # fmt: skip
+    asked: dict[tuple, list[dict]] = defaultdict(list)
+    for row in sorted(filter(is_charter, rows), key=lambda r: (r["ts_ms"], r["seq"])):
+        asked[_key(row)].append(row)
+    charters = []
+    for (run_id, cycle), tries in asked.items():
+        said = [t for t in tries if (t["response_content"] or "").strip()]
+        last = said[-1] if said else tries[-1]
+        charters.append(
+            Charter(
+                run_id=run_id,
+                cycle=cycle,
+                goal_id=last["goal_id"],
+                at=tries[0]["ts_ms"],
+                text=(last["response_content"] or "").strip(),
+                guided=GUIDANCE_MARK in (last["flow_directive"] or ""),
+                explored=last["step"] == "plan_interaction_explore",
+                written=sum(t["generated_tokens"] or 0 for t in tries),
+                reasoning=sum(t["reasoning_tokens"] or 0 for t in tries),
+                effort=last["effort"],
+            )
+        )
+    return charters
+
+
+def _edit_rounds(commits: list[dict]) -> dict[tuple, int]:
+    """When each round that changed the program did so first. A play test leaves files
+    of its own behind, and the tests a mission writes are not its program."""
+    rounds: dict[tuple, int] = {}
+    for c in commits:
+        if c["flow"] in TEST_FLOWS or not c["changes_json"]:
+            continue
+        paths = [change["path"] for change in json.loads(c["changes_json"])]
+        if any(not p.startswith((".agent/", "tests/")) for p in paths):
+            at = rounds.get(_key(c), c["ts_ms"])
+            rounds[_key(c)] = min(at, c["ts_ms"])
+    return rounds
+
+
+def _cost(turns: list[dict], seconds: float) -> Cost:
+    return Cost(
+        calls=len(turns),
+        read=sum(t["fresh_prefill_tokens"] or 0 for t in turns),
+        written=sum(t["generated_tokens"] or 0 for t in turns),
+        seconds=seconds,
+    )
+
+
 def read_tests(agent_dir: Path) -> list[StoredTest]:
     """The guided play tests of a stored mission, in the order they ran."""
     agent_dir = Path(agent_dir).resolve()
     turns = _rows(
         agent_dir, "turns", TURNS_SCHEMA,
-        "run_id", "cycle", "seq", "ts_ms", "flow", "step", "goal_id",
-        "flow_directive", "fresh_prefill_tokens", "generated_tokens",
+        "run_id", "cycle", "seq", "flow", "flow_directive",
+        "fresh_prefill_tokens", "generated_tokens",
+        flows=TEST_FLOWS,
     )  # fmt: skip
     events = _rows(
         agent_dir, "events", EVENTS_SCHEMA,
-        "run_id", "cycle", "seq", "flow", "event_type", "cycle_duration_ms",
+        "run_id", "cycle", "seq", "ts_ms", "flow", "event_type", "cycle_duration_ms",
+        flows=TEST_FLOWS,
     )  # fmt: skip
-    commits = _rows(agent_dir, "commits", COMMITS_SCHEMA, "run_id", "seq", "commit_sha")
-    begun: dict[tuple, int] = {}
-    seconds: dict[tuple, float] = {}
-    for e in events:
-        if e["flow"] != "interact":
-            continue
-        key = e["run_id"], e["cycle"]
-        if e["event_type"] == "step_start":
-            begun[key] = min(begun.get(key, e["seq"]), e["seq"])
-        elif e["event_type"] == "cycle_end":
-            seconds[key] = (e["cycle_duration_ms"] or 0) / 1000
-    charters: dict[tuple, dict] = {}
+    commits = _rows(
+        agent_dir, "commits", COMMITS_SCHEMA,
+        "run_id", "cycle", "seq", "ts_ms", "flow", "commit_sha", "changes_json",
+    )  # fmt: skip
+    edits = _edit_rounds(commits)
+    by_test: dict[tuple, list[dict]] = defaultdict(list)
+    for e in sorted(events, key=lambda e: e["seq"]):
+        by_test[_key(e)].append(e)
     spent: dict[tuple, list[dict]] = defaultdict(list)
-    for t in sorted(turns, key=lambda t: (t["ts_ms"], t["seq"])):
-        key = t["run_id"], t["cycle"]
-        if t["flow"] in TEST_FLOWS:
-            spent[key].append(t)
-        if is_charter(t):
-            charters.setdefault(key, t)
+    for t in turns:
+        spent[_key(t)].append(t)
     snapshots: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for c in commits:
         snapshots[c["run_id"]].append((c["seq"], c["commit_sha"]))
-
     reports = _reports(agent_dir)
-    of_goal: dict[str, list[tuple[tuple, dict]]] = defaultdict(list)
-    for key, charter in charters.items():
-        of_goal[charter["goal_id"]].append((key, charter))
+    of_goal: dict[str, list[Charter]] = defaultdict(list)
+    for charter in read_charters(agent_dir):
+        of_goal[charter.goal_id].append(charter)
+
     tests: list[StoredTest] = []
-    for key, charter in charters.items():
-        goal_id = charter["goal_id"]
-        directive = charter["flow_directive"] or ""
-        if GUIDANCE_MARK not in directive:
-            continue
-        later = [c["ts_ms"] for _, c in of_goal[goal_id] if c["ts_ms"] > charter["ts_ms"]]  # fmt: skip
-        until = min(later, default=float("inf"))
-        booked = [
-            r
-            for r in reports.get(goal_id, [])
-            if charter["ts_ms"] < _reported_at(r) < until
-        ]
-        before = [s for s in snapshots[key[0]] if s[0] < begun.get(key, 0)]
-        calls = spent[key]
-        test = StoredTest(
-            agent_dir=agent_dir,
-            run_id=key[0],
-            cycle=key[1],
-            goal_id=goal_id,
-            directive=directive,
-            use=1,
-            verdict=verdict_of(booked[0] if booked else None),
-            cost=Cost(
-                calls=len(calls),
-                read=sum(t["fresh_prefill_tokens"] or 0 for t in calls),
-                written=sum(t["generated_tokens"] or 0 for t in calls),
-                seconds=seconds.get(key, 0.0),
-            ),
-            commit=max(before)[1] if before else "",
-        )
-        tests.append(test)
-    return _counted(tests)
+    for goal_id, charters in of_goal.items():
+        for number, charter in enumerate(charters):
+            key = charter.run_id, charter.cycle
+            if not charter.guided:
+                continue
+            steps = by_test[key]
+            # A session of another flow can have run earlier under the same cycle.
+            own = [e for e in steps if e["flow"] == "interact"]
+            begun = own[0]["seq"]
+            session = [
+                e for e in steps if e["flow"] == "run_session" and e["seq"] > begun
+            ]
+            met = session[0] if session else own[-1]
+            calls = [t for t in spent[key] if t["seq"] >= begun]
+            until = (
+                charters[number + 1].at if number + 1 < len(charters) else float("inf")
+            )
+            booked = [
+                r
+                for r in reports.get(goal_id, [])
+                if charter.at < _reported_at(r) < until
+            ]
+            before = [s for s in snapshots[charter.run_id] if s[0] < begun]
+            earlier = [c for c in charters[:number] if c.text]
+            previous = earlier[-1] if earlier else None
+            length = [
+                e["cycle_duration_ms"] for e in own if e["event_type"] == "cycle_end"
+            ]
+            tests.append(
+                StoredTest(
+                    agent_dir=agent_dir,
+                    run_id=charter.run_id,
+                    cycle=charter.cycle,
+                    goal_id=goal_id,
+                    directive=next(
+                        t["flow_directive"] for t in calls if t["flow"] == "interact"
+                    ),
+                    use=1,
+                    verdict=verdict_of(booked[0] if booked else None),
+                    cost=_cost(calls, (length[-1] or 0) / 1000 if length else 0.0),
+                    planning=_cost(
+                        [t for t in calls if t["seq"] < met["seq"]],
+                        (met["ts_ms"] - own[0]["ts_ms"]) / 1000,
+                    ),
+                    previous=previous,
+                    edits_since=(
+                        sum(previous.at < at < charter.at for at in edits.values())
+                        if previous
+                        else 0
+                    ),
+                    commit=max(before)[1] if before else "",
+                )
+            )
+    order = {(c.run_id, c.cycle): c.at for got in of_goal.values() for c in got}
+    return _counted(sorted(tests, key=lambda t: order[t.key]))
 
 
 def _counted(tests: list[StoredTest]) -> list[StoredTest]:
@@ -302,6 +412,14 @@ def restore(state: State, target: Path, *, endpoint: str, guided: bool) -> None:
             content = _mission_for(state, endpoint, guided)
         path.write_bytes(content.replace(old, str(root).encode()))
         path.chmod(mode & 0o777)
+
+
+def previous_charter(state: State, target: Path) -> str:
+    """The charter of the goal's test before this one, naming ``target`` where it named
+    the stored workspace."""
+    assert state.test.previous is not None
+    old = state.mission.config.working_directory
+    return state.test.previous.text.replace(old, str(target.resolve()))
 
 
 def _mission_for(state: State, endpoint: str, guided: bool) -> bytes:
