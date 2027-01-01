@@ -441,6 +441,8 @@ def render_detail(events: list[dict], label: str, summary: dict | None = None) -
                 f"({e.get('step_duration_ms', 0):.0f}ms) "
                 f"published: {e.get('published', [])}"
             )
+            if why := e.get("failure"):
+                lines.append(f"      failed: {why.get('message', '')}")
 
         elif et == "cycle_end":
             outcome = e.get("outcome", "")

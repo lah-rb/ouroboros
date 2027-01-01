@@ -22,6 +22,7 @@ ops_task: #FlowDefinition & {
 	ends: {
 		success: {}
 		in_progress: {}
+		failed: {}
 	}
 
 	input: {
@@ -227,8 +228,8 @@ ops_task: #FlowDefinition & {
 				working_directory: {$ref: "input.working_directory"}
 			}
 			on_failed: {
-				to:      "gate_reground_criteria"
-				because: "the checks run on the workspace as it is, as after a session that ended"
+				to:      "return_failed"
+				because: "nobody worked on the task, so there is nothing to check"
 			}
 			resolver: {
 				type: "rule"
@@ -263,8 +264,7 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Derive the definition-of-done grounded in the explored workspace"
 			context: {
-				required: ["mission", "project_manifest"]
-				optional: ["terminal_output"]
+				required: ["mission", "project_manifest", "terminal_output"]
 			}
 			prompt_template: {
 				template: "ops/reground_completion_criteria"
@@ -357,8 +357,7 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Re-derive the output-format spec grounded in the scanned workspace"
 			context: {
-				required: ["mission", "project_manifest"]
-				optional: ["terminal_output"]
+				required: ["mission", "project_manifest", "terminal_output"]
 			}
 			prompt_template: {
 				template: "ops/reground_output_format"
@@ -551,8 +550,7 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Judge whether the task is complete"
 			context: {
-				required: ["mission", "validation_results"]
-				optional: ["terminal_output"]
+				required: ["mission", "validation_results", "terminal_output"]
 			}
 			prompt_template: {
 				template: "ops/judge_task_completion"
@@ -684,6 +682,18 @@ ops_task: #FlowDefinition & {
 			action:      "noop"
 			description: "Task complete — return to ops_control"
 			status: "success"
+			tail_call: {
+				flow: "ops_control"
+				input_map: {
+					mission_id:  {$ref: "input.mission_id"}
+				}
+			}
+		}
+
+		return_failed: #StepDefinition & {
+			action:      "noop"
+			description: "The work session broke — return to ops_control, which tries the task again"
+			status: "failed"
 			tail_call: {
 				flow: "ops_control"
 				input_map: {

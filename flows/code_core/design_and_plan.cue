@@ -33,6 +33,7 @@ design_and_plan: #FlowDefinition & {
 	context_tier: "mission_objective"
 	ends: {
 		success: {}
+		failed: {}
 	}
 
 	input: {
@@ -474,14 +475,14 @@ design_and_plan: #FlowDefinition & {
 				optional: ["architecture"]
 			}
 			on_failed: {
-				to:      "complete"
-				because: "the planning ends, and the controller plans again"
+				to:      "return_failed"
+				because: "the plan has no functional goals and nothing is saved: the controller plans again, from the design there is"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.goals_derived == true", transition: "complete"},
-					// Goals are best-effort — proceed regardless
+					// Asked again like design_initial, then given up for this cycle.
+					{condition: "result.failed == true and meta.attempt <= 2", transition: "derive_goals"},
 					{condition: "true", transition: "complete"},
 				]
 			}
@@ -494,6 +495,19 @@ design_and_plan: #FlowDefinition & {
 			action:      "noop"
 			description: "Architecture designed, goals derived"
 			status: "success"
+			tail_call: {
+				flow: "mission_control"
+				input_map: {
+					mission_id:  {$ref: "input.mission_id"}
+				}
+			}
+		}
+
+		// Not `failed`, which ends the run.
+		return_failed: #StepDefinition & {
+			action:      "noop"
+			description: "No functional goals — hand back to mission_control"
+			status: "failed"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {

@@ -344,6 +344,11 @@ async def execute_flow(
                     resolver_type=resolver_type,
                     resolver_decision=decision,
                     step_duration_ms=(time.monotonic() - step_start_time) * 1000,
+                    failure=(
+                        step_output.failure.model_dump(mode="json")
+                        if step_output.failure
+                        else {}
+                    ),
                     **extra,
                 )
             )
@@ -673,6 +678,14 @@ async def execute_flow(
                         f"Resolver failed for step {step_name!r}: {e}"
                     ) from e
 
+                if step_output.failure is not None:
+                    logger.warning(
+                        "Flow %r: step %r failed, and the flow goes on at %r: %s",
+                        flow_def.flow,
+                        step_name,
+                        next_step,
+                        step_output.failure.message,
+                    )
                 if kept:
                     execution.accumulator[kept] = step_output.failure
 

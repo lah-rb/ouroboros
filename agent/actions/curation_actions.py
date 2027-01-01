@@ -4846,10 +4846,22 @@ async def action_curate_ingest_review(step_input):
 
     effects = step_input.effects
     paper_key = str(step_input.inputs.get("paper_key") or "")
-    if not effects or not paper_key:
+
+    def unread(kind: str, why: str) -> StepOutput:
+        report = {
+            "flow": "curate_paper",
+            "status": "failed",
+            "summary": f"{paper_key or 'No paper'} was not read: {why}",
+        }
         return StepOutput.failed(
-            "contract", "No effects or paper_key", result={"verdict": "error"}
+            kind,
+            why,
+            result={"verdict": "error"},
+            context_updates={"directive_report": report},
         )
+
+    if not effects or not paper_key:
+        return unread("contract", "No effects or paper_key")
 
     doc = await cd.build_doc_for(effects, paper_key)
     if not doc.strip():
@@ -4875,9 +4887,13 @@ async def action_curate_ingest_review(step_input):
     review_prompt = await _render_prompt(
         "curator/review_paper", {"corpus_subject": await _corpus_subject(effects)}
     )
-    session_id = await effects.start_inference_session(
-        config={"ttl_seconds": CURATE_SESSION_TTL}
-    )
+    try:
+        session_id = await effects.start_inference_session(
+            config={"ttl_seconds": CURATE_SESSION_TTL}
+        )
+    except Exception as e:  # noqa: BLE001 — the paper is offered again
+        logger.warning("curate: no session opened for %s: %s", paper_key, e)
+        return unread("action", f"no session opened: {e}")
     state = {"paper_key": paper_key, "session_id": session_id}
     try:
         result = await effects.session_inference(

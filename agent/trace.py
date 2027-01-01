@@ -312,6 +312,9 @@ class StepEnd(TraceEvent):
     # judging — could not be recovered afterwards at all. Capped hard: this
     # rides every step of every run, so it is a review aid, not a transcript.
     observations_preview: str = ""
+    # Why the step could not do its job (agent/models.py Failure), {} when it
+    # did: where the flow goes on without it, this is what is left of the cause.
+    failure: dict = field(default_factory=dict)
 
 
 # ── Inference Events ──────────────────────────────────────────────────

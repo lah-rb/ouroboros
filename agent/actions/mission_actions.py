@@ -1627,6 +1627,7 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
             f"Return ONLY the fenced JSON object."
         )
 
+        derived, why = [], "the reply was empty"
         try:
             result = await effects.run_inference(
                 prompt=prompt,
@@ -1645,18 +1646,22 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
 
                 reply = parse_llm_json(result.text)
                 entries = reply.get(_GOALS_KEY) if isinstance(reply, dict) else None
-                if isinstance(entries, list):
-                    for entry in entries:
-                        goal = _design_functional_goal(entry)
-                        if goal is not None:
-                            goals.append(goal)
-                else:
-                    logger.warning(
-                        "Could not parse functional goals from response: %s",
-                        result.text[:200],
-                    )
-        except Exception as e:
-            logger.warning("Functional goal inference failed: %s", e)
+                entries = entries if isinstance(entries, list) else []
+                derived = [g for e in entries if (g := _design_functional_goal(e))]
+                why = f"the reply held no goal: {result.text[:200]}"
+            elif result.error:
+                why = result.error
+        except Exception as e:  # noqa: BLE001 — the cause goes out in the failure
+            why = str(e) or type(e).__name__
+        if not derived:
+            # Nothing is saved: a mission whose only functional goal is that the
+            # program starts is not planned (2 of 36 stored plans went on so).
+            return StepOutput.failed(
+                "no_answer",
+                f"no functional goals were derived: {why}",
+                result={"goals_derived": False},
+            )
+        goals += derived
 
     # ── Pass 3: Synthetic startup goal ──
     # If the architecture defines a startup command, inject a deterministic

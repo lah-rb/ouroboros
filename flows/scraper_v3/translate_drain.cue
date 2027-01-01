@@ -39,8 +39,16 @@ translate_drain: #FlowDefinition & _drain_flow & {
 	_what:    "Claim + translate one lingual paper; gate; book"
 	_done:    "Drain complete"
 
-	steps: drain: on_failed: {
-		to:      "done"
-		because: "the round ends with the summary of what it did"
+	ends: failed: returns: [_summary]
+
+	steps: {
+		drain: on_failed: {
+			to:      "failed"
+			because: "the paper was not translated; the lane reads why in the summary"
+		}
+		failed: #StepDefinition & _templates.terminal_failure & {
+			description: "The paper was not translated"
+			context: required: [_summary]
+		}
 	}
 }

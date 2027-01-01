@@ -80,7 +80,7 @@ def test_the_brief_lands_on_the_architecture_contract():
     DataShapeContract, not just inside a goal-description string."""
     mission = _mission_with_data_file()
     brief_json = "```json\n" + json.dumps({"world.json": CANON}) + "\n```"
-    functional_json = "```json\n[]\n```"
+    functional_json = json.dumps({"goals": [{"headline": "A room is shown"}]})
     effects = MockEffects(
         mission=mission, inference_responses=[brief_json, functional_json]
     )

@@ -21,7 +21,6 @@ from agent.actions.refinement_actions import action_scan_project
 from agent.actions.reporting_actions import action_attach_directive_report
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
-from agent.errors import MissingContextError
 from agent.formatters import format_project_listing
 from agent.loader import load_compiled
 from agent.models import Failure, FlowMeta, StepInput
@@ -371,8 +370,9 @@ def test_a_scan_that_failed_is_not_an_empty_workspace():
             raise OSError("disk gone")
 
     fx = _NoListing(mission=_mission(_goal()), inference_responses=["{}"])
-    with pytest.raises(MissingContextError, match="project_manifest"):
-        _run("project_ops", fx)
+    result = _run("project_ops", fx)
+    assert result.status == "failed" and "plan_setup" not in result.steps_executed
+    assert "disk gone" in result.context["directive_report"]["summary"]
 
 
 # ── the contract ─────────────────────────────────────────────────────

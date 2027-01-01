@@ -97,7 +97,11 @@ def _prompt(source, arrangement, file="teas.yaml", workspace="/nonexistent-x") -
 def test_the_directive_of_a_data_file_is_the_one_goal_derivation_wrote():
     mission = asyncio.run(routes.planned_mission(OBJECTIVE, json.dumps(TWO_FILES)))
     fx = Capture(
-        mission=mission, inference_responses=[json.dumps({"teas.yaml": BRIEF})]
+        mission=mission,
+        inference_responses=[
+            json.dumps({"teas.yaml": BRIEF}),
+            json.dumps({"goals": [{"headline": "A tea is timed"}]}),
+        ],
     )
     asyncio.run(
         action_derive_project_goals(

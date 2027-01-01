@@ -110,8 +110,9 @@ interact: #FlowDefinition & {
 				stop_on_error:     true
 			}
 			on_failed: {
-				to:      "evaluate_deterministic"
-				because: "the program's output is judged, and the step that judges it stops where there is none"
+				to:      "flush_transient_failure"
+				because: "the program was not run to the end, so there is no output to judge"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -897,9 +898,10 @@ interact: #FlowDefinition & {
 			// summary + headline: the evaluator's verdict, verbatim. inference_error:
 			// why the evaluation turn had NO answer (§6.1) — the report names it
 			// as a lost verdict and the sweep retests instead of diagnosing.
-			// no_terminal: the terminal never started, a lost verdict too.
+			// no_terminal: the terminal never started, a lost verdict too;
+			// failure: the run of the program broke, and so is that.
 			// no_turns: note_empty_session's; the round is booked as an attempt.
-			context: optional: ["terminal_output", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "no_terminal", "no_turns"]
+			context: optional: ["terminal_output", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "no_terminal", "no_turns", "failure"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"

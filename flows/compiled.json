@@ -4728,8 +4728,8 @@
           ]
         },
         "on_failed": {
-          "to": "close_session",
-          "because": "the commands stopped short, and the terminal is closed with what they printed"
+          "to": "close_failure",
+          "because": "the commands did not run, and the ending says so"
         },
         "publishes": [
           "mcp_session_id",
@@ -4758,7 +4758,7 @@
       },
       "close_failure": {
         "action": "close_terminal",
-        "description": "Terminal failed to start",
+        "description": "The terminal did not start, or took no command",
         "context": {
           "required": [
             "mcp_connection_id",
@@ -9173,6 +9173,9 @@
     "ends": {
       "success": {
         "returns": []
+      },
+      "failed": {
+        "returns": []
       }
     },
     "projections": {},
@@ -10019,8 +10022,8 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.goals_derived == true",
-              "transition": "complete"
+              "condition": "result.failed == true and meta.attempt <= 2",
+              "transition": "derive_goals"
             },
             {
               "condition": "true",
@@ -10029,8 +10032,8 @@
           ]
         },
         "on_failed": {
-          "to": "complete",
-          "because": "the planning ends, and the controller plans again"
+          "to": "return_failed",
+          "because": "the plan has no functional goals and nothing is saved: the controller plans again, from the design there is"
         },
         "publishes": [
           "mission"
@@ -10049,6 +10052,27 @@
         "publishes": [],
         "terminal": false,
         "status": "success",
+        "tail_call": {
+          "flow": "mission_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          }
+        }
+      },
+      "return_failed": {
+        "action": "noop",
+        "description": "No functional goals \u2014 hand back to mission_control",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -12721,6 +12745,9 @@
     "ends": {
       "success": {
         "returns": []
+      },
+      "failed": {
+        "returns": []
       }
     },
     "projections": {},
@@ -12991,8 +13018,8 @@
           ]
         },
         "on_failed": {
-          "to": "handoff",
-          "because": "the mission goes on without a design read from the workspace"
+          "to": "return_failed",
+          "because": "the workspace's design was not read, and the controller takes it from here"
         },
         "publishes": [
           "mission"
@@ -13092,6 +13119,27 @@
         "publishes": [],
         "terminal": false,
         "status": "success",
+        "tail_call": {
+          "flow": "mission_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          }
+        }
+      },
+      "return_failed": {
+        "action": "noop",
+        "description": "No design was read \u2014 hand back to mission_control",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -13270,8 +13318,9 @@
           ]
         },
         "on_failed": {
-          "to": "evaluate_deterministic",
-          "because": "the program's output is judged, and the step that judges it stops where there is none"
+          "to": "flush_transient_failure",
+          "because": "the program was not run to the end, so there is no output to judge",
+          "cause": "failure"
         },
         "publishes": [
           "terminal_output",
@@ -14605,7 +14654,8 @@
             "acceptance_vetoed",
             "inference_error",
             "no_terminal",
-            "no_turns"
+            "no_turns",
+            "failure"
           ]
         },
         "params": {
@@ -19170,8 +19220,9 @@
           ]
         },
         "on_failed": {
-          "to": "declare_artifacts",
-          "because": "the setup is planned without a view of the project"
+          "to": "build_report_failure",
+          "because": "a setup cannot be planned without a view of the project",
+          "cause": "failure"
         },
         "publishes": [
           "project_manifest"
@@ -19460,9 +19511,10 @@
         "action": "check_declared_dependencies",
         "description": "Declare imports the dependency manifest is missing",
         "context": {
-          "required": [],
+          "required": [
+            "project_manifest"
+          ],
           "optional": [
-            "project_manifest",
             "mission"
           ]
         },
@@ -19567,11 +19619,6 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.failed == true and result.failure.key == 'terminal'",
-              "transition": "escalate_env",
-              "cause": "no_terminal"
-            },
-            {
               "condition": "context.get('all_passed') == true",
               "transition": "verify_env"
             },
@@ -19582,8 +19629,9 @@
           ]
         },
         "on_failed": {
-          "to": "escalate_env",
-          "because": "installs that did not run are escalated like installs that failed"
+          "to": "build_report_failure",
+          "because": "no install ran: the terminal broke, which no repair of the installs cures",
+          "cause": "failure"
         },
         "publishes": [
           "all_passed",
@@ -19632,12 +19680,10 @@
         "description": "Dependency install failed \u2014 bounded read/run/write recovery",
         "context": {
           "required": [
-            "install_commands"
+            "install_commands",
+            "terminal_output"
           ],
-          "optional": [
-            "terminal_output",
-            "no_terminal"
-          ]
+          "optional": []
         },
         "params": {},
         "config": {},
@@ -19665,9 +19711,6 @@
           "failure_evidence": {
             "$ref": "context.terminal_output",
             "fallback": [
-              {
-                "$ref": "context.no_terminal.message"
-              },
               "The dependency install commands failed."
             ]
           },
@@ -19749,8 +19792,9 @@
           ]
         },
         "on_failed": {
-          "to": "build_report_success",
-          "because": "the setup is reported as done without the test tools"
+          "to": "build_report_failure",
+          "because": "the test tools were not installed, and the report says so",
+          "cause": "failure"
         },
         "publishes": [],
         "terminal": false,
@@ -19803,7 +19847,8 @@
           "optional": [
             "files_changed",
             "edit_failure",
-            "setup_skipped"
+            "setup_skipped",
+            "failure"
           ]
         },
         "params": {
@@ -35632,12 +35677,15 @@
           ]
         },
         "on_failed": {
-          "to": "book_result",
-          "because": "the paper is booked with the verdict it has"
+          "to": "return_failed",
+          "because": "nobody read the paper, so there is nothing to book: it stays as it was"
         },
         "publishes": [
           "curate_state"
         ],
+        "may_publish": {
+          "directive_report": "the paper was read, and book_result reports it"
+        },
         "terminal": false
       },
       "pack_data": {
@@ -35724,7 +35772,7 @@
       },
       "return_failed": {
         "action": "noop",
-        "description": "Report a booking failure to curate_control",
+        "description": "Report to curate_control that the paper was not read or not booked",
         "context": {
           "required": [],
           "optional": []
@@ -37300,6 +37348,9 @@
       },
       "in_progress": {
         "returns": []
+      },
+      "failed": {
+        "returns": []
       }
     },
     "projections": {},
@@ -37772,8 +37823,8 @@
           ]
         },
         "on_failed": {
-          "to": "gate_reground_criteria",
-          "because": "the checks run on the workspace as it is, as after a session that ended"
+          "to": "return_failed",
+          "because": "nobody worked on the task, so there is nothing to check"
         },
         "publishes": [
           "terminal_output",
@@ -37829,11 +37880,10 @@
         "context": {
           "required": [
             "mission",
-            "project_manifest"
-          ],
-          "optional": [
+            "project_manifest",
             "terminal_output"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {
@@ -38048,11 +38098,10 @@
         "context": {
           "required": [
             "mission",
-            "project_manifest"
-          ],
-          "optional": [
+            "project_manifest",
             "terminal_output"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {
@@ -38442,11 +38491,10 @@
         "context": {
           "required": [
             "mission",
-            "validation_results"
-          ],
-          "optional": [
+            "validation_results",
             "terminal_output"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {
@@ -38760,6 +38808,27 @@
         "publishes": [],
         "terminal": false,
         "status": "success",
+        "tail_call": {
+          "flow": "ops_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          }
+        }
+      },
+      "return_failed": {
+        "action": "noop",
+        "description": "The work session broke \u2014 return to ops_control, which tries the task again",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "ops_control",
           "input_map": {
@@ -41781,6 +41850,11 @@
         "may_return": {
           "work_units": "the round stood down"
         }
+      },
+      "failed": {
+        "returns": [
+          "translate_summary"
+        ]
       }
     },
     "projections": {},
@@ -41813,8 +41887,8 @@
           ]
         },
         "on_failed": {
-          "to": "done",
-          "because": "the round ends with the summary of what it did"
+          "to": "failed",
+          "because": "the paper was not translated; the lane reads why in the summary"
         },
         "publishes": [
           "translate_summary"
@@ -41835,6 +41909,21 @@
         "publishes": [],
         "terminal": true,
         "status": "success"
+      },
+      "failed": {
+        "action": "noop",
+        "description": "The paper was not translated",
+        "context": {
+          "required": [
+            "translate_summary"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       }
     },
     "entry": "drain"

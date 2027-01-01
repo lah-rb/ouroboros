@@ -16,8 +16,7 @@ import pytest
 
 from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
-from agent.loader import resolve_value
-from agent.models import Failure, StepInput
+from agent.models import StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from agent.runtime import _build_step_input, execute_flow
 from tests.conftest import compiled_flows, load_compiled_flow
@@ -90,17 +89,6 @@ def test_a_command_batch_keeps_one_writer_per_output(starts):
         assert not {"terminal_output", "all_passed"} & set(held)
         assert "terminal server is down" in result.failure.message
         assert result.failure.key == "terminal"
-
-
-def test_an_escalation_after_an_unstarted_terminal_is_told_so():
-    """project_ops handed the escalation an empty evidence text."""
-    definition = load_compiled_flow("project_ops")
-    evidence = definition.steps["escalate_env"].input_map["failure_evidence"]
-    cause = {"no_terminal": Failure(kind="action", message="no PTY session: x")}
-    ran = {"terminal_output": "$ uv sync\nerror"}
-    assert resolve_value(evidence, {"context": cause}) == "no PTY session: x"
-    assert resolve_value(evidence, {"context": ran}) == "$ uv sync\nerror"
-    assert "no_terminal" in definition.steps["run_installs"].cause_keys()
 
 
 @pytest.mark.parametrize(

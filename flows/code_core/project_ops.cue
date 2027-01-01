@@ -56,8 +56,9 @@ project_ops: #FlowDefinition & {
 			// cannot change one, so only an empty workspace may lack it.
 			input_map: name_every_file: true
 			on_failed: {
-				to:      "declare_artifacts"
-				because: "the setup is planned without a view of the project"
+				to:      "build_report_failure"
+				because: "a setup cannot be planned without a view of the project"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -278,7 +279,10 @@ project_ops: #FlowDefinition & {
 		check_declared_deps: #StepDefinition & {
 			action:      "check_declared_dependencies"
 			description: "Declare imports the dependency manifest is missing"
-			context: optional: ["project_manifest", "mission"]
+			context: {
+				required: ["project_manifest"]
+				optional: ["mission"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "detect_env"}]
@@ -368,13 +372,13 @@ project_ops: #FlowDefinition & {
 				stop_on_error:     true
 			}
 			on_failed: {
-				to:      "escalate_env"
-				because: "installs that did not run are escalated like installs that failed"
+				to:      "build_report_failure"
+				because: "no install ran: the terminal broke, which no repair of the installs cures"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "escalate_env", cause: "no_terminal"},
 					// all_passed lives in context (via publishes), not in
 					// result (which has the sub-flow's status alone).
 					{condition: "context.get('all_passed') == true", transition: "verify_env"},
@@ -440,11 +444,10 @@ project_ops: #FlowDefinition & {
 			description: "Dependency install failed — bounded read/run/write recovery"
 			flow:        "escalate"
 			context: {
-				required: ["install_commands"]
-				optional: ["terminal_output", "no_terminal"]
+				required: ["install_commands", "terminal_output"]
 			}
 			input_map: {
-				failure_evidence:  {$ref: "context.terminal_output", fallback: [{$ref: "context.no_terminal.message"}, "The dependency install commands failed."]}
+				failure_evidence:  {$ref: "context.terminal_output", fallback: ["The dependency install commands failed."]}
 				expected_outcome:  "The project's declared dependencies are installed and importable by the interpreter that runs the program."
 				invoking_flow:     "project_ops"
 			}
@@ -522,8 +525,9 @@ project_ops: #FlowDefinition & {
 				stop_on_error:     false
 			}
 			on_failed: {
-				to:      "build_report_success"
-				because: "the setup is reported as done without the test tools"
+				to:      "build_report_failure"
+				because: "the test tools were not installed, and the report says so"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -551,7 +555,8 @@ project_ops: #FlowDefinition & {
 		build_report_failure: #StepDefinition & {
 			action:      "build_directive_report"
 			description: "Build mechanical report for failed project setup"
-			context: optional: ["files_changed", "edit_failure", "setup_skipped"]
+			// failure: the step that broke. The report gives its cause.
+			context: optional: ["files_changed", "edit_failure", "setup_skipped", "failure"]
 			params: {
 				flow_name: "project_ops"
 				status:    "failed"

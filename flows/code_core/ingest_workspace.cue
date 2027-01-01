@@ -34,6 +34,7 @@ ingest_workspace: #FlowDefinition & {
 	context_tier: "mission_objective"
 	ends: {
 		success: {}
+		failed: {}
 	}
 
 	input: {
@@ -146,8 +147,8 @@ ingest_workspace: #FlowDefinition & {
 			description: "Parse the extracted architecture and store as mission.architecture"
 			context: required: ["mission", "inference_response"]
 			on_failed: {
-				to:      "handoff"
-				because: "the mission goes on without a design read from the workspace"
+				to:      "return_failed"
+				because: "the workspace's design was not read, and the controller takes it from here"
 			}
 			resolver: {
 				type: "rule"
@@ -208,6 +209,20 @@ ingest_workspace: #FlowDefinition & {
 			action:      "noop"
 			description: "Architecture ingested — hand off to mission_control for repair"
 			status: "success"
+			tail_call: {
+				flow: "mission_control"
+				input_map: {
+					mission_id:  {$ref: "input.mission_id"}
+				}
+			}
+		}
+
+		// Not `failed`, which ends the run: the pending directive is still to be
+		// worked, and the controller replans it against the files.
+		return_failed: #StepDefinition & {
+			action:      "noop"
+			description: "No design was read — hand back to mission_control"
+			status: "failed"
 			tail_call: {
 				flow: "mission_control"
 				input_map: {

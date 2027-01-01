@@ -14,7 +14,6 @@ from agent.flow_smoke import problems_in
 from agent.loader import load_compiled
 from agent.models import FlowDefinition, StepOutput
 from agent.runtime import execute_flow, watched_steps
-from agent.smoke import known
 from agent.smoke.effects import Choices, Running, running
 from agent.smoke.project import STATES
 from agent.smoke.reach import ON_FAILED, SmokeReach, units_named, ways_of
@@ -109,15 +108,6 @@ def test_a_failure_that_ends_its_flow_with_its_cause_is_told():
     dig = {"action": "dig", "resolver": _to(("result.soil == true", "done"))}
     reach, _ = _run(_flow("yard", go=dig, done=END))
     assert not reach.broken
-
-
-# ── what is known and waits ──────────────────────────────────────────
-
-
-def test_what_is_known_is_of_the_flows():
-    flows = load_compiled(REPO_ROOT / "flows")
-    for name, step in known.BREAKS:
-        assert step in flows[name].steps
 
 
 # ── the answers ──────────────────────────────────────────────────────

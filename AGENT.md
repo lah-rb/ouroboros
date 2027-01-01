@@ -317,7 +317,7 @@ To add a new service, drop an entry into `_MCP_SERVERS` and write an action that
    - The above command is all-in-one: cleans, creates, and starts the agent.
    - Requires a running LLMVP server.
 
-Smoke (`uv run ouroboros.py smoke`) runs every flow, without a server, on a made-up project (`agent/smoke/`): each controller from missions at every point it can meet one, each other flow by itself, each call answered in every way a real one can go. It fails on an action, formatter or projection that nothing ran, and on a failure no rule takes (the ones that wait for a later stage are in `agent/smoke/known.py`). A unit it does not reach needs a state (`agent/smoke/project.py`, `corpus.py`), a written reply (`replies.py`) or a scene (`scenes.py`). `python -m agent.flow_smoke --missed` lists the steps and ways out it did not take.
+Smoke (`uv run ouroboros.py smoke`) runs every flow, without a server, on a made-up project (`agent/smoke/`): each controller from missions at every point it can meet one, each other flow by itself, each call answered in every way a real one can go. It fails on an action, formatter or projection that nothing ran, and on a failure no rule takes. A unit it does not reach needs a state (`agent/smoke/project.py`, `corpus.py`), a written reply (`replies.py`) or a scene (`scenes.py`). `python -m agent.flow_smoke --missed` lists the steps and ways out it did not take.
 
 Unit tests passing (when they exist) does not guarantee the agent cycle works end-to-end. Live verification is the only real test for feature work touching flows, actions, or prompts.
 

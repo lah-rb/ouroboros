@@ -238,6 +238,8 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # no behaviour and no command result to judge.
     no_terminal = held("no_terminal", None)
     terminal_failure = no_terminal.message if no_terminal else ""
+    # Or one whose run broke: what it printed until then is no account of it.
+    broke = failure.message if play_test and failure else ""
     verdict_lost = (
         play_test
         and status == "failed"
@@ -257,6 +259,11 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         summary = (
             f"The terminal did not start: {terminal_failure}. Nothing was run, "
             "so nothing was judged."
+        )
+    elif verdict_lost and broke:
+        summary = (
+            f"The program was not run to the end: {broke}. "
+            "Its behaviour was not judged."
         )
     elif verdict_lost:
         reason = (
@@ -488,7 +495,7 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     structured context data.
 
     Context optional: files_changed, edit_failure, setup_skipped (why
-        project_ops asked for no setup)
+        project_ops asked for no setup), failure (the step that broke)
     Params: flow_name (str), status (str)
     Publishes: directive_report
     """
@@ -506,6 +513,9 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
         parts.append(f"Files: {', '.join(_coerce_files_list(files_changed))}")
     if status == "failed" and ctx.get("edit_failure"):
         parts.append(f"Nothing was written: {ctx['edit_failure']}")
+    broke = ctx.get("failure") if step_input.declares("failure") else None
+    if broke:
+        parts.append(f"It stopped at {broke.step}: {broke.message}")
 
     if ctx.get("setup_skipped"):
         parts.append(str(ctx["setup_skipped"]))

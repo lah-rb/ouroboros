@@ -20,7 +20,6 @@ import sys
 from agent.actions.registry import build_action_registry
 from agent.loader import FlowLoadError, load_compiled
 from agent.models import FlowDefinition
-from agent.smoke import known
 from agent.smoke.explore import Explorer
 from agent.smoke.reach import SmokeReach, units_named, ways_of
 
@@ -202,7 +201,7 @@ def unfed(flows: dict[str, FlowDefinition]) -> list[str]:
 
 def problems_in(reach: SmokeReach, flows: dict[str, FlowDefinition]) -> list[str]:
     """What fails the smoke: a unit nothing ran, and an exception that no step
-    states (agent/smoke/known.py lists the ones that wait for a later stage)."""
+    states."""
     found = [
         f"{unit} never ran, and {', '.join(where[:3])} uses it: reach it with a state "
         f"(agent/smoke/project.py, corpus.py) or a scene (agent/smoke/scenes.py)"
@@ -212,7 +211,6 @@ def problems_in(reach: SmokeReach, flows: dict[str, FlowDefinition]) -> list[str
     found += [
         f"{flow}.{step} ended its flow with an exception no step states: {error}"
         for (flow, step), error in sorted(reach.broken.items())
-        if (flow, step) not in known.BREAKS
     ]
     return found
 

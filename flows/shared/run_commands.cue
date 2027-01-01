@@ -74,8 +74,8 @@ run_commands: #FlowDefinition & {
 				command_timeout: {$ref: "input.timeout", default: 30}
 			}
 			on_failed: {
-				to:      "close_session"
-				because: "the commands stopped short, and the terminal is closed with what they printed"
+				to:      "close_failure"
+				because: "the commands did not run, and the ending says so"
 			}
 			resolver: {
 				type: "rule"
@@ -97,7 +97,7 @@ run_commands: #FlowDefinition & {
 
 		close_failure: #StepDefinition & {
 			action:      "close_terminal"
-			description: "Terminal failed to start"
+			description: "The terminal did not start, or took no command"
 			context: {
 				required: ["mcp_connection_id", "mcp_session_id"]
 				optional: ["inference_session_id"]

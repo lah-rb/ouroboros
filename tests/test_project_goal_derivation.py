@@ -295,11 +295,12 @@ async def test_the_prompt_carries_each_files_specification():
 
 
 class _BriefEffects(MockEffects):
-    """Answers the content-brief pass with a real brief, functional goals
-    with an empty list (pass 2 is not under test here)."""
+    """Keeps the prompts of the content-brief pass; each call gets a functional
+    goal (pass 2 is not under test here)."""
 
     def __init__(self, *a, **kw) -> None:
-        super().__init__(*a, **kw)
+        goal = json.dumps({GOALS: [{"headline": "A room is shown"}]})
+        super().__init__(*a, inference_responses=[goal, goal], **kw)
         self.briefed_paths: list[str] = []
 
     async def run_inference(self, prompt, config_overrides=None):

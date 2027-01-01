@@ -46,8 +46,8 @@ curate_paper: #FlowDefinition & {
 			action:      "curate_ingest_review"
 			description: "Ingest the curator doc, review it, pin the snapshot"
 			on_failed: {
-				to:      "book_result"
-				because: "the paper is booked with the verdict it has"
+				to:      "return_failed"
+				because: "nobody read the paper, so there is nothing to book: it stays as it was"
 			}
 			resolver: {
 				type: "rule"
@@ -57,6 +57,9 @@ curate_paper: #FlowDefinition & {
 				]
 			}
 			publishes: ["curate_state"]
+			may_publish: {
+				directive_report: "the paper was read, and book_result reports it"
+			}
 		}
 
 		pack_data: #StepDefinition & {
@@ -109,7 +112,7 @@ curate_paper: #FlowDefinition & {
 
 		return_failed: #StepDefinition & {
 			action:      "noop"
-			description: "Report a booking failure to curate_control"
+			description: "Report to curate_control that the paper was not read or not booked"
 			status: "failed"
 			tail_call: {
 				flow: "curate_control"
