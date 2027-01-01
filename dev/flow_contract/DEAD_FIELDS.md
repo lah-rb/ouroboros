@@ -32,7 +32,7 @@ names, which loading ignores.
 | `principles` | kept, and not yet wired to any prompt (his words below) |
 | `config.effects_profile` | kept; repaired elsewhere (below) |
 | `created_at`, `updated_at`, `reopen_count` | kept: shown to people |
-| `added_criteria[].finding`; `proposals[].at`, `.ruling`, `.decided_by`, `.decided_at` | kept, still unread: the admission work settles them |
+| `added_criteria[].finding`; `proposals[].at`, `.ruling`, `.decided_by`, `.decided_at` | kept, and read since the admission prompt's rework: `finding` is shown to the admission model beside its criterion, the other four by `mission proposals --decided` |
 
 **The dispatches in the log.** He asked: "Would this make since to display in the terminal as the cycles land? If not
 then it either needs a properly scoped consumer or to be deleted." It does, and it needs no stored list. When a report
@@ -465,7 +465,9 @@ So there it is always true, and changes nothing.
   model.**
 - `agent/goal_admission/obligations.py:134`: a completed goal with the mark does not count as shown to be working, so
   a finding reported again reopens it instead of leaving it. **A decision.** It is rarely reached: a goal with checks
-  is nearly always completed on a path that clears the mark. It is a guard.
+  is nearly always completed on a path that clears the mark. It is a guard. **Gone since the admission prompt's
+  rework:** a finding reported again reopens a goal on the evidence line the model quotes, not on the goal's results,
+  so the first reader is the only one left in goal admission.
 
 The mark also says something the first does not: on the second reopening in a row `regression_reopened` is turned off
 by the flip-flop guard while this one is on (68 of 194 reopenings in the audit's runs).
