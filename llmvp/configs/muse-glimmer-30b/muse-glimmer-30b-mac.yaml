@@ -179,6 +179,15 @@ model:
   # to define a new config per machine"). The ceiling below was probed
   # text-only: TO MEASURE on the Mac with the adapter attached.
   n_ctx: 131072
+  # The header's cache facts, for the catalog's price of a load (rule R8): 2 KV heads x 128: 52 KiB a cell.
+  kv_geometry: {layers: 52, layer_bytes: 1024}
+  # OFF SINCE 2026-12-31. llama.cpp's row gather (kv_rows, its default since November 2026) reserves on the Mac one
+  # layer's K and V for the whole pool for every sequence, and nothing at boot prices it: 1,024 bytes x 131,072 cells
+  # x 134 sequences = 16.8 GiB, 45 GB with the weights and the KV: it fits, and buys nothing.
+  # Off rather than fewer seats: the text records of this file (August) were made at the same seats, before the gather existed, by the
+  # one attention over the whole cache that this brings back. (Its vision figures, of
+  # December 2026, were read with the gather on: they are the projector's memory, which this does not touch.)
+  kv_rows: false
   probe_verified_weights_bytes: 19653957984
   probe_verified_n_ctx: 131072
   model_max_context: 131072
@@ -268,6 +277,9 @@ knowledge:
 
 resources:
   cpu_threads: 15
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
 
 # ── Ledger cell (reference.yaml step 8), 2026-08-11 ──────────────────
 # dev/cache_compat_matrix.py --depth 16 --turn-tokens 900. ONE cell, not the

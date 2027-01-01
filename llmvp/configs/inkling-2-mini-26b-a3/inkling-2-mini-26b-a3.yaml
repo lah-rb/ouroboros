@@ -154,6 +154,9 @@ model:
   family: "inkling"
   path: /Users/lah-rb/.lmstudio/models/mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf
   n_ctx: 262144
+  # The header's cache facts, for the catalog's price of a load (rule R8): 8 KV heads x 128, the looped layers
+  # counted each time: the 192 KiB measured.
+  kv_geometry: {layers: 48, layer_bytes: 4096}
   probe_verified_n_ctx: 327680  # the Mac, 2026-12-20 (step 6)
   probe_verified_weights_bytes: 20684174976
   model_max_context: 1048576  # trained range: GGUF header inkling2_loop.context_length 1048576 (read 2026-12-20; the card: up to 1M)

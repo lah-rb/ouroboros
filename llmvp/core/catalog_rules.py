@@ -44,6 +44,7 @@ class Rule(Enum):
     R5 = "R5"
     R6 = "R6"
     R7 = "R7"
+    R8 = "R8"
 
 
 #: The operator's ruling R1 enforces (2026-12-20), quoted in reference.yaml at generation.max_tokens_default.
@@ -84,6 +85,14 @@ RULE_RECORDS = {
         "two configs on one knowledge.tokens_bin render the same head into it: the file is rebuilt by file times, not "
         "by what the head says, so the one that did not write it loads the other's without a word (glm-5.3-flash, "
         "2026-12-07; approved by the operator, 2026-12-31; reference.yaml, knowledge.tokens_bin)",
+    ),
+    Rule.R8: (
+        "many sequences are counted and priced",
+        "a config states resources.max_concurrent_requests (left out it is 128 seats), and one on the Mac that leaves "
+        "llama.cpp's row gather on (model.kv_rows not false) fits that machine with the gather's buffer, a layer's K and "
+        "V for the whole pool for every sequence, beside its weights and its KV (the coordinating agent's decision, "
+        "2026-12-31, not the operator's, after gpt-oss-120b-a5-swarm-524k asked Metal for 160 GiB; reference.yaml, "
+        "model.kv_rows)",
     ),
 }
 
@@ -843,6 +852,69 @@ def _r7_one_head(configs: list[tuple[str, C.Config]]) -> list[Finding]:
     return findings
 
 
+# ── R8: many sequences are counted and priced ────────────────────────────────
+
+#: Where the Mac's models lie, which is how a config says it is that machine's; the machine's memory; and the part of it a
+#: load may take (llama_cpp_backend._PHYSICAL_SAFETY_FRACTION's default, the ceiling the boot's own preflight holds).
+MAC_HOME = "/Users/"
+MAC_MEMORY_BYTES = 128 * 2**30
+MAC_LOAD_FRACTION = 0.87
+
+
+def _r8_sequences(cfg: C.Config, rel: str) -> list[Finding]:
+    """Neither the boot's preflight nor the memory governor prices the row gather, and a config whose n_ctx a probe
+    verified skips the preflight's arithmetic. A streamed model is left to its own arithmetic (S1) and its one seat (R4).
+    """
+    title, record = RULE_RECORDS[Rule.R8]
+
+    def found(item: str, keys: tuple[str, ...], why: str) -> Finding:
+        return Finding(Rule.R8, rel, item, keys, f"R8 ({title}): {why}. Record: {record}")  # fmt: skip
+
+    m = cfg.model
+    findings = []
+    if cfg.resources.max_concurrent_requests is None and not m.moe_stream:
+        seats = "resources.max_concurrent_requests"
+        findings.append(
+            found(
+                seats,
+                (seats,),
+                f"{seats} is not stated, which is {C.DEFAULT_BATCHED_SEATS} seats: state the number",
+            )
+        )
+    if not str(m.path).startswith(MAC_HOME) or m.moe_stream or m.kv_rows is False:
+        return findings
+    facts = m.kv_geometry
+    weights = m.probe_verified_weights_bytes or (facts and facts.weights_bytes)
+    geometry = "model.kv_geometry"
+    if facts is None or not weights:
+        missing = "the header's cache facts" if facts is None else "the weights' size"
+        return findings + [
+            found(
+                geometry,
+                (geometry, "model.probe_verified_weights_bytes"),
+                f"the load cannot be priced: {missing} not stated ({geometry})",
+            )
+        ]
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    sequences = LlamaCppBackend(cfg, primary=True)._batched_seq_map().n_seq_max
+    a_cell = m.kv_bytes_per_token_measured or facts.layers * facts.layer_bytes
+    gather = facts.layer_bytes * m.n_ctx * sequences
+    total = gather + weights + a_cell * m.n_ctx
+    ceiling = MAC_MEMORY_BYTES * MAC_LOAD_FRACTION
+    if total <= ceiling:
+        return findings
+    return findings + [
+        found(
+            "model.kv_rows",
+            ("model.kv_rows", "model.n_ctx", "resources.max_concurrent_requests"),
+            f"the row gather of {sequences} sequences over {m.n_ctx:,} cells takes {gather / 1e9:.1f} GB, with the "
+            f"weights and the KV {total / 1e9:.1f} GB, over the {ceiling / 1e9:.1f} GB a load may take on the Mac: set "
+            "model.kv_rows: false, or serve fewer seats or cells",
+        )
+    ]
+
+
 # ── the catalog ──────────────────────────────────────────────────────────────
 
 
@@ -872,6 +944,7 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
         findings += _r4_streamed(cfg, raw, rel)
         findings += _r5_split(cfg, chain, rel)
         findings += _r6_accepted_error(cfg, chain, rel)
+        findings += _r8_sequences(cfg, rel)
         local.append((rel, cfg))
         if cfg.model.moe_stream:
             streamed.append((rel, cfg))
@@ -906,7 +979,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         description=(
             "Check every live config (archive/ exempt) against the catalog rules: R1, the output default "
             "is the window; R2, stream settings survive a variant; R4, the streamed-model checklist; R5, the "
-            "split-model checklist; R6, an accepted attention error is each config's own; R7, a head cache holds one head. "
+            "split-model checklist; R6, an accepted attention error is each config's own; R7, a head cache holds one head; R8, many "
+            "sequences are counted and priced. "
             "Exits 1 when a rule is broken."
         )
     )

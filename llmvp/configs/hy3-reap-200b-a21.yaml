@@ -73,6 +73,14 @@ model:
   # — remains true of those rungs; the boundary is just further out than
   # 32768. At 81920 the load itself rebooted the machine.)
   n_ctx: 32768
+  # The header's cache facts, for the catalog's price of a load (rule R8): 324 KiB a cell.
+  kv_geometry: {layers: 81, layer_bytes: 4096}
+  # OFF SINCE 2026-12-31. llama.cpp's row gather (kv_rows, its default since November 2026) reserves on the Mac one
+  # layer's K and V for the whole pool for every sequence, and nothing at boot prices it: 4,096 bytes x 32,768 cells
+  # x 139 sequences = 17.4 GiB, 137.8 GB with the weights and the KV on a machine of 137.4, where loads past its memory have rebooted it.
+  # Off rather than fewer seats: the records of this file were made at the same seats, before the gather existed, by the
+  # one attention over the whole cache that this brings back. Not booted since.
+  kv_rows: false
   probe_verified_weights_bytes: 108278458240
   # MEASURED 2026-07-30 (run ctx_probe_20260730-125646): 36864 loads and
   # decodes 3/3 at 123.6GB peak wired. GUARD-BOUND — every failing rung was
@@ -184,6 +192,9 @@ knowledge:
 
 resources:
   cpu_threads: 16
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

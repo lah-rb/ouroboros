@@ -1736,6 +1736,17 @@ model:
   # 22.59x across the fleet), so a config without this is guarded against an
   # estimate rather than a fact. Written by `--probe-context`.
   kv_bytes_per_token_measured: 71680
+  # [O] Type: map — the header's facts of the attention cache, for the catalog's
+  # price of a load where the file is on another machine (rule R8, which asks
+  # every config on the Mac for it; a load reads the header itself). From
+  # llmvp.py --gguf-geometry: `layers` with an attention cache, `layer_bytes` K
+  # and V of one cell of the largest (KV heads x (key + value length) x 2), and
+  # `weights_bytes` only where probe_verified_weights_bytes is not stated.
+  # Default: null
+  kv_geometry:
+    layers: 36
+    layer_bytes: 2048
+    weights_bytes: 65369017728
   # [O] Type: int — an n_ctx OBSERVED to load AND decode on this machine; the
   # preflight honours it over its own arithmetic. Bound to the weights it was
   # measured against (below) so a requant invalidates it rather than silently
@@ -1815,7 +1826,9 @@ model:
   # the whole pool for EVERY sequence, seats and bands alike (cells x sequences
   # x the layer's K+V bytes a cell). gpt-oss at 589,824 cells and 141 sequences
   # asked for 159 GiB and did not boot (2026-12-31); neither the preflight nor
-  # the governor prices it. A seat count left unset is 128. Then measure
+  # the governor prices it. A seat count left unset is 128. Rule R8
+  # (`llmvp.py --check-configs`) prices it from kv_geometry for every config on
+  # the Mac and refuses one that passes 0.87 of its memory. Then measure
   # speculative_scheme again (llmvp.py --draft-scheme). Default: null
   kv_rows: null
   # [O] Type: map of str to bool | int | float | str | null — GGUF metadata
@@ -2542,7 +2555,8 @@ resources:
   # [M] Type: int — CPU threads for llama.cpp
   cpu_threads: 16
   # [O] Type: int — working SEATS sharing the one context. Unset = 128 (the
-  # widest measured clean); state 1 for a single-stream server.
+  # widest measured clean); state 1 for a single-stream server. STATE IT: rule
+  # R8 (`llmvp.py --check-configs`) refuses a live config that leaves it out.
   max_concurrent_requests: 3
   # [O] Type: Optional[int] — max prompt tokens fed per step while other
   # streams decode (prefill/decode interleave). Lower = snappier live-decode

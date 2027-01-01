@@ -258,6 +258,9 @@ knowledge:
 
 resources:
   cpu_threads: 15
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
 
 # ── Ledger cell (reference.yaml step 8), 2026-08-11 ──────────────────
 # dev/cache_compat_matrix.py --depth 16 --turn-tokens 900. ONE cell, not the

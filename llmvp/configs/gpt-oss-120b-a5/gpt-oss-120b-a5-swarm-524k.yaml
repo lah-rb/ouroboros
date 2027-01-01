@@ -81,6 +81,8 @@ model:
   # every earlier attempt at it died at the formula preflight, never
   # reaching Metal, so it was UNTESTED until now.
   n_ctx: 589824
+  # The header's cache facts, for the catalog's price of a load (rule R8): 8 KV heads x 64: 72 KiB a cell.
+  kv_geometry: {layers: 36, layer_bytes: 2048}
   probe_verified_weights_bytes: 65369017728
   # 2026-07-26 ladder measured rung (105.2 GB steady wired, old seq
   # layout); live-validating under the 141-seq map 2026-07-30.
@@ -167,9 +169,12 @@ knowledge:
 
 resources:
   cpu_threads: 15
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
   # W: admission ceiling for the n=symbols fan-out (engine proven to 64
   # streams). The client-side pool-fit gate is the real load governor.
-  # UNCAPPED (field omitted) as of 2026-07-26 — resolves to the measured-safe
+  # UNCAPPED as of 2026-07-26 (the field was left out until 2026-12-31) — the measured-safe
   # default of 128 working seats. The old explicit 32 was costing ~40% of
   # achievable throughput (144.7 tok/s at N=32 vs 202.5 at N=64, ladder in
   # dev/decode_ceiling/). Seats are nearly free; the REAL limiter is pool

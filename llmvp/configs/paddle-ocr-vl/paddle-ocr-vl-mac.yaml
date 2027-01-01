@@ -37,6 +37,9 @@ extends: paddle-ocr-vl
 model:
   name: paddle-ocr-vl-mac
   path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-Q8_0.gguf
+  # The header's cache facts, for the catalog's price of a load (rule R8): 2 KV heads x 128; the Q8_0 file's
+  # size.
+  kv_geometry: {layers: 18, layer_bytes: 1024, weights_bytes: 498316352}
   mmproj_path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-mmproj.gguf
   vision_projector_device: null   # mtmd default device (Metal)
   vision_encoders: 1  # the base's 2 was one per private context; this had one

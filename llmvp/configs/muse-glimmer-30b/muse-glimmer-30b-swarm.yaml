@@ -120,6 +120,8 @@ model:
   # The pool total, not one stream's window. ELEVEN streams' worth —
   # deliberately below the measured 1,838,080 ceiling; see header.
   n_ctx: 1441792
+  # The header's cache facts, for the catalog's price of a load (rule R8): 2 KV heads x 128: 52 KiB a cell.
+  kv_geometry: {layers: 52, layer_bytes: 1024}
   probe_verified_n_ctx: 1838080
   probe_verified_weights_bytes: 19653957984
   # MEASURED on the single-stream config, so the preflight stops using the
@@ -189,7 +191,10 @@ knowledge:
 
 resources:
   cpu_threads: 15
-  # Unset resolves to the measured-safe default seat count; the real limiter
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
+  # That is the measured-safe default seat count; the real limiter
   # is pool cells, enforced by the pool-fit gate against estimated context.
 
 # Same model, same league as the single-stream config — stated explicitly,

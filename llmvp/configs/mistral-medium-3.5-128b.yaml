@@ -35,6 +35,14 @@ model:
   # (probe_verified_n_ctx below). KV 352 KiB/token x 147456 = 53.2GB
   # + 67.1GB weights = 120.3GB resident at boot.
   n_ctx: 147456
+  # The header's cache facts, for the catalog's price of a load (rule R8): 352 KiB a cell.
+  kv_geometry: {layers: 88, layer_bytes: 4096}
+  # OFF SINCE 2026-12-31. llama.cpp's row gather (kv_rows, its default since November 2026) reserves on the Mac one
+  # layer's K and V for the whole pool for every sequence, and nothing at boot prices it: 4,096 bytes x 147,456 cells
+  # x 13 sequences = 7.3 GiB, 128.1 GB with the weights and the KV, over the 119.6 a load may take there (found by rule R8).
+  # Off rather than fewer cells: the records of this file were made before the gather existed, by the
+  # one attention over the whole cache that this brings back. Not booted since.
+  kv_rows: false
   model_max_context: 262144  # trained range: GGUF header mistral3.context_length 262144 (yarn x64 from 4096; unsloth/Mistral-Medium-3.5-128B-GGUF, read 2026-12-20)
   probe_verified_weights_bytes: 67124438432
   probe_verified_n_ctx: 147456

@@ -67,6 +67,9 @@ model:
   # the moment the quant changed. 65536 is this config's OWN documented
   # sweet spot (81GB peak, ~32GB margin) and the fleet's common setting.
   n_ctx: 65536
+  # The header's cache facts, for the catalog's price of a load (rule R8): 50 window layers of 16 KV heads x 256
+  # and 10 global of 8,192 bytes: the 880 KiB measured.
+  kv_geometry: {layers: 60, layer_bytes: 16384}
   # RE-STAMPED for the lmstudio-community QAT-Q4_0 (the operator repoint;
   # the unsloth UD-Q4_K_XL this used to describe is deleted).
   probe_verified_weights_bytes: 17651001280

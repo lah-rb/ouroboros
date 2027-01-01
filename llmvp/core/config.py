@@ -286,6 +286,21 @@ class Split:
         )
 
 
+class KvGeometry(_StrictSection):
+    """What the GGUF's header says of a model's attention cache, stated in the
+    config so that a check on a machine without the file can price the load
+    (catalog rule R8). ``layers``: the layers that keep an attention cache (a
+    hybrid's recurrent ones do not; a layer a loop passes twice counts twice).
+    ``layer_bytes``: K and V of one cell of the largest of them, KV heads x
+    (key length + value length) x 2 at f16. ``weights_bytes``: the file's size
+    or a little over, only where model.probe_verified_weights_bytes is not
+    stated."""
+
+    layers: int = Field(ge=1)
+    layer_bytes: int = Field(ge=1)
+    weights_bytes: Optional[int] = Field(None, ge=1)
+
+
 class ModelConfig(_StrictSection):
     """Configuration for the LLM model architecture."""
 
@@ -425,6 +440,10 @@ class ModelConfig(_StrictSection):
     # interleaved-SWA models (gemma-4). Re-arms the preflight against real
     # geometry rather than disabling it by inflating kv_preflight_gb.
     kv_bytes_per_token_measured: Optional[int] = None
+    # The header's facts of the attention cache (KvGeometry above). Read by the
+    # catalog's check alone (rule R8), which asks every config on the Mac for
+    # it; a load reads the header itself.
+    kv_geometry: Optional[KvGeometry] = None
 
     # ── PROBE-VERIFIED CEILING: a measurement outranks an estimate ─────
     # Written by `api/main.py --probe-context`, which boots this model at

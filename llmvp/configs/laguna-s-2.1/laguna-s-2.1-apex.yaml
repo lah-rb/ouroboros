@@ -75,6 +75,14 @@ model:
   # (probe_verified_n_ctx below). KV 192 KiB/token x 234496 = 46.1GB
   # + 73.9GB weights = 120.0GB resident at boot.
   n_ctx: 234496
+  # The header's cache facts, for the catalog's price of a load (rule R8): 8 KV heads x 128: 192 KiB a cell.
+  kv_geometry: {layers: 48, layer_bytes: 4096}
+  # OFF SINCE 2026-12-31. llama.cpp's row gather (kv_rows, its default since November 2026) reserves on the Mac one
+  # layer's K and V for the whole pool for every sequence, and nothing at boot prices it: 4,096 bytes x 234,496 cells
+  # x 131 sequences = 117.2 GiB, 245.9 GB with the weights and the KV on a machine of 137.4.
+  # Off rather than fewer seats: the records of this file were made at the same seats, before the gather existed, by the
+  # one attention over the whole cache that this brings back. Not booted since.
+  kv_rows: false
   probe_verified_weights_bytes: 73932208768
   probe_verified_n_ctx: 234496
   # Guard set above the computed total, not shaved to fit.
@@ -120,6 +128,9 @@ knowledge:
   token_limit: 32768
 resources:
   cpu_threads: 15
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

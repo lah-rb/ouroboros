@@ -125,6 +125,9 @@ model:
   # The probe's own KV figure, 27 KiB/tok, independently reproduces the
   # boot-log measurement recorded below.
   n_ctx: 262144
+  # The header's cache facts, for the catalog's price of a load (rule R8): 12 attention layers of 48; the
+  # indexer's cache is beside them.
+  kv_geometry: {layers: 12, layer_bytes: 2048}
   model_max_context: 262144  # trained range: GGUF header qwen4exp.context_length 262144 (Myric/Qwen3.8-Flash-Next-APEX-GGUF, read 2026-12-20)
   probe_verified_weights_bytes: 91655638816
   probe_verified_n_ctx: 262144

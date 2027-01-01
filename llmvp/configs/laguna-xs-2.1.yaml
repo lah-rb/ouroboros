@@ -47,6 +47,14 @@ model:
   # 65,536 with needles intact; replay needed 6.61x growing prefill (F2)
   # to use the big window.
   n_ctx: 65536
+  # The header's cache facts, for the catalog's price of a load (rule R8): 8 KV heads x 128: 160 KiB a cell.
+  kv_geometry: {layers: 40, layer_bytes: 4096}
+  # OFF SINCE 2026-12-31. llama.cpp's row gather (kv_rows, its default since November 2026) reserves on the Mac one
+  # layer's K and V for the whole pool for every sequence, and nothing at boot prices it: 4,096 bytes x 65,536 cells
+  # x 139 sequences = 34.8 GiB, 115 GB with the weights and the KV, a little under what a load may take there (119.6).
+  # Off rather than fewer seats: the records of this file were made at the same seats, before the gather existed, by the
+  # one attention over the whole cache that this brings back. Not booted since.
+  kv_rows: false
   # MEASURED 2026-07-29 (--probe-context): 41440 B/tok vs a 163840 formula (3.95x over — swa_full:false keeps the windowed
   # layers windowed, and the formula assumes a full cache on every layer).
   # kv_bytes_per_token_measured RETIRED 2026-07-30: 41,440 was measured
@@ -118,6 +126,9 @@ knowledge:
 
 resources:
   cpu_threads: 16
+  # Stated since 2026-12-31 (rule R8). Left out it was 128 all the same, which nobody reading the file could see; the
+  # number served has not changed.
+  max_concurrent_requests: 128
 
 # ── TIER (doc-only) ──────────────────────────────────────────────────
 # ONE CONFIG = ONE SCORE. The v1.2 record that used to live here was measured

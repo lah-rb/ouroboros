@@ -107,6 +107,8 @@ model:
   family: "flint"
   path: /Users/lah-rb/.lmstudio/models/RecursiveSI/flint-int4-gguf/flint-int4-q4_1.gguf
   n_ctx: 262144
+  # The header's cache facts, for the catalog's price of a load (rule R8): 4 KV heads x 128.
+  kv_geometry: {layers: 49, layer_bytes: 2048}
   # Context probe ctx_probe_20261122-122607 (api/main.py --probe-context):
   # the trained 262,144 loaded and decoded three generations on the first
   # rung, so the ceiling is the trained range. KV read off that boot:
