@@ -106,34 +106,44 @@ model:
   # ── THINKING LEVERS ────────────────────────────────────────────────
   # THE REQUEST'S EFFORT IS SERVED SINCE 2026-12-31. The operator, that day: "Good finding, that config likely
   # predates session thinking changes during sessions. Please update it and any other's where the feature is now
-  # avaliable." What a request gets (formats/qwen38.yaml): 0 no thinking; 10 to 62 the brief sentence; 63 to 100 the
-  # top one; no effort the top one, as before (default_effort).
+  # avaliable." What a request gets (formats/qwen38.yaml): 0 to 4 no thinking; 5 to 29 the brief sentence; 30 to 62
+  # the template's own medium, which writes no sentence; 63 to 100 the top one; no effort the top one, as before
+  # (default_effort).
   # It was `thinking: "on"` from the intake (2026-08-17) until then: the top sentence for every request, whatever
   # the step asked (canonical high at first; since 2026-12-04 default_effort's point, D4). "on" was written for a
   # router that would move the sentence under it, and it never could: the level lives in the cached head.
   # TWO KEYS, and per_request alone is half of it: the turn's own prompt opens or closes the thought, and
   # reasoning_head_swap puts the sentence asked for in the head (on this strategy since 2026-12-15). Two more heads
-  # are pinned, no sentence and the brief one.
-  # WHERE IT REACHES. A stateless request and a session's FIRST turn take their level's head whole (exact). A later
-  # turn of a session at the other sentence KEEPS THE HEAD THE SESSION STARTED ON: the heads are 18, 44 and 56 tokens
-  # long before the persona and only heads of one length can change places under a body
-  # (reasoning_head_kept_unequal_length in health, a warning in the log, headEffortPoint in the turn's response).
-  # A turn at 0 keeps the head too and closes its own thought. So a session that opens at 10 or 50 stays brief, a
-  # later verdict turn at 75 included.
+  # are pinned: the brief sentence's, and the one without a sentence, which medium and thinking-off share.
+  # HEADS OF ONE LENGTH (reasoning_head_padding, since 2026-12-31; the operator: "I would just pad them to equal
+  # lengths"). Another head can go under a session's body only where both have as many tokens, and the sentences take
+  # 38, 26 and 0. So the brief head gets 12 fillers and the one without a sentence 38, <|audio_pad|>, where the
+  # sentence stands (formats/qwen38.yaml, head_filler: what it is and why that token); the top head, the resting one
+  # here, stays the template's own bytes.
+  # WHERE IT REACHES. A stateless request and a session's first turn take their level's head whole. A later turn at
+  # another level gets its head under the session's body (the stale-body splice, dev/effort_line/HYBRID_CHECK.md §3: the
+  # body stays as the old head wrote it), or, while the drafter's last block waits to be cut, a cleared seat that reads
+  # its history again under the new head (exact; reasoning_head_replays). A turn at 0 keeps the head and closes its own
+  # thought.
+  # NOT YET SHOWN ON THIS MODEL: that the fillers do no harm, and that the LEVEL follows the spliced head. On Inkling it
+  # did; on Kimi, recurrent too, the old level held until the history was read again (dev/effort_line/KIMI_LEVELS.md §3).
+  # dev/effort_line/head_padding_arms.py and stale_body_probe.py ask the two questions.
   # WHAT IT COSTS. Three more sequences of recurrent state (two heads and the splice's scratch), 150 MiB each
   # without a drafter and 898 with one at speculative_n_max 4 (read off the rig's boots of 2026-12-20), and the two
-  # heads' cells in the pool.
+  # heads' cells in the pool, each the top head's length.
   # NOT BOOTED YET with these keys. The speeds, ceilings and gates recorded in this file were taken under "on"; the
   # seat layout has three more sequences now, so parity and the session-history gate are owed.
   thinking_available: true
   thinking: "per_request"
   reasoning_head_swap: true
+  reasoning_head_padding: true
   default_effort: 100  # a request without an effort: qwen38's top, what every request was served until 2026-12-31
   # Native four-tier support: low / medium / high / xhigh, with high and xhigh
   # collapsing onto the same sentence because the OFFICIAL template aliases
   # them. No clamp ladder needed — this family answers every canonical name.
-  # (Effort points since 2026-12-04: 0 off, 10 / 50 low sentence, 75 / 100
-  # xhigh sentence — formats/qwen38.yaml.)
+  # (Effort points since 2026-12-04: 0 off, 10 low sentence, 75 / 100 xhigh
+  # sentence, and 50 the low sentence until 2026-12-31, the official medium
+  # since — formats/qwen38.yaml.)
   # ── STEP 3c: THE MULTI-TURN THINKING CONVENTION FLIPPED IN 3.8 ─────
   # Read from the assistant-history branch, which is the only place that ever
   # says. The default INVERTED between checkpoints:

@@ -266,7 +266,9 @@ class SystemBlockSpec(_StrictSpec):
     # says what for): ONE token of the vocabulary, which the model never
     # writes and which ends no generation. It stands right after the effort's
     # own message (pre_system or post_system), or in that message's place at a
-    # point that has none. Empty = the family has none.
+    # point that has none; since 2026-12-31 also after a sentence that opens the
+    # system message (reasoning_prefix: Qwen 3.8), or in its place. Empty = the
+    # family has none.
     head_filler: str = ""
     # Whether post_system is written for EVERY model of the family (false) or
     # only for a model whose own template writes it (true: each config states
@@ -564,16 +566,24 @@ class FormatSchema(_StrictSpec):
     @model_validator(mode="after")
     def _a_head_filler_has_a_place(self):
         """system_block.head_filler stands beside an effort message of its own
-        (pre_system, post_system): a line inside the system message has no
-        place for a control token. And a native range has more heads than
-        its points, which nothing here would measure."""
+        (pre_system, post_system), or after the prefix that opens the system
+        message (reasoning_prefix, the template's first thing: a boundary of
+        its own). A line elsewhere inside the system message has no place for a
+        control token. And a native range has more heads than its points, which
+        nothing here would measure."""
         sb = self.system_block
         if not sb.head_filler:
             return self
         where = f"{self.family}: system_block.head_filler"
         if self.effort.range is not None:
             raise ValueError(f"{where}: the family's effort is a range, not points")
-        if not (sb.pre_system or sb.post_system):
+        opens = (
+            bool(sb.reasoning_prefix)
+            and sb.template.startswith("{reasoning_prefix}")
+            and not sb.reasoning_block_sep
+            and not self.traits.fold_system_into_first_user
+        )
+        if not (sb.pre_system or sb.post_system or opens):
             raise ValueError(
                 f"{where}: the effort is a line inside the system message"
                 if self.effort_slot

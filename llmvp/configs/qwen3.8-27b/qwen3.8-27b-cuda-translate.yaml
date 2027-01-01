@@ -85,7 +85,14 @@ model:
   # Kept "off" on 2026-12-31, when the base began to serve each request's effort: a translator whose every request
   # must not think does not depend on its callers asking 0.
   thinking: "off"
-  reasoning_head_swap: false  # the base's; "off" has one head, and the load refuses the key there
+  # the base's two keys; "off" has one head, and the load refuses them there
+  reasoning_head_swap: false
+  reasoning_head_padding: false
+
+knowledge:
+  # Its own since 2026-12-31: its head has no sentence and the base's has the top one, and the file is rebuilt by file
+  # times, not by what the head says (catalog rule R7).
+  tokens_bin: "./data/qwen3.8-27b-cuda-translate.tokens.bin"
 
 resources:
   # One seat: the test's design (above). Tensor split allows more: the batched

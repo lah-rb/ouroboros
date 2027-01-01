@@ -43,7 +43,8 @@ model:
   # rule for sessions). The operator, that day, of the configs that served one level: "Please update it and any other's
   # where the feature is now avaliable." per_request alone moved only the thinking gate here, so a request at 75 or
   # 100 was answered as effort point 75 or 100 and thought under the LOW sentence. It gets the top one now: slower,
-  # and what was asked. The three more sequences take about 2.7 GB with this drafter (898 MiB each, read on the rig).
+  # and what was asked. Its resting head, the low sentence, is padded with 12 fillers now, so that sessions can change
+  # level; a request that names no effort is served under it. The three more sequences take about 2.7 GB with this drafter (898 MiB each, read on the rig).
   # Not booted yet with them; the scheme below was measured at the low sentence.
   thinking: "per_request"
   default_effort: 10  # the resting point: qwen38's low sentence (thinking_mode: low until the 2026-12-09 sync)

@@ -125,12 +125,14 @@ model:
   thinking_available: true
   thinking: "per_request"
   reasoning_head_swap: true
+  reasoning_head_padding: true  # as the base
   default_effort: 100  # a request without an effort: qwen38's top, what every request was served until 2026-12-31
   # Native four-tier support: low / medium / high / xhigh, with high and xhigh
   # collapsing onto the same sentence because the OFFICIAL template aliases
   # them. No clamp ladder needed — this family answers every canonical name.
-  # (Effort points since 2026-12-04: 0 off, 10 / 50 low sentence, 75 / 100
-  # xhigh sentence — formats/qwen38.yaml.)
+  # (Effort points since 2026-12-04: 0 off, 10 low sentence, 75 / 100 xhigh
+  # sentence, and 50 the low sentence until 2026-12-31, the official medium
+  # since — formats/qwen38.yaml.)
   # ── STEP 3c: THE MULTI-TURN THINKING CONVENTION FLIPPED IN 3.8 ─────
   # Read from the assistant-history branch, which is the only place that ever
   # says. The default INVERTED between checkpoints:

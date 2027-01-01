@@ -1182,17 +1182,15 @@ def test_qwen38_rendering_matches_official_template():
             ours == official
         ), f"effort={effort}:\nours    : {ours!r}\nofficial: {official!r}"
 
-    # No effort renders the official NEUTRAL baseline any more — if 50 ever
-    # renders it again, planning-tier steps silently regain near-xhigh
-    # depth. The neutral is asserted structurally: the official medium form
-    # carries no effort sentence, and none of our thinking renders reproduce
-    # it.
+    # The official medium writes no effort sentence, and since 2026-12-31 the
+    # planning tier (50) runs under it, by the operator's word. The guard here
+    # forbade that until then: this medium measured near-xhigh depth. It holds
+    # the points apart now: 30-62 are medium, and nothing else is.
     neutral_official = render_official(effort="medium")
     assert "Reasoning effort is set to" not in neutral_official
-    for effort in range(0, 101):
-        assert render_ours(effort) != neutral_official, effort
-    # ...and the dial still moves: brief != deep.
-    assert render_ours(50) == render_ours(10) != render_ours(100)
+    medium = [e for e in range(101) if render_ours(e) == neutral_official]
+    assert medium == list(range(30, 63))
+    assert len({render_ours(e) for e in (0, 10, 50, 100)}) == 4
 
     # low is SHALLOW, not off — the opener is still prefilled.
     assert render_ours(10).endswith("<|im_start|>assistant\n<think>\n")

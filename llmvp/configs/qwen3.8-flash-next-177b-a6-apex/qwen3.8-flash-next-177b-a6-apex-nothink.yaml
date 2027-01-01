@@ -6,7 +6,8 @@
 # 2026-10-12) -- where the base config's `thinking: on` spent its budget
 # reasoning before a five-line verdict.
 # SINCE 2026-12-31 THE BASE SERVES THIS TO ANY REQUEST THAT ASKS EFFORT 0 (the same head, the same closed block). This
-# file is left for callers that name it and send no effort; deleting it is the operator's.
+# file stays while dev/bench_long_doc_screen.py names it (the operator, 2026-12-31, of the configs nothing uses: "Go
+# ahead and archive").
 #
 # n_ctx is the base's since 2026-12-20, as on the other variants. The
 # operator: "I don't think the Metal out-of-memory following a model swap for

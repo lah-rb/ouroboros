@@ -168,10 +168,12 @@ model:
   # THE REQUEST'S EFFORT IS SERVED SINCE 2026-12-31. The operator, that day: "Good finding, that config likely predates
   # session thinking changes during sessions. Please update it and any other's where the feature is now avaliable."
   # Until then `thinking: "on"` (from the intake, 2026-09-20): the top sentence for every request. Now 0 gets no
-  # thinking, 10 to 62 the brief sentence, 63 to 100 and a request without an effort the top one.
+  # thinking, 5 to 29 the brief sentence, 30 to 62 the template's own medium (no sentence), 63 to 100 and a request
+  # without an effort the top one.
   # This memory copies whole sequences only (arch qwen4exp, an indexer cache beside the recurrent state), so a
   # stateless request and a session's first turn take their level's head whole and a session keeps that head to its
-  # end (reasoning_head_kept_no_splice). Two heads pinned: two more recurrent states of 113 MiB, no scratch.
+  # end (reasoning_head_kept_no_splice). So the 27B's padding (reasoning_head_padding) would buy nothing here and is
+  # left off: every head is the template's own. Two heads pinned: two more recurrent states of 113 MiB, no scratch.
   # The maker's warning on lower efforts in agent work is at the foot of this file: watch retries on the first arm.
   # NOT BOOTED YET with these keys; the record below was made at the top sentence.
   thinking_available: true
@@ -271,7 +273,7 @@ resources:
 # repeated retries", raising end-to-end latency and token spend. Ouroboros is
 # exactly that workload, and formats/qwen38.yaml maps canonical MEDIUM onto
 # the LOW sentence (a deliberate collapse, measured on the 27B: its neutral
-# ran near-xhigh and cost 1.3 cyc/h). So this checkpoint inherits a mapping
+# ran near-xhigh and cost 1.3 cyc/h; the template's own medium since 2026-12-31). So this checkpoint inherits a mapping
 # tuned on a sibling against a vendor warning aimed at our exact use case.
 # Watch retry/failure counts, not just cycle rate, on the first arm.
 #

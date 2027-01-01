@@ -44,8 +44,10 @@ measured. The code refuses the same operations on every hybrid either way.
   - The swap is off there all the same: `_reasoning_head_swap` requires `_resident_requested` (Mac:
     `llama_cpp_backend.py:445-449`; box: `:482-487`).
 - **Since 2026-12-31 the swap is on in every live Qwen 3.8 config that thinks** (this section is the state of
-  2026-12-04). Stateless requests and a session's first turn take their level's head; reason 3 below still holds, so a
-  later turn at the other sentence keeps the session's first head (`reasoning_head_kept_unequal_length`).
+  2026-12-04), and the 27B's heads are padded to one length (`formats/qwen38.yaml`, `head_filler`), so reason 3 below is
+  gone there: a later turn at another level takes the stale-body splice of section 3. Whether the LEVEL follows it on a
+  GDN model is not measured: `stale_body_probe.py --config qwen3.8-27b-cuda-tensor` asks. Flash-Next (`qwen4exp`) copies
+  whole sequences only, and its sessions keep their first head.
 - **Three more reasons hold on both lines, so "no resident cache" is not the only bar:**
   1. Every qwen3.8 config runs `thinking: "on"` or `"off"`, which serves one point to every request
      (`llmvp/formats/effort.py:17-23`; `qwen3.8-27b.yaml:116-117`).

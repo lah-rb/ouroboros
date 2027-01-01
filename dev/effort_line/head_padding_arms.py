@@ -11,6 +11,8 @@ earlier answer or into none (Kimi's, Laguna's) sees something else in a session 
 
 THE ARMS. Each is (the template's form, the other form); an arm that a config's family has no form for is passed over, with the reason.
   max_filler    the thinking head that is shorter than the longest, filled up (Kimi: max, one filler), against itself without
+  low_filler    the same of the thinking head that asks for the least, where that is another one (Qwen 3.8: the brief sentence, 12 fillers;
+                max_filler is its medium there, 38 in the sentence's place). Added 2026-12-31
   off_fillers   the head of a turn that does not think, filled up (Kimi: 68 in place of the effort message), against itself without
   empty_think   a turn that does not think, written as the empty think element the template itself writes into history, under a head that states an
                 effort; against the template's own non-thinking turn (no effort message, the answer opened)
@@ -75,6 +77,7 @@ EXPECTED = {
         "first": (93, 97.5, 100),
         "tags": (4, 4, 4),
     },
+    "low_filler": {"kl": (0.001, 0.01, 0.06), "first": (93, 97.5, 100), "tags": (4, 4, 4)},  # fmt: skip
     "off_fillers": {"kl": (0.01, 0.08, 0.5), "first": (82, 93, 99), "tags": (3, 4, 4)},
     "empty_think": {"kl": (0.01, 0.08, 0.4), "first": (85, 94, 99), "tags": (4, 4, 4)},
     "gate_only": {"kl": (0.01, 0.10, 0.5), "first": (83, 93, 99), "tags": (3, 4, 4)},
@@ -119,18 +122,26 @@ def pairs(r, ask: str, fillers) -> dict:
     out: dict = {}
 
     if not s.system_block.head_filler:
-        out["max_filler"] = out["off_fillers"] = (
+        out["max_filler"] = out["low_filler"] = out["off_fillers"] = (
             f"family {s.family} declares no head filler"
         )
     else:
         short = next((p for p in reversed(on) if fillers(p)), None)
-        out["max_filler"] = (
-            Pair(
-                _turn(r, head(short), ask, gate(short), True),
-                _turn(r, head(short, fillers(short)), ask, gate(short), True),
+        low = next((p for p in on if fillers(p)), None)
+
+        def filled(p):
+            return Pair(
+                _turn(r, head(p), ask, gate(p), True),
+                _turn(r, head(p, fillers(p)), ask, gate(p), True),
             )
-            if short
-            else "no thinking head is shorter than the longest"
+
+        out["max_filler"] = (
+            filled(short) if short else "no thinking head is shorter than the longest"
+        )
+        out["low_filler"] = (
+            filled(low)
+            if low and low.line != short.line
+            else "no other thinking head is shorter than the longest"
         )
         out["off_fillers"] = (
             Pair(

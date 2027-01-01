@@ -342,11 +342,12 @@ _WAVE2_POINTS = {
     # one setting each
     "olmo": [(100, True, "")],
     "paddleocr": [(0, False, "")],
-    # the operator's "0||10||50||75||100": off, low, medium->low, high->xhigh
+    # the operator's "0||10||50||75||100": off, low, medium (no
+    # sentence, the official one; the low sentence until 2026-12-31), high->xhigh
     "qwen38": [
         (0, False, ""),
         (10, True, _QWEN38_LOW),
-        (50, True, _QWEN38_LOW),
+        (50, True, ""),
         (75, True, _QWEN38_XHIGH),
         (100, True, _QWEN38_XHIGH),
     ],
@@ -442,7 +443,7 @@ _OLD_LEVELS = {
     "olmo": {"low": (100, True), "medium": (100, True), "high": (100, True)},
     "qwen38": {
         "low": (10, True, _QWEN38_LOW),
-        "medium": (50, True, _QWEN38_LOW),
+        "medium": (50, True, ""),  # the low sentence until 2026-12-31
         "high": (75, True, _QWEN38_XHIGH),
         "xhigh": (100, True, _QWEN38_XHIGH),
     },

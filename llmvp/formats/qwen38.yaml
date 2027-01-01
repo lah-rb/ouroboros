@@ -34,11 +34,12 @@
 # THE OFFICIAL "MEDIUM" EMITS NOTHING — it is the neutral baseline: no
 # sentence, no blank line, an untouched system message (reasoning_prefix
 # collapses on an empty line). CANONICAL medium (50) no longer maps to it:
-# the neutral measured near-xhigh depth live, so it collapses onto low — see
-# the effort block below. The neutral was meant to remain the unrouted
+# the neutral measured near-xhigh depth live, so it collapsed onto low from
+# 2026-08-18 until 2026-12-31, when the operator put it back (the effort block
+# below). The neutral was meant to remain the unrouted
 # default (reasoning_default ""), but that fallback was dead from 2026-08-03
-# (an unrouted request resolved to low first), and since 2026-12-04 no point
-# renders it.
+# (an unrouted request resolved to low first), and from 2026-12-04 until
+# 2026-12-31 no point rendered it.
 #
 # LOW IS SHALLOW, NOT OFF. Its sentence asks for brief thinking; the <think>
 # opener is still prefilled. So until 2026-12-04 this family declared NO
@@ -51,13 +52,17 @@
 # (no sentence — the template writes the effort sentence only when thinking
 # is on — and the pre-closed literal), so "no thinking" can be asked for.
 #
-# HEAD-SWAP LIMITATION (deliberate). The lines are prose sentences of very
-# different token lengths (xhigh ~40, low ~20, off 0), so the mid-session
-# splice's equal-length check refuses a swap and the session keeps the head it
-# baked at turn 0 — the documented fail-safe (EffortPoint), not corruption.
-# Turn-0 forking (the common path) works normally. Whitespace-padding to equal
-# length, as gemma/muse do for their one-token dials, is not viable across a
-# 40-token spread and would be off-distribution.
+# HEADS OF ONE LENGTH (2026-12-31; the operator: "I would just pad them to equal
+# lengths"). The sentences take 38 tokens (xhigh) and 26 (low) of the model's
+# vocabulary, the blank line after each included, and medium and off take none;
+# and another head goes under a session's body only where both have as many
+# tokens. Until then a session kept the head of its first turn. A config that
+# states model.reasoning_head_padding gets every head filled up to the top one's
+# length with `head_filler` below: 12 after the low sentence, 38 in the
+# sentence's place for medium and off, none for the top, which stays the
+# template's own bytes. (Whitespace, as gemma and muse pad their one-token dials,
+# was ruled out here for a 40-token spread, and still is: a run of it merges into
+# tokens of its own.)
 #
 # Byte-parity with the official template is pinned by
 # test_qwen38_rendering_matches_official_template (llmvp/tests/test_config.py)
@@ -120,6 +125,16 @@ system_block:
   # The point's line carries the whole sentence, so the prefix is just the
   # separator the official template puts between it and the system content.
   reasoning_prefix: "{reasoning}\n\n"
+  # <|audio_pad|>, token 248076 of the 27B's vocabulary: a control token (one
+  # token wherever framing is parsed, and a wall no merge crosses), which ends no
+  # generation. This checkpoint has no audio input, and its row in the embedding
+  # table is as it was initialised: length 0.228, as the 243 unused [PAD...] rows
+  # (0.225-0.232), against about 1.1 for a word and 0.94 for <think> (read from
+  # Qwen3.8-27B-UD-IQ4_XS.gguf, 2026-12-31). So it says nothing the model was
+  # taught. NOT <|fim_pad|>, the obvious name: llama.cpp takes it for the end of
+  # a generation. The [PAD...] rows are no control tokens, so text cannot name
+  # them.
+  head_filler: "<|audio_pad|>"
   channel_directive: ""
   template: "{reasoning_prefix}{identity}\n{persona}"
 
@@ -148,7 +163,8 @@ turn_transition:
 #     0    thinking off: no sentence + the pre-closed literal (the template's
 #          enable_thinking=false form)
 #     10   low     -> the low sentence
-#     50   medium  -> the low sentence (the measured collapse, below)
+#     50   medium  -> no sentence, and it thinks: the template's own medium
+#                     (since 2026-12-31; the low sentence before, below)
 #     75   high    -> the xhigh sentence (the TEMPLATE aliases high -> xhigh)
 #     100  xhigh   -> the xhigh sentence (the family's top; policy "on")
 # A request resolves to the nearest point, a tie to the higher.
@@ -156,20 +172,24 @@ turn_transition:
 # Verbatim from the official template. Whitespace and wording are the trained
 # shape — do not paraphrase.
 #
-# CANONICAL medium COLLAPSES ONTO low (2026-08-18, measured on the first
-# tier arm). The official template's own "medium" is the EMPTY neutral
-# baseline — and this checkpoint's unconstrained default is nearly as deep
-# as xhigh: live means 8,939 CoT tokens at neutral vs 10,180 at xhigh
-# (the onboarding probe agreed at ~80%). The family has no genuine middle —
-# its dial is [brief | deep | slightly-deeper] — so mapping canonical
-# medium to the neutral gave every planning-tier step near-xhigh depth
-# (one charter-authoring turn hit 25,233 CoT tokens) and the arm ran at
-# 1.3 cyc/h. The low sentence is ELASTIC, not a mute: live median 0 but
-# stretched to 3,561 tokens when the task demanded — the right shape for
-# the planning tier. This is the documented bimodal collapse (two points,
-# one line); the true neutral is not placed on the line at all.
-# Token lengths (model tokenizer): low 25 · neutral/off 0 · xhigh 37 — the
-# equal-length splice constraint is inert under session_full_replay.
+# MEDIUM IS THE TEMPLATE'S OWN SINCE 2026-12-31. The operator: "Qwen 3.8 does
+# support a proper medium that could fill 50 and a no think for 0." There is no
+# medium SENTENCE: the template accepts `medium` and writes nothing for it, so
+# this head is the thinking-off head and the turn's own prompt is what opens the
+# thought. One pinned head serves both.
+# WHAT IT REPLACES, AND THE MEASUREMENT BEHIND THAT. From 2026-08-18 50 took the low
+# sentence, because this checkpoint's unconstrained default is nearly as deep as
+# xhigh: live means 8,939 CoT tokens at neutral vs 10,180 at xhigh on the first
+# tier arm (the onboarding probe agreed at ~80%); one charter-authoring turn hit
+# 25,233 CoT tokens and the arm ran at 1.3 cyc/h. The low sentence is ELASTIC,
+# not a mute: live median 0, stretched to 3,561 tokens when the task demanded.
+# Later the collapse measured WORSE on charter authoring (8,552 -> 18,220 CoT;
+# configs/qwen3.8-27b, RESULT). So expect 50 to cost most of what 100 does.
+# ALSO KNOWN: with no sentence and the thought opened, the 27B closed it at once
+# on 4 of 8 easy problems (dev/effort_line/HEAD_SWAP.md §5), where either
+# sentence thought on 8 of 8.
+# A request resolves to the nearest point: 0-4 off, 5-29 low, 30-62 medium,
+# 63-100 xhigh.
 effort:
   points:
     - at: 0
@@ -180,7 +200,7 @@ effort:
       line: "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
     - at: 50
       think: true
-      line: "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
+      line: ""
     - at: 75
       think: true
       line: "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
