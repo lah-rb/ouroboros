@@ -12,6 +12,7 @@ that is not streamed (ON ANOTHER MODEL, below). What needs that branch's bundle 
     splice_parts.py run|speed ... --split                                                      with a split config: its member evaluates its experts
                                                                                                a long history, sampled (LONG HISTORIES, below)
     splice_parts.py run  --model GGUF --bundle B --synthetic SEED --close-id ID --out DIR      a rehearsal on a tiny model
+    splice_parts.py reach ... --states head,tail:512,...                                       how far each leaves the recurrent state from REPLAY's (REACH)
     splice_parts.py plan --records DIR --case NAME=BODY,OLD,NEW [--case ...] [--states ...]    the pieces and the cost; loads no model
     splice_parts.py show --out DIR                                                             the tables again, from what was written
     splice_parts.py speed --config NAME --records DIR --case ... [--lane-counts 1,2,3,5,1] [--seconds 60]     how fast lanes write side by side
@@ -166,6 +167,9 @@ are tested. I now recomend using the faster Qwen 3.8 27B as the canary instead o
                  reads 0 and is no scale.)
   THE OPENING    of a state's answer: the distribution of the first token behind the turn against REPLAY's and against OLD's, and which is nearer ("either" where
                  those two do not differ); and of the samples, how many begin with words OLD's or REPLAY's samples begin with.
+  REACH          `reach` builds each state and sets its recurrent state beside REPLAY's, a matrix a head in every recurrent block (the PARTIAL state's own layout), with a
+                 distance a head as a share of REPLAY's. A read a tail, nothing generated. In the FIRST recurrent block the input is the same tokens' in both, so there it is
+                 the gates and the erasure alone; above it the blocks below were wrong too. recurrent_reach.py prices the gates from the model file, and along a session.
   THE COST       of the change stands with each state: the tokens it read again and the seconds that took here.
 
 THE JUDGE. `pairs` writes OUT/pairs/<id>.md, sample i of each state beside sample i of REPLAY, and of replay2 for the control: the session's earlier turns
@@ -196,6 +200,7 @@ import math
 import os
 import re
 import statistics
+import struct
 import sys
 import time
 import traceback
@@ -1632,6 +1637,97 @@ def measure_samples(bench: Bench, a, asks: dict, say, frame: Sequence[str], clos
     return record
 
 
+# ── the recurrent state alone ────────────────────────────────────────────────
+
+
+def state_matrices(state: bytes, dim: int) -> np.ndarray:
+    """[recurrent blocks][heads][dim][dim]: the recurrence's matrices in a PARTIAL state of one sequence, as the tree writes it
+    (llama_memory_recurrent::state_write, _meta, _data): behind the context's eight bytes the cell count, the cell's position and its count of sequences (0), "is it
+    transposed" (0) and the layers; then type, size and row of each layer's convolution history, and the same of each layer's recurrence.
+    """
+    cells, _pos, seqs, transposed, _layers = struct.unpack_from("<IiIII", state, 8)
+    at, rows = 28, []
+    while at + 12 <= len(state):
+        kind, size = struct.unpack_from("<iQ", state, at)
+        rows.append((kind, at + 12, size))
+        at += 12 + size
+    half = len(rows) // 2
+    whole = (cells, seqs, transposed, at) == (1, 0, 0, len(state)) and len(rows) == 2 * half  # fmt: skip
+    if not (whole and half and all(k == 0 and n % (4 * dim * dim) == 0 for k, _, n in rows[half:])):  # fmt: skip
+        raise RuntimeError("the recurrent state does not read as a matrix a head: not this layout")  # fmt: skip
+    return np.stack([np.frombuffer(state, np.float32, n // 4, lo).reshape(-1, dim, dim) for _k, lo, n in rows[half:]])  # fmt: skip
+
+
+def state_distance(ref: np.ndarray, got: np.ndarray) -> np.ndarray:
+    """[blocks][heads]: how far ``got`` is from ``ref``, as a share of ``ref``'s own size."""
+    size = np.sqrt(np.einsum("lhij,lhij->lh", ref, ref))
+    d = got - ref
+    return np.sqrt(np.einsum("lhij,lhij->lh", d, d)) / np.maximum(size, 1e-30)
+
+
+def head_dim(model) -> int:
+    """The side of a head's matrix (Model.metadata): the delta rule's ssm.state_size, Kimi's kda.head_dim."""
+    kv = model.metadata()
+    arch = kv["general.architecture"]
+    return int(kv.get(f"{arch}.ssm.state_size") or kv[f"{arch}.kda.head_dim"])
+
+
+def measure_reach(bench: Bench, a, facts: dict, save) -> dict:
+    """One case, every state built and its recurrent state set beside REPLAY's: a read a state and nothing written."""
+    r, case, t0 = bench.rig, bench.case, time.monotonic()
+    keys = [k for k in states_of_run(a, len(case.body)) if k not in ("replay", REPLAY2.key)]  # fmt: skip
+    if "blank" in keys:
+        raise ValueError("blank: a sequence without a recurrent state has none to compare")  # fmt: skip
+    dim = head_dim(r.m)
+    partial = say_partial(r, bench.head_new)
+    bench.based(r.REPLAY, bench.head_new)
+    floor, checks = identity_one_body(bench, bench.head_new)
+    print_identity(floor, checks)
+    record = {
+        **facts,
+        "case": case.name,
+        "kind": "reach",
+        "finished": False,
+        "sizes": {"head": bench.hlen, "body": len(case.body), "turn": len(case.turn)},
+        "close": bench.close,
+        "partial": partial,
+        "floor": floor,
+        "identity": [c._asdict() for c in checks],
+        "identity_ok": all(c.ok for c in checks) and partial["alone"],
+        "states": {},
+    }
+    if not record["identity_ok"] and not a.despite_identity:
+        record["stopped"] = "an identity check failed"
+        return record
+    state_new = r.state(r.REPLAY)
+    ref = state_matrices(state_new, dim)
+    r.clear(r.WORK)
+    bench.based(r.OLD, bench.head_old)  # in REPLAY's place
+    for key in keys:
+        read, began = r.read_tokens, time.monotonic()
+        bench.build(key, bench.head_new, None, state_new)
+        cost = {"read": r.read_tokens - read, "seconds": round(time.monotonic() - began, 2)}  # fmt: skip
+        d = state_distance(ref, state_matrices(r.state(r.WORK), dim))
+        record["states"][key] = {**state_of(key)._asdict(), "cost": cost, "distance": [[round(float(x), 7) for x in row] for row in d]}  # fmt: skip
+        record["minutes"] = round((time.monotonic() - t0) / 60, 1)
+        record["speeds"] = {"read_tps": round(r.read_tokens / r.read_s, 1), "write_tps": None}  # fmt: skip
+        print_reach(record["states"][key], key == keys[0])
+        save(record)
+    record["finished"] = True
+    r.clear(r.OLD)
+    r.clear(r.WORK)
+    return record
+
+
+def print_reach(e: dict, first: bool) -> None:
+    if first:
+        print(f"  {'state':12} {'read again':>10} {'s':>7} | distance of the recurrent state from REPLAY's, a head: {'median':>8} {'90 %':>8} {'99 %':>8} {'most':>8} {'over 1 %':>9} | first block, median")  # fmt: skip
+    d = np.array(e["distance"])
+    q = [float(np.quantile(d, x)) for x in (0.5, 0.9, 0.99, 1)]
+    print(f"  {e['key']:12} {e['cost']['read']:>10,} {e['cost']['seconds']:>7.1f} | {'':51} " + " ".join(f"{100 * x:>6.2f} %" for x in q)
+          + f" {100 * float((d > 0.01).mean()):>7.1f} % | {100 * float(np.median(d[0])):.2f} %", flush=True)  # fmt: skip
+
+
 # ── what is printed ──────────────────────────────────────────────────────────
 
 
@@ -1746,6 +1842,10 @@ def show(out: Path) -> None:
         print_identity(d["floor"], [Check(**c) for c in d["identity"]])
         if "stopped" in d:
             print(f"  STOPPED: {d.get('stopped')}")
+            continue
+        if d.get("kind") == "reach":
+            for i, e in enumerate(d["states"].values()):
+                print_reach(e, not i)
             continue
         cont = d["continuation"]
         if d.get("kind") == "samples":
@@ -2074,7 +2174,9 @@ def run(a) -> None:
             os.replace(part, path)
 
         bench = Bench(rig, case, close, rows, warm)
-        if a.samples:
+        if a.what == "reach":
+            record = measure_reach(bench, a, {}, save)
+        elif a.samples:
             closer = got.renderer.answer_closer() if got.renderer else ""
             facts = told(a, got, case, say, ids)
             record = measure_samples(bench, a, asks, say, frame, closer, facts, save)  # fmt: skip
@@ -2091,7 +2193,7 @@ def say_end(record: dict) -> None:
     if "stopped" in record:
         print(f"  STOPPED: {record['stopped']} (--despite-identity reads on)", flush=True)  # fmt: skip
         return
-    if record.get("kind") != "samples":
+    if record.get("kind") not in ("samples", "reach"):
         print_after(record)
     print(f"  {record['minutes']} min; speeds, tok/s: {record['speeds']}", flush=True)
 
@@ -2517,7 +2619,9 @@ def tally(a) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
-    ap.add_argument("what", choices=("run", "plan", "show", "speed", "pairs", "tally"))
+    ap.add_argument(
+        "what", choices=("run", "reach", "plan", "show", "speed", "pairs", "tally")
+    )
     ap.add_argument("--config", help="a model's config, run in its own shape")
     ap.add_argument("--model", type=Path, help="a model file, loaded plainly on the CPU (a rehearsal)")  # fmt: skip
     ap.add_argument("--bundle", help="the bundle (a config's own unless given)")
@@ -2585,6 +2689,10 @@ def main() -> None:
             ap.error("--out")
         {"show": lambda a: show(a.out), "pairs": pairs, "tally": tally}[a.what](a)
         return
+    if (
+        a.what == "reach"
+    ):  # a sampled run's sequences and one body at a time, and not a token written
+        a.samples = a.lanes = a.cap = a.forced = 1
     if bool(a.case) == (a.synthetic is not None):
         ap.error("one of --case and --synthetic")
     if bool(a.probe) != bool(a.expect):
@@ -2613,7 +2721,7 @@ def main() -> None:
     if a.what == "plan":
         plan(a)
         return
-    if a.what == "run" and not a.out:
+    if a.what in ("run", "reach") and not a.out:
         ap.error("--out")
     if bool(a.config) == bool(a.model):
         ap.error("one of --config and --model")

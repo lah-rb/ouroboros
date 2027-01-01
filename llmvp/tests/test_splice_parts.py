@@ -909,6 +909,9 @@ def _tree_tool() -> Path | None:
 TOOL = _tree_tool()
 
 
+RUN = "run"
+
+
 def _run(tmp_path: Path, arch: str, *more: str) -> tuple:
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="4", PYTHONDONTWRITEBYTECODE="1")  # fmt: skip
     made = subprocess.run(
@@ -923,7 +926,7 @@ def _run(tmp_path: Path, arch: str, *more: str) -> tuple:
     out = tmp_path / "out"
     r = subprocess.run(
         [
-            sys.executable, str(SCRIPT), "run", "--model", str(model), "--bundle", BUNDLE, "--synthetic", "1",
+            sys.executable, str(SCRIPT), RUN, "--model", str(model), "--bundle", BUNDLE, "--synthetic", "1",
             "--close-id", "7", "--ctx", "1024", "--cap", "24", "--forced", "24", "--answer", "4", "--out", str(out), *more,
         ],  # fmt: skip
         cwd=str(LLMVP),
@@ -1938,3 +1941,50 @@ def test_the_canary_s_memory_gives_every_state_on_a_tiny_model(tmp_path, monkeyp
     kl = {k: e["forced"]["kl"] for k, e in s.items() if "forced" in e}
     assert max(kl["tail:all"], kl["noise:16"]) < 1e-9 < min(kl[k] for k in ("old", "splice", "head", "tail:32"))  # fmt: skip
     assert s["splice"]["opens"]["nearer"] in ("new", "old", "either")
+
+
+# ── the recurrent state's own distance from REPLAY's ──────────────────
+
+
+def _state_of_layers(layers) -> bytes:
+    """A PARTIAL state as the tree writes it: the context's eight bytes, one cell and its position, then a row a layer of the convolution's
+    history and a row a layer of the recurrence's."""
+    import struct
+
+    out = b"GGSQ" + struct.pack("<iIiIII", 0, 1, 77, 0, 0, len(layers))
+    for rows in ([np.zeros(6)] * len(layers), layers):
+        for x in rows:
+            raw = np.asarray(x, np.float32).tobytes()
+            out += struct.pack("<iQ", 0, len(raw)) + raw
+    return out
+
+
+def test_a_state_is_read_as_a_matrix_a_head_and_its_distance_is_a_share(parts):
+    rng = np.random.default_rng(1)
+    ref = [rng.normal(size=(3, 4, 4)) for _ in range(2)]
+    got = [x.copy() for x in ref]
+    got[1][2] *= 1.5
+    a, b = (parts.state_matrices(_state_of_layers(x), 4) for x in (ref, got))
+    assert a.shape == (2, 3, 4, 4) and a == pytest.approx(np.array(ref), abs=1e-6)
+    d = parts.state_distance(a, b)
+    assert d == pytest.approx(np.array([[0, 0, 0], [0, 0, 0.5]]), abs=1e-6)
+    with pytest.raises(RuntimeError, match="not this layout"):
+        parts.state_matrices(_state_of_layers(ref)[:-8], 4)
+
+
+@pytest.mark.skipif(_plain_tool() is None, reason="needs the bundle and its tree's test-llama-archs")  # fmt: skip
+def test_the_reach_of_each_tail_is_read_without_writing_a_token(tmp_path, monkeypatch):
+    """Nothing is generated: a read a state. The whole tail's state is REPLAY's, and a longer tail lies nearer in the first recurrent block,
+    whose input no other block has touched."""
+    monkeypatch.setitem(globals(), "TOOL", _plain_tool())
+    monkeypatch.setitem(globals(), "RUN", "reach")
+    code, d = _run(
+        tmp_path, "qwen35moe", "--syn-body", "300", "--syn-differ-at", "33", "--states", "old,splice,head,tail:32,tail:128,tail:all,noise:16",
+    )  # fmt: skip
+    assert code == 0 and d["finished"] and d["kind"] == "reach" and d["identity_ok"]
+    s = d["states"]
+    assert list(s) == ["old", "splice", "head", "tail:32", "tail:128", "tail:all", "noise:16"]  # fmt: skip
+    assert np.max(s["tail:all"]["distance"]) == 0 and np.max(s["noise:16"]["distance"]) < 1e-5  # fmt: skip
+    first = {k: np.mean(e["distance"][0]) for k, e in s.items()}
+    assert first["head"] > first["tail:32"] > first["tail:128"] > 0
+    assert s["tail:128"]["cost"]["read"] == 128 and d["speeds"]["write_tps"] is None
