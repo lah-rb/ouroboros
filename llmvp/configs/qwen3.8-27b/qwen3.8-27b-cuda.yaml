@@ -23,9 +23,10 @@
 # LEVERS: the keys, the rule for sessions, the operator's words). Until then every request here and on
 # qwen3.8-27b-cuda-tensor thought at the top sentence, so every arm so far did: a re-test charter that asked 50 wrote a
 # median of 10,591 tokens, 93 % of them reasoning. An arm resumed across that date is two policies.
-# ROOM. With this drafter a sequence holds 898 MiB of recurrent state (2,693 MiB for the three sequences of the boot
-# of 2026-12-20), so the three more the swap adds take about 1,347 MiB a card. The tensor variant peaked at 19,152 and
-# 18,658 MiB (2026-12-21), which leaves room; the boot with the swap has not been read.
+# ROOM. On the default bundle (plain-b13358) a sequence holds 170 MiB of recurrent state with this drafter (510 MiB for
+# the three of the boot of 2026-12-30), so the three more the swap adds take about 255 MiB a card. The tensor variant's
+# process held 17,608 and 17,590 MiB on 2026-12-31. (On fork-b11372, until 2026-12-26, a sequence took 898 MiB and the
+# tensor variant peaked at 19,152 and 18,658; this note first counted with those.) The boot with the swap has not been read.
 # THE SPEEDS HERE AND IN THE TENSOR FILE were measured at the top sentence. They are tokens a second while writing, so
 # the schemes stand; how often a draft is taken under the brief sentence, or with no thought, is not measured.
 extends: qwen3.8-27b

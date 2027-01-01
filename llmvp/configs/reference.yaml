@@ -1810,7 +1810,12 @@ model:
   # the environment had it. Turn it off for many seats sharing a long head
   # and writing a few rows a step: a backend picks its attention kernel by
   # the rows in a slice (ggml-metal's few-query kernel under 20), so a slice
-  # a sequence keeps every writer on the slow one. Then measure
+  # a sequence keeps every writer on the slow one. AND ON METAL WITH MANY SEATS
+  # IT COSTS MEMORY: the Mac's tree (b12625) reserves one layer's K and V for
+  # the whole pool for EVERY sequence, seats and bands alike (cells x sequences
+  # x the layer's K+V bytes a cell). gpt-oss at 589,824 cells and 141 sequences
+  # asked for 159 GiB and did not boot (2026-12-31); neither the preflight nor
+  # the governor prices it. A seat count left unset is 128. Then measure
   # speculative_scheme again (llmvp.py --draft-scheme). Default: null
   kv_rows: null
   # [O] Type: map of str to bool | int | float | str | null — GGUF metadata

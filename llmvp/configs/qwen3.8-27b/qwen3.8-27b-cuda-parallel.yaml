@@ -1,0 +1,57 @@
+# ── Qwen 3.8 27B on the CUDA rig, its DFlash2 drafter, FOUR REQUESTS AT ONCE (2026-12-31) ──
+# WHY THIS FILE. The operator, 2026-12-31: "when I say swarm, I just mean a model serving multiple questions in parallel.
+# Nothing more", and "checks on this rig would do well to run qwen 3.8 27b with dflash serving simultaneous requests."
+# It serves several check missions side by side, started by hand or by the small tool, outside the tier runner. It is
+# qwen3.8-27b-cuda-tensor but for two settings: the seats, and a limit on a reply that names none.
+#
+# WHY A LIMIT. All seats share one pool of cells, and a stream reserves its head, its prompt and all it may still write
+# when it is admitted. Unlimited, that is the window, which here is the whole pool: two calls run one after the other.
+#
+# THE ARITHMETIC (tests/test_config_parallel.py asks the engine's own count).
+#   the pool                                                                     262,144 cells
+#   less two batches kept free (2 x 2,048) and the two pinned level heads (2 x 1,972)  -8,040
+#   for the streams                                                              254,104, a quarter of it 63,526
+#   a reply of at most 40,960 leaves a call 22,566 cells of context (its head, its history, its prompt)
+# In the rig's stored Qwen arm (tier_20261220-225153, all at the top thinking level) half of 17,627 calls began below
+# 20,313 cells of context, a tenth above 85,923. So four ordinary calls are admitted together, and when some are long
+# fewer are: the next one WAITS, or is admitted with what is left of the pool, WHICH CAN CUT ITS REPLY ("✂️ stream
+# admitted at N tokens" in the log). Count those lines in a check's log before believing a cut reply.
+#
+# WHY FOUR SEATS. A mission holds a session's seat and can ask beside it (deep_search's condense step opens a second
+# session while the first is held), so this is two missions without one waiting on the other, four while none needs two.
+# Seats are cheap here: 170 MiB of recurrent state each over both cards (the default bundle, plain-b13358, read off the
+# arm's boots of December 29 and 30: 510 MiB for 3 sequences). The cells are what runs out.
+#
+# THE MEMORY, ON PAPER. The tensor config's process held 17,608 and 17,590 MiB (2026-12-31, two seats, before the level
+# heads). Here 8 sequences in place of 3 (4 seats, the persona head, 2 level heads, the splice's scratch): +425 MiB a
+# card, about 18,030 each, beside up to 750 MiB of desktop on card 0, of 24,123. So there is room for a larger pool: a
+# cell takes 32 KiB a card, 327,680 cells would be +2,048 MiB a card, and the same limit would leave each call 38,950
+# cells of context. NOT TAKEN: no context above 262,144 was ever decoded on these cards, and the attention gate's record
+# stops there.
+#
+# THE DRAFT SCHEME is the tensor config's [3, 4], measured for one and two streams writing. Past the end of the list a
+# step is decoded plainly, so three and four streams are served correctly and without the drafter: plain on this split
+# gave 100.0 tok/s with two writing against 106.1 drafted. What a block pays at three and four is to be measured:
+#   llmvp.py --draft-scheme qwen3.8-27b-cuda-parallel --streams 1,2,3,4 --blocks 0,1,2,3,4
+# and the list it writes goes here.
+#
+# NOT BOOTED YET. Owed before it is used: the boot and its memory, the draft scheme, parity, and four calls at once.
+extends: qwen3.8-27b-cuda-tensor
+
+model:
+  name: "qwen3.8-27b-cuda-parallel"
+
+generation:
+  max_tokens_default: 40960
+  below_window:
+    protects: >-
+      The shared 262,144-cell pool. A stream reserves its whole budget at admission, so at the window the first call
+      holds the pool and the missions run one after the other; at 40,960 four calls of ordinary context run together.
+    costs: >-
+      A reply past 40,960 tokens from a step that names no limit is cut: 23 of the 17,630 replies of the rig's stored
+      Qwen arm were longer than 40,000 (the longest 83,685), most of them charters. So these are check runs, for
+      contract errors. They are never an arm that counts for the ladder, and their finished goals are not comparable
+      with an arm's.
+
+resources:
+  max_concurrent_requests: 4

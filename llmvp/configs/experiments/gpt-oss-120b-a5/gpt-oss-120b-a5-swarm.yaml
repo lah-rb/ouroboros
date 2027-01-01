@@ -1,3 +1,7 @@
+# OUTDATED AS A SERVER FOR MANY (2026-12-31): its pool is one window, so calls that name no limit run one after the other;
+# gpt-oss-120b-a5-swarm-524k holds four. Kept as the shape the contract swarm was first measured on (July 2026), for
+# workers that state a budget.
+#
 # CONTRACT-SWARM config (BATCHED): gpt-oss-120b-a5 for the contract-swarm
 # structural runs — n=symbols concurrent worker completions
 # (swarm_generate_symbols fans out one stateless completion per symbol;
@@ -29,6 +33,13 @@ extends: gpt-oss-120b-a5
 
 model:
   model_max_context: 131072
+  # OFF SINCE 2026-12-31: as gpt-oss-120b-a5-swarm-524k. llama.cpp's
+  # row gather (kv_rows, its default since November 2026, after everything measured here) reserves on Metal, in the
+  # Mac's bundle (fork-b12625, ggml_metal_op_flash_attn_ext_extra_rows), one layer's K and V for the WHOLE pool for EVERY
+  # sequence: 2,048 bytes x 131,072 cells x 45 sequences = 11.2 GiB. Off, one attention reads the cache whole, as llama.cpp
+  # did when the ceilings here were measured. It is also the faster way on this machine for many seats on one head
+  # (Qwen 3.8 27B, 2026-12-03: 56.0 -> 65.6 tok/s with 15 writing).
+  kv_rows: false
 # generation.max_tokens_default is unstated: the window (reference.yaml, generation.max_tokens_default). It was
 # 32,768 until 2026-12-20, the workers' ramble ceiling (the header); that choke moved to the swarm (the operator,
 # 2026-12-20: "If more agents running a smaller context is desired, that should be set and specified."), the

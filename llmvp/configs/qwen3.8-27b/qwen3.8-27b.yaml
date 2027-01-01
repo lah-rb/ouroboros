@@ -129,8 +129,9 @@ model:
   # did; on Kimi, recurrent too, the old level held until the history was read again (dev/effort_line/KIMI_LEVELS.md §3).
   # dev/effort_line/head_padding_arms.py and stale_body_probe.py ask the two questions.
   # WHAT IT COSTS. Three more sequences of recurrent state (two heads and the splice's scratch), 150 MiB each
-  # without a drafter and 898 with one at speculative_n_max 4 (read off the rig's boots of 2026-12-20), and the two
-  # heads' cells in the pool, each the top head's length.
+  # without a drafter; with one at speculative_n_max 4, 898 MiB each on fork-b11372 and the Mac's bundle (read on both
+  # on 2026-12-20) and 170 on the rig's since 2026-12-26 (plain-b13358 keeps the rollback ring as a replay: 510 MiB for
+  # 3 sequences, the boots of December 29 and 30). And the two heads' cells in the pool, each the top head's length.
   # NOT BOOTED YET with these keys. The speeds, ceilings and gates recorded in this file were taken under "on"; the
   # seat layout has three more sequences now, so parity and the session-history gate are owed.
   thinking_available: true

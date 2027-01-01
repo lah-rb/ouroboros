@@ -4,6 +4,11 @@
 # first: it carries the intake record, the format-family notes and the
 # empty-completion post-mortem. This file changes only what the pool changes.
 #
+# "Swarm" means a model serving several requests at once, no more (the operator, 2026-12-31). WHAT HAS MOVED SINCE THE
+# MEASUREMENTS BELOW (August 2026): llama.cpp's row gather, off below because with it this pool asks Metal for 184 GiB;
+# the per-request effort; the pool and single-seat arms named "pool" ran in a mode that is gone. The rig serves muse to
+# twelve at once with a drafter (muse-glimmer-30b-cuda, measured there); this file is the Mac's, without one.
+#
 # WHY THIS EXISTS. Muse-Glimmer was the most faithful figure transcriber in
 # the 2026-08-11 VL bake-off (12/12 against a blind Opus reference, including
 # three checks nothing else caught). If it can also serve text streams it
@@ -133,6 +138,11 @@ model:
   verbose: false
   flash_attn_type: auto
   n_batch: 2048
+  # OFF SINCE 2026-12-31. llama.cpp's row gather (kv_rows, its default since November 2026, after everything measured
+  # above) reserves on Metal, in the Mac's bundle (fork-b12625), one layer's K and V for the WHOLE pool for EVERY
+  # sequence: 1,024 bytes x 1,441,792 cells x 134 sequences = 184 GiB. gpt-oss-120b-a5-swarm-524k failed to boot of the
+  # same thing that day. Off, one attention reads the cache whole, as llama.cpp did when the ceiling was measured.
+  kv_rows: false
   thinking: "per_request"
   # muse's high point (thinking_mode: high until 2026-12-04)
   default_effort: 75
