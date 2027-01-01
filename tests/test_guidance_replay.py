@@ -24,8 +24,8 @@ from agent.persistence.models import (
     MissionState,
 )
 from agent.runtime import init_renderers
-from agent.trace import CycleEnd
-from dev.guidance_replay import reading, replay, routes, walk
+from agent.trace import CycleEnd, step_context
+from dev.guidance_replay import charters, reading, replay, routes, walk
 from dev.guidance_replay.replay import Arm, ReplayError, Store
 from dev.guidance_replay.stored import (
     State,
@@ -51,8 +51,14 @@ TURNS = [
 class Server:
     """The model: a charter, the tester's turns, a verdict."""
 
-    def __init__(self, *, up: bool = True, met: bool = True):
-        self.up, self.met = up, met
+    def __init__(
+        self,
+        *,
+        up: bool = True,
+        met: bool = True,
+        charter: str = "Start the book and try it.",
+    ):
+        self.up, self.met, self.charter = up, met, charter
         self.turns: dict[str, int] = {}
         self.prompts: list[str] = []
 
@@ -76,7 +82,7 @@ class Server:
     async def run_inference(self, prompt, *_, **__):
         self.prompts.append(prompt)
         if "---TEST OBJECTIVE---" in prompt:
-            return self._said("Start the book and try it.")
+            return self._said(self.charter)
         return self._said(self._verdict() if "goal_met" in prompt else "none")
 
     async def start_session(self, *_, **__):
@@ -110,6 +116,16 @@ class Server:
         pass
 
 
+class Client:
+    """One effects' own client of a server that several share."""
+
+    def __init__(self, server: Server):
+        self.__dict__["server"] = server
+
+    def __getattr__(self, name):
+        return getattr(self.server, name)
+
+
 class Effects(LocalEffects):
     """LocalEffects with a canned terminal that says where it was started."""
 
@@ -138,13 +154,15 @@ class Effects(LocalEffects):
 def making(server: Server, made: list | None = None, **attributes):
     """A MakeEffects over ``server``."""
 
-    def make(workspace: Path, endpoint: str, history: str) -> Effects:
+    def make(
+        workspace: Path, endpoint: str, history: str, charter: str | None = None
+    ) -> Effects:
         effects = Effects(
             str(workspace),
             llmvp_endpoint=endpoint,
             history_mode=history,
             history_snapshot=False,
-            inference_factory=lambda **_: server,
+            inference_factory=replay.answering(lambda **_: Client(server), charter),
         )
         for name, value in attributes.items():
             setattr(effects, name, value)
@@ -188,7 +206,9 @@ def store_run(
         effects = Effects(
             str(root),
             history_mode="full",
-            inference_factory=lambda **_: Server(met=run_met),
+            inference_factory=lambda **_: Server(
+                met=run_met, charter=f"Try it.\nStart the book in {root}."
+            ),
         )
         effects.history_open(mission.id)
         for cycle, (goal_id, after) in enumerate(tests):
@@ -211,6 +231,9 @@ def store_run(
             of = next(g for g in saved.goals if g.id == goal_id)
             of.reports.append(DirectiveReport(**left["report"]))
             await effects.save_mission(saved)
+            (root / "book.py").write_text(f"print('edited after test {cycle}')\n")
+            where = {"flow": "file_ops", "step": "write", "cycle": 50 + cycle}
+            await effects.history_checkpoint("step_end", "", where)
         # What came after the tests must not be restored.
         (root / "book.py").write_text("print('changed since')\n")
         await effects.history_checkpoint("step_end", "", {"cycle": 99})
@@ -384,19 +407,20 @@ def test_another_run_gives_only_its_misses(stored, tmp_path):
     )
 
 
-def test_the_choice_is_the_same_each_time_and_is_not_replaced(stored, planned):
-    runs = [read_tests(stored)]
-    again = replay.choose(runs, set(), seed=1, size=10, later=1)
+def test_the_choice_is_the_same_each_time(stored, planned):
+    before = (planned.root / "cases.json").read_text()
+    again = replay.choose([read_tests(stored)], set(), seed=1, size=10, later=1)
     planned.write_choice(again, seed=1)
-    with pytest.raises(ReplayError, match="other cases"):
-        planned.write_choice(again, seed=2)
+    assert (planned.root / "cases.json").read_text() == before
 
 
 def test_the_plan_prices_two_runs_a_case(stored, planned):
     runs = [read_tests(stored)]
     choice = replay.choose(runs, set(), seed=1, size=10, later=1)
     text = replay.plan_text(choice, runs, 2)
-    assert "PRICE: 4 play tests" in text
+    assert "PRICE: 5 play tests" in text
+    assert re.search(r"reused\s+1 test", text)
+    assert "1 of the 2 cases have an earlier charter" in text
     assert "2 cases of 2 goals" in text
     assert "its goal has a case already" in text
 
@@ -414,13 +438,14 @@ def test_both_arms_are_run_by_production_and_only_one_sees_the_guidance(planned)
         assert (GUIDANCE in got["directive"]) is (job.arm is Arm.GUIDED)
         assert got["typed"][0] == "python book.py"
         assert "written down" in got["transcript"]
-        assert got["charter"] == "Start the book and try it."
+        if job.arm is not Arm.REUSED:
+            assert got["charter"] == "Start the book and try it."
         assert got["cost"]["written"] > 0
-    charters = [p for p in server.prompts if "---TEST OBJECTIVE---" in p]
-    assert sorted(GUIDANCE in p for p in charters) == [False, False, True, True]
+    asked = [p for p in server.prompts if "---TEST OBJECTIVE---" in p]
+    assert sorted(GUIDANCE in p for p in asked) == [False, False, True, True]
     started = [e.started_in for e in made if hasattr(e, "started_in")]
-    assert len(set(started)) == 4
-    assert not re.search("guided", " ".join(started))
+    assert len(set(started)) == 5
+    assert not re.search("guided|reused", " ".join(started))
 
 
 def test_the_return_to_the_controller_is_not_followed(planned):
@@ -480,7 +505,8 @@ def test_the_directory_lies_outside_the_repository():
 def test_show_sets_the_arms_beside_the_stored_verdict(planned):
     go(planned, Server(met=False))
     text = replay.show(planned)
-    assert re.search(r"c01\s+passed\s+failed\s+failed", text)
+    assert re.search(r"c01\s+passed\s+failed\s+failed\s+failed", text)
+    assert re.search(r"c02\s+passed\s+failed\s+failed\s+no earlier charter", text)
     assert "guided    2 runs: 0 passed" in text
 
 
@@ -498,12 +524,13 @@ def test_the_pack_names_no_arm_and_splits_each_pair(packed, planned):
     pack, key = packed
     for path in pack.rglob("*.md"):
         text = path.read_text()
-        assert "guided" not in text and "GUIDANCE" not in text
+        assert not re.search("guided|reused|GUIDANCE", text)
         assert str(planned.root) not in text
     entries = json.loads(key.read_text())["items"]
-    for part in ("part1", "part2"):
+    assert len(entries) == 5
+    for part in ("part1", "part2", "part3"):
         cases = [e["case"] for e in entries if f"/{part}/" in e["item"]]
-        assert sorted(cases) == ["c01", "c02"]
+        assert "c01" in cases and len(cases) == len(set(cases))
 
 
 def answer(pack: Path, key: Path, reached) -> Path:
@@ -527,10 +554,15 @@ def test_the_tally_counts_by_arm_and_by_pair(packed):
     )
     text = reading.tally(key, verdicts)
     every = text.split("\n\nTHE OTHER CASES")[0]
-    assert re.search(r"arrived \(higher is better\)\s+2 of 2 .*\s1 of 2", every)
-    assert "both arrived        1 of 2" in every
-    assert "only the guided     1 of 2" in every
+    row = r"arrived \(higher is better\)\s+2 of 2 .*\s1 of 2 .*\s1 of 1"
+    assert re.search(row, every)
+    assert re.search(r"guided against unguided +1 +1 +0 +0 +2 +1.000", every)
+    assert re.search(r"reused against unguided +1 +0 +0 +0 +1 +1.000", every)
+    assert re.search(r"reused against guided +1 +0 +0 +0 +1 +1.000", every)
     assert re.search(r"strayed \(lower is better\)\s+0 of 2 .*\s1 of 2", every)
+    with_route = text.split("WRITTEN WITH GUIDANCE")[1].split("\n\nWHAT")[0]
+    assert re.search(r"arrived \(higher is better\)\s+1 of 1", with_route)
+    assert "WRITTEN WITHOUT" not in text
     assert "quote a line" not in text
 
 
@@ -579,7 +611,7 @@ def test_a_run_keeps_each_turns_clock_tokens_and_typing(planned):
         assert {(t["written"], t["reasoning"]) for t in turns} == {(10, 4)}
         clock = [at for t in turns for at in (t["started"], t["ended"])]
         assert clock == sorted(clock)
-        assert got["planning"]["written"] == 10
+        assert got["planning"]["written"] == (0 if job.arm is Arm.REUSED else 10)
         assert got["closing"]["written"] == 20  # the close, and the close confirmed
         assert got["judging"]["written"] >= 10
         whole = planned.result(job)["cost"]["written"]
@@ -671,24 +703,26 @@ def test_the_tally_prices_the_walk_by_arm_and_by_pair(packed):
     pack, key = packed
     entries = json.loads(key.read_text())
     for e in entries["items"]:
-        slow = 1 if e["arm"] == "guided" else 3
+        slow = {"guided": 1, "unguided": 3, "reused": 2}[e["arm"]]
         for turn in e["walk"]["turns"]:
             turn["written"] = 100 * slow
-        e["walk"]["planning"]["written"] = 5000 // slow
+        e["walk"]["planning"]["written"] = {1: 5000, 2: 0, 3: 1600}[slow]
         e["route"] = {"commands": 2, "kind": "complete"}
     key.write_text(json.dumps(entries))
     text = reading.tally(key, answer(pack, key, lambda e: "yes"), tps=[100, 2])
-    row = (
-        r"tokens written\s+200 \(n 2\)\s+600 \(n 2\)\s+\+400 \(n 2, guided less in 2\)"
-    )
-    assert re.search(row, text)
-    assert re.search(r"turns\s+2 \(n 2\)\s+2 \(n 2\)\s+\+0 \(n 2", text)
-    assert re.search(
-        r"to plan.*\n  tokens written\s+5,000 \(n 2\)\s+1,666 \(n 2\)", text
-    )
+    cells = [r"200 \(n 2\)", r"600 \(n 2\)", r"400 \(n 1\)"]
+    gaps = [
+        r"-400 \(n 2, less in 2\)",
+        r"-200 \(n 1, less in 1\)",
+        r"\+200 \(n 1, less in 0\)",
+    ]
+    assert re.search(r"\s+".join(["tokens written", *cells, *gaps]), text)
+    planned = ["tokens written", r"5,000 \(n 2\)", r"1,600 \(n 2\)", r"0 \(n 1\)"]
+    assert re.search(r"to plan.*\n  " + r"\s+".join(planned), text)
     assert "lower is better" in text
-    assert "at 2 tokens a second: 1.7 min guided, 5.0 min unguided" in text
-    assert re.search(r"complete\s+2\s+2 \(n 2\)\s+2 \(n 2\)", text)
+    minutes = "1.7 min guided, 5.0 min unguided, 3.3 min reused"
+    assert f"at 2 tokens a second: {minutes}" in text
+    assert re.search(r"complete\s+2\s+2 \(n 2\)\s+2 \(n 2\)\s+2 \(n 1\)", text)
 
 
 def test_sessions_that_did_not_arrive_are_priced_apart(packed):
@@ -696,4 +730,76 @@ def test_sessions_that_did_not_arrive_are_priced_apart(packed):
     verdicts = answer(pack, key, lambda e: "yes" if e["arm"] == "guided" else "no")
     text = reading.tally(key, verdicts)
     missed = text.split("DID NOT ARRIVE, the whole session")[1]
-    assert re.search(r"turns\s+none\s+3 \(n 2\)", missed)
+    assert re.search(r"turns\s+none\s+3 \(n 2\)\s+3 \(n 1\)", missed)
+
+
+# ── the charter of the test before ────────────────────────────────────
+
+
+def test_a_test_knows_the_charter_its_goal_had_before(stored):
+    first, second, other = read_tests(stored)
+    assert first.previous is None and other.previous is None
+    assert second.previous.cycle == 0
+    assert second.previous.guided and not second.previous.explored
+    assert second.edits_since == 1
+    assert second.previous.text == f"Try it.\nStart the book in {stored.parent}."
+    assert (second.previous.written, second.previous.reasoning) == (10, 4)
+    assert second.planning.written == 10
+
+
+def test_the_reused_arm_takes_the_earlier_charter_and_asks_for_none(planned):
+    jobs = [job for job in planned.jobs() if job.arm is Arm.REUSED]
+    assert [job.case.goal_id for job in jobs] == ["g1"]
+    server = Server()
+    go(planned, server)
+    got = planned.result(jobs[0])
+    assert got["charter"] == f"Try it.\nStart the book in {got['workspace']}."
+    spent = {k: v for k, v in got["walk"]["planning"].items() if k != "seconds"}
+    assert spent == {"calls": 0, "written": 0, "reasoning": 0}
+    assert GUIDANCE not in got["directive"]
+    # Two cases, each asked for a charter in the two arms that write one.
+    assert sum("---TEST OBJECTIVE---" in p for p in server.prompts) == 4
+
+
+@pytest.mark.parametrize(
+    "flow, step, said",
+    [
+        ("interact", "plan_interaction", "the old one"),
+        ("run_session", "plan_interaction", "the new one"),
+        ("interact", "evaluate_outcome", "the new one"),
+        ("interact", "derive_acceptance", "the new one"),
+    ],
+)
+def test_only_the_charter_step_is_answered(flow, step, said):
+    async def ask() -> str:
+        server = Server(charter="the new one")
+        client = replay.answering(lambda **_: server, "the old one")()
+        with step_context("m", 0, flow, step):
+            return (await client.run_inference("---TEST OBJECTIVE---")).text
+
+    assert asyncio.run(ask()) == said
+
+
+def test_the_cases_are_settled_once_a_run_has_begun(stored, planned):
+    choice = replay.choose([read_tests(stored)], set(), seed=2, size=1, later=1)
+    planned.write_choice(choice, seed=2)
+    go(planned)
+    with pytest.raises(ReplayError, match="other cases"):
+        planned.write_choice(choice, seed=3)
+
+
+# ── the charters of the stored run ────────────────────────────────────
+
+
+def test_show_tells_of_the_stored_charters_before_anything_has_run(planned):
+    text = replay.show(planned)
+    assert re.search(r"10 tokens: 4 of reasoning and 6 of the charter", text)
+    assert "effort 50" in text
+    assert re.search(r"lines: +median 100 %", text)
+
+
+def test_the_likeness_is_the_share_of_the_new_charter_the_old_one_had():
+    old, new = "Water the basil.\n\nRead the report.", "Read  the report.\nStop."
+    assert charters.shared_lines(old, new) == 0.5
+    assert charters.shared_lines(new, new) == 1.0
+    assert charters.shared_phrases("a b c d e f", "a b c d e x") == 0.5
