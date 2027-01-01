@@ -137,8 +137,8 @@ def test_a_state_of_another_mission_version_is_refused(stored, tmp_path, monkeyp
 # ── the definitions ───────────────────────────────────────────────────
 
 
-def test_the_checks_are_the_six_of_the_plan():
-    assert list(CHECKS) == [1, 2, 3, 4, 5, 6]
+def test_the_checks_are_those_of_the_plan():
+    assert list(CHECKS) == [1, 2, 3, 4, 5, 6, 7]
     for check in CHECKS.values():
         names = [s.name for s in check.segments]
         assert len(names) == len(set(names))
@@ -147,6 +147,13 @@ def test_the_checks_are_the_six_of_the_plan():
     }
     assert [round(alone[k], 1) for k in (1, 2, 4)] == [3.3, 3.3, 3.3]
     assert CHECKS[5].segments[0].stops == 2
+
+
+def test_the_check_of_the_rulings_runs_what_check_2_ran():
+    """So that check 2's directory is its baseline."""
+    assert CHECKS[7].segments == CHECKS[2].segments
+    assert CHECKS[7].stages == ("rulings",)
+    assert changed.read()["rulings"]
 
 
 def test_every_changed_step_is_a_step():
@@ -468,7 +475,11 @@ def shown(tmp_path, **here) -> str:
         "code": "abc",
         "minutes": 45,
         "cycles": 3,
-        "steps": ["interact.gather_context", "interact.size_world", "interact.failed"],
+        "steps": [
+            "interact.gather_context",
+            "interact.size_world",
+            "interact.plan_interaction",
+        ],
         "contract_errors": [],
         "crashed_cycles": [],
         "died": [],
@@ -515,6 +526,39 @@ def test_a_branch_not_taken_is_no_failure(tmp_path):
     steps = ["interact.gather_context", "interact.size_world"]
     text = shown(tmp_path, steps=steps)
     assert "\nPASSED" in text and "1 more baseline steps did not run" in text
+
+
+def test_a_step_that_is_gone_is_not_a_branch_not_taken(tmp_path):
+    text = shown(tmp_path, steps=["interact.gather_context", "interact.size_world"])
+    assert "no longer in the flows" not in text
+    store = Store(tmp_path / "then")
+    before = store.result(STATE)
+    store.save(STATE, before | {"steps": [*before["steps"], "interact.an_old_step"]})
+    text = checks.show(CHECK, Store(tmp_path / "now"), store)
+    assert "\nPASSED" in text and "1 more baseline steps did not run" in text
+    assert "1 are no longer in the flows" in text
+
+
+def test_the_changed_steps_that_did_not_run_are_named(tmp_path):
+    steps = {".".join(s) for s in changed.read()["S2"]}
+    ran = "interact.gather_context"
+    assert ran in steps
+    text = shown(tmp_path)
+    _, _, told = text.partition(f"DID NOT RUN, of S2: {len(steps) - 1}\n")
+    named = {
+        f"{flow.strip()}.{name}"
+        for line in told.splitlines()
+        if (flow := line.partition(": ")[0]) != line
+        for name in line.partition(": ")[2].split(", ")
+    }
+    assert named == steps - {ran}
+
+
+def test_the_rulings_are_not_counted_among_the_stages(tmp_path):
+    """The count of check 2's runs was over S1a to S6, and stays comparable."""
+    stages = changed.read()
+    of_the_plan = set().union(*(s for n, s in stages.items() if n != "rulings"))
+    assert f"of every stage S1a to S6: 2 of {len(of_the_plan)}" in shown(tmp_path)
 
 
 def test_a_check_without_all_its_segments_is_not_complete(tmp_path):

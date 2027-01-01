@@ -661,6 +661,10 @@ above). They are for one segment after another.
 | 6. after S7 | bookings keep to their owner; a second run finds nothing to do | Mac; text recognition on the 3060 | 6 (6) | 3, a guess: 35 pilot papers on both models, the 300 papers on one | 300 papers on the second model. *Risk, low:* whose field a stage writes does not depend on the model |
 | **total** | | | **30 (43.4)** | **25.5** | |
 
+**A seventh, between 2 and 3:** the rulings of 2027-01-01 (section 5) changed 81 steps, so the five segments run once more
+on both machines, with check 2's directories as the baseline (`--check 7`, 3.3 h). `show` names the changed steps that did
+not run. Of those, 12 are reached only when something breaks, and 2 belong to a build mode these missions do not use.
+
 Beside these, and new: measuring the concept step of S4, about 3 hours on each model at the pace of the earlier tests (a
 guess, since the critic's rounds are new). It is a quality test and blocks only that step.
 

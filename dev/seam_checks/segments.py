@@ -1,4 +1,5 @@
-"""The six served checks of PLAN.md section 4 (dev/flow_contract), as lists of segments."""
+"""The served checks of PLAN.md section 4 (dev/flow_contract), as lists of segments: its
+six, and the one of the operator's rulings."""
 
 from __future__ import annotations
 
@@ -137,5 +138,7 @@ CHECKS = {
             "Not made of segments: it runs corpus lanes on a copy of a databank, and "
             "nothing of S7 is settled yet. This tool cannot run it.",
         ),
+        # Between checks 2 and 3: the same segments, so check 2 is its baseline.
+        Check(7, "after the rulings of 2027-01-01", ("rulings",), LADDER, 5),
     )
 }

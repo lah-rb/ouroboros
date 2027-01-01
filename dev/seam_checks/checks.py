@@ -472,6 +472,12 @@ def hours(segments: Sequence[Segment], at_once: int, stretched: float) -> float:
     return max(seats) / 60
 
 
+def _of_the_plan(stages: dict[str, set[Step]]) -> set[Step]:
+    """The steps the stages S1a to S6 change. The rulings are beside them: counted in,
+    they would move the count that the checks before them were given."""
+    return set().union(*(found for name, found in stages.items() if name != "rulings"))
+
+
 def _reach(steps: set[Step], stages: dict[str, set[Step]]) -> str:
     return ", ".join(
         f"{name} {len(steps & found)} of {len(found)}" for name, found in stages.items()
@@ -485,7 +491,7 @@ def plan_text(check: Check, run: StoredRun, speeds: Mapping[int, float]) -> str:
         return "\n".join([*lines, check.note])
     every = changed.read()
     stages = {n: every[n] for n in check.stages if n in every}
-    any_stage = set().union(*every.values())
+    any_stage = _of_the_plan(every)
     together: set[Step] = set()
     for s in check.segments:
         got = run.expected(s)
@@ -583,12 +589,22 @@ def show(check: Check, store: Store, baseline: Store | None) -> str:
     ran = {tuple(s.split(".")) for r in done.values() for s in r["steps"]}
     every = changed.read()
     lines.append("CHANGED STEPS THAT RAN (higher is better):")
-    for name in check.stages:
-        if name in every:
-            lines.append(f"  {_reach(ran, {name: every[name]})}")
-    union = set().union(*every.values())
+    stages = {name: every[name] for name in check.stages if name in every}
+    for name, found in stages.items():
+        lines.append(f"  {_reach(ran, {name: found})}")
+    union = _of_the_plan(every)
     lines.append(f"  of every stage S1a to S6: {len(ran & union)} of {len(union)}")
+    for name, found in stages.items():
+        lines += ["", f"CHANGED STEPS THAT DID NOT RUN, of {name}: {len(found - ran)}"]
+        lines += _by_flow(found - ran)
     return "\n".join(lines)
+
+
+def _by_flow(steps: set[Step]) -> list[str]:
+    flows: dict[str, list[str]] = {}
+    for flow, step in sorted(steps):
+        flows.setdefault(flow, []).append(step)
+    return [f"  {flow}: {', '.join(names)}" for flow, names in flows.items()]
 
 
 def _verdict(check: Check, done: dict[str, dict], baseline: Store | None) -> list[str]:
@@ -614,9 +630,12 @@ def _verdict(check: Check, done: dict[str, dict], baseline: Store | None) -> lis
         if not pairs:
             raise CheckError(f"{baseline.root} has no segment of this check")
         flows = json.loads((Path(paths.flows_dir()) / "compiled.json").read_text())
-        forced, untaken = [], 0
+        there = {".".join(step) for step in _follows(flows)}
+        forced, untaken, gone = [], 0, 0
         for name, (here, then) in pairs.items():
             missing = set(then["steps"]) - set(here["steps"])
+            gone += len(missing - there)
+            missing &= there
             must = had_to_run(set(here["steps"]), missing, flows)
             forced += [
                 f"  {name}: {s} did not run after the step before it" for s in must
@@ -645,6 +664,7 @@ def _verdict(check: Check, done: dict[str, dict], baseline: Store | None) -> lis
         lines.append(
             f"{len(pairs)} segments compared; {untaken} more baseline steps did not run "
             "because their branch was not taken"
+            + (f"; {gone} are no longer in the flows" if gone else "")
         )
     passed = complete and all(ok for ok, _ in tests)
     head = "PASSED" if passed else "NOT PASSED" if complete else "NOT COMPLETE"
@@ -694,7 +714,9 @@ def _parser() -> argparse.ArgumentParser:
     p = command("show", "the pass line and the changed steps that ran")
     p.add_argument("--check", type=int, choices=tuple(CHECKS), required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--baseline", type=Path, help="the directory of check 1's run")
+    p.add_argument(
+        "--baseline", type=Path, help="the directory of an earlier check's run"
+    )
     return ap
 
 
