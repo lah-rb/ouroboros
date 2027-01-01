@@ -46,7 +46,10 @@ UNREAD = {
     "MissionState.updated_at": PEOPLE,
     "MissionState.reopen_count": PEOPLE,
     "MissionState.schema_version": "the check at load will refuse another version",
-    "MissionConfig.effects_profile": "the dry-run profile is being repaired",
+    "MissionConfig.effects_profile": (
+        "read by `mission start`, outside any step: a dry run works in a copy "
+        "(tests/test_dry_run_profile.py pins it)"
+    ),
     "DirectiveReport.test_guidance": "a round's own copy, for the guidance work",
     "CheckFinding.member": "the seam gate reads it on a fresh check, not a stored one",
     "AddedCriterion.finding": ADMISSION,
