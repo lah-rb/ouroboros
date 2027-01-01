@@ -364,7 +364,7 @@ For full architectural design, see `IMPLEMENTATION.md`. Key concepts:
 
 - **Flow engine** — Declarative CUE flow definitions compiled to JSON. Steps have typed I/O, explicit transitions, and context scoping.
 - **Context Contract Architecture** — Every flow declares a `context_tier` (mission_objective → project_goal → flow_directive → session_task) and `returns` (structured output at termination). The runtime enforces tier boundaries at dispatch time.
-- **Context accumulator** — Data flows between steps via `publishes` + `context.required/optional`. Each step only sees what it declared: asking for another key, or returning one, raises. An action that several flows share asks `step_input.declares("key")` or `step_input.publishes("key")` first. A flow refuses an input it does not declare.
+- **Context accumulator** — Data flows between steps via `publishes` + `context.required/optional`. Each step only sees what it declared: asking for another key, or returning one, raises. An action that several flows share asks `step_input.declares("key")` or `step_input.publishes("key")` first. A flow refuses an input it does not declare, and an action that asks for one raises too (`step_input.takes("key")`).
 - **Goals** — Project-level objectives derived from architecture. The director reasons at the goal level, not the task level.
 - **Resolvers** — Rule-based (restricted `eval()`, no builtins). A choice the model makes is a menu turn (`menu_single` / `menu_compound`), routed by the turn's `transitions` and able to `publish_selection`.
 - **Tail calls** — Replace an external agent loop. Child flows tail-call back to `mission_control`, creating a continuous cycle. Structured returns (not prose) flow back as `last_result`.

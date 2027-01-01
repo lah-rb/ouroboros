@@ -95,12 +95,8 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
     """
     mission = step_input.context.get("mission")
     obj = str(getattr(mission, "objective", "") or "") if mission else ""
-    if not obj:
-        obj = str(
-            (step_input.inputs or {}).get("mission_objective", "")
-            or step_input.context.get("mission_objective", "")
-            or ""
-        )
+    if not obj and step_input.takes("mission_objective"):
+        obj = str(step_input.inputs.get("mission_objective") or "")
     is_solver = bool(_SOLVER_FN_RE.search(obj) and _EXAMPLE_RE.search(obj))
 
     results = step_input.context.get("validation_results") or []
@@ -108,7 +104,9 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
         r.get("passed") for r in results if r.get("required", True)
     )
 
-    checkpoint = (step_input.inputs or {}).get("mode") == "checkpoint"
+    checkpoint = (
+        step_input.takes("mode") and step_input.inputs.get("mode") == "checkpoint"
+    )
     run_probe = is_solver and checks_passed and not checkpoint
     return StepOutput(
         result={"run_probe": run_probe, "is_solver_task": is_solver},

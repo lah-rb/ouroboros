@@ -1563,17 +1563,9 @@ async def action_figtext_drain_batch(step_input):
         return _decline("nothing unclaimed pending")
     figures = min(budget, sum(_figs_remaining(databank.get(k) or {}) for k in keys))
     try:
-        sub = step_input.model_copy(
-            update={
-                "inputs": {
-                    **dict(step_input.inputs or {}),
-                    "paper_keys": keys,
-                    # The tool banks per-figure readings and resumes, so the
-                    # budget is a round PACER, not an eligibility wall.
-                    "max_figures": budget,
-                }
-            }
-        )
+        # The tool banks per-figure readings and resumes, so the budget is a
+        # round PACER, not an eligibility wall.
+        sub = step_input.adding_inputs(paper_keys=keys, max_figures=budget)
         out = await action_fig_review_batch(sub)
         result = dict(out.result or {})
     finally:
@@ -4538,7 +4530,10 @@ async def action_fig_review_batch(step_input):
         "--vl-backend",
         reader["backend"],
     ]
-    max_figures = int(step_input.inputs.get("max_figures") or 0)
+    # The figtext drain's round has a budget; a dispatched batch has none.
+    max_figures = 0
+    if step_input.takes("max_figures"):
+        max_figures = int(step_input.inputs.get("max_figures") or 0)
     if max_figures > 0:
         cmd += ["--max-figures", str(max_figures)]
     if reader["backend"] == "mlx" and reader["mlx_model"]:

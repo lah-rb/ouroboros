@@ -796,12 +796,8 @@ async def action_check_profile_oracle(step_input: StepInput) -> StepOutput:
     profile = (
         getattr(getattr(mission, "config", None), "task_profile", "") if mission else ""
     )
-    if not profile:
-        profile = (
-            (step_input.inputs or {}).get("task_profile", "")
-            or step_input.context.get("task_profile", "")
-            or ""
-        )
+    if not profile and step_input.takes("task_profile"):
+        profile = step_input.inputs.get("task_profile") or ""
     fn = _PROFILE_CHECKS.get(profile)
 
     if fn is None or effects is None:
@@ -925,7 +921,7 @@ async def action_check_artifact_oracles(step_input: StepInput) -> StepOutput:
     route flag exactly as the standalone sanity rung does, so the flow can still
     route to the light plausibility turn.
 
-    Context: mission (required); validation_results, task_profile (optional).
+    Context: mission (required); validation_results (optional).
     Result: check_plausibility (route flag), rungs with per-rung results.
     Publishes: validation_results, sanity_artifact_excerpt.
     """

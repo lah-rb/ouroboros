@@ -19,6 +19,7 @@ from agent.errors import (
     FlowRuntimeError,
     MissionParked,
     UndeclaredInputError,
+    UndeclaredInputReadError,
     UndeclaredOutputError,
     UndeclaredParamError,
     UndeclaredReadError,
@@ -187,6 +188,77 @@ def test_a_part_of_an_action_gets_the_same_view():
         _run(_flow({}), act)
 
 
+# ── what an action asks of its flow's inputs ─────────────────────────
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda inputs: inputs.get("soil"),
+        lambda inputs: inputs.get("soil", "dry"),
+        lambda inputs: inputs["soil"],
+        lambda inputs: "soil" in inputs,
+    ],
+    ids=["get", "get with a default", "index", "in"],
+)
+def test_asking_for_an_input_the_flow_does_not_declare_raises(ask):
+    async def act(step_input):
+        ask(step_input.inputs)
+        return StepOutput()
+
+    with pytest.raises(UndeclaredInputReadError) as e:
+        _run(_flow({}, input={"optional": ["depth"]}), act, {"depth": 1})
+    assert e.value.identity == ("UndeclaredInputReadError", "dig", "act", "soil")
+    assert "takes" in str(e.value)
+
+
+def test_a_declared_input_that_was_not_handed_reads_as_before():
+    asked = {}
+
+    async def act(step_input):
+        inputs = step_input.inputs
+        assert inputs.get("depth") is None and inputs.get("depth", 3) == 3
+        assert "depth" not in inputs and dict(inputs) == {"_trace_cycle": 4}
+        asked.update({k: step_input.takes(k) for k in ("depth", "view", "soil")})
+        return StepOutput()
+
+    flow = _flow({}, input={"optional": ["depth"]})
+    _run(flow, act, {"_trace_cycle": 4})
+    assert asked == {"depth": True, "view": False, "soil": False}
+    assert StepInput().takes("anything"), "an input built by hand refuses nothing"
+
+
+def test_a_projection_is_an_input_its_flow_takes():
+    step = FlowDefinition.model_validate(
+        _flow({}, projections={"view": {"materializer": "x", "params": {}}})
+    )
+    assert step.input_keys() >= {"view"}
+
+
+def test_a_part_of_an_action_handed_more_inputs_takes_those_and_no_others():
+    async def act(step_input):
+        part = step_input.adding_inputs(soil="clay")
+        assert (part.inputs["soil"], part.inputs["depth"]) == ("clay", 1)
+        assert part.takes("soil") and not step_input.takes("soil")
+        part.inputs.get("bed")
+        return StepOutput()
+
+    with pytest.raises(UndeclaredInputReadError, match="bed"):
+        _run(_flow({}, input={"optional": ["depth"]}), act, {"depth": 1})
+
+
+@pytest.mark.parametrize("part", ["context", "inputs", "params"])
+def test_a_step_handed_nothing_still_refuses(part):
+    """`step_input.context or {}` was a plain dict when the context was empty."""
+
+    async def act(step_input):
+        (getattr(step_input, part) or {}).get("soil")
+        return StepOutput()
+
+    with pytest.raises(ContractError, match="soil"):
+        _run(_flow({}), act)
+
+
 # ── what a step returns ──────────────────────────────────────────────
 
 
@@ -275,6 +347,12 @@ def _probe(source: str, params: dict | None = None) -> set[tuple[str, str]]:
         ("step_input.context.get('a') if step_input.declares('a') else 1", {}, set()),
         ("step_input.params.get('on', False) and step_input.context.get('a')", {}, set()),
         ("step_input.params.get('on', False) and step_input.context.get('a')", {"on": True}, {("context", "a")}),
+        ("(step_input.inputs or {}).get('a', 1)", {}, {("input", "a")}),
+        ("step_input.takes('a') and step_input.inputs['a']", {}, set()),
+        ("step_input.declares('a') and step_input.inputs['a']", {}, {("input", "a")}),
+        ("step_input.inputs.get(step_input.params.get('k', 'a'))", {"k": "b"}, {("input", "b")}),
+        ("held(step_input.adding_inputs(b=1), 'a')", {}, {("context", "a")}),
+        ("step_input.adding_inputs(b=1).inputs.get('b')", {}, set()),
     ],
 )  # fmt: skip
 def test_the_scan_follows_what_the_code_asks(body, params, found):

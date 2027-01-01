@@ -99,6 +99,20 @@ class UndeclaredInputError(ContractError):
         )
 
 
+class UndeclaredInputReadError(ContractError):
+    """An action asked for an input its flow does not declare."""
+
+    def __init__(self, *, flow: str, step: str, key: str) -> None:
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: the action asks for input {key!r}, "
+            f"which the flow does not declare (a shared action asks "
+            f"step_input.takes({key!r}) first)",
+            flow=flow,
+            step=step,
+            key=key,
+        )
+
+
 class UndeclaredTargetError(ContractError):
     """A computed tail call named a flow its ``targets`` does not list."""
 

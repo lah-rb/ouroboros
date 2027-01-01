@@ -152,7 +152,7 @@ quality_gate: #FlowDefinition & {
 			action:      "check_profile_oracle"
 			description: "Profile-gated oracle (repair → no-collateral regression)"
 			context: {
-				optional: ["mission", "validation_results", "task_profile"]
+				optional: ["mission", "validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -172,7 +172,7 @@ quality_gate: #FlowDefinition & {
 		probe_gate: #StepDefinition & {
 			action:      "detect_solver_task"
 			description: "Gate the asym-probe to function+examples objectives (completion mode)"
-			context: optional: ["validation_results", "mission", "mission_objective"]
+			context: optional: ["validation_results", "mission"]
 			resolver: {
 				type: "rule"
 				rules: [

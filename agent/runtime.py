@@ -29,7 +29,7 @@ from agent.errors import (
     UndeclaredInputError,
     UndeclaredOutputError,
 )
-from agent.step_view import StepContext, StepParams
+from agent.step_view import StepContext, StepInputs, StepParams
 from agent.trace import (
     StepStart,
     StepEnd,
@@ -2418,12 +2418,20 @@ def _build_step_input(
         inputs=dict(inputs),
         context_keys=step_def.context_keys(),
         output_keys=step_def.output_keys(),
+        input_keys=flow_def.input_keys(),
     )
     # Set after the model is made: validation would copy them into plain dicts.
     refused: list[ContractError] = []
     step_input.context = StepContext(
         held,
         declared=step_input.context_keys,
+        flow=flow_def.flow,
+        step=step_name,
+        refused=refused,
+    )
+    step_input.inputs = StepInputs(
+        dict(inputs),
+        declared=step_input.input_keys,
         flow=flow_def.flow,
         step=step_name,
         refused=refused,

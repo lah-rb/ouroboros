@@ -15178,8 +15178,7 @@
           "required": [],
           "optional": [
             "mission",
-            "validation_results",
-            "task_profile"
+            "validation_results"
           ]
         },
         "params": {},
@@ -15205,8 +15204,7 @@
           "required": [],
           "optional": [
             "validation_results",
-            "mission",
-            "mission_objective"
+            "mission"
           ]
         },
         "params": {},
@@ -28835,8 +28833,7 @@
             "mission"
           ],
           "optional": [
-            "validation_results",
-            "task_profile"
+            "validation_results"
           ]
         },
         "params": {},
@@ -28949,8 +28946,7 @@
             "mission"
           ],
           "optional": [
-            "validation_results",
-            "mission_objective"
+            "validation_results"
           ]
         },
         "params": {},

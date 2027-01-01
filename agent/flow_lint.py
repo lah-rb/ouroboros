@@ -6,8 +6,8 @@ by ``lint()`` and as the last step of `cue-compile`, which writes nothing on an
 ERROR:
 
   1. Undeclared reads: an action asks for a context key its step does not
-     list, or a param the step does not state and the code does not default
-     (ERROR).
+     list, an input its flow does not declare, or a param the step does not
+     state and the code does not default (ERROR).
   2. Cycle guards: step-graph cycles (resolver and turn edges) with no
      meta.attempt guard, action-level counter, or exit (WARNING).
   3. Publish/consume chains: a required context key nothing in the flow
@@ -159,13 +159,13 @@ def _action_name_map() -> dict[str, str]:
 def check_step_reads(flows: dict) -> list[LintResult]:
     """An action asks only for what its step lists: a context key in the step's
     ``context`` (or made by its pre_compute), a param the step states or the
-    code defaults.
+    code defaults, an input the flow declares.
 
     Any other raises when the line runs (agent/step_view.py); this finds
     the line in the source, in every step that uses the action
     (agent/step_reads.py)."""
     from agent.actions.registry import build_action_registry
-    from agent.step_reads import CONTEXT, PARAM, reads_of
+    from agent.step_reads import CONTEXT, INPUT, PARAM, reads_of
 
     registry = build_action_registry()
     missing = {
@@ -173,9 +173,12 @@ def check_step_reads(flows: dict) -> list[LintResult]:
         "(list it, or ask step_input.declares({!r}) where only some flows have it)",
         PARAM: "needs param {!r}, which the step does not state and the code "
         "does not default",
+        INPUT: "asks for input {!r}, which the flow does not declare (declare "
+        "it, or ask step_input.takes({!r}) where only some flows have it)",
     }
     results = []
     for flow_name, flow_def in _iter_flows(flows):
+        inputs = _flow_input_keys(flow_def) | set(flow_def.get("projections") or {})
         for step_name, step_def in flow_def["steps"].items():
             action = step_def.get("action", "")
             if action in RUNTIME_ACTIONS or not registry.has(action):
@@ -186,6 +189,7 @@ def check_step_reads(flows: dict) -> list[LintResult]:
                 | AMBIENT_CONTEXT_KEYS
                 | {p["output_key"] for p in step_def.get("pre_compute") or []},
                 PARAM: set(params),
+                INPUT: inputs,
             }
             for read in sorted(
                 reads_of(registry.get(action), params),

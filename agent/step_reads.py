@@ -1,16 +1,17 @@
 """What an action's code asks its step for, read from the source.
 
 A step's context refuses a key the step does not declare, and its params
-refuse one the step does not state and the code does not default
-(agent/step_view.py). That refusal comes when the line runs. This walk finds
+refuse one the step does not state and the code does not default; the inputs
+refuse one the flow does not declare (agent/step_view.py). That refusal comes when the line runs. This walk finds
 the same lines before anything runs, for every step that uses the action:
 ``ouroboros.py lint-flows`` reports them (agent/flow_lint.py
 check_step_reads).
 
-The walk follows the step input, its context and its params through names,
+The walk follows the step input, its context, params and inputs through names,
 helpers and nested functions, and settles a key held in a name, in a literal
-loop or in a step param. A read behind ``step_input.declares("key")`` is asked
-for, not assumed, and is left out. So is a branch a step's own literal params
+loop or in a step param. A read behind ``step_input.declares("key")``, or
+behind ``step_input.takes("key")`` for an input, is asked for, not assumed, and
+is left out. So is a branch a step's own literal params
 rule out. What it cannot settle (a key taken from data at run time) it does
 not report: the refusal at run time still stands.
 """
@@ -28,19 +29,26 @@ from typing import Any, Iterator
 
 CONTEXT = "context"
 PARAM = "param"
+INPUT = "input"
 
 _STEP = object()  # the StepInput itself
 _RECONTEXTED = object()  # a copy of it with a context of its own
+_REINPUTTED = object()  # a copy of it with more inputs
 _CONTEXT = object()
 _PARAMS = object()
+_INPUTS = object()
 _UNKNOWN = object()
-_PARTS = {"context": _CONTEXT, "params": _PARAMS}
-_KINDS = {_CONTEXT: CONTEXT, _PARAMS: PARAM}
+_PARTS = {"context": _CONTEXT, "params": _PARAMS, "inputs": _INPUTS}
+_COPIES = ("model_copy", "adding", "adding_inputs")
+_KINDS = {_CONTEXT: CONTEXT, _PARAMS: PARAM, _INPUTS: INPUT}
+# What a copy has of its own is not asked of the step.
+_OWN = {_RECONTEXTED: "context", _REINPUTTED: "inputs"}
+_ASKS = {"declares": CONTEXT, "takes": INPUT}
 
 
 @dataclass(frozen=True)
 class Read:
-    kind: str  # CONTEXT | PARAM
+    kind: str  # CONTEXT | PARAM | INPUT
     key: str
     where: str  # file:line
 
@@ -50,12 +58,13 @@ class _Scope:
     module: ModuleType
     names: dict[str, Any]
     line: int  # of the function's first line in its file
-    asked: frozenset[str] = frozenset()  # keys declares() has confirmed here
+    # (kind, key) pairs declares() and takes() have confirmed here
+    asked: frozenset[tuple[str, str]] = frozenset()
 
     def inner(self, **names: Any) -> "_Scope":
         return _Scope(self.module, {**self.names, **names}, self.line, self.asked)
 
-    def confirmed(self, keys: set[str]) -> "_Scope":
+    def confirmed(self, keys: set[tuple[str, str]]) -> "_Scope":
         return _Scope(self.module, self.names, self.line, self.asked | keys)
 
 
@@ -91,8 +100,9 @@ class _Walk:
             owner = self.value(node.value, scope)
             if owner is _STEP:
                 return _PARTS.get(node.attr, _UNKNOWN)
-            if owner is _RECONTEXTED:
-                return _PARAMS if node.attr == "params" else _UNKNOWN
+            if _is_copy(owner):
+                own = _OWN[owner] == node.attr
+                return _UNKNOWN if own else _PARTS.get(node.attr, _UNKNOWN)
             if isinstance(owner, ModuleType):
                 return getattr(owner, node.attr, _UNKNOWN)
             return _UNKNOWN
@@ -146,9 +156,11 @@ class _Walk:
                 if len(node.args) > 1:
                     return self.value(node.args[1], scope)
                 return None
-        if isinstance(f, ast.Attribute) and f.attr in ("model_copy", "adding"):
+        if isinstance(f, ast.Attribute) and f.attr in _COPIES:
             # A copy of the step input, or its context with keys added.
             owner = self.value(f.value, scope)
+            if owner is _STEP and f.attr == "adding_inputs":
+                return _REINPUTTED
             given = {
                 k.value
                 for word in node.keywords
@@ -175,8 +187,8 @@ class _Walk:
     def _book(self, part: Any, key: Any, line: int, scope: _Scope) -> None:
         keys = key if isinstance(key, tuple) else (key,)
         for k in keys:
-            if isinstance(k, str) and k not in scope.asked:
-                kind = _KINDS[part]
+            kind = _KINDS[part]
+            if isinstance(k, str) and (kind, k) not in scope.asked:
                 file = (scope.module.__name__).replace(".", "/") + ".py"
                 self.reads.add(Read(kind, k, f"{file}:{scope.line + line - 1}"))
 
@@ -225,9 +237,9 @@ class _Walk:
         if isinstance(node, ast.Compare) and isinstance(
             node.ops[0], (ast.In, ast.NotIn)
         ):
-            if self.value(node.comparators[0], scope) is _CONTEXT:
-                key = self.value(node.left, scope)
-                self._book(_CONTEXT, key, node.lineno, scope)
+            part = self.value(node.comparators[0], scope)
+            if part is _CONTEXT or part is _INPUTS:
+                self._book(part, self.value(node.left, scope), node.lineno, scope)
         if isinstance(node, ast.Call):
             self._call(node, scope)
         for child in ast.iter_child_nodes(node):
@@ -252,22 +264,20 @@ class _Walk:
             if any(_is_part(v) for v in (*given, *named.values())):
                 self.function(target, given, named, scope.asked)
 
-    def _asks(self, test: ast.AST, scope: _Scope) -> set[str]:
-        """Keys ``step_input.declares(...)`` confirms when ``test`` is true."""
+    def _asks(self, test: ast.AST, scope: _Scope) -> set[tuple[str, str]]:
+        """What ``step_input.declares(...)`` and ``takes(...)`` confirm when
+        ``test`` is true."""
         if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
             return set().union(*(self._asks(v, scope) for v in test.values))
         if (
             isinstance(test, ast.Call)
             and isinstance(test.func, ast.Attribute)
-            and test.func.attr == "declares"
+            and test.func.attr in _ASKS
             and self.value(test.func.value, scope) is _STEP
         ):
             key = self.value(test.args[0], scope)
-            return (
-                {key}
-                if isinstance(key, str)
-                else set(key) if isinstance(key, tuple) else set()
-            )
+            keys = key if isinstance(key, tuple) else (key,)
+            return {(_ASKS[test.func.attr], k) for k in keys if isinstance(k, str)}
         return set()
 
     # ── statements ────────────────────────────────────────────────────
@@ -375,7 +385,11 @@ class _Walk:
         return scope, False
 
     def function(
-        self, fn: FunctionType, given: list, named: dict, asked: frozenset[str]
+        self,
+        fn: FunctionType,
+        given: list,
+        named: dict,
+        asked: frozenset[tuple[str, str]],
     ) -> None:
         at = (
             fn,
@@ -402,7 +416,11 @@ class _Walk:
 
 
 def _is_part(value: Any) -> bool:
-    return value is _STEP or value is _RECONTEXTED or _holds_keys(value)
+    return value is _STEP or _is_copy(value) or _holds_keys(value)
+
+
+def _is_copy(value: Any) -> bool:
+    return any(value is copy for copy in _OWN)
 
 
 def _holds_keys(value: Any) -> bool:
@@ -466,8 +484,9 @@ def _imported(node: ast.Import | ast.ImportFrom, module: ModuleType) -> dict[str
 
 
 def reads_of(action: FunctionType, params: dict[str, Any]) -> set[Read]:
-    """The context keys ``action`` asks for, and the params it asks for
-    without a default, when a step states ``params`` (a compiled step's)."""
+    """The context keys and flow inputs ``action`` asks for, and the params it
+    asks for without a default, when a step states ``params`` (a compiled
+    step's)."""
     walk = _Walk(params)
     walk.function(action, [_STEP], {}, frozenset())
     return walk.reads

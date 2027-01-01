@@ -408,7 +408,7 @@ ops_task: #FlowDefinition & {
 			description: "Deterministic artifact rungs (sanity + format + profile), one read"
 			context: {
 				required: ["mission"]
-				optional: ["validation_results", "task_profile"]
+				optional: ["validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -477,7 +477,7 @@ ops_task: #FlowDefinition & {
 			description: "Gate the asym-probe to function+examples tasks"
 			context: {
 				required: ["mission"]
-				optional: ["validation_results", "mission_objective"]
+				optional: ["validation_results"]
 			}
 			resolver: {
 				type: "rule"

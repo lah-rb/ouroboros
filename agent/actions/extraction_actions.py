@@ -932,15 +932,7 @@ async def gated_ocr_round(
     pages_before = {
         k: _pages_remaining(databank.get(k) or {}, working_dir) for k in keys
     }
-    sub = step_input.model_copy(
-        update={
-            "inputs": {
-                **dict(step_input.inputs or {}),
-                "paper_keys": keys,
-                "working_directory": working_dir,
-            }
-        }
-    )
+    sub = step_input.adding_inputs(paper_keys=keys, working_directory=working_dir)
     out = await action_extract_pdf_batch(sub)
     summary = {
         "attempted": len(keys),

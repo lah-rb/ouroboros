@@ -580,6 +580,12 @@ class FlowDefinition(BaseModel):
     steps: dict[str, StepDefinition]
     entry: str
 
+    def input_keys(self) -> frozenset[str]:
+        """Every input a step of the flow may ask for: the declared ones, the
+        projections built into them, and what the loop adds."""
+        listed = (*self.input.required, *self.input.optional, *self.projections)
+        return frozenset(listed) | RUNTIME_INPUTS
+
     @model_validator(mode="after")
     def entry_step_exists(self) -> "FlowDefinition":
         if self.entry not in self.steps:
@@ -659,12 +665,27 @@ class StepInput(BaseModel):
     # None for an input built by hand, which lists nothing and refuses nothing.
     context_keys: frozenset[str] | None = None
     output_keys: frozenset[str] | None = None
+    # The inputs the flow declares (FlowDefinition.input_keys), in the same way.
+    input_keys: frozenset[str] | None = None
     model_config = {"arbitrary_types_allowed": True}
 
     def declares(self, key: str) -> bool:
         """Whether the step lists ``key`` among the context it reads. An action
         several flows share asks this before a key only some of them have."""
         return self.context_keys is None or key in self.context_keys
+
+    def takes(self, key: str) -> bool:
+        """Whether the flow declares ``key`` among its inputs. A shared action
+        asks this before reading an input only some flows have."""
+        return self.input_keys is None or key in self.input_keys
+
+    def adding_inputs(self, **held: Any) -> "StepInput":
+        """This input with more flow inputs, for a part of the action that
+        reads inputs the flow itself does not declare."""
+        add = getattr(self.inputs, "adding", None)
+        inputs = add(held) if add else {**self.inputs, **held}
+        keys = None if self.input_keys is None else self.input_keys | held.keys()
+        return self.model_copy(update={"inputs": inputs, "input_keys": keys})
 
     def adding(self, **held: Any) -> "StepInput":
         """This input with more in its context, for a part of the action that
