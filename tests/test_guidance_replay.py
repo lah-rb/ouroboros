@@ -25,7 +25,7 @@ from agent.persistence.models import (
 )
 from agent.runtime import init_renderers
 from agent.trace import CycleEnd
-from dev.guidance_replay import reading, replay
+from dev.guidance_replay import reading, replay, routes, walk
 from dev.guidance_replay.replay import Arm, ReplayError, Store
 from dev.guidance_replay.stored import (
     State,
@@ -61,6 +61,7 @@ class Server:
             text=text,
             tokens_generated=10,
             generated_tokens=10,
+            reasoning_tokens=4,
             fresh_prefill_tokens=100,
             finished=True,
             request_id="r",
@@ -512,6 +513,7 @@ def answer(pack: Path, key: Path, reached) -> Path:
             "id": entry["id"],
             "reached": said,
             "line": "/project> water basil: written down",
+            "arrived_at": 1 if said == "yes" else None,
             "why": "" if said == "yes" else "strayed",
         }
         (pack / "verdicts" / f"{entry['id']}.json").write_text(json.dumps(data))
@@ -546,6 +548,150 @@ def test_an_answer_that_is_missing_or_no_answer_is_refused(packed):
 def test_a_line_the_item_does_not_have_is_named(packed):
     pack, key = packed
     verdicts = answer(pack, key, lambda e: "yes")
-    said = {"id": "q001", "reached": "yes", "line": "never printed"}
+    said = {"id": "q001", "reached": "yes", "line": "never printed", "arrived_at": 1}
     (verdicts / "q001.json").write_text(json.dumps(said))
     assert "q001" in reading.tally(key, verdicts).splitlines()[-1]
+
+
+@pytest.mark.parametrize("where", [None, 3, "1", True])
+def test_an_arrival_names_a_turn_of_the_session(packed, where):
+    pack, key = packed
+    verdicts = answer(pack, key, lambda e: "yes")
+    said = {"id": "q001", "reached": "yes", "line": "x", "arrived_at": where}
+    (verdicts / "q001.json").write_text(json.dumps(said))
+    with pytest.raises(ReplayError, match="arrived_at"):
+        reading.tally(key, verdicts)
+
+
+# ── what the walk costs ───────────────────────────────────────────────
+
+
+def test_a_run_keeps_each_turns_clock_tokens_and_typing(planned):
+    go(planned)
+    for job in planned.jobs():
+        got = planned.result(job)["walk"]
+        turns = got["turns"]
+        assert [(t["turn"], t["action"], t["typed"]) for t in turns] == [
+            (0, "shell_command", "python book.py"),
+            (1, "send_input", "water basil"),
+            (2, "send_input", "report"),
+        ]
+        assert {(t["written"], t["reasoning"]) for t in turns} == {(10, 4)}
+        clock = [at for t in turns for at in (t["started"], t["ended"])]
+        assert clock == sorted(clock)
+        assert got["planning"]["written"] == 10
+        assert got["closing"]["written"] == 20  # the close, and the close confirmed
+        assert got["judging"]["written"] >= 10
+        whole = planned.result(job)["cost"]["written"]
+        phases = ("planning", "closing", "judging")
+        assert whole == 30 + sum(got[p]["written"] for p in phases)
+
+
+def event(at: int, kind: str, flow: str, step: str, **more) -> dict:
+    stamp = {"run_id": "r", "seq": at, "ts_ms": at}
+    return {"event_type": kind, "flow": flow, "step": step, "_history": stamp, **more}
+
+
+def one_turn(at: int, tokens: int, *, decision="plan_interaction", sent=True):
+    """The events of one tester turn: 10 ms of writing and 5 ms of the terminal."""
+    flow, plan, act = "run_session", "plan_interaction", "execute_interaction"
+    return [
+        event(at, "step_start", flow, plan),
+        event(at + 10, "inference_call", flow, plan, generated_tokens=tokens),
+        event(at + 11, "step_start", flow, act),
+        *([event(at + 12, "mcp_tool_call", flow, act)] if sent else []),
+        event(at + 15, "step_end", flow, act, resolver_decision=decision),
+    ]
+
+
+def typed(*lines: str) -> list[dict]:
+    return [
+        {"action": "send_input", "input": line, "status": "settled"} for line in lines
+    ]
+
+
+def test_a_refused_close_is_part_of_the_next_turn():
+    events = [
+        event(0, "inference_call", "interact", "plan_interaction", generated_tokens=7),
+        *one_turn(100, 5),
+        event(200, "step_start", "run_session", "plan_interaction"),
+        event(
+            210, "inference_call", "run_session", "plan_interaction", generated_tokens=3
+        ),
+        *one_turn(300, 5),
+    ]
+    got = walk.read_walk(events, typed("a", "b"))
+    assert [(t["started"], t["ended"], t["written"]) for t in got["turns"]] == [
+        (100, 115, 5),
+        (200, 315, 8),
+    ]
+    assert got["planning"]["seconds"] == 0.1
+
+
+def test_a_turn_the_session_did_not_book_is_part_of_the_closing():
+    stuck = one_turn(200, 9, decision="close_session", sent=False)
+    got = walk.read_walk([*one_turn(100, 5), *stuck], typed("a"))
+    assert len(got["turns"]) == 1
+    assert got["closing"]["written"] == 9
+
+
+def test_records_that_do_not_fit_the_session_are_refused():
+    with pytest.raises(walk.WalkError, match="2 turns"):
+        walk.read_walk(one_turn(100, 5), typed("a", "b"))
+
+
+def test_a_session_without_a_turn_has_only_planning():
+    events = [
+        event(0, "inference_call", "interact", "plan_interaction", generated_tokens=7)
+    ]
+    got = walk.read_walk(events, [])
+    assert got["turns"] == [] and got["planning"]["written"] == 7
+
+
+def test_commands_are_the_lines_typed_into_the_program():
+    turns = [
+        {"action": "shell_command", "typed": "python book.py"},
+        {"action": "send_input", "typed": "water basil\nreport"},
+        {"action": "send_input", "typed": ""},
+    ]
+    assert walk.commands(turns) == 3
+
+
+def test_a_route_is_known_by_its_stored_test(tmp_path):
+    file = tmp_path / "routes.json"
+    file.write_text('{"routes": [["r", 4, 9, "loops"]]}')
+    assert routes.read(file) == {("r", 4): routes.Route(9, routes.Kind.LOOPS)}
+
+
+def test_every_known_miss_has_its_route_read():
+    assert replay.known_not_arrived() <= set(routes.read())
+
+
+def test_the_tally_prices_the_walk_by_arm_and_by_pair(packed):
+    pack, key = packed
+    entries = json.loads(key.read_text())
+    for e in entries["items"]:
+        slow = 1 if e["arm"] == "guided" else 3
+        for turn in e["walk"]["turns"]:
+            turn["written"] = 100 * slow
+        e["walk"]["planning"]["written"] = 5000 // slow
+        e["route"] = {"commands": 2, "kind": "complete"}
+    key.write_text(json.dumps(entries))
+    text = reading.tally(key, answer(pack, key, lambda e: "yes"), tps=[100, 2])
+    row = (
+        r"tokens written\s+200 \(n 2\)\s+600 \(n 2\)\s+\+400 \(n 2, guided less in 2\)"
+    )
+    assert re.search(row, text)
+    assert re.search(r"turns\s+2 \(n 2\)\s+2 \(n 2\)\s+\+0 \(n 2", text)
+    assert re.search(r"to plan.*\n(.*\n)?.*tokens written\s+5,000 .*1,667", text)
+    assert "lower is better" in text
+    assert "at 2 tokens a second: 1.7 min guided, 5.0 min unguided" in text
+    assert re.search(r"complete\s+2\s+2 \(n 2\)\s+2 \(n 2\)", text)
+
+
+def test_sessions_that_did_not_arrive_are_priced_apart(packed):
+    pack, key = packed
+    verdicts = answer(pack, key, lambda e: "yes" if e["arm"] == "guided" else "no")
+    text = reading.tally(key, verdicts)
+    missed = text.split("DID NOT ARRIVE, the whole session")[1]
+    assert re.search(r"turns\s+none\s+3 \(n 2\)", missed)
