@@ -2394,4 +2394,6 @@ def _build_step_input(
         # similar references resolved to empty strings even when
         # the flow invocation correctly passed the values through.
         inputs=dict(inputs),
+        context_keys=step_def.context_keys(),
+        output_keys=step_def.output_keys(),
     )

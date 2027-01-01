@@ -63,7 +63,6 @@ from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
     AMBIENT_CONTEXT_KEYS,
-    INFERENCE_RUNTIME_KEYS,
     MENU_SHAPES,
     RUNTIME_ACTIONS,
     TURN_RUNTIME_KEYS,
@@ -72,6 +71,7 @@ from agent.models import (
     is_flow,
     section_absence_fault,
     section_label,
+    step_output_keys,
 )
 
 # ── Result dataclass ─────────────────────────────────────────────────
@@ -380,19 +380,20 @@ def _step_publishes(step_def: dict, implicit: bool = True) -> set[str]:
     `publish_selection`; with ``implicit``, also what the runtime adds on its
     own (the inference keys, and `<selection>_arg` on a menu_compound turn).
     """
-    out = set(step_def.get("publishes") or [])
     turn = step_def.get("turn") or {}
     selection = _publish_selection(step_def)
-    if selection:
-        out.add(selection)
-    if implicit:
-        # Without these, any consumer of the raw turn text lints as an
-        # unpublished-key error.
-        if step_def.get("action") == "inference":
-            out |= TURN_RUNTIME_KEYS if turn else INFERENCE_RUNTIME_KEYS
-        if selection and turn.get("response_shape") == "menu_compound":
-            out.add(f"{selection}_arg")
-    return out
+    published = step_def.get("publishes") or []
+    if not implicit:
+        return {*published, *([selection] if selection else [])}
+    return set(
+        step_output_keys(
+            published,
+            step_def.get("action", ""),
+            has_turn=bool(turn),
+            selection=selection,
+            compound=turn.get("response_shape") == "menu_compound",
+        )
+    )
 
 
 # `context.get("x")` / `context["x"]` anywhere under agent/. Deliberately

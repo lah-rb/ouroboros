@@ -398,7 +398,7 @@ run_session: #FlowDefinition & {
 			description: "Close PTY — inference session stays alive for caller evaluation"
 			context: {
 				required: ["mcp_session_id", "session_history"]
-				optional: ["mcp_connection_id", "inference_session_id", "terminal_output", "session_summary"]
+				optional: ["mcp_connection_id", "inference_session_id", "terminal_output"]
 			}
 			params: keep_inference_session: true
 			terminal: true
@@ -409,7 +409,7 @@ run_session: #FlowDefinition & {
 		close_failure: #StepDefinition & {
 			action:      "close_interactive_session"
 			description: "Close session — failed (inference session preserved for evaluation)"
-			context: optional: ["mcp_connection_id", "mcp_session_id", "session_history", "inference_session_id", "terminal_output", "session_summary"]
+			context: optional: ["mcp_connection_id", "mcp_session_id", "session_history", "inference_session_id", "terminal_output"]
 			params: keep_inference_session: true
 			terminal: true
 			status:   "failed"

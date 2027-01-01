@@ -371,13 +371,13 @@ async def test_acceptance_verdict_never_vacuous_and_vetoes():
     # Zero checks: acceptance_ok True but summary EMPTY (no vacuous evidence).
     none = await action_apply_acceptance_verdict(_si())
     assert none.result["acceptance_ok"] is True
-    assert none.context_updates["acceptance_summary"] == ""
+    assert none.result["summary"] == ""
     # A required failure → veto.
     fail = await action_apply_acceptance_verdict(
         _si(validation_results=[{"name": "s", "passed": False, "required": True}])
     )
     assert fail.result["acceptance_ok"] is False
-    assert fail.context_updates["acceptance_summary"]
+    assert fail.result["summary"]
 
 
 def test_interact_wiring_acceptance_rung():

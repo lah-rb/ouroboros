@@ -1654,9 +1654,7 @@ async def action_conclude_diagnosis(
     # every conclude (set OR clear): a re-diagnose that's no longer should-raise
     # must not leave a stale expected_error relaxing a normal retest.
     if goal_id:
-        expected_error = str(
-            (out.context_updates or {}).get("expected_error", "") or ""
-        )
+        expected_error = str(out.result.get("expected_error", "") or "")
         # goal.test_guidance rides the same refresh-on-every-conclude
         # contract: every conclusion SETS it to its own guidance or CLEARS it
         # when it gave none, so a stale route can't outlive the diagnosis that
@@ -1921,7 +1919,6 @@ async def _conclude_diagnosis(
         "module_operation": module_operation,
         "diagnosis_confidence": confidence,
         "root_cause": root_cause,
-        "expected_error": expected_error,
         "test_guidance": test_guidance,
     }
     if recommended_flow is not None:
@@ -1939,6 +1936,8 @@ async def _conclude_diagnosis(
         result={
             "investigation_complete": True,
             "concluded": True,
+            # For action_conclude_diagnosis, which puts it on the goal.
+            "expected_error": expected_error,
             # No field of the schema came back (the inference failed or its
             # reply did not parse): there is nothing to dispatch on.
             "conclusion_empty": not (

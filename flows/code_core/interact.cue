@@ -846,7 +846,7 @@ interact: #FlowDefinition & {
 		compile_report_success: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize successful interaction for goal report"
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary"]
+			context: optional: ["terminal_output", "inference_response", "headline", "summary"]
 			params: {
 				flow_name: "interact"
 				status:    "success"
@@ -869,7 +869,7 @@ interact: #FlowDefinition & {
 			// as a lost verdict and the sweep retests instead of diagnosing.
 			// terminal_failure: the terminal never started, a lost verdict too.
 			// no_turns: note_empty_session's; the round is booked as an attempt.
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "terminal_failure", "no_turns"]
+			context: optional: ["terminal_output", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error", "terminal_failure", "no_turns"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"
@@ -885,13 +885,13 @@ interact: #FlowDefinition & {
 
 		report_success: #StepDefinition & _templates.return_to_director & {
 			description: "Interaction completed — observations captured"
-			context: optional: ["terminal_output", "session_summary", "directive_report"]
+			context: optional: ["terminal_output", "directive_report"]
 			tail_call: input_map: last_status: "success"
 		}
 
 		report_with_issues: #StepDefinition & _templates.return_to_director & {
 			description: "Interaction found issues"
-			context: optional: ["terminal_output", "session_summary", "directive_report"]
+			context: optional: ["terminal_output", "directive_report"]
 			tail_call: input_map: last_status: "failed"
 		}
 

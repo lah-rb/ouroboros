@@ -951,8 +951,7 @@
           "optional": [
             "mcp_connection_id",
             "inference_session_id",
-            "terminal_output",
-            "session_summary"
+            "terminal_output"
           ]
         },
         "params": {
@@ -976,8 +975,7 @@
             "mcp_session_id",
             "session_history",
             "inference_session_id",
-            "terminal_output",
-            "session_summary"
+            "terminal_output"
           ]
         },
         "params": {
@@ -2971,8 +2969,7 @@
           "optional": [
             "mcp_connection_id",
             "inference_session_id",
-            "terminal_output",
-            "session_summary"
+            "terminal_output"
           ]
         },
         "params": {
@@ -2996,8 +2993,7 @@
             "mcp_session_id",
             "session_history",
             "inference_session_id",
-            "terminal_output",
-            "session_summary"
+            "terminal_output"
           ]
         },
         "params": {
@@ -7757,7 +7753,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "target_file"
+        ],
         "terminal": false
       },
       "run_create": {
@@ -10773,7 +10771,6 @@
           "required": [],
           "optional": [
             "terminal_output",
-            "session_summary",
             "inference_response",
             "headline",
             "summary"
@@ -10805,7 +10802,6 @@
           "required": [],
           "optional": [
             "terminal_output",
-            "session_summary",
             "inference_response",
             "headline",
             "summary",
@@ -10841,7 +10837,6 @@
           "required": [],
           "optional": [
             "terminal_output",
-            "session_summary",
             "directive_report"
           ]
         },
@@ -10870,7 +10865,6 @@
           "required": [],
           "optional": [
             "terminal_output",
-            "session_summary",
             "directive_report"
           ]
         },
@@ -11765,7 +11759,9 @@
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false,
         "tail_call": {
           "flow": "mission_control",
@@ -11832,6 +11828,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "dispatch_config"
         ],
         "terminal": false
@@ -12165,7 +12162,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "dispatch_polish_gate": {
@@ -12246,7 +12245,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "harvest_quality_findings": {
@@ -12281,6 +12282,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "gate_failure_reason"
         ],
         "terminal": false
@@ -22028,7 +22030,9 @@
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false,
         "tail_call": {
           "flow": "mission_control",
@@ -22095,6 +22099,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "dispatch_config"
         ],
         "terminal": false
@@ -22428,7 +22433,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "dispatch_polish_gate": {
@@ -22509,7 +22516,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "harvest_quality_findings": {
@@ -22544,6 +22553,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "gate_failure_reason"
         ],
         "terminal": false
@@ -23674,7 +23684,9 @@
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false,
         "tail_call": {
           "flow": "mission_control",
@@ -23741,6 +23753,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "dispatch_config"
         ],
         "terminal": false
@@ -24074,7 +24087,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "dispatch_polish_gate": {
@@ -24155,7 +24170,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "harvest_quality_findings": {
@@ -24190,6 +24207,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "gate_failure_reason"
         ],
         "terminal": false
@@ -25320,7 +25338,9 @@
         },
         "params": {},
         "config": {},
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false,
         "tail_call": {
           "flow": "mission_control",
@@ -25387,6 +25407,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "dispatch_config"
         ],
         "terminal": false
@@ -25720,7 +25741,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "dispatch_polish_gate": {
@@ -25801,7 +25824,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "mission"
+        ],
         "terminal": false
       },
       "harvest_quality_findings": {
@@ -25836,6 +25861,7 @@
           ]
         },
         "publishes": [
+          "mission",
           "gate_failure_reason"
         ],
         "terminal": false

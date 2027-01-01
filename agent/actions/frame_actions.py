@@ -1093,8 +1093,6 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
         observations=f"module frame edited: {file_path}",
         context_updates={
             "files_changed": [file_path],
-            "file_content_updated": content,
-            "write_action": "module_frame_edit",
             # file_ops' latch: one module-frame edit per dispatch.
             "module_frame_edited": True,
             "edit_summary": f"Edited module frame of {file_path} (bodies preserved)",

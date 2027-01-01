@@ -150,11 +150,8 @@ add_symbol: #FlowDefinition & {
 					{condition: "true", transition:                     "report_failure"},
 				]
 			}
-			// NOT declared: `file_content_updated`. The action still emits it,
-			// but nothing here or downstream can read it — file_ops.cue:200-214
-			// documents that the sub-flow's updated content DELIBERATELY does
-			// not propagate (reread_after_module_fix exists because of it), and
-			// sub-flows get a fresh accumulator anyway (runtime.py:279).
+			// The file's new content is not returned: file_ops reads it again
+			// from disk (reread_after_module_fix).
 			// needed_imports: import lines the reply put above the symbol,
 			// taken off it; file_ops hands them to the module-frame editor.
 			publishes: ["files_changed", "edit_summary", "needed_imports", "edit_failure"]

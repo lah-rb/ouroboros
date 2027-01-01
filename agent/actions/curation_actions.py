@@ -4576,7 +4576,6 @@ async def action_fig_review_batch(step_input):
             return StepOutput(
                 result=summary,
                 observations="Fig review declined: server unreachable, nothing booked",
-                context_updates={"figtext_summary": summary},
             )
 
     databank = await read_databank(effects)

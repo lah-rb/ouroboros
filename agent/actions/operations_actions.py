@@ -120,7 +120,8 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
                 f"checks_passed={checks_passed}, checkpoint={checkpoint})"
             )
         ),
-        context_updates={"task_spec": obj},
+        # An ops task renders its own from the mission.
+        context_updates={"task_spec": obj} if step_input.publishes("task_spec") else {},
     )
 
 

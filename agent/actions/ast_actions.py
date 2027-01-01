@@ -2552,7 +2552,6 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
         context_updates={
             "files_changed": [file_path],
             "edit_summary": edit_summary,
-            "file_content_updated": new_content,
             "needed_imports": [
                 {"file": file_path, "statement": s} for s in reply_imports
             ],

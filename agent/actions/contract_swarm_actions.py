@@ -386,7 +386,6 @@ async def action_apply_contract_review(step_input: StepInput) -> StepOutput:
         result={"approved": not revise, "revise": revise},
         observations=obs,
         context_updates={
-            "contract_review": verdict,
             "contract_feedback": feedback,
             "contract_revision": revision,
             "swarm_token_base": token_base,
@@ -827,7 +826,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
         real KV budget (health kvPoolTokens) at fan-out time and uses the
         param only when the server doesn't report it), worker_max_tokens
         (default unset — each worker's output budget; fanout.worker_budget)
-    Publishes: worker_results, swarm_stats, inference_tokens_generated,
+    Publishes: worker_results, inference_tokens_generated,
         batch_manifest, files_changed, primary_code_file (failure-path
         defaults; assemble_files overwrites them on success)
 
@@ -889,11 +888,10 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
     ]
     if not effects or not tasks:
         return StepOutput(
-            result={"any_ok": False},
+            result={"any_ok": False, "stats": {}},
             observations="No workers to run (no effects or empty contract set)",
             context_updates={
                 "worker_results": {},
-                "swarm_stats": {},
                 "inference_tokens_generated": token_base,
                 "batch_manifest": batch_manifest([], sorted(files)),
                 "files_changed": [],
@@ -1103,11 +1101,10 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
         }
     )
     return StepOutput(
-        result={"any_ok": ok_count > 0},
+        result={"any_ok": ok_count > 0, "stats": stats},
         observations=obs,
         context_updates={
             "worker_results": worker_results,
-            "swarm_stats": stats,
             "inference_tokens_generated": token_base + worker_tokens,
             "batch_manifest": batch_manifest([], sorted(files)),
             "files_changed": [],
@@ -1185,7 +1182,7 @@ async def action_run_contract_doctests(step_input: StepInput) -> StepOutput:
 
     Context required: files_changed, contract_set
     Context optional: batch_check_results
-    Publishes: batch_check_results, validation_output
+    Publishes: batch_check_results
 
     The doctests are the acceptance surface the contract author wrote
     for its own workers; they can only run post-assembly (symbols
@@ -1249,7 +1246,6 @@ async def action_run_contract_doctests(step_input: StepInput) -> StepOutput:
         observations=obs,
         context_updates={
             "batch_check_results": per_file,
-            "validation_output": "\n".join(lines),
         },
     )
 
@@ -1553,7 +1549,7 @@ async def action_run_contract_typecheck(step_input: StepInput) -> StepOutput:
 
     Context required: files_changed
     Context optional: batch_check_results
-    Publishes: batch_check_results, validation_output
+    Publishes: batch_check_results
 
     Flags high-confidence cross-module drift (undefined method/attribute on
     a typed receiver, constructor/function arity, unknown kwargs) that
@@ -1617,7 +1613,6 @@ async def action_run_contract_typecheck(step_input: StepInput) -> StepOutput:
         observations=obs,
         context_updates={
             "batch_check_results": per_file,
-            "validation_output": "\n".join(lines),
         },
     )
 

@@ -513,6 +513,7 @@ _mission_control: {
 					mission_id: {$ref: "input.mission_id"}
 				}
 			}
+			publishes: ["mission"]
 		}
 
 		apply_fix_target: #StepDefinition & {
@@ -556,7 +557,7 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			publishes: ["mission", "dispatch_config"]
 		}
 
 		dispatch_warning_diagnosis: #StepDefinition & {
@@ -717,6 +718,7 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
+			publishes: ["mission"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -773,6 +775,7 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
+			publishes: ["mission"]
 		}
 
 		// Harvest gate findings (classified by the summarize `class`): a goal
@@ -799,7 +802,7 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["gate_failure_reason"]
+			publishes: ["mission", "gate_failure_reason"]
 		}
 
 		reopen_limit_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "quality_gate"}

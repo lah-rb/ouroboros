@@ -1129,12 +1129,10 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
     same KV cache context. The caller must end the session explicitly
     via action_end_inference_session.
 
-    Publishes: terminal_output, terminal_status, session_summary,
-               inference_session_id (when kept alive)
+    Publishes: terminal_output, inference_session_id (when kept alive)
     """
     inference_session_id = step_input.context.get("inference_session_id", "")
     session_history = step_input.context.get("session_history", [])
-    session_summary = step_input.context.get("session_summary", "")
     keep_inference = step_input.params.get("keep_inference_session", False)
     closed = await action_close_terminal(step_input)
     total_turns = closed.result["total_turns"]
@@ -1158,15 +1156,7 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
                 transcript_parts.append(output)
     terminal_output = "\n".join(transcript_parts) if transcript_parts else ""
 
-    terminal_status = f"{total_turns} turns"
-
-    summary = session_summary or f"Terminal session completed: {total_turns} turns"
-
-    context_out = {
-        "terminal_output": terminal_output,
-        "terminal_status": terminal_status,
-        "session_summary": summary,
-    }
+    context_out = {"terminal_output": terminal_output}
 
     # Pass the inference session ID back so the caller can evaluate
     # inside the same KV cache context.
@@ -1178,7 +1168,7 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
             "session_closed": True,
             "total_turns": total_turns,
         },
-        observations=summary,
+        observations=f"Terminal session completed: {total_turns} turns",
         context_updates=context_out,
     )
 

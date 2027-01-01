@@ -302,7 +302,7 @@ async def test_fanout_happy_path_and_tokens():
     # generation under the server's default, the window (a fixed 4096
     # worker_max_tokens starved the biggest symbols, 2026-07-20).
     assert all("max_tokens" not in ov for ov in eff.overrides)
-    assert out.context_updates["swarm_stats"]["worker_max_tokens"] is None
+    assert out.result["stats"]["worker_max_tokens"] is None
 
 
 @pytest.mark.asyncio
@@ -321,7 +321,7 @@ async def test_fanout_sends_the_worker_budget_the_flow_sets_and_gates_on_it():
         )
     )
     assert {ov.get("max_tokens") for ov in eff.overrides} == {65536}
-    stats = out.context_updates["swarm_stats"]
+    stats = out.result["stats"]
     assert stats["worker_max_tokens"] == 65536
     assert stats["gate"] == "waved" and stats["workers"] == 1
     assert eff.max_in_flight <= 1
@@ -404,7 +404,7 @@ async def test_fanout_max_workers_caps_concurrency():
         )
     )
     assert eff.max_in_flight <= 2
-    assert out.context_updates["swarm_stats"]["symbols"] == 5
+    assert out.result["stats"]["symbols"] == 5
 
 
 @pytest.mark.asyncio
@@ -414,7 +414,7 @@ async def test_fanout_defaults_to_n_symbols():
     out = await action_swarm_generate_symbols(
         _si({"contract_set": _contract_set_n_symbols(5)}, effects=eff)
     )
-    stats = out.context_updates["swarm_stats"]
+    stats = out.result["stats"]
     assert stats["gate"] == "full" and stats["workers"] == 5
 
 
@@ -431,7 +431,7 @@ async def test_fanout_pool_fit_gate_waves_when_pool_small():
             effects=eff,
         )
     )
-    stats = out.context_updates["swarm_stats"]
+    stats = out.result["stats"]
     assert stats["gate"] == "waved" and stats["workers"] == 1
     assert eff.max_in_flight <= 1
 
@@ -464,7 +464,7 @@ async def test_fanout_pool_fit_gate_midrange_waves():
             effects=eff,
         )
     )
-    stats = out.context_updates["swarm_stats"]
+    stats = out.result["stats"]
     assert stats["gate"] == "waved"
     assert 1 < stats["workers"] < 30
     assert eff.max_in_flight <= stats["workers"]
@@ -481,7 +481,7 @@ async def test_fanout_budget_from_server_health():
     out = await action_swarm_generate_symbols(
         _si({"contract_set": _contract_set_n_symbols(5)}, effects=eff)
     )
-    stats = out.context_updates["swarm_stats"]
+    stats = out.result["stats"]
     assert eff.health_calls == 1
     assert stats["budget_source"] == "server"
     assert stats["pool_budget"] == 4096
@@ -497,7 +497,7 @@ async def test_fanout_budget_fallback_when_health_absent():
     out = await action_swarm_generate_symbols(
         _si({"contract_set": _contract_set_n_symbols(5)}, effects=eff)
     )
-    stats = out.context_updates["swarm_stats"]
+    stats = out.result["stats"]
     assert eff.health_calls == 1
     assert stats["budget_source"] == "flow"
     assert stats["pool_budget"] == 131072

@@ -350,7 +350,13 @@ async def action_lookup_validation_env(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"env_found": True},
             observations=f"Found validation config for .{ext}",
-            context_updates={"validation_commands": commands},
+            # Only file_ops runs the commands as its next step; the batch
+            # builders read the whole env config themselves.
+            context_updates=(
+                {"validation_commands": commands}
+                if step_input.publishes("validation_commands")
+                else {}
+            ),
         )
 
     return StepOutput(
@@ -1236,7 +1242,6 @@ async def action_check_dependency_coverage(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"dep_check_skipped": True},
             observations="No effects or project manifest — skipping dep check",
-            context_updates={"dep_check_skipped": True},
         )
 
     # ── Find dependency manifest files ────────────────────────────
@@ -1254,7 +1259,6 @@ async def action_check_dependency_coverage(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"dep_check_skipped": True},
             observations="No dependency manifest found — skipping dep check",
-            context_updates={"dep_check_skipped": True},
         )
 
     # ── Read manifest file contents ───────────────────────────────
@@ -1271,7 +1275,6 @@ async def action_check_dependency_coverage(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"dep_check_skipped": True},
             observations="Could not read any manifest files",
-            context_updates={"dep_check_skipped": True},
         )
 
     # ── Extract import lines from source files ────────────────────
@@ -1292,7 +1295,6 @@ async def action_check_dependency_coverage(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"dep_check_skipped": True},
             observations="No source files with imports found",
-            context_updates={"dep_check_skipped": True},
         )
 
     # ── Format for prompt injection ───────────────────────────────
@@ -1358,7 +1360,6 @@ async def action_check_dependency_coverage(step_input: StepInput) -> StepOutput:
             "dep_check_imports": imports_text,
             "dep_check_manifest": manifest_text,
             "dep_manifest_defects": manifest_defects,
-            "dep_check_skipped": False,
         },
     )
 
@@ -1507,8 +1508,8 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
     """Advisory: report imports the dependency manifest does not account for.
 
     Reads context.project_manifest for the file list; skips cleanly when there
-    is no manifest, no python sources, or nothing to say. Publishes
-    ``undeclared_dependencies`` and pushes ONE note per distinct set of
+    is no manifest, no python sources, or nothing to say. Returns the missing
+    imports as its result's ``undeclared`` and pushes ONE note per distinct set of
     missing imports, so a re-run of project_ops with the same finding cannot
     spam the record and a new finding is still recorded.
     """
@@ -1518,7 +1519,6 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
         return StepOutput(
             result={"dep_claim_skipped": True},
             observations="No effects or project manifest — dependency claim not checked",
-            context_updates={"undeclared_dependencies": []},
         )
 
     paths = list(project_manifest.keys())
@@ -1535,7 +1535,6 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
         return StepOutput(
             result={"dep_claim_skipped": True},
             observations="No dependency manifest — nothing to cross-check",
-            context_updates={"undeclared_dependencies": []},
         )
 
     sources: dict[str, str] = {}
@@ -1552,7 +1551,6 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
         return StepOutput(
             result={"dep_claim_skipped": True},
             observations="No python sources — dependency claim not checked",
-            context_updates={"undeclared_dependencies": []},
         )
 
     local_stems = {os.path.basename(p)[:-3] for p in sources}
@@ -1560,9 +1558,8 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
     missing = _undeclared_imports(sources, manifest_text, local_stems)
     if not missing:
         return StepOutput(
-            result={"dep_claim_skipped": False, "undeclared_count": 0},
+            result={"dep_claim_skipped": False, "undeclared": []},
             observations=f"Dependency claim consistent across {len(sources)} file(s)",
-            context_updates={"undeclared_dependencies": []},
         )
 
     # DECLARE IT, do not merely mention it. This was advisory because
@@ -1634,9 +1631,8 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
             except Exception:  # noqa: BLE001
                 pass
     return StepOutput(
-        result={"dep_claim_skipped": False, "undeclared_count": len(missing)},
+        result={"dep_claim_skipped": False, "undeclared": missing},
         observations=summary,
-        context_updates={"undeclared_dependencies": missing},
     )
 
 
@@ -1685,7 +1681,6 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
             ),
             context_updates={
                 "dep_coverage_result": {"missing_dependencies": [], "defects": defects},
-                "dep_coverage_issues": defects,
                 "gate_failure_reason": (
                     f"manifest is not a valid declaration set "
                     f"({len(defects)} defect(s)) — {detail}"
@@ -1751,8 +1746,6 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
         observations="\n".join(issue_lines),
         context_updates={
             "dep_coverage_result": result_data,
-            # Merge into validation_results so summarize sees it
-            "dep_coverage_issues": issue_lines,
             # LOAD-BEARING (2026-08-10). This branch routes straight to
             # gate_fail, skipping the rung that builds quality_results — so
             # the harvester downstream sees NO findings and, before this,
@@ -1793,8 +1786,9 @@ async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
         required_fields: Fields that must be present; a step names at least one
         optional_fields: Fields published when present (default: [])
 
-    Publishes: the named fields found in the parsed JSON
-    Result: parsed=True/False, plus each published field
+    Publishes: of the named fields found in the parsed JSON, those the step
+        lists; one it only routes on (goal_met) stays in the result
+    Result: parsed=True/False, plus each named field
     """
     from agent.llm_json import parse_llm_json
 
@@ -1842,7 +1836,7 @@ async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
         result={"parsed": True, **fields},
         observations=f"Parsed {len(fields)} fields from {source_key}"
         + (f"; dropped unnamed: {dropped}" if dropped else ""),
-        context_updates=fields,
+        context_updates={k: v for k, v in fields.items() if step_input.publishes(k)},
     )
 
 
@@ -1980,7 +1974,6 @@ async def action_evaluate_deterministic_result(step_input: StepInput) -> StepOut
         result={"goal_met": goal_met},
         observations=summary,
         context_updates={
-            "goal_met": goal_met,
             "summary": summary,
             "headline": headline,
         },
@@ -2533,31 +2526,31 @@ def _harness_red(output: str) -> bool:
 async def action_apply_acceptance_verdict(step_input: StepInput) -> StepOutput:
     """Fold the acceptance-check run into a deterministic verdict for the
     evaluator. acceptance_ok means "no deterministic objection" — with zero
-    checks run it is vacuously True and acceptance_summary stays EMPTY (the
+    checks run it is vacuously True and the result's summary stays EMPTY (the
     vacuous-verification rule: never render 0 checks as evidence of passing);
     a required failure makes it False, which vetoes the evaluator's goal_met
     in parse_evaluation's resolver.
 
     Context: validation_results (optional).
-    Publishes: acceptance_ok, acceptance_summary.
+    Publishes: acceptance_ok.
     """
     from agent.formatters import format_validation_results
 
     results = list(step_input.context.get("validation_results") or [])
     if not results:
         return StepOutput(
-            result={"acceptance_ok": True, "checks_run": 0},
+            result={"acceptance_ok": True, "checks_run": 0, "summary": ""},
             observations="goal-acceptance: no checks ran — evaluator judges alone",
-            context_updates={"acceptance_ok": True, "acceptance_summary": ""},
+            context_updates={"acceptance_ok": True},
         )
     ok = all(r.get("passed") for r in results if r.get("required", True))
     summary = format_validation_results({"source": results}, {})
     return StepOutput(
-        result={"acceptance_ok": ok, "checks_run": len(results)},
+        result={"acceptance_ok": ok, "checks_run": len(results), "summary": summary},
         observations=(
             f"goal-acceptance: {'PASS' if ok else 'FAIL'} ({len(results)} check(s))"
         ),
-        context_updates={"acceptance_ok": ok, "acceptance_summary": summary},
+        context_updates={"acceptance_ok": ok},
     )
 
 
@@ -2577,7 +2570,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
     goal.
 
     Context: mission, validation_results.  Inputs: goal_id.
-    Publishes: mission, now_ok, acceptance_ok.
+    Publishes: mission, acceptance_ok. Result: now_ok.
     """
     from agent.persistence.models import NoteRecord
 
@@ -2592,7 +2585,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"now_ok": False},
             observations="reconcile: no goal/results — keeping the veto",
-            context_updates={"now_ok": False, "acceptance_ok": False},
+            context_updates={"acceptance_ok": False},
         )
 
     def _key(row: dict) -> str:
@@ -2794,7 +2787,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
     now_ok = not [r for r in failed if _key(r) not in resolved]
     if effects:
         await effects.save_mission(mission)
-    updates: dict = {"mission": mission, "now_ok": now_ok, "acceptance_ok": now_ok}
+    updates: dict = {"mission": mission, "acceptance_ok": now_ok}
     # Veto marker (operator, 2026-08-07): this step is only reachable when
     # BEHAVIOUR PASSED and a deterministic replay check failed. When the
     # round still ends failed (check not yet worn out), the report carries

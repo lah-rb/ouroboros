@@ -168,7 +168,8 @@ async def action_load_mission_state(step_input: StepInput) -> StepOutput:
         f"{len(mission.goals)} goals, {len(events)} events",
         context_updates={
             "mission": mission,
-            "events": events,
+            # A controller hands the queue on; the other flows only count it.
+            **({"events": events} if step_input.publishes("events") else {}),
         },
     )
 
@@ -435,7 +436,7 @@ async def action_design_gate(step_input: StepInput) -> StepOutput:
 
     updates: dict = {}
     if drift_summary:
-        updates["drift_summary"] = drift_summary
+        result["drift_summary"] = drift_summary
     if mode == "facts":
         updates["drift_facts"] = result
     return StepOutput(result=result, observations=observations, context_updates=updates)
@@ -718,7 +719,12 @@ async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutp
         observations=f"Architecture stored: {len(modules)} modules, "
         f"scheme={arch.import_scheme}, "
         f"order={', '.join(arch.creation_order)}",
-        context_updates={"mission": mission, "architecture": arch},
+        context_updates={
+            "mission": mission,
+            # design_and_plan critiques the design as parsed; ingest reads it
+            # off the mission.
+            **({"architecture": arch} if step_input.publishes("architecture") else {}),
+        },
     )
 
 
@@ -844,7 +850,7 @@ async def action_persist_transient_files(step_input: StepInput) -> StepOutput:
             if patterns
             else "Runtime artifacts: none declared (program writes no state)"
         ),
-        context_updates={"mission": mission, "transient_files": patterns},
+        context_updates={"mission": mission},
     )
 
 
@@ -2242,7 +2248,7 @@ async def _rerun_file_checks(effects: Any, file_path: str) -> tuple[dict, set[st
         StepInput(context={"files_changed": [file_path]}, effects=effects)
     )
     updates = out.context_updates or {}
-    ran = {str(r["tier"]) for r in updates.get("validation_results") or []}
+    ran = set(out.result.get("kinds_run") or [])
     return updates.get("batch_check_results", {}).get(file_path, {}), ran
 
 

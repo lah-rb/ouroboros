@@ -85,7 +85,6 @@ async def test_prepare_partitions_functional_with_repro_vs_quality():
     assert cu["probe_commands"] == [_RUN, "take x", "use x"]
     assert cu["probe_claim"] == "use broken"
     assert cu["probe_expected"] == "x lights"
-    assert cu["probe_untested"] is False
     assert "1. take x" in cu["probe_repro_block"]
     # UX transcript snapshotted before probes clobber terminal_output.
     assert cu["gate_terminal_output"] == "ux"
@@ -107,7 +106,6 @@ async def test_prepare_reframes_untested_claim_as_a_testable_defect():
     )
     cu = out.context_updates
     assert cu["probe_claim"] == "drop command does not work"
-    assert cu["probe_untested"] is True
 
 
 @pytest.mark.parametrize(
@@ -147,8 +145,7 @@ async def test_prepare_reframes_untested_claim_as_a_testable_defect():
 def test_untested_reframe_over_the_real_goal_corpus(issue, expected):
     from agent.actions.verification_actions import _probe_claim_text
 
-    claim, untested = _probe_claim_text({"issue": issue})
-    assert untested is True
+    claim = _probe_claim_text({"issue": issue})
     assert claim == expected
     # The coverage framing must be GONE — leaving it in is what made the
     # claim unrefutable, since no transcript can speak to a past session.

@@ -573,7 +573,7 @@ async def test_the_dependency_claim_is_checked_against_the_imports(case):
             effects=fx,
         )
     )
-    assert out.context_updates["undeclared_dependencies"] == undeclared
+    assert out.result["undeclared"] == undeclared
     assert (await fx.read_file("pyproject.toml")).content == written
 
 

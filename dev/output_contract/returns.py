@@ -143,9 +143,11 @@ class Partial:
 
 @dataclass(frozen=True)
 class StepParams:
-    """The action's ``step_input``: only its params are read."""
+    """The action's ``step_input``: its params, and the keys the step lists
+    (``step_input.publishes(key)``); None when no step is given."""
 
     params: Keys
+    listed: frozenset[str] | None = None
 
 
 def _is_constant(value: Any) -> bool:
@@ -334,6 +336,14 @@ class _Walk:
 
     def _x_DictComp(self, expr, env):
         gen = expr.generators[0]
+        if len(gen.ifs) == 1:
+            # {k: v for ... if step_input.publishes(k)}: what the step lists.
+            listed = self._listed(gen.ifs[0], env)
+            if isinstance(listed, frozenset):
+                keys = Keys()
+                for name in sorted(listed):
+                    keys = keys.with_key(name, sure=False)
+                return keys
         source = self.value(gen.iter, env)
         if len(expr.generators) == 1 and isinstance(source, Items):
             if isinstance(gen.target, ast.Name) and all(
@@ -356,7 +366,24 @@ class _Walk:
                     return replace(base, must=frozenset()) if gen.ifs else base
         return Keys(opaque=frozenset({f"{self.file.name}: {ast.unparse(expr)[:90]}"}))
 
+    def _listed(self, test: ast.expr, env: dict) -> Any:
+        """``step_input.publishes("key")``: whether the step lists the key;
+        None when ``test`` is not that."""
+        if not (
+            isinstance(test, ast.Call)
+            and isinstance(test.func, ast.Attribute)
+            and test.func.attr == "publishes"
+        ):
+            return None
+        step, key = self.value(test.func.value, env), self.value(test.args[0], env)
+        if not isinstance(step, StepParams) or step.listed is None:
+            return None
+        return key in step.listed if isinstance(key, str) else step.listed
+
     def _x_IfExp(self, expr, env):
+        listed = self._listed(expr.test, env)
+        if isinstance(listed, bool):
+            return self.value(expr.body if listed else expr.orelse, env)
         return _join(self.value(expr.body, env), self.value(expr.orelse, env))
 
     def _x_BoolOp(self, expr, env):
@@ -767,8 +794,13 @@ def params_of(step_params: dict) -> Keys:
     return keys
 
 
-def action_outputs(fn: Callable, step_params: dict | None = None) -> list[Output]:
-    """Every output ``fn`` (an action) can return on a step with these params;
+def action_outputs(
+    fn: Callable,
+    step_params: dict | None = None,
+    listed: frozenset[str] | None = None,
+) -> list[Output]:
+    """Every output ``fn`` (an action) can return on a step with these params
+    and these listed output keys;
     one whose updates are opaque stands for a return the walk could not
     follow. Without params, every read of one is unknown."""
     fn = inspect.unwrap(fn)
@@ -780,7 +812,7 @@ def action_outputs(fn: Callable, step_params: dict | None = None) -> list[Output
         if step_params is None
         else params_of(step_params)
     )
-    walk.run({params[0]: StepParams(given)})
+    walk.run({params[0]: StepParams(given, listed)})
     found: list[Output] = []
     for value, _ in walk.returns:
         if isinstance(value, Outputs):

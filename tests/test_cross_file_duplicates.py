@@ -57,10 +57,7 @@ def _si(files: dict) -> StepInput:
 
 
 def _duplicate_issues(out) -> list:
-    results = out.context_updates.get("cross_file_results", {})
-    return [
-        i for i in results.get("issues", []) if i.get("type") == "duplicate_definition"
-    ]
+    return [i for i in out.result["issues"] if i.get("type") == "duplicate_definition"]
 
 
 @pytest.mark.asyncio
@@ -117,10 +114,9 @@ _GHOST = (
 
 
 def _unresolved(out) -> set:
-    results = out.context_updates.get("cross_file_results", {})
     return {
         i["symbol"]
-        for i in results.get("issues", [])
+        for i in out.result["issues"]
         if i.get("type") == "unresolved_reference"
     }
 

@@ -11,7 +11,7 @@ being silently dropped.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -108,6 +108,26 @@ TURN_RUNTIME_KEYS: frozenset[str] = INFERENCE_RUNTIME_KEYS | frozenset(
         "inference_session_turn_id",
     }
 )
+
+
+def step_output_keys(
+    publishes: Iterable[str],
+    action: str,
+    *,
+    has_turn: bool,
+    selection: str | None,
+    compound: bool,
+) -> frozenset[str]:
+    """A step's ``publishes`` with what the runtime returns for it: the
+    inference keys, and a menu's selection with its argument."""
+    out = set(publishes)
+    if action == "inference":
+        out |= TURN_RUNTIME_KEYS if has_turn else INFERENCE_RUNTIME_KEYS
+    if selection:
+        out.add(selection)
+        if compound:
+            out.add(f"{selection}_arg")
+    return frozenset(out)
 
 
 def is_flow(value: Any) -> bool:
@@ -461,6 +481,31 @@ class StepDefinition(BaseModel):
     branches: list[BranchSpec] | None = None
     max_parallel: int = 3
 
+    def context_keys(self) -> frozenset[str]:
+        """Every context key the step may ask for: its ``context`` lists, what
+        its own pre_compute makes, and the ambient keys."""
+        made = (p.output_key for p in self.pre_compute)
+        listed = (*self.context.required, *self.context.optional)
+        return frozenset((*listed, *made)) | AMBIENT_CONTEXT_KEYS
+
+    def output_keys(self) -> frozenset[str]:
+        """Every context key the step may return: its ``publishes``, what the
+        runtime adds to an inference step's output (and a menu's selection),
+        a parallel step's result slots, and the ambient keys."""
+        response = self.turn.response if self.turn else None
+        return (
+            step_output_keys(
+                self.publishes,
+                self.action,
+                has_turn=self.turn is not None,
+                selection=getattr(response, "publish_selection", None),
+                compound=self.turn is not None
+                and self.turn.response_shape == "menu_compound",
+            )
+            | {f"{b.flow}_result" for b in self.branches or []}
+            | AMBIENT_CONTEXT_KEYS
+        )
+
     @model_validator(mode="after")
     def terminal_requires_status(self) -> "StepDefinition":
         if self.terminal and not self.status:
@@ -601,7 +646,22 @@ class StepInput(BaseModel):
     # diagnose CoT was producing good prescriptions; the rewrite
     # author never saw them.
     inputs: dict[str, Any] = Field(default_factory=dict)
+    # What the step lists: the context keys it may ask for and the keys it may
+    # return (StepDefinition.context_keys, output_keys). The runtime sets both;
+    # None for an input built by hand, which lists nothing and refuses nothing.
+    context_keys: frozenset[str] | None = None
+    output_keys: frozenset[str] | None = None
     model_config = {"arbitrary_types_allowed": True}
+
+    def declares(self, key: str) -> bool:
+        """Whether the step lists ``key`` among the context it reads. An action
+        several flows share asks this before a key only some of them have."""
+        return self.context_keys is None or key in self.context_keys
+
+    def publishes(self, key: str) -> bool:
+        """Whether the step lists ``key`` among what it returns. A shared
+        action asks this before returning a key only some flows use."""
+        return self.output_keys is None or key in self.output_keys
 
 
 class StepOutput(BaseModel):

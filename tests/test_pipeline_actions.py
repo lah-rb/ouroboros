@@ -80,7 +80,7 @@ async def test_the_dependency_claim_notes_each_distinct_finding_once():
         )
 
     out = await check()
-    assert out.context_updates["undeclared_dependencies"] == ["yaml"]
+    assert out.result["undeclared"] == ["yaml"]
     assert '"PyYAML",' in (await fx.read_file("pyproject.toml")).content
     assert [n.undeclared_imports for n in mission.notes] == [["yaml"]]
 
@@ -89,7 +89,7 @@ async def test_the_dependency_claim_notes_each_distinct_finding_once():
     await fx.write_file("main.py", "import yaml\nimport requests\n")
     for _ in range(2):
         out = await check()
-        assert out.context_updates["undeclared_dependencies"] == ["requests"]
+        assert out.result["undeclared"] == ["requests"]
     assert [n.undeclared_imports for n in mission.notes] == [["yaml"], ["requests"]]
     assert mission.notes[-1].content == out.observations
 

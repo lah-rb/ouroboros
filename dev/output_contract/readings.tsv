@@ -1,5 +1,4 @@
 kind	flow	action	key	class	why
-dynamic	interact	parse_inference_json	*	c	every top-level key of the model's evaluation JSON is merged: an extra `acceptance_ok`, `validation_results` or `mission` in the reply overwrites the flow's own, and the step's own rule reads acceptance_ok right after
 missing	interact	gate_goal_acceptance	mission	a	only with has_checks and needs_derive false, which route past every reader that requires it
 missing	ops_task	check_artifact_oracles	sanity_artifact_excerpt	a	check_plausibility is true only when the excerpt is set, and only then is the reader reached
 missing	polish_gate	prepare_questionnaire	question_current	a	has_next is false exactly when it is absent

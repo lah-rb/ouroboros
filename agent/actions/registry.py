@@ -97,7 +97,6 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
 
     Publishes:
         target_file: dict with 'path' and 'content' keys.
-        related_files: list (empty for now).
 
     Result:
         file_found: bool indicating whether the file exists.
@@ -135,7 +134,6 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
                 observations=f"Read {fc.size} characters from {target}",
                 context_updates={
                     "target_file": {"path": fc.path, "content": fc.content},
-                    "related_files": [],
                 },
             )
         else:
@@ -154,19 +152,12 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
 
 
 async def action_log_completion(step_input: StepInput) -> StepOutput:
-    """Terminal action that logs completion and produces a summary.
-
-    Publishes:
-        summary: A summary string of the flow execution.
-    """
+    """Terminal action that logs completion, with the step's message."""
     summary = step_input.params.get("message", "Flow completed successfully.")
 
     return StepOutput(
         result={"completed": True},
         observations=summary,
-        context_updates={
-            "summary": summary,
-        },
     )
 
 

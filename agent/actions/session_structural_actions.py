@@ -559,7 +559,6 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
         context_updates={
             "files_changed": changed,
             "session_files_written": written_paths,
-            "file_written": current,
             **bookkeeping,
         },
     )

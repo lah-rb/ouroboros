@@ -506,13 +506,9 @@ diagnose_issue: #FlowDefinition & {
 				// line accompanying kind == "module_fix", and what happens to
 				// it (add | remove | replace).
 				"module_statement", "module_operation",
-				// NOT declared: `expected_error`, the should-raise contract
-				// naming the exception a retest may accept as PASS. It is
-				// written straight onto the goal by conclude_diagnosis and
-				// read back from there, so no step consumes it from context —
-				// declaring it claimed a downstream contract that never
-				// existed. The action still emits it; only the false claim
-				// is gone.
+				// Not `expected_error`, the exception a retest may accept as
+				// PASS: conclude_diagnosis puts it on the goal, and the
+				// retest reads it there.
 				// Multi-symbol patching (505 round)
 				"related_symbols",
 				// Retest verdict (2026-08-06): charter steps riding

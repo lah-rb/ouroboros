@@ -45,7 +45,6 @@ async def action_push_note(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"note_saved": False},
             observations="No content to save as note",
-            context_updates={"note_saved": False},
         )
 
     content_str = str(content).strip()
@@ -71,7 +70,6 @@ async def action_push_note(step_input: StepInput) -> StepOutput:
         result={"note_saved": saved},
         observations=f"Saved note: category={category}, "
         f"tags={tags}, length={len(content_str)}",
-        context_updates={"note_saved": saved},
     )
 
 

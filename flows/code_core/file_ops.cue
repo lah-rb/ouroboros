@@ -99,6 +99,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "run_create"},
 				]
 			}
+			publishes: ["target_file"]
 		}
 
 		// ── Create path (file doesn't exist) ─────────────────────

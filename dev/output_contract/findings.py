@@ -205,10 +205,13 @@ class World:
     def outputs(self, step: dict) -> list[Output]:
         """The returns of a registered action on this step."""
         params = step.get("params") or {}
-        memo = f"{step['action']} {json.dumps(params, sort_keys=True, default=str)}"
+        listed = frozenset(_step_publishes(step))
+        memo = json.dumps(
+            [step["action"], params, sorted(listed)], sort_keys=True, default=str
+        )
         if memo not in self._outputs:
             fn = self.actions[step["action"]]
-            self._outputs[memo] = action_outputs(fn, params)
+            self._outputs[memo] = action_outputs(fn, params, listed)
         return self._outputs[memo]
 
     def surely(self, step: dict) -> set[str]:

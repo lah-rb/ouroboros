@@ -185,7 +185,7 @@ def _step_input_with_goal(effects: MockEffects, goal_id: str, **context) -> Step
 
 @pytest.mark.asyncio
 async def test_conclude_persists_expected_error_onto_goal():
-    """A should-raise diagnosis publishes expected_error AND writes it onto the
+    """A should-raise diagnosis reports expected_error AND writes it onto the
     goal — the deterministic retest runs in a later dispatch with no access to
     this flow's context, so the goal is the only durable carrier."""
     from agent.persistence.models import GoalRecord, MissionConfig, MissionState
@@ -214,7 +214,7 @@ async def test_conclude_persists_expected_error_onto_goal():
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1
         )
     )
-    assert out.context_updates["expected_error"] == "ValueError"
+    assert out.result["expected_error"] == "ValueError"
     saved = (await effects.load_mission()).goals[0]
     assert saved.expected_error == "ValueError"
 
@@ -240,7 +240,7 @@ async def test_conclude_clears_stale_expected_error_on_redigagnose():
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1
         )
     )
-    assert out.context_updates["expected_error"] == ""
+    assert out.result["expected_error"] == ""
     assert (await effects.load_mission()).goals[0].expected_error == ""
 
 

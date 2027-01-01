@@ -99,11 +99,11 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     interact) as a step before tail-calling to mission_control.
 
     Reads accumulated context (files_changed, validation_results,
-    terminal_output, edit_summary, session_summary, diagnosis, etc.)
+    terminal_output, edit_summary, diagnosis, etc.)
     and produces a natural language summary via inference.
 
     Context optional: files_changed, validation_results, terminal_output,
-        edit_summary, session_summary, diagnosis, bail_reason,
+        edit_summary, diagnosis, bail_reason,
         inference_response, write_action
     Params: flow_name (str), status (str)
     Publishes: directive_report
@@ -120,7 +120,6 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     validation_results = ctx.get("validation_results", {})
     terminal_output = ctx.get("terminal_output", "")
     edit_summary = ctx.get("edit_summary", "")
-    session_summary = ctx.get("session_summary", "")
     diagnosis = ctx.get("diagnosis", {})
     bail_reason = ctx.get("bail_reason", "")
     edit_failure = str(ctx.get("edit_failure") or ctx.get("subflow_error") or "")
@@ -133,8 +132,6 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         )
     if edit_summary:
         evidence_parts.append(f"Edit summary: {edit_summary}")
-    if session_summary:
-        evidence_parts.append(f"Session summary: {session_summary}")
     if bail_reason:
         evidence_parts.append(f"Bail reason: {bail_reason}")
     if diagnosis:

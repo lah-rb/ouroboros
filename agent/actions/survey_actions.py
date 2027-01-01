@@ -262,10 +262,12 @@ async def action_store_survey_acceptance(step_input: StepInput) -> StepOutput:
     return StepOutput(
         result={"grounded": grounded, "unarmed": len(unarmed)},
         observations="; ".join(observed) or "survey: no goal to derive for",
-        context_updates={
-            "survey_unarmed": unarmed,
-            "survey_failed_checks": failed_checks,
-        },
+        # Handed on once: the store after the repair derivation ends there.
+        context_updates=(
+            {"survey_unarmed": unarmed, "survey_failed_checks": failed_checks}
+            if step_input.publishes("survey_unarmed")
+            else {}
+        ),
     )
 
 

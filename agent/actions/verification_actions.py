@@ -102,7 +102,7 @@ _COVERAGE_TAIL = re.compile(
 )
 
 
-def _probe_claim_text(task: Any) -> tuple[str, bool]:
+def _probe_claim_text(task: Any) -> str:
     """Render a finding as a claim the probe can actually refute.
 
     An `untested:` finding claims COVERAGE — that a previous UX session
@@ -121,28 +121,25 @@ def _probe_claim_text(task: Any) -> tuple[str, bool]:
     So reframe it into the question the probe CAN answer — does the feature
     work? — which is sound because the probe run is itself the missing
     exercise: if the repro drives the feature and it works, the coverage gap
-    is closed at that moment and the finding is genuinely resolved.
-
-    Returns (claim_text, was_untested)."""
+    is closed at that moment and the finding is genuinely resolved."""
     text = _finding_text(task).strip()
     if not text.lower().startswith(_UNTESTED_PREFIX):
-        return text, False
+        return text
     feature = text[len(_UNTESTED_PREFIX) :].strip()
     subject = _COVERAGE_TAIL.sub("", feature).strip(" .,;:")
     if not subject:
         subject = feature.strip(" .,;:")
-    return f"{subject} does not work", True
+    return f"{subject} does not work"
 
 
 def _probe_keys(task: dict, launch: str, run_command: str) -> dict:
     """Context keys consumed by the run_probe and judge_finding steps."""
     repro = _usable_repro(task, launch, run_command)
-    claim, untested = _probe_claim_text(task)
+    claim = _probe_claim_text(task)
     return {
         "probe_commands": [launch] + repro,
         "probe_launch": launch,
         "probe_claim": claim,
-        "probe_untested": untested,
         "probe_expected": str(task.get("expected") or ""),
         "probe_repro_block": "\n".join(
             f"  {i}. {line}" for i, line in enumerate(repro, 1)

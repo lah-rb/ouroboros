@@ -141,7 +141,6 @@ async def action_research_decompose(step_input: StepInput) -> StepOutput:
     empty = {
         "research_summary": "",
         "research_sufficient": False,
-        "queries_run": [],
     }
     if not effects:
         return StepOutput(

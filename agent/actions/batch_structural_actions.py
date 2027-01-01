@@ -1386,7 +1386,7 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
     """Run per-file deterministic gates over the batch's written files.
 
     Context required: files_changed
-    Publishes: batch_check_results, validation_results, validation_output
+    Publishes: batch_check_results
 
     Code files run the env-config tiers (syntax required, import, lint —
     same machinery as serial file_ops, grouped per extension); data
@@ -1399,7 +1399,6 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
 
     per_file: dict[str, dict[str, Any]] = {}
     flat_results: list[dict[str, Any]] = []
-    output_lines: list[str] = []
 
     def _record(file_path: str, checks: list[dict], output: str) -> None:
         failed = [c["name"] for c in checks if not c.get("passed")]
@@ -1415,8 +1414,6 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
             "output": output,
         }
         flat_results.extend(checks)
-        if output:
-            output_lines.append(output)
 
     if not effects or not files:
         return StepOutput(
@@ -1424,8 +1421,6 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
             observations="No files or effects — nothing to check",
             context_updates={
                 "batch_check_results": {},
-                "validation_results": [],
-                "validation_output": "",
             },
         )
 
@@ -1567,14 +1562,16 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
     )
     passed_count = sum(1 for v in per_file.values() if v["passed"])
     return StepOutput(
-        result={"all_passed": all_passed, "any_syntax_failed": any_syntax_failed},
+        result={
+            "all_passed": all_passed,
+            "any_syntax_failed": any_syntax_failed,
+            "kinds_run": sorted({str(c["tier"]) for c in flat_results}),
+        },
         observations=(
             f"Batch checks: {passed_count}/{len(per_file)} files pass their gates"
         ),
         context_updates={
             "batch_check_results": per_file,
-            "validation_results": flat_results,
-            "validation_output": "\n".join(output_lines),
         },
     )
 

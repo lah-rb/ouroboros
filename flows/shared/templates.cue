@@ -184,11 +184,8 @@ _templates: {
 				{condition: "true", transition: "run_set_env"},
 			]
 		}
-		// NOT declared: `validation_commands`. The batch checks action reads
-		// the env config itself (batch_structural_actions.py:816) and builds a
-		// synthetic StepInput for it (:880) — the value never travels through
-		// flow context here. file_ops.run_checks is where it IS a real
-		// contract (file_ops.cue:464 -> :505).
+		// Not `validation_commands`: the batch checks read the whole env
+		// config themselves. Only file_ops' next step takes the commands.
 		publishes: []
 	}
 

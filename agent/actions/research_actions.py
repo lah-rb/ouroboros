@@ -66,8 +66,6 @@ async def action_build_and_query_repomap(step_input: StepInput) -> StepOutput:
             observations="No effects interface available",
             context_updates={
                 "repo_map_formatted": "",
-                "related_files": [],
-                "raw_results": "No effects interface — repo map unavailable.",
             },
         )
 
@@ -87,8 +85,6 @@ async def action_build_and_query_repomap(step_input: StepInput) -> StepOutput:
             observations="No matching files found for repo map",
             context_updates={
                 "repo_map_formatted": "(empty project)",
-                "related_files": [],
-                "raw_results": "No source files found in project.",
             },
         )
 
@@ -108,8 +104,6 @@ async def action_build_and_query_repomap(step_input: StepInput) -> StepOutput:
             observations="Could not read any files for repo map",
             context_updates={
                 "repo_map_formatted": "(no readable files)",
-                "related_files": [],
-                "raw_results": "Could not read any source files.",
             },
         )
 
@@ -165,14 +159,6 @@ async def action_build_and_query_repomap(step_input: StepInput) -> StepOutput:
         len(info.definitions) for info in repo_map.files.values() if info.definitions
     )
 
-    # Build raw_results for the research dispatcher synthesis
-    raw_text = f"Repository structure map ({len(file_contents)} files, {total_defs} definitions):\n\n"
-    raw_text += formatted
-    if unique_related:
-        raw_text += (
-            f"\n\nFiles most related to {focus_files}: {', '.join(unique_related)}"
-        )
-
     # Complete source-file index (the confabulation authority anchor). Unlike the
     # PageRank-/char-budgeted repo_map above (which DROPS lower-ranked files), this
     # lists EVERY source file that exists, so the decompose/diagnose prompts can
@@ -205,9 +191,11 @@ async def action_build_and_query_repomap(step_input: StepInput) -> StepOutput:
         f"{total_defs} definitions, {len(unique_related)} related files",
         context_updates={
             "repo_map_formatted": formatted,
-            "repo_file_index": index_str,
-            "related_files": unique_related,
-            "raw_results": raw_text,
+            **(
+                {"repo_file_index": index_str}
+                if step_input.publishes("repo_file_index")
+                else {}
+            ),
         },
     )
 
@@ -275,7 +263,6 @@ async def action_validate_cross_file_consistency(step_input: StepInput) -> StepO
             result={"issues_found": 0, "files_checked": 0},
             observations="No effects interface available",
             context_updates={
-                "cross_file_results": {"issues": [], "summary": "No effects"},
                 "cross_file_summary": "",
             },
         )
@@ -294,7 +281,6 @@ async def action_validate_cross_file_consistency(step_input: StepInput) -> StepO
             result={"issues_found": 0, "files_checked": 0},
             observations="No source files found",
             context_updates={
-                "cross_file_results": {"issues": [], "summary": "No files"},
                 "cross_file_summary": "",
             },
         )
@@ -313,7 +299,6 @@ async def action_validate_cross_file_consistency(step_input: StepInput) -> StepO
             result={"issues_found": 0, "files_checked": 0},
             observations="Could not read any files",
             context_updates={
-                "cross_file_results": {"issues": [], "summary": "No readable files"},
                 "cross_file_summary": "",
             },
         )
@@ -455,17 +440,13 @@ async def action_validate_cross_file_consistency(step_input: StepInput) -> StepO
     return StepOutput(
         result={
             "issues_found": len(issues),
+            "issues": issues,
             "warnings": len(warnings),
             "files_checked": len(file_contents),
         },
         observations=f"Cross-file validation: {len(file_contents)} files, "
         f"{len(issues)} issues ({len(warnings)} warnings)",
         context_updates={
-            "cross_file_results": {
-                "issues": issues,
-                "summary": summary_text,
-                "files_checked": len(file_contents),
-            },
             "cross_file_summary": summary_text,
         },
     )

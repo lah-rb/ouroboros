@@ -1190,12 +1190,8 @@ async def test_the_gate_reports_an_unreachable_room():
     assert entry["passed"] is False
     assert entry["checks_failed"] == ["graph_placement: world.yaml"]
     assert "grotto" in entry["output"] and "cannot be reached" in entry["output"]
-    [row] = [
-        c
-        for c in out.context_updates["validation_results"]
-        if c["name"] == "graph_placement: world.yaml"
-    ]
-    assert row["tier"] == "graph_placement" and row["required"] is True
+    [finding] = entry["findings"]
+    assert finding["kind"] == "graph_placement"
     assert out.result["all_passed"] is False
 
 
@@ -1211,12 +1207,8 @@ async def test_the_gate_reports_a_field_written_as_name_and_id():
     assert entry["passed"] is False
     assert entry["checks_failed"] == ["field_vocabulary: game.py"]
     assert "equipped_weapon" in entry["output"]
-    [row] = [
-        c
-        for c in out.context_updates["validation_results"]
-        if c["name"] == "field_vocabulary: game.py"
-    ]
-    assert row["tier"] == "field_vocabulary" and row["required"] is True
+    [finding] = entry["findings"]
+    assert finding["kind"] == "field_vocabulary"
 
 
 @pytest.mark.asyncio

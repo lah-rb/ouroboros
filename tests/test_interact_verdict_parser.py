@@ -190,7 +190,9 @@ def test_a_reply_cannot_write_any_key_the_flow_owns():
     result = _run_parse_evaluation({**planted, **_VERDICT, "parsed": False}, held)
 
     assert {k: result.context[k] for k in owned} == held
-    assert {k: result.context[k] for k in _VERDICT} == _VERDICT
+    # goal_met is only routed on, and stays in the result.
+    told = {k: v for k, v in _VERDICT.items() if k != "goal_met"}
+    assert {k: result.context[k] for k in told} == told
     assert result.status == "reconcile_acceptance"
 
 
