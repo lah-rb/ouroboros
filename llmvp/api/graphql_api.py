@@ -419,6 +419,11 @@ class HealthStatus:
     # was armed, and of them in the seat's first decode after the copy.
     checkpoint_draft_cuts: int = 0
     checkpoint_copy_cuts: int = 0
+    # A sliding-window model on full-size caches (inference/batched_engine.py,
+    # A WINDOW LOST UNDER A CUT): cuts that found the seat's window given away,
+    # each followed by a replay of its session, and flow prefixes not pinned
+    # for it. 0 on a bundle whose llama.cpp keeps the cells under swa_full.
+    window_losses: int = 0
     history_rollback_failures: int = 0
     history_raw_commits: int = 0
     # The reasoning head swap (2026-12-15, the backend's
@@ -1676,6 +1681,7 @@ class Query:
                     "checkpoint_drops",
                     "checkpoint_draft_cuts",
                     "checkpoint_copy_cuts",
+                    "window_losses",
                     "history_rollback_failures",
                     "history_raw_commits",
                     "reasoning_head_installs",

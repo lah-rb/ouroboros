@@ -56,6 +56,8 @@ model:
   # boundary (~pos 1809) and the next decode fails `llama_decode code -3`. This is
   # the root cause of the corruption that disabled flow_kv_cache; swa_full fixes
   # it. kv_unified bounds the extra SWA-KV cost on unified (Metal) memory.
+  # 2027-01-01: it makes that cache full-size and does not keep its cells;
+  # reference.yaml, model.swa_full, and health windowLosses.
   swa_full: true
   # OPT-IN per-flow static-prefix KV cache. Inert unless callers pass
   # static_prefix + flow_cache_key. (The 2026-06-16 "re-enabled" note that

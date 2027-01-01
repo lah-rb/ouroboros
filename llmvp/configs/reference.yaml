@@ -1811,6 +1811,11 @@ model:
   # inconsistent at the SWA window boundary and decode fails with code -3.
   # Costs extra SWA-layer KV. cache_strategy batched refuses it false; the
   # restricted profile ignores it (windowed_batched states it false).
+  # It SIZES that cache; llama.cpp still gives a cell there away once its
+  # sequence is a window past it (found 2027-01-01 on gpt-oss). A seat cut back
+  # below such cells is emptied and its session replays its context with the
+  # next turn: health windowLosses counts them, the log says "window lost".
+  # A bundle built from a tree with our patch keeps the cells, and has none.
   # Default: false
   swa_full: true
   # [O] Type: bool | null — how attention reads the unified cache when several

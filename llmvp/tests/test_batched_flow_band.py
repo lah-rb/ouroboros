@@ -58,6 +58,7 @@ def _engine(flow_slots=2):
     e._seat_rm = mod.BatchedEngine._seat_rm.__get__(e)
     e._persona_debt = mod.BatchedEngine._persona_debt.__get__(e)
     e._drop_checkpoint = mod.BatchedEngine._drop_checkpoint.__get__(e)
+    e._window_held = mod.BatchedEngine._window_held.__get__(e)
     e._capture_flow = mod.BatchedEngine._capture_flow.__get__(e)
     e.control = lambda fn: SimpleNamespace(result=lambda timeout=None: fn())
     e.install_flow_sync = mod.BatchedEngine.install_flow_sync.__get__(e)

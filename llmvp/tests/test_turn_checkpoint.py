@@ -1220,7 +1220,7 @@ def test_a_seat_whose_window_a_cut_finds_gone_is_marked_as_after_a_rebuild(cut, 
     assert t.seat.checkpoint is None
     assert not t.ctx.base[t.seat.seq] and not t.ctx.positions(t.seat.seq)
     (line,) = [r.getMessage() for r in caplog.records]
-    assert "window lost" in line and f"seq {t.seat.seq} " in line
+    assert "window lost" in line and f"seq {t.seat.seq}:" in line
     assert str(t.boundary) in line and "swa_full" in line and "20 tokens" in line
     assert t.eng.h_window_losses == t.eng.health()["window_losses"] == 1
     # captures = restores + restore failures + drops + armed
@@ -1249,11 +1249,14 @@ def test_a_cache_that_keeps_its_cells_is_asked_and_never_acted_on():
     assert t.eng.h_window_losses == 0 and t.eng.h_checkpoint_restores == 1
 
 
-def test_a_turn_that_stayed_inside_its_window_is_put_back_as_before():
-    """A cell less than a window behind is never given away: the last three tokens and the boundary's own window are there."""
-    t = LongTurn(wrote=1)
-    assert t.put_back() is True
-    assert t.window_held(t.boundary) and t.eng.h_window_losses == 0
+@pytest.mark.parametrize("wrote, lost", [(0, False), (1, True), (3, True)])
+def test_a_window_that_is_short_is_a_window_lost(wrote, lost):
+    """A seat that wrote n tokens past its boundary may have given away the n positions at the far edge of the boundary's window, and no more: the next row
+    would read a window short by those. A turn that wrote none has lost none."""
+    t = LongTurn(wrote=wrote)
+    assert t.put_back() is not lost
+    assert t.eng.h_window_losses == int(lost)
+    assert lost or t.window_held(t.boundary)
 
 
 @pytest.mark.parametrize("window, reads", [(4, 2), (0, 0)])

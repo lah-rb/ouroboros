@@ -389,7 +389,9 @@ class ModelConfig(_StrictSection):
     # next decode fails with `llama_decode code -3`. Costs extra SWA-layer KV
     # memory (every context is unified, one cell pool for all sequences, which
     # bounds the cost). Off by default (dense models don't need it;
-    # cache_strategy windowed_batched runs an SWA model without it).
+    # cache_strategy windowed_batched runs an SWA model without it). It sizes
+    # that cache and does not keep its cells: inference/batched_engine.py, A
+    # WINDOW LOST UNDER A CUT (2027-01-01).
     swa_full: bool = False
     # How attention reads the unified cache when several sequences write in one
     # pass (llama.cpp's "kv_rows"). None = llama.cpp's default: ONE ATTENTION

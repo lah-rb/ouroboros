@@ -95,7 +95,8 @@ its whole sequence where the model has recurrent state or the cache keeps a
 window stream per sequence, the window the boundary attends to on any other
 windowed cache (BatchedEngine._spare_from); and ``SeqSlot.rollback_to`` copies
 it back. On the full profile the checkpoint is a record only, and the rollback
-is the exact tail cut. A spare holds only cells its seat holds too, but for
+is the exact tail cut, checked on a model with window layers (A WINDOW LOST
+UNDER A CUT, below). A spare holds only cells its seat holds too, but for
 the window cells of a windowed cache the seat gives away during the turn (at
 most one window, which the spare's sequence id buys): every operation that
 takes the seat's cells drops the checkpoint, so the pool's accounting counts
@@ -135,6 +136,27 @@ turns on such a config. One order is refused: llama.cpp applies a ring cut
 only at the sequence's next decode, so a copy taken before it (a checkpoint
 at admission, checkpoint_at 0, right after a drafted step) would give the
 spare the state from before the cut (_checkpoint_refusal).
+
+A WINDOW LOST UNDER A CUT (2027-01-01; gpt-oss on the Mac: 5 of 23 head splices
+refused, and some 30 of 356 later turns served without the window before them).
+swa_full makes the window layers' cache as large as the full layers'. It does
+not make llama.cpp keep a cell there that its sequence has moved a window past:
+llama_kv_cache::find_slot reuses it, and apply_ubatch then takes every position
+of the sequence up to it. A seat loses nothing by that while it only grows. Cut
+back by n tokens, its window may be short by n positions at the far edge, and cut
+back by more than a window it may hold nothing below the cut in those layers.
+Nothing said so: an empty sequence passes llama.cpp's check of positions and
+ours. So the full profile asks the cache after every tail cut of a seat
+(_cut_held): the positions it reports for a sequence are the window layers'
+(llama_kv_cache_iswa::seq_pos_min / seq_pos_max). Where the window is short the
+seat is emptied and marked as a context rebuild marks it (LostCells), and its
+session replays its context with its next turn. A flow prefix is pinned only
+with its window (_capture_flow). A tree patched to keep the cells under swa_full
+answers every check with yes, at two reads a cut. Not asked: a step undone under
+pressure, of which nothing was written, and a draft's rejected rows
+(_rewind_seq). Those go back within the decode that wrote them, which gave away
+only cells behind the window of the row before it, but for a step of more than
+one micro-batch: there the window's far edge may be short by less than a block.
 
 MEMORY PROFILES (dev/caching/HYBRID.md §3-4, 2026-10-11), described by the
 backend in one CacheProfile handed to the constructor. The full profile
@@ -481,16 +503,19 @@ class OutputBridge:
 
 @dataclass(frozen=True)
 class LostCells:
-    """A context rebuild dropped every cell of a seat a session holds
-    (BatchedEngine.lose_cells): what the seat held then, for the session to
-    replay at its next turn (core/session_manager.py). ``tokens``: the id at
-    each position the seat had decoded, its head's ``static_len`` first; a
-    media row is MEDIA_SENTINEL, which no replay can rebuild. ``complete``
-    False: the seat's ids did not cover its positions."""
+    """The cells of a seat a session holds are gone, all of them: a context
+    rebuild dropped them (BatchedEngine.lose_cells), or the seat was emptied
+    because a cut left it without its window (_cut_held). What the seat held
+    then, for the session to replay at its next turn (core/session_manager.py).
+    ``tokens``: the id at each position the seat had decoded, its head's
+    ``static_len`` first; a media row is MEDIA_SENTINEL, which no replay can
+    rebuild. ``complete`` False: the seat's ids did not cover its positions.
+    ``why``: how they were lost, as the session's log line ends."""
 
     tokens: Tuple[int, ...]
     static_len: int
     complete: bool = True
+    why: str = "in a context rebuild"
 
     @property
     def history(self) -> List[int]:
@@ -509,7 +534,9 @@ class LostCells:
         """The record with every position from ``pos`` on taken back (a purge
         of a seat whose cells are gone)."""
         pos = max(0, int(pos))
-        return LostCells(self.tokens[:pos], min(self.static_len, pos), self.complete)
+        return dataclasses.replace(
+            self, tokens=self.tokens[:pos], static_len=min(self.static_len, pos)
+        )
 
 
 @dataclass(frozen=True)
@@ -622,9 +649,10 @@ class SeqSlot:
     media_gaps: Tuple[MediaGap, ...] = ()
     pinned: bool = False  # held by a session between turns
     # Set when a context rebuild dropped the cells of this seat while a
-    # session held it (lose_cells): what it held, for the session's next turn
-    # to replay. Cleared when the seat gets a head again (prepare_seat) or is
-    # released (clear_seat).
+    # session held it (lose_cells), or a cut left it without its window
+    # (_cut_held): what it held, for the session's next turn to replay.
+    # Cleared when the seat gets a head again (prepare_seat) or is released
+    # (clear_seat).
     cells_lost: Optional[LostCells] = None
     # This seat's spare sequence (SeqMap.spare_seqs), set where the seats are
     # made; None when the context has no spare band.
@@ -768,7 +796,9 @@ class SeqSlot:
           False.
         - Full profile: needs a checkpoint at or below ``pos``, and ``pos``
           no further than the seat's position. The seat is cut back to
-          ``pos`` with the exact tail cut purge_to uses.
+          ``pos`` with the exact tail cut purge_to uses. Where the window
+          layers no longer hold what the next row attends to, the seat is
+          emptied and marked (``cells_lost``), and it returns False.
 
         With no such checkpoint, or with a stream still live or queued on
         the seat, it returns False and the seat is untouched.
@@ -1067,8 +1097,10 @@ class CacheProfile:
     cut verified. ``recurrent``: the model carries recurrent state (a draft's
     rejected rows can be cut only inside its rollback ring). ``swa_window``:
     the sliding window of windowed caches (swa_full off), else 0 (the rewind
-    checks a cut against it). ``rs_ring``: the recurrent-state snapshots a
-    sequence the context granted (n_rs_seq), 0 = none. ``seq_streams``: the
+    checks a cut against it). ``full_window``: the full profile's, the window
+    of a model whose window layers have a full-size cache (swa_full), else 0
+    (module doc, A WINDOW LOST UNDER A CUT). ``rs_ring``: the recurrent-state
+    snapshots a sequence the context granted (n_rs_seq), 0 = none. ``seq_streams``: the
     cache keeps a window stream per sequence (llama.cpp's dsv4 cache): a copy
     between two sequences is of the whole sequence, into cells of the
     destination's own, and nothing below a sequence's last position can be
@@ -1077,6 +1109,7 @@ class CacheProfile:
     restricted: bool = False
     recurrent: bool = False
     swa_window: int = 0
+    full_window: int = 0
     rs_ring: int = 0
     seq_streams: bool = False
 
@@ -1320,6 +1353,9 @@ class BatchedEngine:
         self.h_checkpoint_restores = 0
         self.h_checkpoint_restore_failures = 0
         self.h_checkpoint_drops = 0
+        # cuts on the full profile that found the seat's window gone, and flow
+        # prefixes not pinned for the same reason (_cut_held, _capture_flow)
+        self.h_window_losses = 0
         # heads READ onto a sequence (_head_onto, an unpinned head): each is
         # a decode of the head's tokens inside a control op
         self.h_head_reads = 0
@@ -3412,6 +3448,24 @@ class BatchedEngine:
         # persona-head length while the full prompt sat decoded above it).
         if int(s.n_past or 0) < plen:
             return  # stream never reached the head boundary — nothing sound to pin
+        if not self._window_held(s.slot.seq, plen):
+            # What the stream wrote past the prefix let the window layers give
+            # the prefix's last cells away: every hit would start on the short
+            # copy.
+            self.h_window_losses += 1
+            logger.warning(
+                "🪟 window lost under flow %r: seq %d wrote %d tokens past the "
+                "prefix's end at %d and its window layers no longer hold the "
+                "window before it (swa_full does not keep it: llama.cpp gives "
+                "the cells away) -- not pinned, the flow's next use builds it "
+                "again (window loss #%d)",
+                key,
+                s.slot.seq,
+                int(s.n_past) - plen,
+                plen,
+                self.h_window_losses,
+            )
+            return
         used = {p.seq for p in self._flow_pins.values()}
         free = [q for q in band if q not in used]
         if not free:
@@ -3967,8 +4021,9 @@ class BatchedEngine:
         """SeqSlot.purge_to's body (DECODE THREAD). A seat whose cells a
         rebuild dropped (cells_lost): its record is cut at pos instead, so the
         replay leaves the purged span out. Full profile: tail rm (a turn
-        checkpoint above pos goes with the cells). Hybrid: nothing above pos
-        -> nothing to do; back to the persona head -> clear + re-fork it
+        checkpoint above pos goes with the cells), and the seat is marked as
+        after a rebuild where its window is gone (_cut_held). Hybrid: nothing
+        above pos -> nothing to do; back to the persona head -> clear + re-fork it
         (whole-seq ops); to the seat's turn checkpoint -> restore it
         (_rollback_seat, which scrubs if the restore does not verify);
         anywhere else -> scrub, and the owner's refresh flag sends it to
@@ -3987,6 +4042,7 @@ class BatchedEngine:
                 return
             del slot.input_ids[pos:]
             slot.n_tokens = pos
+            self._cut_held(slot)
             return
         if pos >= int(slot.n_tokens):
             return
@@ -3999,6 +4055,75 @@ class BatchedEngine:
             self._rollback_seat(slot, pos)
             return
         self._scrub_seat(slot, f"purge to {pos} has no recurrent state to return to")
+
+    # -- a window lost under a cut (module doc) ----------------------------------
+
+    def _window_held(self, seq: int, pos: int, end: Optional[int] = None) -> bool:
+        """Whether the window layers still hold every position of ``seq`` that
+        a row at ``pos`` attends to: [pos - window + 1, pos). FULL PROFILE,
+        DECODE THREAD. True without a look where the model has no window layers
+        (CacheProfile.full_window 0). ``end``: where the sequence ends with
+        positions [0, pos) held (SeqSlot.kv_end; pos - 1 unless given).
+
+        What is read is the window layers' own answer: with two caches,
+        llama.cpp reports a sequence's first and last position from the window
+        layers' (llama_kv_cache_iswa::seq_pos_min / seq_pos_max), and
+        apply_ubatch leaves no hole between them (_rewind_seq's note). Two
+        reads of a sorted set's ends."""
+        window = int(self.profile.full_window)
+        if window <= 0 or int(pos) <= 0:
+            return True
+        ctx = self._llama._ctx
+        end = int(pos) - 1 if end is None else int(end)
+        if int(ctx.memory_seq_pos_max(int(seq))) < end:
+            return False
+        return int(ctx.memory_seq_pos_min(int(seq))) <= max(0, end + 2 - window)
+
+    def _cut_held(self, slot: SeqSlot) -> bool:
+        """After a tail cut of a seat on the full profile, its record cut with
+        it: whether the seat still holds the window its next row attends to
+        (_window_held). DECODE THREAD.
+
+        Where it does not, the seat is never served on. One cut back to its
+        head gets the head again (nothing above it is left to replay): True.
+        Any other is emptied in every layer and marked ``cells_lost`` with what
+        it held, as a context rebuild marks it (lose_cells), its reasoning line
+        kept: the session forks its head again and replays its context with its
+        next turn (core/session_manager.py _take_back_lost_cells). False."""
+        pos = int(slot.n_tokens)
+        if self._window_held(slot.seq, pos, slot.kv_end(pos)):
+            return True
+        self.h_window_losses += 1
+        head = self._installed_head(slot)
+        bare = head is not None and pos == head.n_tokens == int(slot.static_len)
+        logger.warning(
+            "🪟 window lost on seq %d: cut back to %d, its window layers no "
+            "longer hold the window of %d before it (swa_full does not keep "
+            "it: llama.cpp gives the cells away) -- %s (window loss #%d)",
+            slot.seq,
+            pos,
+            int(self.profile.full_window),
+            (
+                "its head is forked again"
+                if bare
+                else "seat emptied, its session replays "
+                f"{pos - int(slot.static_len)} tokens with its next turn"
+            ),
+            self.h_window_losses,
+        )
+        if bare:
+            self._install_head(slot, head)
+            return True
+        lost = LostCells(
+            tokens=tuple(int(t) for t in slot.input_ids[:pos]),
+            static_len=int(slot.static_len),
+            complete=len(slot.input_ids) >= pos,
+            why="under a cut (its window layers had given the window away)",
+        )
+        self.empty_seat(slot)
+        slot.static_len = 0
+        slot.cells_lost = lost
+        return False
 
     # -- turn checkpoints (module doc, TURN CHECKPOINTS) -------------------------
 
@@ -4103,6 +4228,9 @@ class BatchedEngine:
             else:
                 del slot.input_ids[pos:]
                 slot.n_tokens = int(pos)
+                if not self._cut_held(slot):
+                    self.h_checkpoint_restore_failures += 1
+                    return False
             self.h_checkpoint_restores += 1
             return True
         if int(ck.pos) != int(pos):
@@ -4447,6 +4575,7 @@ class BatchedEngine:
             "checkpoint_drops": self.h_checkpoint_drops,
             "checkpoint_draft_cuts": self.h_checkpoint_draft_cuts,
             "checkpoint_copy_cuts": self.h_checkpoint_copy_cuts,
+            "window_losses": self.h_window_losses,
             "recurrent_state": self.profile.recurrent,
             "swa_window": int(self.profile.swa_window),
             "rollback_ring": int(self.profile.rs_ring),

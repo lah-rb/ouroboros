@@ -729,6 +729,14 @@ class SessionManager:
                         else session.replay_at
                     ),
                 )
+                if instance.cells_lost is not None:
+                    # A cut the last turn's put-back left to this one found the
+                    # seat's window gone: the record is merged now.
+                    await self._take_back_lost_cells(
+                        session_id, session, instance, resident
+                    )
+                    replaying = self._replay_pending(session)
+                    replay_history = list(session.token_history)
             swap = bool(getattr(self._backend, "_reasoning_head_swap", False))
             if resident:
                 if swap:
@@ -1400,15 +1408,24 @@ class SessionManager:
                 session_id,
                 boundary,
                 self.h_history_rollback_failures,
-                "cuts the seat back first" if resident else "replays it",
+                (
+                    "replays it"
+                    if not resident
+                    else (
+                        "replays its context"
+                        if instance.cells_lost is not None
+                        else "cuts the seat back first"
+                    )
+                ),
             )
 
     async def _take_back_lost_cells(
         self, session_id: str, session: SessionState, instance: Any, resident: bool
     ) -> None:
         """A context rebuild (a proactive refresh, a latch heal) dropped every
-        cell of this session's seat: its ``cells_lost`` mark
-        (BatchedEngine.lose_cells) holds what the seat held. A resident
+        cell of this session's seat, or the seat was emptied because a cut left
+        it without its window: its ``cells_lost`` mark (BatchedEngine.lose_cells,
+        _cut_held) holds what the seat held. A resident
         session gets its head back from the re-pinned heads, and what the seat
         held above the head becomes its replay record (``token_history`` +
         ``kv_dirty``, as a cold snapshot fork leaves it): the turn prefills it
@@ -1439,9 +1456,10 @@ class SessionManager:
         session.replay_at = None
         session.kv_dirty = bool(session.token_history)
         log.warning(
-            "🧼 Session %s: its seat's cells were lost in a context rebuild — "
+            "🧼 Session %s: its seat's cells were lost %s — "
             "head re-forked, replaying %d tokens with this turn",
             session_id,
+            lost.why,
             len(session.token_history),
         )
 
@@ -1896,9 +1914,15 @@ class SessionManager:
         s-rollback §4.4 step 6): the seat is cut back to replay_at, then the
         record is decoded onto it, each a control op on the engine's thread.
         The caller holds the generation guard. Q13: the decode stalls the
-        other seats for the record's length."""
+        other seats for the record's length. RuntimeError where the cut finds
+        the seat's window gone: the next turn replays, as after a rebuild."""
         instance = session.instance
         await run_in_threadpool(instance.purge_to, session.replay_at)
+        if instance.cells_lost is not None:
+            raise RuntimeError(
+                "the session's seat does not hold its context (its cells were lost "
+                f"{instance.cells_lost.why}) — snapshot it after its next turn"
+            )
         record = list(session.token_history)
         if record:
             engine = instance._engine_ref

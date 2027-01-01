@@ -79,6 +79,7 @@ CHECKPOINT_HEALTH = (
     "checkpoint_drops",
     "checkpoint_draft_cuts",
     "checkpoint_copy_cuts",
+    "window_losses",
 )
 
 
@@ -382,6 +383,7 @@ class LlamaCppBackend:
         # Hybrid/recurrent model support
         self._is_hybrid = False
         self._swa_window = 0  # windowed sliding-window caches (initialize)
+        self._full_window = 0  # the full profile's full-size ones (initialize)
         # (The M8 save_state-blob flow cache — self._flow_states — was deleted
         # 2026-07-30; the seq-ops mechanisms below are the only flow caches.)
         # Resident in-context sequence cache (asked for by cache_strategy batched,
@@ -1928,6 +1930,7 @@ class LlamaCppBackend:
             restricted=self.config.restricted_profile,
             recurrent=bool(self._is_hybrid),
             swa_window=self._swa_window,
+            full_window=self._full_window,
             rs_ring=ring,
             seq_streams=self._per_seq_window_streams(),
         )
@@ -3065,7 +3068,8 @@ class LlamaCppBackend:
             + whole seq_cp of the pinned head (BatchedEngine.splice_head_sync;
             validated 2026-06: alternating spike + 54-min corewars full-agent
             run, 237 swaps, 0 corruption, 0.62 ms/swap). The body is the old
-            head's: stale.
+            head's: stale. A seat that holds its head alone takes the new one
+            whole, and is counted so.
           * restricted profile (a hybrid, 2026-12-15): the STALE-BODY splice
             (BatchedEngine.splice_stale_body_sync; inference/batched_engine.py
             HEAD SWAP ON THE RESTRICTED PROFILE): [new head][body], the body's
@@ -3109,8 +3113,14 @@ class LlamaCppBackend:
         if self._engine.profile.restricted:
             done = self._engine.splice_stale_body_sync(inst, head)
         else:
-            spliced = self._engine.splice_head_sync(inst, head)
-            done = HeadSplice.SPLICED if spliced else HeadSplice.UNEQUAL
+            # A seat that holds its head alone has no body to keep: its session
+            # replays its context with this turn (its cells were lost), or was
+            # rewound to nothing.
+            bare = int(inst.n_tokens) <= int(inst.static_len)
+            if not self._engine.splice_head_sync(inst, head):
+                done = HeadSplice.UNEQUAL
+            else:
+                done = HeadSplice.INSTALLED if bare else HeadSplice.SPLICED
         if done is HeadSplice.UNEQUAL:
             self._keep_head(inst, point, HeadKept.UNEQUAL_LENGTH, unequal)
             return False
@@ -3574,6 +3584,11 @@ class LlamaCppBackend:
         self._swa_window = (
             n_swa if n_swa > 0 and not bool(self.config.model.swa_full) else 0
         )
+        # The full profile runs such a model with a FULL-SIZE cache for its
+        # window layers. llama.cpp gives their cells away all the same, so the
+        # engine checks the window under every cut of a seat (CacheProfile.
+        # full_window; 2027-01-01). A hybrid is put back from a whole copy.
+        self._full_window = 0 if restricted else n_swa
         if restricted and not (self._is_hybrid or self._swa_window > 0):
             raise RuntimeError(
                 f"cache_strategy {self.config.cache_strategy} names the "

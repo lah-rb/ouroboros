@@ -1252,6 +1252,7 @@ CHECKPOINT_HEALTH = (
     "checkpointDrops",
     "checkpointDraftCuts",
     "checkpointCopyCuts",
+    "windowLosses",
     "historyRollbackFailures",
     "historyRawCommits",
 )
