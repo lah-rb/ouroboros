@@ -59,10 +59,20 @@ model:
   # turns — which broke the one-object menu contract). Enable thinking so the
   # <think> span is captured/stripped and the answer parses cleanly.
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
-  # canon: always-on thinking model — always think, never adapt (operator)
+  # canon until 2026-12-31: always-on thinking model — always think, never adapt (operator, 2026-08-03; `thinking: "on"`).
+  # LIFTED THAT DAY by the operator, asked whether the rule stands: "Yes, these configs are even older so it was a
+  # compromise not a desire. They will likely need padding as well". So the request's effort is served: 0 to 49 no
+  # thinking (the template's pre-closed block), 50 to 100 and a request without an effort thinking, as before.
+  # NO PADDING AND NO HEAD SWAP ARE NEEDED: this template has no depth line, so every effort has ONE head (the load
+  # refuses the swap here) and each turn's own prompt opens or closes the thought, in a session too, under the body
+  # as it stands.
+  # THE OLD OBSERVATION ABOVE, that thinking cannot be suppressed and bled into the answer, was made on the chatml
+  # format, whose "off" wrote a bare assistant turn; the template's own closed block came with formats/qwen.yaml on
+  # 2026-08-03. It has not been tried again on this model: ask at 0 first.
+  # NOT BOOTED YET so: what this file records was measured with every turn thinking.
   thinking_available: true
-  thinking: "on"
-  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen's top, what "on" served before
+  thinking: "per_request"
+  default_effort: 100  # a request without an effort: thinking, what every request was served until 2026-12-31
   # EARLIER REASONING DROPPED — the template's own history shape (step 3c;
   # formats/qwen.yaml thinking.history: drop). The qwen3.6
   # assistant-history branch renders reasoning only for turns AFTER the last

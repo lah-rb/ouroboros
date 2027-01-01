@@ -113,7 +113,9 @@ generation:
   streaming_default: true
 
 knowledge:
-  tokens_bin: "./data/gpt-oss-120b-a5.tokens.bin"
+  # Its own since 2026-12-31: it rests at medium and the configs it shared the file with rest at low, and the file is
+  # rebuilt by file times, not by what the head says (catalog rule R7).
+  tokens_bin: "./data/gpt-oss-120b-a5-medium.tokens.bin"
   token_limit: 32768
 
 resources:

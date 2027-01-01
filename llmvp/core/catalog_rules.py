@@ -43,6 +43,7 @@ class Rule(Enum):
     R4 = "R4"
     R5 = "R5"
     R6 = "R6"
+    R7 = "R7"
 
 
 #: The operator's ruling R1 enforces (2026-12-20), quoted in reference.yaml at generation.max_tokens_default.
@@ -77,6 +78,12 @@ RULE_RECORDS = {
         "a config that accepts an attention error (model.attention_error_accepted) states it in its own file: it is "
         "just above what was measured at that config's window (the coordinating agent's decision, 2026-12-25, not the "
         "operator's; reference.yaml C3)",
+    ),
+    Rule.R7: (
+        "a head cache holds one head",
+        "two configs on one knowledge.tokens_bin render the same head into it: the file is rebuilt by file times, not "
+        "by what the head says, so the one that did not write it loads the other's without a word (glm-5.3-flash, "
+        "2026-12-07; approved by the operator, 2026-12-31; reference.yaml, knowledge.tokens_bin)",
     ),
 }
 
@@ -784,6 +791,58 @@ def _r6_accepted_error(
     ]
 
 
+# ── R7: a head cache holds one head ──────────────────────────────────────────
+
+
+def _heads(cfg: C.Config) -> list[tuple[str, dict]]:
+    """Each head cache the config may write, and everything the config says about the head in it (what
+    preprocessing/builder.py reads). Two models of one family are taken for one vocabulary: the same file lies at
+    another path on another machine, and the cache's own header refuses another vocabulary's size.
+    """
+    from formats.effort import resolve_effort
+    from formats.registry import load_schema
+
+    m = cfg.model
+    said = {
+        "template": m.family,
+        "resting effort": resolve_effort(load_schema(m.family), None, model_cfg=m).line,
+        "padding": m.reasoning_head_padding,
+        "BOS": m.template_bos,
+        "tools": str(cfg.prompt.tools_file),
+        "images": (cfg.knowledge.images, cfg.knowledge.image_max_tokens),
+    }
+    files = {"default": (cfg.prompt.persona_file, cfg.knowledge.tokens_bin)}
+    files |= {n: (p.persona_file, p.tokens_bin) for n, p in cfg.personas.items()}
+    return [
+        (str(cache), {**said, "persona": str(persona)})
+        for persona, cache in files.values()
+    ]
+
+
+def _r7_one_head(configs: list[tuple[str, C.Config]]) -> list[Finding]:
+    """A config whose head is not that of the first config, in catalog order, on the same cache."""
+    title, record = RULE_RECORDS[Rule.R7]
+    first: dict[str, tuple[str, dict]] = {}
+    findings = []
+    for rel, cfg in configs:
+        for cache, said in _heads(cfg):
+            other, theirs = first.setdefault(cache, (rel, said))
+            differ = [k for k in said if said[k] != theirs[k]]
+            if not differ:
+                continue
+            findings.append(
+                Finding(
+                    Rule.R7,
+                    rel,
+                    "knowledge.tokens_bin",
+                    ("knowledge.tokens_bin",),
+                    f"R7 ({title}): shares {cache} with {other}, whose head differs ({', '.join(differ)}). Give it a file "
+                    f"of its own. Record: {record}",
+                )
+            )
+    return findings
+
+
 # ── the catalog ──────────────────────────────────────────────────────────────
 
 
@@ -794,6 +853,7 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
     base = Path(root or C.CONFIGS_DIR).resolve()
     findings: list[Finding] = []
     streamed: list[tuple[str, C.Config]] = []
+    local: list[tuple[str, C.Config]] = []
     for path in live_configs(base):
         rel = path.relative_to(base).as_posix()
         try:
@@ -812,9 +872,11 @@ def check_catalog(root: Optional[Path] = None) -> list[Finding]:
         findings += _r4_streamed(cfg, raw, rel)
         findings += _r5_split(cfg, chain, rel)
         findings += _r6_accepted_error(cfg, chain, rel)
+        local.append((rel, cfg))
         if cfg.model.moe_stream:
             streamed.append((rel, cfg))
     findings += _r4_packs(streamed)
+    findings += _r7_one_head(local)
     return findings
 
 
@@ -844,7 +906,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         description=(
             "Check every live config (archive/ exempt) against the catalog rules: R1, the output default "
             "is the window; R2, stream settings survive a variant; R4, the streamed-model checklist; R5, the "
-            "split-model checklist; R6, an accepted attention error is each config's own. Exits 1 when a rule is broken."
+            "split-model checklist; R6, an accepted attention error is each config's own; R7, a head cache holds one head. "
+            "Exits 1 when a rule is broken."
         )
     )
     ap.add_argument(

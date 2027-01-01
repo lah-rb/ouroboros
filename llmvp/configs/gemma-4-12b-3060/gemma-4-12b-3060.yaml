@@ -37,6 +37,9 @@
 # padded head with the thought channel pre-closed (thinking off), as the
 # resting head did before. (default_effort 10, thinking_mode: low until
 # 2026-12-04, resolves to the same 0 point.)
+# THAT ONE LEVEL IS MEANT: the head never carries <|think|>, so a request at 50 or more opens an empty thought here
+# whatever it asks. The operator, 2026-12-31, when the other configs were made to follow the request: "gemma-4-12b-3060
+# is correct for how it is used in the scraper flow".
 #
 # Launch on the box: systemd user unit llmvp.service (the cuBLAS
 # LD_LIBRARY_PATH convention is in the unit). Weights are not in git:

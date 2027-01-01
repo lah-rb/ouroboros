@@ -1,3 +1,7 @@
+# ── ARCHIVED 2026-12-31 ── the operator, of the thinking-off configs: "While no think configs are useful for maximizing
+# economy, I don't think they are currently used any where. Go ahead and archive". Nothing in the repository named it, and
+# gemma-4-31b gives the same to a request at effort 0. It was the fixed-off arm of the gemma thinking A/B of 2026-07-24.
+#
 # NON-THINKING VARIANT (2026-07-24 night runs): gemma-4 default no-think
 # mode — thinking:false prefills the CLOSED thought channel every turn
 # (structurally forecloses reasoning; see base config's comment). The
