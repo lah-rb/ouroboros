@@ -8,6 +8,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -123,3 +126,81 @@ def test_the_tables_price_each_tail_at_a_speed(reach, tmp_path, monkeypatch, cap
     d = json.loads(out.read_text())
     assert d["time_constants"]["max"] == pytest.approx(10000, rel=1e-3)
     assert [t["tokens"] for t in d["tails"]][:2] == [512, 2048]
+
+
+# ── the decay a session's tokens really apply (gate_reader.cpp) ───────
+
+
+def _gates_file(path, rates, betas, tokens, blocks=(0, 2)):
+    """gate_reader.cpp's file: a bin of ``reach.BIN`` tokens a row."""
+    rates, betas = np.asarray(rates, np.float32), np.asarray(betas, np.float32)
+    head = [0x45544147, tokens, 256, len(blocks), rates.shape[2], betas.shape[2]]
+    with open(path, "wb") as f:
+        np.array(head + list(blocks), np.int32).tofile(f)
+        rates.tofile(f)
+        betas.tofile(f)
+    return path
+
+
+def test_a_session_s_tail_is_the_product_of_its_last_tokens_decays(reach, tmp_path):
+    """Rates are summed in bins of 256 tokens; a tail is its last bins, and the last, part-filled one is weighed by its tokens."""
+    tokens = 256 * 3 + 100
+    rates = np.zeros((4, 2, 1))
+    rates[:, 0, 0] = [
+        256 * 0.01,
+        0,
+        0,
+        100 * 0.01,
+    ]  # blocks 0: all its loss in the first and the last bin
+    rates[:, 1, 0] = [256 * 0.001] * 3 + [100 * 0.001]
+    g = reach.read_gates(_gates_file(tmp_path / "g", rates, rates * 0, tokens))
+    assert g.blocks == [0, 2] and g.tokens == tokens
+    left = reach.left_by(g, 100)
+    assert left.ravel() == pytest.approx(np.exp([-1.0, -0.1]), rel=1e-5)
+    left = reach.left_by(g, 356)  # one bin more: the block without loss there keeps all
+    assert left.ravel() == pytest.approx(np.exp([-1.0, -0.356]), rel=1e-5)
+    assert g.mean.ravel() == pytest.approx([3.56 / tokens, 0.001], rel=1e-5)
+
+
+BUNDLE = os.environ.get("OURO_LLAMA_TAIL_TEST_BUNDLE", "kimi-tail-copy-cpu")
+
+
+def _tree():
+    """(the tree, its test-llama-archs, the bundle's libraries), or None."""
+    from ouro_llama._lib import OuroError, resolve_bundle
+
+    try:
+        bundle = resolve_bundle(BUNDLE)
+        tree = Path(json.loads((bundle / "manifest.json").read_text())["tree"])
+    except (OuroError, OSError, KeyError, ValueError):
+        return None
+    tools = sorted(tree.glob("build*/bin/test-llama-archs"))
+    ready = tools and shutil.which("g++") and (tree / "include/llama.h").is_file()
+    return (tree, tools[0], bundle / "lib") if ready else None
+
+
+@pytest.mark.skipif(_tree() is None, reason="needs the bundle, its tree and g++")
+def test_the_reader_reads_the_gate_the_recurrence_is_written_with(reach, tmp_path):
+    """On a tiny random model the first block's gate is worked here from the file: the token's embedding, the norm, alpha, softplus, ssm_a."""
+    tree, tool, lib = _tree()
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="4")
+    subprocess.run([tool, "-a", "qwen35", "-s", "1", "-o", tmp_path], env=env, check=True, capture_output=True, timeout=300)  # fmt: skip
+    (model,) = tmp_path.glob("*.gguf")
+    made = reach.build_reader(tree, lib, tmp_path / "gate_reader")
+    ids = np.random.default_rng(1).integers(1, 100, 700).astype(np.int32)
+    ids.tofile(tmp_path / "ids")
+    subprocess.run([made, "--model", model, "--tokens", tmp_path / "ids", "--out", tmp_path / "g", "--ub", "256", "--ngl", "0"],
+                   env=env, check=True, capture_output=True, timeout=300)  # fmt: skip
+    g = reach.read_gates(tmp_path / "g")
+    f = reach.File(str(model))
+    assert g.tokens == 700 and g.blocks == reach.prior(str(model)).blocks
+    b = g.blocks[0]
+    assert b == 0  # its input is the embedding
+    x = f.read("token_embd.weight")[ids]
+    eps = f.kv["qwen35.attention.layer_norm_rms_epsilon"]
+    x = x / np.sqrt((x * x).mean(1, keepdims=True) + eps) * f.read("blk.0.attn_norm.weight").ravel()  # fmt: skip
+    lost = -f.read("blk.0.ssm_a").ravel() * np.logaddexp(0, x @ f.read("blk.0.ssm_alpha.weight").T + f.read("blk.0.ssm_dt.bias").ravel())  # fmt: skip
+    assert g.sums[:, 0].sum(0) == pytest.approx(lost.sum(0), rel=1e-4)
+    assert g.sums[0, 0] == pytest.approx(lost[:256].sum(0), rel=1e-4)
+    assert reach.left_by(g, 700 - 512)[0] == pytest.approx(np.exp(-lost[512:].sum(0)), rel=1e-3)  # fmt: skip
+    assert (0 < g.beta).all() and (g.beta < 1).all()

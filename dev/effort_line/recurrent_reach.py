@@ -2,7 +2,9 @@
 """How far back a recurrent layer's state reaches, by the decay gates a model file carries (2026-12-31)
 
     recurrent_reach.py prior MODEL.gguf [--tails 512,2048,8192,16384] [--read-tps 1200] [--json OUT]       reads a few small tensors; loads no model
-    recurrent_reach.py gates FILE [--prior MODEL.gguf] [--tails ...] [--read-tps ...]                       what gate_reader.cpp read along a real session
+    recurrent_reach.py build BUNDLE_DIR --out gate_reader                     gate_reader.cpp, against a bundle and its tree
+    recurrent_reach.py ids RECORD.npz --out IDS                               a stored session's tokens, for it
+    recurrent_reach.py gates FILE [--prior MODEL.gguf] [--tails ...]          what gate_reader read along that session
 
 THE QUESTION. To put another thinking level under a session, the last N tokens can be read again behind the new head's recurrent state (splice_parts.py,
 tail:N). What the recurrent layers then lack is everything older than N. The operator (2026-12-31): "is it possible to estimate the gate decay from the info
@@ -36,6 +38,7 @@ import argparse
 import json
 import math
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple, Optional, Sequence
@@ -183,6 +186,84 @@ def say(title: str, d: dict) -> None:
         print(f"  {tokens(r['tokens']):>9} {took:>9} {100 * r['older']:>18.2f} % {100 * r['holding']:>22.2f} %   {r['what']}")  # fmt: skip
 
 
+# ── the decay a session's tokens really applied ──────────────────────────────
+
+MAGIC = 0x45544147  # gate_reader.cpp's file
+
+
+class Gates(NamedTuple):
+    tokens: int
+    bin: int
+    blocks: list
+    sums: np.ndarray  # [bins][blocks][gates]: -g summed over a bin's tokens
+    beta: np.ndarray  # [blocks][heads]: the mean share a token erases along its own key
+
+    @property
+    def mean(self) -> np.ndarray:
+        return self.sums.sum(0) / self.tokens
+
+
+def read_gates(path) -> Gates:
+    raw = np.fromfile(path, np.int32)
+    magic, n, width, blocks, gates, betas = (int(x) for x in raw[:6])
+    bins, at = -(-n // width), 6 + blocks
+    a, b = bins * blocks * gates, bins * blocks * betas
+    if magic != MAGIC or len(raw) != at + a + b:
+        raise SystemExit(f"{path}: not gate_reader's file, or cut short")
+    x = raw[at:].view(np.float32).astype(np.float64)
+    beta = x[a:].reshape(bins, blocks, betas).sum(0) / n
+    return Gates(n, width, [int(v) for v in raw[6:at]], x[:a].reshape(bins, blocks, gates), beta)  # fmt: skip
+
+
+def left_by(g: Gates, tail: int) -> np.ndarray:
+    """[blocks][gates]: the share of a state older than the last ``tail`` tokens that their gates left. Whole bins from the end; of a bin the tail begins in,
+    its share of that bin's loss."""
+    lost, rest = np.zeros(g.sums.shape[1:]), min(tail, g.tokens)
+    for i in range(len(g.sums) - 1, -1, -1):
+        size = min(g.bin, g.tokens - i * g.bin)
+        took = min(rest, size)
+        lost += g.sums[i] * took / size
+        rest -= took
+        if not rest:
+            break
+    return np.exp(-lost)
+
+
+def build_reader(tree: Path, lib: Path, out: Path) -> Path:
+    """gate_reader.cpp against a bundle's libraries and the headers of the tree it was built from."""
+    source = Path(__file__).with_name("gate_reader.cpp")
+    inc = [f"-I{tree / 'include'}", f"-I{tree / 'ggml/include'}"]
+    libs = [f"-L{lib}", "-lllama", "-lggml", "-lggml-base", f"-Wl,-rpath,{lib}", f"-Wl,-rpath-link,{lib}"]  # fmt: skip
+    subprocess.run(["g++", "-std=c++17", "-O2", "-Wno-deprecated-declarations", *inc, str(source), *libs, "-o", str(out)], check=True)  # fmt: skip
+    return out
+
+
+def show_gates(a) -> None:
+    g = read_gates(a.file)
+    print(f"{a.file.name}: {g.tokens:,} tokens, {g.sums[0].size:,} gates in {len(g.blocks)} blocks")  # fmt: skip
+    say("THE SESSION'S OWN GATES: each at its mean rate over the whole text", summary(g.mean, a.tails, a.read_tps))  # fmt: skip
+    print(f"\n  THE LAST TOKENS, as they were: what their gates left of what is older\n  {'tail':>9} {'mean':>9} {'gates still holding 1 %':>24}")  # fmt: skip
+    for n in a.tails:
+        left = left_by(g, n)
+        print(f"  {n:>9,} {100 * left.mean():>7.2f} % {100 * (left >= GONE).mean():>22.2f} %")  # fmt: skip
+    print(f"  a token erases {100 * np.median(g.beta):.1f} % along its own key at the median head, {100 * g.beta.min():.1f} to {100 * g.beta.max():.1f} over all: not counted above")  # fmt: skip
+    if a.prior:
+        p = prior(str(a.prior))
+        if p.blocks[: len(g.blocks)] != g.blocks or p.rates.shape[1] != g.mean.shape[1]:
+            raise SystemExit(f"{a.prior}: not the model these gates were read from")
+        ratio = g.mean / p.rates[: len(g.blocks)]
+        print(f"  the session's rate over the prior's: median {np.median(ratio):.2f}, 10 % below {np.quantile(ratio, 0.1):.2f}, 10 % above {np.quantile(ratio, 0.9):.2f}")  # fmt: skip
+
+
+def write_ids(a) -> None:
+    """A token record's prompt as gate_reader takes it."""
+    from inference.token_record import read_record
+
+    ids = np.asarray(read_record(a.file).prompt_ids, np.int32)
+    ids.tofile(a.out)
+    print(f"{len(ids):,} ids in {a.out}")
+
+
 def layers(p: Prior) -> str:
     """The blocks whose slowest gate reaches furthest back."""
     worst = sorted(((1 / r.min(), b) for b, r in zip(p.blocks, p.rates)), reverse=True)
@@ -204,13 +285,21 @@ def show_prior(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
-    ap.add_argument("what", choices=("prior",))
+    ap.add_argument("what", choices=("prior", "gates", "ids", "build"))
     ap.add_argument("file", type=Path)
     ap.add_argument("--tails", type=lambda s: tuple(int(x) for x in s.split(",")), default=TAILS)  # fmt: skip
     ap.add_argument("--read-tps", type=float, default=1200, help="tokens read a second: a tail's price")  # fmt: skip
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--prior", type=Path, help="gates: the model file, to set beside them")  # fmt: skip
+    ap.add_argument("--out", type=Path, help="ids, build: the file to write")
     a = ap.parse_args()
-    show_prior(a)
+    if a.what in ("ids", "build") and not a.out:
+        ap.error("--out")
+    if a.what == "build":
+        manifest = json.loads((a.file / "manifest.json").read_text())
+        build_reader(Path(manifest["tree"]), a.file / "lib", a.out)
+        return
+    {"prior": show_prior, "gates": show_gates, "ids": write_ids}[a.what](a)
 
 
 if __name__ == "__main__":
