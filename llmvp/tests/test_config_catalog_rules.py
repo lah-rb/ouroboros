@@ -20,6 +20,8 @@ files or comes from the new-model guide:
 
   * R7, a head cache holds one head: two live configs on one knowledge.tokens_bin render the same one (the operator
     approved it on 2026-12-31).
+  * R8, many sequences are counted and priced: every config states its seats, and a config on the Mac whose cache is
+    gathered by sequence fits that machine (the coordinating agent's decision, 2026-12-31, not the operator's).
 
 The live catalog must break none. Each rule is shown catching a config built or mutated to break it, on a
 copy of the catalog in a temporary folder (the real loader reads it: `check_catalog(root)`). archive/ is
@@ -129,7 +131,7 @@ def _local(name: str, **sections) -> dict:
         "prompt": {},
         "generation": {"temperature_default": 0.7},
         "knowledge": {"tokens_bin": f"./data/{name}.tokens.bin", "token_limit": 1024},
-        "resources": {"cpu_threads": 2},
+        "resources": {"cpu_threads": 2, "max_concurrent_requests": 1},
     }
     for key, val in sections.items():
         if isinstance(val, dict) and isinstance(raw.get(key), dict):
@@ -976,6 +978,102 @@ def test_r7_exempts_the_archive(tmp_path):
     old["knowledge"] = _local("fam")["knowledge"]
     _write(root, "archive/old.yaml", old)
     assert _r7(root) == {}
+
+
+# ── R8: many sequences are counted and priced ────────────────────────────────
+
+
+def _r8(root) -> dict:
+    return {
+        (f.config, f.item): f.message for f in check_catalog(root) if f.rule is Rule.R8
+    }
+
+
+SEATS, GATHER = "resources.max_concurrent_requests", "model.kv_rows"
+
+#: config -> what it asked for with the row gather on, GB: its sequences' gather, and all (gather, weights, KV). By hand:
+#: hy3 4,096 B x 32,768 cells x 139 sequences + 108.3 + 81 layers x 4,096 x 32,768; the others likewise.
+ASKED = {
+    "hy3-reap-200b-a21.yaml": (18.7, 137.8),
+    "laguna-s-2.1/laguna-s-2.1.yaml": (125.8, 245.9),
+    "laguna-s-2.1/laguna-s-2.1-apex.yaml": (125.8, 245.9),
+    "mistral-medium-3.5-128b.yaml": (7.9, 128.1),
+    "gpt-oss-120b-a5/gpt-oss-120b-a5-swarm-524k.yaml": (170.3, 279.2),
+    "muse-glimmer-30b/muse-glimmer-30b-swarm.yaml": (197.8, 294.3),
+}
+
+
+def _copy_config(tmp_path, rel) -> Path:
+    """A catalog of one live config, and its path in it."""
+    root = tmp_path / "configs"
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(C.CONFIGS_DIR / rel, root / rel)
+    return root
+
+
+@pytest.mark.parametrize("rel, asked", ASKED.items())
+def test_r8_catches_each_mac_config_the_row_gather_would_overrun(tmp_path, rel, asked):
+    root = _copy_config(tmp_path, rel)
+    assert _r8(root) == {}
+    _edit(root / rel, lambda d: d["model"].pop("kv_rows"))
+    found = _r8(root)
+    assert set(found) == {(rel, GATHER)}
+    gather, total = asked
+    assert f"{gather:.1f} GB" in found[(rel, GATHER)]
+    assert f"{total:.1f} GB" in found[(rel, GATHER)]
+    assert "119.6 GB" in found[(rel, GATHER)]
+
+
+@pytest.mark.parametrize(
+    "rel", ["laguna-xs-2.1.yaml", "muse-glimmer-30b/muse-glimmer-30b-mac.yaml"]
+)
+def test_r8_counts_the_seats_nobody_stated(tmp_path, rel):
+    """These two fit with the gather (115 and 45 GB); what hid it was a seat count left out, which is 128."""
+    root = _copy_config(tmp_path, rel)
+    assert _r8(root) == {}
+    _edit(root / rel, lambda d: d["resources"].pop("max_concurrent_requests"))
+    found = _r8(root)
+    assert set(found) == {(rel, SEATS)} and "128" in found[(rel, SEATS)]
+
+
+def test_r8_asks_every_machine_for_its_seats_and_the_mac_alone_for_the_price(tmp_path):
+    root = tmp_path / "configs"
+    rig = _local("rig")
+    rig["resources"].pop("max_concurrent_requests")
+    _write(root, "rig.yaml", rig)
+    mac = _local("mac", resources={"max_concurrent_requests": 4})
+    mac["model"]["path"] = "/Users/someone/mac.gguf"
+    _write(root, "mac.yaml", mac)
+    _write(root, "archive/old.yaml", rig)
+    found = _r8(root)
+    assert set(found) == {("rig.yaml", SEATS), ("mac.yaml", "model.kv_geometry")}
+    facts = {"layers": 10, "layer_bytes": 4096}
+    _edit(root / "mac.yaml", lambda d: d["model"].update(kv_geometry=facts))
+    assert "weights" in _r8(root)[("mac.yaml", "model.kv_geometry")]
+    facts["weights_bytes"] = 118 * 10**9
+    _edit(root / "mac.yaml", lambda d: d["model"].update(kv_geometry=facts))
+    assert set(_r8(root)) == {("rig.yaml", SEATS)}
+    _edit(root / "mac.yaml", lambda d: d["model"].update(n_ctx=65536))
+    assert ("mac.yaml", GATHER) in _r8(root)
+    _edit(root / "mac.yaml", lambda d: d["model"].update(kv_rows=False))
+    assert set(_r8(root)) == {("rig.yaml", SEATS)}
+
+
+def test_every_mac_configs_stated_geometry_agrees_with_its_measured_kv():
+    """layers x the largest layer is the whole KV where the layers are alike, and no less than it where they are not."""
+    seen = 0
+    for path in live_configs():
+        raw, _b, _o = C._resolve_raw_config(path, logging.getLogger("t"))
+        if "provider" in raw:
+            continue
+        model = raw["model"]
+        facts, measured = model.get("kv_geometry"), model.get("kv_bytes_per_token_measured")  # fmt: skip
+        if not facts or not measured:
+            continue
+        seen += 1
+        # an indexer's cache beside the attention (Flash-Next) is in the measured figure alone
+        assert facts["layers"] * facts["layer_bytes"] >= 0.88 * measured, path.stem
+    assert seen > 10
 
 
 def test_archive_is_exempt(tmp_path):
