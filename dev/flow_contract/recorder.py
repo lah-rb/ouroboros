@@ -191,7 +191,8 @@ class ChangeWatch:
         for value in frame.f_locals.values():
             context = getattr(value, "context", None)
             if isinstance(context, dict):
-                found.append(context.get("mission"))
+                # A copy: a step's own context refuses a key it does not list.
+                found.append(dict(context).get("mission"))
             for effects in (getattr(value, "effects", None), value):
                 found.append((getattr(effects, "_state", None) or {}).get("mission"))
                 store = getattr(effects, "_persistence", None)

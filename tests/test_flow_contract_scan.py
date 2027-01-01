@@ -5,6 +5,7 @@ the last tests ask the same of the repository's own steps."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import Counter
 from types import SimpleNamespace
@@ -348,6 +349,37 @@ def test_a_field_set_again_while_building_is_told_from_the_making():
         "mission.goals[].description",
         "mission.architecture.data_shapes[].content_brief",
     }
+
+
+async def _reads_the_objective(step_input):
+    return step_input.context["mission"].objective
+
+
+async def action_hands_its_step_on(step_input):
+    part = step_input.adding(more=1)
+    return await _reads_the_objective(part.model_copy(update={"effects": None}))
+
+
+def test_a_step_input_handed_on_is_still_the_steps():
+    found = Scanner().scan(action_hands_its_step_on)
+    assert "mission.objective" in found.reads
+
+
+def test_the_watch_reads_the_mission_of_a_step_that_does_not_list_it():
+    """A step's own context refuses a key it does not list; the watch is not
+    the step."""
+    from agent.step_view import StepContext
+
+    step = StepInput(effects=SimpleNamespace(_state={"mission": _mission()}))
+    step.context = StepContext({}, declared=frozenset(), flow="f", step="s", refused=[])
+    watch = ChangeWatch({action_waits.__code__: "waits"})
+    with watch.installed():
+        asyncio.run(action_waits(step))
+    assert watch.ran == {"waits": 1}
+
+
+async def action_waits(step_input):
+    return step_input.effects
 
 
 @pytest.mark.asyncio

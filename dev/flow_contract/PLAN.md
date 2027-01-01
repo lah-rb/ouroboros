@@ -7,7 +7,7 @@ run it again.
 
 **Where things stand (2026-12-31, evening, `4ddeeedd`).** The stack this plan builds on holds r107, the defect repairs of
 `r108-fixes`, the goal admission step, the deletion of the dead fields (`DEAD_FIELDS.md`) and the repaired dry run. S0 is
-done. S1a is next and waits for no decision. Section 1 keeps the numbers measured before S0, which the plan was priced
+done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31); S1b is next. Section 1 keeps the numbers measured before S0, which the plan was priced
 on; sections 2.10, 5 and 6 say what r107 changed. The same tools since:
 
 | | `759c0e76` | r107, `a46a99f1` | `4ddeeedd` |
@@ -736,7 +736,8 @@ stored state, are not in them (2 to 3 hours each, a guess). Served checks (secti
 
 **S0. Merge `fail-on-absence`, `likely-defects`, `output-dry-run`.** Done in r107.
 
-**S1a. Nothing undeclared passes. Start here.** No decision is open for it (Q1, Q10 and Q13 are answered). Reject a
+**S1a. Nothing undeclared passes.** Done: a shared action also asks `step_input.publishes(key)` before returning a
+key only some flows use, and a computed tail call lists its `targets` with what each takes. Reject a
 result no list names. A read of an undeclared context key raises, and so does a param the step does not state and the
 action does not default. A flow refuses an input it does not declare: that is how a crashed flow's goal was lost
 (`goal_id` for `last_goal_id`, repaired in r107). A shared action asks `step_input.declares("diagnosis")` before a key

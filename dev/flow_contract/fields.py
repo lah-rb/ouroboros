@@ -739,6 +739,8 @@ class _Frame:
         """A method of a value the walk follows; None for any other call."""
         name = func.attr
         base = self.ev_receiver(func, name)
+        if Marker("step") in base and name in ("adding", "model_copy"):
+            return frozenset({Marker("step")})  # for a part of the action
         boxes = [v for v in base if isinstance(v, Box)]
         recs = [v for v in base if isinstance(v, Rec)]
         plain = [v for v in base if isinstance(v, (Struct, Tup))]

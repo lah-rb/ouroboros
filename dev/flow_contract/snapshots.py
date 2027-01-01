@@ -43,11 +43,11 @@ def _source(action: str) -> str:
 
 def _started_by_the_loop(flows: dict) -> set[str]:
     out = {s.entry_flow for s in FLOW_SETS.values()}
-    named = {"file_ops", "diagnose_issue", "project_ops"}  # computed tail calls
     for _, flow in _iter_flows(flows):
         for step in flow["steps"].values():
-            tail = (step.get("tail_call") or {}).get("flow")
-            out |= {tail} if isinstance(tail, str) else named if tail else set()
+            tail = step.get("tail_call") or {"flow": ""}
+            computed = tail.get("targets") or {}
+            out |= {tail["flow"]} if isinstance(tail["flow"], str) else set(computed)
     return out
 
 

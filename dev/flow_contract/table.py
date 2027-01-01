@@ -150,7 +150,9 @@ def _scan_step(
 
 def _hand_on(scanner: Scanner, step: dict) -> None:
     """A record passed to another flow is known there under its input's name."""
-    maps = [step.get("input_map"), (step.get("tail_call") or {}).get("input_map")]
+    tail = step.get("tail_call") or {}
+    maps = [step.get("input_map"), tail.get("input_map")]
+    maps += (tail.get("targets") or {}).values()
     maps += [b.get("input_map") for b in step.get("branches") or []]
     for each in maps:
         for key, value in (each or {}).items():
