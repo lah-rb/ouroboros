@@ -30,9 +30,9 @@ They catch few of the old faults, and are the stages that let a change made by a
 approved in principle; none is optional.
 
 **What the operator wants next (2026-12-31).** "I would focus on the check we need to merge the seam work to mainline.
-That being said, if we can economize by running multiple checks over swarm configs or checking for reduction possibilities
-it would be appreciated." Section 4 is planned anew for that, and ruled on the same evening: the six checks of its table
-stand, at 25.5 hours ("Lets go with the 25.5h version for confidence").
+That being said, if we can economize by running multiple checks over swarm configs or checking for reduction
+possibilities it would be appreciated." Section 4 is planned anew for that, and ruled on the same evening: the six
+checks of its table stand, at 25.5 hours ("Lets go with the 25.5h version for confidence").
 
 ## 1. What was measured
 
@@ -572,20 +572,21 @@ I expect this to bring smoke to most steps outside the drains, but have not meas
 smallest set is not taken. Segments may start from copies of the finished Qwen run's stored states: "yes". And on
 running several at once: "Just to clarify when I say swarm, I just mean a model serving multiple questions in parallel.
 Nothing more. I have been using the term for a while as the capability gets better, so I am sure the configs marked
-swarm are outdated. They are worth updating, and checks on this rig would do well to run qwen 3.8 27b with dflash serving
-simultaneous requests." So the checks on the rig run several segments at once on the drafted Qwen config, with a stated
-limit on each reply. That is for checks only, never for an arm that counts for the ladder. `dev/seam_checks/` runs them.
+swarm are outdated. They are worth updating, and checks on this rig would do well to run qwen 3.8 27b with dflash
+serving simultaneous requests." So the checks on the rig run several segments at once on the drafted Qwen config, with a
+stated limit on each reply. That is for checks only, never for an arm that counts for the ladder. `dev/seam_checks/`
+runs them.
 
-Two models: Qwen 3.8 27B on the rig is the upper end of the acceptable range, gpt-oss-120b on the Mac the lower. They run
-at the same time on different machines, so a check takes as long as the slower one, which is Qwen.
+Two models: Qwen 3.8 27B on the rig is the upper end of the acceptable range, gpt-oss-120b on the Mac the lower. They
+run at the same time on different machines, so a check takes as long as the slower one, which is Qwen.
 
 **Before anything is measured:** the branch `effort-per-request` has to land. Until now Qwen was served at its top level
 whatever a step asked for. A baseline taken before that could not be compared with anything after it.
 
-**The hours planned before were too low.** They took a mission's two-hour wall as the time to reach a ceiling. The stored
-Qwen run says otherwise: first play test after 37 minutes, first quality gate after 260, first polish round after 396.
-(Muse: 6, 140 and 149.) The gpt-oss-120b arm of 2026-12-19 did 58 cycles in 122 minutes and never reached the gate. With
-requests served at the effort they ask, Qwen should be faster; by how much is not known.
+**The hours planned before were too low.** They took a mission's two-hour wall as the time to reach a ceiling. The
+stored Qwen run says otherwise: first play test after 37 minutes, first quality gate after 260, first polish round after
+396. (Muse: 6, 140 and 149.) The gpt-oss-120b arm of 2026-12-19 did 58 cycles in 122 minutes and never reached the gate.
+With requests served at the effort they ask, Qwen should be faster; by how much is not known.
 
 #### What only a served run can show
 
@@ -657,8 +658,9 @@ Beside these, and new: measuring the concept step of S4, about 3 hours on each m
 guess, since the critic's rounds are new). It is a quality test and blocks only that step.
 
 **How many at once.** Checks 1 to 4 have five segments that do not depend on each other, so they want **as many seats as
-the config gives, up to five**; check 3's six design runs and its ingest fill free seats in between. Check 5 is one long
-mission with `ops_demo` beside it: **two**. Check 6 has two small runs on two machines: one on each. A segment's time is
+the config gives, up to five**; check 3's six design runs and its ingest fill free
+seats in between. Check 5 is one long mission and the short `ops_demo`: **one** after the other, since a long mission
+beside a short one is only slowed. Check 6 has two small runs on two machines: one on each. A segment's time is
 stretched by what each stream loses to the others, so that it gets as far as it would alone.
 
 **The smallest set for the merge to mainline (not taken).** If the stages S1b to S5 stay on one branch and come to
@@ -667,10 +669,10 @@ mainline together, checks 2 and 4 fall into check 3: baseline 3.3, one check bef
 whose they are. A drop in finished goals does not, and would have to be searched for stage by stage, at 3.3 hours a
 step. And mainline gets nothing until all five are done.
 
-*A pass,* as before: no contract error at all, on either model; every step that ran in the baseline's segment and had the
-chance ran again; no crashed cycle the baseline does not have; and, in the segments, goals finished from the same state
-no worse by more than a third. The last is only an alarm. A contract error is repaired, and the segment it came from runs
-again on both models, not the whole check.
+*A pass,* as before: no contract error at all, on either model; every step that ran in the baseline's segment and had
+the chance ran again; no crashed cycle the baseline does not have; and, in the segments, goals finished from the same
+state no worse by more than a third. The last is only an alarm. A contract error is repaired, and the segment it came
+from runs again on both models, not the whole check.
 
 #### Several missions at once on one server
 
@@ -705,8 +707,10 @@ share
 `/tmp` and the home directory, and a program under test that opens a fixed port would meet its twin. A server restart hits
 all of them.
 
-Saved this way with two at once: 0.6 hours in each of the four checks with segments, so **23.1 hours** in place of 25.5.
-More seats than two have not been measured with the drafter.
+Saved this way with two at once: 0.4 hours in each of checks 1, 2 and 4, and 1.2 in check 3 (corrected: this said 0.6
+each, before the seats' idle end was counted; `dev/seam_checks/checks.py plan` prints the hours). Check 3 takes 5.4
+hours one after the other and not the 4.3 of the table, since a Qwen design took 18 minutes in the stored run. More
+seats than two have not been measured with the drafter.
 
 ## 5. Stages
 
