@@ -12,7 +12,7 @@ them and is not an arm.
     python $P run   --out DIR --endpoint URL --label MODEL [--concurrency 2]
     python $P show  --out DIR
     python $P pack  --out DIR --pack PACK --key KEY.json --seed 1
-    python $P tally --key KEY.json --verdicts PACK/verdicts
+    python $P tally --key KEY.json --verdicts PACK/verdicts [--tps 100 --tps 8 ...]
 
 WHICH CASES. ``plan`` decides them from the stored runs and a seed, before anything is
 run, and writes them to DIR/cases.json, which it never changes afterwards:
@@ -76,6 +76,7 @@ from agent.runtime import execute_flow, init_renderers  # noqa: E402
 from agent.tail_call import FlowTailCall  # noqa: E402
 from agent.turn_renderer import EmptyMenuError  # noqa: E402
 from dev.guidance_replay.stored import (  # noqa: E402
+    TEST_FLOWS,
     GUIDANCE_MARK,
     Cost,
     State,
@@ -87,6 +88,7 @@ from dev.guidance_replay.stored import (  # noqa: E402
     restore,
     verdict_of,
 )
+from dev.guidance_replay.walk import WalkError, read_walk  # noqa: E402
 
 NOT_ARRIVED = Path(__file__).with_name("not_arrived.json")
 CONTROLLER, DISPATCH_STEP = "mission_control", "dispatch_functional_test"
@@ -368,7 +370,8 @@ async def replay(
     finally:
         await drain_effects(effects)
     seconds = time.monotonic() - started
-    turns = reader.load_turns(str(workspace / ".agent"))
+    events = reader.load_events(str(workspace / ".agent"))
+    turns = [e for e in events if e["event_type"] == "inference_call"]
     charters = [t for t in turns if is_charter(t)]
     if any((GUIDANCE_MARK in t["prompt_content"]) is not guided for t in charters):
         raise ReplayError(f"{job.case.name}: the {job.arm.value} charter is not that")
@@ -379,7 +382,12 @@ async def replay(
         written=sum(t.get("generated_tokens") or 0 for t in turns),
         seconds=round(seconds, 1),
     )
-    history = context.get("session_history") or []
+    session = context.get("session_history") or []
+    steps = [e for e in events if e.get("flow") in TEST_FLOWS and e.get("step")]
+    try:
+        walked = None if left["crash"] else read_walk(steps, session)
+    except WalkError as e:
+        walked = {"fault": str(e)}
     return {
         "case": job.case.name,
         "arm": job.arm.value,
@@ -395,8 +403,9 @@ async def replay(
         "turn_errors": [t["error"] for t in turns if t.get("error")],
         "directive": left["directive"],
         "charter": context.get("execution_persona", ""),
-        "typed": [e["input"] for e in history if e.get("input")],
+        "typed": [e["input"] for e in session if e.get("input")],
         "transcript": context.get("terminal_output", ""),
+        "walk": walked,
         "cost": asdict(cost),
     }
 
@@ -571,7 +580,8 @@ def show(store: Store) -> str:
             row += f"{got['verdict'] if got else 'not run':20}"
             if got:
                 results[arm].append(got)
-                faults = [*filter(None, [got["crash"]]), *got["turn_errors"]]
+                unread = (got["walk"] or {}).get("fault", "")
+                faults = [*filter(None, [got["crash"], unread]), *got["turn_errors"]]
                 notes += [f"{case.name} {arm.value}: {f[:200]}" for f in faults]
         lines.append(row)
     lines.append("")
@@ -634,6 +644,13 @@ def _parser() -> argparse.ArgumentParser:
     p = command("tally", "count the readers' answers by arm and by pair")
     p.add_argument("--key", type=Path, required=True)
     p.add_argument("--verdicts", type=Path, required=True)
+    p.add_argument(
+        "--tps",
+        type=_positive,
+        action="append",
+        default=[],
+        help="a writing speed, in tokens a second, to read the walk's length at",
+    )
     return ap
 
 
@@ -670,7 +687,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "pack":
             print(reading.write_pack(Store(args.out), args.pack, args.key, args.seed))
         else:
-            print(reading.tally(args.key, args.verdicts))
+            print(reading.tally(args.key, args.verdicts, args.tps))
     except (ReplayError, StoredError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

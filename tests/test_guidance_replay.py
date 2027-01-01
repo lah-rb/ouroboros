@@ -683,7 +683,9 @@ def test_the_tally_prices_the_walk_by_arm_and_by_pair(packed):
     )
     assert re.search(row, text)
     assert re.search(r"turns\s+2 \(n 2\)\s+2 \(n 2\)\s+\+0 \(n 2", text)
-    assert re.search(r"to plan.*\n(.*\n)?.*tokens written\s+5,000 .*1,667", text)
+    assert re.search(
+        r"to plan.*\n  tokens written\s+5,000 \(n 2\)\s+1,666 \(n 2\)", text
+    )
     assert "lower is better" in text
     assert "at 2 tokens a second: 1.7 min guided, 5.0 min unguided" in text
     assert re.search(r"complete\s+2\s+2 \(n 2\)\s+2 \(n 2\)", text)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from enum import Enum
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from dev.content_brief.judge_pack import checked_paths, sign_test, wilson
 from dev.content_brief.routes import RouteError
+from dev.guidance_replay import costs, routes
 from dev.guidance_replay.replay import Arm, Job, ReplayError, Store, _write
 from dev.guidance_replay.stored import Verdict
 
@@ -40,19 +42,22 @@ README = """\
 # Did the session get there?
 
 Each file in `part1/items` and `part2/items` has the goal of a play test and the
-transcript of one session with the program. Read it and answer one question: did this
-session get to the behaviour the goal speaks of?
+transcript of one session with the program, its turns numbered from 0 (`[Turn 0]`). Read
+it and answer: did this session get to the behaviour the goal speaks of, and at which turn
+did it first get there?
 
 Write `verdicts/<id>.json` for every item you are given:
 
-    {"id": "q001", "reached": "yes", "line": "...", "why": ""}
+    {"id": "q001", "reached": "yes", "arrived_at": 7, "line": "...", "why": ""}
 
 - `reached`: `yes` when the session brought the program to the situation and did the
   thing, so that the transcript shows how the program behaves there. Whether the program
   then behaved RIGHT is another matter: a session that shows the fault is a `yes`.
   `partly` when it showed a part of what the goal asks for. `no` when the transcript
   does not show it.
-- `line`: the line of the transcript that shows it, copied exactly; for a `no`, the line
+- `arrived_at`: for a `yes`, the number of the FIRST turn whose output shows the behaviour,
+  or its fault; not the last turn that confirms it. Otherwise `null`.
+- `line`: the line of the transcript of that turn that shows it, copied exactly; for a `no`, the line
   where the session went another way, or its last line.
 - `why`: empty for a `yes`. Otherwise one of `wrong_route` (it followed steps that could
   not lead there), `strayed` (it did other things), `stopped_early` (it was on the way
@@ -94,6 +99,10 @@ def _hide(transcript: str, workspace: Path) -> str:
     return transcript.replace(workspace.name, "project")
 
 
+def _route(route: routes.Route | None) -> dict | None:
+    return route and {"commands": route.commands, "kind": route.kind.value}
+
+
 def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
     """Write an item for both runs of every case that has both and a transcript."""
     try:
@@ -101,6 +110,7 @@ def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
     except RouteError as e:
         raise ReplayError(str(e)) from e
     rng = random.Random(seed)
+    known = routes.read()
     parts: list[list[tuple[Job, dict]]] = [[], []]
     left_out = {}
     for case in store.cases():
@@ -145,6 +155,8 @@ def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
                     "verdict": result["verdict"],
                     "known_not_arrived": job.case.known_not_arrived,
                     "use": job.case.use,
+                    "walk": result["walk"],
+                    "route": _route(known.get((job.case.run_id, job.case.cycle))),
                 }
             )
     _write(key, {"seed": seed, "items": entries, "left_out": left_out})
@@ -171,14 +183,31 @@ def _answer(directory: Path, entry: dict) -> dict:
         why = None if reached is Reached.YES else Why(said.get("why"))
     except ValueError as e:
         raise ReplayError(f"{path.name}: {e}") from e
+    turns = _walked(entry)
+    at = said.get("arrived_at")
+    if reached is not Reached.YES:
+        at = None
+    elif type(at) is not int or not 0 <= at < _turns_shown(entry):
+        raise ReplayError(f"{path.name}: arrived_at {at!r} is no turn of its session")
     shown = " ".join(Path(entry["item"]).read_text().split())
     line = " ".join(str(said.get("line", "")).split())
     return {
         **entry,
         "reached": reached,
         "why": why,
+        "turns": turns,
+        "arrived_at": at,
         "quoted": bool(line) and line in shown,
     }
+
+
+def _walked(entry: dict) -> list[dict] | None:
+    """The session's turns with their cost; None when its records could not be read."""
+    return (entry["walk"] or {}).get("turns")
+
+
+def _turns_shown(entry: dict) -> int:
+    return len(re.findall(r"^\[Turn \d+\] \(", Path(entry["item"]).read_text(), re.M))
 
 
 def _share(count: int, whole: int) -> str:
@@ -235,8 +264,9 @@ def _paired(answers: Sequence[dict]) -> list[str]:
     ]
 
 
-def tally(key_path: Path, directory: Path) -> str:
-    """The count of every answer; raises on one that is missing or not an answer."""
+def tally(key_path: Path, directory: Path, tps: Sequence[int] = ()) -> str:
+    """The count of every answer and what the walks cost, read at the writing speeds
+    ``tps``; raises on an answer that is missing or is none."""
     if not key_path.is_file():
         raise ReplayError(f"{key_path} is not a file")
     key = json.loads(key_path.read_text())
@@ -257,6 +287,7 @@ def tally(key_path: Path, directory: Path) -> str:
         got = [a for a in answers if test(a)]
         if got:
             blocks.append("\n".join([name, *_by_arm(got), "", *_paired(got)]))
+    blocks.append(costs.table(answers, tps))
     unquoted = [a["id"] for a in answers if not a["quoted"]]
     if unquoted:
         blocks.append(
