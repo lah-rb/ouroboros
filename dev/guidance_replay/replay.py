@@ -590,6 +590,32 @@ async def check_efforts(
         )
 
 
+def code_version(root: Path = ROOT) -> str:
+    """The commit of the code at ``root``; every run of a directory has to be of one. A tree without one is refused, an export
+    of a commit too: nothing in it says which code it is, or that it was not changed."""
+
+    def git(*args: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    try:
+        # A tree inside another repository would be given that one's commit.
+        own = Path(git("rev-parse", "--show-toplevel")).resolve() == root.resolve()
+        commit = git("rev-parse", "HEAD") if own else ""
+    except (OSError, subprocess.CalledProcessError):
+        commit = ""
+    if not commit:
+        raise ReplayError(
+            f"{root} is not a git checkout with a commit, and a run directory is tied to "
+            "the commit its runs were made on. Run this from a clone or a worktree of the "
+            "commit (git worktree add DIR COMMIT)"
+        )
+    changed = git("status", "--porcelain", "--untracked-files=no")
+    return commit + (" with changes" if changed else "")
+
+
 async def _answers(effects: LocalEffects) -> bool:
     return (await serving_window(effects))[1]
 
@@ -617,16 +643,18 @@ async def run(
     concurrency: int = 1,
     effort: int | None = None,
     arms: Sequence[Arm] = tuple(Arm),
+    code: Callable[[], str] = code_version,
     make_effects: MakeEffects = real_effects,
 ) -> None:
     """Make every run that is not finished yet, ``concurrency`` at a time."""
+    version = code()
     cases = store.cases()
     init_renderers()
     await check_servers(endpoint, make_effects)
     if Arm.LOW_EFFORT in arms:
         await check_efforts(endpoint, make_effects, effort)
     made = [a.value for a in Arm if a in arms]
-    store.begin(label=label, code=_code(), effort=effort, arms=made)
+    store.begin(label=label, code=version, effort=effort, arms=made)
     jobs = store.jobs()
     states = _states(cases)
     seats = asyncio.Semaphore(concurrency)
@@ -676,19 +704,6 @@ def _states(cases: Sequence[Case]) -> dict[str, State]:
         for t in read_tests(Path(folder))
     }
     return {c.name: State(stored[c.agent_dir, (c.run_id, c.cycle)]) for c in cases}
-
-
-def _code() -> str:
-    """The commit this runs from; every run of a directory has to be of one."""
-
-    def git(*args: str) -> str:
-        done = subprocess.run(
-            ["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True
-        )
-        return done.stdout.strip()
-
-    changed = git("status", "--porcelain", "--untracked-files=no")
-    return git("rev-parse", "HEAD") + (" with changes" if changed else "")
 
 
 # ── plan and show ─────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import httpx
@@ -48,6 +49,11 @@ TURNS = [
     {"choice": "close", "reason": "seen"},
     {"choice": "close", "reason": "seen"},
 ]
+
+
+def which_code() -> str:
+    """The code the runs are said to be made on: these tests may run from an export."""
+    return "the code under test"
 
 
 class Server:
@@ -310,7 +316,11 @@ def planned(tmp_path, stored) -> Store:
 
 def go(store: Store, server: Server | None = None, made=None, **attributes) -> None:
     make = making(server or Server(), made, **attributes)
-    asyncio.run(replay.run(store, "some-model", "http://x/graphql", make_effects=make))
+    asyncio.run(
+        replay.run(
+            store, "some-model", "http://x/graphql", make_effects=make, code=which_code
+        )
+    )
 
 
 # ── what is stored ────────────────────────────────────────────────────
@@ -524,7 +534,11 @@ def test_a_directory_takes_one_model(planned):
     go(planned)
     make = making(Server())
     with pytest.raises(ReplayError, match="is a run of"):
-        asyncio.run(replay.run(planned, "another", "http://x", make_effects=make))
+        asyncio.run(
+            replay.run(
+                planned, "another", "http://x", make_effects=make, code=which_code
+            )
+        )
 
 
 def test_the_directory_lies_outside_the_repository():
@@ -883,7 +897,9 @@ def test_the_effort_asked_and_the_one_served_are_kept(planned):
 
 def go_at(store: Store, server: Server, **how) -> None:
     make = making(server)
-    asyncio.run(replay.run(store, "m", "http://x", make_effects=make, **how))
+    asyncio.run(
+        replay.run(store, "m", "http://x", make_effects=make, code=which_code, **how)
+    )
 
 
 @pytest.mark.parametrize(
@@ -955,3 +971,57 @@ def test_the_client_asks_for_the_point_and_changes_nothing_else():
         request = body["variables"]["request"]
         request.pop("requestId"), request["askedBy"].pop("turnId")
     assert pointed["variables"] == plain["variables"]
+
+
+# ── which code it is ──────────────────────────────────────────────────
+
+
+def git(root: Path, *args: str) -> str:
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    done = subprocess.run(
+        ["git", "-C", str(root), *who, *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def checkout(tmp_path) -> Path:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    (root / "a.py").write_text("one\n")
+    git(root, "init", "-q")
+    git(root, "add", "a.py")
+    git(root, "commit", "-q", "-m", "one", "--no-gpg-sign")
+    return root
+
+
+def test_the_code_is_its_commit_and_whether_it_was_changed(checkout):
+    commit = git(checkout, "rev-parse", "HEAD")
+    (checkout / "beside.txt").write_text("not tracked\n")
+    assert replay.code_version(checkout) == commit
+    (checkout / "a.py").write_text("two\n")
+    assert replay.code_version(checkout) == commit + " with changes"
+
+
+def test_a_tree_that_is_no_checkout_is_refused(checkout):
+    """An export of a commit, alone or inside another repository."""
+    export = checkout / "export"
+    export.mkdir()
+    for tree in (export, checkout.parent):
+        with pytest.raises(ReplayError, match="not a git checkout.*git worktree add"):
+            replay.code_version(tree)
+
+
+def test_the_refusal_comes_before_anything_is_asked_or_written(planned):
+    def none() -> str:
+        raise ReplayError("no checkout")
+
+    server = Server()
+    with pytest.raises(ReplayError, match="no checkout"):
+        asyncio.run(
+            replay.run(planned, "m", "http://x", make_effects=making(server), code=none)
+        )
+    assert server.calls == [] and not (planned.root / "run.json").exists()
