@@ -8,13 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent.resolvers.rule import resolve_rule
+from agent.resolvers.rule import ResolverError, resolve_rule
 
-
-class ResolverError(Exception):
-    """Raised when a resolver fails to determine a transition."""
-
-    pass
+__all__ = ["ResolverError", "resolve"]
 
 
 def resolve(
@@ -32,7 +28,8 @@ def resolve(
         meta: Flow execution metadata.
 
     Raises:
-        ResolverError: If the resolver type is not "rule".
+        ResolverError: If the resolver type is not "rule", no rule matches, or
+            a condition cannot be evaluated.
     """
     resolver_type = resolver_def.get("type")
     if resolver_type != "rule":

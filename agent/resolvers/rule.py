@@ -8,10 +8,12 @@ in order; the first matching condition wins.
 from typing import Any
 
 
-class RuleResolverError(Exception):
-    """Raised when rule resolution fails."""
+class ResolverError(Exception):
+    """Raised when a resolver fails to determine a transition."""
 
-    pass
+
+class RuleResolverError(ResolverError):
+    """No rule matched, or a condition could not be evaluated."""
 
 
 def resolve_rule(
