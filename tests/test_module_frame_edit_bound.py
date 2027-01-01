@@ -53,7 +53,7 @@ class _Model(MockEffects):
         self.turns: list[str] = []
 
     async def run_inference(self, prompt, config_overrides=None, **kw):
-        if "FRAME of a file" in prompt:
+        if "editing the FRAME of" in prompt:
             self.turns.append("frame")
             frame = re.search(r"Frame:\n```[a-z]*\n(.*)```", prompt, re.S).group(1)
             if self.line not in frame:

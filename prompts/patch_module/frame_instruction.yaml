@@ -1,6 +1,6 @@
 id: patch_module/frame_instruction
 content: |-
-  You are editing the FRAME of a {label} — the top-level code OUTSIDE any function/class body. {directive}
+  You are editing the FRAME of `{file}` — the top-level code OUTSIDE any function/class body. {directive}
   {evidence}
   Rules:
   - Edit ONLY top-level code: the file header/shebang, imports or includes, top-level statements, and any entry-point block. Do NOT touch function or class bodies.
@@ -8,6 +8,6 @@ content: |-
   - Return the COMPLETE edited frame as one code block.
 
   Frame:
-  ```{fence}
+  ```
   {frame}
   ```

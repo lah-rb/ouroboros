@@ -76,10 +76,15 @@ patch_module: #FlowDefinition & {
 			// always passed these in and patch_module read NEITHER, so the
 			// frame editor worked from module_directive alone — the literal
 			// line to write, without the diagnosis that motivated it.
-			context: optional: [
-				"frame_text", "module_directive", "flow_directive",
-				"change_spec", "root_cause",
-			]
+			// target_file_path: the prompt names the file it edits (the
+			// operator, 2026-12-31); until then it said "a file".
+			context: {
+				required: ["target_file_path"]
+				optional: [
+					"frame_text", "module_directive", "flow_directive",
+					"change_spec", "root_cause",
+				]
+			}
 			resolver: {
 				type: "rule"
 				rules: [

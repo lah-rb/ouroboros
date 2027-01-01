@@ -13,12 +13,16 @@ readable once that check stopped reporting 70 findings (57d9f20).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
-
 from agent.actions.frame_actions import _frame_evidence
+from agent.actions.registry import build_action_registry
+from agent.effects.mock import MockEffects
+from agent.runtime import execute_flow
 from agent.loader import load_prompt_text
+from tests.conftest import compiled_flow, load_compiled_flow
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,8 +59,7 @@ class TestItReachesTheModel:
         """A missing key would raise KeyError at edit time, in the middle of
         a repair — the one failure mode this wiring could introduce."""
         rendered = load_prompt_text("patch_module/frame_instruction").format(
-            label="Python module",
-            fence="python",
+            file="gauge.py",
             directive="Add the missing import.",
             frame="import os",
             evidence=_frame_evidence("circular import", "hoist it"),
@@ -74,3 +77,70 @@ class TestItReachesTheModel:
         declared = step["context"]["optional"] + (step["context"].get("required") or [])
         assert "change_spec" in declared
         assert "root_cause" in declared
+
+
+#: The whole prompt for the run below. Until 2026-12-31 the step was not told
+#: its file and the first line read "the FRAME of a file"; the operator approved
+#: naming it. The rest is as it was, byte for byte.
+_PROMPT = """\
+You are editing the FRAME of `gauges/rain.py` — the top-level code OUTSIDE any function/class body. Add `import math`.
+
+The diagnosis that led here:
+  Required change: import math
+
+Rules:
+- Edit ONLY top-level code: the file header/shebang, imports or includes, top-level statements, and any entry-point block. Do NOT touch function or class bodies.
+- Lines containing the `⟦OUROBOROS-SYMBOL ...⟧` placeholder stand in for function/class bodies that are preserved elsewhere. Keep each such line EXACTLY as-is — do not edit, remove, reorder, or add them.
+- Return the COMPLETE edited frame as one code block.
+
+Frame:
+```
+UNIT = "mm"
+
+
+# ⟦OUROBOROS-SYMBOL depth⟧ def depth(r):  (body preserved — keep this line)
+
+```"""
+
+
+class TestItNamesItsFile:
+    def test_the_prompt_names_the_file_and_is_otherwise_what_it_was(self):
+        source = 'UNIT = "mm"\n\n\ndef depth(r):\n    return math.pi * r\n'
+        sent = []
+
+        class Model(MockEffects):
+            async def run_inference(self, prompt, *args, **kw):
+                sent.append(prompt)
+                return await super().run_inference(prompt, *args, **kw)
+
+        asyncio.run(
+            execute_flow(
+                flow_def=load_compiled_flow("patch_module"),
+                inputs={
+                    "target_file_path": "gauges/rain.py",
+                    "file_content": source,
+                    "flow_directive": "fix the gauge",
+                    "module_directive": "Add `import math`.",
+                    "change_spec": "import math",
+                },
+                action_registry=build_action_registry(),
+                effects=Model(
+                    files={"gauges/rain.py": source}, inference_responses=["-"]
+                ),
+            )
+        )
+        assert sent == [_PROMPT]
+
+    def test_both_callers_hand_the_file_they_edit(self):
+        """The two steps that run the editor: the module fix, and the import a
+        symbol edit asked for, whose file may be another one."""
+        steps = compiled_flow("file_ops")["steps"]
+        handed = {
+            name: step["input_map"]["target_file_path"]["$ref"]
+            for name, step in steps.items()
+            if step.get("flow") == "patch_module"
+        }
+        assert handed == {
+            "run_module_frame_edit": "input.target_file_path",
+            "run_import_frame_edit": "context.import_fix_file",
+        }

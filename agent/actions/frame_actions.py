@@ -990,13 +990,8 @@ async def action_rewrite_frame_turn(step_input: StepInput) -> StepOutput:
     evidence = _frame_evidence(
         _held(step_input, "root_cause"), _held(step_input, "change_spec")
     )
-    # The step is not given the file's path, so the prompt names no language:
-    # every frame is shown as a plain "file". It asked for the path in vain
-    # until 2026-12-31; giving it would change the prompt.
-    label, fence = languages.frame_label_and_fence("")
     prompt = _FRAME_INSTRUCTION.format(
-        label=label,
-        fence=fence,
+        file=step_input.context["target_file_path"],
         directive=directive,
         frame=frame_text,
         evidence=evidence,

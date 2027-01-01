@@ -13267,7 +13267,9 @@
         "action": "rewrite_frame_turn",
         "description": "Model edits the module frame (single inference turn)",
         "context": {
-          "required": [],
+          "required": [
+            "target_file_path"
+          ],
           "optional": [
             "frame_text",
             "module_directive",
