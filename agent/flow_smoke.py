@@ -15,21 +15,19 @@ Run from the repo root: `ouroboros.py smoke` (or `python -m agent.flow_smoke`).
 """
 
 import asyncio
-import logging
 import sys
 
 from agent.loader import FlowLoadError, load_compiled
 from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
-from agent.errors import ContractError
 from agent.persistence.models import (
     MissionState,
     MissionConfig,
     GoalRecord,
     ArchitectureState,
 )
-from agent.runtime import execute_flow
+from agent.runtime import absorbed_contract_errors, execute_flow
 
 
 def make_mock_mission(with_architecture=False, with_plan=True):
@@ -202,22 +200,6 @@ FLOW_SAMPLES: dict[str, dict[str, object]] = {
 SMOKE_MAX_STEPS = 25
 
 
-class ContractWatch(logging.Handler):
-    """Every contract error raised while the flows run, by its identity. One
-    inside a sub-flow is that sub-flow's failure and its parent goes on, so
-    the flow under test can pass over it; the runtime's warning still carries
-    it."""
-
-    def __init__(self) -> None:
-        super().__init__(logging.WARNING)
-        self.errors: dict[tuple, ContractError] = {}
-
-    def emit(self, record: logging.LogRecord) -> None:
-        for arg in record.args if isinstance(record.args, tuple) else ():
-            if isinstance(arg, ContractError):
-                self.errors[arg.identity] = arg
-
-
 def smoke_inputs(flow_name: str, flow_def) -> tuple[dict, list[str]]:
     """(inputs, required inputs with no sample value) for one flow."""
     samples = {**SAMPLE_INPUTS, **FLOW_SAMPLES.get(flow_name, {})}
@@ -292,24 +274,27 @@ async def main():
     passed = 0
     failed = 0
     errors = []
-    broken = ContractWatch()
-    logging.getLogger("agent.runtime").addHandler(broken)
-
-    for flow_name in sorted(flows.keys()):
-        flow_def = flows[flow_name]
-        ok, error, steps = await smoke_test_flow(flow_name, flow_def, registry, flows)
-        if ok:
-            print(f"  ✅ {flow_name}: {steps}")
-            passed += 1
-        else:
-            print(f"  ❌ {flow_name}: {error}")
-            failed += 1
-            errors.append((flow_name, error))
+    # One inside a sub-flow is that sub-flow's failure and its parent goes on,
+    # so the flow under test can pass over it.
+    with absorbed_contract_errors() as absorbed:
+        for flow_name in sorted(flows.keys()):
+            flow_def = flows[flow_name]
+            ok, error, steps = await smoke_test_flow(
+                flow_name, flow_def, registry, flows
+            )
+            if ok:
+                print(f"  ✅ {flow_name}: {steps}")
+                passed += 1
+            else:
+                print(f"  ❌ {flow_name}: {error}")
+                failed += 1
+                errors.append((flow_name, error))
 
     print(f"\n{'='*60}")
     print(f"Results: {passed} passed, {failed} failed out of {len(flows)} flows")
-    print(f"Contract errors: {len(broken.errors)}")
-    for err in broken.errors.values():
+    broken = {e.identity: e for e in absorbed}
+    print(f"Contract errors inside sub-flows: {len(broken)}")
+    for err in broken.values():
         print(f"  {type(err).__name__}: {err}")
 
     if errors:
@@ -317,7 +302,7 @@ async def main():
         for name, err in errors:
             print(f"  {name}: {err}")
 
-    sys.exit(1 if failed or broken.errors else 0)
+    sys.exit(1 if failed or broken else 0)
 
 
 if __name__ == "__main__":

@@ -959,7 +959,8 @@ class FailedAttempt(BaseModel):
 #: was filed; ``contested_goals``: two goals reopen each other and the design
 #: pass could not decide between them, so both are held; ``gate_blocked``: a
 #: completion gate could not run, or failed on something no sweep can work on,
-#: and the mission was parked). Every other note is
+#: or a flow broke its contract the same way twice running, and the mission was
+#: parked). Every other note is
 #: a working note for the agent. `mission status` lists the newest notes
 #: carrying one of these under "Warnings".
 OperatorWarningTag = Literal[

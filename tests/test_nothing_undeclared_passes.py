@@ -17,6 +17,7 @@ from agent.effects.mock import MockEffects
 from agent.errors import (
     ContractError,
     FlowRuntimeError,
+    MissionParked,
     UndeclaredInputError,
     UndeclaredOutputError,
     UndeclaredParamError,
@@ -25,7 +26,8 @@ from agent.errors import (
 )
 from agent.flow_lint import check_flow_inputs, check_step_reads
 from agent.models import FlowDefinition, FlowResult, StepInput, StepOutput
-from agent.runtime import execute_flow
+from agent.persistence.models import PARKED_NOTE, MissionConfig, MissionState
+from agent.runtime import absorbed_contract_errors, execute_flow
 
 
 def _rule(target: str) -> dict:
@@ -402,22 +404,151 @@ def test_lint_passes_what_is_declared():
     assert _lint_inputs(dig, sieve) == []
 
 
-# ── the smoke ────────────────────────────────────────────────────────
+# ── the smoke, and the pause ─────────────────────────────────────────
 
 
-def test_the_smoke_hears_a_contract_error_inside_a_sub_flow():
-    import logging
+def _parent(child: dict) -> tuple[FlowDefinition, dict]:
+    """``dig`` with a sub-flow, and the registry that holds both."""
+    parent = _flow({"action": "flow", "flow": "sieve"})
+    flows = {
+        name: FlowDefinition.model_validate({**f, "flow": name})
+        for name, f in {"dig": parent, "sieve": child}.items()
+    }
+    return flows["dig"], flows
 
-    from agent.flow_smoke import ContractWatch
 
-    watch = ContractWatch()
-    logger = logging.getLogger("agent.runtime")
-    error = UndeclaredReadError(flow="dig", step="act", key="soil")
-    logger.addHandler(watch)
-    try:
-        logger.warning("Sub-flow %s failed: %s", "dig", error)
-        logger.warning("Flow %r aborted at step %r: %s", "dig", "act", error)
-        logger.warning("Sub-flow %s failed: %s", "dig", ValueError("x"))
-    finally:
-        logger.removeHandler(watch)
-    assert list(watch.errors) == [error.identity]
+def test_a_contract_error_a_parent_step_absorbs_is_kept():
+    """It is the sub-flow's failure, and the parent goes on: the loop and the
+    smoke must still hear of it."""
+
+    async def act(step_input):
+        return StepOutput(context_updates={"soil": 1})
+
+    dig, flows = _parent(_flow({}))
+    with absorbed_contract_errors() as absorbed:
+        result = asyncio.run(
+            execute_flow(
+                dig,
+                {},
+                {"noop": _noop, "act": act},
+                effects=MockEffects(),
+                flow_registry=flows,
+            )
+        )
+    assert result.status == "done"
+    assert [e.identity for e in absorbed] == [
+        ("UndeclaredOutputError", "sieve", "act", "soil")
+    ]
+
+
+class _Mission:
+    """A mission through the real loop: ``mission_control`` sends the work
+    flow ``dig``, whose step fails as ``script`` says ('' runs clean)."""
+
+    def __init__(self, monkeypatch, tmp_path, script: list[str], nested=False):
+        self.script, self.runs = iter(script), 0
+        self.mission = MissionState(
+            objective="t", config=MissionConfig(working_directory=str(tmp_path))
+        )
+        self.effects = MockEffects(mission=self.mission)
+        control = {
+            **_flow({"action": "noop"}),
+            "flow": "mission_control",
+            "input": {
+                "required": ["mission_id"],
+                "optional": ["last_result", "last_status", "last_goal_id"],
+            },
+        }
+        control["steps"] = {
+            "act": {
+                "action": "noop",
+                "tail_call": {"flow": "dig", "input_map": {"goal_id": "g"}},
+            }
+        }
+        back = {
+            "flow": "mission_control",
+            "input_map": {"mission_id": self.mission.id, "last_status": "success"},
+        }
+        ask = {"action": "act", "resolver": _rule("back")}
+        sieve = {**_flow({}), "flow": "sieve"}
+        dig = _flow({}, input={"optional": ["goal_id"]})
+        dig["steps"] = {
+            "act": (
+                {"action": "flow", "flow": "sieve", "resolver": _rule("back")}
+                if nested
+                else ask
+            ),
+            "back": {"action": "noop", "tail_call": back},
+        }
+        flows = {
+            f["flow"]: FlowDefinition.model_validate(f) for f in (control, dig, sieve)
+        }
+
+        async def act(step_input):
+            self.runs += 1
+            key = next(self.script, None)
+            if key is None:
+                raise RuntimeError("the script is over")
+            return StepOutput(context_updates={key: 1} if key else {})
+
+        monkeypatch.setattr(loop, "_load_flows", lambda path: flows)
+        monkeypatch.setattr(
+            loop, "build_action_registry", lambda: {"noop": _noop, "act": act}
+        )
+
+    def run(self, max_cycles=10) -> str:
+        """How the run ended: what MissionParked says."""
+        self.mission.status = "active"
+        with pytest.raises(MissionParked) as e:
+            asyncio.run(
+                loop.run_agent(
+                    self.mission.id,
+                    self.effects,
+                    entry_flow="mission_control",
+                    max_cycles=max_cycles,
+                )
+            )
+        assert self.mission.status == "paused"
+        return str(e.value)
+
+    @property
+    def notes(self) -> list[str]:
+        return [n.content for n in self.mission.notes if "gate_blocked" in n.tags]
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["the flow", "its sub-flow"])
+def test_the_same_contract_error_twice_in_a_row_pauses_the_mission(
+    monkeypatch, tmp_path, nested
+):
+    m = _Mission(monkeypatch, tmp_path, ["soil"] * 5, nested=nested)
+    said = m.run()
+    assert m.runs == 2 and "soil" in said
+    (note,) = m.notes
+    assert note.startswith(PARKED_NOTE)
+    for named in ("sieve" if nested else "dig", "'act'", "soil", "mission resume"):
+        assert named in note
+    assert m.mission.cycles_consumed == 2
+    # What the second run hands back waits for the resume, like a budget park's.
+    assert m.mission.pending_return["mission_id"] == m.mission.id
+    status = m.mission.pending_return["last_status"]
+    assert status == ("success" if nested else "failed")
+
+
+@pytest.mark.parametrize(
+    "script, runs",
+    [
+        (["soil", "", "soil", "", "soil", "soil"], 6),
+        (["soil", "bed", "soil", "bed", "bed"], 5),
+    ],
+    ids=["a clean run between", "another error between"],
+)
+def test_only_the_same_error_in_a_row_pauses(monkeypatch, tmp_path, script, runs):
+    m = _Mission(monkeypatch, tmp_path, script)
+    m.run()
+    assert m.runs == runs and len(m.notes) == 1
+
+
+def test_a_budget_that_ends_first_parks_without_a_warning(monkeypatch, tmp_path):
+    m = _Mission(monkeypatch, tmp_path, ["soil"] * 5)
+    assert "Cycle limit" in m.run(max_cycles=1)
+    assert m.notes == []

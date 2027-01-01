@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from agent import paths
 from agent.actions.registry import ActionNotFoundError, ActionRegistry
@@ -83,6 +85,28 @@ def init_renderers(prompts_dir: str | Path | None = None) -> None:
     directory = Path(prompts_dir or paths.prompts_dir())
     _prompt_renderer = PromptRenderer(directory)
     _turn_renderer = TurnRenderer(directory)
+
+
+_absorbed: ContextVar[list[ContractError] | None] = ContextVar("absorbed", default=None)
+
+
+@contextmanager
+def absorbed_contract_errors() -> Iterator[list[ContractError]]:
+    """The contract errors that became a sub-flow's failure while this is open.
+    The parent flow goes on, so its caller would not hear of them."""
+    absorbed: list[ContractError] = []
+    token = _absorbed.set(absorbed)
+    try:
+        yield absorbed
+    finally:
+        _absorbed.reset(token)
+
+
+def _absorb(error: Exception) -> None:
+    """Keep a contract error that is about to become a sub-flow's failure."""
+    absorbed = _absorbed.get()
+    if absorbed is not None and isinstance(error, ContractError):
+        absorbed.append(error)
 
 
 def _get_prompt_renderer() -> PromptRenderer:
@@ -825,6 +849,7 @@ async def _execute_subflow_action(
         )
     except Exception as e:
         logger.warning("Sub-flow %s failed: %s", target_flow_name, e)
+        _absorb(e)
         # Orphaned-session cleanup already ran inside execute_flow's
         # try/except wrapper (covering both MaxStepsExceeded and any
         # other uncaught exception) before the exception bubbled here.
@@ -964,6 +989,7 @@ async def _execute_parallel_action(
             )
         except Exception as e:  # branch boundary — never sinks siblings
             logger.warning("parallel branch %s failed: %s", branch.flow, e)
+            _absorb(e)
             status, result, context = "failed", {"error": str(e)[:300]}, {}
         if _can_trace:
             await effects.emit_trace(

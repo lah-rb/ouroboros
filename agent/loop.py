@@ -25,13 +25,15 @@ from agent.loader import (
     load_compiled,
 )
 from agent.errors import (
+    ContractError,
     FlowRuntimeError,
     MissionParked,
     ProjectionError,
     UndeclaredTargetError,
 )
 from agent.models import FlowDefinition, FlowResult
-from agent.runtime import execute_flow, init_renderers
+from agent.persistence.models import PARKED_NOTE, NoteRecord, OperatorWarningTag
+from agent.runtime import absorbed_contract_errors, execute_flow, init_renderers
 from agent.turn_renderer import EmptyMenuError
 from agent.tail_call import FlowOutcome, FlowTailCall, FlowTermination
 from agent.trace import (
@@ -43,6 +45,8 @@ from agent.trace import (
 )
 
 logger = logging.getLogger(__name__)
+
+_GATE_BLOCKED_TAG: OperatorWarningTag = "gate_blocked"
 
 
 def _load_flows(flows_dir: str) -> dict[str, FlowDefinition]:
@@ -164,6 +168,14 @@ def _resolve_tail_call(
         )
 
     return FlowTermination(result=flow_result)
+
+
+def _contract_park_cause(flow: str, error: ContractError) -> str:
+    """Why a mission is parked whose flow broke its contract twice running."""
+    return (
+        f"{flow} failed the same way twice in a row, and would again: {error}. "
+        f"The flow or its action needs a fix; `mission resume` then goes on."
+    )
 
 
 def crash_return(
@@ -296,6 +308,14 @@ async def run_agent(
     max_consecutive_yield = 2000
     yielded_deliberately = False
 
+    # The contract errors of each flow's latest run, its sub-flows' included.
+    # One that the flow's next run raises again is a fault of the flows or the
+    # actions, which no further cycle cures (the operator, 2026-12-31: it
+    # pauses the mission). ``parked_on`` is the cause, from then until the
+    # mission is back at the entry flow, where a park can be resumed.
+    standing: dict[str, set[tuple]] = {}
+    parked_on = ""
+
     while True:
         # Clean pause drain: a mission paused out-of-band (`mission pause`
         # while we run) exits here at the next cycle boundary — the
@@ -396,14 +416,16 @@ async def run_agent(
         # projections and times them.
         projection_ms = 0.0
         tail_resolution_ms = 0.0
+        broken: list[ContractError] = []
         try:
-            flow_result = await execute_flow(
-                flow_def=flow_def,
-                inputs=instrumented_inputs,
-                action_registry=actions,
-                effects=effects,
-                flow_registry=registry,
-            )
+            with absorbed_contract_errors() as broken:
+                flow_result = await execute_flow(
+                    flow_def=flow_def,
+                    inputs=instrumented_inputs,
+                    action_registry=actions,
+                    effects=effects,
+                    flow_registry=registry,
+                )
             projection_ms = flow_result.projection_ms
             _tail_start = time.monotonic()
             outcome = _resolve_tail_call(
@@ -418,7 +440,8 @@ async def run_agent(
             # return to the entry flow so it can re-plan or park. The cycle
             # budget still bounds total work, so a persistently-broken flow
             # degrades to a paused mission rather than a hard error that loses
-            # all progress. (Overnight suites died to single flow crashes —
+            # all progress; a contract error that comes back pauses it at
+            # once (parked_on). (Overnight suites died to single flow crashes —
             # a looping diagnose, then a data-file self-correct — before this.)
             # Genuine code bugs (bare exceptions) still propagate below.
             if effects and hasattr(effects, "flush_traces"):
@@ -434,6 +457,8 @@ async def run_agent(
                 entry_flow,
                 exc,
             )
+            if isinstance(exc, ContractError):
+                broken.append(exc)
             back = crash_return(mission_id, current_flow, current_inputs, exc)
             # Not every controller books what a flow hands back.
             for key in registry[entry_flow].input.undeclared(back):
@@ -482,6 +507,12 @@ async def run_agent(
             if effects and hasattr(effects, "flush_traces"):
                 await effects.flush_traces()
             raise
+
+        before = standing.get(current_flow, set())
+        standing[current_flow] = {e.identity for e in broken}
+        for error in broken:
+            if error.identity in before:
+                parked_on = _contract_park_cause(current_flow, error)
 
         # ── Director-return routing ──────────────────────────────
         # The shared return templates name mission_control LITERALLY, so
@@ -589,8 +620,10 @@ async def run_agent(
         out_of_cycles = max_cycles is not None and cycle >= max_cycles
         elapsed_s = time.monotonic() - started_at
         out_of_time = max_wall_clock_s is not None and elapsed_s >= max_wall_clock_s
-        if (out_of_cycles or out_of_time) and outcome.target_flow == entry_flow:
-            # Budget exhausted. Park the mission as paused so
+        stopped = parked_on or out_of_cycles or out_of_time
+        if stopped and outcome.target_flow == entry_flow:
+            # Budget exhausted, or the same contract error twice running:
+            # park the mission as paused so
             # `mission resume` / `start` can pick it up later, rather
             # than leaving it 'active' after the error exit. General by design:
             # a budget-exhausted mission being resumable is strictly better than
@@ -611,7 +644,10 @@ async def run_agent(
             # Wall clock still only fires at a work-flow boundary — an
             # in-flight dispatch always finishes (overshoot ≤ one work flow);
             # a work→work chain defers the park to its first entry return.
-            if out_of_cycles:
+            if parked_on:
+                budget_msg = parked_on
+                logger.error("mission parked: %s", parked_on)
+            elif out_of_cycles:
                 budget_msg = f"Cycle limit: {max_cycles}."
             else:
                 budget_msg = (
@@ -638,6 +674,16 @@ async def run_agent(
                         _pending = dict(outcome.inputs or {})
                     except Exception:  # noqa: BLE001 — additive, best-effort
                         _pending = {}
+                    # A fault only the operator can cure is a warning of his
+                    # (action_park_on_gate_fault writes the same note).
+                    notes = [
+                        NoteRecord(
+                            content=f"{PARKED_NOTE}{parked_on}",
+                            category="failure_analysis",
+                            tags=[_GATE_BLOCKED_TAG, "contract_error"],
+                            source_flow=current_flow,
+                        )
+                    ][: bool(parked_on)]
                     _mission_apply = getattr(effects, "mission_apply", None)
                     _parked = None
                     if _mission_apply is not None:
@@ -645,6 +691,7 @@ async def run_agent(
                             CounterIncOp,
                             FieldSetOp,
                             MissionStatusOp,
+                            NoteAppendOp,
                         )
 
                         _parked = await _mission_apply(
@@ -652,19 +699,20 @@ async def run_agent(
                                 MissionStatusOp(status="paused"),
                                 FieldSetOp(key="pending_return", value=_pending),
                                 CounterIncOp(field="cycles_consumed", n=cycle),
+                                *(NoteAppendOp(entry=n.model_dump()) for n in notes),
                             ]
                         )
                     if _parked is None:
                         # Effects double without mission_apply — legacy path.
                         _m.status = "paused"
                         _m.pending_return = _pending
+                        _m.notes.extend(notes)
                         _m.cycles_consumed = (
                             int(getattr(_m, "cycles_consumed", 0) or 0) + cycle
                         )
                         await effects.save_mission(_m)
                     logger.info(
-                        "Budget exhausted (%d cycles, %.0fs) — parked mission "
-                        "%s as paused",
+                        "Stopped after %d cycles, %.0fs — parked mission %s as paused",
                         cycle,
                         elapsed_s,
                         mission_id,
