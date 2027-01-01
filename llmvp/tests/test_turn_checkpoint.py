@@ -28,6 +28,7 @@ from conftest import (
     EOG,
     CellCtx,
     FakeSampler,
+    inline_control,
     make_engine,
     request,
     run_turn,
@@ -1118,3 +1119,66 @@ def test_the_load_refuses_turn_checkpoints_on_a_windowed_hybrid(monkeypatch):
     with pytest.raises(RuntimeError, match="recurrent state on a windowed"):
         b._settle_session_strategy()
     assert b._is_hybrid and b._swa_window == 1024
+
+
+# ── a full-size window cache still gives cells away (2027-01-01) ───────
+#
+# gpt-oss-120b-a5-swarm-524k on the Mac, swa_full: true, 5 of 22 head splices: "seq 36 KV ends at 1896 but stream starts at 23980", 1,896 the head's
+# last position. swa_full only makes the window layers' cache as large as the other (llama_kv_cache_iswa): find_slot still reuses a cell its sequence has
+# moved a window past, and apply_ubatch then drops every position of that sequence up to it. So a turn that wrote more than a window past its boundary may
+# have nothing left below it in those layers, and the full profile's cuts ask nothing.
+
+
+def _put_back_after_a_long_turn():
+    """A seat on the FULL profile whose turn wrote more than a window past its boundary, beside a neighbour whose rows landed on the cells it had moved past; then
+    put back to the boundary. (context, engine, seat, boundary, what the rollback said).
+    """
+    window = 4
+    ctx = WindowCtx(size=400, window=window)  # as large as the other cache
+    eng, slots = make_engine(ctx, restricted=False, seats=2, prefill_chunk=8)
+    eng.control = inline_control
+    seat, neighbour = slots
+
+    def write(slot, rid, prompt, said, **more):
+        sampler = FakeSampler(said + [EOG])
+        eng._sampler_factory = lambda req: sampler
+        req = request(rid, prompt, slot, **more)
+        eng._admit(req)
+        while eng._has_active_streams():
+            eng._step()
+        assert req.out.error is None
+
+    write(neighbour, "before", [3] * 20, [30])
+    write(seat, "turn", [4] * 20, [30 + k for k in range(3 * window)], checkpoint_at=20)
+    eng.empty_seat(neighbour)  # its session ended: the cells it held are free
+    eng.prepare_seat(neighbour, "default")
+    write(neighbour, "beside", [5] * 60, [30])
+    b = len(HEAD) + 20
+    return ctx, eng, seat, b, eng._rollback_seat(seat, b), write
+
+
+def _window_held(ctx, seq, pos) -> bool:
+    """Whether the window layers hold every position the row at ``pos`` attends to."""
+    return set(ctx.positions(seq)) >= set(range(pos - ctx.window + 1, pos))
+
+
+def test_a_full_profile_rollback_does_not_call_a_lost_window_restored():
+    ctx, _eng, seat, b, said, _write = _put_back_after_a_long_turn()
+    assert ctx.base[seat.seq] == set(range(b))  # the other layers have it all
+    assert not said or _window_held(ctx, seat.seq, b)
+
+
+def test_a_head_splice_leaves_the_seat_where_its_record_says_it_ends():
+    """The five refusals: the splice brings the head back, and with nothing above it the window layers end at the head's end."""
+    ctx, eng, seat, _b, _said, _write = _put_back_after_a_long_turn()
+    eng.splice_head_sync(seat, eng._persona_heads["default"])
+    assert ctx.memory_seq_pos_max(seat.seq) == seat.n_tokens - 1
+
+
+def test_a_turn_is_not_served_on_a_seat_whose_window_is_gone():
+    """Without a splice nothing is refused: an empty sequence passes the agreement check (_drop_inconsistent_seqs), as it passes llama.cpp's, and the next
+    turn's first window of rows is read without what stands before them."""
+    ctx, _eng, seat, _b, _said, write = _put_back_after_a_long_turn()
+    held = seat.n_tokens <= len(HEAD) or _window_held(ctx, seat.seq, seat.n_tokens)
+    write(seat, "next", [6] * 8, [30])
+    assert held
