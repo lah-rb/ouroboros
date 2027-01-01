@@ -701,38 +701,19 @@ def test_condense_flag_is_declared_in_the_graph():
     assert "condense_unavailable" in gives(step)
 
 
-class TestEvaluatorStandardIsGuidanceFree:
-    """The quit-goal ratchet (2026-08-07): TEST GUIDANCE rides
-    flow_directive for the charter author, but the evaluator's problem
-    section rendered the same directive — so every diagnosis-authored step
-    became part of the standard the session was judged against, growing
-    each round by the steps the previous verdict provoked."""
+class TestTheEvaluatorIsGivenTheObjective:
+    def test_the_formatter_puts_the_banner_around_the_directive(self):
+        from agent.formatters import frame_test_objective
 
-    def test_formatter_strips_guidance_and_keeps_the_banner(self):
-        from agent.formatters import strip_test_guidance
-
-        directive = (
-            "Re-test this capability after a fix: Player can quit.\n"
-            "Run the program and verify the described behavior works correctly."
-            "\n\nTEST GUIDANCE (from diagnosis of the previous session — "
-            "incorporate these steps into the test):\n1. take sword\n2. quit"
+        out = frame_test_objective({"source": "Test this capability: X"}, {})
+        assert out == (
+            "---TEST OBJECTIVE---\nTest this capability: X\n---END TEST OBJECTIVE---"
         )
-        out = strip_test_guidance({"source": directive}, {})
-        assert "take sword" not in out
-        assert "Player can quit" in out
-        assert out.startswith("---TEST OBJECTIVE---")
-        assert out.endswith("---END TEST OBJECTIVE---")
 
-    def test_formatter_passes_plain_directives_through(self):
-        from agent.formatters import strip_test_guidance
-
-        out = strip_test_guidance({"source": "Test this capability: X"}, {})
-        assert "Test this capability: X" in out
-
-    def test_evaluate_outcome_uses_the_stripped_objective(self):
+    def test_evaluate_outcome_uses_the_framed_objective(self):
         step = _compiled()["interact"]["steps"]["evaluate_outcome"]
         pc = step["pre_compute"][0]
-        assert pc["formatter"] == "strip_test_guidance"
+        assert pc["formatter"] == "frame_test_objective"
         assert pc["output_key"] == "eval_objective"
         assert pc["params"]["source"] == {"$ref": "input.flow_directive"}
         sections = step["turn"]["sections"]
@@ -1041,7 +1022,7 @@ class TestEvaluationModeRouter:
         assert "inference_session_id" in step["context"]["optional"]
         problem = next(s for s in step["turn"]["sections"] if s["type"] == "problem")
         assert problem["ref"] == {"$ref": "context.eval_objective"}
-        assert step["pre_compute"][0]["formatter"] == "strip_test_guidance"
+        assert step["pre_compute"][0]["formatter"] == "frame_test_objective"
 
     @pytest.mark.asyncio
     async def test_the_probe_reads_the_window_through_the_real_effects(self, tmp_path):

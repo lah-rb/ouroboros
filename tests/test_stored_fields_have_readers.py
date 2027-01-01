@@ -46,7 +46,6 @@ UNREAD = {
         "read by `mission start`, outside any step: a dry run works in a copy "
         "(tests/test_dry_run_profile.py pins it)"
     ),
-    "DirectiveReport.test_guidance": "a round's own copy, for the guidance work",
     "CheckFinding.member": "the seam gate reads it on a fresh check, not a stored one",
     "ProposalRecord.fault": "shown to people: `mission proposals`, the parked note",
 }

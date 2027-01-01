@@ -35,7 +35,7 @@ def test_a_default_that_is_a_value_is_not_an_absence():
     assert not absent(field_path(GoalRecord, "retest_streak")), "0 is a count"
     assert not absent(field_path(MissionState, "goals")), "no goals is a list"
     assert absent(field_path(MissionState, "architecture"))
-    assert absent(field_path(GoalRecord, "test_guidance"))
+    assert absent(field_path(GoalRecord, "expected_error"))
 
 
 def test_the_plan_a_read_goes_through():

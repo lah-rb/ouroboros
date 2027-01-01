@@ -38,7 +38,6 @@ class _Arm:
             origin="directive",
             interaction_mode="exploratory",
             capability_absent=absent,
-            test_guidance="answer the first question",
         )
         self.mission = MissionState(
             objective="t",

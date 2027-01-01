@@ -42,16 +42,6 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
         recommended_flow = "file_ops"
     logger.info("Diagnosis recommended flow: %s", recommended_flow)
 
-    # Retest verdict (2026-08-06): charter steps accompanying
-    # recommended_flow == "retest". conclude_diagnosis already demotes a
-    # retest without guidance — mirror it here defensively since this step
-    # also runs on older flow paths that never published the key. Guidance on
-    # a fix verdict is KEPT: it is the post-fix retest's route (FIX_LIST
-    # tier_20260924 §12.5).
-    test_guidance = str(step_input.context.get("test_guidance", "") or "")
-    if recommended_flow == "retest" and not test_guidance:
-        recommended_flow = "file_ops"
-
     # Phase A (patch redesign): read the structured fields that
     # conclude_diagnosis publishes from the flattened diagnosis schema.
     # Empty-string defaults keep this tolerant of older flow paths
@@ -111,7 +101,6 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
         "kind": diagnosis_kind,
         "module_statement": str(module_statement),
         "module_operation": module_operation,
-        "test_guidance": test_guidance,
     }
 
     return StepOutput(

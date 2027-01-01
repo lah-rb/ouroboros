@@ -1660,14 +1660,6 @@ async def action_conclude_diagnosis(
     # must not leave a stale expected_error relaxing a normal retest.
     if goal_id:
         expected_error = str(out.result.get("expected_error", "") or "")
-        # goal.test_guidance rides the same refresh-on-every-conclude
-        # contract: every conclusion SETS it to its own guidance or CLEARS it
-        # when it gave none, so a stale route can't outlive the diagnosis that
-        # wrote it. A retest verdict's guidance drives the retest; a fix
-        # verdict's guidance is the post-fix retest's route (rendered by
-        # _functional_retest_directive). The sweep, not this persist, owns the
-        # honor/cap decision.
-        test_guidance = str((out.context_updates or {}).get("test_guidance", "") or "")
         try:
             mission = await effects.load_mission()
             goal = next(
@@ -1692,12 +1684,10 @@ async def action_conclude_diagnosis(
             )
             if goal is not None and (
                 getattr(goal, "expected_error", "") != expected_error
-                or getattr(goal, "test_guidance", "") != test_guidance
                 or list(getattr(goal, "diagnosis_traced", []) or []) != _ledger
                 or list(getattr(goal, "diagnosis_unresolved", []) or []) != _unresolved
             ):
                 goal.expected_error = expected_error
-                goal.test_guidance = test_guidance
                 goal.diagnosis_unresolved = _unresolved
                 # The cross-round trace ledger — union, never replace: round
                 # N+1's seed shows everything ANY prior round traced, which is
@@ -1833,10 +1823,6 @@ async def _conclude_diagnosis(
     # target_symbol. Empty when the change is local to
     # target_symbol. CONCLUDE_PROMPT asks for at most 6.
     related_symbols: list[str] = []
-    # Retest verdict (2026-08-06): concrete charter steps accompanying
-    # recommended_flow == "retest" — the code is right, the session never
-    # reached the behavior. Empty for every other verdict.
-    test_guidance: str = ""
     try:
         from agent.llm_json import parse_llm_json
 
@@ -1845,39 +1831,6 @@ async def _conclude_diagnosis(
             candidate = parsed.get("recommended_flow")
             if candidate in FIX_VERDICTS:
                 recommended_flow = candidate
-            # Models emit test_guidance as either a string or a JSON array of
-            # steps (hy3's phase-two verdict did the latter, and str() turned
-            # it into a Python-repr blob). Join arrays line-per-step so the
-            # charter author gets clean numbered steps either way.
-            raw_guidance = parsed.get("test_guidance", "")
-            if isinstance(raw_guidance, list):
-                test_guidance = "\n".join(
-                    str(s).strip() for s in raw_guidance if str(s).strip()
-                )
-            else:
-                test_guidance = str(raw_guidance or "").strip()
-            # A retest verdict without steps is unactionable — the sweep
-            # would dispatch a session no better charted than the one that
-            # just failed. Demote it to the default fix path rather than
-            # publish an empty promise.
-            if recommended_flow == "retest" and not test_guidance:
-                # Log the demote — forensically this must be
-                # distinguishable from "the model never emitted retest"
-                # (the hy3 Boss Nyx round had zero retest occurrences in
-                # the log and no way to tell which failure it was).
-                logger.warning(
-                    "Conclude: retest verdict DEMOTED — no test_guidance "
-                    "accompanied it"
-                )
-                recommended_flow = None
-            # Guidance on a FIX verdict is kept (FIX_LIST tier_20260924
-            # §12.5). It used to be zeroed here as a "symmetric guard"
-            # against a stale charter override — but the persist below
-            # refreshes goal.test_guidance on EVERY conclude, so staleness
-            # never outlives the next diagnosis, while zeroing threw away the
-            # one route the post-fix retest needed: diagnosis 92935 wrote a
-            # full route for the world after its own fix, the retest charter
-            # (93229) got none, and the tester was sent to `map`.
             target_file = str(parsed.get("target_file", "") or "")
             target_symbol = str(parsed.get("target_symbol", "") or "")
             change_spec = str(parsed.get("change_spec", "") or "")
@@ -1924,7 +1877,6 @@ async def _conclude_diagnosis(
         "module_operation": module_operation,
         "diagnosis_confidence": confidence,
         "root_cause": root_cause,
-        "test_guidance": test_guidance,
     }
     if recommended_flow is not None:
         context_updates["recommended_flow"] = recommended_flow

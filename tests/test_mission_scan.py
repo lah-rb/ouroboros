@@ -72,9 +72,9 @@ def test_a_list_grows_shrinks_or_is_replaced():
 def _marks(mission, goal):
     mission.quality_verified = True
     mission.tests_verified = False
-    goal.test_guidance = ""
+    goal.verification_evidence = ""
     goal.status = "complete"
-    goal.test_guidance, goal.capability_absent = "Look at the soil", False
+    goal.verification_evidence, goal.capability_absent = "Look at the soil", False
     setattr(goal, "batch_triaged", True)
 
 
@@ -82,9 +82,9 @@ def test_a_value_is_told_from_taking_it_back():
     assert _kinds(_marks) == {
         ("mission.quality_verified", "set"),
         ("mission.tests_verified", "clear"),
-        (f"{GOAL}.test_guidance", "clear"),
+        (f"{GOAL}.verification_evidence", "clear"),
         (f"{GOAL}.status", "set"),
-        (f"{GOAL}.test_guidance", "set"),
+        (f"{GOAL}.verification_evidence", "set"),
         (f"{GOAL}.capability_absent", "clear"),
         (f"{GOAL}.batch_triaged", "set"),
     }

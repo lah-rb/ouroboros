@@ -1,26 +1,18 @@
 """The retest verdict — diagnosis vocabulary for "the test is the problem".
 
-Found live on the hy3 run (the Stone Guard case). The tester couldn't work
-out HOW to defeat the guard (3 rooms away, 25 HP at code-side attack_power
-10 — arithmetic the charter author can never do, since it sees data files
-but not code). Diagnoses r13/r16/r19 correctly concluded the kill logic was
-fine, but the only vocabulary was file_ops/project_ops, so the remedy got
-distorted into file edits: r13/r16 prescribed nerfing the guard's health in
-world.json, r19 invented an equip command. Nerfing the guardian has no
-guarantee of being restored — nothing catches it until quality_gate, and a
-test that passes against modified behavior proves nothing.
+A tester did not work out how to reach a behaviour. Three diagnoses concluded
+rightly that its code was fine, but the only vocabulary was
+file_ops/project_ops, so the remedy got distorted into file edits that made the
+program easier to test. A test that passes against modified behaviour proves
+nothing.
 
-Now diagnosis can say `recommended_flow: "retest"` with `test_guidance` —
-concrete charter steps computed from code + data + transcript, the three
-things only the diagnostician holds at once. The sweep dispatches a guided
-re-test instead of a fix; the guidance rides the goal and is appended to
-every future retest directive. Guardrails against over-blaming the test
-(the operator's explicit worry): retest without guidance demotes, and the
-retest streak escalates a loop (tests/test_retest_streak.py); the old
-_RETEST_MAX cap was removed (test_retest_is_uncapped).
-Guidance WITHOUT retest was zeroed too until FIX_LIST tier_20260924 §12.5: a
-fix verdict's guidance is the post-fix retest's route, and dropping it sent
-that retest out with none.
+Now a diagnosis can say `recommended_flow: "retest"`: the sweep dispatches the
+play test again instead of a fix, and the retest streak escalates a loop
+(tests/test_retest_streak.py). The steps a diagnosis could write for the next
+tester (`test_guidance`) were carried on the goal and shown to its charter until
+2027-01-01. The operator dropped them ("Consider deletion approved"): a replay
+of stored tests found that testers get there without
+(dev/guidance_replay/). A reply that still has the field is taken without it.
 """
 
 from __future__ import annotations
@@ -30,7 +22,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import reads
 from agent.actions.diagnosis_session_actions import action_conclude_diagnosis
 from agent.actions.diagnostic_actions import action_compile_diagnosis
 from agent.actions.mission_actions import (
@@ -48,11 +39,7 @@ from agent.persistence.models import (
 
 ROOT = Path(__file__).resolve().parents[1]
 
-GUIDANCE = (
-    "1. go east  2. go east  3. go north  "
-    "4. attack guard — repeat 3 times (25 HP at 10 damage)  "
-    "5. check status to confirm the defeat is recorded"
-)
+STEPS = "1. go to the shed  2. take the can  3. water the beans until they are wet"
 
 
 # The conclude step now checks a `fix` against its file (FIX_LIST tier_20260924
@@ -85,244 +72,78 @@ def _conclude_input(effects: MockEffects, goal_id: str = "", **context) -> StepI
     )
 
 
-def _retest_json(guidance: str = GUIDANCE) -> str:
-    return (
-        "```json\n"
-        + json.dumps(
-            {
-                "target_file": "engine.py",
-                "target_symbol": "GameEngine._do_attack",
-                "root_cause": "kill path is correct; session never landed 3 strikes",
-                "change_spec": "",
-                "kind": "fix",
-                "confidence": "HIGH",
-                "recommended_flow": "retest",
-                "test_guidance": guidance,
-            }
-        )
-        + "\n```"
-    )
+def _verdict(flow: str, **more) -> str:
+    """A conclusion that the code is right (retest) or wrong (file_ops)."""
+    said = {
+        "target_file": "engine.py",
+        "target_symbol": "GameEngine._do_attack",
+        "root_cause": "the path is correct; the session never got there",
+        "change_spec": "",
+        "kind": "fix",
+        "confidence": "HIGH",
+        "recommended_flow": flow,
+        **more,
+    }
+    return f"```json\n{json.dumps(said)}\n```"
 
 
-# ── Conclude layer ────────────────────────────────────────────────────────
+# ── Conclude and compile ──────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_conclude_publishes_retest_with_guidance():
-    effects = MockEffects(inference_responses=[_retest_json()])
+@pytest.mark.parametrize("more", [{}, {"test_guidance": STEPS}, {"test_guidance": [1]}])
+@pytest.mark.parametrize("flow", ["retest", "file_ops"])
+async def test_a_verdict_stands_whether_or_not_it_brings_steps(flow, more):
+    """Until 2027-01-01 a retest without steps became a fix, of code the
+    diagnosis had just called correct."""
+    goal = GoalRecord(description="the win screen appears", type="functional")
+    effects = MockEffects(
+        inference_responses=[_verdict(flow, **more)],
+        mission=_mission([goal]),
+        files=_FILES,
+    )
     out = await action_conclude_diagnosis(
-        _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
-    )
-    cu = out.context_updates
-    assert cu["recommended_flow"] == "retest"
-    assert cu["test_guidance"] == GUIDANCE
-
-
-@pytest.mark.asyncio
-async def test_list_valued_guidance_joins_to_clean_steps():
-    """hy3's phase-two verdict emitted test_guidance as a JSON array; str()
-    turned it into a Python-repr blob. Arrays join line-per-step."""
-    fenced = (
-        "```json\n"
-        + json.dumps(
-            {
-                "target_file": "engine.py",
-                "target_symbol": "GameEngine._do_attack",
-                "kind": "fix",
-                "recommended_flow": "retest",
-                "test_guidance": ["1. go east", "2. take amulet", "3. attack"],
-            }
-        )
-        + "\n```"
-    )
-    effects = MockEffects(inference_responses=[fenced], files=_FILES)
-    out = await action_conclude_diagnosis(
-        _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
-    )
-    assert out.context_updates["test_guidance"] == (
-        "1. go east\n2. take amulet\n3. attack"
-    )
-    assert out.context_updates["recommended_flow"] == "retest"
-
-
-@pytest.mark.asyncio
-async def test_retest_without_guidance_is_demoted():
-    """A retest verdict with no steps is an unactionable promise — the sweep
-    would dispatch a session no better charted than the one that failed."""
-    effects = MockEffects(inference_responses=[_retest_json(guidance="")], files=_FILES)
-    out = await action_conclude_diagnosis(
-        _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
-    )
-    cu = out.context_updates
-    assert cu.get("recommended_flow") != "retest"
-    assert cu["test_guidance"] == ""
-
-
-@pytest.mark.asyncio
-async def test_guidance_on_a_fix_verdict_is_kept():
-    """FIX_LIST tier_20260924 §12.5. This test used to pin the opposite:
-    guidance on a fix verdict was zeroed as a guard against a stale charter
-    override. Live 2026-10-02, diagnosis 92935 concluded file_ops with a full
-    route written for the world AFTER its own fix; the guard dropped it, the
-    post-fix retest charter (93229) carried no route, and its tester was told
-    to "use map". Staleness is already handled by the refresh-on-every-conclude
-    persist (pinned below), so the guidance survives the verdict."""
-    fenced = (
-        "```json\n"
-        + json.dumps(
-            {
-                "target_file": "engine.py",
-                "target_symbol": "GameEngine._do_attack",
-                "kind": "fix",
-                "recommended_flow": "file_ops",
-                "test_guidance": "go east and attack",
-            }
-        )
-        + "\n```"
-    )
-    effects = MockEffects(inference_responses=[fenced], files=_FILES)
-    out = await action_conclude_diagnosis(
-        _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
-    )
-    assert out.context_updates["recommended_flow"] == "file_ops"
-    assert out.context_updates["test_guidance"] == "go east and attack"
-
-
-@pytest.mark.asyncio
-async def test_a_fix_verdicts_guidance_reaches_the_post_fix_retest():
-    """The whole §12.5 path: a fix verdict with guidance persists onto the goal,
-    and the directive the sweep builds for the retest after that fix carries
-    it as TEST GUIDANCE."""
-    goal = GoalRecord(description="victory screen appears", type="functional")
-    mission = _mission([goal])
-    fenced = (
-        "```json\n"
-        + json.dumps(
-            {
-                "target_file": "world.json",
-                "target_symbol": "rooms",
-                "kind": "code_fix",
-                "recommended_flow": "file_ops",
-                "test_guidance": GUIDANCE,
-            }
-        )
-        + "\n```"
-    )
-    effects = MockEffects(inference_responses=[fenced], mission=mission, files=_FILES)
-    await action_conclude_diagnosis(
         _conclude_input(
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1
         )
     )
-    persisted = (await effects.load_mission()).goals[0]
-    assert persisted.test_guidance == GUIDANCE
-    directive = _functional_retest_directive(persisted, after="fix")
-    assert "TEST GUIDANCE" in directive and GUIDANCE in directive
+    assert out.context_updates["recommended_flow"] == flow
+    assert "test_guidance" not in out.context_updates
+    kept = (await effects.load_mission()).goals[0].model_dump_json()
+    assert "test_guidance" not in kept and "shed" not in kept
 
 
 @pytest.mark.asyncio
-async def test_conclude_persists_guidance_onto_goal():
-    goal = GoalRecord(description="defeat monsters marked", type="functional")
-    mission = _mission([goal])
-    effects = MockEffects(inference_responses=[_retest_json()], mission=mission)
-    await action_conclude_diagnosis(
-        _conclude_input(
-            effects, goal.id, diagnosis_session_id="s", investigation_turn=1
-        )
-    )
-    assert (await effects.load_mission()).goals[0].test_guidance == GUIDANCE
-
-
-@pytest.mark.asyncio
-async def test_a_later_fix_verdict_clears_stale_goal_guidance():
-    """Refresh-on-every-conclude: the guidance described a session, not the
-    goal — a re-diagnose that finds a real defect must clear it."""
-    goal = GoalRecord(
-        description="defeat monsters marked",
-        type="functional",
-        test_guidance="stale steps",
-    )
-    mission = _mission([goal])
-    fenced = (
-        '```json\n{"target_file": "x.py", "target_symbol": "f", "kind": "fix",'
-        ' "recommended_flow": "file_ops"}\n```'
-    )
-    effects = MockEffects(inference_responses=[fenced], mission=mission, files=_FILES)
-    await action_conclude_diagnosis(
-        _conclude_input(
-            effects, goal.id, diagnosis_session_id="s", investigation_turn=1
-        )
-    )
-    assert (await effects.load_mission()).goals[0].test_guidance == ""
-
-
-# ── compile_diagnosis layer ───────────────────────────────────────────────
-
-
-def _compile_input(**context) -> StepInput:
-    return StepInput(
-        context=dict(context),
-        params={},
-        meta=FlowMeta(flow_name="diagnose_issue", step_id="compile_diagnosis"),
-        effects=MockEffects(),
-    )
-
-
-@pytest.mark.asyncio
-async def test_compile_carries_retest_through_the_whitelist():
-    """The compile step has its own recommended_flow coercion — before this
-    round it squashed anything unknown to file_ops."""
+async def test_compile_carries_the_verdict_through():
+    """The compile step has its own recommended_flow coercion — before the
+    verdict existed it squashed anything unknown to file_ops."""
     out = await action_compile_diagnosis(
-        _compile_input(
-            hypotheses="h",
-            recommended_flow="retest",
-            test_guidance=GUIDANCE,
-            target_file="engine.py",
+        StepInput(
+            context={
+                "hypotheses": "h",
+                "recommended_flow": "retest",
+                "target_file": "engine.py",
+            },
+            params={},
+            meta=FlowMeta(flow_name="diagnose_issue", step_id="compile_diagnosis"),
+            effects=MockEffects(),
         )
     )
     diagnosis = out.context_updates["diagnosis"]
     assert diagnosis["recommended_flow"] == "retest"
-    assert diagnosis["test_guidance"] == GUIDANCE
-
-
-@pytest.mark.asyncio
-async def test_compile_keeps_guidance_on_a_fix_verdict():
-    """compile_diagnosis mirrors conclude's pairing; it zeroed fix-verdict
-    guidance too until §12.5."""
-    out = await action_compile_diagnosis(
-        _compile_input(
-            hypotheses="h",
-            recommended_flow="file_ops",
-            test_guidance=GUIDANCE,
-            target_file="engine.py",
-        )
-    )
-    diagnosis = out.context_updates["diagnosis"]
-    assert diagnosis["recommended_flow"] == "file_ops"
-    assert diagnosis["test_guidance"] == GUIDANCE
-
-
-@pytest.mark.asyncio
-async def test_compile_demotes_retest_without_guidance():
-    out = await action_compile_diagnosis(
-        _compile_input(hypotheses="h", recommended_flow="retest", test_guidance="")
-    )
-    diagnosis = out.context_updates["diagnosis"]
-    assert diagnosis["recommended_flow"] == "file_ops"
-    assert diagnosis["test_guidance"] == ""
+    assert "test_guidance" not in diagnosis
 
 
 # ── Sweep layer ───────────────────────────────────────────────────────────
 
 
-def _sweep_goal(retest_streak: int = 0, guidance: str = GUIDANCE) -> GoalRecord:
+def _sweep_goal(retest_streak: int = 0) -> GoalRecord:
     return GoalRecord(
         description="Defeated monsters are marked defeated",
         type="functional",
         status="incomplete",
         origin="design",
         interaction_mode="exploratory",
-        test_guidance=guidance,
         retest_streak=retest_streak,
         reports=[
             DirectiveReport(
@@ -333,11 +154,10 @@ def _sweep_goal(retest_streak: int = 0, guidance: str = GUIDANCE) -> GoalRecord:
             DirectiveReport(
                 flow="diagnose_issue",
                 status="success",
-                summary="kill path correct; session never landed 3 strikes",
+                summary="kill path correct; the session never got there",
                 recommended_flow="retest",
                 target_file="engine.py",
                 target_symbol="GameEngine._do_attack",
-                test_guidance=guidance,
             ),
         ],
     )
@@ -353,97 +173,47 @@ def _sweep_input(mission) -> StepInput:
 
 
 @pytest.mark.asyncio
-async def test_retest_verdict_dispatches_a_guided_retest_not_a_fix():
-    g = _sweep_goal()
-    out = await action_functional_sweep_next(_sweep_input(_mission([g])))
+@pytest.mark.parametrize("streak", [0, 7])
+async def test_a_retest_verdict_dispatches_a_test_and_not_a_fix(streak):
+    """However often it comes: the original cap of 2 was removed (operator,
+    2026-08-07), because past it every diagnosis that certified the code was
+    followed by an edit of it. The streak is what the search gate escalates
+    on."""
+    goal = _sweep_goal(retest_streak=streak)
+    out = await action_functional_sweep_next(_sweep_input(_mission([goal])))
     assert out.result.get("needs_test") is True
-    dc = out.context_updates["dispatch_config"]
-    assert dc["flow"] == "interact"
-    assert "TEST GUIDANCE" in dc["flow_directive"]
-    assert GUIDANCE in dc["flow_directive"]
-    assert g.retest_streak == 1  # the streak the search gate escalates on
+    dispatch = out.context_updates["dispatch_config"]
+    assert dispatch["flow"] == "interact"
+    assert dispatch["flow_directive"] == _functional_retest_directive(
+        goal, after="diagnosis (no code was changed)"
+    )
+    assert goal.retest_streak == streak + 1
 
 
-@pytest.mark.asyncio
-async def test_retest_is_uncapped():
-    """The original _RETEST_MAX=2 cap was removed (operator, 2026-08-07):
-    on hy3's Boss Nyx goal every post-cap diagnosis correctly certified the
-    code and the forced fall-through edited that certified-correct code
-    round after round. An honest verdict with guidance is honored every
-    time."""
-    g = _sweep_goal(retest_streak=7)
-    out = await action_functional_sweep_next(_sweep_input(_mission([g])))
-    assert out.result.get("needs_test") is True
-    assert out.context_updates["dispatch_config"]["flow"] == "interact"
-    assert g.retest_streak == 8
+@pytest.mark.parametrize("origin", ["design", "quality_gate"])
+def test_a_retest_directive_is_the_goal_and_nothing_a_diagnosis_wrote(origin):
+    """The same for a goal the regression sweep reopened, which had been the
+    one kind of retest without the steps."""
+    goal = _sweep_goal()
+    goal.origin = origin
+    directive = _functional_retest_directive(goal, after="fix")
+    assert goal.description in directive and "GUIDANCE" not in directive
+    goal.regression_reopened = True
+    assert _functional_retest_directive(goal, after="fix") == directive
 
 
-@pytest.mark.asyncio
-async def test_retest_without_goal_guidance_falls_through():
-    """Belt-and-braces: if the persist never landed (older mission.json),
-    an unguided retest dispatch would re-run the exact failed session."""
-    g = _sweep_goal(guidance="")
-    out = await action_functional_sweep_next(_sweep_input(_mission([g])))
-    assert out.result.get("needs_test") is not True
-    assert out.context_updates["dispatch_config"]["flow"] == "file_ops"
+# ── The prompts ───────────────────────────────────────────────────────────
 
 
-def test_every_retest_directive_carries_the_goal_guidance():
-    """Once the route is known, every after-fix retest uses it, whatever the
-    goal's origin. (Regression rechecks carry none:
-    test_sweep_reopened_goals_recheck_without_guidance.)"""
-    g = _sweep_goal()
-    directive = _functional_retest_directive(g, after="fix")
-    assert "TEST GUIDANCE" in directive
-    assert GUIDANCE in directive
-    # quality_gate-origin polarity keeps the guidance too
-    g.origin = "quality_gate"
-    assert GUIDANCE in _functional_retest_directive(g, after="fix")
+def test_conclude_prompt_documents_the_bar():
+    """The operator's guardrail: careful prompting against over-blaming the
+    test. The prompt must state the high bar and forbid nerf-to-make-testable
+    edits."""
+    text = (ROOT / "prompts" / "diagnose" / "conclude.yaml").read_text()
+    assert "`retest`" in text
 
 
-def test_directives_without_guidance_are_unchanged():
-    g = _sweep_goal(guidance="")
-    assert "TEST GUIDANCE" not in _functional_retest_directive(g, after="fix")
-
-
-# ── Contract pins ─────────────────────────────────────────────────────────
-
-
-class TestTheFlowGraphCarriesTheVerdict:
-    """Pinned off compiled.json — an undeclared context key is silently
-    filtered by _build_step_input before the action ever sees it."""
-
-    @pytest.fixture(scope="class")
-    def diagnose_flow(self):
-        return json.loads((ROOT / "flows" / "compiled.json").read_text())[
-            "diagnose_issue"
-        ]
-
-    def test_compile_declares_test_guidance(self, diagnose_flow):
-        assert "test_guidance" in reads(diagnose_flow["steps"]["compile_diagnosis"])
-
-    def test_conclude_prompt_documents_the_bar(self):
-        """The operator's guardrail: careful prompting against over-blaming
-        the test. The prompt must state the high bar and forbid
-        nerf-to-make-testable edits."""
-        text = (ROOT / "prompts" / "diagnose" / "conclude.yaml").read_text()
-        assert "`retest`" in text
-        assert "test_guidance" in text
-
-    def test_charter_prompt_honors_guidance(self):
-        text = (ROOT / "prompts" / "interact" / "charter_function.yaml").read_text()
-        assert "TEST GUIDANCE" in text
-
-
-def test_sweep_reopened_goals_recheck_without_guidance():
-    """The quit runaway (2026-08-08): the sweep reopens on a stale
-    fingerprint check, and the guided recheck faithfully RECREATES the
-    fingerprint — so the check never gets vetoed and never wears out (23
-    retests of an unbroken behaviour). Sweep-reopened rechecks now run
-    guidance-free so staleness is adjudicated on a natural walk."""
-    g = _sweep_goal()
-    g.regression_reopened = True
-    directive = _functional_retest_directive(g, after="fix")
-    assert "TEST GUIDANCE" not in directive
-    g.regression_reopened = False
-    assert "TEST GUIDANCE" in _functional_retest_directive(g, after="fix")
+def test_the_charter_prompt_speaks_of_no_guidance():
+    """There is no such block in the objective any more."""
+    text = (ROOT / "prompts" / "interact" / "charter_function.yaml").read_text()
+    assert "guidance" not in text.lower()

@@ -316,7 +316,7 @@ async def action_holds_goals_in_dicts(step_input: StepInput) -> StepOutput:
     for row in rows:
         row["found"].description = "Waters the plants"
     for held in by_file.values():
-        held.test_guidance = "Look at the soil"
+        held.verification_evidence = "the soil is dry"
     for pairs in groups.values():
         for held, _ in pairs:
             held.expected_error = "dry"
@@ -347,7 +347,7 @@ def test_a_record_is_followed_through_dicts_lists_and_groups():
     goal = "mission.goals[]"
     assert {w.path for w in found.writes if not w.fresh} == {
         f"{goal}.description",
-        f"{goal}.test_guidance",
+        f"{goal}.verification_evidence",
         f"{goal}.expected_error",
     }
 

@@ -61,7 +61,7 @@ _DIAGNOSES = [
     _diagnosis(**_LINE, module_statement="import json", module_operation="replace"),
     _diagnosis(**_LINE, module_statement="import os", module_operation="remove"),
     _diagnosis(recommended_flow="project_ops"),
-    _diagnosis(recommended_flow="retest", test_guidance="Type `due`."),
+    _diagnosis(recommended_flow="retest"),
     _diagnosis(target_symbol="Garden.absent"),
 ]
 

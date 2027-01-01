@@ -273,12 +273,11 @@ mission_units: {
 		}
 	}
 	conclude_diagnosis: {
-		reads: ["goals[].{diagnosis_traced,diagnosis_unresolved,expected_error,id,test_guidance}"]
+		reads: ["goals[].{diagnosis_traced,diagnosis_unresolved,expected_error,id}"]
 		writes: {
 			"goals[].diagnosis_traced": ["replace"]
 			"goals[].diagnosis_unresolved": ["replace"]
 			"goals[].expected_error": ["set"]
-			"goals[].test_guidance": ["set"]
 		}
 	}
 	create_fix_task_from_diagnosis: {
@@ -512,7 +511,7 @@ mission_units: {
 			"goals[].added_criteria[].{at,by,round,text}",
 			"goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
 			"goals[].reports[].{acceptance_vetoed,change_spec,conclusion_rejected,crashed,diagnosis_kind,edit_refused,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,status,summary,target_file,target_symbol,terminal_failure,terminal_output,verdict_lost}",
-			"goals[].{acceptance_checks,associated_files,authored_test,capability_absent,description,diagnosis_traced,diagnosis_unresolved,docs_remedy,id,interaction_mode,last_completed_at,origin,pass_criteria,regression_autocompleted,regression_check_failed,regression_reopened,repair_tests,repro_commands,retest_streak,retired_reports,status,test_guidance,type,verification_evidence}",
+			"goals[].{acceptance_checks,associated_files,authored_test,capability_absent,description,diagnosis_traced,diagnosis_unresolved,docs_remedy,id,interaction_mode,last_completed_at,origin,pass_criteria,regression_autocompleted,regression_check_failed,regression_reopened,repair_tests,repro_commands,retest_streak,retired_reports,status,type,verification_evidence}",
 			"observed_transient_files",
 			"reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}",
 			"survey_dispatched",

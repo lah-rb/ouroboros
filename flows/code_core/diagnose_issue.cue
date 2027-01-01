@@ -543,7 +543,6 @@ diagnose_issue: #FlowDefinition & {
 				diagnosis_kind: "the conclusion was sent back to the session, so there is no diagnosis yet"
 				target_file: "the conclusion was sent back to the session, so there is no diagnosis yet"
 				module_operation: "the conclusion was sent back to the session, so there is no diagnosis yet"
-				test_guidance: "the conclusion was sent back to the session, so there is no diagnosis yet"
 				change_spec: "the conclusion was sent back to the session, so there is no diagnosis yet"
 				conclusion_refuted: "the conclusion stands"
 				conclusion_rejected: "the conclusion stands"
@@ -770,7 +769,7 @@ diagnose_issue: #FlowDefinition & {
 			action:      "compile_diagnosis"
 			description: "Assemble structured diagnosis"
 			context: {
-				required: ["hypotheses", "change_spec", "related_symbols", "error_analysis", "diagnosis_text", "target_file", "target_symbol", "diagnosis_kind", "diagnosis_confidence", "root_cause", "module_statement", "module_operation", "test_guidance"]
+				required: ["hypotheses", "change_spec", "related_symbols", "error_analysis", "diagnosis_text", "target_file", "target_symbol", "diagnosis_kind", "diagnosis_confidence", "root_cause", "module_statement", "module_operation"]
 				optional: ["error_description", "recommended_flow"]
 			}
 			resolver: {

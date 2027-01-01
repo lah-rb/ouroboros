@@ -36,7 +36,7 @@ from agent.actions.mission_actions import (
 )
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
-from agent.formatters import strip_test_guidance
+from agent.formatters import frame_test_objective
 from agent.goal_factory import functional_goal
 from agent.loader import PromptRenderer, load_prompt_text
 from agent.models import FlowMeta, StepInput
@@ -60,7 +60,6 @@ CRITERIA = (
     "back in the previous room, and the guarded room's monster still guards "
     "it: its item cannot be taken until the monster is beaten."
 )
-GUIDANCE = "1. go east  2. attack wolf  3. flee"
 
 
 def _goal(criteria: str = CRITERIA, **kw) -> GoalRecord:
@@ -157,37 +156,23 @@ async def test_a_goal_without_criteria_directs_as_its_headline():
     )
 
 
-def test_every_retest_directive_states_the_goal_ahead_of_its_guidance():
-    goal = _goal(test_guidance=GUIDANCE)
-    directive = _functional_retest_directive(goal, after="fix")
-    assert directive.index(goal.statement()) < directive.index(GUIDANCE)
-
-
 def test_the_evaluators_objective_keeps_the_pass_description():
-    """eval_objective strips the TEST GUIDANCE block (how to reach the
-    behaviour, never what must be true): the pass description is what must
-    be true, and must survive the strip."""
-    goal = _goal(test_guidance=GUIDANCE)
-    objective = strip_test_guidance(
-        {"source": _functional_retest_directive(goal, after="fix")}, {}
-    )
-    assert CRITERIA in objective
-    assert GUIDANCE not in objective
+    directive = _functional_retest_directive(_goal(), after="fix")
+    assert CRITERIA in frame_test_objective({"source": directive}, {})
 
 
 @pytest.mark.usefixtures("real_schema_registry")
-@pytest.mark.parametrize("guided", [False, True])
-def test_the_charter_author_evaluator_and_check_derivation_read_it(guided):
+def test_the_charter_author_evaluator_and_check_derivation_read_it():
     """The models of one play-test, rendered from the real flow with the
     real formatter: the charter author (plan_interaction), both evaluators
     and the regression-check derivation (derive_acceptance's ---GOAL---)."""
-    goal = _goal(test_guidance=GUIDANCE if guided else "")
+    goal = _goal()
     directive = _functional_retest_directive(goal, after="fix")
     flow = load_compiled_flow("interact")
     namespaces = blanks(
         input={"flow_directive": directive},
         context={
-            "eval_objective": strip_test_guidance({"source": directive}, {}),
+            "eval_objective": frame_test_objective({"source": directive}, {}),
             "eval_session_tail": "(transcript)",
             "terminal_output": "(transcript)",
             "session_tail": "(transcript)",

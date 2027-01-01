@@ -447,15 +447,6 @@ class DirectiveReport(BaseModel):
     # program, and the same dispatch would meet the same terminal: the
     # functional sweep parks the mission with it (_park_unjudged).
     terminal_failure: str = ""
-    # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
-    # concludes the CODE is correct and the SESSION never exercised the
-    # behavior (recommended_flow == "retest"), this carries the concrete
-    # steps a charter needs to reach the untested state — authored by the
-    # diagnostician, the only party holding code + data + transcript at
-    # once (the charter author never sees code, so cross-file arithmetic
-    # like "guard 25 HP ÷ attack_power 10 = 3 strikes" is uncomputable
-    # at charter time). Empty for every other verdict.
-    test_guidance: str = ""
     timestamp: str = Field(default_factory=_now_iso)
 
 
@@ -800,16 +791,6 @@ class GoalRecord(BaseModel):
     # (cleared when the conclusion is no longer a should-raise). Empty (the
     # default) = no raise expected; an exception in the output fails as before.
     expected_error: str = ""
-    # Retest verdict (2026-08-06). Diagnosis-authored charter steps for
-    # reaching the behavior the last session failed to exercise — persisted
-    # here because the diagnose flow context is gone by charter time; the
-    # retest directive builder reads it back into every future re-test.
-    # Refreshed on each retest verdict, cleared when a later diagnosis
-    # returns a code/data fix (the guidance described a session, not the
-    # goal). An honest retest verdict is honored every time it arrives with
-    # guidance: a cap (removed by the operator, 2026-08-07) spent rounds
-    # editing code the diagnosis had just certified correct.
-    test_guidance: str = ""
     # CONSECUTIVE honored retest verdicts with no intervening fix attempt
     # (operator rule, 2026-08-28): the streak the escalation gate reads.
     # Incremented by a retest verdict and by a check's veto, not by a lost

@@ -110,7 +110,9 @@ at `48e9cafb`).
   (`flow_contract/PLAN.md` section 4).
 - **Guidance replay** — `guidance_replay/` (`replay.py plan | run | show | pack | tally`): stored play tests that
   carried a diagnosis's test guidance, run again with it and without it from the program as it stood, and a blind
-  reading pack on whether the session got to the behaviour.
+  reading pack on whether the session got to the behaviour. Guidance was dropped on its result (operator, 2027-01-01:
+  "Consider deletion approved"), so this is the record of why: it runs on a checkout of `d8cd1f38` or earlier, where its
+  tests are too.
 - **Field-level flow contract** — `flow_contract/` (`python -m dev.flow_contract`): which mission fields every
   step reads and writes, and the plan and open questions for declaring them (`PLAN.md`, `QUESTIONS.md`).
 - `second_opinion_denials.py` — reflip denials for the gemma second-opinion pass.

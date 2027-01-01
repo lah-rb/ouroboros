@@ -194,7 +194,6 @@ async def test_a_fix_on_a_symbol_the_file_does_not_hold_is_re_asked():
         {
             "target_symbol": "GameEngine._dispatch_command",
             "recommended_flow": "retest",
-            "test_guidance": "1. go east",
         },
     ],
     ids=[
@@ -458,7 +457,6 @@ async def test_a_retest_verdict_that_says_the_test_passes_is_never_contradicted(
         _conclusion(
             root_cause=sentence,
             recommended_flow="retest",
-            test_guidance="1. go east  2. attack",
         ),
         runs={HINT_FILE: (0, "1 passed"), DEFENSIVE_FILE: (0, "1 passed")},
     )

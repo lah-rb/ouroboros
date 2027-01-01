@@ -541,7 +541,7 @@ interact: #FlowDefinition & {
 		// The ORIGINAL evaluation: joins the tester's memoryful session so
 		// the judge sees the full transcript from KV. Safe only on big
 		// windows — a 77-turn session at n_ctx 32k built a 63k-token prompt
-		// and lost its verdict. Same guidance-free objective and rules as
+		// and lost its verdict. Same objective and rules as
 		// the stateless path; only the evidence transport differs.
 		evaluate_in_session: #StepDefinition & {
 			action:      "inference"
@@ -576,7 +576,7 @@ interact: #FlowDefinition & {
 				retries: 3
 			}
 			pre_compute: [
-				{formatter: "strip_test_guidance", output_key: "eval_objective"
+				{formatter: "frame_test_objective", output_key: "eval_objective"
 					params: source:                              {$ref: "input.flow_directive"}},
 			]
 			publishes: ["inference_response"]
@@ -659,14 +659,6 @@ interact: #FlowDefinition & {
 					// in parse_evaluation's resolver. goal_met judges the
 					// SESSION BEHAVIOUR alone; acceptance_ok stays a
 					// deterministic veto with reconcile as its wear-out path.
-					// GUIDANCE-FREE objective (2026-08-07): the raw directive
-					// carries the TEST GUIDANCE block for the charter author,
-					// and rendering it here let diagnosis-authored steps
-					// ratchet into the evaluation standard — the quit goal's
-					// goalposts grew each round by exactly the steps the
-					// previous verdict provoked. The evaluator judges the
-					// OBJECTIVE; guidance is HOW to reach it, never WHAT
-					// must be true.
 					{type: "problem", ref:          {$ref: "context.eval_objective"}, required: true},
 					{type: "instruction", template: "interact/evaluate_rules", required: true},
 					{type: "envelope", required: true},
@@ -692,7 +684,7 @@ interact: #FlowDefinition & {
 				retries: 3
 			}
 			pre_compute: [
-				{formatter: "strip_test_guidance", output_key: "eval_objective"
+				{formatter: "frame_test_objective", output_key: "eval_objective"
 					params: source:                              {$ref: "input.flow_directive"}},
 				// The whole transcript; the evidence section's fit: "tail"
 				// sizes it to the serving window. It replaces a fixed 16k-char

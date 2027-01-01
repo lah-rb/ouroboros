@@ -42,13 +42,6 @@ content: |
     what proves the state survived. Write the exit and the relaunch as their
     own numbered steps — the tester sees only this brief and will not
     attempt a restart the brief does not ask for.
-  - If the test objective contains a TEST GUIDANCE block, it was written
-    by a diagnosis that read the code, the data, AND the previous failed
-    session — its steps are computed from ground truth you cannot see
-    (e.g. exact hit counts from code-side damage values). Carry those
-    steps into TEST STEPS essentially verbatim, keeping their counts and
-    order. Guidance OVERRIDES the step-count cap and the simplest-instance
-    rule above; expand to as many steps as the guidance needs.
   - If the test objective carries a PASS DESCRIPTION block, the steps
     reach everything it requires a tester to see: the action as it names
     it (the commands and names the program shows the user, never an
@@ -59,9 +52,7 @@ content: |
   - Every test step is something a player does in the running program.
     The project's automated tests are not test steps: the framework runs
     them itself, by their declared commands, before the verdict, and
-    combines the result with this session's. If the guidance includes
-    running a test suite or reading source files, carry its play steps
-    and leave those to the framework.
+    combines the result with this session's.
   - A goal marked DOCUMENTATION REMEDY changes what the product tells its
     user, not what it does. Where its PASS DESCRIPTION names a document
     the product ships (its README, a manual), a step reads that document

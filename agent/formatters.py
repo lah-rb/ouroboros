@@ -265,25 +265,10 @@ def format_session_tail(params: dict, namespaces: dict) -> str:
     return str(params.get("source") or "")
 
 
-def strip_test_guidance(params: dict, namespaces: dict) -> str:
-    """The evaluator's objective, with the TEST GUIDANCE block removed.
-
-    Guidance rides flow_directive so the charter author receives it in-band
-    — but the evaluator's problem section rendered the SAME directive, so
-    every diagnosis-authored step became part of the standard the session
-    was judged against. On hy3's quit goal the goalposts grew each round by
-    exactly the steps the previous verdict provoked ("take sword, equip,
-    move, then quit" judged as unmet objective components on a
-    quit-capability goal). The evaluator judges the objective; the guidance
-    is HOW to reach it, never WHAT must be true.
-    """
-    directive = str(params.get("source") or "")
-    marker = "TEST GUIDANCE ("
-    idx = directive.find(marker)
-    objective = directive[:idx].rstrip() if idx >= 0 else directive
-    # Same banner framing interact/test_objective_bounded gave the raw
-    # directive — the evaluator's prompt shape is unchanged, only the
-    # guidance block is gone.
+def frame_test_objective(params: dict, namespaces: dict) -> str:
+    """The evaluator's objective in the banner interact/test_objective_bounded
+    gives it in the charter turn."""
+    objective = str(params.get("source") or "")
     return f"---TEST OBJECTIVE---\n{objective}\n---END TEST OBJECTIVE---"
 
 
@@ -1457,7 +1442,7 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_workspace_ledger": format_workspace_ledger,
     "format_session_tail": format_session_tail,
     "format_failed_checks": format_failed_checks,
-    "strip_test_guidance": strip_test_guidance,
+    "frame_test_objective": frame_test_objective,
     "format_existing_goals": format_existing_goals,
     "format_survey_goals": format_survey_goals,
     "format_mission_meta": format_mission_meta,
