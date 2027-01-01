@@ -1,114 +1,28 @@
-"""Smoke test: load compiled.json and execute each flow's first steps.
+"""Smoke test: every flow of the compiled export run against answers made up for
+it, far enough that every unit it names has run.
 
-Catches runtime errors like:
-  - PreComputeStep not subscriptable
-  - hasattr not defined in conditions
-  - Missing formatters
-  - Pydantic validation failures
-  - Resolver errors on the first transition
+The runs are agent/smoke/: a made-up project and corpus, a mission at each point
+a controller can meet it, and effects that answer each call in every way a real
+one can. It fails on a unit that nothing ran and on a failure no one is told of
+(``problems_in``). A new flow is run with no edit here; it needs a sample value
+for each required input (looked up by input name, SAMPLE_INPUTS).
 
-Each flow runs with the inputs it declares as required (sample values by
-input name, SAMPLE_INPUTS); the flow sets' entry flows run on a fresh
-mission.
-
-Run from the repo root: `ouroboros.py smoke` (or `python -m agent.flow_smoke`).
+Run from the repo root: `ouroboros.py smoke`, or `python -m agent.flow_smoke
+--missed` to list the steps and ways it did not take.
 """
 
+from __future__ import annotations
+
 import asyncio
+import logging
 import sys
 
-from agent.loader import FlowLoadError, load_compiled
 from agent.actions.registry import build_action_registry
-from agent.effects.mock import MockEffects
-from agent.effects.protocol import CommandResult
-from agent.persistence.models import (
-    MissionState,
-    MissionConfig,
-    GoalRecord,
-    ArchitectureState,
-)
-from agent.runtime import absorbed_contract_errors, execute_flow
-
-
-def make_mock_mission(with_architecture=False, with_plan=True):
-    """Create a realistic MissionState for testing."""
-    config = MissionConfig(working_directory="/tmp/test-project")
-    mission = MissionState(
-        id="test-mission-001",
-        status="active",
-        objective="Build a simple TODO app with Python",
-        config=config,
-    )
-    if with_plan:
-        mission.goals = [
-            GoalRecord(
-                id="goal-001",
-                description="Create main.py with basic TODO class",
-                type="structural",
-                status="incomplete",
-                associated_files=["main.py"],
-            ),
-            GoalRecord(
-                id="goal-002",
-                description="Create test_main.py",
-                type="structural",
-                status="incomplete",
-                associated_files=["test_main.py"],
-            ),
-        ]
-    if with_architecture:
-        mission.architecture = ArchitectureState(
-            import_scheme="relative",
-            run_command="python main.py",
-            test_command="pytest",
-        )
-    return mission
-
-
-def make_effects(mission=None, inference_responses=None):
-    """Create MockEffects with a realistic setup."""
-    if mission is None:
-        mission = make_mock_mission()
-
-    files = {
-        "main.py": "# TODO app\nimport json\n\nclass Todo:\n    pass\n",
-        "test_main.py": "import pytest\nfrom main import Todo\n",
-        "pyproject.toml": '[project]\nname = "todo"\ndependencies = ["pytest"]\n',
-    }
-
-    default_cmd = CommandResult(
-        return_code=0, stdout="OK", stderr="", command="default"
-    )
-
-    effects = MockEffects(
-        files=files,
-        commands={
-            "python": default_cmd,
-            "pytest": CommandResult(
-                return_code=0, stdout="1 passed", stderr="", command="pytest"
-            ),
-            "echo": default_cmd,
-        },
-        inference_responses=inference_responses
-        or [
-            # Provide a mix of responses for different inference contexts
-            '{"action": "create", "target": "main.py"}',
-            "Mock generated code content",
-            "a",  # LLM menu selection
-            "b",  # LLM menu selection
-            "Mock analysis response",
-            '{"revision_needed": false}',
-            "[]",  # empty check list
-            '{"verdict": "pass", "blocking_issues": [], "summary": "All good"}',
-            '{"missing_dependencies": []}',
-            "Mock plan response",
-        ]
-        * 5,  # Repeat to avoid exhaustion
-    )
-    # Pre-load mission state
-    effects._state["mission"] = mission
-    return effects
-
+from agent.loader import FlowLoadError, load_compiled
+from agent.models import FlowDefinition
+from agent.smoke import known
+from agent.smoke.explore import Explorer
+from agent.smoke.reach import SmokeReach, units_named, ways_of
 
 # ── Sample inputs ───────────────────────────────────────────────────
 # A flow runs with the inputs it declares as required (flow.input.required),
@@ -119,8 +33,8 @@ def make_effects(mission=None, inference_responses=None):
 _TODO_CLASS = "class Todo:\n    pass\n"
 
 SAMPLE_INPUTS: dict[str, object] = {
-    "mission_id": "test-mission-001",
-    "goal_id": "goal-001",
+    "mission_id": "garden",
+    "goal_id": "due",
     "working_directory": "/tmp/test-project",
     "flow_directive": "Create the main TODO application entry point with a Todo "
     "class that supports add, remove, and list operations.",
@@ -143,8 +57,8 @@ SAMPLE_INPUTS: dict[str, object] = {
     "execution_persona": "You are a QA tester. Run the app and check basic "
     "functionality.",
     "survey_goals": [
-        {"id": "goal-101", "description": "User can add a task to the list"},
-        {"id": "goal-102", "description": "User can remove a task from the list"},
+        {"id": "due", "description": "`due` lists the plots to water"},
+        {"id": "mark", "description": "`water <plot>` marks a plot as watered"},
     ],
     "launch_command": "python main.py",
     "commands": ["echo 'hello'"],
@@ -162,10 +76,10 @@ SAMPLE_INPUTS: dict[str, object] = {
     },
     "message": "What is the latest stable version of Python as of 2026?",
     "charter": "You are the middle manager of a programming shop.",
-    "paper_keys": ["doi_10.1000_x.1"],
-    "paper_key": "doi_10.1000_x.1",
-    "aspect_name": "grain boundaries",
-    "aspect_description": "How grain boundaries carry current",
+    "paper_keys": ["lichen3"],
+    "paper_key": "lichen3",
+    "aspect_name": "lichen growth",
+    "aspect_description": "How fast lichens grow on stone",
     "have_count": 3,
     "coverage_target": 10,
 }
@@ -199,11 +113,53 @@ FLOW_SAMPLES: dict[str, dict[str, object]] = {
     },
 }
 
-# The step budget each flow gets: enough for every flow's mock path to reach
-# a terminal step or a tail call (the longest, quality_gate's completion
-# path, is a straight 23-step run). Reaching it fails the flow: under mocks
-# that is a loop.
-SMOKE_MAX_STEPS = 25
+# More ways a flow is called, each a change to its samples.
+FLOW_VARIANTS: dict[str, list[dict[str, object]]] = {
+    # A symbol the file does not hold.
+    "patch": [{"target_symbol": "Todo.absent"}],
+    "create": [{"prompt_variant": "test_generation"}],
+    "chat_control": [{"search_available": False}],
+    "file_ops": [
+        {"target_file_path": "README.md"},
+        {
+            "target_file_path": "plots.py",
+            "target_symbol": "DAYS",
+            "change_spec": "A week has seven days.",
+        },
+        {
+            "target_file_path": "plots.py",
+            "target_symbol": "the end of the file",
+            "change_spec": "Say who wrote it.",
+        },
+        {"target_file_path": "plots.json"},
+        {
+            "target_file_path": "plots.py",
+            "diagnosis_kind": "module_fix",
+            "module_statement": "import os",
+            "module_operation": "remove",
+        },
+        {
+            "target_file_path": "plots.py",
+            "target_symbol": "Garden.due",
+            "change_spec": "Compare the day with `next`.",
+        },
+    ],
+    "interact": [
+        {"interaction_mode": "deterministic", "run_command": "python water.py"},
+        {"charter_mode": "explore"},
+    ],
+    "quality_gate": [
+        {"mode": "checkpoint"},
+        {"mission_objective": "Write the function f(x). Example: f(1) -> 2."},
+    ],
+    "escalate": [{"force_consult": True}],
+}
+
+
+def sample_calls(flow_name: str, flow_def) -> list[dict]:
+    """The inputs of each call a flow is smoked with."""
+    inputs, _ = smoke_inputs(flow_name, flow_def)
+    return [inputs, *({**inputs, **v} for v in FLOW_VARIANTS.get(flow_name, []))]
 
 
 def smoke_inputs(flow_name: str, flow_def) -> tuple[dict, list[str]]:
@@ -214,55 +170,78 @@ def smoke_inputs(flow_name: str, flow_def) -> tuple[dict, list[str]]:
     return {k: samples[k] for k in required if k in samples}, missing
 
 
-def controller_flows() -> set[str]:
-    """The flow sets' entry flows: each is smoked on a FRESH mission (no
-    goals, no architecture), so its phase machine routes to the set's first
-    phase (code pipeline: plan → dispatch_planning, a terminal tail call the
-    smoke can observe). The default fixture (goals but no architecture) is a
-    brownfield state that routes to the structural sweep, which cannot
-    progress under mock effects."""
-    from agent.flow_sets import FLOW_SETS
-
-    return {spec.entry_flow for spec in FLOW_SETS.values()}
+def unfed(flows: dict[str, FlowDefinition]) -> list[str]:
+    """Each flow with a required input that has no sample value."""
+    return [
+        f"{name}: required input(s) {', '.join(missing)} have no sample value - add "
+        f"one to SAMPLE_INPUTS in agent/flow_smoke.py"
+        for name, flow in sorted(flows.items())
+        if (missing := smoke_inputs(name, flow)[1])
+    ]
 
 
-async def smoke_test_flow(flow_name, flow_def, registry, all_flows):
-    """Try to execute a flow for up to SMOKE_MAX_STEPS steps.
+def problems_in(reach: SmokeReach, flows: dict[str, FlowDefinition]) -> list[str]:
+    """What fails the smoke: a unit nothing ran, and a failure no one is told of
+    (agent/smoke/known.py lists the ones that wait for a later stage)."""
+    found = [
+        f"{unit} never ran, and {', '.join(where[:3])} uses it: reach it with a state "
+        f"(agent/smoke/project.py, corpus.py) or a scene (agent/smoke/scenes.py)"
+        for unit, where in sorted(units_named(flows).items())
+        if not reach.units[unit]
+    ]
+    found += [
+        f"{flow}.{step} ended its flow with an exception no step states: {error}"
+        for (flow, step), error in sorted(reach.broken.items())
+        if (flow, step) not in known.BREAKS
+    ]
+    found += [
+        f"{flow}.{step} failed ({message}) and went on to {', '.join(sorted(to))} "
+        f"with no rule for it: give the step one on result.failed"
+        for (flow, step), (message, to) in sorted(reach.untold.items())
+        if not to <= known.NO_RULE.get((flow, step), frozenset())
+    ]
+    return found
 
-    Returns (success: bool, error: str | None, steps_executed: list)
-    """
-    inputs, missing = smoke_inputs(flow_name, flow_def)
-    if missing:
-        return (
-            False,
-            f"required input(s) {', '.join(missing)} have no sample value — add "
-            f"one to SAMPLE_INPUTS in agent/flow_smoke.py",
-            [],
-        )
-    if flow_name in controller_flows():
-        effects = make_effects(mission=make_mock_mission(with_plan=False))
-    elif flow_def.role == "build":
-        # A builder renders the blueprint: it is dispatched only once the
-        # mission has an architecture.
-        effects = make_effects(mission=make_mock_mission(with_architecture=True))
-    else:
-        effects = make_effects()
 
+async def explore(flows: dict[str, FlowDefinition]) -> SmokeReach:
+    """Run the flows every way the smoke knows."""
+    explorer = Explorer(flows, build_action_registry())
+    # A refused or broken call is what many runs are for; each would log it.
+    logging.disable(logging.CRITICAL)
     try:
-        result = await execute_flow(
-            flow_def=flow_def,
-            inputs=inputs,
-            action_registry=registry,
-            max_steps=SMOKE_MAX_STEPS,
-            effects=effects,
-            flow_registry=all_flows,
-        )
-        return True, None, result.steps_executed
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}", []
+        await explorer.everything(lambda name: sample_calls(name, flows[name]))
+    finally:
+        logging.disable(logging.NOTSET)
+    return explorer.reach
 
 
-async def main():
+def report(
+    reach: SmokeReach,
+    flows: dict[str, FlowDefinition],
+    problems: list[str],
+    missed: bool,
+) -> None:
+    steps = {(name, step) for name, flow in flows.items() for step in flow.steps}
+    ways = set(ways_of(flows))
+    units = units_named(flows)
+    print(
+        f"Reached {len(units.keys() & reach.units.keys())} of {len(units)} units, "
+        f"{len(steps & reach.steps.keys())} of {len(steps)} steps, "
+        f"{len(ways & reach.ways.keys())} of {len(ways)} ways out of them"
+    )
+    if missed:
+        for name, step in sorted(steps - reach.steps.keys()):
+            print(f"  step not reached: {name}.{step}")
+        for name, step, way in sorted(ways - reach.ways.keys()):
+            if (name, step) in reach.steps:
+                print(f"  way not taken: {name}.{step}: {way}")
+    waiting = len(reach.untold) + len(reach.broken)
+    print(f"Failures no one is told of: {waiting}, known: {waiting - len(problems)}")
+    for problem in problems:
+        print(f"  {problem}")
+
+
+async def main(missed: bool = False) -> None:
     # A flow that fails validation fails the smoke: it would fail the agent's
     # start the same way.
     try:
@@ -270,46 +249,17 @@ async def main():
     except FlowLoadError as e:
         print(f"ERROR: {e}")
         sys.exit(1)
+    if missing := unfed(flows):
+        print("\n".join(missing))
+        sys.exit(1)
 
-    print(f"Loaded {len(flows)} flows from compiled.json\n")
-
-    # Build action registry with all built-in actions
-    registry = build_action_registry()
-
-    # Run smoke test on each flow
-    passed = 0
-    failed = 0
-    errors = []
-    # One inside a sub-flow is that sub-flow's failure and its parent goes on,
-    # so the flow under test can pass over it.
-    with absorbed_contract_errors() as absorbed:
-        for flow_name in sorted(flows.keys()):
-            flow_def = flows[flow_name]
-            ok, error, steps = await smoke_test_flow(
-                flow_name, flow_def, registry, flows
-            )
-            if ok:
-                print(f"  ✅ {flow_name}: {steps}")
-                passed += 1
-            else:
-                print(f"  ❌ {flow_name}: {error}")
-                failed += 1
-                errors.append((flow_name, error))
-
-    print(f"\n{'='*60}")
-    print(f"Results: {passed} passed, {failed} failed out of {len(flows)} flows")
-    broken = {e.identity: e for e in absorbed}
-    print(f"Contract errors inside sub-flows: {len(broken)}")
-    for err in broken.values():
-        print(f"  {type(err).__name__}: {err}")
-
-    if errors:
-        print("\nFailures:")
-        for name, err in errors:
-            print(f"  {name}: {err}")
-
-    sys.exit(1 if failed or broken else 0)
+    reach = await explore(flows)
+    problems = problems_in(reach, flows)
+    report(reach, flows, problems, missed)
+    ran = {name for name, _ in reach.steps}
+    print(f"Results: {len(ran)} of {len(flows)} flows run, {len(problems)} problem(s)")
+    sys.exit(1 if problems or ran != flows.keys() else 0)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(missed="--missed" in sys.argv))

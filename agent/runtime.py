@@ -16,7 +16,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Protocol
 
 from agent import paths
 from agent.actions.registry import ActionNotFoundError, ActionRegistry
@@ -104,6 +104,39 @@ def absorbed_contract_errors() -> Iterator[list[ContractError]]:
         yield absorbed
     finally:
         _absorbed.reset(token)
+
+
+class StepWatch(Protocol):
+    """What ``watched_steps`` tells: each step as it starts, and as it has
+    chosen the next one (None at an end and at a tail call)."""
+
+    def starts(self, flow: FlowDefinition, step: str, given: StepInput) -> None: ...
+
+    def ended(
+        self,
+        flow: FlowDefinition,
+        step: str,
+        output: StepOutput,
+        facts: dict[str, Any],
+        next_step: str | None,
+    ) -> None: ...
+
+    def broke(self, flow: FlowDefinition, step: str, error: Exception) -> None:
+        """An exception at ``step`` ended ``flow``; its parent goes on."""
+
+
+_step_watch: ContextVar[StepWatch | None] = ContextVar("step_watch", default=None)
+
+
+@contextmanager
+def watched_steps(watch: StepWatch) -> Iterator[None]:
+    """Tell ``watch`` of every step run while this is open, sub-flows and
+    parallel branches included (agent/flow_smoke.py)."""
+    token = _step_watch.set(watch)
+    try:
+        yield
+    finally:
+        _step_watch.reset(token)
 
 
 def _absorb(error: Exception) -> None:
@@ -375,6 +408,10 @@ async def execute_flow(
                     )
                 )
 
+            watch = _step_watch.get()
+            if watch is not None:
+                watch.starts(flow_def, step_name, step_input)
+
             # Execute the action — special handling for 'inference' and 'flow'.
             #
             # The step_context binding is the runtime's half of the §4.7
@@ -525,6 +562,9 @@ async def execute_flow(
             else:
                 step_output.result["failed"] = True
 
+            if watch is not None and (step_def.terminal or step_def.tail_call):
+                watch.ended(flow_def, step_name, step_output, {}, None)
+
             # Check for terminal step
             if step_def.terminal:
                 await _step_end(
@@ -617,6 +657,7 @@ async def execute_flow(
             turn_runtime_owned = (
                 step_def.turn is not None and step_def.action == "inference"
             )
+            facts = {}
             if turn_runtime_owned:
                 next_step = _resolve_turn_transition(step_def.turn, step_output)
             else:
@@ -626,18 +667,21 @@ async def execute_flow(
                         f"cannot determine next step."
                     )
 
+                facts = {
+                    "context": execution.accumulator,
+                    "meta": {
+                        "flow_name": flow_def.flow,
+                        "step_id": step_name,
+                        "attempt": step_visits[step_name],
+                        "step_count": execution.step_count,
+                        "step_visits": dict(step_visits),
+                    },
+                }
                 try:
                     next_step = resolve(
                         resolver_def=step_def.resolver.model_dump(),
                         step_output=step_output,
-                        context=execution.accumulator,
-                        meta={
-                            "flow_name": flow_def.flow,
-                            "step_id": step_name,
-                            "attempt": step_visits[step_name],
-                            "step_count": execution.step_count,
-                            "step_visits": dict(step_visits),
-                        },
+                        **facts,
                     )
                 except ResolverError as e:
                     if step_output.failure is not None:
@@ -656,6 +700,8 @@ async def execute_flow(
                     f"Step {step_name!r}: resolver returned transition target "
                     f"{next_step!r} which doesn't exist in the flow."
                 )
+            if watch is not None:
+                watch.ended(flow_def, step_name, step_output, facts, next_step)
 
             # StepEnd for a transition also carries the options the step had,
             # the resolver's own time and an observations preview.
@@ -703,6 +749,8 @@ async def execute_flow(
             execution.current_step = next_step
 
     except Exception as e:
+        if (watch := _step_watch.get()) is not None:
+            watch.broke(flow_def, execution.current_step, e)
         # Any uncaught exception inside a step (action, resolver, or
         # sub-flow) would otherwise escape with orphaned sessions
         # still live in LLMVP's session manager. Release them before
@@ -731,12 +779,15 @@ async def execute_flow(
         reason=f"flow {flow_def.flow!r} exceeded max_steps",
     )
 
-    raise MaxStepsExceeded(
+    error = MaxStepsExceeded(
         f"Flow {flow_def.flow!r} exceeded maximum step count ({max_steps}). "
         f"Steps executed: {execution.steps_executed}. "
         f"Last step: {execution.current_step!r}. "
         f"This likely indicates an infinite loop."
     )
+    if (watch := _step_watch.get()) is not None:
+        watch.broke(flow_def, execution.current_step, error)
+    raise error
 
 
 async def _cleanup_orphaned_sessions(

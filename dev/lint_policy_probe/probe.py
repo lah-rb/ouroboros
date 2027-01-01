@@ -24,10 +24,9 @@ table per code from those rows.
 Resume: run the same command again. A case with a row is skipped; a case that
 was interrupted has none and starts over in a fresh workspace.
 
---mock answers every turn from the flow smoke test's canned replies
-(agent/flow_smoke.make_effects) instead of a server: it proves the plumbing,
-not the policy. --validate checks every case's stated ground truth and
-single finding without running a mission.
+--mock answers every turn from CANNED_REPLIES instead of a server: it proves
+the plumbing, not the policy. --validate checks every case's stated ground
+truth and single finding without running a mission.
 """
 
 from __future__ import annotations
@@ -74,6 +73,19 @@ GATE_ENV = {
     "lint": ["ruff", "check", "--fix", "{file}"],
 }
 WRITERS = ("patch", "patch_module", "add_symbol", "rewrite", "create", "data_patch")
+#: What --mock answers, in turn.
+CANNED_REPLIES = [
+    '{"action": "create", "target": "main.py"}',
+    "Mock generated code content",
+    "a",
+    "b",
+    "Mock analysis response",
+    '{"revision_needed": false}',
+    "[]",
+    '{"verdict": "pass", "blocking_issues": [], "summary": "All good"}',
+    '{"missing_dependencies": []}',
+    "Mock plan response",
+]
 NO_SERVER = "http://127.0.0.1:9"  # --mock: nothing listens; nothing is sent
 
 
@@ -192,7 +204,7 @@ def validate(case: Case) -> list[str]:
 
 class CannedServer:
     """Stands where the LLMVP client stands and answers every turn from the
-    flow smoke test's canned replies, in order (agent/flow_smoke.make_effects).
+    canned replies, in order.
     Nothing reaches a network."""
 
     def __init__(self, replies: list[str]):
@@ -633,9 +645,7 @@ def main() -> int:
 
     canned = None
     if args.mock:
-        from agent.flow_smoke import make_effects
-
-        canned = list(make_effects()._inference_responses)
+        canned = CANNED_REPLIES * 5
     sink = out / (f"results.{args.worker}.jsonl" if args.worker else "results.jsonl")
     for c in todo:
         problems = validate(c)

@@ -237,8 +237,7 @@ def test_smoke_fails_a_flow_requiring_an_input_with_no_sample_value():
     flow = FlowDefinition.model_validate(
         _flow({"a": _done()}) | {"input": {"required": ["mission_id", "grommet"]}}
     )
-    ok, error, _ = asyncio.run(flow_smoke.smoke_test_flow("f", flow, {}, {"f": flow}))
-    assert not ok
+    (error,) = flow_smoke.unfed({"f": flow})
     assert "grommet" in error and "no sample value" in error
     assert "mission_id" not in error
 
@@ -251,14 +250,6 @@ def test_smoke_runs_each_flow_on_exactly_its_required_inputs():
         inputs, missing = flow_smoke.smoke_inputs(name, flow)
         assert missing == [], name
         assert sorted(inputs) == sorted(flow.input.required), name
-
-
-def test_smoke_takes_the_controllers_from_the_flow_sets():
-    from agent import flow_smoke
-    from agent.flow_sets import FLOW_SETS
-
-    assert flow_smoke.controller_flows() == {s.entry_flow for s in FLOW_SETS.values()}
-    assert "mission_control" in flow_smoke.controller_flows()
 
 
 def test_lint_reports_a_nested_shape_the_models_reject():
