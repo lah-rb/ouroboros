@@ -17,7 +17,12 @@ from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from agent.runtime import execute_flow
-from tests.conftest import compiled_flows, databank_files, load_compiled_flow
+from tests.conftest import (
+    compiled_flows,
+    databank_files,
+    entered_with,
+    load_compiled_flow,
+)
 
 
 def _paper(key: str = "p", **over) -> dict:
@@ -63,7 +68,7 @@ def _sweep(records, *, control="curate_control", goals=("fig_review", "curate"),
     flow = load_compiled_flow(control).model_copy(update={"entry": "check_phase"})
     result = asyncio.run(
         execute_flow(
-            flow_def=flow,
+            flow_def=entered_with(flow, "mission"),
             inputs={"mission_id": mission.id, "mission": mission},
             action_registry=build_action_registry(),
             effects=MockEffects(mission=mission, files=databank_files(records)),

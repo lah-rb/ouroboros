@@ -163,7 +163,12 @@ def seed(root: Path, endpoint: str) -> dict[str, Any]:
     )
     mission.goals = [goal]
     PersistenceManager(str(root)).save_mission(mission)
-    return {"mission_id": mission.id, "goal_id": goal.id, "headline": headline}
+    return {
+        "mission_id": mission.id,
+        "goal_id": goal.id,
+        "headline": headline,
+        "working_directory": str(root),
+    }
 
 
 def dispatch_inputs(seeded: dict[str, Any]) -> dict[str, Any]:
@@ -171,6 +176,7 @@ def dispatch_inputs(seeded: dict[str, Any]) -> dict[str, Any]:
     return {
         "mission_id": seeded["mission_id"],
         "goal_id": seeded["goal_id"],
+        "working_directory": seeded["working_directory"],
         "flow_directive": f"{GOAL} It fails: {seeded['headline']}",
         "goal_description": GOAL,
         "target_file_path": "inventory.py",

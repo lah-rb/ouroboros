@@ -105,11 +105,12 @@ def _routing_flow() -> FlowDefinition:
 def _route(path: str, content: str, target: str) -> str:
     from agent.actions.registry import build_action_registry
     from agent.runtime import execute_flow
+    from tests.conftest import entered_with
 
     fx = MockEffects(files={path: content})
     result = asyncio.run(
         execute_flow(
-            flow_def=_routing_flow(),
+            flow_def=entered_with(_routing_flow(), "target_file"),
             inputs={
                 "target_file_path": path,
                 "target_file": {"path": path, "content": content},

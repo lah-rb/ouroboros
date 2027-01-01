@@ -209,7 +209,12 @@ async def test_the_runtime_fits_before_it_sends():
     ]
     await execute_flow(
         flow_def=FlowDefinition.model_validate(
-            {"flow": "interact", "entry": "evaluate_outcome", "steps": steps}
+            {
+                "flow": "interact",
+                "entry": "evaluate_outcome",
+                "input": {"required": ["terminal_output", "flow_directive"]},
+                "steps": steps,
+            }
         ),
         inputs={
             "terminal_output": _transcript(4000),

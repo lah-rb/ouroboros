@@ -84,7 +84,7 @@ diagnose_issue: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "goal_id", "flow_directive"]
+		required: ["mission_id", "goal_id", "flow_directive", "working_directory"]
 		optional: [
 			"goal_description",
 			"target_file_path",

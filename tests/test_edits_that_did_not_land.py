@@ -31,7 +31,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from agent.runtime import execute_flow
-from tests.conftest import bare_mission, compiled_flow
+from tests.conftest import bare_mission, compiled_flow, entered_with
 
 _WHY = "The rewrite could not be applied: engine.py no longer parses."
 
@@ -108,7 +108,7 @@ def test_a_quality_goal_whose_edit_did_not_land_is_diagnosed_again(case):
 @pytest.mark.parametrize("control", ["mission_control", "mission_control_swarm"])
 def test_the_failed_rounds_reach_the_next_diagnosis(control):
     call = compiled_flow(control)["steps"]["dispatch_quality_fix"]["tail_call"]
-    assert call["input_map"]["failed_attempts_context"] == {
+    assert call["targets"]["diagnose_issue"]["failed_attempts_context"] == {
         "$ref": "context.dispatch_config.failed_attempts_context",
         "default": None,
     }
@@ -188,8 +188,13 @@ def _file_ops_from_its_failed_checks():
     diag["entry"] = "compile_report_done"
     return asyncio.run(
         execute_flow(
-            flow_def=FlowDefinition.model_validate(parent),
+            flow_def=entered_with(
+                FlowDefinition.model_validate(parent),
+                "files_changed",
+                "validation_results",
+            ),
             inputs={
+                "working_directory": "/w",
                 "mission_id": "m",
                 "goal_id": "g",
                 "flow_directive": "d",

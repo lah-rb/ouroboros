@@ -29,7 +29,7 @@ from agent.persistence.models import (
     ResearchPlanState,
 )
 from agent.runtime import execute_flow
-from tests.conftest import REPO_ROOT, databank_files
+from tests.conftest import REPO_ROOT, databank_files, entered_with
 
 
 @functools.lru_cache(maxsize=1)
@@ -42,6 +42,7 @@ def _run(flow: str, inputs: dict, effects, *, entry: str | None = None):
     context an earlier step would have left passed as inputs."""
     definition = _flows()[flow]
     if entry:
+        definition = entered_with(definition, *definition.input.undeclared(inputs))
         definition = definition.model_copy(update={"entry": entry})
     return asyncio.run(
         execute_flow(
@@ -117,7 +118,7 @@ def test_a_research_gate_that_returned_no_results_parks_the_mission():
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=controller,
+            flow_def=entered_with(controller, "mission"),
             inputs={"mission_id": mission.id, "mission": mission},
             action_registry=build_action_registry(),
             effects=MockEffects(mission=mission),
@@ -149,7 +150,7 @@ def test_a_polish_gate_that_raised_is_not_a_satisfied_consumer():
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=definition,
+            flow_def=entered_with(definition, "mission"),
             inputs={"mission_id": mission.id, "mission": mission},
             action_registry=build_action_registry(),
             effects=NoListing(mission=mission),

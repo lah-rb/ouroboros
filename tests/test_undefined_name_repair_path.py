@@ -146,7 +146,7 @@ ENDS = ("run_add_symbol", "run_patch", "run_rewrite", "run_localize", "run_data_
 def _route(path: str, content: str, target: str) -> str:
     from agent.actions.registry import build_action_registry
     from agent.runtime import execute_flow
-    from tests.conftest import compiled_flow
+    from tests.conftest import compiled_flow, entered_with
 
     fo = compiled_flow("file_ops")
     end = {"action": "noop", "description": "end", "terminal": True}
@@ -168,7 +168,7 @@ def _route(path: str, content: str, target: str) -> str:
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=flow,
+            flow_def=entered_with(flow, "target_file"),
             inputs={
                 "target_file_path": path,
                 "target_file": {"path": path, "content": content},

@@ -306,7 +306,7 @@ def test_the_controllers_carry_the_signal_to_file_ops():
 
     assert "own_checks_decide" in compiled_flow("file_ops")["input"]["optional"]
     fix = compiled_flow("mission_control")["steps"]["dispatch_structural_fix"]
-    assert fix["tail_call"]["input_map"]["own_checks_decide"] == {
+    assert fix["tail_call"]["targets"]["file_ops"]["own_checks_decide"] == {
         "$ref": "context.dispatch_config.own_checks_decide",
         "default": False,
     }

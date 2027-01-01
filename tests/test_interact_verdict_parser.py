@@ -24,7 +24,7 @@ from agent.effects.mock import MockEffects
 from agent.models import AMBIENT_CONTEXT_KEYS, FlowDefinition, FlowMeta, StepInput
 from agent.resolvers.rule import resolve_rule
 from agent.runtime import execute_flow
-from tests.conftest import StubStepOutput, compiled_flow, compiled_flows
+from tests.conftest import StubStepOutput, compiled_flow, compiled_flows, entered_with
 
 _STEP = compiled_flow("interact")["steps"]["parse_evaluation"]
 
@@ -159,7 +159,7 @@ def _run_parse_evaluation(reply: dict, held: dict):
     )
     return asyncio.run(
         execute_flow(
-            flow_def=flow,
+            flow_def=entered_with(flow, *held, "inference_response"),
             inputs={**held, "inference_response": json.dumps(reply)},
             action_registry=build_action_registry(),
             effects=MockEffects(),

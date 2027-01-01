@@ -105,6 +105,7 @@ def _two_level(child_input_map: dict) -> dict:
     return {
         "parent": FlowDefinition(
             flow="parent",
+            input={"optional": ["mission_id", "goal_id", "flow_directive"]},
             entry="call",
             steps={
                 "call": _then_done(
@@ -118,6 +119,7 @@ def _two_level(child_input_map: dict) -> dict:
         ),
         "child": FlowDefinition(
             flow="child",
+            input={"optional": ["mission_id", "goal_id", "flow_directive"]},
             entry="peek",
             steps={
                 "peek": _then_done(action="peek", description="look"),

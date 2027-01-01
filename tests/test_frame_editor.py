@@ -618,7 +618,7 @@ def test_a_symbol_edit_that_needs_a_new_import_lands_both():
     from agent.actions.registry import build_action_registry
     from agent.models import FlowDefinition
     from agent.runtime import execute_flow
-    from tests.conftest import compiled_flow, load_compiled_flow
+    from tests.conftest import compiled_flow, entered_with, load_compiled_flow
 
     fo = compiled_flow("file_ops")
     terminal = {"action": "noop", "description": "end", "terminal": True}
@@ -651,7 +651,7 @@ def test_a_symbol_edit_that_needs_a_new_import_lands_both():
     fx = _FrameEditingEffects({"helpers.py": HELPERS}, SLUGIFY_REPLY)
     result = asyncio.run(
         execute_flow(
-            flow_def=parent,
+            flow_def=entered_with(parent, "target_file", "symbol_table"),
             inputs={
                 "target_file_path": "helpers.py",
                 "target_file": {"content": HELPERS},

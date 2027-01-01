@@ -40,6 +40,10 @@ by ``lint()``:
       (ERROR).
   14. Projections: one with no materializer, one whose params read an input
       its flow does not declare, or one a caller hands over (ERROR).
+  14a. Flow inputs: a call (sub-flow, parallel branch, tail call) that hands a
+      flow an input it does not declare, a computed tail call that does not
+      list its targets, or a flow that reads an input it does not declare
+      (ERROR).
   15. Absent sections: a turn section that declares neither ``required`` nor
       ``absent_means``, or both (ERROR); one whose ``absent_means`` begins
       UNDECIDED: (WARNING), so an open question is not forgotten.
@@ -1504,19 +1508,78 @@ def check_projections(flows: dict) -> list[LintResult]:
 
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
-            calls = [step_def, step_def.get("tail_call") or {}]
-            for call in [*calls, *(step_def.get("branches") or [])]:
-                target = call.get("flow")
-                views = (
-                    declared.get(target, set()) if isinstance(target, str) else set()
-                )
-                for name in sorted(views & set(call.get("input_map") or {})):
+            for target, handed in _handed(step_def):
+                for name in sorted(declared.get(target, set()) & handed):
                     refuse(
                         flow_name,
                         step_name,
                         f"hands it '{name}', a projection '{target}' builds itself: "
                         "drop it from the input_map",
                     )
+    return results
+
+
+def _handed(step_def: dict) -> list[tuple[str, set[str]]]:
+    """(flow, the input names it is handed) for every call the step makes. A
+    sub-flow step's params are inputs too; a computed tail call is one call to
+    each of its ``targets``."""
+    calls = []
+    if step_def.get("action") == "flow":
+        handed = {**(step_def.get("input_map") or {}), **(step_def.get("params") or {})}
+        calls.append((step_def.get("flow"), set(handed)))
+    for branch in step_def.get("branches") or []:
+        calls.append((branch["flow"], set(branch.get("input_map") or {})))
+    if tail := step_def.get("tail_call"):
+        common = set(tail.get("input_map") or {})
+        if isinstance(tail["flow"], str):
+            calls.append((tail["flow"], common))
+        for target, more in (tail.get("targets") or {}).items():
+            calls.append((target, common | set(more)))
+    return calls
+
+
+def check_flow_inputs(flows: dict, prompts_dir: Path | None = None) -> list[LintResult]:
+    """Every call hands a flow only inputs the flow declares (execute_flow
+    refuses any other), and a flow reads only its own."""
+    results = []
+    prompts_dir = Path(prompts_dir or _prompts_dir())
+    declared = {n: _flow_input_keys(d) for n, d in _iter_flows(flows)}
+
+    def refuse(flow: str, step: str | None, message: str) -> None:
+        results.append(LintResult("ERROR", flow, step, "undeclared_input", message))
+
+    for flow_name, flow_def in _iter_flows(flows):
+        readable = declared[flow_name] | set(flow_def.get("projections") or {})
+        for step_name, step_def in flow_def["steps"].items():
+            for target, handed in _handed(step_def):
+                if target not in declared:
+                    refuse(flow_name, step_name, f"calls '{target}', which is no flow")
+                elif extra := sorted(handed - declared[target]):
+                    refuse(
+                        flow_name,
+                        step_name,
+                        f"hands '{target}' {extra}, which it does not declare as "
+                        "inputs",
+                    )
+            tail = step_def.get("tail_call") or {}
+            if tail and not isinstance(tail["flow"], str) and not tail.get("targets"):
+                refuse(
+                    flow_name,
+                    step_name,
+                    "computes its tail call's flow and lists no targets "
+                    "(flows/shared/flow.cue #TailCall)",
+                )
+            # A tail call's refs resolve against what the flow holds when it
+            # ends (agent/loop.py _resolve_tail_call), an input among it.
+            body = {k: v for k, v in step_def.items() if k != "tail_call"}
+            read = _extract_input_refs(body) | _template_input_refs(body, prompts_dir)
+            read |= _walk_refs(tail, "input")
+            for key in sorted(read - readable):
+                refuse(
+                    flow_name,
+                    step_name,
+                    f"reads input '{key}', which the flow does not declare",
+                )
     return results
 
 
@@ -1928,6 +1991,9 @@ def lint(
     # Strategy 14: every declared projection can be built, and is built by
     # the flow that declares it
     results.extend(check_projections(flows))
+
+    # Strategy 14a: a flow is handed, and reads, only the inputs it declares
+    results.extend(check_flow_inputs(flows, prompts))
 
     # Strategy 15: every turn section says what an empty value is
     results.extend(check_section_absence(flows))

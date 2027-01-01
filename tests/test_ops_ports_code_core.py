@@ -40,6 +40,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from tests.conftest import compiled_flows as _compiled
+from tests.conftest import entered_with
 
 
 def _mission(goals=None) -> MissionState:
@@ -1126,7 +1127,12 @@ class TestEvaluationRoutesTheCallItClaims:
 
         fx = _Fx(inference_responses=[self._VERDICT])
         await execute_flow(
-            flow_def=self._slice(),
+            flow_def=entered_with(
+                self._slice(),
+                "inference_session_id",
+                "terminal_output",
+                "flow_directive",
+            ),
             inputs={
                 "inference_session_id": "tester-1",
                 "terminal_output": "[Turn 0] (shell_command)\n  > python main.py\n>",

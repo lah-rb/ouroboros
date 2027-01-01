@@ -44,6 +44,8 @@ file_ops: #FlowDefinition & {
 		required: ["mission_id", "goal_id", "target_file_path", "flow_directive"]
 		optional: [
 			"working_directory",
+			// What the failed checks printed; a creation has none to show.
+			"error_output",
 			"file_context",     // replaces relevant_notes — materialized by loop.py
 			"mode",           // "fix" or "refactor", passed to patch/rewrite
 			"prompt_variant", // "test_generation" etc, passed to create
@@ -111,7 +113,6 @@ file_ops: #FlowDefinition & {
 				mission_id:       {$ref: "input.mission_id"}
 				goal_id:          {$ref: "input.goal_id"}
 				flow_directive:   {$ref: "input.flow_directive"}
-				working_directory:{$ref: "input.working_directory"}
 				target_file_path: {$ref: "input.target_file_path"}
 				file_context:     {$ref: "input.file_context"}
 				prompt_variant:   {$ref: "input.prompt_variant", default: ""}

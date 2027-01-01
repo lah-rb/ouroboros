@@ -391,7 +391,7 @@ def _conclude_route(effects) -> tuple[str, list[str]]:
     from agent.actions.registry import build_action_registry
     from agent.models import FlowDefinition
     from agent.runtime import execute_flow
-    from tests.conftest import compiled_flow
+    from tests.conftest import compiled_flow, entered_with
 
     steps = compiled_flow("diagnose_issue")["steps"]
     end = {"action": "noop", "description": "end", "terminal": True}
@@ -413,7 +413,7 @@ def _conclude_route(effects) -> tuple[str, list[str]]:
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=flow,
+            flow_def=entered_with(flow, "diagnosis_session_id", "investigation_turn"),
             inputs={
                 "goal_id": "",
                 "diagnosis_session_id": "s1",

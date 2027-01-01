@@ -55,7 +55,6 @@ project_ops: #FlowDefinition & {
 		// ── Phase 1: Understand current state ───────────────────────
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
-			params: context_budget: 6
 			// Every file named, not only the types the scan reads: the two
 			// turns below cannot do their job without a listing, and a retry
 			// cannot change one, so only an empty workspace may lack it.

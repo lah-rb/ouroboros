@@ -24,7 +24,12 @@ from agent.loader import (
     assemble_returns,
     load_compiled,
 )
-from agent.errors import FlowRuntimeError, MissionParked, ProjectionError
+from agent.errors import (
+    FlowRuntimeError,
+    MissionParked,
+    ProjectionError,
+    UndeclaredTargetError,
+)
 from agent.models import FlowDefinition, FlowResult
 from agent.runtime import execute_flow, init_renderers
 from agent.turn_renderer import EmptyMenuError
@@ -88,17 +93,24 @@ def _resolve_tail_call(
     flow_result: FlowResult,
     flow_def: FlowDefinition,
     inputs: dict[str, Any],
+    flows: dict[str, FlowDefinition],
 ) -> FlowOutcome:
     """Convert a FlowResult into a FlowOutcome.
 
     If the FlowResult has a tail_call block, resolve $ref values in the
-    flow name and input_map, assemble structured returns as last_result,
-    and return a FlowTailCall. Otherwise, wrap in FlowTermination.
+    flow name and input_map, assemble structured returns as last_result for
+    a flow that takes them, and return a FlowTailCall. Otherwise, wrap in
+    FlowTermination. A computed flow name is one of the block's ``targets``,
+    each with what that flow takes beyond the input_map.
 
     Args:
         flow_result: The result from execute_flow.
         flow_def: The flow definition (for returns declaration).
         inputs: The original flow inputs (for returns resolution).
+        flows: Every flow by name (for what the target declares).
+
+    Raises:
+        UndeclaredTargetError: If a computed name is none of the targets.
     """
     if flow_result.tail_call:
         tc = flow_result.tail_call
@@ -112,14 +124,25 @@ def _resolve_tail_call(
         }
 
         # Resolve flow name ($ref or literal)
-        target_flow = resolve_value(tc.get("flow", ""), namespaces)
+        target_flow = str(resolve_value(tc.get("flow", ""), namespaces) or "")
 
         # Resolve input_map
         input_map = tc.get("input_map", {})
+        if not isinstance(tc.get("flow"), str):
+            targets = tc.get("targets") or {}
+            if target_flow not in targets:
+                raise UndeclaredTargetError(
+                    flow=flow_def.flow,
+                    step=(flow_result.steps_executed or [""])[-1],
+                    target=target_flow,
+                )
+            input_map = {**input_map, **targets[target_flow]}
         resolved_inputs = resolve_mapping(input_map, namespaces)
 
         # Assemble structured returns as last_result
-        if flow_def.returns and "last_result" not in resolved_inputs:
+        target = flows.get(target_flow)
+        takes_returns = target and not target.input.undeclared(["last_result"])
+        if flow_def.returns and takes_returns and "last_result" not in resolved_inputs:
             structured_result = assemble_returns(
                 flow_def,
                 flow_result.context,
@@ -131,7 +154,7 @@ def _resolve_tail_call(
         delay = tc.get("delay")  # a number: CUE's #TailCall.delay
 
         return FlowTailCall(
-            target_flow=str(target_flow),
+            target_flow=target_flow,
             inputs=resolved_inputs,
             delay_seconds=float(delay) if delay else None,
             source_flow=(
@@ -383,7 +406,9 @@ async def run_agent(
             )
             projection_ms = flow_result.projection_ms
             _tail_start = time.monotonic()
-            outcome = _resolve_tail_call(flow_result, flow_def, instrumented_inputs)
+            outcome = _resolve_tail_call(
+                flow_result, flow_def, instrumented_inputs, registry
+            )
             tail_resolution_ms = (time.monotonic() - _tail_start) * 1000
         except FlowRuntimeError as exc:
             # A flow could not execute correctly — its infinite-loop safety
@@ -409,10 +434,11 @@ async def run_agent(
                 entry_flow,
                 exc,
             )
-            outcome = FlowTailCall(
-                target_flow=entry_flow,
-                inputs=crash_return(mission_id, current_flow, current_inputs, exc),
-            )
+            back = crash_return(mission_id, current_flow, current_inputs, exc)
+            # Not every controller books what a flow hands back.
+            for key in registry[entry_flow].input.undeclared(back):
+                del back[key]
+            outcome = FlowTailCall(target_flow=entry_flow, inputs=back)
         except EmptyMenuError as exc:
             # A menu turn's options resolved to nothing AT RUNTIME (the options_from
             # projection yielded an empty set) — data-dependent, not a static config

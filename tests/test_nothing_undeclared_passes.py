@@ -12,16 +12,19 @@ import asyncio
 
 import pytest
 
+import agent.loop as loop
 from agent.effects.mock import MockEffects
 from agent.errors import (
     ContractError,
     FlowRuntimeError,
+    UndeclaredInputError,
     UndeclaredOutputError,
     UndeclaredParamError,
     UndeclaredReadError,
+    UndeclaredTargetError,
 )
-from agent.flow_lint import check_step_reads
-from agent.models import FlowDefinition, StepInput, StepOutput
+from agent.flow_lint import check_flow_inputs, check_step_reads
+from agent.models import FlowDefinition, FlowResult, StepInput, StepOutput
 from agent.runtime import execute_flow
 
 
@@ -287,6 +290,116 @@ def test_the_scan_goes_past_a_step_that_returned_for_want_of_the_key():
         "    return step_input.context['a']\n"
     )
     assert _probe(source) == set()
+
+
+# ── what a flow is handed ────────────────────────────────────────────
+
+
+def test_a_flow_refuses_an_input_it_does_not_declare():
+    flow = _flow({}, input={"required": ["site"], "optional": ["depth"]})
+    inputs = {"site": "a", "depth": 1, "soil": "clay", "bed": 2}
+    with pytest.raises(UndeclaredInputError) as e:
+        _run(flow, _noop, inputs)
+    assert e.value.identity == ("UndeclaredInputError", "dig", "", "bed, soil")
+    # What the loop adds to every flow's inputs is not the caller's.
+    declared = {"site": "a", "depth": 1, "_trace_cycle": 3}
+    assert _run(flow, _noop, declared).status == "done"
+
+
+def _tail(call: dict, context: dict, returns: dict | None = None):
+    """The tail call of a step of ``dig``, with two flows it can reach."""
+    caller = _flow({}, returns=returns or {})
+    flows = {
+        "sieve": {"required": ["site"], "optional": ["mesh"]},
+        "chart": {"required": ["site"], "optional": ["last_result"]},
+    }
+    return loop._resolve_tail_call(
+        FlowResult(status="x", context=context, steps_executed=["act"], tail_call=call),
+        FlowDefinition.model_validate(caller),
+        {},
+        {
+            name: FlowDefinition.model_validate({**_flow({}), "flow": name, "input": i})
+            for name, i in flows.items()
+        },
+    )
+
+
+COMPUTED = {
+    "flow": {"$ref": "context.next"},
+    "input_map": {"site": {"$ref": "context.site"}},
+    "targets": {"sieve": {"mesh": {"$ref": "context.mesh"}}, "chart": {}},
+}
+
+
+@pytest.mark.parametrize(
+    "target, handed", [("sieve", {"site": "a", "mesh": 4}), ("chart", {"site": "a"})]
+)
+def test_a_computed_tail_call_hands_each_flow_what_that_flow_takes(target, handed):
+    outcome = _tail(COMPUTED, {"next": target, "site": "a", "mesh": 4})
+    assert (outcome.target_flow, outcome.inputs) == (target, handed)
+
+
+@pytest.mark.parametrize("target", ["bake", "", None])
+def test_a_computed_tail_call_to_a_flow_it_does_not_list_raises(target):
+    with pytest.raises(UndeclaredTargetError) as e:
+        _tail(COMPUTED, {"next": target, "site": "a"})
+    assert e.value.identity == (
+        "UndeclaredTargetError",
+        "dig",
+        "act",
+        str(target or ""),
+    )
+
+
+@pytest.mark.parametrize("target, given", [("sieve", False), ("chart", True)])
+def test_the_returns_go_to_a_flow_that_takes_them(target, given):
+    outcome = _tail(
+        {"flow": target, "input_map": {"site": "a"}},
+        {"found": 3},
+        returns={"found": {"type": "number", "from": "context.found"}},
+    )
+    assert outcome.inputs.get("last_result") == ({"found": 3} if given else None)
+
+
+def _lint_inputs(*flows: dict) -> list[str]:
+    return [r.message for r in check_flow_inputs({f["flow"]: f for f in flows})]
+
+
+@pytest.mark.parametrize(
+    "call, named",
+    [
+        ({"action": "flow", "flow": "sieve", "input_map": {"site": 1, "x": 1}}, "['x']"),
+        ({"action": "flow", "flow": "sieve", "params": {"y": 1}}, "['y']"),
+        ({"action": "parallel", "branches": [{"flow": "sieve", "input_map": {"z": 1}}]}, "['z']"),
+        ({"tail_call": {"flow": "sieve", "input_map": {"w": 1}}}, "['w']"),
+        ({"tail_call": {"flow": {"$ref": "context.n"}, "input_map": {}}}, "targets"),
+        ({"tail_call": {"flow": {"$ref": "context.n"}, "input_map": {"site": 1}, "targets": {"sieve": {"v": 1}}}}, "['v']"),
+        ({"params": {"a": {"$ref": "input.depth"}}}, "'depth'"),
+        ({"resolver": {"type": "rule", "rules": [{"condition": "input.get('bed')", "transition": "done"}]}}, "'bed'"),
+    ],
+)  # fmt: skip
+def test_lint_names_an_input_a_flow_does_not_declare(call, named):
+    sieve = {**_flow({}, input={"required": ["site"]}), "flow": "sieve"}
+    (message,) = _lint_inputs(_flow(call), sieve)
+    assert named in message
+
+
+def test_lint_passes_what_is_declared():
+    sieve = {**_flow({}, input={"required": ["site"]}), "flow": "sieve"}
+    step = {
+        "params": {"a": {"$ref": "input.depth"}, "b": {"$ref": "input.view"}},
+        "tail_call": {
+            "flow": {"$ref": "context.n"},
+            "input_map": {"site": 1},
+            "targets": {"sieve": {}},
+        },
+    }
+    dig = _flow(
+        step,
+        input={"optional": ["depth"]},
+        projections={"view": {"materializer": "x", "params": {}}},
+    )
+    assert _lint_inputs(dig, sieve) == []
 
 
 # ── the smoke ────────────────────────────────────────────────────────

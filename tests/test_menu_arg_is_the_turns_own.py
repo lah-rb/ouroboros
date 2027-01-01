@@ -22,7 +22,7 @@ import pytest
 from agent.effects.protocol import InferenceResult
 from agent.models import FlowDefinition, TurnDefinition
 from agent.runtime import _extract_menu_arg, _missing_menu_arg, execute_flow
-from tests.conftest import compiled_flow, compiled_flows
+from tests.conftest import compiled_flow, compiled_flows, entered_with
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
 
@@ -101,7 +101,9 @@ def _run(fx, retries=1, previous="look\n"):
 
     return asyncio.run(
         execute_flow(
-            flow_def=_flow(retries),
+            flow_def=entered_with(
+                _flow(retries), "planned_action", "planned_action_arg"
+            ),
             inputs={"planned_action": "send_input", "planned_action_arg": previous},
             action_registry=build_action_registry(),
             effects=fx,

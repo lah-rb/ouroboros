@@ -24,6 +24,7 @@ from agent.errors import (
     MaxStepsExceeded,
     MissingContextError,
     MissingInputError,
+    UndeclaredInputError,
     UndeclaredOutputError,
 )
 from agent.step_view import StepContext, StepParams
@@ -222,10 +223,10 @@ async def execute_flow(
 
     Raises:
         MissingInputError: If required inputs are not provided.
+        UndeclaredInputError: If it is handed an input it does not declare.
         MaxStepsExceeded: If step count exceeds max_steps.
         FlowRuntimeError: On other runtime errors.
     """
-    # Validate required inputs
     _validate_inputs(flow_def, inputs)
 
     # The flow's read models of the mission, whoever entered it: the loop, a
@@ -2294,14 +2295,19 @@ def _resolve_turn_transition(
 
 
 def _validate_inputs(flow_def: FlowDefinition, inputs: dict[str, Any]) -> None:
-    """Validate that all required flow inputs are provided.
+    """Validate that the flow is handed the inputs it declares: every required
+    one, and no other.
 
     Raises:
         MissingInputError: If any required input is missing.
+        UndeclaredInputError: If it is handed one it does not declare.
     """
     missing = [key for key in flow_def.input.required if key not in inputs]
     if missing:
         raise MissingInputError(flow=flow_def.flow, keys=missing, there=list(inputs))
+    undeclared = flow_def.input.undeclared(inputs)
+    if undeclared:
+        raise UndeclaredInputError(flow=flow_def.flow, keys=undeclared)
 
 
 def _build_step_input(

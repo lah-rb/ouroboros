@@ -382,8 +382,10 @@ def test_compiled_mission_control_routes_batch_create():
     # Dynamic repair target + diagnosis field pass-through.
     fix = mc["dispatch_structural_fix"]["tail_call"]
     assert fix["flow"] == {"$ref": "context.dispatch_config.flow"}
-    for key in ("error_output", "target_symbol", "change_spec", "what_happened"):
-        assert key in fix["input_map"]
+    for key in ("error_output", "target_symbol", "change_spec"):
+        assert key in fix["targets"]["file_ops"]
+    for key in ("error_output", "what_happened"):
+        assert key in fix["targets"]["diagnose_issue"]
 
 
 def test_compiled_build_structure_wiring():

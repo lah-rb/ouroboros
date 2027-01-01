@@ -71,9 +71,9 @@ def test_quality_sweep_routing():
 def test_dispatch_quality_fix_tailcalls_with_goal_id():
     tc = _steps()["dispatch_quality_fix"]["tail_call"]
     assert tc["flow"] == {"$ref": "context.dispatch_config.flow"}
-    im = tc["input_map"]
+    handed = {*tc["input_map"], *tc["targets"]["file_ops"]}
     for key in ("goal_id", "flow_directive", "target_file_path", "change_spec"):
-        assert key in im
+        assert key in handed
 
 
 def test_the_quality_fix_steps_are_present():

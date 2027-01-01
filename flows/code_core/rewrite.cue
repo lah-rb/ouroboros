@@ -102,7 +102,7 @@ rewrite: #FlowDefinition & {
 		}
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
-			params: context_budget: 10
+			input_map: target_file_path: {$ref: "input.target_file_path", default: ""}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "offer_context_menu"}]

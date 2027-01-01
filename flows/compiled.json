@@ -6800,7 +6800,8 @@
       "required": [
         "mission_id",
         "goal_id",
-        "flow_directive"
+        "flow_directive",
+        "working_directory"
       ],
       "optional": [
         "goal_description",
@@ -7697,6 +7698,7 @@
       ],
       "optional": [
         "working_directory",
+        "error_output",
         "file_context",
         "mode",
         "prompt_variant",
@@ -7788,9 +7790,6 @@
           },
           "flow_directive": {
             "$ref": "input.flow_directive"
-          },
-          "working_directory": {
-            "$ref": "input.working_directory"
           },
           "target_file_path": {
             "$ref": "input.target_file_path"
@@ -9680,9 +9679,7 @@
           "required": [],
           "optional": []
         },
-        "params": {
-          "context_budget": 6
-        },
+        "params": {},
         "config": {},
         "resolver": {
           "type": "rule",
@@ -9705,10 +9702,6 @@
           },
           "task_description": {
             "$ref": "input.flow_directive",
-            "default": ""
-          },
-          "target_file_path": {
-            "$ref": "input.target_file_path",
             "default": ""
           }
         }
@@ -11516,60 +11509,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "own_checks_decide": {
-              "$ref": "context.dispatch_config.own_checks_decide",
-              "default": false
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "own_checks_decide": {
+                "$ref": "context.dispatch_config.own_checks_decide",
+                "default": false
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -11898,10 +11906,6 @@
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
             },
@@ -11986,64 +11990,79 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "error_description": {
-              "$ref": "context.dispatch_config.error_description",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_description": {
+                "$ref": "context.dispatch_config.error_description",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -12483,60 +12502,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -14258,9 +14292,7 @@
           "required": [],
           "optional": []
         },
-        "params": {
-          "context_budget": 6
-        },
+        "params": {},
         "config": {},
         "resolver": {
           "type": "rule",
@@ -14285,13 +14317,9 @@
           "working_directory": {
             "$ref": "input.working_directory"
           },
+          "name_every_file": true,
           "task_description": {
             "$ref": "input.flow_directive",
-            "default": ""
-          },
-          "name_every_file": true,
-          "target_file_path": {
-            "$ref": "input.target_file_path",
             "default": ""
           }
         }
@@ -17109,9 +17137,7 @@
           "required": [],
           "optional": []
         },
-        "params": {
-          "context_budget": 10
-        },
+        "params": {},
         "config": {},
         "resolver": {
           "type": "rule",
@@ -17132,12 +17158,12 @@
           "working_directory": {
             "$ref": "input.working_directory"
           },
-          "task_description": {
-            "$ref": "input.flow_directive",
-            "default": ""
-          },
           "target_file_path": {
             "$ref": "input.target_file_path",
+            "default": ""
+          },
+          "task_description": {
+            "$ref": "input.flow_directive",
             "default": ""
           }
         }
@@ -17785,9 +17811,7 @@
           "required": [],
           "optional": []
         },
-        "params": {
-          "context_budget": 6
-        },
+        "params": {},
         "config": {},
         "resolver": {
           "type": "rule",
@@ -17810,10 +17834,6 @@
           },
           "task_description": {
             "$ref": "input.flow_directive",
-            "default": ""
-          },
-          "target_file_path": {
-            "$ref": "input.target_file_path",
             "default": ""
           }
         }
@@ -18692,10 +18712,7 @@
             "mission_id": {
               "$ref": "input.mission_id"
             },
-            "last_goal_id": {
-              "$ref": "input.goal_id",
-              "default": ""
-            },
+            "last_goal_id": "",
             "last_status": "success"
           }
         }
@@ -18763,10 +18780,7 @@
             "mission_id": {
               "$ref": "input.mission_id"
             },
-            "last_goal_id": {
-              "$ref": "input.goal_id",
-              "default": ""
-            },
+            "last_goal_id": "",
             "last_status": "failed"
           }
         }
@@ -21787,60 +21801,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "own_checks_decide": {
-              "$ref": "context.dispatch_config.own_checks_decide",
-              "default": false
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "own_checks_decide": {
+                "$ref": "context.dispatch_config.own_checks_decide",
+                "default": false
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -22169,10 +22198,6 @@
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
             },
@@ -22257,64 +22282,79 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "error_description": {
-              "$ref": "context.dispatch_config.error_description",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_description": {
+                "$ref": "context.dispatch_config.error_description",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -22754,60 +22794,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -23441,60 +23496,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "own_checks_decide": {
-              "$ref": "context.dispatch_config.own_checks_decide",
-              "default": false
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "own_checks_decide": {
+                "$ref": "context.dispatch_config.own_checks_decide",
+                "default": false
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -23823,10 +23893,6 @@
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
             },
@@ -23911,64 +23977,79 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "error_description": {
-              "$ref": "context.dispatch_config.error_description",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_description": {
+                "$ref": "context.dispatch_config.error_description",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -24408,60 +24489,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -25095,60 +25191,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "own_checks_decide": {
-              "$ref": "context.dispatch_config.own_checks_decide",
-              "default": false
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "own_checks_decide": {
+                "$ref": "context.dispatch_config.own_checks_decide",
+                "default": false
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -25477,10 +25588,6 @@
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
             },
@@ -25565,64 +25672,79 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "error_description": {
-              "$ref": "context.dispatch_config.error_description",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "error_description": {
+                "$ref": "context.dispatch_config.error_description",
+                "default": ""
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              }
+            },
+            "project_ops": {}
           }
         }
       },
@@ -26062,60 +26184,75 @@
               "$ref": "context.dispatch_config.goal_id",
               "default": ""
             },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
             "flow_directive": {
               "$ref": "context.dispatch_config.flow_directive"
             },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
             "working_directory": {
               "$ref": "context.mission.config.working_directory"
-            },
-            "error_output": {
-              "$ref": "context.dispatch_config.error_output",
-              "default": ""
-            },
-            "failed_attempts_context": {
-              "$ref": "context.dispatch_config.failed_attempts_context",
-              "default": null
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "target_symbol": {
-              "$ref": "context.dispatch_config.target_symbol",
-              "default": ""
-            },
-            "change_spec": {
-              "$ref": "context.dispatch_config.change_spec",
-              "default": ""
-            },
-            "diagnosis_kind": {
-              "$ref": "context.dispatch_config.diagnosis_kind",
-              "default": ""
-            },
-            "module_statement": {
-              "$ref": "context.dispatch_config.module_statement",
-              "default": ""
-            },
-            "module_operation": {
-              "$ref": "context.dispatch_config.module_operation",
-              "default": ""
-            },
-            "related_symbols": {
-              "$ref": "context.dispatch_config.related_symbols",
-              "default": []
             }
+          },
+          "targets": {
+            "file_ops": {
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "target_symbol": {
+                "$ref": "context.dispatch_config.target_symbol",
+                "default": ""
+              },
+              "change_spec": {
+                "$ref": "context.dispatch_config.change_spec",
+                "default": ""
+              },
+              "diagnosis_kind": {
+                "$ref": "context.dispatch_config.diagnosis_kind",
+                "default": ""
+              },
+              "module_statement": {
+                "$ref": "context.dispatch_config.module_statement",
+                "default": ""
+              },
+              "module_operation": {
+                "$ref": "context.dispatch_config.module_operation",
+                "default": ""
+              },
+              "related_symbols": {
+                "$ref": "context.dispatch_config.related_symbols",
+                "default": []
+              }
+            },
+            "diagnose_issue": {
+              "goal_description": {
+                "$ref": "context.dispatch_config.goal_description",
+                "default": ""
+              },
+              "target_file_path": {
+                "$ref": "context.dispatch_config.target_file_path",
+                "default": ""
+              },
+              "error_output": {
+                "$ref": "context.dispatch_config.error_output",
+                "default": ""
+              },
+              "what_happened": {
+                "$ref": "context.dispatch_config.what_happened",
+                "default": ""
+              },
+              "failed_attempts_context": {
+                "$ref": "context.dispatch_config.failed_attempts_context",
+                "default": null
+              },
+              "error_headline": {
+                "$ref": "context.dispatch_config.error_headline",
+                "default": ""
+              }
+            },
+            "project_ops": {}
           }
         }
       },

@@ -291,7 +291,6 @@ _templates: {
 		input_map: {
 			working_directory: {$ref: "input.working_directory"}
 			task_description:  {$ref: "input.flow_directive", default: ""}
-			target_file_path:  {$ref: "input.target_file_path", default: ""}
 		}
 		...
 	}
@@ -565,12 +564,13 @@ _templates: {
 	// (and optionally description).
 
 	return_to_director: {
+		_goal_id: _ | *{$ref: "input.goal_id", default: ""} // a flow that works no one goal: ""
 		action: "noop"
 		tail_call: {
 			flow: "mission_control"
 			input_map: {
 				mission_id:   {$ref: "input.mission_id"}
-				last_goal_id: {$ref: "input.goal_id", default: ""}
+				last_goal_id: _goal_id
 				last_status:  string
 			}
 		}

@@ -129,6 +129,22 @@ def load_compiled_flow(name: str) -> FlowDefinition:
     return FlowDefinition.model_validate(_compiled_flows()[name])
 
 
+def entered_with(flow: FlowDefinition, *held: str) -> FlowDefinition:
+    """``flow`` for a test that enters it in its middle: what an earlier step
+    would have left in the context is handed in as inputs, so they are
+    declared as such."""
+    known = flow.input.optional
+    opened = flow.input.model_copy(update={"optional": [*known, *held]})
+    return flow.model_copy(update={"input": opened})
+
+
+def what_it_takes(flow: FlowDefinition, **offered) -> dict:
+    """Of ``offered``, the inputs ``flow`` declares: one table of sample
+    inputs for several flows."""
+    refused = flow.input.undeclared(offered)
+    return {k: v for k, v in offered.items() if k not in refused}
+
+
 def compiled_flow(name: str) -> dict:
     """One flow's RAW compiled dict — what the compiler actually emitted.
 

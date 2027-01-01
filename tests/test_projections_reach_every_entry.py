@@ -27,7 +27,7 @@ from agent.persistence.models import (
     ModuleSpec,
 )
 from agent.runtime import execute_flow
-from tests.conftest import REPO_ROOT, compiled_flows, load_compiled_flow
+from tests.conftest import REPO_ROOT, compiled_flows, entered_with, load_compiled_flow
 
 _SETTLED = "The lamp lights when the player turns the brass key"
 
@@ -79,7 +79,7 @@ def test_the_gates_verdict_prompt_lists_the_behaviours_that_passed(control):
         }
     )
     _execute(
-        controller,
+        entered_with(controller, "mission"),
         {"mission_id": mission.id, "mission": mission},
         fx,
         {"quality_gate": gate},
@@ -112,7 +112,7 @@ def test_the_whole_gate_brings_the_list_to_its_verdict():
     end = {"terminal": True, "status": "end", "resolver": None}
     passed = controller.steps["mark_quality_verified"].model_copy(update=end)
     result = _execute(
-        controller.model_copy(
+        entered_with(controller, "mission").model_copy(
             update={
                 "entry": "dispatch_quality_gate",
                 "steps": {**controller.steps, "mark_quality_verified": passed},

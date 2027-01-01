@@ -92,26 +92,30 @@ def _run(flow: str, reply: str, path: str, content: str, **inputs):
 
     from agent.actions.registry import build_action_registry
     from agent.runtime import execute_flow
-    from tests.conftest import load_compiled_flow
+    from tests.conftest import load_compiled_flow, what_it_takes
 
+    definition = load_compiled_flow(flow)
     fx = _Model(reply, files={path: content})
     result = asyncio.run(
         execute_flow(
-            flow_def=load_compiled_flow(flow),
-            inputs={
-                "mission_id": "m",
-                "goal_id": "g",
-                "flow_directive": "d",
-                "change_spec": "c",
-                "mode": "fix",
-                "working_directory": ".",
-                "file_path": path,
-                "target_file_path": path,
-                "file_content": content,
-                "symbol_table": _build_symbol_table("m.py", TWO),
-                "file_context": {"target_file": path, "objective": "A package."},
-                **inputs,
-            },
+            flow_def=definition,
+            inputs=what_it_takes(
+                definition,
+                **{
+                    "mission_id": "m",
+                    "goal_id": "g",
+                    "flow_directive": "d",
+                    "change_spec": "c",
+                    "mode": "fix",
+                    "working_directory": ".",
+                    "file_path": path,
+                    "target_file_path": path,
+                    "file_content": content,
+                    "symbol_table": _build_symbol_table("m.py", TWO),
+                    "file_context": {"target_file": path, "objective": "A package."},
+                    **inputs,
+                },
+            ),
             action_registry=build_action_registry(),
             effects=fx,
             flow_registry={

@@ -99,6 +99,19 @@ class UndeclaredInputError(ContractError):
         )
 
 
+class UndeclaredTargetError(ContractError):
+    """A computed tail call named a flow its ``targets`` does not list."""
+
+    def __init__(self, *, flow: str, step: str, target: str) -> None:
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: the tail call is to {target!r}, "
+            f"which its targets do not list",
+            flow=flow,
+            step=step,
+            key=target,
+        )
+
+
 class MissingContextError(ContractError):
     """Raised when a step's required context keys are not present in the accumulator."""
 

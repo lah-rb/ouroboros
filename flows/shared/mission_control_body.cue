@@ -40,6 +40,36 @@ _mission_control: {
 	_session_create: bool | *false
 	let selfName = _self
 
+	// What a repair hands an edit, and what it hands a diagnosis, beyond the
+	// keys every work flow takes (the dispatch_*_fix steps below).
+	_edit_inputs: {
+		target_file_path: {$ref: "context.dispatch_config.target_file_path", default: ""}
+		error_output:     {$ref: "context.dispatch_config.error_output", default: ""}
+		// Phase A / D — structured operation spec for file_ops routing.
+		// target_symbol tells file_ops whether to patch (symbol in AST) or
+		// add_symbol (symbol missing). change_spec is the authoring
+		// directive consumed by whichever sub-flow runs.
+		target_symbol:    {$ref: "context.dispatch_config.target_symbol", default: ""}
+		change_spec:      {$ref: "context.dispatch_config.change_spec", default: ""}
+		diagnosis_kind:   {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
+		// Structured module-fix declaration — the literal module-level line
+		// accompanying kind == "module_fix".
+		module_statement: {$ref: "context.dispatch_config.module_statement", default: ""}
+		module_operation: {$ref: "context.dispatch_config.module_operation", default: ""}
+		// Multi-symbol patching (505 round). List of co-dependent symbols in
+		// the same file that must change alongside target_symbol to keep the
+		// contract consistent. Default is empty list — the common case is a
+		// local change.
+		related_symbols:  {$ref: "context.dispatch_config.related_symbols", default: []}
+	}
+	_diagnosis_inputs: {
+		goal_description: {$ref: "context.dispatch_config.goal_description", default: ""}
+		target_file_path: {$ref: "context.dispatch_config.target_file_path", default: ""}
+		error_output:     {$ref: "context.dispatch_config.error_output", default: ""}
+		what_happened:    {$ref: "context.dispatch_config.what_happened", default: ""}
+		error_headline:   {$ref: "context.dispatch_config.error_headline", default: ""}
+	}
+
 	flow:    _self
 	version: 9
 	description: """
@@ -358,20 +388,15 @@ _mission_control: {
 				input_map: {
 					mission_id:        {$ref: "input.mission_id"}
 					goal_id:           {$ref: "context.dispatch_config.goal_id", default: ""}
-					goal_description:  {$ref: "context.dispatch_config.goal_description", default: ""}
 					flow_directive:    {$ref: "context.dispatch_config.flow_directive"}
-					target_file_path:  {$ref: "context.dispatch_config.target_file_path", default: ""}
 					working_directory: {$ref: "context.mission.config.working_directory"}
-					error_output:      {$ref: "context.dispatch_config.error_output", default: ""}
-					own_checks_decide: {$ref: "context.dispatch_config.own_checks_decide", default: false}
-					what_happened:     {$ref: "context.dispatch_config.what_happened", default: ""}
-					error_headline:    {$ref: "context.dispatch_config.error_headline", default: ""}
-					target_symbol:     {$ref: "context.dispatch_config.target_symbol", default: ""}
-					change_spec:       {$ref: "context.dispatch_config.change_spec", default: ""}
-					diagnosis_kind:    {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
-					module_statement:  {$ref: "context.dispatch_config.module_statement", default: ""}
-					module_operation:  {$ref: "context.dispatch_config.module_operation", default: ""}
-					related_symbols:   {$ref: "context.dispatch_config.related_symbols", default: []}
+				}
+				targets: {
+					file_ops: _edit_inputs & {
+						own_checks_decide: {$ref: "context.dispatch_config.own_checks_decide", default: false}
+					}
+					diagnose_issue: _diagnosis_inputs
+					project_ops: {}
 				}
 			}
 		}
@@ -592,7 +617,6 @@ _mission_control: {
 					mission_id:         {$ref: "input.mission_id"}
 					goal_id:            {$ref: "context.dispatch_config.goal_id", default: ""}
 					flow_directive:     {$ref: "context.dispatch_config.flow_directive"}
-					target_file_path:   {$ref: "context.dispatch_config.target_file_path", default: ""}
 					working_directory:  {$ref: "context.mission.config.working_directory"}
 					interaction_mode:   {$ref: "context.dispatch_config.interaction_mode", default: ""}
 					run_command:        {$ref: "context.dispatch_config.run_command", default: ""}
@@ -630,35 +654,18 @@ _mission_control: {
 			tail_call: {
 				flow: {$ref: "context.dispatch_config.flow"}
 				input_map: {
-					mission_id:               {$ref: "input.mission_id"}
-					goal_id:                  {$ref: "context.dispatch_config.goal_id", default: ""}
-					goal_description:         {$ref: "context.dispatch_config.goal_description", default: ""}
-					flow_directive:           {$ref: "context.dispatch_config.flow_directive"}
-					target_file_path:         {$ref: "context.dispatch_config.target_file_path", default: ""}
-					working_directory:        {$ref: "context.mission.config.working_directory"}
-					failed_attempts_context:  {$ref: "context.dispatch_config.failed_attempts_context", default: null}
-					error_output:             {$ref: "context.dispatch_config.error_output", default: ""}
-					error_description:        {$ref: "context.dispatch_config.error_description", default: ""}
-					what_happened:            {$ref: "context.dispatch_config.what_happened", default: ""}
-					error_headline:           {$ref: "context.dispatch_config.error_headline", default: ""}
-					// Phase A / D — structured operation spec for file_ops
-					// routing. target_symbol tells file_ops whether to
-					// patch (symbol in AST) or add_symbol (symbol missing).
-					// change_spec is the authoring directive consumed by
-					// whichever sub-flow runs.
-					target_symbol:            {$ref: "context.dispatch_config.target_symbol", default: ""}
-					change_spec:              {$ref: "context.dispatch_config.change_spec", default: ""}
-					diagnosis_kind:           {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
-					// Structured module-fix declaration — the literal
-					// module-level line accompanying kind == "module_fix".
-					module_statement:         {$ref: "context.dispatch_config.module_statement", default: ""}
-					module_operation:         {$ref: "context.dispatch_config.module_operation", default: ""}
-					// Multi-symbol patching (505 round). List of
-					// co-dependent symbols in the same file that must
-					// change alongside target_symbol to keep the
-					// contract consistent. Default is empty list —
-					// the common case is a local change.
-					related_symbols:          {$ref: "context.dispatch_config.related_symbols", default: []}
+					mission_id:        {$ref: "input.mission_id"}
+					goal_id:           {$ref: "context.dispatch_config.goal_id", default: ""}
+					flow_directive:    {$ref: "context.dispatch_config.flow_directive"}
+					working_directory: {$ref: "context.mission.config.working_directory"}
+				}
+				targets: {
+					file_ops: _edit_inputs
+					diagnose_issue: _diagnosis_inputs & {
+						error_description:       {$ref: "context.dispatch_config.error_description", default: ""}
+						failed_attempts_context: {$ref: "context.dispatch_config.failed_attempts_context", default: null}
+					}
+					project_ops: {}
 				}
 			}
 		}
@@ -921,21 +928,16 @@ _mission_control: {
 				input_map: {
 					mission_id:        {$ref: "input.mission_id"}
 					goal_id:           {$ref: "context.dispatch_config.goal_id", default: ""}
-					goal_description:  {$ref: "context.dispatch_config.goal_description", default: ""}
 					flow_directive:    {$ref: "context.dispatch_config.flow_directive"}
-					target_file_path:  {$ref: "context.dispatch_config.target_file_path", default: ""}
 					working_directory: {$ref: "context.mission.config.working_directory"}
-					error_output:      {$ref: "context.dispatch_config.error_output", default: ""}
-					// The rounds that already failed (_quality_round_failed).
-					failed_attempts_context: {$ref: "context.dispatch_config.failed_attempts_context", default: null}
-					what_happened:     {$ref: "context.dispatch_config.what_happened", default: ""}
-					error_headline:    {$ref: "context.dispatch_config.error_headline", default: ""}
-					target_symbol:     {$ref: "context.dispatch_config.target_symbol", default: ""}
-					change_spec:       {$ref: "context.dispatch_config.change_spec", default: ""}
-					diagnosis_kind:    {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
-					module_statement:  {$ref: "context.dispatch_config.module_statement", default: ""}
-					module_operation:  {$ref: "context.dispatch_config.module_operation", default: ""}
-					related_symbols:   {$ref: "context.dispatch_config.related_symbols", default: []}
+				}
+				targets: {
+					file_ops: _edit_inputs
+					diagnose_issue: _diagnosis_inputs & {
+						// The rounds that already failed (_quality_round_failed).
+						failed_attempts_context: {$ref: "context.dispatch_config.failed_attempts_context", default: null}
+					}
+					project_ops: {}
 				}
 			}
 		}

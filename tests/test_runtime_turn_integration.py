@@ -37,6 +37,7 @@ from agent.runtime import (
 )
 from agent.schema_registry import SchemaRegistry, set_default_registry
 from agent.turn_renderer import _BANNERS
+from tests.conftest import entered_with
 
 # ──────────────────────────────────────────────────────────────────────
 # Fixtures
@@ -1019,6 +1020,7 @@ async def test_a_turn_step_reads_the_ambient_session_keys_it_does_not_declare() 
         return StepOutput(result={})
 
     effects = PathRecordingEffects()
+    flow_def = entered_with(flow_def, *inputs)
     result = await execute_flow(flow_def, inputs, {"noop": noop}, effects=effects)
 
     assert result.status == "done"

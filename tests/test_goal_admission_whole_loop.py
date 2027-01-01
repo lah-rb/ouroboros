@@ -68,12 +68,13 @@ class Model(AdmissionScript):
         )
 
 
-def _stub_polish_gate() -> FlowDefinition:
+def _stub_polish_gate(real: FlowDefinition) -> FlowDefinition:
     return FlowDefinition.model_validate(
         {
             "flow": "polish_gate",
             "version": 1,
             "description": "a stub",
+            "input": real.input.model_dump(),
             "returns": {
                 k: {"type": "string", "from": f"context.{k}", "optional": True}
                 for k in ("polish_findings", "triaged_findings", "terminal_output")
@@ -198,11 +199,12 @@ def arm(monkeypatch, tmp_path):
 
     monkeypatch.setattr(loop, "execute_flow", execute)
     monkeypatch.setattr(loop, "build_action_registry", actions)
-    monkeypatch.setattr(
-        loop,
-        "_load_flows",
-        lambda p: {**real_flows(p), "polish_gate": _stub_polish_gate()},
-    )
+
+    def flows(path):
+        real = real_flows(path)
+        return {**real, "polish_gate": _stub_polish_gate(real["polish_gate"])}
+
+    monkeypatch.setattr(loop, "_load_flows", flows)
 
     def run():
         try:

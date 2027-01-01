@@ -24,6 +24,7 @@ from agent.errors import FlowRuntimeError
 from agent.models import FlowDefinition, StepDefinition, StepOutput
 from agent.persistence.models import MissionConfig, MissionState
 from agent.runtime import execute_flow
+from tests.conftest import entered_with
 
 
 def _leaf(action: str) -> FlowDefinition:
@@ -172,9 +173,12 @@ async def test_ambient_session_keys_stripped():
             }
         ]
     )
-    flows = {"parent": parent, "work_a_flow": _leaf("work_a")}
+    flows = {
+        "parent": parent,
+        "work_a_flow": entered_with(_leaf("work_a"), "payload"),
+    }
     await execute_flow(
-        flow_def=parent,
+        flow_def=entered_with(parent, "inference_session_id", "payload"),
         inputs={"inference_session_id": "sess-1", "payload": "keep"},
         action_registry=registry,
         effects=MockEffects(),

@@ -91,6 +91,7 @@ def _route(
 ) -> tuple[str, list[str], _PromptsKept]:
     from agent.actions.registry import build_action_registry
     from agent.runtime import execute_flow
+    from tests.conftest import entered_with
 
     fx = _PromptsKept(
         files={"parser.py": PARSER},
@@ -98,7 +99,7 @@ def _route(
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=_routing_flow(),
+            flow_def=entered_with(_routing_flow(), "target_file"),
             inputs={
                 "target_file_path": "parser.py",
                 "target_file": {"path": "parser.py", "content": PARSER},

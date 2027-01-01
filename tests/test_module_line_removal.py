@@ -252,7 +252,7 @@ def test_the_sweep_dispatches_the_operation_to_file_ops():
     assert dispatch["module_operation"] == "remove"
     body = compiled_flow("mission_control")["steps"]
     for step in ("dispatch_structural_fix", "dispatch_functional_fix"):
-        im = body[step]["tail_call"]["input_map"]
+        im = body[step]["tail_call"]["targets"]["file_ops"]
         assert im["module_operation"] == {
             "$ref": "context.dispatch_config.module_operation",
             "default": "",

@@ -182,7 +182,7 @@ def test_a_flow_that_finds_no_mission_stops_there_and_says_so(flow):
     result = asyncio.run(
         execute_flow(
             flow_def=definition,
-            inputs={"mission_id": "m", **{k: "" for k in definition.input.required}},
+            inputs={k: "" for k in definition.input.required},
             action_registry=build_action_registry(),
             effects=MockEffects(),
         )

@@ -200,6 +200,11 @@ import "list"
 #TailCall: {
 	flow:      string | #Ref               // Static name or dynamic ref
 	input_map: {[string]: _}              // Mapped values for the target flow
+	// For a dynamic ref: every flow it may name, each with what that flow
+	// takes beyond the input_map. A flow refuses an input it does not
+	// declare, so what only one of them takes cannot stand in the
+	// input_map; a name that is not listed fails the cycle.
+	targets?: {[string]: {[string]: _}}
 	delay?:    number & >= 0               // Seconds before dispatch
 }
 
@@ -561,7 +566,6 @@ import "list"
 //
 //   steps: {
 //       gather_context: #StepDefinition & _templates.gather_project_context & {
-//           params: context_budget: 10
 //           resolver: {type: "rule", rules: [{condition: "true", transition: "next"}]}
 //       }
 //   }

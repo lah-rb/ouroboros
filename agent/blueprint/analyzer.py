@@ -193,7 +193,9 @@ def _flow_def_to_ir(flow_def: FlowDefinition, source_file: str) -> FlowIR:
         if step_def.tail_call:
             tc_flow_raw = step_def.tail_call.get("flow", "")
             tc_flow = _resolve_ref_display(tc_flow_raw)
-            tc_input_map = step_def.tail_call.get("input_map", {})
+            tc_input_map = dict(step_def.tail_call.get("input_map", {}))
+            for more in (step_def.tail_call.get("targets") or {}).values():
+                tc_input_map |= more
             tc_input_map_str = {
                 k: _resolve_ref_display(v) for k, v in tc_input_map.items()
             }

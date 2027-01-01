@@ -351,7 +351,7 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
     from agent.actions.registry import build_action_registry
     from agent.models import FlowDefinition
     from agent.runtime import execute_flow
-    from tests.conftest import bare_mission
+    from tests.conftest import bare_mission, entered_with
 
     compiled = _compiled()
     diag = json.loads(json.dumps(compiled["diagnose_issue"]))
@@ -391,7 +391,7 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=parent,
+            flow_def=entered_with(parent, "validation_output"),
             inputs={
                 "mission_id": "m1",
                 "goal_id": "g1",

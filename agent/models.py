@@ -519,10 +519,18 @@ class StepDefinition(BaseModel):
         return self
 
 
+#: What the loop adds to the inputs of every flow it runs, declared by none.
+RUNTIME_INPUTS: frozenset[str] = frozenset({"_trace_cycle"})
+
+
 class FlowInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     required: list[str] = Field(default_factory=list)
     optional: list[str] = Field(default_factory=list)
+
+    def undeclared(self, handed: Iterable[str]) -> list[str]:
+        """The names among ``handed`` the flow does not declare."""
+        return sorted({*handed} - {*self.required, *self.optional} - RUNTIME_INPUTS)
 
 
 class FlowDefaults(BaseModel):

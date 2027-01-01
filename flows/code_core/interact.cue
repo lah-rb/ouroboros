@@ -145,7 +145,6 @@ interact: #FlowDefinition & {
 		// run_session for multi-turn interactive exploration.
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
-			params: context_budget: 6
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "size_world"}]

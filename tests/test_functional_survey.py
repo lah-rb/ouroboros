@@ -1034,8 +1034,7 @@ def test_the_give_up_path_books_nothing():
     assert after == {"end_session_gave_up", "flush_transient_gave_up", "gave_up"}
     tail = steps["gave_up"]["tail_call"]
     assert tail["flow"] == "mission_control"
-    assert tail["input_map"]["last_goal_id"] == {"$ref": "input.goal_id", "default": ""}
-    assert "goal_id" not in compiled_flows()["survey"]["input"]["required"]
+    assert tail["input_map"]["last_goal_id"] == ""
 
 
 # ── the mission's two new fields ────────────────────────────────────────
