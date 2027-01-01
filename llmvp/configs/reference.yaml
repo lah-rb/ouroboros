@@ -1825,8 +1825,10 @@ model:
   # IT COSTS MEMORY: the Mac's tree (b12625) reserves one layer's K and V for
   # the whole pool for EVERY sequence, seats and bands alike (cells x sequences
   # x the layer's K+V bytes a cell). gpt-oss at 589,824 cells and 141 sequences
-  # asked for 159 GiB and did not boot (2026-12-31); neither the preflight nor
-  # the governor prices it. A seat count left unset is 128. Rule R8
+  # asked for 159 GiB and did not boot (2026-12-31); no check
+  # at boot priced it. Since that day the boot's KV preflight does, from the
+  # file's header, and refuses with the numbers, on a probe-verified context
+  # too; the memory governor does not. A seat count left unset is 128. Rule R8
   # (`llmvp.py --check-configs`) prices it from kv_geometry for every config on
   # the Mac and refuses one that passes 0.87 of its memory. Then measure
   # speculative_scheme again (llmvp.py --draft-scheme). Default: null

@@ -40,6 +40,9 @@ def _facts(get: Callable[[str], Any]) -> dict:
         "value_length": a("attention.value_length"),
         "embedding_length": a("embedding_length"),
         "sliding_window": a("attention.sliding_window"),
+        "sliding_window_pattern": a("attention.sliding_window_pattern"),
+        "key_length_swa": a("attention.key_length_swa"),
+        "value_length_swa": a("attention.value_length_swa"),
         "split_count": get("split.count"),
         "expert_count": a("expert_count"),
         # llama.cpp's n_layer() is block_count less these (llama-hparams.cpp)
@@ -144,6 +147,39 @@ def kv_bytes_per_token(facts: Mapping[str, Any]) -> int:
     if not kvh or not key_len:
         return 0
     return kv_bytes_from_header(1, kvh, int(key_len), int(value_len))
+
+
+def largest_layer_bytes(facts: Mapping[str, Any]) -> int:
+    """K and V of one cell of the largest attention layer, at f16, from ``header`` facts: what llama.cpp's row gather
+    reserves for every cell of the pool and every sequence on Metal (the backend's preflight). Read as
+    kv_bytes_per_token reads them, but a sliding-window layer by its own lengths where the header states them and says
+    which layers those are. 0 when the header lacks the facts."""
+    n_head, heads = facts.get("head_count"), facts.get("head_count_kv")
+    heads = n_head if heads is None else heads
+    layers = int(facts.get("block_count") or 0)
+    per_layer = list(heads) if isinstance(heads, (list, tuple)) else [heads] * layers
+    key = facts.get("key_length")
+    value = facts.get("value_length") or key
+    if key is None:
+        embd = facts.get("embedding_length")
+        if not (isinstance(n_head, int) and n_head and embd):
+            return 0
+        key = value = int(embd) // n_head
+    both = int(key) + int(value)
+    pattern = facts.get("sliding_window_pattern")
+    swa = both
+    if isinstance(pattern, (list, tuple)):
+        swa = int(facts.get("key_length_swa") or key)
+        swa += int(facts.get("value_length_swa") or value)
+    else:
+        pattern = []
+    return max(
+        (
+            int(h or 0) * (swa if i < len(pattern) and pattern[i] else both) * 2
+            for i, h in enumerate(per_layer)
+        ),
+        default=0,
+    )
 
 
 def split_parts(path: str, split_count: Any = None) -> list[str]:

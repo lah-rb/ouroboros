@@ -185,6 +185,16 @@ class _Placement(NamedTuple):
     note: str
 
 
+class _RowGather(NamedTuple):
+    """The buffer llama.cpp's row gather reserves for a load
+    (LlamaCppBackend._row_gather_bytes), and what it is the product of beside
+    the pool's cells; zeros where nothing is reserved."""
+
+    bytes: int
+    layer_bytes: int
+    sequences: int
+
+
 def _physical_memory_gb() -> float:
     """Physical RAM in DECIMAL GB — the same units _kv_preflight compares in.
 
@@ -4114,6 +4124,34 @@ class LlamaCppBackend:
             physical_gb,
         )
 
+    def _row_gather_bytes(self, facts: dict) -> _RowGather:
+        """What llama.cpp's row gather reserves for this load (2026-12-31).
+
+        A unified cache attends one slice a sequence by default (kv_rows), and
+        on Metal the kernel gathers each slice's K and V rows into a buffer of
+        its own: one layer's K and V x the pool's cells x n_seq_max, every seat,
+        head, snapshot and flow sequence counted
+        (ggml_metal_op_flash_attn_ext_extra_rows; the Mac's fork-b12625 reserves
+        it whatever the kernel). gpt-oss-120b-a5-swarm-524k asked for 160 GiB
+        so, after a preflight that passed it. Nothing is reserved on cards
+        (CUDA reads the rows in place), without flash attention, with
+        model.kv_rows off or its switch set, or by a bundle older than it."""
+        from core.resident_models import is_unified_memory
+
+        m = self.config.model
+        # as apply_kv_rows will leave the switch before the context is made
+        off = m.kv_rows is False or (m.kv_rows is None and KV_ROWS_DISABLE in os.environ)  # fmt: skip
+        if (
+            off
+            or m.flash_attn_type == "off"
+            or not is_unified_memory()
+            or kv_rows_known(bundle_lib_dir()) is False
+        ):
+            return _RowGather(0, 0, 0)
+        layer = gguf_sizes.largest_layer_bytes(facts)
+        sequences = int(self._batched_seq_map().n_seq_max)
+        return _RowGather(layer * int(m.n_ctx) * sequences, layer, sequences)
+
     def _kv_preflight(self) -> None:
         """Refuse an arithmetically-impossible swa_full KV allocation BEFORE
         touching Metal. Three hard reboots (2026-07-24) were precomputable
@@ -4251,6 +4289,30 @@ class LlamaCppBackend:
                 copies.at_load + copies.lazy,
             )
 
+        # THE ROW GATHER (2026-12-31, _row_gather_bytes): held to the same
+        # budget, and on a probe-verified context too, whose measurement says
+        # nothing of it: the probe ran before llama.cpp had the gather, or at
+        # another seat count.
+        gather = self._row_gather_bytes(facts)
+
+        def refuse_the_gather() -> None:
+            needs = total_gb + gather.bytes / 1e9
+            if not gather.bytes or needs <= budget_gb:
+                return
+            others = f"{kv_bytes / 1e9:.1f}GB KV + {weights_bytes / 1e9:.1f}GB weights"
+            if vision_bytes:
+                others += f" + {vision_bytes / 1e9:.1f}GB vision"
+            raise RuntimeError(
+                f"KV preflight REFUSED: llama.cpp's row gather (kv_rows) reserves "
+                f"{gather.bytes / 1e9:.1f}GB here, {gather.layer_bytes:,} bytes (one "
+                f"layer's K and V) for each of {int(m.n_ctx):,} cells for each of "
+                f"{gather.sequences} sequences; with {others} that is {needs:.1f}GB > "
+                f"{budget_gb:.1f}GB (physical {physical_gb:.1f}GB). An allocation past "
+                f"physical memory hard-reboots this machine. Set model.kv_rows: false "
+                f"in {m.name}'s config, which reserves none of it, or serve fewer "
+                f"sequences: resources.max_concurrent_requests ({self._pool_size} now)."
+            )
+
         # ── A PROBE-VERIFIED CEILING OUTRANKS THE ARITHMETIC ─────────
         # This n_ctx has been observed to load AND decode on this machine, so a
         # formula that says otherwise is wrong about the formula, not about the
@@ -4282,6 +4344,7 @@ class LlamaCppBackend:
                     m.name,
                 )
             else:
+                refuse_the_gather()
                 log.info(
                     "🧮 KV preflight: n_ctx=%d is within the PROBE-VERIFIED "
                     "ceiling %d (measured to load and decode on this machine) "
@@ -4328,6 +4391,7 @@ class LlamaCppBackend:
                 f"(measured 2026-07-29 at 4.6% over). Shrink n_ctx.{hint}"
                 f"{placement.note}"
             )
+        refuse_the_gather()
         log.info(
             "🧮 KV preflight: n_ctx=%d → %.1fGB KV + %.1fGB weights = %.1fGB "
             "(budget %.1fGB, physical %.1fGB, swa_full=%s)%s — OK",

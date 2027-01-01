@@ -862,8 +862,8 @@ MAC_LOAD_FRACTION = 0.87
 
 
 def _r8_sequences(cfg: C.Config, rel: str) -> list[Finding]:
-    """Neither the boot's preflight nor the memory governor prices the row gather, and a config whose n_ctx a probe
-    verified skips the preflight's arithmetic. A streamed model is left to its own arithmetic (S1) and its one seat (R4).
+    """The boot's preflight prices the row gather too, from the file's header on the machine itself
+    (LlamaCppBackend._row_gather_bytes, 2026-12-31); this catches the config before it gets there. A streamed model is left to its own arithmetic (S1) and its one seat (R4).
     """
     title, record = RULE_RECORDS[Rule.R8]
 
