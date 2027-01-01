@@ -60,7 +60,11 @@
 # states model.reasoning_head_padding gets every head filled up to the top one's
 # length with `head_filler` below: 12 after the low sentence, 38 in the
 # sentence's place for medium and off, none for the top, which stays the
-# template's own bytes. (Whitespace, as gemma and muse pad their one-token dials,
+# template's own bytes. The operator, the same day, of whether it will hold: "I
+# expect the padded heads to work on qwen since the method was initially
+# developed and tested on this model. This is likely just an implementation
+# miss." The live checks of it run that night (head_padding_arms.py,
+# stale_body_probe.py). (Whitespace, as gemma and muse pad their one-token dials,
 # was ruled out here for a 40-token spread, and still is: a run of it merges into
 # tokens of its own.)
 #
@@ -188,6 +192,12 @@ turn_transition:
 # ALSO KNOWN: with no sentence and the thought opened, the 27B closed it at once
 # on 4 of 8 easy problems (dev/effort_line/HEAD_SWAP.md §5), where either
 # sentence thought on 8 of 8.
+# STILL HIS TO CHOOSE (2026-12-31): the template's medium, as here, or the low
+# sentence for 50. He asked: "would high be a candidate here or is it too close
+# to xhigh?" It is the same sentence: the template itself turns high into xhigh
+# before it writes anything (the header), so the family has two sentences and
+# none, and no fourth form. A guidance replay that night measures what the low
+# sentence does to a charter.
 # A request resolves to the nearest point: 0-4 off, 5-29 low, 30-62 medium,
 # 63-100 xhigh.
 effort:

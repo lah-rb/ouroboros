@@ -51,7 +51,6 @@ _GEMMA_WINDOWED = (
     'the operator, 2026-12-31: "gemma-4-12b-3060 is correct for how it is used in the scraper flow"; and the engine '
     "refuses the swap there (a sliding-window model on windowed caches, no recurrent state)"
 )
-_NOTHINK = "the thinking-off server of its base, which effort 0 gives now; kept while dev/bench_long_doc_screen.py names it"
 
 #: Live configs that serve one level, or one depth, whatever is asked: each with its reason.
 ONE_LEVEL = {
@@ -84,7 +83,6 @@ ONE_LEVEL = {
     "laguna-s-2.1-apex-think": _LAGUNA_PROBE,
     "laguna-s-2.1-apex-think-yarn1": _LAGUNA_PROBE,
     "laguna-s-2.1-apex-think-yarn8x": _LAGUNA_PROBE,
-    "laguna-xs-2.1-nothink": "the thinking-off half of an A/B: the property it scores",
     "ovis-ocr2": _OCR,
     "ovis-ocr2-3060": _OCR,
     "qwen3.5-9b-3060": _DRAIN,
@@ -96,8 +94,6 @@ ONE_LEVEL = {
     "qwen3.8-27b-cuda-translate": (
         "the rig's translator, thinking off: with it on, chunks were spent inside an unclosed thought (2026-09-18)"
     ),
-    "qwen3.8-27b-nothink": _NOTHINK,
-    "qwen3.8-flash-next-177b-a6-apex-nothink": _NOTHINK,
 }
 
 
@@ -241,6 +237,7 @@ def test_the_qwen38_sessions_that_can_change_level_have_heads_of_one_length():
         "qwen3.8-27b": True,
         "qwen3.8-27b-batched": True,
         "qwen3.8-27b-cuda": True,
+        "qwen3.8-27b-cuda-parallel": True,
         "qwen3.8-27b-cuda-tensor": True,
         "qwen3.8-27b-vision": True,
         "qwen3.8-flash-next-177b-a6-apex": False,

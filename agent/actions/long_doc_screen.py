@@ -3,7 +3,7 @@
 WHY. The OCR selector takes short papers first, so the queue's tail is theses, reports and books of 150-466
 pages, each 15-50 minutes of OCR. The production screen reads PAGE ONE (preocr_triage.triage_page_vl),
 which cannot see a thesis's chapters or a proceedings volume's contents. The 2026-10-12 bench
-(dev/bench_long_doc_screen.py, 176 documents Sonnet had judged) found no local model good enough: the
+(176 documents Sonnet had judged; the script went 2026-12-31, last in d5742ffc) found no local model good enough: the
 conservative ones keep ~95-99 % of what Sonnet keeps but remove 21-37 % of what it removes, the aggressive
 ones remove ~72 % and lose real keeps. Operator: decide with Sonnet, "the same way we call it during
 escalation in code core" -- cloud_escalation.escalate, model boss-sonnet.

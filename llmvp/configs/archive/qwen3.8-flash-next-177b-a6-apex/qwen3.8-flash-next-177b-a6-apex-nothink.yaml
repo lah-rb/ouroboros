@@ -1,3 +1,8 @@
+# ── ARCHIVED 2026-12-31 ── the operator, of the thinking-off configs: "While no think configs are useful for maximizing
+# economy, I don't think they are currently used any where. Go ahead and archive"; and, asked whether what still named
+# them may be repointed: "I would". qwen3.8-flash-next-177b-a6-apex serves the same to a request at
+# effort 0: the same head, the same closed think block. The screen bench it was made for went the same day.
+#
 # Qwen 3.8 Flash Next (177B-A6, APEX) with thinking OFF: every request takes the
 # pre-closed think block (canonical low; the 0 point since 2026-12-04, which
 # also drops the effort sentence, as the template's enable_thinking=false
@@ -5,9 +10,6 @@
 # long-document pre-OCR screen (dev/bench_long_doc_screen.py, operator
 # 2026-10-12) -- where the base config's `thinking: on` spent its budget
 # reasoning before a five-line verdict.
-# SINCE 2026-12-31 THE BASE SERVES THIS TO ANY REQUEST THAT ASKS EFFORT 0 (the same head, the same closed block). This
-# file stays while dev/bench_long_doc_screen.py names it (the operator, 2026-12-31, of the configs nothing uses: "Go
-# ahead and archive").
 #
 # n_ctx is the base's since 2026-12-20, as on the other variants. The
 # operator: "I don't think the Metal out-of-memory following a model swap for

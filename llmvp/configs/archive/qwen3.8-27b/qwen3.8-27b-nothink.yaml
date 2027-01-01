@@ -1,3 +1,8 @@
+# ── ARCHIVED 2026-12-31 ── the operator, of the thinking-off configs: "While no think configs are useful for maximizing
+# economy, I don't think they are currently used any where. Go ahead and archive"; and, asked whether what still named
+# them may be repointed: "I would". qwen3.8-27b serves the same to a request at
+# effort 0: the same head, the same closed think block. The screen bench it was made for went the same day.
+#
 # Qwen 3.8 27B with thinking OFF: every request takes the pre-closed think block
 # (canonical low; formats/qwen38.yaml's 0 point since 2026-12-04, whose head
 # also drops the effort sentence, as the template's enable_thinking=false form
@@ -5,9 +10,6 @@
 # For short judgement calls -- the long-document pre-OCR screen
 # (dev/bench_long_doc_screen.py, operator 2026-10-12) -- where the base config's
 # `thinking: on` spent its budget reasoning before a five-line verdict.
-# SINCE 2026-12-31 THE BASE SERVES THIS TO ANY REQUEST THAT ASKS EFFORT 0 (the same head, the same closed block). This
-# file stays while dev/bench_long_doc_screen.py names it (the operator, 2026-12-31, of the configs nothing uses: "Go
-# ahead and archive").
 # HISTORY (2026-12-15): with thinking off, a SESSION of reasoning tasks can collapse into cut-off answers
 # (the base config's THINKING LEVERS section has the measurement). The short single-turn verdicts this
 # config exists for are not that case.

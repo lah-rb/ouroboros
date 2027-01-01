@@ -216,7 +216,10 @@ which is the direction people forget to check for.
    (thinking on/off, a flag flip, a re-quant) gets its OWN config via
    `extends:`, so the experimental delta IS the config diff and a rerun cannot
    overwrite the baseline it is meant to be compared against. Operator decision,
-   2026-07-31 — see `experiments/laguna-xs-2.1-nothink.yaml`.
+   2026-07-31; the example was `laguna-xs-2.1-nothink` (`configs/archive/` since
+   2026-12-31). Thinking on or off needs no config any more: the base config
+   serves it to a request at effort 0, so there the delta is the effort asked,
+   and the record states it.
 
 ## What to expect
 

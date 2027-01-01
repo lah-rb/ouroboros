@@ -99,9 +99,9 @@ PYTHONPATH=$PWD .venv/bin/python -u ../dev/vision_cost/measure_vision_cost.py mu
 
 On the Mac, the configs with a projector and that machine's paths are:
 - `muse-glimmer-30b-mac`
-- `qwen3.8-27b`
+- `qwen3.8-27b` (thinking off: ask effort 0; the records of 2026-12-20 and 21 name `qwen3.8-27b-nothink`, archived
+  2026-12-31)
 - `qwen3.8-27b-batched`
-- `qwen3.8-27b-nothink`
 - `qwen3.8-27b-vision`
 - `paddle-ocr-vl-mac` (with `--vision-prompt "OCR:"`)
 
