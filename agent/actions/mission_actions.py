@@ -2706,18 +2706,21 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
 
     # Walk files in order, find the first incomplete structural goal
     for file_path in sweep_files:
-        # Find the goal for this file
-        goal = None
-        for g in mission.goals:
-            if g.type == "structural" and file_path in (g.associated_files or []):
-                goal = g
-                break
-
+        # The file's open goal. A design that lists a file twice gives it two:
+        # a finished first one must not hide the second, or this sweep calls
+        # itself complete while the phase still counts it.
+        goal = next(
+            (
+                g
+                for g in mission.goals
+                if g.type == "structural"
+                and g.status != "complete"
+                and file_path in (g.associated_files or [])
+            ),
+            None,
+        )
         if goal is None:
-            continue  # No goal for this file — skip
-
-        if goal.status == "complete":
-            continue  # Already done
+            continue
 
         # Goal is incomplete — check what it needs
         full_path = os.path.join(working_dir, file_path)
