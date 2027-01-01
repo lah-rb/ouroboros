@@ -8,8 +8,8 @@ import functools
 import json
 from pathlib import Path
 
-from dev.flow_contract.fields import REPO, field_path, record_paths
-from dev.flow_contract.table import Step, build_steps, flows_file
+from agent.mission_scan import REPO, field_path, record_paths
+from agent.mission_table import Step, build_steps, flows_file
 
 
 def stored() -> dict[str, str]:

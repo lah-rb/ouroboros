@@ -35,21 +35,21 @@ from dev.flow_contract import (
     statuses,
     survey,
 )
-from dev.flow_contract.fields import all_paths
+from agent.mission_scan import all_paths
 from dev.flow_contract.recorder import (
     ChangeWatch,
     Recorder,
     all_units,
     compare,
 )
-from dev.flow_contract.table import (
+from agent.mission_table import (
     PROJECTION,
     build,
     distinct_writes,
     field_table,
     flows_file,
-    operation,
 )
+from agent.mission_scan import Write
 
 CONTROLLERS = ("mission_control", "ops_control", "research_control_v3")
 
@@ -77,6 +77,12 @@ def _tsv(path: Path, head: tuple[str, ...], rows: Iterable[tuple]) -> None:
         out = csv.writer(f, delimiter="\t", lineterminator="\n")
         out.writerow(head)
         out.writerows(rows)
+
+
+def operation(write: Write) -> str:
+    """What the write does, for the count of sites."""
+    owner = "record found by search" if "[]" in write.path else "mission or its plan"
+    return "by an op" if write.op else f"{write.kind} ({owner})"
 
 
 def leaves(paths: Iterable[str]) -> set[str]:
@@ -388,7 +394,7 @@ def main() -> int:
         sureness(args.missions)
     elif args.command == "rulings":
         flows = json.loads(flows_file().read_text(encoding="utf-8"))
-        text = rulings.render(build(flows)[0])
+        text = rulings.render(flows, build(flows)[0])
         Path(__file__).with_name("FIELD_RULINGS.md").write_text(text, encoding="utf-8")
     elif args.command == "runs":
         served(args.file, args.directories)

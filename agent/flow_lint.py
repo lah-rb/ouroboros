@@ -68,7 +68,7 @@ import yaml
 from pydantic import ValidationError
 
 from agent.flow_presence import calls_of, cause_keys, load_presence
-from agent.loader import REF_PATTERN
+from agent.loader import REF_PATTERN, step_template_ids
 from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
@@ -956,21 +956,6 @@ def check_placeholders(flows: dict, prompts_dir: Path) -> list[LintResult]:
 _TEMPLATE_REF_RE = re.compile(r"\{input\.(\w+)")
 
 
-def _step_template_ids(step_def: dict) -> set[str]:
-    """Prompt ids this step renders: the legacy template plus every turn
-    section template."""
-    ids: set[str] = set()
-    tpl = (step_def.get("prompt_template") or {}).get("template")
-    if isinstance(tpl, str) and tpl:
-        ids.add(tpl)
-    for section in (step_def.get("turn") or {}).get("sections") or []:
-        if isinstance(section, dict):
-            t = section.get("template")
-            if isinstance(t, str) and t:
-                ids.add(t)
-    return ids
-
-
 def _template_input_refs(step_def: dict, prompts_dir: Path) -> set[str]:
     """input.* keys a step's PROMPT FILES interpolate.
 
@@ -981,7 +966,7 @@ def _template_input_refs(step_def: dict, prompts_dir: Path) -> set[str]:
     input by the .cue alone declares live data dead.
     """
     refs: set[str] = set()
-    for tid in _step_template_ids(step_def):
+    for tid in step_template_ids(step_def):
         path = prompts_dir / f"{tid}.yaml"
         try:
             refs.update(_TEMPLATE_REF_RE.findall(path.read_text()))

@@ -4,10 +4,8 @@
 proposed or given, for every field with several writers, `GOAL_MARKS.md` the audit of a goal's marks. The rest is the measurements behind
 them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows` does not run it.
 
-- `fields.py` walks an action's, a formatter's or a projection's source and names the mission, goal and architecture
-  fields it reads and writes, through helpers, searches and accessors. It ignores the order of statements, so it can
-  name a field a branch never reaches; where it loses a record it says so (`unseen`).
-- `table.py` runs it over every compiled step and turns the result into field -> writers -> readers.
+- The scan that names the mission fields an action, a formatter or a projection reads and writes is the linter's since
+  S3: `agent/mission_scan.py`, and `agent/mission_table.py` over every compiled step.
 - `recorder.py` records the same while code runs (`Recorder`) and compares the mission before and after a unit
   (`ChangeWatch`). `pytest_plugin.py` does it under the test suite.
 - `runs.py` reads what the steps of finished missions published from their history: undeclared keys, those their step

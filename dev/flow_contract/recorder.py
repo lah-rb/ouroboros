@@ -20,11 +20,13 @@ from pydantic import BaseModel
 from agent.loader import _formatter_registry
 from agent.persistence.models import MissionState
 from agent.projections import MATERIALIZER_REGISTRY
-from dev.flow_contract.fields import field_path, record_paths
+from agent.mission_scan import field_path, record_paths
 
 # Saving and loading touch every field; that is not what a step reads.
 _STORAGE = ("agent/persistence/", "agent/effects/")
 _DUMPS = ("model_dump", "model_dump_json")
+# How pydantic makes a record.
+_MAKING = ("__init__", "model_validate", "model_validate_json")
 
 
 def all_units() -> dict[Any, str]:
@@ -60,10 +62,13 @@ class Recorder:
 
     def _unit(self) -> tuple[str, str]:
         """(outermost unit on the stack, the line that made the access);
-        ("", "") outside any unit and inside storage code."""
+        ("", "") outside any unit, inside storage code, and where a record is
+        being made: its validators read what it is made of, not the mission."""
         frame, unit, where = sys._getframe(3), "", ""
         while frame is not None:
             file = frame.f_code.co_filename
+            if not unit and "pydantic" in file and frame.f_code.co_name in _MAKING:
+                return "", ""
             if not unit and any(part in file for part in _STORAGE):
                 if "persistence/models.py" not in file:
                     return "", ""
@@ -250,7 +255,8 @@ def unnamed_changes(static: dict[str, Any], watch: dict[str, Any]) -> list[tuple
 def compare(static: dict[str, Any], observed: list[dict]) -> dict[str, list]:
     """Observed (unit, side, path, where), split by whether the scan names it.
     A list the scan books as changed in place was read to change it; a field
-    of a record read whole (``.*``) is named by that."""
+    of a record read whole (``.*``) is named by that. What a test looks at
+    itself is no access of the unit."""
     out: dict[str, set] = {"named": set(), "unnamed": set()}
     for run in observed:
         for unit, sides in run.items():
@@ -262,6 +268,8 @@ def compare(static: dict[str, Any], observed: list[dict]) -> dict[str, list]:
             for side, paths in sides.items():
                 known = wrote if side == "writes" else access.reads | access.built
                 for path, where in paths.items():
+                    if where.startswith("test_") and path not in known:
+                        continue
                     whole = f"{path.rpartition('.')[0]}.*"
                     hit = path in known
                     if side == "reads":

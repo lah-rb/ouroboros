@@ -13,7 +13,7 @@ from collections import Counter
 from typing import Callable
 
 from agent.flow_lint import step_successors
-from dev.flow_contract.table import Step, field_table
+from agent.mission_table import Step, field_table
 
 Node = tuple[str, str]
 Facts = dict[tuple[Node, Node], set[str]]

@@ -7,8 +7,7 @@ A field nobody reads is written, saved and reasoned about for nothing
   the field itself (dev/flow_contract/readers.py);
 - a WITNESS below runs its reader on two values and sees two outcomes. The scan
   follows flow steps only: it cannot see the loop, the command line, the tier
-  runner or a list of findings walked by a policy, and called five live fields
-  unread;
+  runner or a list of findings walked by a policy;
 - it is in UNREAD with the reason it is kept.
 
 What this does not show: that a branch with the read is ever taken, or that a
@@ -26,16 +25,14 @@ import pytest
 from agent.effects.mock import MockEffects
 from agent.models import StepInput
 from agent.persistence.models import (
-    CheckFinding,
     DirectiveReport,
     GoalRecord,
     MissionConfig,
     MissionState,
     NoteRecord,
 )
-from dev.flow_contract.fields import Scanner
+from agent.mission_scan import Scanner
 from dev.flow_contract.readers import is_idle, read_in_the_repository, stored
-from tests.conftest import compiled_flows
 
 PEOPLE = "shown to people: `mission status`, `mission reopen`"
 
@@ -68,18 +65,6 @@ def _mission(tmp_path, config: dict | None = None, **kw) -> MissionState:
 # ── The witnesses: a field, two values, and what its reader does with each ──
 
 
-def _phase(field: str) -> Callable:
-    def outcome(tmp_path, monkeypatch, value):
-        from agent.flow_sets import evaluate_phases, get_flow_set
-
-        done = {"environment_verified": True, "tests_verified": True, field: value}
-        goal = GoalRecord(description="g", type="functional", status="complete")
-        mission = _mission(tmp_path, goals=[goal], architecture={}, **done)
-        return evaluate_phases(mission, get_flow_set("code_core").phases)
-
-    return outcome
-
-
 def _resumed(tmp_path, monkeypatch, value):
     from agent.mission_runner import take_pending_return
 
@@ -104,22 +89,6 @@ def _raised_ceiling(tmp_path, monkeypatch, value):
     config = {"top_phase": "functional"}
     mission = _mission(tmp_path, config, completed_at_phase=value)
     return reopen_for_raised_ceiling(mission)
-
-
-def _router_brief(tmp_path, monkeypatch, value):
-    from agent.formatters import format_mission_meta
-
-    asked = {
-        call["params"]["field"]
-        for flow in compiled_flows().values()
-        for step in flow.get("steps", {}).values()
-        for call in step.get("pre_compute") or []
-        if call.get("formatter") == "format_mission_meta"
-    }
-    mission = _mission(tmp_path, router_findings=value)
-    return [
-        format_mission_meta({"mission": mission, "field": f}, {}) for f in sorted(asked)
-    ]
 
 
 def _started(field: str) -> Callable:
@@ -199,46 +168,6 @@ def _booked_attempts(tmp_path, monkeypatch, value):
     return len(mission.goals[0].failed_attempts)
 
 
-def _next_test(tmp_path, monkeypatch, value):
-    from agent.actions.mission_actions import action_functional_sweep_next
-
-    report = DirectiveReport(
-        flow="interact",
-        status="failed",
-        summary="s",
-        verdict_lost=True,
-        terminal_failure=value,
-    )
-    goal = GoalRecord(
-        id="g", description="g", type="functional", interaction_mode="exploratory"
-    )
-    goal.reports = [report]
-    mission = _mission(tmp_path, goals=[goal], survey_dispatched=True)
-    step = StepInput(context={"mission": mission}, effects=MockEffects(mission=mission))
-    return asyncio.run(action_functional_sweep_next(step)).result
-
-
-def _finding(**kw) -> CheckFinding:
-    found = CheckFinding(kind="lint", file="bed.py", **kw)
-    return CheckFinding.model_validate_json(found.model_dump_json())
-
-
-def _blocks(tmp_path, monkeypatch, value):
-    from agent.check_policy import block_reason
-
-    goal = GoalRecord(description="g", lint_reviewed=True)
-    return block_reason(goal, [_finding(code=value)])
-
-
-def _noted(field: str) -> Callable:
-    def outcome(tmp_path, monkeypatch, value):
-        from agent.check_policy import notes_text
-
-        return notes_text([_finding(**{field: value})])
-
-    return outcome
-
-
 def _listed(field: str) -> Callable:
     """What `ouroboros.py mission proposals --decided` says of a proposal filed after
     a ruling."""
@@ -264,12 +193,9 @@ def _listed(field: str) -> Callable:
 
 
 WITNESSES: dict[str, tuple[Callable, Any, Any]] = {
-    "MissionState.quality_verified": (_phase("quality_verified"), False, True),
-    "MissionState.tests_verified": (_phase("tests_verified"), False, True),
     "MissionState.pending_return": (_resumed, {}, {"last_goal_id": "g"}),
     "MissionState.cycles_consumed": (_booked_cycles, 3, 7),
     "MissionState.completed_at_phase": (_raised_ceiling, "structural", "functional"),
-    "MissionState.router_findings": (_router_brief, "the pump", "the timer"),
     "MissionConfig.llmvp_endpoint": (
         _started("llmvp_endpoint"),
         "http://a/graphql",
@@ -291,10 +217,6 @@ WITNESSES: dict[str, tuple[Callable, Any, Any]] = {
     "ProposalRecord.ruling": (_listed("ruling"), "too late", "too dear"),
     "NoteRecord.id": (_parks, ["a", "a"], ["a", "b"]),
     "DirectiveReport.no_turns": (_booked_attempts, False, True),
-    "DirectiveReport.terminal_failure": (_next_test, "", "no terminal"),
-    "CheckFinding.code": (_blocks, "F401", "F821"),
-    "CheckFinding.line": (_noted("line"), 3, 4),
-    "CheckFinding.message": (_noted("message"), "unused", "undefined"),
 }
 
 

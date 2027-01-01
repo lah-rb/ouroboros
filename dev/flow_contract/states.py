@@ -21,9 +21,9 @@ from collections import Counter
 from typing import Any, Callable, Iterable
 
 from agent.flow_sets import FLOW_SETS
-from dev.flow_contract.fields import record_paths
+from agent.mission_scan import record_paths
 from dev.flow_contract.proof import Facts, Node, certain
-from dev.flow_contract.table import Step, field_table
+from agent.mission_table import Step, field_table
 
 _PHASE = re.compile(r"result\.phase == '(\w+)'")
 

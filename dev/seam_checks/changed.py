@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agent import paths
+from agent import mission_table, paths
 from agent.actions.registry import build_action_registry
-from dev.flow_contract import carriers, table
+from dev.flow_contract import carriers
 
 FILE = Path(__file__).with_name("changed.json")
 #: What the controller dispatches by a name it computes.
@@ -47,7 +47,7 @@ def find() -> dict[str, list[str]]:
     """The steps by stage, for the stages still to come."""
     compiled = json.loads((Path(paths.flows_dir()) / "compiled.json").read_text())
     flows = {k: v for k, v in compiled.items() if isinstance(v, dict) and "steps" in v}
-    steps = table.build_steps(flows)
+    steps = mission_table.build_steps(flows)
     callers = {site.function for site in carriers.model_calls()}
     asking = {
         name

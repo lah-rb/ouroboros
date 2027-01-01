@@ -15,8 +15,8 @@ from agent.persistence.models import (
     WarningRecord,
 )
 from dev.flow_contract import rulings, snapshots, states
-from dev.flow_contract.fields import field_path
-from dev.flow_contract.table import build
+from agent.mission_scan import field_path
+from agent.mission_table import build
 
 
 @pytest.fixture(scope="module")
@@ -109,8 +109,8 @@ def test_a_projection_names_the_steps_that_read_it(flows, steps):
     assert rows["diagnose_issue", "file_context"].readers
 
 
-def test_a_shared_field_lists_the_lines_that_write_it(steps):
-    status = rulings.shared_fields(steps)["mission.goals[].status"]
+def test_a_shared_field_lists_the_lines_that_write_it(flows, steps):
+    status = rulings.shared_fields(flows, steps)["mission.goals[].status"]
     writers = {w.function for w in status}
     assert {"complete_functional_goal", "action_regression_sweep"} <= writers
     assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))
@@ -132,16 +132,16 @@ def test_a_ruling_is_shown_with_its_answer_and_a_missing_one_fails():
         rulings.compose({"plants[].dry": [writer]}, [])
 
 
-def test_a_field_with_one_writer_is_listed_only_when_a_ruling_asks(steps):
+def test_a_field_with_one_writer_is_listed_only_when_a_ruling_asks(flows, steps):
     asked = {"mission.goals[].batch_triaged"}
-    assert not asked & set(rulings.shared_fields(steps))
-    assert asked <= set(rulings.shared_fields(steps, asked))
+    assert not asked & set(rulings.shared_fields(flows, steps))
+    assert asked <= set(rulings.shared_fields(flows, steps, asked))
 
 
 def test_a_sub_flow_does_not_make_its_caller_forget():
-    from dev.flow_contract.fields import Access, Write
+    from agent.mission_scan import Access, Write
     from dev.flow_contract.proof import certain
-    from dev.flow_contract.table import Step
+    from agent.mission_table import Step
 
     def go(to):
         return {"rules": [{"condition": "true", "transition": to}]}
@@ -191,6 +191,6 @@ def test_a_field_set_only_where_its_record_is_made_can_have_a_ruling():
         rulings.compose({}, [{**row, "group": "new"}])
 
 
-def test_every_shared_field_has_a_ruling(steps):
+def test_every_shared_field_has_a_ruling(flows, steps):
     """`python -m dev.flow_contract rulings` renders."""
-    assert rulings.render(steps)
+    assert rulings.render(flows, steps)

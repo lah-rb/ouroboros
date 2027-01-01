@@ -17,8 +17,8 @@ from agent.actions.registry import build_action_registry
 from agent.flow_lint import _iter_flows, step_successors
 from agent.flow_sets import FLOW_SETS
 from agent.projections import materialize
-from dev.flow_contract.fields import REPO
-from dev.flow_contract.table import PROJECTION, Step, refs
+from agent.mission_scan import REPO
+from agent.mission_table import PROJECTION, Step, refs
 
 
 @dataclass

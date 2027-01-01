@@ -24,12 +24,13 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
     ModuleSpec,
+    ProposalRecord,
 )
 from dev.flow_contract import carriers, pairing, runs, statuses, survey
-from dev.flow_contract.fields import Scanner, field_path
+from agent.mission_scan import Scanner, field_path
 from dev.flow_contract.recorder import ChangeWatch, Recorder
 from dev.flow_contract.rulings import shared_fields
-from dev.flow_contract.table import (
+from agent.mission_table import (
     build_steps,
     distinct_writes,
     field_table,
@@ -135,7 +136,7 @@ def test_reads_and_writes_follow_a_search_and_a_helper():
 def test_a_record_under_construction_is_not_an_in_place_write():
     found = Scanner().scan(action_builds_a_goal)
     in_place = {(w.path, w.kind) for w in found.writes if not w.fresh}
-    assert in_place == {("mission.goals", "append"), ("mission.notes", "set")}
+    assert in_place == {("mission.goals", "append"), ("mission.notes", "clear")}
     built = {w.path for w in found.writes if w.fresh}
     assert built == {"mission.goals[].description", "mission.goals[].origin"}
     assert "mission.objective" in found.reads
@@ -149,10 +150,10 @@ def test_a_computed_field_name_is_followed_or_named_as_unseen():
     assert any("setattr" in why for why in found.unseen)
 
 
-def test_an_op_is_a_write_of_its_own_kind():
+def test_an_op_is_a_write_and_says_it_is_one():
     found = Scanner().scan(action_ops)
-    assert {(w.path, w.kind) for w in found.writes} == {
-        ("mission.environment_verified", "op")
+    assert {(w.path, w.kind, w.op) for w in found.writes} == {
+        ("mission.environment_verified", "set", True)
     }
 
 
@@ -182,6 +183,29 @@ async def test_the_recorder_sees_what_ran_and_names_the_unit():
     assert "mission.goals[].status" in seen["writes"]
     assert "mission.goals[].reports" in seen["writes"], "an append in place"
     assert "mission.objective" not in seen["reads"]
+
+
+async def action_files_a_proposal(step_input: StepInput) -> StepOutput:
+    made = ProposalRecord(
+        id="p",
+        signature="s",
+        origin="quality_gate",
+        sentence="the can leaks",
+        state="dropped",
+        decided_by="operator",
+        decided_at="t",
+        at="t",
+    )
+    step_input.context["mission"].proposals.append(made)
+    return StepOutput()
+
+
+def test_a_record_that_checks_itself_is_no_read_of_the_mission():
+    recorder = Recorder(units={action_files_a_proposal.__code__: "files"})
+    step = StepInput(context={"mission": _mission()}, effects=SimpleNamespace())
+    with recorder.installed():
+        asyncio.run(action_files_a_proposal(step))
+    assert set(recorder.accesses()["files"]["reads"]) == {"mission.proposals"}
 
 
 def test_the_recorder_leaves_the_models_as_it_found_them():
@@ -383,8 +407,8 @@ async def test_the_watch_sees_a_change_however_it_was_reached():
     }
 
 
-def test_the_writes_outside_any_step_are_found(steps):
-    outside = outside_writes(steps)
+def test_the_writes_outside_any_step_are_found(flows, steps):
+    outside = outside_writes(flows, steps)
     at = {(w.where.split(":")[0], w.path) for w in outside}
     assert ("agent/persistence/archive.py", "mission.goals[].reports") in at
     assert ("agent/loop.py", "mission.cycles_consumed") in at
@@ -392,7 +416,7 @@ def test_the_writes_outside_any_step_are_found(steps):
     assert not {w.where for w in outside} & {w.where for w in distinct_writes(steps)}
 
 
-def test_the_brief_that_replaces_a_goals_text_is_one_of_its_writers(steps):
-    writers = shared_fields(steps)["mission.goals[].description"]
+def test_the_brief_that_replaces_a_goals_text_is_one_of_its_writers(flows, steps):
+    writers = shared_fields(flows, steps)["mission.goals[].description"]
     brief = next(w for w in writers if w.function == "action_derive_project_goals")
     assert brief.when == "while building"

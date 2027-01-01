@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import ast
 import builtins
+import copy
 import functools
 import importlib
 import inspect
+import sys
 import types
 import typing
 from dataclasses import dataclass, field
@@ -26,8 +28,18 @@ from agent.models import StepInput
 from agent.persistence import models as records
 from agent.persistence.models import ArchitectureState, MissionState
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 _MAX_DEPTH = 14
+
+#: What a write does to a field:
+#:   set      gives it a value             clear    takes it back to 0, "",
+#:   raise    adds to a number                      False, None, [] or {}
+#:   lower    takes from a number          replace  puts another list or dict
+#:   append   adds an entry to a list               in its place
+#:   remove   takes entries out            change   changes what an entry holds,
+#:                                                  or their order
+#: and ``make``, a value the record is built with.
+KINDS = ("set", "raise", "lower", "append", "remove", "change", "replace", "clear")
 
 _APPENDS = {"append": "append", "extend": "append", "add": "append"}
 _MUTATORS = {
@@ -36,24 +48,31 @@ _MUTATORS = {
     "remove": "remove",
     "pop": "remove",
     "popitem": "remove",
-    "clear": "remove",
+    "clear": "clear",
     "discard": "remove",
-    "update": "item",
-    "setdefault": "item",
-    "sort": "reorder",
-    "reverse": "reorder",
+    "update": "change",
+    "setdefault": "change",
+    "sort": "change",
+    "reverse": "change",
 }
-# The mission ops (records.MissionOp) and the field each one changes: a fixed
-# one, or the one its keyword names.
+# The mission ops (records.MissionOp), the field each one changes (a fixed one,
+# or the one its keyword names) and what it does to it.
 _OPS = {
-    "NoteAppendOp": "notes",
-    "LedgerAppendOp": "workspace_ledger",
-    "WarningAppendOp": "pending_warnings",
-    "MissionStatusOp": "status",
+    "NoteAppendOp": ("notes", "append"),
+    "LedgerAppendOp": ("workspace_ledger", "append"),
+    "WarningAppendOp": ("pending_warnings", "append"),
+    "MissionStatusOp": ("status", "set"),
 }
-_NAMED_OPS = {"CounterIncOp": "field", "FieldSetOp": "key", "PlanReplaceOp": "section"}
+_NAMED_OPS = {
+    "CounterIncOp": ("field", "raise"),
+    "FieldSetOp": ("key", ""),  # by its value
+    "PlanReplaceOp": ("section", "set"),
+}
 # Calls that hand a record on without reading its fields.
-_PASS = {"list", "tuple", "set", "sorted", "reversed", "iter", "filter", "frozenset"}
+_PASS = {
+    *("list", "tuple", "set", "sorted", "reversed", "iter", "filter", "frozenset"),
+    *("takewhile", "dropwhile"),
+}
 _PICK = {"next", "min", "max"}
 _HARMLESS = {"isinstance", "len", "bool", "any", "all", "id", "type", "callable"}
 _WHOLE = {"str", "repr", "dumps", "dict", "vars", "format", "hash"}
@@ -104,7 +123,7 @@ class Marker:
 
 
 @dataclass(frozen=True)
-class Live:
+class Imported:
     """A module, class or function."""
 
     obj: Any = field(hash=False, compare=False)
@@ -112,12 +131,21 @@ class Live:
 
 
 @dataclass(frozen=True)
-class Local:
+class Closure:
     """A function or lambda defined inside the function being walked."""
 
     node: Any = field(hash=False, compare=False)
     frame: Any = field(hash=False, compare=False)
     key: int = 0
+
+
+@dataclass(frozen=True)
+class Made:
+    """An object of a class of ours that is no record: its methods are followed,
+    and the records it was made with."""
+
+    cls: type
+    items: tuple[tuple[str, frozenset], ...] = ()
 
 
 NOTHING: frozenset = frozenset()
@@ -131,8 +159,8 @@ _BY_NAME = {
 }
 
 
-def _live(obj: Any) -> Live:
-    return Live(obj, id(obj))
+def _live(obj: Any) -> Imported:
+    return Imported(obj, id(obj))
 
 
 # ── The records and their paths ───────────────────────────────────────
@@ -212,10 +240,11 @@ def _field_values() -> dict[str, frozenset]:
 @dataclass(frozen=True)
 class Write:
     path: str
-    kind: str  # make (a constructor's keyword) | set | append | remove | item | reorder | op
+    kind: str  # one of KINDS, or make
     where: str
     function: str
-    fresh: bool = False
+    fresh: bool = False  # on a record the function is building
+    op: bool = False  # by a mission op, not in place
 
 
 @dataclass
@@ -286,9 +315,16 @@ def _is_ours(fn: Any) -> bool:
 class Scanner:
     """Scans functions; what one publishes under a context key is known to
     the next (``context``), so a second pass over the same functions sees
-    records that travel under keys other than ``mission``."""
+    records that travel under keys other than ``mission``.
 
-    def __init__(self) -> None:
+    ``names``: the field names a table outside the source holds, by the
+    attribute the code reads them from (``getattr(mission, rule.flag)``)."""
+
+    def __init__(self, names: dict[str, Iterable[str]] | None = None) -> None:
+        self.names = {
+            attribute: frozenset(Const(name) for name in held)
+            for attribute, held in (names or {}).items()
+        }
         self.context: dict[str, frozenset] = {
             "mission": frozenset({Rec(MissionState)}),
             "architecture": frozenset({Rec(ArchitectureState)}),
@@ -376,6 +412,7 @@ class _Frame:
         # Only a function that takes a field's name as an argument is worth
         # walking once per name.
         self.names_fields = _uses_computed_names(node)
+        self.said = _said_once(node)
 
     def walk(self, args: dict) -> tuple[frozenset, Access]:
         for name, values in args.items():
@@ -396,7 +433,7 @@ class _Frame:
 
     def do(self, node: ast.AST) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            self.bind(node.name, frozenset({Local(node, self, id(node))}))
+            self.bind(node.name, frozenset({Closure(node, self, id(node))}))
         elif isinstance(node, ast.ClassDef):
             return
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -404,15 +441,17 @@ class _Frame:
         elif isinstance(node, ast.Assign):
             values = self.ev(node.value)
             for target in node.targets:
-                self.assign(target, values)
+                self.assign(target, values, node.value)
         elif isinstance(node, ast.AnnAssign):
             if node.value is not None:
-                self.assign(node.target, self.ev(node.value))
+                self.assign(node.target, self.ev(node.value), node.value)
         elif isinstance(node, ast.AugAssign):
             self.ev(node.value)
             self.ev(node.target)
             if not isinstance(node.target, ast.Name):
-                self.assign(node.target, NOTHING)
+                # ``x.n += 1`` is ``x.n = x.n + 1``.
+                whole = ast.BinOp(node.target, node.op, node.value)
+                self.assign(node.target, NOTHING, whole)
         elif isinstance(node, ast.Delete):
             for target in node.targets:
                 if isinstance(target, ast.Subscript):
@@ -461,10 +500,14 @@ class _Frame:
     def bind(self, name: str, values: frozenset) -> None:
         self.env[name] = self.env.get(name, NOTHING) | values
 
-    def assign(self, target: ast.AST, values: frozenset) -> None:
+    def assign(
+        self, target: ast.AST, values: frozenset, given: ast.AST | None = None
+    ) -> None:
+        """``given``: the expression the values came from."""
         if isinstance(target, ast.Name):
             self.bind(target.id, values)
         elif isinstance(target, (ast.Tuple, ast.List)):
+            pairs = given.elts if isinstance(given, (ast.Tuple, ast.List)) else []
             for i, each in enumerate(target.elts):
                 picked = NOTHING
                 for value in values:
@@ -472,15 +515,17 @@ class _Frame:
                         picked |= value.each[i]
                     elif isinstance(value, Box):
                         picked |= value.of
-                self.assign(each, picked)
+                own = pairs[i] if len(pairs) == len(target.elts) else None
+                self.assign(each, picked, own)
         elif isinstance(target, ast.Starred):
             self.assign(target.value, values)
         elif isinstance(target, ast.Attribute):
             for value in self.ev(target.value):
                 if isinstance(value, Rec):
-                    self.write(value, target.attr, "set", target)
+                    self.put(value, target.attr, given, target)
         elif isinstance(target, ast.Subscript):
-            self.mutate(self.ev(target.value), "item", target)
+            counted = _count_of(self.spelled(given), _last_name(target.value))
+            self.mutate(self.ev(target.value), counted or "change", target)
             index = self.ev(target.slice)
             self.hold(target.value, values, [c for c in index if _is_const(c)])
 
@@ -548,7 +593,10 @@ class _Frame:
         return values
 
     def ev_BoolOp(self, node):
-        return NOTHING.union(*(self.ev(v) for v in node.values))
+        each = [self.ev(v) for v in node.values]
+        if isinstance(node.op, ast.And):  # a record is true: it is not the value
+            return each[-1]
+        return NOTHING.union(*each)
 
     def ev_IfExp(self, node):
         self.ev(node.test)
@@ -583,7 +631,7 @@ class _Frame:
             else:
                 self.ev(key)
                 if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                    kept = frozenset(v for v in values if not isinstance(v, Live))
+                    kept = frozenset(v for v in values if not isinstance(v, Imported))
                     if kept:
                         items[key.value] = items.get(key.value, NOTHING) | kept
         return frozenset({Struct(tuple(sorted(items.items())))}) if items else NOTHING
@@ -606,7 +654,7 @@ class _Frame:
         return out
 
     def ev_Lambda(self, node):
-        return frozenset({Local(node, self, id(node))})
+        return frozenset({Closure(node, self, id(node))})
 
     def ev_FormattedValue(self, node):
         self.whole(self.ev(node.value), node)
@@ -653,7 +701,7 @@ class _Frame:
         out = NOTHING
         for value in self.ev(node.value):
             out |= self.attribute(value, node.attr, node)
-        return out
+        return out or self.scanner.names.get(node.attr, NOTHING)
 
     def attribute(self, value, name, node) -> frozenset:
         if isinstance(value, Rec):
@@ -663,16 +711,34 @@ class _Frame:
             if isinstance(derived, property) and _is_ours(derived.fget):
                 return self.enter(derived.fget, [frozenset({value})], {})
             return self.read(value, name, node)
+        if isinstance(value, Made):
+            derived = inspect.getattr_static(value.cls, name, None)
+            if isinstance(derived, property) and _is_ours(derived.fget):
+                return self.enter(derived.fget, [frozenset({value})], {})
+            return dict(value.items).get(name, NOTHING)
         if value == Marker("step"):
             known = {"context": "context", "effects": "effects"}
             return frozenset({Marker(known[name])}) if name in known else NOTHING
         if value == Marker("effects"):
             return frozenset({Marker(f"effects.{name}")})
-        if isinstance(value, Live):
+        if isinstance(value, Imported):
             obj = getattr(value.obj, name, None)
             if inspect.ismodule(obj) or inspect.isclass(obj) or callable(obj):
                 return frozenset({_live(obj)})
         return NOTHING
+
+    def put(self, rec: Rec, name: str, given: ast.AST | None, node) -> None:
+        """``rec.name = given``."""
+        if name in rec.cls.model_fields:
+            path = field_path(rec.cls, name)
+            kind = _kind_of(self.spelled(given), name, is_container(path))
+            self.write(rec, name, kind, node)
+
+    def spelled(self, given: ast.AST | None) -> ast.AST | None:
+        """The expression with what its names stand for put in their place."""
+        if given is None or not self.said:
+            return given
+        return _Spelling(self.said).visit(copy.deepcopy(given))
 
     def read(self, rec: Rec, name: str, node) -> frozenset:
         if name not in rec.cls.model_fields:
@@ -689,8 +755,10 @@ class _Frame:
         if name in rec.cls.model_fields:
             self.wrote(field_path(rec.cls, name), kind, node, rec.fresh)
 
-    def wrote(self, path: str, kind: str, node, fresh: bool = False) -> None:
-        self.found.writes.add(Write(path, kind, self.at(node), self.name, fresh))
+    def wrote(
+        self, path: str, kind: str, node, fresh: bool = False, op: bool = False
+    ) -> None:
+        self.found.writes.add(Write(path, kind, self.at(node), self.name, fresh, op))
 
     def mutate(self, values: frozenset, kind: str, node) -> None:
         for value in values:
@@ -744,7 +812,11 @@ class _Frame:
         boxes = [v for v in base if isinstance(v, Box)]
         recs = [v for v in base if isinstance(v, Rec)]
         plain = [v for v in base if isinstance(v, (Struct, Tup))]
-        if not (boxes or recs or plain or Marker("context") in base):
+        made = [v for v in base if isinstance(v, Made)]
+        if name == "split" and any(map(_is_const, base)):  # "config.fleet"
+            parts = {p for v in base if _is_const(v) for p in v.value.split(".")}
+            return frozenset({Box(frozenset(map(Const, parts)))})
+        if not (boxes or recs or plain or made or Marker("context") in base):
             return None
         args = [self.ev(a) for a in node.args]
         kwargs = {k.arg: self.ev(k.value) for k in node.keywords}
@@ -764,6 +836,10 @@ class _Frame:
             if name in _APPENDS and not box.origin:
                 held = args[0] if args else NOTHING
                 self.hold(func.value, self.elements(held) if name == "extend" else held)
+        for one in made:
+            fn = inspect.getattr_static(one.cls, name, None)
+            if _is_ours(fn):
+                out |= self.invoke(_live(fn), [frozenset({one}), *args], kwargs, node)
         for rec in recs:
             if name in ("model_dump", "model_dump_json", "dict", "json"):
                 self.whole(frozenset({rec}), node)
@@ -801,9 +877,9 @@ class _Frame:
     def invoke(self, target, args, kwargs, node) -> frozenset:
         if isinstance(target, Marker):
             return self.effect(target.name, args, kwargs, node)
-        if isinstance(target, Local):
+        if isinstance(target, Closure):
             return self.enter_local(target, args, kwargs)
-        if not isinstance(target, Live):
+        if not isinstance(target, Imported):
             return NOTHING
         obj = target.obj
         name = getattr(obj, "__name__", "")
@@ -813,6 +889,12 @@ class _Frame:
             return self.computed(args, node)
         if obj is setattr:
             return self.computed_set(args, node)
+        if (
+            name == "model_validate"
+            and getattr(obj, "__self__", None) in record_paths()
+        ):
+            given = frozenset(v for a in args for v in a if isinstance(v, Rec))
+            return given or frozenset({Rec(obj.__self__, True)})
         if callable(obj) and _is_ours(inspect.unwrap(obj)):
             return self.enter(inspect.unwrap(obj), args, kwargs)
         given = [*args, *kwargs.values()]
@@ -850,7 +932,7 @@ class _Frame:
         items = NOTHING.union(*(self.elements(a) for a in args), NOTHING)
         for values in given:
             for value in values:
-                if isinstance(value, Local):
+                if isinstance(value, Closure):
                     self.enter_local(value, [items], {})
 
     def enter(self, fn, args, kwargs) -> frozenset:
@@ -863,9 +945,9 @@ class _Frame:
         bound = self.bound(node, args, kwargs)
         out, found = self.scanner.call(fn, bound, self.depth + 1)
         self.found.add(found)
-        return out
+        return out or _made_by(fn)
 
-    def enter_local(self, target: Local, args, kwargs) -> frozenset:
+    def enter_local(self, target: Closure, args, kwargs) -> frozenset:
         if self.depth > _MAX_DEPTH:
             return NOTHING
         home = target.frame
@@ -906,12 +988,17 @@ class _Frame:
                     self.write(rec, key, "make", node)
             return frozenset({rec})
         if name in _OPS and cls.__module__ == records.__name__:
-            self.wrote(f"mission.{_OPS[name]}", "op", node)
+            changed, kind = _OPS[name]
+            self.wrote(f"mission.{changed}", kind, node, op=True)
         elif name in _NAMED_OPS and cls.__module__ == records.__name__:
-            keys = [v for v in kwargs.get(_NAMED_OPS[name], NOTHING)]
+            keyword, kind = _NAMED_OPS[name]
+            value = next((k.value for k in node.keywords if k.arg == "value"), None)
+            keys = [v for v in kwargs.get(keyword, NOTHING)]
             for key in keys:
                 if isinstance(key, Const):
-                    self.wrote(f"mission.{key.value}", "op", node)
+                    path = f"mission.{key.value}"
+                    does = kind or _kind_of(value, key.value, is_container(path))
+                    self.wrote(path, does, node, op=True)
             if not keys:
                 self.lost(f"{name} on a computed field", node)
         elif cls is StepInput:  # an action that runs others itself
@@ -932,6 +1019,12 @@ class _Frame:
         elif name == "zip":
             pair = Tup(tuple(self.elements(a) for a in args))
             return frozenset({Box(frozenset({pair}))})
+        elif _is_our_class(cls):
+            names = [*getattr(cls, "__dataclass_fields__", ())]
+            given = {**dict(zip(names, args)), **kwargs}
+            held = {k: frozenset(filter(_held, v)) for k, v in given.items() if k}
+            items = tuple(sorted((k, v) for k, v in held.items() if v))
+            return frozenset({Made(cls, items)})
         return NOTHING
 
     def publish(self, updates: Struct) -> None:
@@ -958,10 +1051,11 @@ class _Frame:
 
     def computed_set(self, args, node) -> frozenset:
         names = [v.value for v in args[1] if isinstance(v, Const)]
+        given = node.args[2] if len(node.args) > 2 else None
         for value in args[0]:
             if isinstance(value, Rec):
                 for name in names:
-                    self.write(value, name, "set", node)
+                    self.put(value, name, given, node)
                 if not names:
                     self.lost(f"setattr({value.cls.__name__}, a computed name)", node)
         return NOTHING
@@ -973,7 +1067,7 @@ class _Frame:
         if method == "save_mission":
             self.found.save_at.add(self.at(node))
         elif method == "push_note":
-            self.wrote("mission.notes", "op", node)
+            self.wrote("mission.notes", "append", node, op=True)
         elif method == "archive_overflow":
             self.wrote("mission.notes", "remove", node)
         elif method == "mission_apply":
@@ -990,13 +1084,121 @@ def _held(value: Any) -> bool:
         return bool(value.origin) or any(map(_held, value.of))
     if isinstance(value, Tup):
         return any(_held(v) for each in value.each for v in each)
-    if isinstance(value, Struct):
+    if isinstance(value, (Struct, Made)):
         return any(_held(v) for _, each in value.items for v in each)
     return isinstance(value, Rec)
 
 
+def _made_by(fn: Any) -> frozenset:
+    """What a function that hands on no record says it returns, when that is a
+    class of ours."""
+    note = fn.__annotations__.get("return")
+    cls = fn.__globals__.get(note) if isinstance(note, str) else note
+    return frozenset({Made(cls)}) if _is_our_class(cls) else NOTHING
+
+
+def _is_our_class(cls: Any) -> bool:
+    """A class of this repository that is no mission record."""
+    if not inspect.isclass(cls) or cls in record_paths():
+        return False
+    file = getattr(sys.modules.get(cls.__module__), "__file__", None) or "/"
+    return Path(file).is_relative_to(REPO)
+
+
 def _is_const(value: Any) -> bool:
     return isinstance(value, Const)
+
+
+# ── What a write does ─────────────────────────────────────────────────
+
+
+def _last_name(node: ast.AST) -> str:
+    """The field ``goal.reports`` or ``getattr(goal, "reports")`` names."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        if node.func.id == "getattr" and len(node.args) > 1:
+            return str(getattr(node.args[1], "value", ""))
+    return ""
+
+
+@functools.cache
+def _said_once(node: Any) -> dict[str, ast.AST]:
+    """The local names a function gives a value to once, and the value; not one
+    that starts empty and is filled."""
+    said: dict[str, list[ast.AST]] = {}
+    for each in ast.walk(node):
+        if isinstance(each, ast.Assign) and len(each.targets) == 1:
+            if isinstance(each.targets[0], ast.Name):
+                said.setdefault(each.targets[0].id, []).append(each.value)
+        elif isinstance(each, (ast.AugAssign, ast.For)):
+            for name in ast.walk(each.target):
+                if isinstance(name, ast.Name):
+                    said.setdefault(name.id, []).extend([each, each])
+    return {
+        name: values[0]
+        for name, values in said.items()
+        if len(values) == 1 and not _is_empty(values[0])
+    }
+
+
+class _Spelling(ast.NodeTransformer):
+    def __init__(self, said: dict[str, ast.AST]) -> None:
+        self.said = said
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        return self.said.get(node.id, node)
+
+
+def _mentions(node: ast.AST, name: str) -> bool:
+    return any(_last_name(each) == name for each in ast.walk(node))
+
+
+def _count_of(given: ast.AST | None, name: str) -> str:
+    """Whether an expression is the field plus or minus something."""
+    for each in ast.walk(given) if given is not None else ():
+        if isinstance(each, ast.BinOp) and _mentions(each.left, name):
+            if isinstance(each.op, ast.Add) and not _is_list(each.right):
+                return "raise"
+            if isinstance(each.op, ast.Sub):
+                return "lower"
+    return ""
+
+
+def _is_list(node: ast.AST) -> bool:
+    return isinstance(node, (ast.List, ast.ListComp, ast.Tuple))
+
+
+def _is_empty(node: ast.AST | None) -> bool:
+    if isinstance(node, ast.Constant):
+        return not node.value
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return not node.elts
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    called = isinstance(node, ast.Call) and not node.args and not node.keywords
+    return called and ast.unparse(node.func) in ("list", "dict", "set")
+
+
+def _kind_of(given: ast.AST | None, name: str, container: bool) -> str:
+    """One of KINDS, for a field ``name`` that is given this expression."""
+    if _is_empty(given):
+        return "clear"
+    if not container:
+        return _count_of(given, name) or "set"
+    if given is None or not _mentions(given, name):
+        return "replace"
+    first = given.elts[0] if _is_list(given) and getattr(given, "elts", 0) else None
+    if isinstance(first, ast.Starred) and _mentions(first, name):
+        return "append"
+    if isinstance(given, ast.BinOp) and isinstance(given.op, ast.Add):
+        return "append" if _mentions(given.left, name) else "replace"
+    taken = isinstance(given, ast.Subscript) and isinstance(given.slice, ast.Slice)
+    if isinstance(given, ast.ListComp):  # [c for c in goal.checks if ...]
+        over = given.generators[0]
+        kept = ast.unparse(given.elt) == ast.unparse(over.target)
+        taken = kept and bool(over.ifs) and _mentions(over.iter, name)
+    return "remove" if taken else "replace"
 
 
 @functools.cache

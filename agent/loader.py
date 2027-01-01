@@ -153,6 +153,21 @@ def substitute(
     return REF_PATTERN.sub(_replacer, text)
 
 
+def step_template_ids(step_def: dict) -> set[str]:
+    """Prompt ids this step renders: the legacy template plus every turn
+    section template."""
+    ids: set[str] = set()
+    tpl = (step_def.get("prompt_template") or {}).get("template")
+    if isinstance(tpl, str) and tpl:
+        ids.add(tpl)
+    for section in (step_def.get("turn") or {}).get("sections") or []:
+        if isinstance(section, dict):
+            t = section.get("template")
+            if isinstance(t, str) and t:
+                ids.add(t)
+    return ids
+
+
 def resolve_value(value: Any, namespaces: dict[str, Any]) -> Any:
     """Resolve a value that may contain $ref references.
 

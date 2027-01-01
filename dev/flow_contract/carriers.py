@@ -11,8 +11,8 @@ import functools
 from collections import Counter
 from dataclasses import dataclass
 
-from dev.flow_contract.fields import REPO
-from dev.flow_contract.table import Step
+from agent.mission_scan import REPO
+from agent.mission_table import Step
 
 INFERENCE = {"run_inference", "session_inference", "run_vision"}
 _CARRYING = ("agent/effects/", "agent/persistence/", "agent/history/")

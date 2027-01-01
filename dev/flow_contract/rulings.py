@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Collection
 
-from dev.flow_contract.fields import REPO
-from dev.flow_contract.table import Step, distinct_writes, outside_writes, rewrites
+from agent.mission_scan import REPO
+from agent.mission_table import Step, distinct_writes, outside_writes, rewrites
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ def _snippet(file: str, line: int, extra: int = 2) -> str:
 
 
 def shared_fields(
-    steps: dict[tuple[str, str], Step], also: Collection[str] = ()
+    flows: dict, steps: dict[tuple[str, str], Step], also: Collection[str] = ()
 ) -> dict[str, list[Writer]]:
     """Field with several writers, or named in ``also`` -> its writers, one
     entry a function (its first write): the steps', then what a step sets
@@ -60,7 +60,7 @@ def shared_fields(
     for when, writes in (
         ("", distinct_writes(steps)),
         ("while building", rewrites(steps)),
-        ("outside any step", outside_writes(steps)),
+        ("outside any step", outside_writes(flows, steps)),
     ):
         for write in sorted(writes, key=lambda w: (w.path, w.where)):
             file, _, line = write.where.rpartition(":")
@@ -102,10 +102,10 @@ def verdicts() -> list[dict[str, str]]:
         return list(csv.DictReader(f, delimiter="\t"))
 
 
-def render(steps: dict[tuple[str, str], Step]) -> str:
+def render(flows: dict, steps: dict[tuple[str, str], Step]) -> str:
     rows = verdicts()
     single = {r["field"] for r in rows if r["group"] == "new"}
-    return compose(shared_fields(steps, single), rows)
+    return compose(shared_fields(flows, steps, single), rows)
 
 
 def compose(found: dict[str, list[Writer]], rows: list[dict[str, str]]) -> str:

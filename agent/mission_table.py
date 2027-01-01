@@ -6,28 +6,26 @@ import functools
 import importlib
 import inspect
 import re
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agent.actions.registry import build_action_registry
-from agent.flow_lint import _iter_flows, _step_template_ids
-from agent.loader import _formatter_registry
-from agent.models import RUNTIME_ACTIONS
-from agent.projections import MATERIALIZER_REGISTRY
-from dev.flow_contract.fields import (
+from agent.loader import _formatter_registry, step_template_ids
+from agent.mission_scan import (
     REPO,
     Access,
     Box,
+    Const,
     Rec,
     Scanner,
     Write,
     field_path,
     _flat,
     _of_annotation,
-    is_container,
 )
+from agent.models import RUNTIME_ACTIONS, is_flow
+from agent.projections import MATERIALIZER_REGISTRY
 
 # A pseudo-step per projection a flow declares: the runtime materializes it
 # before the flow's first step.
@@ -45,6 +43,8 @@ class Step:
     action: str
     declares: set[str]
     access: Access = field(default_factory=Access)
+    # The action, the formatters or the projection it runs.
+    units: list[str] = field(default_factory=list)
 
     @property
     def reads(self) -> set[str]:
@@ -117,8 +117,7 @@ def _scan_step(
     here = f"flow {flow}.{name}"
     if step["action"] not in RUNTIME_ACTIONS:
         found = scanner.scan(registry.get(step["action"]))
-        _add_unit(units, step["action"], found)
-        out.access.add(found)
+        _add_unit(units, out, step["action"], found)
     computed = set()
     for each in step.get("pre_compute") or []:
         computed.add(each["output_key"])
@@ -126,18 +125,19 @@ def _scan_step(
         for key, value in (each.get("params") or {}).items():
             path = value.get("$ref", "") if isinstance(value, dict) else ""
             space, _, path = path.partition(".")
-            if space in ("context", "input"):
+            if isinstance(value, str):  # format_mission_meta's field
+                given[key] = frozenset({Const(value)})
+            elif space in ("context", "input"):
                 kept = _follow(scanner, path, out.access, here)
                 if kept:
                     given[key] = kept
         fn = _formatter_registry[each["formatter"]]
         found = scanner.scan(fn, params=given)
-        _add_unit(units, each["formatter"], found)
-        out.access.add(found)
+        _add_unit(units, out, each["formatter"], found)
     _hand_on(scanner, step)
     rest = {k: v for k, v in step.items() if k != "pre_compute"}
     paths = [r[len("context.") :] for r in refs(rest) if r.startswith("context.")]
-    for template in _step_template_ids(step):
+    for template in step_template_ids(step):
         paths += _IN_TEMPLATE.findall(_prompt_text(template))
     for rule in (step.get("resolver") or {}).get("rules") or []:
         for got, dotted, more in _IN_CONDITION.findall(rule.get("condition", "")):
@@ -164,8 +164,26 @@ def _hand_on(scanner: Scanner, step: dict) -> None:
                     scanner.context[key] = known | held
 
 
-def _add_unit(units: dict[str, Access], name: str, found: Access) -> None:
+def _add_unit(units: dict[str, Access], step: Step, name: str, found: Access) -> None:
     units.setdefault(name, Access()).add(found)
+    step.units.append(name)
+    step.access.add(found)
+
+
+def _flows_of(compiled: dict) -> list[tuple[str, dict]]:
+    return sorted((k, v) for k, v in compiled.items() if is_flow(v))
+
+
+def _ruled_names(compiled: dict, kind: str = "") -> dict[str, set[str]]:
+    """The mission fields the phase rules (of one kind) name (agent/flow_sets.py
+    PhaseRule): the code reads them as ``getattr(mission, rule.flag)``."""
+    names: dict[str, set[str]] = {"flag": set(), "attr": set()}
+    for spec in (compiled.get("flow_sets") or {}).values():
+        for rule in spec.get("phases") or []:
+            for attribute, held in names.items():
+                if rule.get(attribute) and kind in ("", rule["kind"]):
+                    held.add(rule[attribute])
+    return names
 
 
 def build(flows: dict) -> tuple[dict[tuple[str, str], Step], dict[str, Access]]:
@@ -174,18 +192,16 @@ def build(flows: dict) -> tuple[dict[tuple[str, str], Step], dict[str, Access]]:
     passes: a record published under a key is followed into the steps that
     read that key."""
     registry = build_action_registry()
-    scanner = Scanner()
+    scanner = Scanner(names=_ruled_names(flows))
     for _ in range(3):
         steps: dict[tuple[str, str], Step] = {}
         units: dict[str, Access] = {}
         known = dict(scanner.context)
-        for flow, definition in _iter_flows(flows):
+        for flow, definition in _flows_of(flows):
             for name, projection in (definition.get("projections") or {}).items():
                 fn = MATERIALIZER_REGISTRY[projection["materializer"]]
                 step = Step(flow, PROJECTION + name, projection["materializer"], set())
-                found = scanner.scan(fn)
-                _add_unit(units, projection["materializer"], found)
-                step.access.add(found)
+                _add_unit(units, step, step.action, scanner.scan(fn))
                 steps[flow, step.name] = step
             for name, step in definition["steps"].items():
                 steps[flow, name] = _scan_step(
@@ -211,27 +227,6 @@ def field_table(steps: dict[tuple[str, str], Step]) -> dict[str, Row]:
             row.writers.add(at)
             row.write_functions.add(write.function)
     return rows
-
-
-# ── What the writes are ───────────────────────────────────────────────
-
-
-def operation(write: Write) -> str:
-    """The declared operation an in-place write would become."""
-    nested = write.path.count("[]") > 0
-    owner = "record found by search" if nested else "mission or its plan"
-    if write.kind == "op":
-        return "already an op"
-    if write.kind == "set" and is_container(write.path):
-        return f"replace a list or dict ({owner})"
-    kinds = {
-        "set": "set a field",
-        "append": "append to a list",
-        "remove": "remove from a list or dict",
-        "item": "change inside a list or dict",
-        "reorder": "reorder a list",
-    }
-    return f"{kinds[write.kind]} ({owner})"
 
 
 def distinct_writes(steps: dict[tuple[str, str], Step]) -> set[Write]:
@@ -283,24 +278,16 @@ def _runs(value: Any) -> bool:
     return inspect.isfunction(value) or isinstance(value, (classmethod, staticmethod))
 
 
-def outside_writes(steps: dict[tuple[str, str], Step]) -> set[Write]:
+def outside_writes(flows: dict, steps: dict[tuple[str, str], Step]) -> set[Write]:
     """Writes to the mission that no step makes: the loop, the archive, the
     persistence layer, the command line."""
     in_steps = {w.where for s in steps.values() for w in s.access.writes}
-    scanner = Scanner()
+    # reopen_for_raised_ceiling sets the flags of the rules it passes.
+    scanner = Scanner(names=_ruled_names(flows, "flag_unset"))
     found = set()
     for fn in _own_functions():
         found |= {w for w in scanner.scan(fn).writes if not w.fresh}
     return {w for w in found if w.where not in in_steps}
-
-
-def path_counts(steps: dict[tuple[str, str], Step]) -> dict[str, Counter]:
-    """How many paths a step would declare -> how many steps would."""
-    out = {"reads": Counter(), "writes": Counter()}
-    for step in steps.values():
-        out["reads"][len(step.reads)] += 1
-        out["writes"][len(step.writes)] += 1
-    return out
 
 
 def flows_file() -> Path:
