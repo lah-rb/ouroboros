@@ -1,0 +1,24 @@
+# ── Qwen 3.8 27B on the CUDA rig, tensor split, SERVED AT THE EFFORT A REQUEST ASKS FOR (2026-12-31) ──
+# qwen3.8-27b-cuda-tensor with one thing changed: `thinking: "per_request"` where the base has `thinking: "on"`.
+#
+# WHY IT EXISTS. Under policy "on" the base serves the family's top point (the xhigh sentence) to every request,
+# whatever effort the step asks (qwen3.8-27b.yaml, 2026-12-04). So every Qwen arm on the rig, the open polish arm
+# included, wrote at the top level: its re-test charters asked for 50 and are a median 10,591 tokens, 93 % of them
+# reasoning (dev/guidance_replay, the stored run's figures). The operator, 2026-12-31, on what a re-test costs: "We
+# should also consider agent time to get there. Programatic is nearly instant, the big models are quite slow."
+# The guidance replay's fourth arm asks whether that thinking buys anything for the charter: one call at effort 10,
+# every other call at 100, which only a server that follows the request can show.
+#
+# WHAT IT IS NOT. A measurement's config, not a serving recommendation: nothing is known yet about what the lower
+# level does to a mission. This family has two sentences besides off (10 and 50 the brief one, 75 and 100 the xhigh
+# one: formats/qwen38.yaml), so a step that asks 50 would be served the BRIEF sentence here, where the arms had xhigh.
+# A request without an effort gets 100, as under the base.
+extends: qwen3.8-27b-cuda-tensor
+
+model:
+  name: "qwen3.8-27b-cuda-tensor-per-request"
+  thinking: "per_request"
+  default_effort: 100  # what the base's policy "on" serves; here only a request that names no effort gets it
+
+knowledge:
+  tokens_bin: "./data/qwen3.8-27b-cuda-tensor-per-request.tokens.bin"
