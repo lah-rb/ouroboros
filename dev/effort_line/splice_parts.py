@@ -170,6 +170,10 @@ are tested. I now recomend using the faster Qwen 3.8 27B as the canary instead o
   REACH          `reach` builds each state and sets its recurrent state beside REPLAY's, a matrix a head in every recurrent block (the PARTIAL state's own layout), with a
                  distance a head as a share of REPLAY's. A read a tail, nothing generated. In the FIRST recurrent block the input is the same tokens' in both, so there it is
                  the gates and the erasure alone; above it the blocks below were wrong too. recurrent_reach.py prices the gates from the model file, and along a session.
+  A SKETCH       of the history before the tail, for what a tail loses in the slow gates: sample:KxM+N reads K chunks of M tokens drawn evenly over the history with --seed,
+                 in order and at their own positions, then the last N; overlap:KxM+N the K chunks that share most with the question (no pass of a model). Each chunk's rows
+                 in the attention layers are fresh then, the rest of the body's stay the old head's. The state goes over what is left out as it is; sample-decayed:, overlap-decayed:
+                 and tail-decayed:N scale it there by what each gate would have left (the prior's rates), which is done on the host: the state out and back for each gap.
   THE COST       of the change stands with each state: the tokens it read again and the seconds that took here.
 
 THE JUDGE. `pairs` writes OUT/pairs/<id>.md, sample i of each state beside sample i of REPLAY, and of replay2 for the control: the session's earlier turns
@@ -211,6 +215,9 @@ import numpy as np
 
 LLMVP = Path(__file__).resolve().parents[2] / "llmvp"
 sys.path.insert(0, str(LLMVP))
+sys.path.insert(1, str(Path(__file__).resolve().parent))
+
+import recurrent_reach as sketches  # noqa: E402
 
 #: Context.state_seq_get / _set: the PARTIAL part of a sequence's state (ouro_llama.STATE_SEQ_PARTIAL).
 PARTIAL = 1
@@ -522,7 +529,11 @@ def state_of(key: str) -> State:
         return STATES[key]
     if key == REPLAY2.key:
         return REPLAY2
-    parsed = parse_cheap(key)
+    parsed, s = parse_cheap(key), sketches.parse_sketch(key)
+    if s is not None:
+        how = {"tail": "", "sample": f"{s.k} chunks of {s.m} by chance, ", "overlap": f"{s.k} chunks of {s.m} by the question, "}[s.kind]  # fmt: skip
+        lost = ", each gap's decay applied" if s.decayed else ""
+        return State(key, f"{how}the last {s.n}{lost}", "new", "tail", "tail", "tail", "3, the head's state, those of the body's tokens read again at their own positions, the state carried over what is left out")  # fmt: skip
     if parsed is None:
         raise KeyError(f"no state {key!r}: {', '.join(STATES)}, replay2, blank, head, warm:N, tail:N, tail-state:N, tail:all, noise:N")  # fmt: skip
     kind, n = parsed
@@ -550,6 +561,9 @@ def chosen(names: Sequence[str], body: int) -> list:
     for name in names:
         for key in GROUPS.get(name, (name,)):
             kind, n = parse_cheap(state_of(key).key) or (None, None)
+            s = sketches.parse_sketch(key)
+            if s is not None and s.reads > body:
+                continue
             if kind in ("tail", "tail-state") and n is not None and n >= body:
                 if kind == "tail-state":
                     continue
@@ -568,6 +582,8 @@ def states_of_run(a, body: int) -> list:
             raise ValueError("replay2 is a second sample set: --samples")
         if any(k.startswith("noise:") for k in keys):
             raise ValueError("noise:N is a sampled run's scale: --samples")
+        if any(map(sketches.parse_sketch, keys)):
+            raise ValueError("a sketch (sample:, overlap:, ...-decayed:) is a sampled run's or reach's state")  # fmt: skip
         return keys
     both = [k for k in keys if k.startswith("m:") or k == "replay+state"]
     if both:
@@ -893,6 +909,9 @@ def cost_samples(cases: Sequence[Case], a, *, probe: int, read_tps: float, short
             kind, n = parse_cheap(k) or (None, None)
             if kind == "noise":
                 items.append((f"{k}, the whole body", len(c.body) * asks, "long" if n >= SHORT_READ else "short"))  # fmt: skip
+            s = sketches.parse_sketch(k)
+            if s is not None:
+                read(f"{k} read again", s.reads, asks)
             if kind in ("tail", "tail-state"):
                 n = len(c.body) if n is None else n
                 read(f"{k} read again", n, asks if kind == "tail" else 1)
@@ -917,6 +936,7 @@ def cells_held(cases: Sequence[Case], a, probe: int) -> int:
         keys, body = states_of_run(a, len(c.body)), len(c.body)
         cheap = [parse_cheap(k) for k in keys if parse_cheap(k)]
         tail = max((body if n is None or kind == "noise" else n for kind, n in cheap if kind.startswith(("tail", "noise"))), default=0)  # fmt: skip
+        tail = max([tail, *(s.reads for s in map(sketches.parse_sketch, keys) if s)])
         warm = max((WARM_TURN_GUESS + n for kind, n in cheap if kind == "warm"), default=0)  # fmt: skip
         heads = {tuple(c.old_head), tuple(c.new_head)}
         cap = max(sampling_of(a, ask).cap for ask in ("turn", "probe")[: 1 + bool(probe)])  # fmt: skip
@@ -962,6 +982,7 @@ class Rig:
         self.n_seq = sequences(n_heads, lanes)
         self.batch = Batch(self.ubatch, 0, self.n_seq)
         self.heads: dict = {}
+        self._jumps: Optional[bool] = None
         self.pins = SAMPLED_PINS if lanes else n_heads
         if lanes:
             self.OLD = self.REPLAY = self.pins
@@ -977,7 +998,7 @@ class Rig:
         if not self.blank:
             raise RuntimeError("a sequence that holds nothing has no PARTIAL state here: no blank recurrent state to give")  # fmt: skip
 
-    def read(self, seq: int, start: int, ids: Sequence[int], want: int = 0, block: int = 0):  # fmt: skip
+    def read(self, seq: int, start: int, ids: Sequence[int], want: int = 0, block: int = 0, at: Optional[Sequence[int]] = None):  # fmt: skip
         """``ids`` onto ``seq`` from position ``start``, a decode a micro-batch (or ``block`` tokens, where fewer); the logits behind the last ``want`` of them. Every decode asks for a row
         at least: the tree's prompt pool aborts on one that asks none."""
         rows, t0 = [], time.monotonic()
@@ -988,9 +1009,8 @@ class Rig:
             asked = []
             for j, tok in enumerate(part):
                 wanted = lo + j >= len(ids) - want
-                self.batch.add_token(
-                    int(tok), start + lo + j, [seq], wanted or j == len(part) - 1
-                )
+                pos = start + lo + j if at is None else at[lo + j]
+                self.batch.add_token(int(tok), pos, [seq], wanted or j == len(part) - 1)
                 if wanted:
                     asked.append(j)
             if self.c.decode(self.batch) != 0:
@@ -1056,20 +1076,41 @@ class Rig:
                 f"the recurrent state was not read back whole onto sequence {seq}"
             )
 
+    @property
+    def jumps(self) -> bool:
+        """Whether a read may go on at a position that does not follow the last one. The batch check of the tree says: with four positions a token (M-RoPE: Qwen)
+        it asks only that they grow, with one (Kimi) that they follow (src/llama-batch.cpp, llama_batch_allocr::init). Asked once, on the empty work sequence,
+        which it leaves empty."""
+        if self._jumps is None:
+            from ouro_llama.core import DecodeError
+
+            self.clear(self.WORK)
+            try:
+                self.read(self.WORK, 0, [1, 1], at=[0, 5])
+                self._jumps = True
+            except (DecodeError, RuntimeError):
+                self._jumps = False
+            self.clear(self.WORK)
+        return self._jumps
+
+    def moved(self, state: bytes, was: int, pos: int) -> bytes:
+        """``state`` with its position ``was`` rewritten to ``pos``, the one field (POS_AT)."""
+        field = int.from_bytes(state[POS_AT : POS_AT + 4], "little", signed=True)
+        if field != was:
+            raise RuntimeError(
+                f"a recurrent state taken at position {was} does not say position {was} where the tree writes it ({field}): not this layout"
+            )
+        return state[:POS_AT] + int(pos).to_bytes(4, "little", signed=True) + state[POS_AT + 4 :]  # fmt: skip
+
     def at(self, state: bytes, was: int, pos: int) -> bytes:
         """``state``, a recurrent state taken where a sequence ended at ``was``, as a sequence that ends at ``pos`` holds it. The hybrid memory
         holds a sequence to one end, the smaller of its attention cells' and its recurrent cell's, so the head's state cannot go under a body as
         it is. Its position is the one field rewritten (POS_AT), and that the field IS the position is asked of the memory: the state is read
         alone onto the empty work sequence, a recurrent cell and no other, and the sequence must then begin at ``pos``.
         """
-        field = int.from_bytes(state[POS_AT : POS_AT + 4], "little", signed=True)
-        if field != was:
-            raise RuntimeError(
-                f"a recurrent state taken at position {was} does not say position {was} where the tree writes it ({field}): not this layout"
-            )
+        moved = self.moved(state, was, pos)
         if was == pos:
             return state
-        moved = state[:POS_AT] + int(pos).to_bytes(4, "little", signed=True) + state[POS_AT + 4 :]  # fmt: skip
         self.clear(self.WORK)
         self.set_state(self.WORK, moved)
         got = self.c.memory_seq_pos_min(self.WORK)
@@ -1097,6 +1138,9 @@ class Rig:
 
 class Bench:
     """One case on a rig: OLD and its pieces, and how each state is assembled on the rig's last sequence."""
+
+    #: of the sketches: the seed of the chunks drawn, the question the chunks are chosen for (the case's turn unless set), and the prior's rate of each gate
+    seed, asked, rates = 0, None, None
 
     def __init__(self, rig: Rig, case: Case, close: int, rows: bool, warm_turn: Sequence[int] = (), warm_ns: Sequence[int] = ()):  # fmt: skip
         self.rig, self.case, self.close, self.rows = rig, case, int(close), rows
@@ -1198,11 +1242,58 @@ class Bench:
                 self.cheap[head, key] = self.rig.state(self.rig.WORK)
         return self.cheap[head, key]
 
+    def spans_of(self, key: str) -> list:
+        """The body's spans a sketch reads. One seed draws the same chunks for a sketch with the gaps' decay and without."""
+        s, body = sketches.parse_sketch(key), self.case.body
+        if s.kind == "overlap":
+            pick = sketches.by_overlap(body, s.m, self.asked or self.case.turn)
+        else:
+            pick = sketches.by_chance(seed_of(self.seed, self.case.name, s.k, s.m, s.n))
+        return sketches.spans(s, len(body), pick)
+
+    def sketch(self, key: str, head: int) -> None:
+        """The splice, the head's state where the first span begins, every span's cells let go, and its tokens read again at their own positions. The state goes over
+        what is left out as it is: in one read where positions may jump, else taken out and put back at the next span's start. ``-decayed`` always does the
+        second, and scales the state by what each gate would have left over the gap."""
+        r, c, w, h = self.rig, self.rig.c, self.rig.WORK, self.hlen
+        where, decayed = self.spans_of(key), sketches.parse_sketch(key).decayed
+        in_one = r.jumps and not decayed
+
+        def over(state, gap):
+            if not decayed or not gap:
+                return state
+            if self.rates is None:
+                raise RuntimeError(f"{key}: no rates to apply over a gap")
+            return scaled(state, np.exp(-gap * self.rates), head_dim(r.m))
+
+        made = r.at(over(self.head_state(head), where[0][0]), h - 1, h + where[0][0] - 1)  # fmt: skip
+        r.clear(w)
+        self.spliced(head)
+        r.set_state(w, made)
+        for lo, hi in where:
+            if not c.memory_seq_rm(w, h + lo, h + hi):
+                raise RuntimeError(f"the memory would not let cells {lo} to {hi} of the body go")  # fmt: skip
+        body = self.case.body
+        if in_one:
+            places = [p for lo, hi in where for p in range(lo, hi)]
+            r.read(w, None, [body[p] for p in places], at=[h + p for p in places])
+            return
+        before = where[0][0]
+        for lo, hi in where:
+            if lo != before:
+                r.set_state(w, r.moved(over(r.state(w), lo - before), h + before - 1, h + lo - 1))  # fmt: skip
+            r.read(w, h + lo, body[lo:hi])
+            before = hi
+
     def build(self, key: str, head: int, fresh: Optional[int], state_fresh: Optional[bytes]) -> None:  # fmt: skip
         """State ``key`` on the rig's last sequence. ``head``: the pinned new head; ``fresh``: the cold read REPLAY (in the identity checks: the second
         read under the old head); ``state_fresh``: its recurrent state. The cheap states need neither.
         """
         r, c, w = self.rig, self.rig.c, self.rig.WORK
+        if sketches.parse_sketch(key):
+            self.sketch(key, head)
+            self.ends(w)
+            return
         kind, n = parse_cheap(key) or (None, None)
         last = len(self.case.body) if n is None else n
         made = None  # a cheap state's recurrent state: made first, on the work sequence
@@ -1604,7 +1695,7 @@ def measure_samples(bench: Bench, a, asks: dict, say, frame: Sequence[str], clos
         entry: dict = {**state_of(key)._asdict(), "cost": reread if key == "replay" else None}  # fmt: skip
         for ask, ids in asks.items():
             s = how[ask]
-            read, began = r.read_tokens, time.monotonic()
+            read, began, bench.asked = r.read_tokens, time.monotonic(), ids
             build(key)
             entry["cost"] = entry["cost"] or {"read": r.read_tokens - read, "seconds": round(time.monotonic() - began, 2)}  # fmt: skip
             row = bench.ask(ids)
@@ -1640,8 +1731,8 @@ def measure_samples(bench: Bench, a, asks: dict, say, frame: Sequence[str], clos
 # ── the recurrent state alone ────────────────────────────────────────────────
 
 
-def state_matrices(state: bytes, dim: int) -> np.ndarray:
-    """[recurrent blocks][heads][dim][dim]: the recurrence's matrices in a PARTIAL state of one sequence, as the tree writes it
+def state_rows(state: bytes, dim: int) -> list:
+    """[(first byte, bytes)] of each recurrent block's matrices in a PARTIAL state of one sequence, as the tree writes it
     (llama_memory_recurrent::state_write, _meta, _data): behind the context's eight bytes the cell count, the cell's position and its count of sequences (0), "is it
     transposed" (0) and the layers; then type, size and row of each layer's convolution history, and the same of each layer's recurrence.
     """
@@ -1655,14 +1746,30 @@ def state_matrices(state: bytes, dim: int) -> np.ndarray:
     whole = (cells, seqs, transposed, at) == (1, 0, 0, len(state)) and len(rows) == 2 * half  # fmt: skip
     if not (whole and half and all(k == 0 and n % (4 * dim * dim) == 0 for k, _, n in rows[half:])):  # fmt: skip
         raise RuntimeError("the recurrent state does not read as a matrix a head: not this layout")  # fmt: skip
-    return np.stack([np.frombuffer(state, np.float32, n // 4, lo).reshape(-1, dim, dim) for _k, lo, n in rows[half:]])  # fmt: skip
+    return [(lo, n) for _k, lo, n in rows[half:]]
 
 
-def state_distance(ref: np.ndarray, got: np.ndarray) -> np.ndarray:
-    """[blocks][heads]: how far ``got`` is from ``ref``, as a share of ``ref``'s own size."""
-    size = np.sqrt(np.einsum("lhij,lhij->lh", ref, ref))
-    d = got - ref
-    return np.sqrt(np.einsum("lhij,lhij->lh", d, d)) / np.maximum(size, 1e-30)
+def state_matrices(state: bytes, dim: int) -> np.ndarray:
+    """[recurrent blocks][heads][dim][dim]: the recurrence's matrices, the key's dimensions last (state_rows)."""
+    return np.stack([np.frombuffer(state, np.float32, n // 4, lo).reshape(-1, dim, dim) for lo, n in state_rows(state, dim)])  # fmt: skip
+
+
+def scaled(state: bytes, by: np.ndarray, dim: int) -> bytes:
+    """``state`` with each gate's part of it times ``by`` [blocks][gates]: a gate a head (its matrix), or one a key dimension of a head (Kimi)."""
+    out = bytearray(state)
+    for (lo, n), one in zip(state_rows(state, dim), by, strict=True):
+        x = np.frombuffer(state, np.float32, n // 4, lo).reshape(-1, dim, dim)
+        each = one.reshape(len(x), 1, -1)
+        out[lo : lo + n] = (x * each.astype(np.float32)).tobytes()
+    return bytes(out)
+
+
+def state_distance(ref: np.ndarray, got: np.ndarray, gates: Optional[int] = None) -> np.ndarray:  # fmt: skip
+    """[blocks][heads]: how far ``got`` is from ``ref``, as a share of ``ref``'s own size; or [blocks][gates], where a block has a gate a key dimension."""
+    heads, d = ref.shape[1], got - ref
+    how = "lhij->lh" if gates in (None, heads) else "lhij->lhj"
+    size, off = (np.sqrt(np.einsum(how.replace("->", ",lhij->"), x, x)) for x in (ref, d))  # fmt: skip
+    return (off / np.maximum(size, 1e-30)).reshape(len(ref), -1)
 
 
 def head_dim(model) -> int:
@@ -1700,18 +1807,19 @@ def measure_reach(bench: Bench, a, facts: dict, save) -> dict:
         record["stopped"] = "an identity check failed"
         return record
     state_new = r.state(r.REPLAY)
-    ref = state_matrices(state_new, dim)
+    ref, tau = state_matrices(state_new, dim), 1 / bench.rates
+    record["time_constants"] = [[float(f"{x:.4g}") for x in row] for row in tau]
     r.clear(r.WORK)
     bench.based(r.OLD, bench.head_old)  # in REPLAY's place
     for key in keys:
         read, began = r.read_tokens, time.monotonic()
         bench.build(key, bench.head_new, None, state_new)
         cost = {"read": r.read_tokens - read, "seconds": round(time.monotonic() - began, 2)}  # fmt: skip
-        d = state_distance(ref, state_matrices(r.state(r.WORK), dim))
+        d = state_distance(ref, state_matrices(r.state(r.WORK), dim), tau.shape[1])
         record["states"][key] = {**state_of(key)._asdict(), "cost": cost, "distance": [[round(float(x), 7) for x in row] for row in d]}  # fmt: skip
         record["minutes"] = round((time.monotonic() - t0) / 60, 1)
         record["speeds"] = {"read_tps": round(r.read_tokens / r.read_s, 1), "write_tps": None}  # fmt: skip
-        print_reach(record["states"][key], key == keys[0])
+        print_reach(record["states"][key], tau, key == keys[0])
         save(record)
     record["finished"] = True
     r.clear(r.OLD)
@@ -1719,13 +1827,18 @@ def measure_reach(bench: Bench, a, facts: dict, save) -> dict:
     return record
 
 
-def print_reach(e: dict, first: bool) -> None:
+def print_reach(e: dict, tau: np.ndarray, first: bool) -> None:
+    """A state's distance from REPLAY's, in the quick gates and in the slow ones (a time constant over sketches.SLOW tokens, by the prior)."""
+    d, slow = np.array(e["distance"]), np.asarray(tau) > sketches.SLOW
     if first:
-        print(f"  {'state':12} {'read again':>10} {'s':>7} | distance of the recurrent state from REPLAY's, a head: {'median':>8} {'90 %':>8} {'99 %':>8} {'most':>8} {'over 1 %':>9} | first block, median")  # fmt: skip
-    d = np.array(e["distance"])
-    q = [float(np.quantile(d, x)) for x in (0.5, 0.9, 0.99, 1)]
-    print(f"  {e['key']:12} {e['cost']['read']:>10,} {e['cost']['seconds']:>7.1f} | {'':51} " + " ".join(f"{100 * x:>6.2f} %" for x in q)
-          + f" {100 * float((d > 0.01).mean()):>7.1f} % | {100 * float(np.median(d[0])):.2f} %", flush=True)  # fmt: skip
+        print(f"  the recurrent state's distance from REPLAY's, as a share of its size, a gate; slow: {int(slow.sum()):,} of {slow.size:,} gates, over {sketches.SLOW:,} tokens")  # fmt: skip
+        print(f"  {'state':28} {'read again':>10} {'s':>6} | {'quick: median':>13} {'90 %':>8} | {'SLOW: median':>12} {'90 %':>8} {'mean':>8} | {'first block':>11}")  # fmt: skip
+
+    def said(x, *q):
+        return " ".join(f"{100 * float(np.quantile(x, v)):>{w}.2f} %" for v, w in q) if x.size else "none"  # fmt: skip
+
+    mean = f"{100 * float(d[slow].mean()):>6.2f} %" if slow.any() else ""
+    print(f"  {e['key']:28} {e['cost']['read']:>10,} {e['cost']['seconds']:>6.1f} | {said(d[~slow], (0.5, 11), (0.9, 6))} | {said(d[slow], (0.5, 10), (0.9, 6))} {mean} | {said(d[0], (0.5, 9))}", flush=True)  # fmt: skip
 
 
 # ── what is printed ──────────────────────────────────────────────────────────
@@ -1845,7 +1958,7 @@ def show(out: Path) -> None:
             continue
         if d.get("kind") == "reach":
             for i, e in enumerate(d["states"].values()):
-                print_reach(e, not i)
+                print_reach(e, np.array(d["time_constants"]), not i)
             continue
         cont = d["continuation"]
         if d.get("kind") == "samples":
@@ -1904,6 +2017,7 @@ class Loaded(NamedTuple):
         True  # whether the memory has an indexer's cache beside the attention's and the recurrent state (indexed_memory)
     )
     config: object = None
+    path: Optional[str] = None
 
 
 def has(bundle, cap: str) -> bool:
@@ -2005,7 +2119,7 @@ def load(a, n_seq: int, rows_asked: int) -> Loaded:
     model = Model(path, mo)
     if close is None and close_tag:
         close = model.tokenize(close_tag, add_special=False, parse_special=True)[0]
-    return Loaded(model, Context(model, co), co["n_ubatch"], close, loaded, renderer, frame, split, indexed, config)  # fmt: skip
+    return Loaded(model, Context(model, co), co["n_ubatch"], close, loaded, renderer, frame, split, indexed, config, path)  # fmt: skip
 
 
 def split_told(got: Loaded) -> dict:
@@ -2148,6 +2262,12 @@ def run(a) -> None:
 
     frame = got.frame or (say([close]),)
     rig = Rig(model, got.context, n_heads, got.ubatch, a.lanes if a.samples else 0, got.indexed)  # fmt: skip
+    rig._jumps = False if a.one_by_one else None
+    drawn = [s for s in map(sketches.parse_sketch, a.states) if s]
+    if drawn:
+        _ = rig.jumps  # asked before any state is timed
+    gated = a.what == "reach" or any(s.decayed for s in drawn)
+    rates = sketches.prior(got.path).rates if gated else None
     failed = False
     for case in cases:
         asks = {}
@@ -2174,6 +2294,7 @@ def run(a) -> None:
             os.replace(part, path)
 
         bench = Bench(rig, case, close, rows, warm)
+        bench.seed, bench.rates = a.seed, rates
         if a.what == "reach":
             record = measure_reach(bench, a, {}, save)
         elif a.samples:
@@ -2660,6 +2781,7 @@ def main() -> None:
     ap.add_argument("--warm-turn", default=WARM_TURN, help="the neutral user turn the warm states are warmed by")  # fmt: skip
     ap.add_argument("--lean", type=float, help="a routing lean (NOT exact)")
     ap.add_argument("--split", action="store_true", help="run a split config on its split (refused without this): its member must be there")  # fmt: skip
+    ap.add_argument("--one-by-one", action="store_true", help="a sketch's chunks a read each, the state carried by hand, as a memory that takes no jump needs (Kimi)")  # fmt: skip
     ap.add_argument("--despite-identity", action="store_true", help="read on though an identity check failed")  # fmt: skip
     ap.add_argument("--samples", type=int, default=0, help="sampled free writes a state, in place of the greedy one (LONG HISTORIES)")  # fmt: skip
     ap.add_argument("--temperature", type=float, default=1.0)

@@ -186,6 +186,79 @@ def say(title: str, d: dict) -> None:
         print(f"  {tokens(r['tokens']):>9} {took:>9} {100 * r['older']:>18.2f} % {100 * r['holding']:>22.2f} %   {r['what']}")  # fmt: skip
 
 
+# ── a sketch of the history: chunks read again, then a tail ─────────────────
+
+
+class Sketch(NamedTuple):
+    """``k`` chunks of ``m`` tokens from before the last ``n``, then those. ``kind``: how the chunks are chosen ("tail": none). ``decayed``: the state loses over
+    each span left out what its gates would have taken (the prior's rates)."""
+
+    kind: str
+    decayed: bool
+    k: int
+    m: int
+    n: int
+
+    @property
+    def reads(self) -> int:
+        return self.k * self.m + self.n
+
+
+def parse_sketch(key: str) -> Optional[Sketch]:
+    """sample:KxM+N, overlap:KxM+N, either as sample-decayed: and so on, and tail-decayed:N; None for any other key."""
+    m = re.fullmatch(r"(sample|overlap)(-decayed)?:(\d+)x(\d+)\+(\d+)", key)
+    if m:
+        s = Sketch(m[1], bool(m[2]), *(int(x) for x in m.groups()[2:]))
+        return s if min(s.k, s.m, s.n) > 0 else None
+    m = re.fullmatch(r"tail-decayed:(\d+)", key)
+    return Sketch("tail", True, 0, 0, int(m[1])) if m and int(m[1]) else None
+
+
+def spans(s: Sketch, body: int, pick) -> list:
+    """[(first, past the last)] of a body of ``body`` tokens that the sketch reads, in order, touching ones as one. ``pick(count, k)``: which ``k`` of the
+    ``count`` whole chunks that lie before the tail."""
+    if body < s.reads:
+        raise ValueError(f"a sketch of {s.reads} tokens of a body of only {body}")
+    chunks = sorted(pick((body - s.n) // s.m, s.k)) if s.k else []
+    out: list = []
+    for lo, hi in [(i * s.m, (i + 1) * s.m) for i in chunks] + [(body - s.n, body)]:
+        if out and out[-1][1] == lo:
+            out[-1] = (out[-1][0], hi)
+        else:
+            out.append((lo, hi))
+    return out
+
+
+def by_chance(seed: int):
+    """Chunks drawn evenly over the history."""
+    return lambda count, k: [int(i) for i in np.random.default_rng(seed).choice(count, k, replace=False)]  # fmt: skip
+
+
+def by_overlap(body: Sequence[int], m: int, asked: Sequence[int]):
+    """The chunks that share most with the question: a token counts by how few chunks hold it. No pass of a model."""
+
+    def pick(count: int, k: int) -> list:
+        held = [set(body[i * m : (i + 1) * m]) for i in range(count)]
+        worth = {t: math.log(count / n) for t in set(asked) if (n := sum(t in h for h in held))}  # fmt: skip
+        score = [sum(worth[t] for t in h & worth.keys()) for h in held]
+        return sorted(range(count), key=lambda i: (-score[i], -i))[:k]
+
+    return pick
+
+
+def covered(rates: np.ndarray, length: int, where: Sequence[tuple]) -> np.ndarray:
+    """Of what a full read of ``length`` tokens leaves in each gate's state, the share the tokens in ``where`` wrote, at a constant rate a gate. The gates' decay
+    alone: every token writes alike, and nothing is erased."""
+    r = np.maximum(np.asarray(rates, float), 1e-12)
+
+    def wrote(
+        lo, hi
+    ):  # the sum of exp(-r (length - 1 - t)) over lo <= t < hi, but for a factor all share
+        return np.exp(-r * (length - hi)) * -np.expm1(-r * (hi - lo))
+
+    return sum(wrote(lo, hi) for lo, hi in where) / wrote(0, length)
+
+
 # ── the decay a session's tokens really applied ──────────────────────────────
 
 MAGIC = 0x45544147  # gate_reader.cpp's file
@@ -229,6 +302,25 @@ def left_by(g: Gates, tail: int) -> np.ndarray:
     return np.exp(-lost)
 
 
+def covered_along(g: Gates, head: int, where: Sequence[tuple]) -> np.ndarray:
+    """covered(), at the rates a session's own tokens applied, a bin at a time; its body begins at ``head``."""
+    after, total, wrote = np.zeros(g.sums.shape[1:]), 0.0, 0.0
+    for i in range(len(g.sums) - 1, -1, -1):
+        lo, hi = i * g.bin, min((i + 1) * g.bin, g.tokens)
+        r = np.maximum(g.sums[i] / (hi - lo), 1e-12)
+
+        def part(a, b, hi=hi, r=r, after=after):
+            return np.exp(-after - r * (hi - b)) * -np.expm1(-r * (b - a)) / -np.expm1(-r)  # fmt: skip
+
+        if hi > head:
+            total = total + part(max(lo, head), hi)
+        for a, b in ((max(a + head, lo), min(b + head, hi)) for a, b in where):
+            if a < b:
+                wrote = wrote + part(a, b)
+        after = after + g.sums[i]
+    return wrote / total
+
+
 def build_reader(tree: Path, lib: Path, out: Path) -> Path:
     """gate_reader.cpp against a bundle's libraries and the headers of the tree it was built from."""
     source = Path(__file__).with_name("gate_reader.cpp")
@@ -236,6 +328,27 @@ def build_reader(tree: Path, lib: Path, out: Path) -> Path:
     libs = [f"-L{lib}", "-lllama", "-lggml", "-lggml-base", f"-Wl,-rpath,{lib}", f"-Wl,-rpath-link,{lib}"]  # fmt: skip
     subprocess.run(["g++", "-std=c++17", "-O2", "-Wno-deprecated-declarations", *inc, str(source), *libs, "-o", str(out)], check=True)  # fmt: skip
     return out
+
+
+#: A gate is slow when it holds more than a third of itself over this many tokens.
+SLOW = 1_000
+
+
+def say_covered(a, tau: np.ndarray, body: int, share) -> None:
+    """A line an arm: what a full read would have left in the state, and how much of it the arm's tokens wrote, in the quick gates and in the slow."""
+    slow = np.asarray(tau) > SLOW
+    print(f"\n  OF THE STATE A FULL READ OF {body:,} TOKENS LEAVES, what each arm's tokens wrote (the gates alone); slow: a time constant over {SLOW:,}, {100 * slow.mean():.0f} % of the gates")  # fmt: skip
+    print(f"  {'arm':28} {'reads':>7} {'read in':>9} {'quick, mean':>12} {'slow, mean':>11}")  # fmt: skip
+    for key in a.arms:
+        kind, _, n = key.partition(":")
+        s = Sketch("tail", False, 0, 0, int(n)) if kind == "tail" else parse_sketch(key)
+        if s is None:
+            raise SystemExit(f"{key}: tail:N, sample:KxM+N or overlap:KxM+N")
+        if s.reads > body:
+            continue
+        # an arm that chooses by the question is not known here: chance stands for it
+        got = np.mean([share(spans(s, body, by_chance(i))) for i in range(8 if s.k else 1)], axis=0)  # fmt: skip
+        print(f"  {key:28} {s.reads:>7,} {s.reads / a.read_tps:>7.1f} s {100 * got[~slow].mean():>10.1f} % {100 * got[slow].mean():>9.1f} %")  # fmt: skip
 
 
 def show_gates(a) -> None:
@@ -247,6 +360,8 @@ def show_gates(a) -> None:
         left = left_by(g, n)
         print(f"  {n:>9,} {100 * left.mean():>7.2f} % {100 * (left >= GONE).mean():>22.2f} %")  # fmt: skip
     print(f"  a token erases {100 * np.median(g.beta):.1f} % along its own key at the median head, {100 * g.beta.min():.1f} to {100 * g.beta.max():.1f} over all: not counted above")  # fmt: skip
+    if a.arms:
+        say_covered(a, 1 / g.mean, g.tokens - a.head, lambda where: covered_along(g, a.head, where))  # fmt: skip
     if a.prior:
         p = prior(str(a.prior))
         if p.blocks[: len(g.blocks)] != g.blocks or p.rates.shape[1] != g.mean.shape[1]:
@@ -256,12 +371,14 @@ def show_gates(a) -> None:
 
 
 def write_ids(a) -> None:
-    """A token record's prompt as gate_reader takes it."""
+    """A token record's head and body as gate_reader takes them: what a change of level finds on the seat, without the turn that follows."""
     from inference.token_record import read_record
 
-    ids = np.asarray(read_record(a.file).prompt_ids, np.int32)
+    record = read_record(a.file)
+    prompt = record.header["prompt"]
+    ids = np.asarray(record.prompt_ids[: prompt["cached"]], np.int32)
     ids.tofile(a.out)
-    print(f"{len(ids):,} ids in {a.out}")
+    print(f"{len(ids):,} ids in {a.out}, a head of {prompt['head']}")
 
 
 def layers(p: Prior) -> str:
@@ -278,6 +395,8 @@ def show_prior(a) -> None:
     print(f"  the longest, by block: {layers(p)}")
     print(f"  the input's term, median gate: {np.median(p.spread):.2f} for an input in no particular direction, {np.median(p.bound):.0f} at the very most; the bias {np.median(p.bias):.2f}")  # fmt: skip
     say("THE SAME, the input's term drawn at that size around zero", moved)
+    for body in a.body if a.arms else ():
+        say_covered(a, 1 / p.rates, body, lambda where, n=body: covered(p.rates, n, where))  # fmt: skip
     if a.json:
         out = {"file": a.file.name, "rule": p.rule, "blocks": p.blocks, "read_tps": a.read_tps, **silent, "spread": moved}  # fmt: skip
         a.json.write_text(json.dumps(out, indent=1))
@@ -291,6 +410,9 @@ def main() -> None:
     ap.add_argument("--read-tps", type=float, default=1200, help="tokens read a second: a tail's price")  # fmt: skip
     ap.add_argument("--json", type=Path)
     ap.add_argument("--prior", type=Path, help="gates: the model file, to set beside them")  # fmt: skip
+    ap.add_argument("--arms", type=lambda s: tuple(s.split(",")), default=(), help="what each wrote of a full read's state: tail:N, sample:KxM+N")  # fmt: skip
+    ap.add_argument("--body", type=lambda s: tuple(int(x) for x in s.split(",")), default=(25_000, 60_000), help="prior, --arms: histories of so many tokens")  # fmt: skip
+    ap.add_argument("--head", type=int, default=0, help="gates, --arms: the head's tokens, before the body")  # fmt: skip
     ap.add_argument("--out", type=Path, help="ids, build: the file to write")
     a = ap.parse_args()
     if a.what in ("ids", "build") and not a.out:

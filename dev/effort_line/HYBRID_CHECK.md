@@ -604,9 +604,85 @@ from a reread than the splice did; the splice keeps those slow gates' content.
 ### The measurements that replace it
 
 1. **The state itself:** `splice_parts.py reach` builds each state and sets its recurrent matrices beside the exact reread's, a distance for each block and head. Reading only, no generation. In the first recurrent block the input is the
-   same in both, so there it is the gates and the erasure alone. For the five stored cases, N of 0 to 32,768: about 20 minutes.
+   same in both, so there it is the gates and the erasure alone. For the five stored cases, N of 0 to 32,768: about 20 minutes (25 with the arms of section 11).
 2. **The decay really applied:** `gate_reader.cpp` reads the gates and `beta` off the graph along a whole stored session, in one pass, and `recurrent_reach.py gates` multiplies them up over the last N tokens and sets them beside the prior.
-   The five sessions are 276,000 tokens: 4 minutes at the config's read speed, and slower by what the callback costs, which is not measured.
+   The five sessions, each to the end of its history, are 258,000 tokens: 4 minutes at the config's read speed, and slower by what the callback costs, which is not measured.
 
 Neither needs a change in the llama.cpp tree: the state comes through the PARTIAL sequence state, the gate is a named tensor. Both passed on tiny models on the CPU; neither has run on the 27B. The gate reader takes a model that
 fits the cards, so not Kimi as it is streamed.
+
+## 11. A sketch of the history before the tail (2026-12-31)
+
+The operator, of section 10: "With that result for Kimi it is not looking great for the method to work with the model, so I suggest a restricted tail given its speed and perhaps random or
+attention based sampling of the full history if plausable. Qwen is looking pretty decent though."
+
+**In short.** It can be done in the trees as they are, and it is in the instrument. Counted by the gates alone, chunks from the past always do worse than a tail of the same cost. They can only win if old tokens say something the recent ones
+do not, or if they are chosen well. `reach` can show that in minutes, before any reply is sampled.
+
+### Can chunks be read again at their own positions? (tree `plain-b13358` @ `4f72ceabe`)
+
+| step | what the code does | so |
+|---|---|---|
+| let a chunk's old cells go from the middle | The recurrent cache refuses a removal only at or before its own position, and is asked first (`src/llama-memory-recurrent.cpp:202`, `llama-memory-hybrid.cpp`, `seq_rm`). The attention cache takes any range. | put the head's state just before the first chunk FIRST, then remove |
+| read on past a gap | The batch check compares with the smaller of the two caches' ends, which is the recurrent one's. **Qwen** (M-RoPE, four positions a token): it asks only that positions grow (`src/llama-batch.cpp:469`). **Kimi** (one position a token): they must follow, or the decode is refused (`:508`). | Qwen: several chunks even in one decode. Kimi: rewrite the state's position for each chunk, as the instrument already does for a tail |
+| what a chunk sees | Its own cells again at their positions; later ones are masked (`src/llama-kv-cache.cpp:1843`). | the new head, the old rows before it, and earlier chunks read again. Never the future |
+| what the recurrent state does over a gap | **Nothing, and it says nothing** (the warning at `llama-memory-recurrent.cpp:721` is for one-position models). | the state is carried as it is |
+
+**What is wrong in principle.**
+- **The gap's decay is never applied.** What stood in a slow gate before the gap, the head's own imprint above all, weighs too much. This is true of a plain tail too: it starts from the head's state at full strength. In a full read of 42,500 tokens Kimi's slow gates would keep
+  0.1 % of it (time constants of 1,000 to 10,000) or 27 % (above). **It can be put right without a tree change:** the state is taken out, each gate's part scaled by what the prior says it would have left, and put back. That is `-decayed`. It costs a round trip a gap (150 MiB on Qwen,
+  443 on Kimi) and allows one chunk a read. It applies the prior's decay, not the real one, and no erasure.
+- **The rows of what was not read stay the old head's**, as under a tail. The chunks' rows are fresh.
+- **A chunk begins in mid-sentence.** The attention layers still see the real text before it. The recurrent layers see a jump, and their short convolution holds three tokens of the wrong text. Small for chunks of 256.
+
+### What a sketch can give, by the gates
+
+Of the state a full read leaves, the share the tokens read would have written, mean over the gates; slow: a time constant over 1,000 tokens.
+
+| Qwen, 60,000 tokens | reads | quick | slow (15 %) |
+|---|---|---|---|
+| tail:2048 | 1.7 s | 99.4 % | **66 %** |
+| sample:4x256+1024 | 1.7 s | 97.3 % | 44 % |
+| tail:8192 | 6.8 s | 100 % | **97 %** |
+| sample:16x256+4096 | 6.8 s | 100 % | 87 % |
+| sample:28x256+1024 | 6.8 s | 97.7 % | 52 % |
+
+**A tail wins at any price, and must:** each gate weighs a token by its age, so for every gate the most recent N tokens are the N that weigh most. The count leaves out one thing, which is the whole case for a sketch: the delta rule erases. A token whose key was
+written lately replaces what stood there, so recent tokens that repeat each other (a play test repeats its menu every turn) are worth less than they weigh, and an old one with a key of its own is worth more.
+
+### The arms
+
+`sample:KxM+N`: K chunks of M tokens drawn evenly with the seed, in order, then the last N. `sample-decayed:`, `tail-decayed:N`: the same with each gap's decay. `overlap:KxM+N`: below. In `reach`, in the sampled run, and (by chance only) in
+`recurrent_reach.py prior|gates --arms`. `reach` prints the quick gates and the slow ones apart. **The test: at one cost, is `sample` or `overlap` nearer the reread than `tail` in the SLOW column?** If not, no reply need be sampled.
+On a tiny model of this architecture, chunks that make up the whole body give the reread's state to the bit, and the state carried by hand over each gap reads as the jump does.
+
+### Choosing by attention
+
+| whose | cost | verdict |
+|---|---|---|
+| **the question's own words** (`overlap`): the chunks that share most with the turn, a token counting by how few chunks hold it | none: no pass, no model | **built.** Good where a turn names what it asks about; blind to meaning |
+| one speaker's turns (the program's output, or the model's) | none | not built: the frames tell them apart, but nothing says which to keep |
+| the full-attention layers' weights, as the OLD seat reads the turn | One more read of the turn (200 to 6,100 tokens, up to 5 s), not of the history. The fused attention never writes its weights down; the plain path names them (`kq_soft_max`, `src/llama-graph.cpp:3366`), which is a setting of the whole context and, at 80,000 cells and blocks of 512, 4 GB a layer. | no tree change, but a second context and a callback our binding does not pass on. Described, not built |
+| **on Kimi, its own indexer**: it already picks the cells each token attends to (`indexer_top_k`, `src/models/kimi-k31.cpp`) | the same read of the turn; a small tensor of cell numbers | the natural way there, if chunks are worth reading at all. Needs the callback |
+
+### Kimi
+
+At 30 tokens a second. That is the speed of full blocks of 2,048; a micro-batch of 512 read at a third of it, and reads of 50 to 250 tokens at 7.4. So a short tail saves less than its length says.
+
+| tail | read in | of gates 1,000 to 10,000 (9 %) | of gates over 10,000 (1.9 %) |
+|---|---|---|---|
+| 128 | 17 s at 7.4 | 6 % | 0.7 % |
+| 512 | 17 s, more like 50 | 22 % | 3 % |
+| **2,048** | **68 s, one block** | 58 % | 11 % |
+| 4,096 | 137 s | 78 % | 21 % |
+| 8,192 | 273 s | 92 % | 37 % |
+
+(shares of a 42,500-token history's state)
+
+- **The tail to try is 2,048, with `tail-decayed:2048` beside it**, which costs no more reading. 512 only if under a minute is needed.
+- **A sample hardly touches the slow gates.** For a gate that never forgets, S tokens of a history of L wrote S/L of it: 2,048 of 42,500 is 5 %. One chunk of 2,048 before the tail (68 s more) takes the two columns from 58 and 11 % to 60 and 16 %; the same 68 s on a longer tail gives 78 and 21 %.
+  To write half of the slowest gates a sketch must read half of the history, eleven minutes. So on Kimi a sketch is worth it only if the canary shows that few tokens stand for many.
+- **The slow gates may not be the whole story of its screen.** At 42,502 tokens the tails of 128, 512 and 2,048 stood at 0.28, 0.29 and 0.25 from the reread, though their share of the slower column went from 6 to 58 %. What these three share is the head's imprint at full strength, the slowest 2 %,
+  and the stale rows. `tail-decayed` tests the first.
+- **The Kimi instrument can take the arms later.** This branch's file descends from kimi-tail-copy's. What Kimi needs is in it: a gate a key dimension, the prior's other formula, and the state carried by hand (`--one-by-one`, which it finds out for itself). Two cautions: chunks should be whole blocks of 2,048, and it was never
+  run on Kimi's memory, not even a tiny one (this branch's binding does not know that bundle's capabilities).
