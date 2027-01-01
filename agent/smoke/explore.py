@@ -163,7 +163,7 @@ class Explorer:
                 )
             except Exception:  # noqa: BLE001 - Watch.broke was told of it
                 return
-            after = _resolve_tail_call(ended, flow, inputs, self.flows)
+            after = _resolve_tail_call(ended, flow, self.flows)
             if not isinstance(after, FlowTailCall):
                 return
             after = await _route_director_return(after, world)

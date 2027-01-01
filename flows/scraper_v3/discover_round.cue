@@ -20,8 +20,10 @@ discover_round: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		discovery_stats:  {type: "dict", from: "context.discovery_stats", optional: true}
-		directive_report: {type: "dict", from: "context.directive_report", optional: true}
+		discovery_stats: {type: "dict", from: "context.discovery_stats"}
+	}
+	ends: {
+		success: returns: ["discovery_stats"]
 	}
 
 	input: {

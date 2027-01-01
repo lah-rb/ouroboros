@@ -32,9 +32,15 @@ research: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		summary:       {type: "string", from: "context.research_summary", optional: true}
-		queries_run:   {type: "int",    from: "context.query_count",      optional: true}
-		results_found: {type: "bool",   from: "context.has_results",      optional: true}
+		research_summary: {type: "string", from: "context.research_summary"}
+	}
+	ends: {
+		success: returns: ["research_summary"]
+		empty: {
+			may_return: {
+				research_summary: "the search found nothing"
+			}
+		}
 	}
 
 	input: {

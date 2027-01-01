@@ -217,7 +217,12 @@ publish/subscribe pattern with explicit declarations:
 - Steps declare what they **produce** (`publishes`, `may_publish`).
 - A step that could not do its job says so: `StepOutput.failed(kind, message)`, with `kind` one of
   `contract`, `no_answer`, `action`, `limit`, `refused`. It then owes no output, and its rules see
-  `result.failed`. A failure no rule takes ends the flow with its cause.
+  `result.failed` and `result.failure`. The rules that name the failure are asked first; the
+  catch-all never takes one; then it goes where `on_failed: {to, because}` sends it. Without that the
+  flow fails too, with the same cause. Every step that runs a sub-flow has one or the other.
+- The cause is one `Failure` (`flow`, `step`, `kind`, `key`, `message`, `via`), stamped where it
+  happened, with each parent it passed through in `via`. `on_failed` or a rule may keep it under a
+  context key (`cause: "failure"`) for the steps it leads to.
 - `lint-flows` reads what each action returns from its source and follows every path
   (`agent/flow_presence.py`): a `required` key must be there on every path on which nothing failed,
   and an `optional` one on some path and not on all. A prompt placeholder is held to the same: one
@@ -257,20 +262,24 @@ CUE enforces tier constraints at compile time (e.g., `flow_directive` tier flows
 declare `flow_directive` as a required input). The Python runtime provides belt-and-suspenders
 enforcement at dispatch time — logging warnings when tier boundaries are violated dynamically.
 
-**Structured Returns.** Each flow declares a `returns` block specifying what data it
-produces at termination:
+**Endings and returns.** A flow ends at a terminal step or a tail call, and each says how: its
+`status`. `failed` means only that the flow could not do its job; a verdict has a name of its own
+(a gate's no is `rejected`). `returns` says what a flow can hand back, `ends` what each ending brings:
 
 ```cue
 returns: {
-    target_file:   {type: "string", from: "input.target_file_path"}
-    files_changed: {type: "list",   from: "context.files_changed", optional: true}
+    files_changed: {type: "list",   from: "context.files_changed"}
+    bail_reason:   {type: "string", from: "context.bail_reason"}
+}
+ends: {
+    success: returns: ["files_changed"]
+    bail: returns: ["bail_reason"]
 }
 ```
 
-At terminal steps, the runtime resolves each field's `from` path against the accumulator,
-validates required fields, and packages the result as a structured dict. This replaces the
-old prose-formatted `last_result` mechanism — the director's prompt template formats the
-structured data for display.
+A value in an ending's `returns` is there every time, or the flow fails; one that may be absent
+goes in its `may_return`, with what the absence means. `failed` needs no entry unless it brings
+something: its cause travels by itself. `lint-flows` holds `ends` to the paths.
 
 **State Reads.** Each flow declares `state_reads` — the persistence paths it loads at
 runtime (e.g., `["mission.objective", "mission.architecture"]`). This is an auditability
@@ -305,9 +314,8 @@ dispatch: #StepDefinition & {
 }
 ```
 
-At tail-call time, the runtime assembles the flow's `returns` declaration into a structured
-dict and passes it as `last_result` to a flow that declares that input. `last_result` is structured
-data (not prose), and the director's prompt template formats it for display. A tail call whose flow
+At tail-call time, the runtime passes what the ending brings as `last_result`, and the ending's
+status as `last_status`, each to a flow that declares that input. A tail call whose flow
 is a `$ref` lists every flow it may name under `targets`, with what that flow takes beyond the
 `input_map`.
 
@@ -318,8 +326,9 @@ expressed in the flow graph.
 
 #### Sub-flows
 
-Steps with `action: flow` invoke a child flow synchronously. The child runs to completion
-and its result is available to the parent's resolver. Sub-flows are black boxes — the
+Steps with `action: flow` invoke a child flow synchronously. The child runs to completion;
+the parent's rules see its status, and the step takes what the ending returns, never the child's
+context. Sub-flows are black boxes — the
 parent doesn't know or care about the child's internal steps. This is the same contract
 as a function call.
 

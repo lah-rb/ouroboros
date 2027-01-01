@@ -386,17 +386,17 @@ def test_a_flow_refuses_an_input_it_does_not_declare():
     assert _run(flow, _noop, declared).status == "done"
 
 
-def _tail(call: dict, context: dict, returns: dict | None = None):
+def _tail(call: dict, context: dict, **ended):
     """The tail call of a step of ``dig``, with two flows it can reach."""
-    caller = _flow({}, returns=returns or {})
     flows = {
         "sieve": {"required": ["site"], "optional": ["mesh"]},
         "chart": {"required": ["site"], "optional": ["last_result"]},
     }
     return loop._resolve_tail_call(
-        FlowResult(status="x", context=context, steps_executed=["act"], tail_call=call),
-        FlowDefinition.model_validate(caller),
-        {},
+        FlowResult(
+            status="x", context=context, steps_executed=["act"], tail_call=call, **ended
+        ),
+        FlowDefinition.model_validate(_flow({})),
         {
             name: FlowDefinition.model_validate({**_flow({}), "flow": name, "input": i})
             for name, i in flows.items()
@@ -435,8 +435,8 @@ def test_a_computed_tail_call_to_a_flow_it_does_not_list_raises(target):
 def test_the_returns_go_to_a_flow_that_takes_them(target, given):
     outcome = _tail(
         {"flow": target, "input_map": {"site": "a"}},
-        {"found": 3},
-        returns={"found": {"type": "number", "from": "context.found"}},
+        {},
+        returns={"found": 3},
     )
     assert outcome.inputs.get("last_result") == ({"found": 3} if given else None)
 

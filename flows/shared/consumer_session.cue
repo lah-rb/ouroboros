@@ -44,9 +44,12 @@ consumer_session: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		terminal_output:      {type: "string", from: "context.terminal_output",     optional: true}
-		inference_session_id: {type: "string", from: "context.inference_session_id", optional: true}
-		launch_command:       {type: "string", from: "context.launch_command",       optional: true}
+		terminal_output: {type: "string", from: "context.terminal_output"}
+		inference_session_id: {type: "string", from: "context.inference_session_id"}
+	}
+	ends: {
+		success: returns: ["terminal_output", "inference_session_id"]
+		failed: returns: ["terminal_output", "inference_session_id"]
 	}
 
 	input: {

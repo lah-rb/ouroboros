@@ -62,8 +62,15 @@ build_structure_session: #FlowDefinition & {
 
 	context_tier: "flow_directive"
 	returns: {
-		files_changed:    {type: "list", from: "context.files_changed", optional: true}
-		directive_report: {type: "dict", from: "context.directive_report", optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		success: returns: ["directive_report"]
+		failed: {
+			may_return: {
+				directive_report: "the mission was not there"
+			}
+		}
 	}
 
 	input: {

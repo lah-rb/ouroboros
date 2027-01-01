@@ -271,17 +271,22 @@ def test_an_absence_inside_a_write_flow_is_the_cause_its_goal_is_told():
 # ── returns ──────────────────────────────────────────────────────────
 
 
-def _returns(optional: bool = False) -> dict:
-    return {"answer": {"type": "string", "from": "context.x", "optional": optional}}
+def _returns(may: bool = False) -> dict:
+    """A flow's ``returns`` and ``ends``: an answer when it ends ``done``."""
+    brings = {"may_return": {"answer": "none"}} if may else {"returns": ["answer"]}
+    return {
+        "returns": {"answer": {"type": "string", "from": "context.x"}},
+        "ends": {"done": brings},
+    }
 
 
-def _returning(optional: bool = False) -> FlowDefinition:
-    return FlowDefinition.model_validate(_flow(_turn(_GO), returns=_returns(optional)))
+def _returning(may: bool = False) -> FlowDefinition:
+    return FlowDefinition.model_validate(_flow(_turn(_GO), **_returns(may)))
 
 
 def test_a_missing_required_return_fails():
     with pytest.raises(MissingReturnError) as e:
-        assemble_returns(_returning(), {}, {})
+        assemble_returns(_returning(), "done", {})
     assert isinstance(e.value, FlowRuntimeError)
     assert (e.value.flow, e.value.field, e.value.key) == (
         "probe",
@@ -290,18 +295,18 @@ def test_a_missing_required_return_fails():
     )
 
 
-def test_an_optional_return_is_left_out():
-    assert assemble_returns(_returning(optional=True), {}, {}) == {}
+def test_a_return_that_may_be_absent_is_left_out():
+    assert assemble_returns(_returning(may=True), "done", {}) == {}
 
 
 @pytest.mark.parametrize("value", [False, "", 0, []])
 def test_an_empty_return_was_still_returned(value):
-    assert assemble_returns(_returning(), {"x": value}, {}) == {"answer": value}
+    assert assemble_returns(_returning(), "done", {"x": value}) == {"answer": value}
 
 
 def test_the_flow_fails_at_its_end():
     with pytest.raises(MissingReturnError, match="answer"):
-        _run(_flow(_turn(_GO), returns=_returns()), MockEffects())
+        _run(_flow(_turn(_GO), **_returns()), MockEffects())
 
 
 def test_lint_sees_a_return_no_path_provides():
@@ -311,7 +316,7 @@ def test_lint_sees_a_return_no_path_provides():
         found = check_presence({"probe": flow})
         return [f for f in found if f.check == "return_unproved"]
 
-    flow = _flow(_turn(_GO), returns=_returns())
+    flow = _flow(_turn(_GO), **_returns())
     (finding,) = lost(flow)
     assert (finding.level, finding.step) == ("ERROR", "done")
     assert "answer" in finding.message
@@ -319,9 +324,9 @@ def test_lint_sees_a_return_no_path_provides():
     published = copy.deepcopy(flow)
     published["steps"]["ask"]["publishes"] = ["x"]
     assert lost(published) == []
-    given = _flow(_turn(_GO), returns=_returns(), input={"required": ["x"]})
+    given = _flow(_turn(_GO), **_returns(), input={"required": ["x"]})
     assert lost(given) == []
-    assert lost(_flow(_turn(_GO), returns=_returns(True))) == []
+    assert lost(_flow(_turn(_GO), **_returns(True))) == []
 
 
 # ── the shipped flows ────────────────────────────────────────────────

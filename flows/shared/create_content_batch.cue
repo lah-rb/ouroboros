@@ -38,8 +38,15 @@ create_content_batch: #FlowDefinition & {
 
 	context_tier: "flow_directive"
 	returns: {
-		files_changed:    {type: "list", from: "context.files_changed", optional: true}
-		directive_report: {type: "dict", from: "context.directive_report", optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		success: returns: ["directive_report"]
+		failed: {
+			may_return: {
+				directive_report: "the mission was not there"
+			}
+		}
 	}
 
 	input: {
@@ -79,7 +86,7 @@ create_content_batch: #FlowDefinition & {
 					{condition: "true", transition: "report_failed"},
 				]
 			}
-			publishes: ["files_changed", "directive_report"]
+			publishes: ["directive_report"]
 		}
 
 		report_success: #StepDefinition & _templates.return_success & {

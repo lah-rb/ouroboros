@@ -28,7 +28,14 @@ catalog_drain: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		catalog_summary: {type: "dict", from: "context.catalog_summary", optional: true}
+		catalog_summary: {type: "dict", from: "context.catalog_summary"}
+	}
+	ends: {
+		success: {
+			may_return: {
+				catalog_summary: "no record was due"
+			}
+		}
 	}
 
 	input: {

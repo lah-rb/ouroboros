@@ -74,9 +74,11 @@ diagnose_issue: #FlowDefinition & {
 	// both read it, so the two loops cannot drift apart.
 	_engine_guard: "context.investigation_turn + context.get('trace_corrections', 0) >= 55"
 	returns: {
-		root_cause:        {type: "string", from: "context.diagnosis.root_cause", optional: true}
-		fix_task_created:  {type: "bool",   from: "context.fix_task_created",     optional: true}
-		directive_report:  {type: "dict",   from: "context.directive_report",     optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		diagnosed: returns: ["directive_report"]
+		failed: returns: ["directive_report"]
 	}
 
 	projections: {

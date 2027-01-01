@@ -21,7 +21,6 @@ from agent.actions.registry import build_action_registry
 from agent.loader import (
     resolve_value,
     resolve_mapping,
-    assemble_returns,
     load_compiled,
 )
 from agent.errors import (
@@ -96,22 +95,20 @@ async def _route_director_return(
 def _resolve_tail_call(
     flow_result: FlowResult,
     flow_def: FlowDefinition,
-    inputs: dict[str, Any],
     flows: dict[str, FlowDefinition],
 ) -> FlowOutcome:
     """Convert a FlowResult into a FlowOutcome.
 
     If the FlowResult has a tail_call block, resolve $ref values in the
-    flow name and input_map, assemble structured returns as last_result for
-    a flow that takes them, hand the ending's status to one that takes
+    flow name and input_map, hand the returns over as last_result to a flow
+    that takes them, hand the ending's status to one that takes
     ``last_status``, and return a FlowTailCall. Otherwise, wrap in
     FlowTermination. A computed flow name is one of the block's ``targets``,
     each with what that flow takes beyond the input_map.
 
     Args:
         flow_result: The result from execute_flow.
-        flow_def: The flow definition (for returns declaration).
-        inputs: The original flow inputs (for returns resolution).
+        flow_def: The flow definition.
         flows: Every flow by name (for what the target declares).
 
     Raises:
@@ -148,16 +145,9 @@ def _resolve_tail_call(
         if target and not target.input.undeclared(["last_status"]):
             resolved_inputs["last_status"] = flow_result.status
 
-        # Assemble structured returns as last_result
         takes_returns = target and not target.input.undeclared(["last_result"])
-        if flow_def.returns and takes_returns and "last_result" not in resolved_inputs:
-            structured_result = assemble_returns(
-                flow_def,
-                flow_result.context,
-                inputs,
-            )
-            if structured_result:
-                resolved_inputs["last_result"] = structured_result
+        if flow_result.returns and takes_returns:
+            resolved_inputs.setdefault("last_result", flow_result.returns)
 
         delay = tc.get("delay")  # a number: CUE's #TailCall.delay
 
@@ -435,9 +425,7 @@ async def run_agent(
                 )
             projection_ms = flow_result.projection_ms
             _tail_start = time.monotonic()
-            outcome = _resolve_tail_call(
-                flow_result, flow_def, instrumented_inputs, registry
-            )
+            outcome = _resolve_tail_call(flow_result, flow_def, registry)
             tail_resolution_ms = (time.monotonic() - _tail_start) * 1000
         except FlowRuntimeError as exc:
             # A flow could not execute correctly — its infinite-loop safety

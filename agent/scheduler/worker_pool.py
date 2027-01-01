@@ -676,7 +676,7 @@ class WorkerPool:
 
     def _sample(self, lane: Lane, seconds: float, model: str = "") -> None:
         """Book a round that did work for the balancer's rates: units from the
-        flow's work-units return (_work_units), the model the round STARTED on (a
+        flow's work-units return (_run_flow), the model the round STARTED on (a
         repack round finishing after its host swapped to paddle was booked
         as paddle's, 2026-10-08)."""
         self._work_samples.append(
@@ -768,19 +768,15 @@ class WorkerPool:
             max_steps=flow_max_steps(lane.flow),
         )
         result, context = dict(out.result or {}), dict(out.context or {})
-        self._last_units[lane.name] = _work_units(result)
+        # What the round moved, in its drain's balancer unit (balancer.UNITS):
+        # the flow's WORK_UNITS return, which a flow declares exactly when its
+        # lane is balanced (flows/shared/flow.cue #Lane.balanced) -- figures
+        # described, tables read, source characters translated, papers reviewed
+        # or packed, OCR pages cleared. 0 for a round that booked none (a
+        # decline) and for every flow that is not a balanced drain.
+        self._last_units[lane.name] = float(out.returns.get(WORK_UNITS) or 0)
         self._last_decline[lane.name] = _decline_reason(result, context)
         return _did_work(result, context)
-
-
-def _work_units(result: dict) -> float:
-    """What one round moved, in its drain's balancer unit (balancer.UNITS):
-    the flow's WORK_UNITS return, which a flow declares exactly when its lane
-    is balanced (flows/shared/flow.cue #Lane.balanced) -- figures described,
-    tables read, source characters translated, papers reviewed or packed, OCR
-    pages cleared. 0 for a round that booked none (a decline) and for every
-    flow that is not a balanced drain."""
-    return float((result.get("_returns") or {}).get(WORK_UNITS) or 0)
 
 
 def _decline_reason(result: dict, context: dict) -> str:

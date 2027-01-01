@@ -32,8 +32,8 @@ ingest_workspace: #FlowDefinition & {
 		"""
 
 	context_tier: "mission_objective"
-	returns: {
-		architecture_ingested: {type: "bool", from: "context.architecture_stored", optional: true}
+	ends: {
+		success: {}
 	}
 
 	input: {

@@ -4,10 +4,8 @@ For the entire life of the quality gate, the UX-verification phase
 (plan_ux_charter -> run_ux_verification -> evaluate_ux_session) was dead:
 ``run_startup_check`` gated it on ``result.status == 'success' and
 result.all_passed == true``, but ``all_passed`` arrives from the
-``run_commands`` sub-flow's ``returns`` block, which the runtime stores under
-``result["_returns"]`` — and ``_DotDict`` refuses to dot-access underscore
-keys, so ``result.all_passed`` was ALWAYS ``None`` and the gate ALWAYS fell
-through to ``summarize``. The first model to ever complete the challenge
+``run_commands`` sub-flow's ``returns``, which were never in ``result``, so
+``result.all_passed`` was ALWAYS ``None`` and the gate ALWAYS fell through to ``summarize``. The first model to ever complete the challenge
 (qwen3.5-122b) sailed through with a shipped dialogue-repeat bug and an
 unreachable room precisely because this phase never ran.
 
@@ -37,8 +35,7 @@ def test_successful_startup_routes_through_boot_liveness_floor():
     """The startup sub-flow completing (status success) hits the deterministic
     boot-liveness floor before the explorer — an exit-0 boot that printed a
     traceback must not reach the UX session (ops sanity-rung port). The gate
-    keys off result.status: result.all_passed sits under `_returns`, which
-    _DotDict will not dot-access, and that is what kept the UX phase dead."""
+    keys off result.status, the one thing of the sub-flow a rule sees."""
     target = resolve_rule(
         _startup_resolver(),
         step_output=_Out({"status": "success"}),

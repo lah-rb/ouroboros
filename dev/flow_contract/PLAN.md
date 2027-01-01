@@ -7,7 +7,7 @@ run it again.
 
 **Where things stand (2026-12-31, evening, `4ddeeedd`).** The stack this plan builds on holds r107, the defect repairs of
 `r108-fixes`, the goal admission step, the deletion of the dead fields (`DEAD_FIELDS.md`) and the repaired dry run. S0 is
-done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`), and S1c on top of that (branch `s1c-smoke`); S2 is next. Section 1 keeps the numbers measured before S0, which the plan was priced
+done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`), S1c on top of that (branch `s1c-smoke`), and S2 on top of that (branch `s2-endings`); S3 is next. Section 1 keeps the numbers measured before S0, which the plan was priced
 on; sections 2.10, 5 and 6 say what r107 changed. The same tools since:
 
 | | `759c0e76` | r107, `a46a99f1` | `4ddeeedd` |
@@ -345,10 +345,13 @@ its absence means, on the section, in the same words (`absent_means`); otherwise
 
 ### 2.7 Typed flow endings
 
+Built as S2 (section 5 says where it differs).
+
 ```cue
 ends: {
-	passed:   ["quality_results"]
-	rejected: ["quality_results", "gate_failure_reason"]
+	success:  returns: ["quality_results"]
+	rejected: may_return: gate_failure_reason: "the findings say it"
+	blocked:  returns: ["gate_failure_reason"]
 }
 ```
 
@@ -759,10 +762,16 @@ Exit: no `required` key without a proof, no `optional` one on every path or none
 
 **S1c. Smoke reaches further.** Done (section 3): `ouroboros.py smoke` fails on a unit without a run, on an exception
 that no step states, and on a failure that no rule takes. `agent/smoke/known.py` holds the 47 that pass for now: 2 such
-exceptions, and the 45 steps S2 gives a rule, each with the step its failure goes to today.
+exceptions, and the 45 steps S2 gives a rule, each with the step its failure goes to today. (S2 gave them their rules; 4 exceptions are left.)
 
-**S2. Typed endings.** `ends`, `Failure`, per-ending returns. First every catch-all caller gets an `on_failed` to the
-target it has now, so the merge changes no route; then each is reviewed.
+**S2. Typed endings.** Done: `ends`, `Failure`, per-ending returns. First every catch-all caller got an `on_failed` to the
+target it had, so that commit changed no route (82 steps; the plan counted 25 callers, and the steps that fail without a
+sub-flow came with them); the review of those targets is a list for the operator. Where it differs from section 2.7: a
+return that may be absent is listed per ending in `may_return`, with the reason; an ending may be called `success` as
+before; a rule or `on_failed` may keep the cause under a context key (`cause`), which is how a report names it; and
+`quality_gate`'s `blocked` ending, for a gate without a terminal, stays until the operator rules that a gate that broke
+parks the mission too (today it is filed as a goal). A report's `crashed` and `terminal_failure` are fields of a stored
+record and stay until S6 raises the version.
 Exit: no ending without a status, no caller without a rule for `failed`. Removes: `optional` on returns, hand-written
 `last_status`, reading the child's context, and the three partial forms of a typed cause that `likely-defects` added.
 
@@ -913,8 +922,9 @@ The first three are part of r107.
     share the old report action.
   - of S1b: a flow that finds no mission stops at a `failed` ending that says so. 97 of the 227 unproved `required` keys
     came from there.
-  - of S2: a typed cause in three forms, `subflow_error`, `terminal_failure` and a report marked `crashed`. S2 turns them
-    into one `Failure`. Its `blocked` ending, for a gate that could not run, becomes `failed`.
+  - of S2: a typed cause in three forms, `subflow_error`, `terminal_failure` and a report marked `crashed`. S2 turned the
+    first two into one `Failure`; the third is a stored field. Its `blocked` ending, for a gate that could not run, is
+    to become `failed` (section 5, S2).
 - `output-dry-run`: S1a removes the merge observer it added to `agent/runtime.py`, S1b its directory. Its rule for "a
   return that reports a failure" is a guess from result keys; `failure` replaces it.
 - `content-brief-routes` is on the stack as a harness only (`dev/content_brief/`); no route was merged into the flow. S4

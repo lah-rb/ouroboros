@@ -24,13 +24,11 @@ run_commands: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		// output and all_passed are optional FOR NOW, not the intended
-		// contract: a later stage replaces this with returns required per
-		// ending (close_session must give both). close_failure has neither,
-		// the terminal never having started: the failure says why.
-		output:     {type: "string", from: "context.terminal_output", optional: true}
-		exit_codes: {type: "list",   from: "context.exit_codes",  optional: true}
-		all_passed: {type: "bool",   from: "context.all_passed", optional: true}
+		terminal_output: {type: "string", from: "context.terminal_output"}
+		all_passed: {type: "bool", from: "context.all_passed"}
+	}
+	ends: {
+		success: returns: ["terminal_output", "all_passed"]
 	}
 
 	input: {
@@ -83,7 +81,7 @@ run_commands: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "close_session"}]
 			}
-			publishes: ["mcp_session_id", "terminal_output", "exit_codes", "all_passed"]
+			publishes: ["mcp_session_id", "terminal_output", "all_passed"]
 		}
 
 		close_session: #StepDefinition & {

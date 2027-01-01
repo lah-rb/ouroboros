@@ -139,7 +139,7 @@ async def test_content_batch_generates_books_and_completes(tmp_path):
     )
     out = await action_generate_content_batch(_batch_si(mission, fx, tmp_path))
     assert out.result["any_ok"] is True and out.result["n_targets"] == 2
-    assert sorted(out.context_updates["files_changed"]) == [
+    assert sorted(out.context_updates["directive_report"]["files_affected"]) == [
         "items.yaml",
         "rooms.yaml",
     ]

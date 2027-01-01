@@ -26,11 +26,12 @@ def _stub(real: FlowDefinition, action: str, publishes: list[str]) -> FlowDefini
     """``real`` cut to two terminals: what its action reports is how it ends."""
     ends = {
         name: {"action": "noop", "terminal": True, "status": name}
-        for name in ("success", "failed")
+        for name in ("success", "rejected")
     }
+    why = dict.fromkeys(publishes, "a stub's gate")
     rules = [
         {"condition": "result.passed == true", "transition": "success"},
-        {"condition": "true", "transition": "failed"},
+        {"condition": "true", "transition": "rejected"},
     ]
     return FlowDefinition.model_validate(
         {
@@ -38,10 +39,12 @@ def _stub(real: FlowDefinition, action: str, publishes: list[str]) -> FlowDefini
             "version": 1,
             "description": "a stub",
             "input": real.input.model_dump(),
+            "returns": {k: {"type": "dict", "from": f"context.{k}"} for k in publishes},
+            "ends": dict.fromkeys(ends, {"may_return": why}),
             "steps": {
                 "run": {
                     "action": action,
-                    "may_publish": dict.fromkeys(publishes, "a stub's gate"),
+                    "may_publish": why,
                     "resolver": {"type": "rule", "rules": rules},
                 },
                 **ends,

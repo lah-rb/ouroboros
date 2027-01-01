@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from agent.flow_lint import _iter_flows, subflow_statuses
-from agent.flow_presence import declared_outputs, load_presence
 
 _ROUTED = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
 
@@ -28,17 +27,10 @@ class Call:
     can_end: set[str]
     routed: set[str]
     crash_reads_as: str
-    published: set[str] = field(default_factory=set)
-    returned: set[str] = field(default_factory=set)
 
     @property
     def catch_all_only(self) -> bool:
         return not self.routed
-
-    @property
-    def past_the_returns(self) -> set[str]:
-        """Keys taken out of the child's context that it does not return."""
-        return self.published - self.returned
 
 
 def endings(flows: dict) -> dict[str, list[Ending]]:
@@ -74,7 +66,6 @@ def calls(flows: dict) -> list[Call]:
             # subflow_statuses adds "failed" for a child that raised; where the
             # child also ends so itself, the caller cannot tell the two apart.
             shared = "failed" if "failed" in ends else ""
-            fields = child.get("returns") or {}
             out.append(
                 Call(
                     name,
@@ -83,22 +74,6 @@ def calls(flows: dict) -> list[Call]:
                     can_end,
                     routed,
                     shared,
-                    set(declared_outputs(step)),
-                    set(fields)
-                    | {
-                        f["from"].partition(".")[2].split(".")[0]
-                        for f in fields.values()
-                    },
                 )
             )
-    return out
-
-
-def unmet_returns(flows: dict) -> dict[str, dict[str, list[str]]]:
-    """flow -> required return -> the endings some path reaches without it."""
-    out: dict[str, dict[str, list[str]]] = {}
-    presence = load_presence(flows)
-    for name in presence.flows:
-        for end, ret in sorted(set(presence.lost_returns(name))):
-            out.setdefault(name, {}).setdefault(ret, []).append(end)
     return out

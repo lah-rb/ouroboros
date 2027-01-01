@@ -32,10 +32,13 @@ patch_module: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed: {type: "list",   from: "context.files_changed", optional: true}
-		edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
-		// True once the splice wrote: file_ops edits the frame once a dispatch.
-		module_frame_edited: {type: "bool", from: "context.module_frame_edited", optional: true}
+		files_changed: {type: "list", from: "context.files_changed"}
+		edit_summary: {type: "string", from: "context.edit_summary"}
+		module_frame_edited: {type: "bool", from: "context.module_frame_edited"}
+	}
+	ends: {
+		success: returns: ["files_changed", "edit_summary", "module_frame_edited"]
+		full_rewrite_requested: {}
 	}
 
 	input: {

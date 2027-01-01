@@ -514,59 +514,26 @@ def load_prompt_text(template_id: str) -> str:
 
 
 def assemble_returns(
-    flow_def: Any,
-    accumulator: dict[str, Any],
-    inputs: dict[str, Any],
+    flow_def: Any, status: str, accumulator: dict[str, Any]
 ) -> dict[str, Any]:
-    """Assemble structured returns from a flow's returns declaration.
-
-    Resolves each return field's `from` path against the accumulator
-    and input namespaces. A required field that resolves to None raises; an
-    empty value (False, "", []) is a value and is returned.
-
-    Args:
-        flow_def: The FlowDefinition (must have a `returns` dict).
-        accumulator: The current context accumulator at terminal step.
-        inputs: The original flow inputs.
-
-    Returns:
-        Dict of field_name → resolved value. Missing optional fields
-        are omitted (not set to None).
+    """What the flow hands back when it ends with ``status`` (flow.cue
+    #Ending). None is no value; an empty one (False, "", []) is a value.
 
     Raises:
-        MissingReturnError: a required field is missing.
+        MissingReturnError: a value the ending lists in ``returns`` is missing.
     """
-    returns_decl = getattr(flow_def, "returns", None) or {}
-    if not returns_decl:
+    ending = flow_def.ends.get(status)
+    if ending is None:
         return {}
-
-    namespaces = {
-        "input": inputs,
-        "context": accumulator,
-    }
-
-    assembled = {}
-    for field_name, field_spec in returns_decl.items():
-        if not isinstance(field_spec, dict):
-            continue
-
-        from_path = field_spec.get("from", "")
-        is_optional = field_spec.get("optional", False)
-
-        if not from_path:
-            continue
-
-        # Resolve the from path
-        value = _resolve_ref({"$ref": from_path}, namespaces)
-
+    brought = {}
+    for name in (*ending.returns, *ending.may_return):
+        at = flow_def.returns[name]["from"]
+        value = _resolve_ref({"$ref": at}, {"context": accumulator})
         if value is not None:
-            assembled[field_name] = value
-        elif not is_optional:
-            raise MissingReturnError(
-                flow=flow_def.flow, field=field_name, key=from_path
-            )
-
-    return assembled
+            brought[name] = value
+        elif name in ending.returns:
+            raise MissingReturnError(flow=flow_def.flow, field=name, key=at)
+    return brought
 
 
 # ── Formatter registry ───────────────────────────────────────────────

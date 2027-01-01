@@ -214,7 +214,7 @@ def _handed(**takes) -> dict:
     yard = _flow(stop={"action": "noop", "status": "dug", "tail_call": call})
     flows = {f["flow"]: f for f in (yard, {**_flow("barn", **ENDS), "input": takes})}
     made = {n: FlowDefinition.model_validate(f) for n, f in flows.items()}
-    return _resolve_tail_call(_run(yard), made["yard"], {}, made).inputs
+    return _resolve_tail_call(_run(yard), made["yard"], made).inputs
 
 
 def test_the_next_flow_hears_how_the_last_one_ended():
@@ -248,6 +248,58 @@ def test_a_walk_that_wrote_no_file_ends_failed():
     steps = compiled_flows()["patch"]["steps"]
     assert steps["finalize"]["on_failed"]["to"] == "nothing_changed"
     assert steps["nothing_changed"]["status"] == "failed"
+
+
+# ── what a flow hands back ───────────────────────────────────────────
+
+
+def _shed(status: str, **ends) -> dict:
+    """A flow that ends with this status holding ``depth`` and ``mud``."""
+    go = {"action": "fill", "publishes": ["depth", "mud"], "resolver": _rule("stop")}
+    returns = {n: {"type": "int", "from": f"context.{n}"} for n in ("depth", "soil")}
+    return {
+        **_flow("shed", go=go, stop=_end(status)),
+        "returns": returns,
+        "ends": ends,
+    }
+
+
+async def _fill(given):
+    return StepOutput(context_updates={"depth": 0, "mud": 2})
+
+
+def _asks(**lists) -> dict:
+    return _flow(go={**CALL, **ON, **lists}, **ENDS)
+
+
+def test_a_parent_takes_what_the_ending_brings_and_nothing_else():
+    shed = _shed("success", success={"returns": ["depth"]})
+    took = _run(_asks(publishes=["depth"]), shed, fill=_fill)
+    assert took.context["depth"] == 0
+    # ``mud`` stands in the child's context and is not returned.
+    asked = _asks(publishes=["depth"], may_publish={"mud": "no rain"})
+    assert "mud" not in _run(asked, shed, fill=_fill).context
+
+
+def test_each_ending_brings_its_own():
+    ends = {"success": {"returns": ["depth"]}, "dry": {}}
+    asked = _asks(may_publish={"depth": "the ground was dry"})
+    assert "depth" in _run(asked, _shed("success", **ends), fill=_fill).context
+    assert "depth" not in _run(asked, _shed("dry", **ends), fill=_fill).context
+
+
+def test_a_failed_ending_brings_what_it_lists():
+    asked = _asks(may_publish={"depth": "nobody dug"})
+    shed = _shed("failed", failed={"returns": ["depth"]})
+    result = _run(asked, shed, fill=_fill)
+    assert (result.status, result.context["depth"]) == ("patched", 0)
+
+
+def test_an_ending_without_what_it_promises_is_a_failure_of_the_step():
+    shed = _shed("success", success={"returns": ["soil"]})
+    asked = _asks(**{"on_failed": KEPT["on_failed"]})
+    why = _run(asked, shed, fill=_fill).context["why"]
+    assert (why.kind, why.flow, why.key) == ("contract", "shed", "context.soil")
 
 
 # ── what the linter asks ─────────────────────────────────────────────

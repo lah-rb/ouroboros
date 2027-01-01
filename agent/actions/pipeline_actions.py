@@ -1093,7 +1093,6 @@ async def action_persist_validation_env(step_input: StepInput) -> StepOutput:
         result={"env_saved": True},
         observations=f"Saved validation config for: {', '.join(env_config.keys())}"
         + (f" ({len(notes)} command(s) sanitized)" if notes else ""),
-        context_updates={"env_config": existing},
     )
 
 
@@ -1678,7 +1677,6 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
                 ["Manifest is not a valid declaration set:", *defects]
             ),
             context_updates={
-                "dep_coverage_result": {"missing_dependencies": [], "defects": defects},
                 "gate_failure_reason": (
                     f"manifest is not a valid declaration set "
                     f"({len(defects)} defect(s)) — {detail}"
@@ -1697,7 +1695,6 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"deps_ok": True},
             observations="Could not parse dep check response — assuming OK",
-            context_updates={"dep_coverage_result": {"missing_dependencies": []}},
         )
 
     missing = result_data.get("missing_dependencies", [])
@@ -1711,7 +1708,6 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"deps_ok": True},
             observations="All dependencies are declared in the manifest",
-            context_updates={"dep_coverage_result": result_data},
         )
 
     # Missing deps found — format for quality gate failure
@@ -1743,7 +1739,6 @@ async def action_parse_dep_check_result(step_input: StepInput) -> StepOutput:
         },
         observations="\n".join(issue_lines),
         context_updates={
-            "dep_coverage_result": result_data,
             # LOAD-BEARING (2026-08-10). This branch routes straight to
             # gate_fail, skipping the rung that builds quality_results — so
             # the harvester downstream sees NO findings and, before this,

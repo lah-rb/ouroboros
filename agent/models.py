@@ -571,6 +571,15 @@ class FlowInput(BaseModel):
         return sorted({*handed} - {*self.required, *self.optional} - RUNTIME_INPUTS)
 
 
+class Ending(BaseModel):
+    """What a flow hands back when it ends with one status (flow.cue
+    #Ending)."""
+
+    model_config = ConfigDict(extra="forbid")
+    returns: list[str] = Field(default_factory=list)
+    may_return: dict[str, str] = Field(default_factory=dict)
+
+
 class FlowDefaults(BaseModel):
     model_config = ConfigDict(extra="forbid")
     config: dict[str, Any] = Field(default_factory=dict)
@@ -612,6 +621,7 @@ class FlowDefinition(BaseModel):
     lane: FlowLane | None = None
     context_tier: str = "flow_directive"
     returns: dict[str, Any] = Field(default_factory=dict)
+    ends: dict[str, Ending] = Field(default_factory=dict)
     projections: dict[str, Any] = Field(default_factory=dict)
     input: FlowInput = Field(default_factory=FlowInput)
     defaults: FlowDefaults = Field(default_factory=FlowDefaults)
@@ -802,6 +812,8 @@ class FlowResult(BaseModel):
     steps_executed: list[str] = Field(default_factory=list)
     observations: list[str] = Field(default_factory=list)
     tail_call: dict[str, Any] | None = None
+    # What the ending brings of the flow's `returns`.
+    returns: dict[str, Any] = Field(default_factory=dict)
     # Why the flow ended `failed`; None on any other ending.
     failure: Failure | None = None
     # What building the flow's own projections took, before its first step.

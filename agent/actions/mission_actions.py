@@ -1318,7 +1318,7 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
 
     Context required: mission
     Context optional: architecture
-    Publishes: goals, mission
+    Publishes: mission
     """
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -1690,12 +1690,11 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         goals.insert(structural_count, startup_goal)
 
     # ── Persist goals on mission state ──
-    goal_dicts = [g.model_dump() for g in goals]
     if hasattr(mission, "goals"):
         mission.goals = goals
         await effects.save_mission(mission)
     elif isinstance(mission, dict):
-        mission["goals"] = goal_dicts
+        mission["goals"] = [g.model_dump() for g in goals]
         await effects.save_mission(mission)
 
     return StepOutput(
@@ -1706,7 +1705,6 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         },
         observations=f"Derived {len(goals)} goals ({sum(1 for g in goals if g.type == 'structural')} structural, {sum(1 for g in goals if g.type == 'functional')} functional)",
         context_updates={
-            "goals": goal_dicts,
             "mission": mission,
         },
     )

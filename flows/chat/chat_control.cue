@@ -29,10 +29,10 @@ chat_control: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		// Optional FOR NOW, not the intended contract: a later stage replaces
-		// this with returns required per ending (done must give it). The
-		// no_answer ending has none; its caller reads inference_error.
-		answer: {type: "string", from: "context.answer", optional: true}
+		answer: {type: "string", from: "context.answer"}
+	}
+	ends: {
+		success: returns: ["answer"]
 	}
 
 	input: {

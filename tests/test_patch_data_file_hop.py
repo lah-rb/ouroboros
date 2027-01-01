@@ -198,11 +198,9 @@ class TestTheFlowGraphRoutesTheHop:
         assert "data_files_changed" in opt and "data_edit" in opt
 
     def test_data_patch_publishes_the_hop_keys_itself(self):
-        """They were ALIASES of files_changed / edit_summary, and an alias
-        exists only under the sub-flow's `_returns` — a parent step receives
-        keys found in the sub-flow's context. So the hop's actions put them in
-        its context under their own names, and the returns read from those
-        (the real flow: TestTheWalkLearnsWhatTheHopDid)."""
+        """The hop's actions put them in its context under their own names, and
+        the returns read from those (the real flow:
+        TestTheWalkLearnsWhatTheHopDid)."""
         compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
         flow = compiled["data_patch"]
         rets = flow["returns"]

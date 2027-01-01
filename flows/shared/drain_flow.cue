@@ -22,9 +22,11 @@ _drain_flow: {
 	version:      1
 	context_tier: "session_task"
 	lane:         #Lane
-	returns: (_summary): {type: "dict", from: "context.\(_summary)", optional: true}
+	returns: (_summary): {type: "dict", from: "context.\(_summary)"}
+	ends: success: returns: [_summary]
 	if lane.balanced {
-		returns: work_units: {type: "int", from: "context.\(_summary).work_units", optional: true}
+		returns: work_units: {type: "int", from: "context.\(_summary).work_units"}
+		ends: success: may_return: work_units: "the round stood down"
 	}
 
 	input: {

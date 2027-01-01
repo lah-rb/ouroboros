@@ -50,8 +50,17 @@ escalate: #FlowDefinition & {
 	// run_commands — the failure evidence + expected outcome ARE the task.
 	context_tier: "session_task"
 	returns: {
-		escalation_summary: {type: "string", from: "context.escalation_summary", optional: true}
-		escalation_started: {type: "bool", from: "context.escalation_started", optional: true}
+		escalation_started: {type: "bool", from: "context.escalation_started"}
+		escalation_summary: {type: "string", from: "context.escalation_summary"}
+	}
+	ends: {
+		resolved: returns: ["escalation_started", "escalation_summary"]
+		deferred: {
+			returns: ["escalation_started"]
+			may_return: {
+				escalation_summary: "it had no session to work in"
+			}
+		}
 	}
 
 	input: {

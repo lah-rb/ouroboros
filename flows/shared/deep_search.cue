@@ -35,9 +35,11 @@ deep_search: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		research_summary: {type: "string", from: "context.research_summary", optional: true}
-		sufficient:       {type: "string", from: "context.search_sufficient", optional: true}
-		queries_run:      {type: "list", from: "context.queries_run", optional: true}
+		research_summary: {type: "string", from: "context.research_summary"}
+	}
+	ends: {
+		success: returns: ["research_summary"]
+		deferred: returns: ["research_summary"]
 	}
 
 	input: {

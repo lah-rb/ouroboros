@@ -19,7 +19,11 @@ extract_gate: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		pending_extractions: {type: "list", from: "context.pending_extractions", optional: true}
+		pending_extractions: {type: "list", from: "context.pending_extractions"}
+	}
+	ends: {
+		success: returns: ["pending_extractions"]
+		rejected: returns: ["pending_extractions"]
 	}
 
 	input: {

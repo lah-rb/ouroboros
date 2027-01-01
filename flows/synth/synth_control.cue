@@ -45,9 +45,11 @@ synth_control: #FlowDefinition & {
 		"""
 
 	context_tier: "project_goal"
-	returns: {
-		final_status: {type: "string", from: "context.mission.status", optional: true}
-		synth_summary: {type: "dict", from: "context.synth_summary", optional: true}
+	ends: {
+		aborted: {}
+		completed: {}
+		idle: {}
+		round_done: {}
 	}
 
 	input: {

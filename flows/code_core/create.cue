@@ -32,7 +32,15 @@ create: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed: {type: "list", from: "context.files_changed", optional: true}
+		files_changed: {type: "list", from: "context.files_changed"}
+	}
+	ends: {
+		success: returns: ["files_changed"]
+		failed: {
+			may_return: {
+				files_changed: "no write was tried"
+			}
+		}
 	}
 
 	// No projections — receives file_context from parent file_ops via input

@@ -782,7 +782,13 @@ def check_presence(flows: dict) -> list[LintResult]:
                               though nothing failed on it
       optional_always_there   an `optional` key every path delivers
       optional_never_there    an `optional` key no path delivers
-      return_unproved         a flow's required return with no value at an end
+      ending_undeclared       a status a step ends the flow with, not in `ends`
+      ending_unused           a status in `ends` no step ends the flow with
+      return_undeclared       an ending brings what `returns` does not define
+      return_unlisted         a return no ending brings
+      return_unproved         a return of an ending some path to it lacks
+      return_always_there     a `may_return` every path to that ending has
+      return_never_there      a `may_return` no path to that ending has
       input_unproved          a call that may hand a flow nothing for an input it
                               requires
       failed_is_a_count       a rule routes on `result.failed`, and the action
@@ -803,17 +809,8 @@ def check_presence(flows: dict) -> list[LintResult]:
                 found.append(
                     LintResult("ERROR", flow_name, step_name, "input_unproved", message)
                 )
-        for step_name, field_name in presence.lost_returns(flow_name):
-            found.append(
-                LintResult(
-                    "ERROR",
-                    flow_name,
-                    step_name,
-                    "return_unproved",
-                    f"required return '{field_name}' has no value on every path "
-                    f"ending here, so the flow would fail at its end",
-                )
-            )
+        for step_name, check, message in presence.ending_faults(flow_name):
+            found.append(LintResult("ERROR", flow_name, step_name, check, message))
     return found
 
 

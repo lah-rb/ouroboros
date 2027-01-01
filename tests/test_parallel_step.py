@@ -31,6 +31,8 @@ def _leaf(action: str) -> FlowDefinition:
     return FlowDefinition(
         flow=f"{action}_flow",
         entry="work",
+        returns={"leaf_out": {"type": "string", "from": "context.leaf_out"}},
+        ends={"success": {"may_return": {"leaf_out": "some leaves give none"}}},
         steps={
             "work": StepDefinition(
                 action=action,

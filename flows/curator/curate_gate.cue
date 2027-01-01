@@ -22,8 +22,17 @@ curate_gate: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		pending_curation:    {type: "list",   from: "context.pending_curation",    optional: true}
-		gate_failure_reason: {type: "string", from: "context.gate_failure_reason", optional: true}
+		pending_curation: {type: "list", from: "context.pending_curation"}
+		gate_failure_reason: {type: "string", from: "context.gate_failure_reason"}
+	}
+	ends: {
+		success: returns: ["pending_curation"]
+		rejected: {
+			returns: ["pending_curation"]
+			may_return: {
+				gate_failure_reason: "papers are pending"
+			}
+		}
 	}
 
 	input: {

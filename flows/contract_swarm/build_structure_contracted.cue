@@ -29,9 +29,15 @@ build_structure_contracted: #FlowDefinition & {
 
 	context_tier: "flow_directive"
 	returns: {
-		files_changed:    {type: "list", from: "context.files_changed", optional: true}
-		batch_manifest:   {type: "dict", from: "context.batch_manifest", optional: true}
-		directive_report: {type: "dict", from: "context.directive_report", optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		success: returns: ["directive_report"]
+		failed: {
+			may_return: {
+				directive_report: "the mission was not there"
+			}
+		}
 	}
 
 	input: {

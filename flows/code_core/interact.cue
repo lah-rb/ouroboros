@@ -37,9 +37,11 @@ interact: #FlowDefinition & {
 
 	context_tier: "flow_directive"
 	returns: {
-		terminal_output:   {type: "string", from: "context.terminal_output",    optional: true}
-		evaluation_result: {type: "string", from: "context.inference_response", optional: true}
-		directive_report:  {type: "dict",   from: "context.directive_report",   optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		success: returns: ["directive_report"]
+		rejected: returns: ["directive_report"]
 	}
 
 	projections: {

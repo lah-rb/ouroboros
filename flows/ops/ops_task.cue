@@ -19,8 +19,9 @@ ops_task: #FlowDefinition & {
 		"""
 
 	context_tier: "project_goal"
-	returns: {
-		task_done: {type: "bool", from: "context.task_done", optional: true}
+	ends: {
+		success: {}
+		in_progress: {}
 	}
 
 	input: {

@@ -45,21 +45,19 @@ polish_gate: #FlowDefinition & {
 
 	context_tier: "mission_objective"
 	returns: {
-		// The raw transcript. Returned so a caller can see what the consumer
-		// actually did — the report and the reflection come out of the session
-		// KV, so without this the session itself would leave no artifact.
-		terminal_output:    {type: "string", from: "context.terminal_output",     optional: true}
-		polish_findings:    {type: "string", from: "context.polish_findings",    optional: true}
-		// The triage verdict: the same findings, rephrased as target state and
-		// each carrying its route and, a functional one, its pass description.
-		// The harvest files only these; polish_findings reach the operator,
-		// verbatim, when no usable verdict came back (triage_failure below).
-		triaged_findings:   {type: "string", from: "context.triaged_findings",   optional: true}
-		// Why no triage verdict could be used, after the named repairs and a
-		// re-ask (route_polish_findings); "" when one was. The harvest reads
-		// it so an unusable verdict is never taken for "nothing found".
-		triage_failure: {type: "string", from: "context.triage_failure", optional: true}
-		experience_summary: {type: "string", from: "context.experience_summary",  optional: true}
+		polish_findings: {type: "list", from: "context.polish_findings"}
+		triaged_findings: {type: "list", from: "context.triaged_findings"}
+		triage_failure: {type: "string", from: "context.triage_failure"}
+		experience_summary: {type: "string", from: "context.experience_summary"}
+		terminal_output: {type: "string", from: "context.terminal_output"}
+	}
+	ends: {
+		success: {
+			returns: ["polish_findings", "triaged_findings", "triage_failure", "experience_summary"]
+			may_return: {
+				terminal_output: "the session broke before it ended"
+			}
+		}
 	}
 
 	input: {

@@ -25,8 +25,16 @@ prepare_context: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		project_manifest:   {type: "dict",   from: "context.project_manifest",   optional: true}
-		repo_map_formatted: {type: "string", from: "context.repo_map_formatted", optional: true}
+		project_manifest: {type: "dict", from: "context.project_manifest"}
+		repo_map_formatted: {type: "string", from: "context.repo_map_formatted"}
+	}
+	ends: {
+		success: {
+			returns: ["project_manifest"]
+			may_return: {
+				repo_map_formatted: "the project holds no file yet"
+			}
+		}
 	}
 
 	input: {

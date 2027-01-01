@@ -37,6 +37,9 @@ classify: #FlowDefinition & {
 	// tier check quiet (targets ingest_workspace / ops_control are not
 	// flow_directive-tier).
 	context_tier: "mission_objective"
+	ends: {
+		routed: {}
+	}
 	input: {
 		required: ["mission_id"]
 	}

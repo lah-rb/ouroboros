@@ -35,8 +35,11 @@ biblio_drain: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		biblio_summary: {type: "dict", from: "context.biblio_summary", optional: true}
-		biblio_mine_summary: {type: "dict", from: "context.biblio_mine_summary", optional: true}
+		biblio_summary: {type: "dict", from: "context.biblio_summary"}
+		biblio_mine_summary: {type: "dict", from: "context.biblio_mine_summary"}
+	}
+	ends: {
+		success: returns: ["biblio_summary", "biblio_mine_summary"]
 	}
 
 	input: {

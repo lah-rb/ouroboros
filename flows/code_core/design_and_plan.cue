@@ -31,9 +31,8 @@ design_and_plan: #FlowDefinition & {
 		"""
 
 	context_tier: "mission_objective"
-	returns: {
-		architecture_updated: {type: "bool", from: "context.architecture_stored", optional: true}
-		goals_derived:        {type: "list", from: "context.goals",               optional: true}
+	ends: {
+		success: {}
 	}
 
 	input: {
@@ -486,7 +485,7 @@ design_and_plan: #FlowDefinition & {
 					{condition: "true", transition: "complete"},
 				]
 			}
-			publishes: ["goals", "mission"]
+			publishes: ["mission"]
 		}
 
 		// ── Terminal paths ──────────────────────────────────────────

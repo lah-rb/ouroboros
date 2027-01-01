@@ -21,8 +21,8 @@ set_env: #FlowDefinition & {
 		"""
 
 	context_tier: "session_task"
-	returns: {
-		env_detected: {type: "bool", from: "context.env_config", optional: true}
+	ends: {
+		success: {}
 	}
 
 	input: {
@@ -96,7 +96,6 @@ set_env: #FlowDefinition & {
 					{condition: "true", transition: "done"},
 				]
 			}
-			publishes: ["env_config"]
 		}
 
 		done: #StepDefinition & _templates.terminal_success

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from agent.flow_lint import _iter_flows
 from agent.flow_presence import load_presence
 from agent.models import AMBIENT_CONTEXT_KEYS
 
@@ -49,16 +50,12 @@ def summary(found: list[Reading]) -> Counter:
 
 
 def promised_returns(flows: dict) -> dict[tuple[str, str], dict[str, bool]]:
-    """(flow, return) -> for each status the flow ends with, whether the value
-    is there on every path to every ending of that status."""
+    """(flow, return) -> for each status whose ending lists the value, whether
+    it is always there (flow.cue #Ending)."""
     out: dict[tuple[str, str], dict[str, bool]] = {}
-    presence = load_presence(flows)
-    for name, flow in presence.flows.items():
-        for ret, spec in (flow.get("returns") or {}).items():
-            space, _, path = spec["from"].partition(".")
-            key = path.split(".")[0]
-            for end, status, _, sure, _, _ in presence.flow(name).ends:
-                there = space == "input" or key in sure
-                ends = out.setdefault((name, ret), {})
-                ends[status] = ends.get(status, True) and there
+    for name, flow in _iter_flows(flows):
+        for status, ending in (flow.get("ends") or {}).items():
+            always = ending.get("returns") or []
+            for ret in (*always, *(ending.get("may_return") or {})):
+                out.setdefault((name, ret), {})[status] = ret in always
     return out

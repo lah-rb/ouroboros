@@ -8,8 +8,14 @@
     "returns": {
       "answer": {
         "type": "string",
-        "from": "context.answer",
-        "optional": true
+        "from": "context.answer"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "answer"
+        ]
       }
     },
     "projections": {},
@@ -261,6 +267,11 @@
     "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {},
+    "ends": {
+      "routed": {
+        "returns": []
+      }
+    },
     "projections": {},
     "input": {
       "required": [
@@ -653,18 +664,25 @@
     "returns": {
       "terminal_output": {
         "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
+        "from": "context.terminal_output"
       },
       "inference_session_id": {
         "type": "string",
-        "from": "context.inference_session_id",
-        "optional": true
+        "from": "context.inference_session_id"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "terminal_output",
+          "inference_session_id"
+        ]
       },
-      "launch_command": {
-        "type": "string",
-        "from": "context.launch_command",
-        "optional": true
+      "failed": {
+        "returns": [
+          "terminal_output",
+          "inference_session_id"
+        ]
       }
     },
     "projections": {},
@@ -1014,15 +1032,22 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the mission was not there"
+        }
       }
     },
     "projections": {},
@@ -1111,7 +1136,6 @@
           ]
         },
         "publishes": [
-          "files_changed",
           "directive_report"
         ],
         "terminal": false
@@ -1176,18 +1200,19 @@
     "returns": {
       "research_summary": {
         "type": "string",
-        "from": "context.research_summary",
-        "optional": true
+        "from": "context.research_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "research_summary"
+        ]
       },
-      "sufficient": {
-        "type": "string",
-        "from": "context.research_sufficient",
-        "optional": true
-      },
-      "queries_run": {
-        "type": "list",
-        "from": "context.research_queries_run",
-        "optional": true
+      "deferred": {
+        "returns": [
+          "research_summary"
+        ]
       }
     },
     "projections": {},
@@ -1483,18 +1508,19 @@
     "returns": {
       "research_summary": {
         "type": "string",
-        "from": "context.research_summary",
-        "optional": true
+        "from": "context.research_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "research_summary"
+        ]
       },
-      "sufficient": {
-        "type": "string",
-        "from": "context.search_sufficient",
-        "optional": true
-      },
-      "queries_run": {
-        "type": "list",
-        "from": "context.queries_run",
-        "optional": true
+      "deferred": {
+        "returns": [
+          "research_summary"
+        ]
       }
     },
     "projections": {},
@@ -1815,15 +1841,29 @@
     "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
-      "escalation_summary": {
-        "type": "string",
-        "from": "context.escalation_summary",
-        "optional": true
-      },
       "escalation_started": {
         "type": "bool",
-        "from": "context.escalation_started",
-        "optional": true
+        "from": "context.escalation_started"
+      },
+      "escalation_summary": {
+        "type": "string",
+        "from": "context.escalation_summary"
+      }
+    },
+    "ends": {
+      "resolved": {
+        "returns": [
+          "escalation_started",
+          "escalation_summary"
+        ]
+      },
+      "deferred": {
+        "returns": [
+          "escalation_started"
+        ],
+        "may_return": {
+          "escalation_summary": "it had no session to work in"
+        }
       }
     },
     "projections": {},
@@ -2442,20 +2482,21 @@
     "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
-      "output": {
+      "terminal_output": {
         "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
-      },
-      "exit_codes": {
-        "type": "list",
-        "from": "context.exit_codes",
-        "optional": true
+        "from": "context.terminal_output"
       },
       "all_passed": {
         "type": "bool",
-        "from": "context.all_passed",
-        "optional": true
+        "from": "context.all_passed"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "terminal_output",
+          "all_passed"
+        ]
       }
     },
     "projections": {},
@@ -2555,7 +2596,6 @@
         "publishes": [
           "mcp_session_id",
           "terminal_output",
-          "exit_codes",
           "all_passed"
         ],
         "terminal": false
@@ -2608,18 +2648,41 @@
     "returns": {
       "terminal_output": {
         "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
+        "from": "context.terminal_output"
       },
       "inference_session_id": {
         "type": "string",
-        "from": "context.inference_session_id",
-        "optional": true
+        "from": "context.inference_session_id"
+      },
+      "session_history": {
+        "type": "list",
+        "from": "context.session_history"
       },
       "launch_command": {
         "type": "string",
-        "from": "context.launch_command",
-        "optional": true
+        "from": "context.launch_command"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "terminal_output",
+          "inference_session_id",
+          "session_history"
+        ],
+        "may_return": {
+          "launch_command": "the tester never started the program"
+        }
+      },
+      "failed": {
+        "returns": [
+          "terminal_output",
+          "inference_session_id",
+          "session_history"
+        ],
+        "may_return": {
+          "launch_command": "the tester never started the program"
+        }
       }
     },
     "projections": {},
@@ -3977,20 +4040,22 @@
     "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
-      "summary": {
+      "research_summary": {
         "type": "string",
-        "from": "context.research_summary",
-        "optional": true
+        "from": "context.research_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "research_summary"
+        ]
       },
-      "queries_run": {
-        "type": "int",
-        "from": "context.query_count",
-        "optional": true
-      },
-      "results_found": {
-        "type": "bool",
-        "from": "context.has_results",
-        "optional": true
+      "empty": {
+        "returns": [],
+        "may_return": {
+          "research_summary": "the search found nothing"
+        }
       }
     },
     "projections": {},
@@ -4254,18 +4319,24 @@
     "returns": {
       "files_changed": {
         "type": "list",
-        "from": "context.files_changed",
-        "optional": true
+        "from": "context.files_changed"
       },
       "edit_summary": {
         "type": "string",
-        "from": "context.edit_summary",
-        "optional": true
+        "from": "context.edit_summary"
       },
       "needed_imports": {
         "type": "list",
-        "from": "context.needed_imports",
-        "optional": true
+        "from": "context.needed_imports"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "files_changed",
+          "edit_summary",
+          "needed_imports"
+        ]
       }
     },
     "projections": {},
@@ -4509,20 +4580,22 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "batch_manifest": {
-        "type": "dict",
-        "from": "context.batch_manifest",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the batch stopped before a file was made"
+        }
       }
     },
     "projections": {},
@@ -4927,15 +5000,22 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the mission was not there"
+        }
       }
     },
     "projections": {},
@@ -5456,8 +5536,20 @@
     "returns": {
       "files_changed": {
         "type": "list",
-        "from": "context.files_changed",
-        "optional": true
+        "from": "context.files_changed"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "files_changed"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "files_changed": "no write was tried"
+        }
       }
     },
     "projections": {},
@@ -5852,23 +5944,40 @@
     "returns": {
       "files_changed": {
         "type": "list",
-        "from": "context.files_changed",
-        "optional": true
+        "from": "context.files_changed"
       },
       "edit_summary": {
         "type": "string",
-        "from": "context.edit_summary",
-        "optional": true
+        "from": "context.edit_summary"
       },
       "data_files_changed": {
         "type": "list",
-        "from": "context.data_files_changed",
-        "optional": true
+        "from": "context.data_files_changed"
       },
       "data_edit": {
         "type": "dict",
-        "from": "context.data_edit",
-        "optional": true
+        "from": "context.data_edit"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "files_changed",
+          "edit_summary",
+          "data_files_changed",
+          "data_edit"
+        ]
+      },
+      "no_change": {
+        "returns": [
+          "data_edit"
+        ]
+      },
+      "full_rewrite_requested": {
+        "returns": [],
+        "may_return": {
+          "data_edit": "the file was not read as data"
+        }
       }
     },
     "projections": {},
@@ -6027,16 +6136,10 @@
     "description": "Design or reconcile project architecture, then derive project goals.\nGoals are the plan \u2014 no separate task list. Auto-detects whether\nfull architecture design is needed (no architecture), reconciliation\nis needed (drift detected), or goals can be derived directly.",
     "max_steps": 200,
     "context_tier": "mission_objective",
-    "returns": {
-      "architecture_updated": {
-        "type": "bool",
-        "from": "context.architecture_stored",
-        "optional": true
-      },
-      "goals_derived": {
-        "type": "list",
-        "from": "context.goals",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
       }
     },
     "projections": {},
@@ -6756,7 +6859,6 @@
           "because": "the planning ends, and the controller plans again"
         },
         "publishes": [
-          "goals",
           "mission"
         ],
         "terminal": false
@@ -6808,20 +6910,21 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "root_cause": {
-        "type": "string",
-        "from": "context.diagnosis.root_cause",
-        "optional": true
-      },
-      "fix_task_created": {
-        "type": "bool",
-        "from": "context.fix_task_created",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "diagnosed": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [
+          "directive_report"
+        ]
       }
     },
     "projections": {
@@ -7700,35 +7803,31 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "target_file": {
-        "type": "string",
-        "from": "input.target_file_path",
-        "optional": false
-      },
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "edit_summary": {
-        "type": "string",
-        "from": "context.edit_summary",
-        "optional": true
-      },
-      "validation": {
-        "type": "dict",
-        "from": "context.validation_results",
-        "optional": true
-      },
-      "bail_reason": {
-        "type": "string",
-        "from": "context.bail_reason",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "diagnosed": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "bail": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [
+          "directive_report"
+        ]
       }
     },
     "projections": {
@@ -9246,11 +9345,10 @@
     "description": "Adopt an existing (non-Ouroboros) workspace: scan the code, build a\ndependency map, extract the existing architecture into\nmission.architecture, then hand off to mission_control so the\npending directive can be repaired against the real files. No\ngreenfield design, no build-everything goal derivation.",
     "max_steps": 200,
     "context_tier": "mission_objective",
-    "returns": {
-      "architecture_ingested": {
-        "type": "bool",
-        "from": "context.architecture_stored",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
       }
     },
     "projections": {},
@@ -9612,20 +9710,21 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "terminal_output": {
-        "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
-      },
-      "evaluation_result": {
-        "type": "string",
-        "from": "context.inference_response",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "rejected": {
+        "returns": [
+          "directive_report"
+        ]
       }
     },
     "projections": {
@@ -11050,11 +11149,25 @@
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
+      },
+      "unresolved": {
+        "returns": []
       }
     },
     "projections": {
@@ -12817,23 +12930,44 @@
     "returns": {
       "files_changed": {
         "type": "list",
-        "from": "context.files_changed",
-        "optional": true
+        "from": "context.files_changed"
       },
       "edit_summary": {
         "type": "string",
-        "from": "context.edit_summary",
-        "optional": true
-      },
-      "bail_reason": {
-        "type": "string",
-        "from": "context.bail_reason",
-        "optional": true
+        "from": "context.edit_summary"
       },
       "needed_imports": {
         "type": "list",
-        "from": "context.needed_imports",
-        "optional": true
+        "from": "context.needed_imports"
+      },
+      "bail_reason": {
+        "type": "string",
+        "from": "context.bail_reason"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "files_changed",
+          "edit_summary"
+        ],
+        "may_return": {
+          "needed_imports": "no symbol edit named an import"
+        }
+      },
+      "bail": {
+        "returns": [
+          "files_changed",
+          "edit_summary",
+          "bail_reason"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "files_changed": "the edit session did not start",
+          "edit_summary": "the edit session did not start"
+        }
       }
     },
     "projections": {},
@@ -13425,18 +13559,27 @@
     "returns": {
       "files_changed": {
         "type": "list",
-        "from": "context.files_changed",
-        "optional": true
+        "from": "context.files_changed"
       },
       "edit_summary": {
         "type": "string",
-        "from": "context.edit_summary",
-        "optional": true
+        "from": "context.edit_summary"
       },
       "module_frame_edited": {
         "type": "bool",
-        "from": "context.module_frame_edited",
-        "optional": true
+        "from": "context.module_frame_edited"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "files_changed",
+          "edit_summary",
+          "module_frame_edited"
+        ]
+      },
+      "full_rewrite_requested": {
+        "returns": []
       }
     },
     "projections": {},
@@ -13619,30 +13762,38 @@
     "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
-      "terminal_output": {
-        "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
-      },
       "polish_findings": {
-        "type": "string",
-        "from": "context.polish_findings",
-        "optional": true
+        "type": "list",
+        "from": "context.polish_findings"
       },
       "triaged_findings": {
-        "type": "string",
-        "from": "context.triaged_findings",
-        "optional": true
+        "type": "list",
+        "from": "context.triaged_findings"
       },
       "triage_failure": {
         "type": "string",
-        "from": "context.triage_failure",
-        "optional": true
+        "from": "context.triage_failure"
       },
       "experience_summary": {
         "type": "string",
-        "from": "context.experience_summary",
-        "optional": true
+        "from": "context.experience_summary"
+      },
+      "terminal_output": {
+        "type": "string",
+        "from": "context.terminal_output"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "polish_findings",
+          "triaged_findings",
+          "triage_failure",
+          "experience_summary"
+        ],
+        "may_return": {
+          "terminal_output": "the session broke before it ended"
+        }
       }
     },
     "projections": {},
@@ -14323,13 +14474,21 @@
     "returns": {
       "project_manifest": {
         "type": "dict",
-        "from": "context.project_manifest",
-        "optional": true
+        "from": "context.project_manifest"
       },
       "repo_map_formatted": {
         "type": "string",
-        "from": "context.repo_map_formatted",
-        "optional": true
+        "from": "context.repo_map_formatted"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "project_manifest"
+        ],
+        "may_return": {
+          "repo_map_formatted": "the project holds no file yet"
+        }
       }
     },
     "projections": {},
@@ -14477,20 +14636,21 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "env_detected": {
-        "type": "bool",
-        "from": "context.env_config",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [
+          "directive_report"
+        ]
       }
     },
     "projections": {
@@ -15240,35 +15400,32 @@
     "max_steps": 1000,
     "context_tier": "mission_objective",
     "returns": {
-      "verdict": {
-        "type": "string",
-        "from": "context.quality_results.verdict",
-        "optional": true
-      },
-      "blocking_issues": {
-        "type": "list",
-        "from": "context.quality_results.issues",
-        "optional": true
-      },
-      "check_results": {
+      "quality_results": {
         "type": "dict",
-        "from": "context.validation_results",
-        "optional": true
-      },
-      "terminal_output": {
-        "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
-      },
-      "dep_coverage": {
-        "type": "dict",
-        "from": "context.dep_coverage_result",
-        "optional": true
+        "from": "context.quality_results"
       },
       "gate_failure_reason": {
         "type": "string",
-        "from": "context.gate_failure_reason",
-        "optional": true
+        "from": "context.gate_failure_reason"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "quality_results"
+        ]
+      },
+      "rejected": {
+        "returns": [],
+        "may_return": {
+          "quality_results": "the gate ended before its verdict",
+          "gate_failure_reason": "the findings say it"
+        }
+      },
+      "blocked": {
+        "returns": [
+          "gate_failure_reason"
+        ]
       }
     },
     "projections": {
@@ -15661,9 +15818,7 @@
             }
           ]
         },
-        "publishes": [
-          "dep_coverage_result"
-        ],
+        "publishes": [],
         "may_publish": {
           "gate_failure_reason": "every dependency is declared"
         },
@@ -16639,11 +16794,10 @@
     "description": "Decompose a pending directive into additions to the existing codebase.\nAppend-only goal derivation against the current architecture \u2014 new files\nbecome structural goals, everything else becomes functional capability\ngoals to build. No greenfield re-design.",
     "max_steps": 200,
     "context_tier": "mission_objective",
-    "returns": {
-      "goals_derived": {
-        "type": "bool",
-        "from": "context.goals_derived",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
       }
     },
     "projections": {},
@@ -17319,8 +17473,20 @@
     "returns": {
       "files_changed": {
         "type": "list",
-        "from": "context.files_changed",
-        "optional": true
+        "from": "context.files_changed"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "files_changed"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "files_changed": "no write was tried"
+        }
       }
     },
     "projections": {},
@@ -17824,11 +17990,10 @@
     "description": "Detect project validation tooling. Scans the project, makes one\ninference call to determine language-appropriate syntax, lint,\nand format commands, and persists to .agent/env.json.",
     "max_steps": 200,
     "context_tier": "session_task",
-    "returns": {
-      "env_detected": {
-        "type": "bool",
-        "from": "context.env_config",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
       }
     },
     "projections": {},
@@ -17972,9 +18137,7 @@
           "to": "done",
           "because": "the flow ends as if the commands had been stored, and the caller finds none"
         },
-        "publishes": [
-          "env_config"
-        ],
+        "publishes": [],
         "terminal": false
       },
       "done": {
@@ -18013,16 +18176,13 @@
     "role": "play_test",
     "max_steps": 200,
     "context_tier": "flow_directive",
-    "returns": {
-      "goals_confirmed": {
-        "type": "list",
-        "from": "context.survey_verified",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
       },
-      "goals_not_confirmed": {
-        "type": "list",
-        "from": "context.survey_findings",
-        "optional": true
+      "unconfirmed": {
+        "returns": []
       }
     },
     "projections": {
@@ -19083,20 +19243,22 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "batch_manifest": {
-        "type": "dict",
-        "from": "context.batch_manifest",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the mission was not there"
+        }
       }
     },
     "projections": {},
@@ -19820,20 +19982,22 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "batch_manifest": {
-        "type": "dict",
-        "from": "context.batch_manifest",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the mission was not there"
+        }
       }
     },
     "projections": {},
@@ -20479,20 +20643,22 @@
     "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "batch_manifest": {
-        "type": "dict",
-        "from": "context.batch_manifest",
-        "optional": true
-      },
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the mission was not there"
+        }
       }
     },
     "projections": {},
@@ -21364,8 +21530,20 @@
     "returns": {
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "the mission was not there"
+        }
       }
     },
     "projections": {},
@@ -21516,11 +21694,25 @@
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
+      },
+      "unresolved": {
+        "returns": []
       }
     },
     "projections": {
@@ -23241,11 +23433,25 @@
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
+      },
+      "unresolved": {
+        "returns": []
       }
     },
     "projections": {
@@ -24966,11 +25172,25 @@
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
+      },
+      "unresolved": {
+        "returns": []
       }
     },
     "projections": {
@@ -26691,11 +26911,22 @@
     "description": "Curator pipeline controller. Bootstraps the fig-review and\ncuration goals from the databank, sweeps both worklists, and\ncompletes when the deterministic curation gate passes and the\ncorpus dataset is built.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
       }
     },
     "projections": {},
@@ -27199,13 +27430,26 @@
     "returns": {
       "pending_curation": {
         "type": "list",
-        "from": "context.pending_curation",
-        "optional": true
+        "from": "context.pending_curation"
       },
       "gate_failure_reason": {
         "type": "string",
-        "from": "context.gate_failure_reason",
-        "optional": true
+        "from": "context.gate_failure_reason"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "pending_curation"
+        ]
+      },
+      "rejected": {
+        "returns": [
+          "pending_curation"
+        ],
+        "may_return": {
+          "gate_failure_reason": "papers are pending"
+        }
       }
     },
     "projections": {},
@@ -27315,8 +27559,19 @@
     "returns": {
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [
+          "directive_report"
+        ]
       }
     },
     "projections": {},
@@ -27485,8 +27740,20 @@
     "returns": {
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [],
+        "may_return": {
+          "directive_report": "no paper was claimed"
+        }
       }
     },
     "projections": {},
@@ -27590,11 +27857,22 @@
     "description": "Extractor pipeline controller. Bootstraps the corpus extraction\ngoal from the databank, sweeps pending OA PDFs through the\nPaddleOCR-VL toolchain in batches, and completes when the\ndeterministic extraction gate passes.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
       }
     },
     "projections": {},
@@ -27999,8 +28277,19 @@
     "returns": {
       "pending_extractions": {
         "type": "list",
-        "from": "context.pending_extractions",
-        "optional": true
+        "from": "context.pending_extractions"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "pending_extractions"
+        ]
+      },
+      "rejected": {
+        "returns": [
+          "pending_extractions"
+        ]
       }
     },
     "projections": {},
@@ -28082,8 +28371,19 @@
     "returns": {
       "directive_report": {
         "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.directive_report"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "directive_report"
+        ]
+      },
+      "failed": {
+        "returns": [
+          "directive_report"
+        ]
       }
     },
     "projections": {},
@@ -28187,11 +28487,19 @@
     "description": "Ops pipeline controller. Derives one task goal from the objective,\nthen drives run_session work cycles (which derive the grounded\ndefinition-of-done) and judges completion against the done-checks\nuntil the task is complete.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
       }
     },
     "projections": {},
@@ -28465,11 +28773,13 @@
     "description": "One ops work cycle: accomplish-charter \u2192 run_session \u2192 completion\nchecks \u2192 judge \u2192 complete or loop-with-feedback.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "task_done": {
-        "type": "bool",
-        "from": "context.task_done",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
+      },
+      "in_progress": {
+        "returns": []
       }
     },
     "projections": {},
@@ -29784,13 +30094,19 @@
     "returns": {
       "biblio_summary": {
         "type": "dict",
-        "from": "context.biblio_summary",
-        "optional": true
+        "from": "context.biblio_summary"
       },
       "biblio_mine_summary": {
         "type": "dict",
-        "from": "context.biblio_mine_summary",
-        "optional": true
+        "from": "context.biblio_mine_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "biblio_summary",
+          "biblio_mine_summary"
+        ]
       }
     },
     "projections": {},
@@ -29888,8 +30204,15 @@
     "returns": {
       "catalog_summary": {
         "type": "dict",
-        "from": "context.catalog_summary",
-        "optional": true
+        "from": "context.catalog_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [],
+        "may_return": {
+          "catalog_summary": "no record was due"
+        }
       }
     },
     "projections": {},
@@ -30200,13 +30523,21 @@
     "returns": {
       "work_units": {
         "type": "int",
-        "from": "context.curate_drain_summary.work_units",
-        "optional": true
+        "from": "context.curate_drain_summary.work_units"
       },
       "curate_drain_summary": {
         "type": "dict",
-        "from": "context.curate_drain_summary",
-        "optional": true
+        "from": "context.curate_drain_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "curate_drain_summary"
+        ],
+        "may_return": {
+          "work_units": "the round stood down"
+        }
       }
     },
     "projections": {},
@@ -30281,8 +30612,15 @@
     "returns": {
       "discover_summary": {
         "type": "dict",
-        "from": "context.discover_summary",
-        "optional": true
+        "from": "context.discover_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [],
+        "may_return": {
+          "discover_summary": "no round was due"
+        }
       }
     },
     "projections": {},
@@ -30482,13 +30820,14 @@
     "returns": {
       "discovery_stats": {
         "type": "dict",
-        "from": "context.discovery_stats",
-        "optional": true
-      },
-      "directive_report": {
-        "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
+        "from": "context.discovery_stats"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "discovery_stats"
+        ]
       }
     },
     "projections": {},
@@ -30761,13 +31100,21 @@
     "returns": {
       "work_units": {
         "type": "int",
-        "from": "context.figtext_summary.work_units",
-        "optional": true
+        "from": "context.figtext_summary.work_units"
       },
       "figtext_summary": {
         "type": "dict",
-        "from": "context.figtext_summary",
-        "optional": true
+        "from": "context.figtext_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "figtext_summary"
+        ],
+        "may_return": {
+          "work_units": "the round stood down"
+        }
       }
     },
     "projections": {},
@@ -30842,8 +31189,14 @@
     "returns": {
       "recover_summary": {
         "type": "dict",
-        "from": "context.recover_summary",
-        "optional": true
+        "from": "context.recover_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "recover_summary"
+        ]
       }
     },
     "projections": {},
@@ -30924,13 +31277,21 @@
     "returns": {
       "work_units": {
         "type": "int",
-        "from": "context.ocr_summary.work_units",
-        "optional": true
+        "from": "context.ocr_summary.work_units"
       },
       "ocr_summary": {
         "type": "dict",
-        "from": "context.ocr_summary",
-        "optional": true
+        "from": "context.ocr_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "ocr_summary"
+        ],
+        "may_return": {
+          "work_units": "the round stood down"
+        }
       }
     },
     "projections": {},
@@ -31005,8 +31366,14 @@
     "returns": {
       "ocr_loop_summary": {
         "type": "dict",
-        "from": "context.ocr_loop_summary",
-        "optional": true
+        "from": "context.ocr_loop_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "ocr_loop_summary"
+        ]
       }
     },
     "projections": {},
@@ -31081,8 +31448,14 @@
     "returns": {
       "oversize_cut_summary": {
         "type": "dict",
-        "from": "context.oversize_cut_summary",
-        "optional": true
+        "from": "context.oversize_cut_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "oversize_cut_summary"
+        ]
       }
     },
     "projections": {},
@@ -31143,11 +31516,10 @@
     "description": "Decompose the mission's research abstract into aspects with seed\nqueries and coverage targets (mission.research_plan), then derive\nper-aspect discovery goals plus one corpus catalog goal.",
     "max_steps": 200,
     "context_tier": "mission_objective",
-    "returns": {
-      "plan_parsed": {
-        "type": "bool",
-        "from": "context.plan_parsed",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "success": {
+        "returns": []
       }
     },
     "projections": {},
@@ -31368,13 +31740,21 @@
     "returns": {
       "work_units": {
         "type": "int",
-        "from": "context.repack_drain_summary.work_units",
-        "optional": true
+        "from": "context.repack_drain_summary.work_units"
       },
       "repack_drain_summary": {
         "type": "dict",
-        "from": "context.repack_drain_summary",
-        "optional": true
+        "from": "context.repack_drain_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "repack_drain_summary"
+        ],
+        "may_return": {
+          "work_units": "the round stood down"
+        }
       }
     },
     "projections": {},
@@ -31435,11 +31815,25 @@
     "description": "Flat scraper controller: supervises milestones and the intake lanes\nevery cycle; completes through the research gate once every corpus\nmilestone is met and nothing is owed downstream.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
+      },
+      "blocked": {
+        "returns": []
+      },
+      "completed": {
+        "returns": []
+      },
+      "dispatched": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
+      },
+      "waiting": {
+        "returns": []
       }
     },
     "projections": {},
@@ -31830,20 +32224,21 @@
     "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
-      "verdict": {
-        "type": "string",
-        "from": "context.gate_results.verdict",
-        "optional": true
-      },
-      "blocking_issues": {
-        "type": "list",
-        "from": "context.gate_results.blocking_issues",
-        "optional": true
-      },
-      "stats": {
+      "gate_results": {
         "type": "dict",
-        "from": "context.gate_results.stats",
-        "optional": true
+        "from": "context.gate_results"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "gate_results"
+        ]
+      },
+      "rejected": {
+        "returns": [
+          "gate_results"
+        ]
       }
     },
     "projections": {},
@@ -32134,13 +32529,21 @@
     "returns": {
       "work_units": {
         "type": "int",
-        "from": "context.table_triage_summary.work_units",
-        "optional": true
+        "from": "context.table_triage_summary.work_units"
       },
       "table_triage_summary": {
         "type": "dict",
-        "from": "context.table_triage_summary",
-        "optional": true
+        "from": "context.table_triage_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "table_triage_summary"
+        ],
+        "may_return": {
+          "work_units": "the round stood down"
+        }
       }
     },
     "projections": {},
@@ -32221,13 +32624,21 @@
     "returns": {
       "work_units": {
         "type": "int",
-        "from": "context.translate_summary.work_units",
-        "optional": true
+        "from": "context.translate_summary.work_units"
       },
       "translate_summary": {
         "type": "dict",
-        "from": "context.translate_summary",
-        "optional": true
+        "from": "context.translate_summary"
+      }
+    },
+    "ends": {
+      "success": {
+        "returns": [
+          "translate_summary"
+        ],
+        "may_return": {
+          "work_units": "the round stood down"
+        }
       }
     },
     "projections": {},
@@ -32292,16 +32703,19 @@
     "description": "Round-driven controller for the synthetic-corpus template bank.\nEach round asks the text model(s) for placeholder templates in the\ncells with the largest deficits, gates them deterministically, and\nappends the survivors to the bank; loops until the bank is complete.",
     "max_steps": 200,
     "context_tier": "project_goal",
-    "returns": {
-      "final_status": {
-        "type": "string",
-        "from": "context.mission.status",
-        "optional": true
+    "returns": {},
+    "ends": {
+      "aborted": {
+        "returns": []
       },
-      "synth_summary": {
-        "type": "dict",
-        "from": "context.synth_summary",
-        "optional": true
+      "completed": {
+        "returns": []
+      },
+      "idle": {
+        "returns": []
+      },
+      "round_done": {
+        "returns": []
       }
     },
     "projections": {},

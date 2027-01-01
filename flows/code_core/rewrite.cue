@@ -37,7 +37,15 @@ rewrite: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed: {type: "list",   from: "context.files_changed", optional: true}
+		files_changed: {type: "list", from: "context.files_changed"}
+	}
+	ends: {
+		success: returns: ["files_changed"]
+		failed: {
+			may_return: {
+				files_changed: "no write was tried"
+			}
+		}
 	}
 
 

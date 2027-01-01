@@ -18,8 +18,8 @@ plan_research: #FlowDefinition & {
 		"""
 
 	context_tier: "mission_objective"
-	returns: {
-		plan_parsed: {type: "bool", from: "context.plan_parsed", optional: true}
+	ends: {
+		success: {}
 	}
 
 	input: {

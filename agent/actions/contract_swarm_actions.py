@@ -1694,7 +1694,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
         worker_max_tokens (default unset — each worker's output budget, and
         the gate's margin; unset, workers take the server's default, the
         window: fanout.worker_budget)
-    Publishes: directive_report, files_changed
+    Publishes: directive_report
 
     Per worker: the goal's (registry-enriched) description → one completion
     at the serial create flow's temperature → fence-strip → parse gate
@@ -1779,7 +1779,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"any_ok": False, "n_targets": 0},
             observations="Content batch: no missing data-file goals to generate",
-            context_updates={"files_changed": [], "directive_report": {}},
+            context_updates={"directive_report": {}},
         )
 
     prompts = {
@@ -1971,7 +1971,6 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
         result={"any_ok": bool(files_changed), "n_targets": len(targets)},
         observations=obs,
         context_updates={
-            "files_changed": files_changed,
             "directive_report": {
                 "flow": "create_content_batch",
                 "status": "success" if files_changed else "failed",

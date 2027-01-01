@@ -48,16 +48,24 @@ run_session: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		terminal_output:      {type: "string", from: "context.terminal_output",      optional: true}
-		// Why the terminal did not start: nothing was played, nothing to judge.
-		inference_session_id: {type: "string", from: "context.inference_session_id",  optional: true}
-		// The session's actual interactive launch command (captured by
-		// send_interaction; the close question names it as the command that
-		// starts the program again). Callers that re-run the
-		// program deterministically — the quality gate's finding probes —
-		// need this, NOT architecture.run_command, which may be the
-		// self-terminating startup-check variant (`printf "quit\n" | ...`).
-		launch_command: {type: "string", from: "context.launch_command", optional: true}
+		terminal_output: {type: "string", from: "context.terminal_output"}
+		inference_session_id: {type: "string", from: "context.inference_session_id"}
+		session_history: {type: "list", from: "context.session_history"}
+		launch_command: {type: "string", from: "context.launch_command"}
+	}
+	ends: {
+		success: {
+			returns: ["terminal_output", "inference_session_id", "session_history"]
+			may_return: {
+				launch_command: "the tester never started the program"
+			}
+		}
+		failed: {
+			returns: ["terminal_output", "inference_session_id", "session_history"]
+			may_return: {
+				launch_command: "the tester never started the program"
+			}
+		}
 	}
 
 	input: {

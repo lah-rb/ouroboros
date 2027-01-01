@@ -40,10 +40,25 @@ patch: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed:  {type: "list",   from: "context.files_changed",  optional: true}
-		edit_summary:   {type: "string", from: "context.edit_summary",   optional: true}
-		bail_reason:    {type: "string", from: "context.bail_reason",    optional: true}
-		needed_imports: {type: "list",   from: "context.needed_imports", optional: true}
+		files_changed: {type: "list", from: "context.files_changed"}
+		edit_summary: {type: "string", from: "context.edit_summary"}
+		needed_imports: {type: "list", from: "context.needed_imports"}
+		bail_reason: {type: "string", from: "context.bail_reason"}
+	}
+	ends: {
+		success: {
+			returns: ["files_changed", "edit_summary"]
+			may_return: {
+				needed_imports: "no symbol edit named an import"
+			}
+		}
+		bail: returns: ["files_changed", "edit_summary", "bail_reason"]
+		failed: {
+			may_return: {
+				files_changed: "the edit session did not start"
+				edit_summary: "the edit session did not start"
+			}
+		}
 	}
 
 	input: {

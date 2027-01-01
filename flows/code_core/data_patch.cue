@@ -29,21 +29,19 @@ data_patch: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed: {type: "list",   from: "context.files_changed", optional: true}
-		edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
-		// The hop's own keys, for callers that must not let this sub-flow's
-		// publish REPLACE their own accumulated keys — patch's cross-file
-		// walk already carries files_changed for the code files it edited,
-		// so its data hop publishes these and finalize_edit_session merges
-		// them in: data_files_changed (the file, when written) and data_edit
-		// (what the hop did to its file, typed: DataEdit in
-		// agent/actions/data_ops_actions.py, changed / no_change / not_done).
-		// Published by the steps under these same names (2026-11-18): as
-		// aliases of the two returns above they existed only under
-		// `_returns`, and a parent step only receives keys found in the
-		// sub-flow's CONTEXT, so the walk never received either one.
-		data_files_changed: {type: "list", from: "context.data_files_changed", optional: true}
-		data_edit:          {type: "dict", from: "context.data_edit",          optional: true}
+		files_changed: {type: "list", from: "context.files_changed"}
+		edit_summary: {type: "string", from: "context.edit_summary"}
+		data_files_changed: {type: "list", from: "context.data_files_changed"}
+		data_edit: {type: "dict", from: "context.data_edit"}
+	}
+	ends: {
+		success: returns: ["files_changed", "edit_summary", "data_files_changed", "data_edit"]
+		no_change: returns: ["data_edit"]
+		full_rewrite_requested: {
+			may_return: {
+				data_edit: "the file was not read as data"
+			}
+		}
 	}
 
 	input: {

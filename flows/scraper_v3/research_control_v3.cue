@@ -26,8 +26,13 @@ research_control_v3: #FlowDefinition & {
 		"""
 
 	context_tier: "project_goal"
-	returns: {
-		final_status: {type: "string", from: "context.mission.status", optional: true}
+	ends: {
+		aborted: {}
+		blocked: {}
+		completed: {}
+		dispatched: {}
+		idle: {}
+		waiting: {}
 	}
 
 	input: {

@@ -28,12 +28,13 @@ file_ops: #FlowDefinition & {
 
 	context_tier: "flow_directive"
 	returns: {
-		target_file:       {type: "string", from: "input.target_file_path"}
-		files_changed:     {type: "list",   from: "context.files_changed",       optional: true}
-		edit_summary:      {type: "string", from: "context.edit_summary",        optional: true}
-		validation:        {type: "dict",   from: "context.validation_results",  optional: true}
-		bail_reason:       {type: "string", from: "context.bail_reason",         optional: true}
-		directive_report:  {type: "dict",   from: "context.directive_report",    optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		success: returns: ["directive_report"]
+		diagnosed: returns: ["directive_report"]
+		bail: returns: ["directive_report"]
+		failed: returns: ["directive_report"]
 	}
 
 	projections: {

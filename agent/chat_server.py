@@ -317,7 +317,7 @@ def _answer_of(result: Any) -> str:
     """The answer a finished turn published, or ChatTurnFailed naming why
     there is none: the model's own error when the flow recorded one."""
     context = dict(getattr(result, "context", {}) or {})
-    answer = str(context.get("answer") or "").strip()
+    answer = str((getattr(result, "returns", None) or {}).get("answer") or "").strip()
     if getattr(result, "status", "") == "success" and answer:
         return answer
     error = str(context.get("inference_error") or "").strip()

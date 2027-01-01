@@ -1189,7 +1189,7 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
         stop_on_error: if true, stop on first non-zero exit code (default true)
         command_timeout: per-command timeout in seconds (default 30)
 
-    Publishes: terminal_output, exit_codes, all_passed
+    Publishes: terminal_output, all_passed
     """
     effects = step_input.effects
     conn_id = step_input.context.get("mcp_connection_id", "")
@@ -1205,7 +1205,6 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
             result={"command_sent": False},
             context_updates={
                 "terminal_output": "",
-                "exit_codes": [],
                 "all_passed": False,
             },
         )
@@ -1294,7 +1293,6 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
         context_updates={
             "mcp_session_id": session_id,
             "terminal_output": terminal_output,
-            "exit_codes": exit_codes,
             "all_passed": all_passed,
         },
     )

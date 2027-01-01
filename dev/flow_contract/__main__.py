@@ -225,14 +225,9 @@ def tables(out: Path, observed: list[str]) -> None:
     readings = pairing.readings(flows)
     for (declared, present), n in sorted(pairing.summary(readings).items()):
         say.append(f"  {declared}, there on {present}: {n}")
-    good = {"success", "completed", "diagnosed", "resolved"}
-    promised = pairing.promised_returns(flows)
-    ending_well = [e for e in promised.values() if good & e.keys()]
-    always = sum(all(e[s] for s in good & e.keys()) for e in ending_well)
-    failed = [e["failed"] for e in promised.values() if "failed" in e]
+    promised = [s for e in pairing.promised_returns(flows).values() for s in e.values()]
     say.append(
-        f"  returns there on every good ending: {always} of {len(ending_well)}; on "
-        f"every failed one: {sum(failed)} of {len(failed)}"
+        f"  values an ending brings: {len(promised)}, always there: {sum(promised)}"
     )
     _tsv(
         out / "inputs.tsv",
@@ -251,14 +246,11 @@ def tables(out: Path, observed: list[str]) -> None:
         f"  routing on no status at all: {sum(c.catch_all_only for c in calls)}",
         f"  whose child ends 'failed' itself, so a crash reads the same: "
         f"{sum(bool(c.crash_reads_as) for c in calls)}",
-        f"  taking keys the child does not return: "
-        f"{sum(bool(c.past_the_returns) for c in calls)}",
-        f"required returns some ending cannot meet: {statuses.unmet_returns(flows)}",
         "",
     ]
     _tsv(
         out / "subflow_calls.tsv",
-        ("flow", "step", "child", "child can end", "routed", "past the returns"),
+        ("flow", "step", "child", "child can end", "routed"),
         (
             (
                 c.flow,
@@ -266,7 +258,6 @@ def tables(out: Path, observed: list[str]) -> None:
                 c.child,
                 " ".join(sorted(c.can_end)),
                 " ".join(sorted(c.routed)),
-                " ".join(sorted(c.past_the_returns)),
             )
             for c in calls
         ),

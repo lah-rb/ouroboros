@@ -36,15 +36,18 @@ quality_gate: #FlowDefinition & {
 
 	context_tier: "mission_objective"
 	returns: {
-		verdict:         {type: "string", from: "context.quality_results.verdict", optional: true}
-		blocking_issues: {type: "list",   from: "context.quality_results.issues",  optional: true}
-		check_results:   {type: "dict",   from: "context.validation_results",      optional: true}
-		terminal_output: {type: "string", from: "context.terminal_output",         optional: true}
-		dep_coverage:    {type: "dict",   from: "context.dep_coverage_result",     optional: true}
-		// Why the gate failed, when it failed BEFORE producing findings. The
-		// mission-side harvester files this as a goal rather than completing
-		// on a failed gate (operator, 2026-08-10).
-		gate_failure_reason: {type: "string", from: "context.gate_failure_reason", optional: true}
+		quality_results: {type: "dict", from: "context.quality_results"}
+		gate_failure_reason: {type: "string", from: "context.gate_failure_reason"}
+	}
+	ends: {
+		success: returns: ["quality_results"]
+		rejected: {
+			may_return: {
+				quality_results: "the gate ended before its verdict"
+				gate_failure_reason: "the findings say it"
+			}
+		}
+		blocked: returns: ["gate_failure_reason"]
 	}
 
 	projections: {
@@ -294,7 +297,6 @@ quality_gate: #FlowDefinition & {
 			// quality_results, so the mission-side harvester sees no findings.
 			// Undeclared, it is filtered out and the harvester can only file a
 			// generic "the gate failed" goal instead of naming the missing deps.
-			publishes: ["dep_coverage_result"]
 			may_publish: {
 				gate_failure_reason: "every dependency is declared"
 			}
@@ -344,16 +346,9 @@ quality_gate: #FlowDefinition & {
 					// Nothing ran: there is no output for the verdict to judge.
 					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "no_terminal", cause: "no_terminal"},
 					// If startup fails, skip UX verification — no point exploring broken code
-					// all_passed comes from the sub-flow's context (execute_commands_batch publishes it)
-					// Gate on result.status only — the proven action:flow propagation
-					// path (used across file_ops/design_and_plan). The previous gate also
-					// required result.all_passed, but run_commands surfaces all_passed via
-					// its `returns` block, which the runtime buries under result["_returns"]
-					// (unreadable by _DotDict's underscore rule) and which the publish-
-					// extraction can't lift out either — so the AND was permanently false
-					// and the entire UX phase never ran. status=='success' means the startup
-					// command completed; if the program runs-but-crashes the explorer simply
-					// reports the crash (a valid quality finding). Robust, no _returns.
+					// status == 'success' says the startup command completed; if the
+					// program runs but crashes the explorer simply reports the crash (a
+					// valid quality finding).
 					{condition: "result.status == 'success'", transition: "check_boot_liveness"},
 					{condition: "true", transition: "summarize"},
 				]

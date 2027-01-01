@@ -68,6 +68,15 @@ class Model(AdmissionScript):
         )
 
 
+_GATE_GIVES = [
+    "polish_findings",
+    "triaged_findings",
+    "terminal_output",
+    "experience_summary",
+    "triage_failure",
+]
+
+
 def _stub_polish_gate(real: FlowDefinition) -> FlowDefinition:
     return FlowDefinition.model_validate(
         {
@@ -76,9 +85,9 @@ def _stub_polish_gate(real: FlowDefinition) -> FlowDefinition:
             "description": "a stub",
             "input": real.input.model_dump(),
             "returns": {
-                k: {"type": "string", "from": f"context.{k}", "optional": True}
-                for k in ("polish_findings", "triaged_findings", "terminal_output")
+                k: {"type": "string", "from": f"context.{k}"} for k in _GATE_GIVES
             },
+            "ends": {"success": {"returns": _GATE_GIVES}},
             "steps": {
                 "run": {
                     "action": "run_polish",
@@ -86,13 +95,7 @@ def _stub_polish_gate(real: FlowDefinition) -> FlowDefinition:
                         "type": "rule",
                         "rules": [{"condition": "true", "transition": "end"}],
                     },
-                    "publishes": [
-                        "polish_findings",
-                        "triaged_findings",
-                        "terminal_output",
-                        "experience_summary",
-                        "triage_failure",
-                    ],
+                    "publishes": _GATE_GIVES,
                 },
                 "end": {"action": "noop", "terminal": True, "status": "success"},
             },

@@ -35,8 +35,8 @@ replan: #FlowDefinition & {
 		"""
 
 	context_tier: "mission_objective"
-	returns: {
-		goals_derived: {type: "bool", from: "context.goals_derived", optional: true}
+	ends: {
+		success: {}
 	}
 
 	input: {

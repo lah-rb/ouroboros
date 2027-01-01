@@ -587,26 +587,8 @@ async def execute_flow(
                     step_def.status,
                 )
 
-                # Assemble structured returns from the flow's declaration
-                structured_returns = assemble_returns(
-                    flow_def,
-                    execution.accumulator,
-                    inputs,
-                )
-
-                # Merge structured returns into result dict
-                result = dict(step_output.result)
-                if structured_returns:
-                    result["_returns"] = structured_returns
-
-                return FlowResult(
-                    status=step_def.status,
-                    failure=_cause_of_ending(flow_def, step_name, execution),
-                    result=result,
-                    context=execution.accumulator,
-                    steps_executed=execution.steps_executed,
-                    observations=execution.observations,
-                    projection_ms=projection_ms,
+                return _ended(
+                    flow_def, step_name, step_output, execution, projection_ms
                 )
 
             # Check for tail-call step (non-terminal step with tail_call block)
@@ -639,15 +621,8 @@ async def execute_flow(
                     step_name,
                     tail_flow_display,
                 )
-                return FlowResult(
-                    status=step_def.status,
-                    failure=_cause_of_ending(flow_def, step_name, execution),
-                    result=step_output.result,
-                    context=execution.accumulator,
-                    steps_executed=execution.steps_executed,
-                    observations=execution.observations,
-                    projection_ms=projection_ms,
-                    tail_call=step_def.tail_call,
+                return _ended(
+                    flow_def, step_name, step_output, execution, projection_ms
                 )
 
             # Resolve the next transition. Dispatch rule:
@@ -795,6 +770,29 @@ async def execute_flow(
     if (watch := _step_watch.get()) is not None:
         watch.broke(flow_def, execution.current_step, error)
     raise error
+
+
+def _ended(
+    flow_def: FlowDefinition,
+    step_name: str,
+    step_output: StepOutput,
+    execution: FlowExecution,
+    projection_ms: float,
+) -> FlowResult:
+    """The result of a flow that ends at this step."""
+    step_def = flow_def.steps[step_name]
+    status = str(step_def.status)
+    return FlowResult(
+        status=status,
+        returns=assemble_returns(flow_def, status, execution.accumulator),
+        failure=_cause_of_ending(flow_def, step_name, execution),
+        result=step_output.result,
+        context=execution.accumulator,
+        steps_executed=execution.steps_executed,
+        observations=execution.observations,
+        tail_call=step_def.tail_call,
+        projection_ms=projection_ms,
+    )
 
 
 def _cause_of_ending(
@@ -979,16 +977,11 @@ async def _execute_subflow_action(
             )
         )
 
-    # Extract published context keys from sub-flow result
-    context_updates: dict[str, Any] = {}
-    for key in (*step_def.publishes, *step_def.may_publish):
-        if key in sub_result.context:
-            context_updates[key] = sub_result.context[key]
-        elif key in sub_result.result:
-            context_updates[key] = sub_result.result[key]
+    brought = sub_result.returns
+    context_updates = {k: brought[k] for k in step_def.output_keys() if k in brought}
 
     return StepOutput(
-        result={**sub_result.result, "status": sub_result.status},
+        result={"status": sub_result.status},
         failure=sub_result.failure,
         observations=f"Sub-flow {target_flow_name}: {sub_result.status} "
         f"({len(sub_result.steps_executed)} steps)",
@@ -1070,15 +1063,11 @@ async def _execute_parallel_action(
                 flow_registry=flow_registry,
                 max_steps=branch_def.max_steps,
             )
-            status, result, context = (
-                sub_result.status,
-                dict(sub_result.result or {}),
-                dict(sub_result.context or {}),
-            )
+            status, brought = sub_result.status, sub_result.returns
         except Exception as e:  # branch boundary — never sinks siblings
             logger.warning("parallel branch %s failed: %s", branch.flow, e)
             _absorb(e)
-            status, result, context = "failed", {"error": str(e)[:300]}, {}
+            status, brought = FAILED_STATUS, {"error": str(e)[:300]}
         if _can_trace:
             await effects.emit_trace(
                 FlowReturn(
@@ -1093,8 +1082,7 @@ async def _execute_parallel_action(
         return {
             "flow": branch.flow,
             "status": status,
-            "result": result,
-            "context": context,
+            "returns": brought,
         }
 
     sem = asyncio.Semaphore(max(1, int(step_def.max_parallel or 1)))
@@ -1109,21 +1097,21 @@ async def _execute_parallel_action(
     # Namespace each branch's published surface for the parent: later steps
     # (and 'publishes') reach them as '<flow>_result'.
     context_updates: dict[str, Any] = {
-        f"{s['flow']}_result": {**s["result"], "_status": s["status"]} for s in slots
+        f"{s['flow']}_result": {**s["returns"], "_status": s["status"]} for s in slots
     }
     for key in step_def.publishes:
         if key in context_updates:
             continue
-        # A published key found in exactly one branch's terminal context
-        # passes through under its own name (the single-owner convenience).
-        owners = [s for s in slots if key in s["context"]]
+        # A published key exactly one branch returned passes through under its
+        # own name (the single-owner convenience).
+        owners = [s for s in slots if key in s["returns"]]
         if len(owners) == 1:
-            context_updates[key] = owners[0]["context"][key]
+            context_updates[key] = owners[0]["returns"][key]
 
     return StepOutput(
         result={
             "branches": [
-                {k: s[k] for k in ("flow", "status", "result")} for s in slots
+                {k: s[k] for k in ("flow", "status", "returns")} for s in slots
             ],
             "failed": failed,
         },

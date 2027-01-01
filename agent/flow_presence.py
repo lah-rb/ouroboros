@@ -347,23 +347,27 @@ class Presence:
         none: frozenset[str] = frozenset()
         raised = Keys().with_key("status", FAILED_STATUS).with_key("failed", True)
         out = [Way(none, none, failed=True, result=raised.with_key("failure"))]
-        for _, status, _, sure, some, result in self.flow(step["flow"]).ends:
+        for status, (sure, some) in self.brings(step["flow"]).items():
             failed = status == FAILED_STATUS
-            held = sure | result.must
-            maybe = some | result.may
-            gives = (listed | may) & held
-            if not failed:
-                gives |= listed
-            seen = Keys().with_key("status", status).merged(result.without("status"))
+            gives = (listed | may) & sure if failed else listed | (may & sure)
+            seen = Keys().with_key("status", status)
             if failed:
                 seen = seen.with_key("failed", True).with_key("failure")
-            possible = maybe | gives if not result.opaque else listed | may
             out.append(
-                Way(
-                    gives, gives | (listed | may) & possible, failed=failed, result=seen
-                )
+                Way(gives, gives | (listed | may) & some, failed=failed, result=seen)
             )
         return list(dict.fromkeys(out))
+
+    def brings(self, flow: str) -> dict[str, tuple[frozenset[str], frozenset[str]]]:
+        """For each status the flow ends with: what it returns, and that with
+        what it may return (flow.cue #Ending)."""
+        ends = self.flows[flow].get("ends") or {}
+        found = {}
+        for _, status, *_ in self.flow(flow).ends:
+            ending = ends.get(status) or {}
+            sure = frozenset(ending.get("returns") or [])
+            found[status] = (sure, sure | frozenset(ending.get("may_return") or {}))
+        return found
 
     # ── what is declared and not so ──────────────────────────────────
 
@@ -372,12 +376,8 @@ class Presence:
         every return on which the step did not fail."""
         if step["action"] == "flow":
             return [
-                (
-                    f"{step['flow']}.{end}",
-                    frozenset(sure | result.must),
-                    not result.opaque,
-                )
-                for end, status, _, sure, _, result in self.flow(step["flow"]).ends
+                (f"{step['flow']} ({status})", sure, True)
+                for status, (sure, _) in self.brings(step["flow"]).items()
                 if status != FAILED_STATUS
             ]
         if step["action"] in RUNTIME_ACTIONS:
@@ -479,17 +479,52 @@ class Presence:
 
         return shown(reach.clean.get(name, held).sure), shown(held.sure)
 
-    def lost_returns(self, flow: str) -> Iterator[tuple[str, str]]:
-        """(end, field) for every required return an end of the flow lacks."""
+    def ending_faults(self, flow: str) -> Iterator[tuple[str, str, str]]:
+        """(step, check, message) where the flow's ``ends`` and the paths to its
+        endings disagree."""
         returns = self.flows[flow].get("returns") or {}
-        lost = {}
-        for end, _, _, sure, _, _ in self.flow(flow).ends:
-            for name, spec in returns.items():
-                space, _, path = spec["from"].partition(".")
-                key = path.split(".")[0]
-                if space == "context" and not spec.get("optional") and key not in sure:
-                    lost[end, name] = None
-        yield from lost
+        ends = self.flows[flow].get("ends") or {}
+        ways: dict[str, list[tuple[str, frozenset[str], frozenset[str]]]] = {}
+        for end, status, _, sure, some, _ in self.flow(flow).ends:
+            ways.setdefault(status, []).append((end, sure, some))
+        for status in ways:
+            if status not in ends and status != FAILED_STATUS:
+                yield ways[status][0][0], "ending_undeclared", (
+                    f"ends '{status}', which the flow's `ends` does not list"
+                )
+        named = set()
+        for status, ending in ends.items():
+            always, maybe = ending.get("returns") or [], ending.get("may_return") or {}
+            named |= {*always, *maybe}
+            if status not in ways:
+                yield "", "ending_unused", f"no step ends the flow '{status}'"
+            for name in (*always, *maybe):
+                if name not in returns:
+                    yield "", "return_undeclared", (
+                        f"the ending '{status}' brings '{name}', which `returns` "
+                        f"does not define"
+                    )
+                    continue
+                key, _, within = returns[name]["from"].split(".", 1)[1].partition(".")
+                here = ways.get(status, [])
+                lack = sorted({end for end, sure, _ in here if key not in sure})
+                if name in always and lack:
+                    yield lack[0], "return_unproved", (
+                        f"the ending '{status}' returns '{name}', and it has no "
+                        f"value on every path that ends here, so the flow would "
+                        f"fail at its end"
+                    )
+                elif name in maybe and here and not lack and not within:
+                    yield here[0][0], "return_always_there", (
+                        f"may_return '{name}' for '{status}', which every path has: "
+                        f"list it in returns"
+                    )
+                elif name in maybe and not any(key in some for *_, some in here):
+                    yield "", "return_never_there", (
+                        f"may_return '{name}' for '{status}', which no path has"
+                    )
+        for name in sorted(returns.keys() - named):
+            yield "", "return_unlisted", f"no ending brings the return '{name}'"
 
     def gap(self, flow: str, name: str, key: str) -> list[str]:
         """A path to the step on which nothing failed and ``key`` is not there."""

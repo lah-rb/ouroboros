@@ -52,9 +52,9 @@ survey: #FlowDefinition & {
 		"""
 
 	context_tier: "flow_directive"
-	returns: {
-		goals_confirmed:     {type: "list", from: "context.survey_verified", optional: true}
-		goals_not_confirmed: {type: "list", from: "context.survey_findings", optional: true}
+	ends: {
+		success: {}
+		unconfirmed: {}
 	}
 
 	projections: {

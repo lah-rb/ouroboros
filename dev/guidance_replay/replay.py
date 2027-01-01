@@ -441,7 +441,7 @@ async def dispatch(effects: LocalEffects, goal_id: str, after: str) -> dict:
     controller = flows[CONTROLLER]
     handed = _resolve_tail_call(
         FlowResult(
-            status="success",
+            status=str(controller.steps[DISPATCH_STEP].status),
             context={
                 "mission_id": mission.id,
                 "mission": mission,
@@ -450,7 +450,6 @@ async def dispatch(effects: LocalEffects, goal_id: str, after: str) -> dict:
             tail_call=controller.steps[DISPATCH_STEP].tail_call,
         ),
         controller,
-        {},
         flows,
     )
     assert isinstance(handed, FlowTailCall)
@@ -467,7 +466,7 @@ async def dispatch(effects: LocalEffects, goal_id: str, after: str) -> dict:
         )
     except (FlowRuntimeError, EmptyMenuError) as e:
         return {**left, "crash": str(e), "report": None, "context": {}}
-    back = _resolve_tail_call(done, flow, inputs, flows)
+    back = _resolve_tail_call(done, flow, flows)
     assert isinstance(back, FlowTailCall)
     report = (back.inputs.get("last_result") or {}).get("directive_report")
     return {**left, "report": report, "context": done.context}

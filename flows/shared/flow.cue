@@ -168,39 +168,41 @@ import "list"
 
 // ── Flow Returns ────────────────────────────────────────────────────
 //
-// Structured data a flow produces at termination. Replaces the
-// result_formatter + result_keys mechanism with typed declarations.
-//
-// At terminal steps, the runtime:
-//   1. Reads the flow's returns declaration
-//   2. Resolves each field's `from` path against the accumulator
-//   3. Validates required fields are present
-//   4. Packages as a structured dict
-//   5. Passes to the tail-call as `last_result` (replacing formatted strings)
-//
-// The director's prompt template formats the structured dict for display.
-// CUE checks only that `from` starts with input. or context. A required
-// field that resolves to None fails the flow at its end
-// (agent/loader.py assemble_returns, MissingReturnError), on a failed
-// ending as on a good one: a field only the good ending produces is
-// `optional: true`. flow_lint refuses a required field that some path to an
-// ending does not publish.
+// What a flow hands back: to the step that ran it, which takes nothing else
+// of it, and to a tail call's target as `last_result`. `returns` says what
+// each value is and where it stands in the flow's context; `ends` says, for
+// each status the flow ends with, which of them it brings.
 //
 // Usage:
 //
 //   returns: {
-//       target_file:  {type: "string", from: "input.target_file_path"}
-//       files_changed:{type: "list",   from: "context.files_changed", optional: true}
+//       files_changed: {type: "list",   from: "context.files_changed"}
+//       bail_reason:   {type: "string", from: "context.bail_reason"}
+//   }
+//   ends: {
+//       success: {
+//           returns: ["files_changed"]
+//           may_return: bail_reason: "the edit was made"
+//       }
+//       bail: returns: ["bail_reason"]
 //   }
 
 #ReturnField: {
-	type:     "string" | "list" | "dict" | "bool" | "int"
-	from:     string & =~"^(input|context)\\."  // Resolution path
-	optional: bool | *false
+	type: "string" | "list" | "dict" | "bool" | "int"
+	from: string & =~"^context\\."
 }
 
 #FlowReturns: {
 	[string]: #ReturnField
+}
+
+// What one ending brings. A flow that ends there without a value it lists in
+// `returns` fails (agent/loader.py assemble_returns, MissingReturnError), and
+// flow_lint finds the path. `may_return` has the ones that may be absent, each
+// with what its absence means, as in a step's `may_publish`.
+#Ending: {
+	returns: [...string] | *[]
+	may_return?: {[string]: string & !=""}
 }
 
 // ── Tail Call ───────────────────────────────────────────────────────
@@ -553,7 +555,7 @@ import "list"
 	// ── Context Contract ────────────────────────────────────────
 	//
 	// context_tier: What level of downward context this flow operates at.
-	// returns: Structured data produced at termination.
+	// returns, ends: What it hands back, for each way it ends.
 	// projections: Typed read models materialized from MissionState.
 	//
 	// Together these form the flow's contract: what it receives, what
@@ -561,6 +563,10 @@ import "list"
 
 	context_tier: #ContextTier
 	returns:      #FlowReturns
+
+	// Every status the flow ends with. "failed" is listed only where it brings
+	// something; its cause needs no return (Failure, agent/models.py).
+	ends: {[string]: #Ending}
 
 	// Projections this flow consumes from persistence state.
 	// Each key becomes a flow input, built by execute_flow before the first

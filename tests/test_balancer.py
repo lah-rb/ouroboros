@@ -351,10 +351,8 @@ async def _recorded_units(monkeypatch, drain: str, flow_def, summary: dict) -> f
     context = {k: dict(summary) for k in keys}
 
     async def runtime(**kw):
-        returns = assemble_returns(kw["flow_def"], context, kw["inputs"])
-        return FlowResult(
-            status="success", result={"_returns": returns}, context=context
-        )
+        returns = assemble_returns(kw["flow_def"], "success", context)
+        return FlowResult(status="success", returns=returns, context=context)
 
     monkeypatch.setattr("agent.runtime.execute_flow", runtime)
     lane = Lane(name=drain, flow=flow_def.flow, resource="r")
@@ -370,7 +368,7 @@ def test_a_balanced_drain_returns_its_summarys_work_units(drain):
     flow_def = _drain_flows()[drain]
     (summary_key,) = [k for k in flow_def.returns if k != flow_facts.WORK_UNITS]
     assert flow_def.returns[flow_facts.WORK_UNITS] == {
-        "type": "int", "from": f"context.{summary_key}.work_units", "optional": True,
+        "type": "int", "from": f"context.{summary_key}.work_units",
     }  # fmt: skip
 
 
@@ -445,6 +443,7 @@ def test_a_balanced_lane_without_the_work_units_return_does_not_load():
     base = _drain_flows()["figtext"].model_dump()
     no_return = copy.deepcopy(base)
     del no_return["returns"][flow_facts.WORK_UNITS]
+    del no_return["ends"]["success"]["may_return"][flow_facts.WORK_UNITS]
     with pytest.raises(ValueError, match="balanced but it declares no 'work_units'"):
         FlowDefinition.model_validate(no_return)
     not_balanced = copy.deepcopy(base)

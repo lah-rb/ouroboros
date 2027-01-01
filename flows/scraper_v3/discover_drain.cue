@@ -29,7 +29,14 @@ discover_drain: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		discover_summary: {type: "dict", from: "context.discover_summary", optional: true}
+		discover_summary: {type: "dict", from: "context.discover_summary"}
+	}
+	ends: {
+		success: {
+			may_return: {
+				discover_summary: "no round was due"
+			}
+		}
 	}
 
 	input: {

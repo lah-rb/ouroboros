@@ -23,15 +23,11 @@ project_ops: #FlowDefinition & {
 
 	context_tier: "flow_directive"
 	returns: {
-		// `setup_complete` was declared here reading `context.setup_result`,
-		// whose only publisher was the deleted `run_setup_commands` step (see
-		// the removal note below). It could therefore never be present.
-		// Removed 2026-07-30 rather than wired,
-		// because installs are handled by collect_installs → run_installs and
-		// there is nothing left for it to mean here.
-		files_changed:     {type: "list", from: "context.files_changed",      optional: true}
-		env_detected:      {type: "bool", from: "context.env_config",         optional: true}
-		directive_report:  {type: "dict", from: "context.directive_report",   optional: true}
+		directive_report: {type: "dict", from: "context.directive_report"}
+	}
+	ends: {
+		success: returns: ["directive_report"]
+		failed: returns: ["directive_report"]
 	}
 
 	projections: {
@@ -380,7 +376,7 @@ project_ops: #FlowDefinition & {
 				rules: [
 					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "escalate_env", cause: "no_terminal"},
 					// all_passed lives in context (via publishes), not in
-					// result (sub-flow returns nest under result._returns).
+					// result (which has the sub-flow's status alone).
 					{condition: "context.get('all_passed') == true", transition: "verify_env"},
 					{condition: "true", transition: "escalate_env"},
 				]

@@ -234,7 +234,16 @@ async def fill(step_input):
     return StepOutput(context_updates={"depth": 1, "soil": 2})
 
 
-CHILD = _flow({"act": _step("fill", **DIG, **END)}, name="hole")
+def _brings(*names, **ends) -> dict:
+    """A flow's ``returns`` and ``ends``, each value under its own name."""
+    return {"returns": {n: {"from": f"context.{n}"} for n in names}, "ends": ends}
+
+
+CHILD = _flow(
+    {"act": _step("fill", **DIG, **END)},
+    name="hole",
+    **_brings("depth", "soil", success={"returns": ["depth"]}),
+)
 
 
 @pytest.mark.parametrize(
@@ -278,9 +287,43 @@ def test_a_call_hands_every_input_the_flow_requires(value, lost):
     assert _calls(value) == ([("hole", "site")] if lost else [])
 
 
-def test_a_required_return_has_a_value_at_every_end():
-    returns = {"soil": {"from": "context.soil"}, "depth": {"from": "context.depth"}}
-    flow = _flow({"act": _step("dig", **DIG, **END)}, returns=returns)
-    lost = set(Presence({"yard": flow}, ACTIONS).lost_returns("yard"))
-    # The flow's end asks for them after a failure too.
-    assert lost == {("act", "soil"), ("act", "depth")}
+@pytest.mark.parametrize(
+    "ends, faults",
+    [
+        # The flow's end asks for them after a failure too.
+        ({"success": {"returns": ["soil"]}}, {"return_unproved"}),
+        ({"success": {"may_return": {"soil": "it broke"}}}, set()),
+        ({"success": {"may_return": {"clay": "it broke"}}}, {"return_never_there"}),
+        ({"success": {"may_return": {"depth": "it broke"}}}, set()),
+        ({"success": {"returns": ["site"]}}, set()),
+        ({"success": {"may_return": {"site": "-"}}}, {"return_always_there"}),
+        ({}, {"ending_undeclared"}),
+        ({"success": {}, "lost": {}}, {"ending_unused"}),
+        ({"success": {"returns": ["rock"]}}, {"return_undeclared"}),
+    ],
+)
+def test_an_ending_brings_what_the_paths_to_it_have(ends, faults):
+    named = {
+        n
+        for e in ends.values()
+        for n in (*e.get("returns", []), *e.get("may_return", {}))
+    }
+    flow = _flow(
+        {"act": _step("dig", **DIG, **END)},
+        given=["site"],
+        **_brings(*(named - {"rock"}), **ends),
+    )
+    found = Presence({"yard": flow}, ACTIONS).ending_faults("yard")
+    assert {check for _, check, _ in found} == faults
+
+
+def test_a_return_no_ending_brings_is_one_nobody_gets():
+    flow = _flow({"act": _step("dig", **DIG, **END)}, **_brings("depth", success={}))
+    found = list(Presence({"yard": flow}, ACTIONS).ending_faults("yard"))
+    assert [check for _, check, _ in found] == ["return_unlisted"]
+
+
+def test_a_failed_ending_needs_no_mention():
+    stop = {**_step("dig", **DIG), "terminal": True, "status": "failed"}
+    flow = _flow({"act": stop})
+    assert list(Presence({"yard": flow}, ACTIONS).ending_faults("yard")) == []

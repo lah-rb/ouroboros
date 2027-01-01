@@ -21,9 +21,11 @@ research_gate: #FlowDefinition & {
 
 	context_tier: "mission_objective"
 	returns: {
-		verdict:         {type: "string", from: "context.gate_results.verdict", optional: true}
-		blocking_issues: {type: "list", from: "context.gate_results.blocking_issues", optional: true}
-		stats:           {type: "dict", from: "context.gate_results.stats", optional: true}
+		gate_results: {type: "dict", from: "context.gate_results"}
+	}
+	ends: {
+		success: returns: ["gate_results"]
+		rejected: returns: ["gate_results"]
 	}
 
 	input: {
