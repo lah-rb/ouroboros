@@ -267,7 +267,7 @@ operations to the mission as it stands then, and saves once. A step that raises 
 | rule | kind of statement |
 |---|---|
 | every declared path exists in the records | proof |
-| the scan of the action is inside the declaration, and the declaration inside the scan | proof, up to the 0.6 % the scan misses; a field name computed at run time, and a read the review finds false, need a listed exception |
+| the scan of the action is inside the declaration, and the declaration inside the scan | proof, up to what the scan misses (1 of 1,583 accesses since S3); a read the review finds false needs a listed exception |
 | every field read has a writer in the flow set, or is set at creation | proof of existence, not of order |
 | every field written has a reader | finding; 13 candidates then, listed in section 5, S3; kept by `tests/test_stored_fields_have_readers.py` |
 | a field with two or more writing functions names its ruling | proof that a ruling is stated, not that it is right |
@@ -780,7 +780,9 @@ Exit: no ending without a status, no caller without a rule for `failed`. Removes
 - The declarations of all 131 units stand in one generated file, `flows/shared/mission_units.cue` (`ouroboros.py
   mission-table --write`), also those of an action one step uses; CUE shows them on each step. A write says what it does
   to the field. The scan moved to `agent/mission_scan.py` and `agent/mission_table.py`; it now follows a name taken from a
-  rule table or a param, so no exception for a computed name is left, and six units have a correction with its reason.
+  rule table or a param, so no exception for a computed name is left, and five units have a correction with its reason.
+  Held against what ran under smoke and 370 test files, it misses 1 of 1,583 accesses (24 of 1,608 before): a finding
+  the step has just made itself.
 - A step's own `$ref` into the mission is its declaration: the path is in the flow already. One to a field that does not
   exist is refused.
 - `mission_fields.cue` has the 53 rulings, the three counters that only `GOAL_MARKS.md` named, six more counters the scan

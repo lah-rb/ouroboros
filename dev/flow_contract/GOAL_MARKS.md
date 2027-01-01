@@ -172,7 +172,8 @@ and r107 repaired bounds that were kept where something else cleared them.
 
 **Settled, 2026-12-31** ("I will defer to your judgement here since you are closer to the whole of the code"): each
 counter declares `cleared_by`, and the operation that is the trigger does the clearing (`PLAN.md` section 2.4). The
-values below are **accepted by the coordinator** under that word (2026-12-31), the two choices and the later booking of
+values stand in `flows/shared/mission_fields.cue` since S3, where the linter holds the writers to them; those below are
+**accepted by the coordinator** under that word (2026-12-31), the two choices and the later booking of
 `escalation_count` included. "Certain" means the code does exactly this today. "A choice" means the code does something
 else, does nothing, or does it in a place the design does not keep.
 
