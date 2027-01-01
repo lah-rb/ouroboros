@@ -26,14 +26,13 @@ YAGNI violation today." So no stage builds a comparison with the last accepted f
 set of contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
 `FIELD_RULINGS.md` has a ruling for every shared field, before S3, and since 2026-12-31 every one has his answer. Open:
-what to do with test guidance (`GOAL_MARKS.md`; a replay that withholds it is waiting to run), and which of the
-reductions in `PLAN.md` section 4 he wants.
+what to do with test guidance (`GOAL_MARKS.md`; a replay that withholds it is waiting to run).
 
 **What clears a counter: answered (2026-12-31).** He had asked whether trigger spots calling something like
 `clear(id, trigger, why)` would be over-abstracting. The advice: each counter declares what clears it; the operation
 that is the trigger does the clearing; the linter refuses any other write that lowers one; no free-standing `clear`.
 "I will defer to your judgement here since you are closer to the whole of the code". The design is in `PLAN.md` section
-2.4, the proposed values in `GOAL_MARKS.md`.
+2.4, the values in `GOAL_MARKS.md`; the coordinator accepted them under that word, both choices included.
 
 **The Qwen polish run that was held: finished (2026-12-31).** "It is finished. If we want to do a follow up we will start
 from scratch." Nothing is converted or resumed.
@@ -43,7 +42,15 @@ a step of its own is the next place to go with this". It is part of S4, not buil
 
 **Machine time for the checks (2026-12-31).** "I would focus on the check we need to merge the seam work to mainline. That
 being said, if we can economize by running multiple checks over swarm configs or checking for reduction possibilities it
-would be appreciated." `PLAN.md` section 4 has the reductions, each proposed with its risk.
+would be appreciated." On the re-plan, the same evening:
+
+- Segments of a check may start from copies of the finished Qwen run's stored states: "yes".
+- "Lets go with the 25.5h version for confidence": the six checks stand as proposed, and the smallest set is not taken.
+- "Just to clarify when I say swarm, I just mean a model serving multiple questions in parallel. Nothing more. I have been
+  using the term for a while as the capability gets better, so I am sure the configs marked swarm are outdated. They are
+  worth updating, and checks on this rig would do well to run qwen 3.8 27b with dflash serving simultaneous requests." So
+  the rig's checks run several segments at once on the drafted config, with a limit on each reply; never an arm that
+  counts for the ladder.
 
 **Which fields are deleted: answered and done (2026-12-31).** He asked: "Can you prove that retest_count and
 attempts_archived are dead and qualifiy whether the death was replacement or rot? The other potential deletions should

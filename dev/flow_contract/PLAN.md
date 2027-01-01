@@ -31,7 +31,8 @@ approved in principle; none is optional.
 
 **What the operator wants next (2026-12-31).** "I would focus on the check we need to merge the seam work to mainline.
 That being said, if we can economize by running multiple checks over swarm configs or checking for reduction possibilities
-it would be appreciated." Section 4 is planned anew for that.
+it would be appreciated." Section 4 is planned anew for that, and ruled on the same evening: the six checks of its table
+stand, at 25.5 hours ("Lets go with the 25.5h version for confidence").
 
 ## 1. What was measured
 
@@ -298,8 +299,9 @@ judgement here since you are closer to the whole of the code".
 - There is no free-standing `clear(...)`. Callable from anywhere, it would keep today's fault, a count cleared in some
   ways of finishing a goal and forgotten in others, and only write it down.
 
-The proposed `cleared_by` of each is in `GOAL_MARKS.md`. The table and the lint rule come with S3, the clearing inside
-the operations with S6.
+The `cleared_by` of each is in `GOAL_MARKS.md`, accepted by the coordinator under that word. Six triggers are in use:
+`complete`, `reopen`, `pass_quality_gate`, the step that books a fix, the retiring of a check, and the archive. The
+table and the lint rule come with S3, the clearing inside the operations with S6.
 
 ### 2.5 Outputs, and "may be absent"
 
@@ -566,6 +568,14 @@ I expect this to bring smoke to most steps outside the drains, but have not meas
 
 ### Served checks
 
+**Ruled, 2026-12-31.** The six checks below stand as proposed: "Lets go with the 25.5h version for confidence". The
+smallest set is not taken. Segments may start from copies of the finished Qwen run's stored states: "yes". And on
+running several at once: "Just to clarify when I say swarm, I just mean a model serving multiple questions in parallel.
+Nothing more. I have been using the term for a while as the capability gets better, so I am sure the configs marked
+swarm are outdated. They are worth updating, and checks on this rig would do well to run qwen 3.8 27b with dflash serving
+simultaneous requests." So the checks on the rig run several segments at once on the drafted Qwen config, with a stated
+limit on each reply. That is for checks only, never for an arm that counts for the ladder. `dev/seam_checks/` runs them.
+
 Two models: Qwen 3.8 27B on the rig is the upper end of the acceptable range, gpt-oss-120b on the Mac the lower. They run
 at the same time on different machines, so a check takes as long as the slower one, which is Qwen.
 
@@ -622,15 +632,16 @@ has to give them a fixture, no served check will.
 
 *What it needs:* a small tool, 2 to 3 agent-hours, most of it there in the guidance replay: restore, replace the old
 path, start with a wall clock, and compare the steps and errors with the last check's. *The states:* copies of the
-finished Qwen and muse runs, thrown away afterwards. That resumes and converts nothing, but it does use that run, so it
-is his to allow. They load as long as a mission file's version stays 7. From the first stage that raises it (S6 for
-certain) the loader is to refuse them, and new ones come from that stage's own full run.
+finished Qwen run, thrown away afterwards. That resumes and converts nothing, and he has allowed it. They load as long
+as a mission file's version stays 7. From the first stage that raises it (S6 for certain) the loader is to refuse them,
+and new ones come from that stage's own full run.
 
 *A by-product:* the same states before and after a stage make a paired comparison. Two separate missions never were one.
 
 #### Each check, before and after
 
-"Real" is the planned check at the pace of the stored Qwen run. Every reduction is **PROPOSED**.
+"Real" is the planned check at the pace of the stored Qwen run. The proposed hours and what they drop are accepted (see
+above). They are for one segment after another.
 
 | check | what it proves | machine and config | hours planned (real) | hours proposed | what is dropped, and the risk |
 |---|---|---|---|---|---|
@@ -645,16 +656,21 @@ certain) the loader is to refuse them, and new ones come from that stage's own f
 Beside these, and new: measuring the concept step of S4, about 3 hours on each model at the pace of the earlier tests (a
 guess, since the critic's rounds are new). It is a quality test and blocks only that step.
 
-**The smallest set for the merge to mainline.** If the stages S1b to S5 stay on one branch and come to mainline
-together, checks 2 and 4 fall into check 3: baseline 3.3, one check before S6 4.3, the check of S6 8.3, in all **15.9
-hours**, and 3 more for S7. *Risk, middle:* errors of five stages come up at once. Contract errors still say whose they
-are. A drop in finished goals does not, and would have to be searched for stage by stage, at 3.3 hours a step. And
-mainline gets nothing until all five are done.
+**How many at once.** Checks 1 to 4 have five segments that do not depend on each other, so they want **as many seats as
+the config gives, up to five**; check 3's six design runs and its ingest fill free seats in between. Check 5 is one long
+mission with `ops_demo` beside it: **two**. Check 6 has two small runs on two machines: one on each. A segment's time is
+stretched by what each stream loses to the others, so that it gets as far as it would alone.
+
+**The smallest set for the merge to mainline (not taken).** If the stages S1b to S5 stay on one branch and come to
+mainline together, checks 2 and 4 fall into check 3: baseline 3.3, one check before S6 4.3, the check of S6 8.3, in all
+**15.9 hours**, and 3 more for S7. *Risk, middle:* errors of five stages come up at once. Contract errors still say
+whose they are. A drop in finished goals does not, and would have to be searched for stage by stage, at 3.3 hours a
+step. And mainline gets nothing until all five are done.
 
 *A pass,* as before: no contract error at all, on either model; every step that ran in the baseline's segment and had the
 chance ran again; no crashed cycle the baseline does not have; and, in the segments, goals finished from the same state
 no worse by more than a third. The last is only an alarm. A contract error is repaired, and the segment it came from runs
-again on both models, not the whole check (**PROPOSED**; before it was the whole check).
+again on both models, not the whole check.
 
 #### Several missions at once on one server
 
@@ -682,15 +698,15 @@ still write. A mission's calls state no limit for most steps, so each may write 
   of that one thing. For contract errors it does not matter. For the alarm on finished goals it is the same on both
   sides, if the baseline has it too. No arm for the league may be run that way.
 
-**Can missions share a server?** Yes, but not under the tier runner: it stops every LLMVP process it finds, starts its own on the
-one fixed port and runs arms one after another. Missions started by hand or by the small tool can. Each has its own
-workspace, history lock and shell history, and starts its own terminal server as a child, without a port. They share
+**Can missions share a server?** Yes, but not under the tier runner: it stops every LLMVP process it finds, starts its
+own on the one fixed port and runs arms one after another. Missions started by hand or by the small tool can. Each has
+its own workspace, history lock and shell history, and starts its own terminal server as a child, without a port. They
+share
 `/tmp` and the home directory, and a program under test that opens a fixed port would meet its twin. A server restart hits
 all of them.
 
-Saved this way: 0.6 hours in each of the four checks with segments, so **23.1 hours** in place of 25.5, and 14.7 in place
-of 15.9 for the smallest set. **PROPOSED**, and the last thing to add: it saves least and is the only one that touches a
-limit.
+Saved this way with two at once: 0.6 hours in each of the four checks with segments, so **23.1 hours** in place of 25.5.
+More seats than two have not been measured with the drafter.
 
 ## 5. Stages
 
@@ -739,9 +755,10 @@ Exit: no ending without a status, no caller without a rule for `failed`. Removes
 **S3. The mission table.** `mission: {reads, writes}` generated by the scan, reviewed, and checked by the linter
 (`fields.py` and `table.py` move into it). Nothing changes at run time. The rulings of `FIELD_RULINGS.md`, as approved,
 become `mission_fields.cue`, with the `cleared_by` of every counter (section 2.4); 16 of the shared fields have writers
-that disagree, and their repair is part of S6, except the small ones. Of the 13 fields listed here as written and never read, four are alive: `code`, `line`, `message`
-and `member` of `check_findings[]`, which the scan loses in the check policy's loops. `reports[].test_guidance` is kept
-for the guidance work. The other eight are deleted, with more like them (`DEAD_FIELDS.md`), and
+that disagree, and their repair is part of S6, except the small ones. Of the 13 fields listed here as written and never
+read, four are alive: `code`, `line`, `message` and `member` of `check_findings[]`, which the scan loses in the check
+policy's loops. `reports[].test_guidance` is kept for the guidance work. The other eight are deleted, with more like
+them (`DEAD_FIELDS.md`), and
 `tests/test_stored_fields_have_readers.py` keeps new ones out. Tools and people reading `mission.json` are outside the
 scan. Exit: scan and declarations agree both ways; the 78 steps that hid their
 access declare it. Removes: nothing yet. `mission` stays in `context` until S5, which is the one overlap between stages.

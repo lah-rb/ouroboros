@@ -172,7 +172,8 @@ and r107 repaired bounds that were kept where something else cleared them.
 
 **Settled, 2026-12-31** ("I will defer to your judgement here since you are closer to the whole of the code"): each
 counter declares `cleared_by`, and the operation that is the trigger does the clearing (`PLAN.md` section 2.4). The
-values below are **PROPOSED**. "Certain" means the code does exactly this today. "A choice" means the code does something
+values below are **accepted by the coordinator** under that word (2026-12-31), the two choices and the later booking of
+`escalation_count` included. "Certain" means the code does exactly this today. "A choice" means the code does something
 else, does nothing, or does it in a place the design does not keep.
 
 | counter or marker | `cleared_by` | certain, or a choice |
@@ -183,7 +184,7 @@ else, does nothing, or does it in a place the design does not keep.
 | `capability_absent` | `complete` by `play_test` or `acceptance_checks` | certain, in three places that become one |
 | `acceptance_conflicts`, one entry a check | `retire` of that check | certain. A choice left open: a check that passes again does not clear its entry today, so conflicts far apart add up |
 | `acceptance_derive_attempts` | a criterion added to the goal; **`retire` of a check** | the first is certain; the second is a choice. Today a goal whose two tries gave nothing gets no new check when its old one is retired |
-| `escalation_count` | never | certain. But the gate books it before the escalation starts and takes it back when none started; the linter would refuse that write. **Choice:** book it when the escalation has started |
+| `escalation_count` | never | certain. But the gate books it before the escalation starts and takes it back when none started; the linter would refuse that write. So it is booked once the escalation has started |
 | `last_escalation_attempts` | the archive, when it takes the attempts | certain. It is a bookmark into `failed_attempts`, so it must go with them and not at `complete` |
 | `creation_parked_at` | **the archive, when it takes the attempts** | a choice. Nothing clears it today. It is a bookmark into the same list, so after a completion it points at rounds that are gone; the worst it does is one round too many before the mission parks |
 | `authored_test_attempts` | never | certain (ruling: only up) |
@@ -196,7 +197,7 @@ That is the 13 counters, bookmarks and markers of the table above, and `capabili
 clears. Three things follow for the design:
 
 - A trigger needs its `by`: two entries ask for a completion of one kind only.
-- Two triggers are not among the four first named: `retire` of a check, and the archive. Both are one place already.
+- Two triggers join the four first named: `retire` of a check, and the archive. Both are one place already.
 - `reopen` clears nothing. No counter names it.
 
 Four counters of the mission itself come under the same lint rule and are never cleared: `seam_gate_tries`,
