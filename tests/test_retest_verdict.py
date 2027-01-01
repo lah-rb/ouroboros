@@ -87,6 +87,20 @@ def _verdict(flow: str, **more) -> str:
     return f"```json\n{json.dumps(said)}\n```"
 
 
+# ── The prompts ───────────────────────────────────────────────────────────
+
+
+def test_no_prompt_asks_for_steps_nothing_reads():
+    """Two diagnosis prompts went on asking for them, and told the model that
+    the next tester follows them."""
+    asking = [
+        str(file.relative_to(ROOT))
+        for file in sorted((ROOT / "prompts").rglob("*.yaml"))
+        if "test_guidance" in file.read_text()
+    ]
+    assert asking == []
+
+
 # ── Conclude and compile ──────────────────────────────────────────────────
 
 

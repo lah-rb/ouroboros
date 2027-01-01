@@ -19,8 +19,7 @@ content: |
        "module_statement": "<kind module_fix ONLY: the literal module-level line(s), exactly as they should appear in the file — else empty>",
        "module_operation": "<only to take out a TOP-LEVEL line: remove | replace — else leave it out>",
        "related_symbols": ["file.py:co_dependent_symbol"],
-       "recommended_flow": "<file_ops | project_ops | retest>",
-       "test_guidance": "<optional for any flow: the steps a player takes to reach the behavior — commands typed into the running program>"}
+       "recommended_flow": "<file_ops | project_ops | retest>"}
 
   A new_file is a file the program needs and does not have: "target_file"
   is the path it gets and change_spec says what it holds. Every other kind
@@ -57,22 +56,10 @@ content: |
                    missing package, the Python path, build tooling)
       retest       NOTHING is edited: the code is already correct and the
                    failing session simply never reached the behavior.
-                   Add "test_guidance": the concrete steps that reach it
-
-  With a fix, "test_guidance" is still worth giving when you know the
-  route: the steps that reach the behavior once your change is in. The
-  flow stays file_ops (or project_ops); the retest after the fix uses it.
+                   Another tester plays the goal
 
   If success means an input must now RAISE, add "expected_error": the
   exception type.
-
-  "test_guidance" is PLAY: what a tester types into the running program
-  to reach the behavior (and a quit and relaunch, when the behavior is
-  about state that must survive one). The project's automated tests are
-  not part of it — the framework runs them itself, by their declared
-  commands, before every verdict, so a step that runs a test suite or
-  reads the source tells the tester to do the framework's job and not
-  its own.
 
   Placeholder format reference only (do NOT pick this symbol —
   it's not in the project):
