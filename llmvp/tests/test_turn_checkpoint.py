@@ -19,6 +19,7 @@ pool's accounting rests on: a spare holds only cells its seat holds too.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -872,6 +873,7 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
         "checkpoint_drops": 2,
         "checkpoint_draft_cuts": 7,
         "checkpoint_copy_cuts": 3,
+        "window_losses": 4,
     }
     be._engine = SimpleNamespace(
         health=lambda: dict(counts, active_streams=0),
@@ -894,7 +896,7 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
     query = (
         "{ health { checkpointSpares checkpointCaptures checkpointRestores "
         "checkpointRestoreFailures checkpointDrops checkpointDraftCuts "
-        "checkpointCopyCuts historyRollbackFailures historyRawCommits } }"
+        "checkpointCopyCuts windowLosses historyRollbackFailures historyRawCommits } }"
     )
     result = asyncio.run(gql.schema.execute(query))
     assert result.errors is None, result.errors
@@ -906,6 +908,7 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
         "checkpointDrops": 2,
         "checkpointDraftCuts": 7,
         "checkpointCopyCuts": 3,
+        "windowLosses": 4,
         "historyRollbackFailures": 3,
         "historyRawCommits": 5,
     }
@@ -1126,59 +1129,161 @@ def test_the_load_refuses_turn_checkpoints_on_a_windowed_hybrid(monkeypatch):
 # gpt-oss-120b-a5-swarm-524k on the Mac, swa_full: true, 5 of 22 head splices: "seq 36 KV ends at 1896 but stream starts at 23980", 1,896 the head's
 # last position. swa_full only makes the window layers' cache as large as the other (llama_kv_cache_iswa): find_slot still reuses a cell its sequence has
 # moved a window past, and apply_ubatch then drops every position of that sequence up to it. So a turn that wrote more than a window past its boundary may
-# have nothing left below it in those layers, and the full profile's cuts ask nothing.
+# have nothing left below it in those layers. The operator (2027-01-01) on the patch that keeps the cells and the check behind it: "Your A/B combo
+# suggestion does sound like the most solid fix."
 
 
-def _put_back_after_a_long_turn():
-    """A seat on the FULL profile whose turn wrote more than a window past its boundary, beside a neighbour whose rows landed on the cells it had moved past; then
-    put back to the boundary. (context, engine, seat, boundary, what the rollback said).
-    """
-    window = 4
-    ctx = WindowCtx(size=400, window=window)  # as large as the other cache
-    eng, slots = make_engine(ctx, restricted=False, seats=2, prefill_chunk=8)
-    eng.control = inline_control
-    seat, neighbour = slots
+class KeepingCtx(WindowCtx):
+    """The same cache in a tree with the patch: a cell its sequence has moved past is not given away."""
 
-    def write(slot, rid, prompt, said, **more):
+    def _usable(self, i: int) -> bool:
+        return self.swa[i] is None
+
+
+class LongTurn:
+    """A seat on the FULL profile whose turn wrote ``wrote`` tokens past its boundary, beside a neighbour whose rows then landed on the cells it had moved
+    past (``cache``: on one that gives them away)."""
+
+    WINDOW = 4
+
+    def __init__(self, cache=WindowCtx, wrote=12):
+        self.ctx = cache(size=400, window=self.WINDOW)
+        self.eng, (self.seat, self.neighbour) = make_engine(
+            self.ctx, restricted=False, seats=2, prefill_chunk=8
+        )
+        self.eng.profile = replace(self.eng.profile, full_window=self.WINDOW)
+        self.eng.control = inline_control
+        self.write(self.neighbour, "before", [3] * 20, [30])
+        said = [30 + k for k in range(wrote)]
+        self.write(self.seat, "turn", [4] * 20, said, checkpoint_at=20)
+        self.boundary = len(HEAD) + 20
+        self.held = list(self.seat.input_ids)
+        # the neighbour's session ends, and the next one on its seat writes over what it finds
+        self.eng.empty_seat(self.neighbour)
+        self.eng.prepare_seat(self.neighbour, "default")
+        self.write(self.neighbour, "beside", [5] * 60, [30])
+
+    def write(self, slot, rid, prompt, said, **more):
         sampler = FakeSampler(said + [EOG])
-        eng._sampler_factory = lambda req: sampler
+        self.eng._sampler_factory = lambda req: sampler
         req = request(rid, prompt, slot, **more)
-        eng._admit(req)
-        while eng._has_active_streams():
-            eng._step()
+        self.eng._admit(req)
+        while self.eng._has_active_streams():
+            self.eng._step()
         assert req.out.error is None
 
-    write(neighbour, "before", [3] * 20, [30])
-    write(seat, "turn", [4] * 20, [30 + k for k in range(3 * window)], checkpoint_at=20)
-    eng.empty_seat(neighbour)  # its session ended: the cells it held are free
-    eng.prepare_seat(neighbour, "default")
-    write(neighbour, "beside", [5] * 60, [30])
-    b = len(HEAD) + 20
-    return ctx, eng, seat, b, eng._rollback_seat(seat, b), write
+    def put_back(self) -> bool:
+        return self.eng._rollback_seat(self.seat, self.boundary)
 
-
-def _window_held(ctx, seq, pos) -> bool:
-    """Whether the window layers hold every position the row at ``pos`` attends to."""
-    return set(ctx.positions(seq)) >= set(range(pos - ctx.window + 1, pos))
+    def window_held(self, pos) -> bool:
+        """Whether the window layers hold every position the row at ``pos`` attends to."""
+        want = set(range(max(0, pos - self.WINDOW + 1), pos))
+        return set(self.ctx.positions(self.seat.seq)) >= want
 
 
 def test_a_full_profile_rollback_does_not_call_a_lost_window_restored():
-    ctx, _eng, seat, b, said, _write = _put_back_after_a_long_turn()
-    assert ctx.base[seat.seq] == set(range(b))  # the other layers have it all
-    assert not said or _window_held(ctx, seat.seq, b)
+    t = LongTurn()
+    said = t.put_back()
+    assert not said or t.window_held(t.boundary)
 
 
 def test_a_head_splice_leaves_the_seat_where_its_record_says_it_ends():
     """The five refusals: the splice brings the head back, and with nothing above it the window layers end at the head's end."""
-    ctx, eng, seat, _b, _said, _write = _put_back_after_a_long_turn()
-    eng.splice_head_sync(seat, eng._persona_heads["default"])
-    assert ctx.memory_seq_pos_max(seat.seq) == seat.n_tokens - 1
+    t = LongTurn()
+    t.put_back()
+    t.eng.splice_head_sync(t.seat, t.eng._persona_heads["default"])
+    assert t.ctx.memory_seq_pos_max(t.seat.seq) == t.seat.n_tokens - 1
 
 
 def test_a_turn_is_not_served_on_a_seat_whose_window_is_gone():
     """Without a splice nothing is refused: an empty sequence passes the agreement check (_drop_inconsistent_seqs), as it passes llama.cpp's, and the next
     turn's first window of rows is read without what stands before them."""
-    ctx, _eng, seat, _b, _said, write = _put_back_after_a_long_turn()
-    held = seat.n_tokens <= len(HEAD) or _window_held(ctx, seat.seq, seat.n_tokens)
-    write(seat, "next", [6] * 8, [30])
-    assert held
+    t = LongTurn()
+    t.put_back()
+    assert t.seat.n_tokens <= len(HEAD) or t.window_held(t.seat.n_tokens)
+
+
+@pytest.mark.parametrize("cut", ["rollback", "purge"])
+def test_a_seat_whose_window_a_cut_finds_gone_is_marked_as_after_a_rebuild(cut, caplog):
+    """What the seat held up to the cut is the record its session replays, the seat itself is emptied in both caches, and one line of the log says why."""
+    t = LongTurn()
+    with caplog.at_level(logging.WARNING, logger="inference.batched_engine"):
+        if cut == "rollback":
+            assert t.put_back() is False
+        else:
+            t.eng._purge_seat(t.seat, t.boundary)
+    lost = t.seat.cells_lost
+    assert lost.tokens == tuple(t.held[: t.boundary]) and lost.replayable
+    assert lost.static_len == len(HEAD) and lost.history == [4] * 20
+    assert "rebuild" not in lost.why
+    assert (t.seat.n_tokens, t.seat.static_len, t.seat.input_ids) == (0, 0, [])
+    assert t.seat.checkpoint is None
+    assert not t.ctx.base[t.seat.seq] and not t.ctx.positions(t.seat.seq)
+    (line,) = [r.getMessage() for r in caplog.records]
+    assert "window lost" in line and f"seq {t.seat.seq} " in line
+    assert str(t.boundary) in line and "swa_full" in line and "20 tokens" in line
+    assert t.eng.h_window_losses == t.eng.health()["window_losses"] == 1
+    # captures = restores + restore failures + drops + armed
+    failed, dropped = (1, 0) if cut == "rollback" else (0, 1)
+    assert t.eng.h_checkpoint_captures == 1 and t.eng.h_checkpoint_restores == 0
+    assert t.eng.h_checkpoint_restore_failures == failed
+    assert t.eng.h_checkpoint_drops == dropped
+
+
+def test_a_seat_cut_back_to_its_head_gets_the_head_again():
+    """Nothing above the head is left to replay, and the head is pinned: it is forked again, and no session is told of it."""
+    t = LongTurn()
+    t.eng._purge_seat(t.seat, len(HEAD))
+    assert t.seat.cells_lost is None and t.seat.input_ids == HEAD
+    assert t.seat.n_tokens == t.seat.static_len == len(HEAD)
+    assert t.ctx.positions(t.seat.seq) == list(range(len(HEAD)))
+    assert t.eng.h_window_losses == 1
+
+
+def test_a_cache_that_keeps_its_cells_is_asked_and_never_acted_on():
+    """A bundle with the patch: the same turns, and the cut is the exact one it was."""
+    t = LongTurn(cache=KeepingCtx)
+    assert t.put_back() is True
+    assert t.ctx.positions(t.seat.seq) == list(range(t.boundary))
+    assert t.seat.cells_lost is None and t.seat.n_tokens == t.boundary
+    assert t.eng.h_window_losses == 0 and t.eng.h_checkpoint_restores == 1
+
+
+def test_a_turn_that_stayed_inside_its_window_is_put_back_as_before():
+    """A cell less than a window behind is never given away: the last three tokens and the boundary's own window are there."""
+    t = LongTurn(wrote=1)
+    assert t.put_back() is True
+    assert t.window_held(t.boundary) and t.eng.h_window_losses == 0
+
+
+@pytest.mark.parametrize("window, reads", [(4, 2), (0, 0)])
+def test_the_check_is_two_reads_of_the_cache_a_cut(window, reads, monkeypatch):
+    """On a model without window layers it is none."""
+    t = LongTurn(cache=KeepingCtx)
+    t.eng.profile = replace(t.eng.profile, full_window=window)
+    asked: list = []
+    for name in ("memory_seq_pos_min", "memory_seq_pos_max"):
+        real = getattr(t.ctx, name)
+        monkeypatch.setattr(t.ctx, name, lambda seq, real=real, name=name: asked.append(name) or real(seq))  # fmt: skip
+    assert t.put_back() is True
+    assert len(asked) == reads
+
+
+@pytest.mark.parametrize("cache, pinned", [(WindowCtx, False), (KeepingCtx, True)])
+def test_a_flow_prefix_is_not_pinned_without_its_window(cache, pinned, caplog):
+    """A flow's prefix is copied off the stream that built it when it ends, from below all it wrote. Pinned short, every later hit would start on it."""
+    t = LongTurn(cache=cache)
+    t.eng._seq_map = plan_seq_map(2, [], [], flow_slots=1)
+    (band,) = t.eng._seq_map.flow_seqs
+    stream = SimpleNamespace(
+        slot=t.seat,
+        n_past=t.seat.n_tokens,
+        req=SimpleNamespace(flow_build=("ops:plan", t.boundary, t.held[: t.boundary])),
+    )
+    with caplog.at_level(logging.WARNING, logger="inference.batched_engine"):
+        t.eng._capture_flow(stream)
+    assert ("ops:plan" in t.eng._flow_pins) is pinned
+    assert bool(t.ctx.positions(band)) is pinned
+    assert t.eng.h_window_losses == (0 if pinned else 1)
+    assert len(caplog.records) == (0 if pinned else 1)
+    assert t.seat.cells_lost is None and t.seat.n_tokens == len(t.held)

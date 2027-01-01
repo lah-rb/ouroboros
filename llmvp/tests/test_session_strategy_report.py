@@ -257,6 +257,27 @@ class TestTheLoadedModelSettlesTheStrategy:
         assert b._swa_window == (model.n_swa if not swa_full else 0)
 
     @pytest.mark.parametrize(
+        "strategy, model, swa_full, full_window, swa_window",
+        [
+            ("batched", _Model(n_swa=128), True, 128, 0),
+            ("batched", _Model(), True, 0, 0),
+            ("hybrid_batched", _Model({"hybrid"}, 40, n_swa=1024), True, 0, 0),
+            ("windowed_batched", _Model(n_swa=1024), False, 0, 1024),
+        ],
+        ids=["full-size", "no-window", "hybrid", "windowed"],
+    )
+    def test_the_full_profile_is_told_the_window_its_cuts_are_checked_against(
+        self, strategy, model, swa_full, full_window, swa_window
+    ):
+        """swa_full sizes the window layers' cache; it does not make llama.cpp
+        keep a cell its sequence has moved a window past (2027-01-01)."""
+        b = _settled(strategy, model, swa_full, swa_full=swa_full)
+        b._per_seq_window_streams = lambda: False
+        ctx = SimpleNamespace(int={"n_rs_seq": 0}.__getitem__)
+        profile = b._cache_profile(SimpleNamespace(_ctx=ctx))
+        assert (profile.full_window, profile.swa_window) == (full_window, swa_window)
+
+    @pytest.mark.parametrize(
         "strategy, model, can_shift, swa_full, refusal",
         [
             ("batched", _Model({"hybrid"}), True, True, "needs cache_strategy: hybrid"),

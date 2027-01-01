@@ -19,6 +19,8 @@ through the engine's stream.
 from __future__ import annotations
 
 import asyncio
+import logging
+from dataclasses import replace
 
 import pytest
 
@@ -538,6 +540,113 @@ def test_a_rewind_after_a_rebuild_takes_the_turn_off_the_merge(rig):
         history + r.turn_tokens(p3, 100, first=False),
     )
     assert r.held(sid) == r.history_form([(p1, c1), (p3, c3)])
+
+
+# ── a window lost under a cut (full profile, 2027-01-01) ─────────────
+
+
+def _give_away(r, held=1):
+    """The window layers keep the last ``held`` positions of what the seat holds: llama.cpp gave the rest away behind the engine's back, swa_full or not."""
+    for pos in range(r.seat.n_tokens - held):
+        r.ctx.lose(r.seat.seq, pos)
+
+
+def _windowed(r):
+    r.eng.profile = replace(r.eng.profile, full_window=4)
+    return r
+
+
+def test_a_turn_put_back_onto_a_lost_window_is_followed_by_a_replay(rig, caplog):
+    """gpt-oss on the Mac, 2027-01-01: the next turn was refused after a head splice and served on a missing window without one. It replays what the seat
+    held up to the boundary, the answer's history form, then its own tokens, all behind the head forked again.
+    """
+    r = _windowed(rig("harmony", resident=True))
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, c2), (p3, t3, c3) = CONVERSATIONS["harmony"]
+    r.turn(sid, p1, t1)
+    r.after_stream = lambda: _give_away(r)
+    r.turn(sid, p2, t2)
+    assert r.seat.n_tokens == 0 and r.seat.cells_lost is not None
+    assert r.eng.h_window_losses == 1 and r.mgr.h_history_rollback_failures == 1
+    with caplog.at_level(logging.WARNING, logger="llm-mvp"):
+        r.turn(sid, p3, t3)
+    history = r.history_form([(p1, c1), (p2, c2)])
+    assert r.submitted[-1][:2] == (
+        len(HEAD),
+        history + r.turn_tokens(p3, 100, first=False),
+    )
+    assert r.held(sid) == r.history_form([(p1, c1), (p2, c2), (p3, c3)])
+    assert r.seat.cells_lost is None and r.eng.h_window_losses == 1
+    said = [m.getMessage() for m in caplog.records if "replaying" in m.getMessage()]
+    assert len(said) == 1 and "window" in said[0] and "rebuild" not in said[0]
+
+
+def test_a_degenerate_turn_purged_onto_a_lost_window_replays_the_turns_before_it(rig):
+    r = _windowed(rig("harmony", resident=True))
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, c2) = CONVERSATIONS["harmony"][:2]
+    r.turn(sid, p1, t1)
+    r.after_stream, r.degenerate = lambda: _give_away(r), True
+    with pytest.raises(DegenerateGenerationError):
+        r.turn(sid, p2, "loop loop loop")
+    assert r.eng.h_window_losses == 1
+    r.turn(sid, p2, t2)
+    history = r.history_form([(p1, c1)])
+    assert r.submitted[-1][:2] == (
+        len(HEAD),
+        history + r.turn_tokens(p2, 100, first=False),
+    )
+    assert r.held(sid) == r.history_form([(p1, c1), (p2, c2)])
+
+
+def _put_back_left_undone(r, sid):
+    """A finished turn whose put-back did not run (a stream still held the seat), and a window given away since."""
+    p1, t1, _ = CONVERSATIONS["harmony"][0]
+    real, r.seat.rollback_to = r.seat.rollback_to, lambda pos: False
+    r.turn(sid, p1, t1)
+    r.seat.rollback_to = real
+    _give_away(r)
+    assert r.seat.cells_lost is None and r.eng.h_window_losses == 0
+
+
+def test_a_cut_left_to_the_next_turn_that_finds_the_window_gone_replays_in_it(rig):
+    """The cut a failed put-back left undone runs at the next turn's start, after the lost cells were looked for."""
+    r = _windowed(rig("harmony", resident=True))
+    sid = r.start()
+    _put_back_left_undone(r, sid)
+    (p1, _, c1), (p2, t2, c2) = CONVERSATIONS["harmony"][:2]
+    r.turn(sid, p2, t2)
+    assert r.eng.h_window_losses == 1 and r.seat.cells_lost is None
+    assert r.submitted[-1][:2] == (
+        len(HEAD),
+        r.history_form([(p1, c1)]) + r.turn_tokens(p2, 100, first=False),
+    )
+    assert r.held(sid) == r.history_form([(p1, c1), (p2, c2)])
+
+
+def test_a_snapshot_is_refused_on_a_seat_whose_flush_finds_the_window_gone(rig):
+    r = _windowed(rig("harmony", resident=True))
+    sid = r.start()
+    _put_back_left_undone(r, sid)
+    with pytest.raises(RuntimeError, match="does not hold its context"):
+        asyncio.run(r.mgr.session_snapshot(sid, "doc:a"))
+    (p1, _, c1), (p2, t2, c2) = CONVERSATIONS["harmony"][:2]
+    r.turn(sid, p2, t2)
+    assert r.held(sid) == r.history_form([(p1, c1), (p2, c2)])
+
+
+def test_rewinding_the_only_turn_onto_a_lost_window_leaves_the_session_its_head(rig):
+    """Nothing is left to replay, and the session goes on."""
+    r = _windowed(rig("harmony", resident=True))
+    sid = r.start()
+    p1, t1, c1 = CONVERSATIONS["harmony"][0]
+    r.turn(sid, p1, t1)
+    _give_away(r)
+    sess = r.mgr._sessions[sid]
+    assert asyncio.run(r.mgr.rewind_turn(sid, sess.last_turn.turn_id))["ok"]
+    assert r.seat_tokens() == [] and r.seat.n_tokens == len(HEAD)
+    r.turn(sid, p1, t1)
+    assert r.held(sid) == r.history_form([(p1, c1)])
 
 
 # ── snapshots and windows (full profile) ─────────────────────────────

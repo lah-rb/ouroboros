@@ -222,6 +222,23 @@ def test_splice_keys_on_the_line_and_skips_the_installed_one():
     assert seat.input_ids == [9, 100, 100, 100, 50, 51, 52, 53, 54, 55]
 
 
+@pytest.mark.parametrize("body", [6, 0], ids=["a body", "its head alone"])
+def test_a_splice_says_what_it_found_above_the_head(body, caplog):
+    """A session whose context waits to be replayed (its seat's cells were lost,
+    in a rebuild or under a cut) swaps heads on a seat that holds its head alone:
+    the log said "body intact" of a body that was not there (2027-01-01)."""
+    b = _backend("harmony", default_effort=50)
+    seat = _seat(b, n_tokens=len(STATIC) + body)
+    with caplog.at_level(logging.INFO):
+        assert b._splice_reasoning_head(seat, 100) is True
+    assert _line(b, seat) == "high" and seat.input_ids[:4] == [9, 100, 100, 100]
+    assert ("body intact" in caplog.text) is bool(body)
+    assert ("held no body" in caplog.text) is not bool(body)
+    assert (b._h_reasoning_splices, b._h_reasoning_installs) == (
+        (1, 0) if body else (0, 1)
+    )
+
+
 def test_a_hybrid_never_takes_llama_cpps_splice_but_still_installs_at_turn_0():
     """dev/effort_line/HYBRID_CHECK.md: llama.cpp's mid-session splice (front
     seq_rm + whole seq_cp) on a recurrent model loses the body's state
