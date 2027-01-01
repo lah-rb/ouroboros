@@ -244,8 +244,6 @@ def tables(out: Path, observed: list[str]) -> None:
         f"endings: {sum(words.values())} " + str(dict(words.most_common())),
         f"steps that run a sub-flow: {len(calls)}",
         f"  routing on no status at all: {sum(c.catch_all_only for c in calls)}",
-        f"  whose child ends 'failed' itself, so a crash reads the same: "
-        f"{sum(bool(c.crash_reads_as) for c in calls)}",
         "",
     ]
     _tsv(

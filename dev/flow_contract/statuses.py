@@ -26,7 +26,6 @@ class Call:
     child: str
     can_end: set[str]
     routed: set[str]
-    crash_reads_as: str
 
     @property
     def catch_all_only(self) -> bool:
@@ -58,14 +57,6 @@ def calls(flows: dict) -> list[Call]:
             rules = (step.get("resolver") or {}).get("rules") or []
             routed = {s for r in rules for s in _ROUTED.findall(r["condition"])}
             can_end = subflow_statuses(child)
-            ends = {
-                s.get("status")
-                for s in child["steps"].values()
-                if s.get("terminal") or s.get("tail_call")
-            }
-            # subflow_statuses adds "failed" for a child that raised; where the
-            # child also ends so itself, the caller cannot tell the two apart.
-            shared = "failed" if "failed" in ends else ""
             out.append(
                 Call(
                     name,
@@ -73,7 +64,6 @@ def calls(flows: dict) -> list[Call]:
                     step["flow"],
                     can_end,
                     routed,
-                    shared,
                 )
             )
     return out

@@ -236,7 +236,7 @@ def test_every_shipped_flow_says_what_it_can_end_with(flows):
         if (c.flow, c.step) == ("mission_control", "dispatch_quality_gate")
     )
     assert gate.routed == {"success", "blocked"}
-    assert gate.crash_reads_as == "failed", "the gate's own verdict, and a crash"
+    assert {"failed", "rejected"} <= gate.can_end, "a crash is not the gate's no"
 
 
 def test_model_calls_inside_actions_are_found():
