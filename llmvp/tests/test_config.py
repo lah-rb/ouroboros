@@ -1166,14 +1166,14 @@ def test_qwen38_rendering_matches_official_template():
 
     # Effort axis: our effort (the old level's) -> the official effort it
     # must reproduce. 75 and 100 (high, xhigh) collapse because the TEMPLATE
-    # aliases them (not us); 50 (medium) collapses onto low because the
-    # official neutral measured near-xhigh depth live (8,939 vs 10,180 mean
-    # CoT tokens on the first tier arm) — the family has no genuine middle,
-    # and the bimodal-collapse convention maps the planning tier onto the
-    # elastic brief sentence rather than the unbounded neutral.
+    # aliases them (not us). 50 is the official medium, no sentence, since
+    # 2026-12-31 (the operator: "Qwen 3.8 does support a proper medium that
+    # could fill 50"); from 2026-08-18 until then it collapsed onto low,
+    # because that medium measured near-xhigh depth live (8,939 vs 10,180
+    # mean CoT tokens on the first tier arm).
     for effort, official_effort in (
         (10, "low"),
-        (50, "low"),
+        (50, "medium"),
         (75, "xhigh"),
         (100, "xhigh"),
     ):

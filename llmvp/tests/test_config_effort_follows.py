@@ -31,7 +31,6 @@ _DRAIN = (
     "the 3060's drain translator and packer, thinking off by its bench of 2026-10-04 (a chunk's cost must be "
     "predictable)"
 )
-_ALWAYS = 'the operator, 2026-08-03: "always-on thinking model -- always think, never adapt"; his to lift, model by model'
 _LAGUNA_PROBE = (
     "an arm of the Laguna termination probes: its thinking policy is what it measured"
 )
@@ -49,16 +48,15 @@ _GLM = (
 )
 _KIMI = "a measurement or a candidate not chosen, on the heads it was read with (kimi-k3.1-pro-mix-d is served)"
 _GEMMA_WINDOWED = (
-    "the engine refuses the swap: a sliding-window model on windowed caches, no recurrent state "
-    "(_refuse_a_head_swap_this_cache_cannot_take)"
+    'the operator, 2026-12-31: "gemma-4-12b-3060 is correct for how it is used in the scraper flow"; and the engine '
+    "refuses the swap there (a sliding-window model on windowed caches, no recurrent state)"
 )
-_NOTHINK = "the thinking-off server of its base, for short verdicts; the operator's to delete, effort 0 gives it now"
+_NOTHINK = "the thinking-off server of its base, which effort 0 gives now; kept while dev/bench_long_doc_screen.py names it"
 
 #: Live configs that serve one level, or one depth, whatever is asked: each with its reason.
 ONE_LEVEL = {
     "gemma-4-12b-3060": _GEMMA_WINDOWED,
     "gemma-4-12b-3060-vl": _GEMMA_WINDOWED,
-    "gemma-4-31b-nothink": "the fixed-off arm of the gemma thinking A/B (2026-07-24)",
     "glm-5.3": _GLM,
     "glm-5.3-lean05": _GLM,
     "glm-5.3-flash": _GLM,
@@ -89,8 +87,6 @@ ONE_LEVEL = {
     "laguna-xs-2.1-nothink": "the thinking-off half of an A/B: the property it scores",
     "ovis-ocr2": _OCR,
     "ovis-ocr2-3060": _OCR,
-    "qwen3.5-122b-a10": _ALWAYS,
-    "qwen3.6-35b-a3": _ALWAYS,
     "qwen3.5-9b-3060": _DRAIN,
     "qwen3.5-9b-3060-batched": _DRAIN,
     "qwen3.5-9b-3060-pool2": _DRAIN,
@@ -168,6 +164,8 @@ RESTS_AT = {
     "inkling-2-mini-26b-a3": 75,
     "inkling-2-mini-26b-a3-batched": 75,
     "muse-glimmer-30b-swarm": 75,
+    "qwen3.5-122b-a10": 100,
+    "qwen3.6-35b-a3": 100,
 }
 
 
@@ -181,20 +179,26 @@ def test_a_request_without_an_effort_is_served_as_before(name, at):
     "name", ["qwen3.8-27b-cuda-tensor", "qwen3.8-flash-next-177b-a6-apex"]
 )
 def test_what_a_qwen38_server_gives_each_effort_the_flows_ask_for(name):
-    """The table the operator was shown: 10, 25 and 50 take the brief sentence, 75, 90 and 100 the top one, 0 none
-    and a closed gate. The backend pins a head for each line but the resting one's."""
+    """0 no thinking; 10 and 25 the brief sentence; 50 the official medium, which thinks under no sentence; 75, 90 and
+    100 the top one. The backend pins a head for each line but the resting one's: medium's is the off head's.
+    """
     cfg = LIVE[name]
     schema = load_schema("qwen38")
     words = {}
-    for effort in (0, 10, 25, 50, 75, 90, 100):
+    for effort in (0, 4, 5, 25, 29, 30, 50, 62, 63, 75, 90, 100):
         r = resolve_effort(schema, effort, model_cfg=cfg.model)
         words[effort] = (r.think, r.line.split(".")[0])
     brief, top = (f"Reasoning effort is set to {w}" for w in ("low", "xhigh"))
     assert words == {
         0: (False, ""),
-        10: (True, brief),
+        4: (False, ""),
+        5: (True, brief),
         25: (True, brief),
-        50: (True, brief),
+        29: (True, brief),
+        30: (True, ""),
+        50: (True, ""),
+        62: (True, ""),
+        63: (True, top),
         75: (True, top),
         90: (True, top),
         100: (True, top),
@@ -222,3 +226,33 @@ def test_a_config_changed_here_shares_its_head_cache_with_no_other_head(name):
         and c.model.path == mine.model.path
     }
     assert set(others.values()) == {head(mine)}, others
+
+
+def test_the_qwen38_sessions_that_can_change_level_have_heads_of_one_length():
+    """The operator, 2026-12-31: "I would just pad them to equal lengths". Flash-Next's memory copies whole sequences only,
+    so no other head goes under a body there and padding would change its heads for nothing.
+    """
+    padded = {
+        n: c.model.reasoning_head_padding
+        for n, c in LIVE.items()
+        if c.model.family == "qwen38" and c.model.reasoning_head_swap
+    }
+    assert padded == {
+        "qwen3.8-27b": True,
+        "qwen3.8-27b-batched": True,
+        "qwen3.8-27b-cuda": True,
+        "qwen3.8-27b-cuda-tensor": True,
+        "qwen3.8-27b-vision": True,
+        "qwen3.8-flash-next-177b-a6-apex": False,
+    }
+
+
+@pytest.mark.parametrize("name", ["qwen3.5-122b-a10", "qwen3.6-35b-a3"])
+def test_the_older_qwens_have_one_head_at_every_effort(name):
+    """Nothing to pad and nothing to swap: the template has no depth line, and the turn's own prompt opens or closes the
+    thought. 0 to 49 none, 50 to 100 thinking."""
+    m = LIVE[name].model
+    schema = load_schema(m.family)
+    got = {e: resolve_effort(schema, e, model_cfg=m) for e in (0, 10, 49, 50, 75, 100)}
+    assert {r.line for r in got.values()} == {""}
+    assert [r.think for r in got.values()] == [False, False, False, True, True, True]

@@ -18,6 +18,9 @@ files or comes from the new-model guide:
   * R6, each config states its own accepted attention error: model.attention_error_accepted never arrives through
     `extends` alone (2026-12-25; the coordinating agent's decision, not the operator's).
 
+  * R7, a head cache holds one head: two live configs on one knowledge.tokens_bin render the same one (the operator
+    approved it on 2026-12-31).
+
 The live catalog must break none. Each rule is shown catching a config built or mutated to break it, on a
 copy of the catalog in a temporary folder (the real loader reads it: `check_catalog(root)`). archive/ is
 exempt. `llmvp.py --check-configs` runs the same function.
@@ -896,6 +899,83 @@ def test_r6_is_documented_with_whose_decision_it_is():
     text = " ".join(REFERENCE.read_text().replace("#", " ").split())
     at = text.index("(rule R6")
     assert "not the operator's" in text[at : at + 300]
+
+
+# ── R7: a head cache holds one head ──────────────────────────────────────────
+
+
+def _r7(root) -> dict:
+    return {f.config: f for f in check_catalog(root) if f.rule is Rule.R7}
+
+
+PADDED = {"reasoning_head_swap": True, "reasoning_head_padding": True}
+
+
+@pytest.mark.parametrize(
+    "what, family, change",
+    [
+        ("resting effort", "harmony", {"model": {"default_effort": 50}}),
+        ("resting effort", "qwen38", {"model": {"thinking": "off"}}),
+        ("persona", "harmony", {"prompt": {"persona_file": "./knowledge/OTHER.md"}}),
+        ("tools", "harmony", {"prompt": {"tools_file": "./knowledge/t.txt"}}),
+        ("template", "harmony", {"model": {"family": "glm5"}}),
+        ("BOS", "harmony", {"model": {"template_bos": False}}),
+        ("padding", "kimi3", {"model": PADDED}),
+    ],
+)
+def test_r7_catches_two_configs_that_could_write_two_heads_into_one_cache(
+    tmp_path, what, family, change
+):
+    root = tmp_path / "configs"
+    base = _local("fam")
+    base["model"] |= {"family": family, "default_effort": 10}
+    _write(root, "fam/fam.yaml", base)
+    _write(root, "fam/fam-again.yaml", {"extends": "fam", "model": {"name": "s"}})
+    assert _r7(root) == {}
+    _write(root, "fam/fam-other.yaml", {"extends": "fam", **change})
+    found = _r7(root)
+    assert set(found) == {"fam/fam-other.yaml"}
+    said = found["fam/fam-other.yaml"]
+    assert said.keys == ("knowledge.tokens_bin",)
+    assert what in said.message and "fam/fam-again.yaml" in said.message
+    own = {"tokens_bin": "./data/fam-other.tokens.bin"}
+    _edit(root / "fam/fam-other.yaml", lambda d: d.update(knowledge=own))
+    assert _r7(root) == {}
+
+
+def test_r7_lets_one_head_be_shared(tmp_path):
+    """Two efforts that render one line (gemma's 0 and 10), and a family with no line in its head, thinking on or off."""
+    root = tmp_path / "configs"
+    for family in ("gemma", "qwen"):
+        base = _local(family)
+        base["model"] |= {"family": family, "default_effort": 0}
+        _write(root, f"{family}/{family}.yaml", base)
+        change = {"default_effort": 10} if family == "gemma" else {"thinking": "off"}
+        _write(root, f"{family}/{family}-b.yaml", {"extends": family, "model": change})
+    assert _r7(root) == {}
+
+
+def test_r7_reads_a_personas_cache_too(tmp_path):
+    root = tmp_path / "configs"
+    _write(root, "fam.yaml", _local("fam"))
+    other = _local("two")
+    other["personas"] = {
+        "user": {
+            "persona_file": "./knowledge/USER.md",
+            "tokens_bin": _local("fam")["knowledge"]["tokens_bin"],
+        }
+    }
+    _write(root, "two.yaml", other)
+    assert set(_r7(root)) == {"two.yaml"}
+
+
+def test_r7_exempts_the_archive(tmp_path):
+    root = tmp_path / "configs"
+    _write(root, "fam.yaml", _local("fam"))
+    old = _local("old", prompt={"persona_file": "./knowledge/OTHER.md"})
+    old["knowledge"] = _local("fam")["knowledge"]
+    _write(root, "archive/old.yaml", old)
+    assert _r7(root) == {}
 
 
 def test_archive_is_exempt(tmp_path):

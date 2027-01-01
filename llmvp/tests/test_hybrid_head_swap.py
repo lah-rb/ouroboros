@@ -153,7 +153,14 @@ def test_a_memory_that_copies_whole_sequences_only_fails_the_splices_ranged_copy
 # ── the rig: inkling on the restricted profile, the swap on ────────────
 
 
-def swap_backend(*, key=True, strategy="hybrid_batched", family="inkling", **model):
+def swap_backend(
+    *,
+    key=True,
+    strategy="hybrid_batched",
+    family="inkling",
+    default_effort=75,
+    **model,
+):
     """A real LlamaCppBackend (no model) for an inkling config on the
     restricted profile, the primary, one seat."""
     from formats.registry import clear_cache
@@ -170,7 +177,7 @@ def swap_backend(*, key=True, strategy="hybrid_batched", family="inkling", **mod
             path="/nonexistent.gguf",
             n_ctx=4096,
             reasoning_head_swap=key,
-            default_effort=75,
+            default_effort=default_effort,
             thinking="per_request",
             thinking_available=True,
             **model,
@@ -182,12 +189,15 @@ def swap_backend(*, key=True, strategy="hybrid_batched", family="inkling", **mod
     return LlamaCppBackend(config, primary=True)
 
 
-def swap_engine(b, ctx, heads=None):
+def swap_engine(b, ctx, heads=None, resting=None):
     """A real BatchedEngine on ``ctx`` laid out by the backend's own seq map:
     the default persona head (the 75 point's), a head per pinned line
-    (``heads`` overrides a line's tokens), the seat prepared and pinned."""
+    (``heads`` overrides a line's tokens, ``resting`` the persona head's), the
+    seat prepared and pinned."""
     seq_map = b._batched_seq_map()
-    persona = PersonaHead("default", seq_map.persona_seqs["default"], head_of(75))
+    persona = PersonaHead(
+        "default", seq_map.persona_seqs["default"], resting or head_of(75)
+    )
     pinned = {}
     for line, seq in seq_map.reasoning_seqs.items():
         at = b._reasoning_pins[line]
@@ -230,11 +240,11 @@ def swap_engine(b, ctx, heads=None):
     return eng, seats
 
 
-def wired(b, ctx=None, heads=None):
+def wired(b, ctx=None, heads=None, resting=None):
     """The backend over a real engine on a hybrid cell cache: (ctx, engine,
     seat)."""
     ctx = ctx or CellCtx(recurrent=True)
-    eng, seats = swap_engine(b, ctx, heads)
+    eng, seats = swap_engine(b, ctx, heads, resting)
     b._engine = eng
     b._is_hybrid = True
     return ctx, eng, seats[0]
@@ -250,18 +260,33 @@ class SwapRig(Rig):
     """conftest's Rig (test_session_history_form.py's) on the inkling config
     above: the real session manager and backend, the engine over a hybrid
     cell cache, the head swap on (``key``). Each stream records the head the
-    seat held."""
+    seat held. Another ``family`` states its resting effort and, as
+    ``level_heads``, each point's head (effort -> tokens)."""
 
-    def __init__(self, *, key=True, heads=None, ctx=None, prepare=None):
+    def __init__(
+        self,
+        *,
+        key=True,
+        heads=None,
+        ctx=None,
+        prepare=None,
+        family="inkling",
+        default_effort=75,
+        level_heads=None,
+    ):
         self.tok = TextTok()
         self.ctx = ctx or CellCtx(recurrent=True)
-        b = swap_backend(key=key)
+        b = swap_backend(key=key, family=family, default_effort=default_effort)
+        resting = None
+        if level_heads is not None:
+            heads = {line: level_heads[at] for line, at in b._reasoning_pins.items()}
+            resting = list(level_heads[default_effort])
         if prepare is not None:
             prepare(b)  # before the seq map is planned
         b._ready_event.set()
         # the backend counts a turn's reasoning with the model's tokenizer
         b._primary_instance = SimpleNamespace(_model=self.tok)
-        self.ctx, self.eng, self.seat = wired(b, self.ctx, heads)
+        self.ctx, self.eng, self.seat = wired(b, self.ctx, heads, resting)
         self.eng._llama._model = self.tok
         b._resident_active = False
         self.released: list = []
@@ -277,7 +302,7 @@ class SwapRig(Rig):
         b.generate_stream_async = self.generate
         self.backend = b
         self.mgr = sm.SessionManager(b)
-        self.renderer = get_renderer("inkling").for_config(b.config.model)
+        self.renderer = get_renderer(family).for_config(b.config.model)
         self.scripts: list = []
         self.submitted: list = []
         self.after_stream = None
