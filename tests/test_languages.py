@@ -107,22 +107,6 @@ OLD_EXTENSION_FENCE = {
     "md": "markdown",
     "sh": "bash",
 }
-OLD_FRAME_LANG = {
-    ".py": ("Python file", "python"),
-    ".sh": ("shell script", "bash"),
-    ".bash": ("shell script", "bash"),
-    ".zsh": ("shell script", "bash"),
-    ".js": ("JavaScript file", "javascript"),
-    ".mjs": ("JavaScript file", "javascript"),
-    ".cjs": ("JavaScript file", "javascript"),
-    ".jsx": ("JavaScript file", "javascript"),
-    ".ts": ("TypeScript file", "typescript"),
-    ".tsx": ("TypeScript file", "tsx"),
-    ".go": ("Go file", "go"),
-    ".rb": ("Ruby file", "ruby"),
-    ".rs": ("Rust file", "rust"),
-    ".java": ("Java file", "java"),
-}
 OLD_SOURCE_EXTENSIONS = {
     "py",
     "js",
@@ -175,14 +159,6 @@ def test_ext_for_name_reproduces_old():
     for name, ext in OLD_LANGUAGE_EXTENSIONS.items():
         assert L.ext_for_name(name) == ext
     assert L.ext_for_name("cobol") == "cobol"  # unknown name → itself
-
-
-def test_frame_label_and_fence_reproduces_old():
-    for ext, (label, fence) in OLD_FRAME_LANG.items():
-        assert L.frame_label_and_fence(f"a/b{ext}") == (label, fence)
-    # extensions not in _FRAME_LANG → the ('file','') default
-    for ext in (".swift", ".yaml", ".json", ".unknownext"):
-        assert L.frame_label_and_fence(f"x{ext}") == ("file", "")
 
 
 def test_classification_sets_reproduced():

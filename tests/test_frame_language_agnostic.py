@@ -83,15 +83,6 @@ def test_python_frame_still_validated_by_stdlib_ast():
     assert sok and "import sys" in content and "return 1" in content
 
 
-def test_frame_lang_label_and_fence():
-    from agent.languages import frame_label_and_fence
-
-    assert frame_label_and_fence("x.sh") == ("shell script", "bash")
-    assert frame_label_and_fence("x.go") == ("Go file", "go")
-    assert frame_label_and_fence("x.py") == ("Python file", "python")
-    assert frame_label_and_fence("x.zzz") == ("file", "")
-
-
 def test_frame_sentinel_uses_language_comment_prefix():
     # The body placeholder is a REAL comment in the target language ("//" for Go,
     # not a stray "#" the model might "correct"); splice matches it prefix-

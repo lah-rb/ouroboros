@@ -10,14 +10,13 @@ Two shapes coexist, on purpose, because the original data does NOT reduce to a
 single per-language record:
 
   • ``LanguageSpec`` (the catalog) holds the genuinely PER-LANGUAGE structural
-    facts — grammar, definition node-kinds, frame label/fence — which are
+    facts — grammar, definition node-kinds, comment prefix — which are
     consistent across all of a language's extensions.
 
   • The idiosyncratic PER-EXTENSION tables (``_FENCE_BY_EXT``, ``_NAME_TO_EXT``,
     ``SOURCE_EXTENSIONS``, ``DATA_EXTENSIONS``, ``DATA_PATCH_EXTENSIONS``) are kept
     VERBATIM, because their membership is per-extension and irregular — e.g.
-    ``js``/``jsx`` are source extensions but ``mjs``/``cjs`` are not; ``jsx``
-    fences as ``jsx`` here but as ``javascript`` in the frame editor; ``sh`` and
+    ``js``/``jsx`` are source extensions but ``mjs``/``cjs`` are not; ``sh`` and
     ``scala`` are code yet absent from the import-scan set. A per-language flag
     would silently change those answers.
 
@@ -44,8 +43,6 @@ class LanguageSpec:
     def_node_kinds: dict[str, str] = field(
         default_factory=dict
     )  # {ts_node_type: SymbolDef.kind}
-    label: str = ""  # frame-editor display label ("shell script")
-    frame_fence: str = ""  # frame-editor code fence ("bash")
     # ── forward-looking: the per-file-type "module-level fix" patterns fill these
     #    per spec (a comment prefix, a placement rule). Intentionally unpopulated. ──
     comment_prefix: str | None = None
@@ -55,7 +52,7 @@ class LanguageSpec:
     name_extra_chars: str = ""
 
 
-# ── The catalog. Only languages with a grammar (and thus a frame label/fence)
+# ── The catalog. Only languages with a grammar
 #    need a spec today; grammar-less source/data/markup extensions are served by
 #    the verbatim tables + helper fallbacks below. Grow this as fix patterns or
 #    grammars are added. Values copied verbatim from the retired maps. ──
@@ -65,8 +62,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
         extensions=("py",),
         grammar="python",
         def_node_kinds={},  # Python is dispatched by repomap's dedicated extractor, never via these
-        label="Python file",
-        frame_fence="python",
         comment_prefix="#",
         module_fix_placement=(
             "with the other imports, after any `from __future__` imports and the "
@@ -78,8 +73,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
         extensions=("sh", "bash", "zsh"),
         grammar="bash",
         def_node_kinds={"function_definition": "function"},
-        label="shell script",
-        frame_fence="bash",
         comment_prefix="#",
         module_fix_placement=(
             "right after the shebang line, or as line 1 if there is no shebang"
@@ -95,8 +88,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "class_declaration": "class",
             "method_definition": "method",
         },
-        label="JavaScript file",
-        frame_fence="javascript",
         comment_prefix="//",
         module_fix_placement="at the top of the file, after any existing imports",
         name_extra_chars="$",
@@ -113,8 +104,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "method_definition": "method",
             "method_signature": "method",
         },
-        label="TypeScript file",
-        frame_fence="typescript",
         comment_prefix="//",
         module_fix_placement="at the top of the file, after any existing imports",
         name_extra_chars="$",
@@ -129,8 +118,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "interface_declaration": "class",
             "method_definition": "method",
         },
-        label="TypeScript file",
-        frame_fence="tsx",
         comment_prefix="//",
         module_fix_placement="at the top of the file, after any existing imports",
         name_extra_chars="$",
@@ -144,8 +131,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "method_declaration": "method",
             "type_declaration": "class",
         },
-        label="Go file",
-        frame_fence="go",
         comment_prefix="//",
         module_fix_placement=(
             "inside the existing `import ( … )` block, or a new block right after "
@@ -162,8 +147,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "class": "class",
             "module": "module",
         },
-        label="Ruby file",
-        frame_fence="ruby",
         comment_prefix="#",  # module_fix_placement: out of first-cut scope
     ),
     LanguageSpec(
@@ -176,8 +159,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "enum_item": "class",
             "trait_item": "class",
         },
-        label="Rust file",
-        frame_fence="rust",
         comment_prefix="//",  # module_fix_placement: out of first-cut scope
     ),
     LanguageSpec(
@@ -190,8 +171,6 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
             "class_declaration": "class",
             "interface_declaration": "class",
         },
-        label="Java file",
-        frame_fence="java",
         comment_prefix="//",  # module_fix_placement: out of first-cut scope
     ),
 )
@@ -354,15 +333,6 @@ def ext_for_name(name: str) -> str:
     """Primary extension for a language name, falling back to the name itself.
     Replaces ``_LANGUAGE_EXTENSIONS.get(name, name)``."""
     return _NAME_TO_EXT.get(name, name)
-
-
-def frame_label_and_fence(path: str) -> tuple[str, str]:
-    """(display label, code fence) for the frame editor, or ('file', '') when the
-    path's language has no frame metadata. Replaces frame_actions._frame_lang."""
-    spec = spec_for_path(path)
-    if spec and spec.label:
-        return spec.label, spec.frame_fence
-    return "file", ""
 
 
 def comment_prefix_for_path(path: str) -> str:
