@@ -204,3 +204,69 @@ def test_the_reader_reads_the_gate_the_recurrence_is_written_with(reach, tmp_pat
     assert g.sums[0, 0] == pytest.approx(lost[:256].sum(0), rel=1e-4)
     assert reach.left_by(g, 700 - 512)[0] == pytest.approx(np.exp(-lost[512:].sum(0)), rel=1e-3)  # fmt: skip
     assert (0 < g.beta).all() and (g.beta < 1).all()
+
+
+# ── a sketch of the history ───────────────────────────────────────────
+
+
+def test_a_sketch_is_named_by_its_chunks_and_its_tail(reach):
+    s = reach.parse_sketch("sample:16x256+4096")
+    assert (s.kind, s.decayed, s.k, s.m, s.n, s.reads) == ("sample", False, 16, 256, 4096, 8192)  # fmt: skip
+    assert reach.parse_sketch("overlap-decayed:2x8+16").decayed
+    assert reach.parse_sketch("tail-decayed:512")[:5] == ("tail", True, 0, 0, 512)
+    for no in ("tail:512", "sample:4x256", "sample:0x256+9", "sample:4x0+9", "sample:4x256+0", "head"):  # fmt: skip
+        assert reach.parse_sketch(no) is None, no
+
+
+def test_the_chunks_lie_before_the_tail_in_order_and_touching_ones_are_one(reach):
+    s = reach.parse_sketch("sample:2x10+25")
+    assert reach.spans(s, 100, lambda count, k: [5, 1]) == [(10, 20), (50, 60), (75, 100)]  # fmt: skip
+    assert reach.spans(s, 100, lambda count, k: [0, 1]) == [(0, 20), (75, 100)]
+    counted = []
+    reach.spans(s, 100, lambda count, k: counted.append((count, k)) or [0, 1])
+    assert counted == [(7, 2)]  # seven whole chunks fit before the tail
+    whole = reach.parse_sketch("sample:3x25+25")
+    assert reach.spans(whole, 100, reach.by_chance(1)) == [(0, 100)]
+    assert reach.spans(reach.parse_sketch("tail-decayed:30"), 100, None) == [(70, 100)]
+    with pytest.raises(ValueError, match="only 95"):
+        reach.spans(whole, 95, reach.by_chance(1))
+
+
+def test_the_same_seed_draws_the_same_chunks(reach):
+    a, b, c = (sorted(reach.by_chance(s)(100, 8)) for s in (1, 1, 2))
+    assert a == b != c and len(set(a)) == 8
+
+
+def test_the_chunks_that_share_the_question_s_rare_tokens_are_chosen(reach):
+    """A token every chunk has says nothing; one few have says much."""
+    body = [1, 2, 3, 4, 1, 2, 9, 9, 1, 2, 5, 6, 1, 2, 7, 8]
+    assert reach.by_overlap(body, 4, asked=[1, 2, 9])(4, 1) == [1]
+    assert sorted(reach.by_overlap(body, 4, asked=[1, 9, 7])(4, 2)) == [1, 3]
+
+
+def test_what_of_a_state_the_read_tokens_wrote(reach):
+    """At a constant rate a token t of L wrote exp(-r (L - 1 - t)) of the state: the share of the spans' tokens in the sum over all."""
+    rates, length = np.array([0.5, 0.001]), 1000
+    t = np.arange(length)
+    for where in ([(900, 1000)], [(100, 200), (600, 650), (990, 1000)]):
+        read = np.zeros(length, bool)
+        for lo, hi in where:
+            read[lo:hi] = True
+        want = [w[read].sum() / w.sum() for w in np.exp(-rates[:, None] * (length - 1 - t))]  # fmt: skip
+        assert reach.covered(rates, length, where) == pytest.approx(want, rel=1e-9)
+    assert reach.covered(np.array([1e-30]), length, [(0, 250)]) == pytest.approx([0.25])
+
+
+def test_the_same_along_a_session_s_own_gates(reach, tmp_path):
+    """Bins at different rates; the body begins behind the head."""
+    tokens, head = 256 * 4, 200
+    per = np.repeat([0.004, 0.0, 0.002, 0.001], 256)
+    rates = np.zeros((4, 1, 1))
+    rates[:, 0, 0] = per.reshape(4, 256).sum(1)
+    g = reach.read_gates(_gates_file(tmp_path / "g", rates, rates, tokens, blocks=(0,)))
+    left = np.exp(-np.array([per[i + 1 :].sum() for i in range(tokens)]))
+    read = np.zeros(tokens, bool)
+    read[head + 10 : head + 300], read[-100:] = True, True
+    want = left[read].sum() / left[head:].sum()
+    got = reach.covered_along(g, head, [(10, 300), (tokens - head - 100, tokens - head)])  # fmt: skip
+    assert got.ravel() == pytest.approx([want], rel=1e-5)

@@ -1988,3 +1988,92 @@ def test_the_reach_of_each_tail_is_read_without_writing_a_token(tmp_path, monkey
     first = {k: np.mean(e["distance"][0]) for k, e in s.items()}
     assert first["head"] > first["tail:32"] > first["tail:128"] > 0
     assert s["tail:128"]["cost"]["read"] == 128 and d["speeds"]["write_tps"] is None
+
+
+# ── a sketch of the history: chunks read again at their own positions ─
+
+
+def test_a_sketch_is_a_sampled_run_s_state_and_is_left_out_of_a_body_too_short(parts):
+    s = parts.state_of("sample:4x8+16")
+    assert (s.head, s.cells, s.state) == ("new", "tail", "tail")
+    assert parts.chosen(["sample:4x8+16", "tail-decayed:16"], 47) == ["replay", "tail-decayed:16"]  # fmt: skip
+    assert "sample:4x8+16" in parts.chosen(["sample:4x8+16"], 48)
+    with pytest.raises(ValueError, match="a sampled run's or reach's"):
+        parts.states_of_run(_args(samples=0, states=("sample:4x8+16",)), 500)
+    case = parts.Case("c", [1] * 40, [2] * 40, [3] * 5000, [4] * 20)
+    speeds = dict(probe=0, read_tps=1000, short_tps=500, write_tps=50, gain=1.0)
+    few, more = (parts.cost_samples([case], _args(states=s), **speeds) for s in (("replay", "old"), ("replay", "old", "sample:4x8+16")))  # fmt: skip
+    assert more["short"] - few["short"] == 48 + 20 + 2
+    held = [parts.cells_held([case], _args(states=s), 0) for s in (("replay", "old"), ("replay", "old", "sample:4x8+16"))]  # fmt: skip
+    assert held[1] - held[0] == 48
+
+
+def _sketched(parts, key, jumps, where, rates=None):
+    bench, ctx = _bench(parts, hlen=4, body=12)
+    rig = bench.rig
+    rig.jumps = jumps
+    rig.moved = lambda state, was, pos: state + f">{was}:{pos}".encode()
+    rig.read = lambda seq, start, ids, at=None: ctx.ops.append(("read", seq, start, tuple(ids), at and tuple(at)))  # fmt: skip
+    bench.rates, bench.spans_of = rates, lambda key: where
+    bench.build(key, 1, None, None)
+    return ctx.ops
+
+
+def test_chunks_are_read_in_one_go_where_the_memory_lets_positions_jump(parts):
+    """The head's state where the first chunk begins, every chunk's cells let go, then the tokens at their own positions."""
+    ops = _sketched(parts, "sample:2x2+3", True, [(2, 4), (9, 12)])
+    assert ops == [
+        ("get", 1), ("at", "S1", 3, 5), ("rm", 5), ("cp", 1, 5, -1, -1), ("tail_ok", 2, 5, 4), ("cp", 2, 5, 4, -1),
+        ("state", "S1@5", 5, 1), ("rm", 5, 6, 8), ("rm", 5, 13, 16), ("read", 5, None, (52, 53, 59, 60, 61), (6, 7, 13, 14, 15)),
+    ]  # fmt: skip
+
+
+def test_where_it_does_not_the_state_is_carried_over_each_gap(parts):
+    ops = _sketched(parts, "sample:2x2+3", False, [(2, 4), (9, 12)])
+    assert ops[7:] == [
+        ("rm", 5, 6, 8), ("rm", 5, 13, 16), ("read", 5, 6, (52, 53), None),
+        ("get", 5), ("state", "S5>7:12", 5, 1), ("read", 5, 13, (59, 60, 61), None),
+    ]  # fmt: skip
+
+
+def test_a_gap_s_decay_scales_each_head_s_matrix_by_its_own_gate(parts):
+    rng = np.random.default_rng(2)
+    state = [rng.normal(size=(2, 4, 4)) for _ in range(2)]
+    raw = _state_of_layers(state)
+    got = parts.state_matrices(parts.scaled(raw, np.array([[1, 0.5], [0.25, 0]]), 4), 4)
+    assert got == pytest.approx(np.array(state, np.float32) * np.array([[1, 0.5], [0.25, 0]])[..., None, None])  # fmt: skip
+    # Kimi's: a gate a key dimension, the matrices' last axis
+    each = rng.random((2, 8))
+    got = parts.state_matrices(parts.scaled(raw, each, 4), 4)
+    assert got == pytest.approx(np.array(state, np.float32) * each.reshape(2, 2, 1, 4), rel=1e-5)  # fmt: skip
+    # and a distance a gate, as the gates lie
+    a = np.array(state)
+    b = a.copy()
+    b[0, 1, :, 2] *= 3
+    d = parts.state_distance(a, b, gates=8)
+    assert d.shape == (2, 8) and d[0, 6] == pytest.approx(2) and d.sum() == pytest.approx(2)  # fmt: skip
+
+
+@pytest.mark.skipif(_plain_tool() is None, reason="needs the bundle and its tree's test-llama-archs")  # fmt: skip
+def test_a_sketch_on_the_canary_s_memory(tmp_path, monkeypatch):
+    """Chunks that are the whole body are the reread; a chunk's decode may hold a jump, and the state carried by hand over it reads the same."""
+    monkeypatch.setitem(globals(), "TOOL", _plain_tool())
+    monkeypatch.setitem(globals(), "RUN", "reach")
+    more = (
+        "--syn-body", "300", "--syn-differ-at", "33",
+        "--states", "tail:64,sample:17x16+28,sample:4x8+32,overlap:4x8+32,sample-decayed:4x8+32,tail-decayed:64",
+    )  # fmt: skip
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    code, d = _run(tmp_path / "a", "qwen35moe", *more)
+    assert code == 0 and d["finished"]
+    s = d["states"]
+    assert len(s) == 6 and all(e["cost"]["read"] == 64 for k, e in s.items() if k != "sample:17x16+28")  # fmt: skip
+    assert np.max(s["sample:17x16+28"]["distance"]) == 0
+    assert np.shape(d["time_constants"]) == np.shape(s["tail:64"]["distance"])
+    assert s["sample:4x8+32"]["distance"] != s["sample-decayed:4x8+32"]["distance"]
+    code, one = _run(tmp_path / "b", "qwen35moe", *more, "--one-by-one")
+    assert code == 0
+    for key in ("sample:4x8+32", "overlap:4x8+32"):
+        a, b = (np.array(x["states"][key]["distance"]) for x in (d, one))
+        assert a == pytest.approx(b, rel=1e-3, abs=1e-5), key
