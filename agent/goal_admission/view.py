@@ -17,7 +17,14 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from agent.flow_facts import flow_role
 from agent.goal_admission.proposal import nameable
-from agent.goal_wording import Standing, headline, standing
+from agent.goal_wording import (
+    Standing,
+    Told,
+    headline,
+    standing,
+    told_as,
+    untested_dropped,
+)
 from agent.persistence.models import (
     DirectiveReport,
     GoalRecord,
@@ -59,14 +66,73 @@ def goal_list(goals: Iterable[GoalRecord]) -> str:
     return "\n".join(lines)
 
 
-def proposal(p: Proposal) -> str:
+def _told(p: Proposal) -> Told:
+    return told_as(p.origin, p.type, p.description, p.pass_criteria)
+
+
+def reports_a_defect(p: Proposal) -> bool:
+    return _told(p) is Told.DEFECT
+
+
+def what_is_wanted(p: Proposal) -> str:
+    """The proposal as something asked of the program, never the fault it reports."""
+    told, text = _told(p), p.description
+    if told is Told.DEFECT:
+        return f"The program no longer does this: {text}"
+    if told is Told.UNTRIED:
+        return f"It is tried in play, and works: {untested_dropped(text)}"
+    return p.pass_criteria or text
+
+
+def _stated(p: Proposal) -> str:
+    told, text = _told(p), p.description
+    if told is Told.DEFECT:
+        return (
+            f"It reported this defect: {text}\n"
+            "Wanted: the program no longer does it."
+        )
+    if told is Told.UNTRIED:
+        return (
+            f"It reported that {untested_dropped(text)}\n"
+            "Wanted: it is tried in play, and works."
+        )
+    if told is Told.REPORT:
+        return (
+            f"A person reported this, perhaps as a complaint: {text}\n"
+            "Wanted: what the person was missing."
+        )
+    return text
+
+
+def _proposal(p: Proposal, text: str) -> str:
     source = made_by(p.origin, p.round, p.at)
-    parts = [f"Proposed by the {source}, as a {p.type} goal:", p.description]
+    parts = [f"Proposed by the {source}, as a {p.type} goal:", text]
     if p.docs_remedy:
         parts.append("It changes what the program tells its user, not what it does.")
     if p.pass_criteria:
         parts += ["What a tester must see for it to pass:", p.pass_criteria]
     return "\n".join(parts)
+
+
+def proposal(p: Proposal) -> str:
+    """The proposal in its own words, for the turn that picks what to compare it with.
+    Which goals are about the same behaviour does not turn on whether the sentence wants
+    it or reports it broken, and that turn's prompt says so. In the replay of 2026-12-31
+    a fair goal was among those named for every proposal a person had matched to one,
+    the quality gate's defects included."""
+    return _proposal(p, p.description)
+
+
+def wanted(p: Proposal) -> str:
+    """The proposal with what it wants said outright, for the turn that decides and
+    writes criteria: there a defect taken for a wish is demanded of the program."""
+    return _proposal(p, _stated(p))
+
+
+def asked_of(goal: GoalRecord) -> str:
+    """What a goal requires, as ``candidate_details`` shows it: its sentence, its pass
+    description, and the criteria added since. A verdict's quote is looked up here."""
+    return f"{headline(goal)}\n{goal.requirements()}"
 
 
 def _latest_result(goal: GoalRecord, reports: Sequence[DirectiveReport]) -> str:
@@ -97,6 +163,12 @@ def _remedy(reports: Sequence[DirectiveReport]) -> str:
     return landed[-1].change_spec or landed[-1].summary or NOT_ON_RECORD
 
 
+def _asked_since(goal: GoalRecord) -> list[str]:
+    """The findings behind the criteria added to a goal."""
+    found = [f"- {c.finding}" for c in goal.added_criteria if c.finding]
+    return ["The findings behind what was asked for since:", *found] if found else []
+
+
 def _finding(goal: GoalRecord) -> str:
     if goal.filed is None:
         return NOT_ON_RECORD
@@ -125,6 +197,7 @@ def candidate_details(
                     f"What it requires: {requires}",
                     f"Filed by: {filed or NOT_ON_RECORD}",
                     f"The finding it came from: {_finding(g)}",
+                    *_asked_since(g),
                     f"What was changed for it: {_remedy(reports)}",
                     f"Latest result: {_latest_result(g, reports)}",
                 ]
@@ -184,7 +257,12 @@ def evidence(p: Proposal, session: str = "") -> str:
 
 
 def reversal_brief(
-    goal: GoalRecord, exhibit: str, p: Proposal, session: str, why: str
+    goal: GoalRecord,
+    exhibit: str,
+    p: Proposal,
+    session: str,
+    requirement: str,
+    why: str,
 ) -> str:
     """The question the design pass is asked about a proposal that reverses a goal.
     ``exhibit``: the source of the goal's authored test, when it has one."""
@@ -194,8 +272,8 @@ def reversal_brief(
             goal_block(goal, "the goal the project has", exhibit),
             f"It was filed by: {filed or NOT_ON_RECORD}\n"
             f"The finding it came from: {_finding(goal)}",
-            f"THE PROPOSAL, for which nothing is built:\n{proposal(p)}",
+            f"THE PROPOSAL, for which nothing is built:\n{wanted(p)}",
             f"The evidence that came with the proposal:\n{evidence(p, session)}",
-            f"WHY BOTH CANNOT HOLD: {why}",
+            f"WHY BOTH CANNOT HOLD. The goal requires: {requirement}\n{why}",
         ]
     )

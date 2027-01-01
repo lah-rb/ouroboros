@@ -240,21 +240,23 @@ def _noted(field: str) -> Callable:
 
 
 def _listed(field: str) -> Callable:
-    """What `ouroboros.py mission proposals --decided` says of a dropped proposal."""
+    """What `ouroboros.py mission proposals --decided` says of a proposal filed after
+    a ruling."""
 
     def outcome(tmp_path, monkeypatch, value):
         from agent.goal_admission.cli import decided_lines
         from agent.persistence.models import ProposalRecord
 
-        known = {"decided_at": "t", "at": "t", "ruling": ""}
+        rest = {"decided_by": "operator", "decided_at": "t", "at": "t", "ruling": ""}
         record = ProposalRecord(
             id="p",
             signature="s",
             origin="quality_gate",
             sentence="the can leaks",
-            state="dropped",
-            decided_by="operator",
-            **{**known, field: value},
+            state="filed",
+            goal_id="g",
+            verdict={"verdict": "reverses"},
+            **{**rest, field: value},
         )
         return decided_lines(record)
 
@@ -285,6 +287,7 @@ WITNESSES: dict[str, tuple[Callable, Any, Any]] = {
     "MissionConfig.workspace_before": (_cleaned, "empty", "occupied"),
     "ProposalRecord.at": (_listed("at"), "monday", "tuesday"),
     "ProposalRecord.decided_at": (_listed("decided_at"), "monday", "tuesday"),
+    "ProposalRecord.decided_by": (_listed("decided_by"), "admission", "operator"),
     "ProposalRecord.ruling": (_listed("ruling"), "too late", "too dear"),
     "NoteRecord.id": (_parks, ["a", "a"], ["a", "b"]),
     "DirectiveReport.no_turns": (_booked_attempts, False, True),

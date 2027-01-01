@@ -23,8 +23,13 @@ from agent.actions.mission_actions import (
     _park_on_reopen_limit,
 )
 from agent.goal_admission import ledger, step
-from agent.goal_admission.contract import New, Same, Verdict
-from agent.goal_admission.obligations import Action, CarriedOut, carry_out
+from agent.goal_admission.contract import New, Verdict
+from agent.goal_admission.obligations import (
+    Action,
+    CarriedOut,
+    carry_out,
+    reported_again,
+)
 from agent.goal_admission.proposal import nameable
 from agent.models import StepInput, StepOutput
 from agent.persistence.archive import goal_archive_path, read_goal_reports
@@ -56,13 +61,18 @@ async def action_admit_proposals(step_input: StepInput) -> StepOutput:
     decided: list[ProposalRecord] = []
     undecided: list[ProposalRecord] = []
     for record in ledger.waiting(mission):
+        known = _standing_for(mission, record.repeats)
+        if known is not None:
+            decided.append(_reported_again(mission, record, known))
+            await effects.save_mission(mission)
+            continue
         try:
             verdict = await _verdict(mission, record, ask, effects)
         except _FAILURES as e:
             undecided.append(ledger.fail(mission, record, str(e)))
             logger.error("goal admission: %r is not decided: %s", record.sentence, e)
         else:
-            decided.append(await _carry_out(mission, record, verdict, effects))
+            decided.append(_carry_out(mission, record, verdict))
         await effects.save_mission(mission)
 
     done = ", ".join(f"{r.state} ({r.sentence[:60]})" for r in decided) or "none"
@@ -100,13 +110,6 @@ async def _verdict(
     mission: MissionState, record: ProposalRecord, ask: step.Ask, effects: Any
 ) -> Verdict:
     proposal = record.proposal
-    known = _standing_for(mission, record.repeats)
-    if known is not None:
-        return Same(
-            difference="It is reported again, and was matched to this goal before.",
-            verdict="same",
-            goal=known.id,
-        )
     session = mission.consumer_session
     from_session = session is not None and session.round == proposal.round
     admission = await step.admit(
@@ -119,18 +122,24 @@ async def _verdict(
     return admission.verdict
 
 
-async def _carry_out(
-    mission: MissionState, record: ProposalRecord, verdict: Verdict, effects: Any
+# In the two below no save, and nothing that could be interrupted, lies between what is
+# done on the goals and its entry on the ledger.
+
+
+def _carry_out(
+    mission: MissionState, record: ProposalRecord, verdict: Verdict
 ) -> ProposalRecord:
-    """The verdict done on the goals and entered on the ledger: no save, and nothing
-    that could be interrupted, lies between the two."""
-    named = not isinstance(verdict, New)
-    reports = await _archived_reports(effects, verdict.goal) if named else []
-    done = carry_out(
-        mission, record.proposal, verdict, absent=record.absent, reports=reports
-    )
+    done = carry_out(mission, record.proposal, verdict, absent=record.absent)
     _book(mission, record, done)
     return ledger.settle(mission, record, verdict, done)
+
+
+def _reported_again(
+    mission: MissionState, record: ProposalRecord, goal: GoalRecord
+) -> ProposalRecord:
+    done = reported_again(mission, record.proposal, goal.id)
+    _book(mission, record, done)
+    return ledger.settle(mission, record, None, done)
 
 
 def _book(mission: MissionState, record: ProposalRecord, done: CarriedOut) -> None:
@@ -147,7 +156,7 @@ def _book(mission: MissionState, record: ProposalRecord, done: CarriedOut) -> No
 def file_by_hand(mission: MissionState, record: ProposalRecord, why: str) -> GoalRecord:
     """File a waiting proposal on the operator's word, as the step files one it finds
     new."""
-    new = New(difference="The operator filed it.", verdict="new")
+    new = New(about=record.sentence, verdict="new", why="The operator filed it.")
     done = carry_out(mission, record.proposal, new, absent=record.absent)
     _book(mission, record, done)
     ledger.by_hand(mission, record, goal_id=done.goal.id, why=why)
@@ -203,7 +212,7 @@ def _work_left(mission: MissionState, besides: Sequence[GoalRecord] = ()) -> boo
 
 def satisfy_gate_left_with_nothing(mission: MissionState) -> bool:
     """Pass a failed quality gate none of whose findings led to work: each is covered
-    by a goal shown to hold, or was ruled against. Run again on an unchanged program it
+    by a goal that nothing shows failing, or was ruled against. Run again on an unchanged program it
     would report the same in other words, without end."""
     if _work_left(mission):
         return False

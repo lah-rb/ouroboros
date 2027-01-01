@@ -4,8 +4,9 @@ WHAT EACH VERDICT OBLIGES THE CALLER TO DO (obligations.py carries them out):
 
     new           files the goal. Only a goal filed as new may be flagged absent
                   (GoalRecord.capability_absent): the flag sends it to be built.
-    same          files nothing. The named goal is left alone when its evidence shows
-                  it working, and reopened with the new evidence when it does not.
+    same          files nothing. The named goal is reopened when the reply quotes
+                  evidence that shows its behaviour failing now (``failing``), and is
+                  left alone when it says that none does.
     add_criteria  files nothing. The criteria are added to what is asked of the named
                   goal, with their source (GoalRecord.added_criteria), and the goal is
                   reopened.
@@ -13,6 +14,13 @@ WHAT EACH VERDICT OBLIGES THE CALLER TO DO (obligations.py carries them out):
                   question, for the design pass (replan's rule_on_reversal, whose
                   reply is ``Ruling`` below); the proposal is filed only if that rules
                   for it.
+
+A VERDICT THAT NAMES A GOAL RESTS ON THE GOAL'S OWN WORDS. It quotes the requirement it
+is about, and ``read_verdict`` looks the quote up in what the goal requires, as the
+model was shown it; likewise the quoted evidence. Only the spacing may differ. In the
+replay of 2026-12-31 three readings judged, the step had argued goals into requiring
+what they do not: of its 22 "same", 9 would have dropped work, and 19 of its 71 additions
+went to a goal about another behaviour.
 
 A reply that is none of these is ``ReplyRefused`` with its cause. It is asked for again
 once (step.py); a second refusal is a failure of the step, and never ``new``.
@@ -22,7 +30,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from enum import Enum
 from typing import Annotated, Any, Literal, NoReturn, TypeVar, Union
 
@@ -43,30 +51,38 @@ class _Reply(BaseModel):
 
 
 class _Verdict(_Reply):
-    #: What a tester would see differently if the proposal were met too, beside a
-    #: program that already does all the closest goal requires.
-    difference: Text
+    #: The behaviour the proposal is about: what the user does or the moment they are
+    #: at, and what the program answers there. Settled before any goal is looked at.
+    about: Text
 
 
 class New(_Verdict):
     verdict: Literal["new"]
+    #: Why no goal shown is about that behaviour.
+    why: Text
 
 
-class Same(_Verdict):
+class _Named(_Verdict):
+    goal: Text
+    #: The goal's own words that the verdict rests on.
+    requirement: Text
+
+
+class Same(_Named):
     verdict: Literal["same"]
-    goal: Text
+    #: The line of the evidence that shows the behaviour failing now. Null, said
+    #: outright: no line does.
+    failing: Text | None
 
 
-class AddCriteria(_Verdict):
+class AddCriteria(_Named):
     verdict: Literal["add_criteria"]
-    goal: Text
-    #: The addition alone, as it will stand under the goal's own description.
+    #: All the proposal asks for that the goal does not, as the wanted behaviour.
     criteria: Text
 
 
-class Reverses(_Verdict):
+class Reverses(_Named):
     verdict: Literal["reverses"]
-    goal: Text
     why: Text
 
 
@@ -121,15 +137,23 @@ class Cause(str, Enum):
     WRONG_TYPE = "wrong_type"
     UNKNOWN_GOAL = "unknown_goal"
     REPEATED_GOAL = "repeated_goal"
+    #: The quoted requirement is not in what the goal requires.
+    QUOTE_NOT_IN_GOAL = "quote_not_in_goal"
+    #: The quoted failure is not in the evidence.
+    QUOTE_NOT_IN_EVIDENCE = "quote_not_in_evidence"
+    #: A quote so short that it would be found almost anywhere.
+    QUOTE_TOO_SHORT = "quote_too_short"
 
 
 class ReplyRefused(Exception):
-    """A reply that cannot be used. ``detail`` is written for the model to be told."""
+    """A reply that cannot be used. ``detail`` is written for the model to be told.
+    ``verdict``: the verdict it gave, where it gave one of the four."""
 
-    def __init__(self, cause: Cause, detail: str):
+    def __init__(self, cause: Cause, detail: str, verdict: str | None = None):
         super().__init__(f"{cause.value}: {detail}")
         self.cause = cause
         self.detail = detail
+        self.verdict = verdict
 
 
 _VERDICT = TypeAdapter(Annotated[Verdict, Field(discriminator="verdict")])
@@ -157,6 +181,9 @@ _CAUSES = {
     "string_too_short": Cause.MISSING_FIELD,
     "too_short": Cause.MISSING_FIELD,
 }
+
+#: The words a quote needs unless it is a whole line: fewer are found by chance.
+_QUOTE_WORDS = 4
 
 T = TypeVar("T")
 
@@ -213,12 +240,57 @@ def _known(goal: str, shown: Collection[str]) -> None:
         )
 
 
-def read_verdict(text: str, shown: Collection[str]) -> Verdict:
-    """The verdict ``text`` gives on a proposal, naming only goals in ``shown``.
+def _quoted(quote: str, text: str) -> bool | None:
+    """Whether ``quote`` stands in ``text``, spacing aside; None when it does and is too
+    short to say anything."""
+    words = " ".join(quote.split())
+    if words not in " ".join(text.split()):
+        return False
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    return True if len(words.split()) >= _QUOTE_WORDS or words in lines else None
+
+
+def _found(key: str, quote: str, text: str, where: str, missing: Cause) -> None:
+    found = _quoted(quote, text)
+    if found is None:
+        raise ReplyRefused(
+            Cause.QUOTE_TOO_SHORT,
+            f'"{key}" quotes only "{quote}" from {where}: quote the whole clause or line',
+        )
+    if not found:
+        raise ReplyRefused(
+            missing,
+            f'"{key}" is to be copied word for word from {where}, and these words are '
+            f'not there: "{quote}"',
+        )
+
+
+def read_verdict(text: str, asked: Mapping[str, str], evidence: str) -> Verdict:
+    """The verdict ``text`` gives on a proposal. ``asked``: what each goal the model was
+    shown requires, by its id, and ``evidence`` what came with the proposal, both as
+    shown: a verdict names one of these goals and its quotes stand in these texts.
     Raises ReplyRefused for everything else."""
     verdict = _validated(_VERDICT, text)
-    if not isinstance(verdict, New):
-        _known(verdict.goal, shown)
+    try:
+        if not isinstance(verdict, New):
+            _known(verdict.goal, asked)
+            _found(
+                "requirement",
+                verdict.requirement,
+                asked[verdict.goal],
+                f"what goal {verdict.goal} requires",
+                Cause.QUOTE_NOT_IN_GOAL,
+            )
+        if isinstance(verdict, Same) and verdict.failing is not None:
+            _found(
+                "failing",
+                verdict.failing,
+                evidence,
+                "the evidence that came with the proposal",
+                Cause.QUOTE_NOT_IN_EVIDENCE,
+            )
+    except ReplyRefused as e:
+        raise ReplyRefused(e.cause, e.detail, verdict.verdict) from e
     return verdict
 
 

@@ -4,15 +4,22 @@
 # goals it named in full and says what the proposal is to them. The reply's schema, and
 # what each verdict obliges the pipeline to do, are in agent/goal_admission/contract.py.
 #
-# "difference" comes first in the reply because it is the test: the planner that this
-# step checks could argue any repeat into being new ("we can phrase capabilities as new
-# refinements", 2026-12-28) as long as it was asked for a label and not for what a
-# tester would see.
+# THE ORDER IS THE POINT. The first version (2026-12-31) began from the closest goal, had
+# it imagined as met and asked what was still missing. Something always is, so most
+# proposals became additions to a goal, many to one about another behaviour. Now the
+# behaviour is named first, from the proposal alone; then a goal about that same
+# behaviour is looked for, and has to be quoted; only then is it asked what the proposal
+# adds.
 #
-# The examples are a unit converter's, for the reason given in nominate.yaml.
+# THE QUOTES ARE CHECKED by code against the goal and the evidence as shown, and a reply
+# whose quote is not there is asked for again.
+#
+# The examples are a unit converter's, for the reason given in nominate.yaml. Each quotes
+# only what this prompt itself shows of the goals.
 #
 # Pre-computed context (agent/goal_admission/view.py):
-#   proposal    what is proposed, by whom, with its pass description
+#   proposal    what is proposed, by whom, with its pass description; a reported defect
+#               is followed by what is wanted
 #   evidence    a probe's output, or the person's session and what they typed in it
 #   candidates  the named goals in full: what each requires, where it came from, what
 #               was changed for it, its latest result
@@ -31,106 +38,185 @@ sections:
   cache: true
 - id: instructions
   content: |
-    Take the goal closest to the proposal. Imagine a program that already does
-    everything that goal requires. A tester sits down at it with the proposal in hand.
-    What would they still find missing or different? Say it as what they type and what
-    they see. This is your "difference", and it decides the verdict:
+    Decide in this order.
 
-    "same": they would find nothing missing. The proposal asks for what the goal already
-    requires, in other words, for one case of it, or because it has broken again. A
-    complaint that a goal's behaviour does not work is that goal, not a new one.
+    FIRST, the proposal alone. Which behaviour of the program is it about? A behaviour is
+    what the user does, or the moment they are at, together with what the program answers
+    there. Write it down as "about" before you turn to the goals.
 
-    "add_criteria": they would find something more to ask of the same behaviour: a
-    detail, a case or a place the goal does not state. Write what has to be added as
-    "criteria".
+    SECOND, the goals. Is one of them about that SAME behaviour: the same command or
+    moment, and the same answer of the program? Read its sentence and what stands under
+    "What it requires". Nothing else shown of a goal is a requirement: not what was
+    changed for it, nor how its last test went.
 
-    "reverses": to satisfy the proposal, the program would have to stop doing what the
-    goal requires. Asking for less of what a goal asked for is a reversal, also when the
-    proposal is right and the goal went too far. Say in "why" which requirement of the
-    goal cannot stand beside it.
+    - Two behaviours are not the same because they share a place, a thing, a word or a
+      theme, or because one follows the other. What a command prints, and what the help
+      says about that command, are two behaviours.
+    - The same behaviour stays the same in other words, more specific, or told as broken
+      where the goal tells it as wanted.
+    - A goal shown as "Fixed, must not return" requires that this defect stays gone, and
+      nothing about what the program does instead.
 
-    "new": what they would find has nothing to do with whether that goal is met. It is
-    another behaviour, and none of the goals given to you is about it.
+    When no goal is about that behaviour, the verdict is "new". It is also "new" when the
+    proposal asks the same of several behaviours and no goal covers them all: filed
+    whole, it keeps every part, and put on one goal it would lose the others. "why" says
+    which goal comes nearest and what that one is about instead.
 
-    How to decide the hard cases:
-    - A shared command, screen or word does not make two goals one. Neither does another
-      wording make a proposal new, nor that it is more specific, nor that the goal it
-      repeats is complete.
-    - A goal shown as "Fixed, must not return" requires that the defect it names stays
-      gone.
-    - Read what was changed for a goal. When the proposal complains about that change,
-      it is about that goal, and usually reverses it or adds to it.
-    - When the proposal repeats a goal and also touches others, it is "same". When it
-      adds to one goal and reverses another, it is "reverses": the conflict is settled
-      before anything is built.
-    - When more than one goal would do, name the one that requires the most of it.
+    When a goal is about it, quote the words of that goal that ask for this behaviour, as
+    "requirement": a whole clause or line, copied word for word. The quote is looked up in
+    the goal. If you find no such words, the goal is not about this behaviour, and the
+    verdict is "new".
 
-    The evidence says what is known to have happened. Read how far a probe got: a run
-    that ended before the behaviour shows nothing about it. When the proposal comes from
-    a person's session, look whether they tried the behaviour: a command never typed was
-    not tried, and one typed in another situation says nothing about this one. What a
-    person expected and did not try may already work. When a goal covers it, the verdict
-    is still "same".
+    THIRD, and only with that quote in hand, compare what the two ask:
 
-    "criteria" is the addition alone, in plain prose: what the user does, what the
-    program answers, and what holds afterwards. It is read under the goal's own
-    requirements by a tester who never saw the proposal, so it names what it is about
-    and repeats nothing the goal already says.
+    "same": the goal already asks for all of it. A tester who holds the program to the
+    goal's own words, and has never seen the proposal, would catch what the proposal
+    reports or wants. If it takes an argument to get from those words to the proposal,
+    the goal does not ask for it, and the verdict is "add_criteria".
+
+    "add_criteria": the same behaviour, and the proposal asks more of it than the goal's
+    words do. "criteria" carries EVERYTHING the proposal asks that the goal does not:
+    each command, place, case and thing it names. What you leave out is lost, for the
+    proposal itself is not kept. If you cannot carry it all because part of it is another
+    behaviour, the verdict is "new".
+
+    "reverses": the two cannot both hold. To do what the proposal wants, the program would
+    have to break the words you quoted. Asking for less of what they ask for is a
+    reversal; so is the opposite. A limit that leaves those words true is not: that is
+    "add_criteria". Nor does a proposal reverse a goal because it undoes the way the goal
+    was built. "why" says how the quoted words would be broken.
+
+    When the proposal is the same as one goal and adds to another, it is "same" only if
+    nothing is then lost.
+
+    WHAT CRITERIA SAY. They say what the program must do once the work is done: what the
+    user does, what the program answers, and what holds afterwards. Many proposals report
+    a DEFECT, something the program does and should not. Turn it round. Never write the
+    reported fault as what a tester must see. The criteria are read under the goal's own
+    requirements by a tester who never saw the proposal, so they name what they are about
+    and repeat nothing the goal already says.
+
+    WHAT THE EVIDENCE SAYS. With "same", "failing" says whether the evidence shows this
+    behaviour failing now. Quote the line that shows it, copied word for word from what
+    was typed or printed; where the program printed nothing, quote the line that was
+    typed. Write null when no line shows it: when the program did it right, when the
+    command was never typed or was typed in another situation, when a run ended before it
+    got there, or when no evidence came with the proposal. Nothing is assumed from a null:
+    the goal is left as it is. What a person expected and did not try may already work.
   cache: true
 - id: output_format
   content: |
-    Respond with ONLY a fenced JSON object: "difference" first, then "verdict", then the
-    fields of that verdict and no others. "goal" is an id copied from the goals below.
+    Respond with ONLY a fenced JSON object: "about" first, then "verdict", then the fields
+    of that verdict and no others. "goal" is an id copied from the goals below.
 
-    The examples are for a unit converter, with the goal
-    g-4c "`convert 5 mi km` prints the result with its unit".
+      new           about, verdict, why
+      same          about, verdict, goal, requirement, failing
+      add_criteria  about, verdict, goal, requirement, criteria
+      reverses      about, verdict, goal, requirement, why
 
-    ✅ CORRECT, for "the answer names the unit it is in":
+    The examples are for a unit converter with two goals:
+
+    g-4c "`convert 5 mi km` prints the result with its unit". What it requires:
+    The user types `convert 5 mi km`. The answer is the number followed by km.
+
+    g-9a "`rates` lists the rates". What it requires:
+    The user types `rates`. Every rate is printed on a line with both its units.
+
+    and, where an example speaks of evidence, this session:
+
+        > rates
+        mi km 1.609
+        mi km 1.609
+        2.205
+
+    ✅ CORRECT, "same", for "the answer names the unit it is in"; no conversion was typed:
     ```json
     {
-      "difference": "None. `convert 5 mi km` already has to print 8.05 km, which names the unit.",
+      "about": "`convert 5 mi km`, and how its answer shows the unit",
       "verdict": "same",
-      "goal": "g-4c"
-    }
-    ```
-
-    ✅ CORRECT, for "the answer also states the rate it used":
-    ```json
-    {
-      "difference": "`convert 5 mi km` prints 8.05 km, and the tester looks in vain for the rate.",
-      "verdict": "add_criteria",
       "goal": "g-4c",
-      "criteria": "After `convert 5 mi km` the reply also states the rate it used, as kilometres for a mile, beside the result."
+      "requirement": "The answer is the number followed by km.",
+      "failing": null
     }
     ```
 
-    ✅ CORRECT, for "the answer is the bare number, for use in scripts":
+    ✅ CORRECT, "same", for the reported defect "`rates` prints a rate without its units".
+    The goal asks for the units already, and the session shows a line without them:
     ```json
     {
-      "difference": "`convert 5 mi km` prints 8.05 km where the tester wants 8.05 alone.",
+      "about": "`rates`, and what each line of its list shows",
+      "verdict": "same",
+      "goal": "g-9a",
+      "requirement": "Every rate is printed on a line with both its units.",
+      "failing": "2.205"
+    }
+    ```
+
+    ✅ CORRECT, "add_criteria", for the reported defect "`rates` prints a rate twice, and
+    the list has no order". The defect is turned round, and both parts are kept:
+    ```json
+    {
+      "about": "`rates`, and the list it prints",
+      "verdict": "add_criteria",
+      "goal": "g-9a",
+      "requirement": "Every rate is printed on a line with both its units.",
+      "criteria": "After `rates`, each rate stands in the list once, and the lines are in the order of their first unit."
+    }
+    ```
+
+    ✅ CORRECT, "reverses", for "the answer is the bare number, for use in scripts":
+    ```json
+    {
+      "about": "`convert 5 mi km`, and what its answer consists of",
       "verdict": "reverses",
       "goal": "g-4c",
-      "why": "g-4c requires the unit in the reply, and the proposal wants a reply without it."
+      "requirement": "The answer is the number followed by km.",
+      "why": "An answer that is the bare number is not followed by km."
     }
     ```
 
-    ✅ CORRECT, for "the conversions of the day can be listed":
+    ✅ CORRECT, "new", for "the help shows an example of `convert`":
     ```json
     {
-      "difference": "However well the converter prints units, no command lists earlier conversions.",
-      "verdict": "new"
+      "about": "`help`, and what it says about `convert`",
+      "verdict": "new",
+      "why": "g-4c is nearest and is about what `convert` answers, not about what `help` prints."
     }
     ```
 
-    ❌ WRONG, the difference is only in the wording, which no tester sees:
+    ✅ CORRECT, "new", for "every command answers a wrong unit name with the nearest known
+    one":
     ```json
-    {"difference": "The proposal speaks of naming the unit and the goal of printing it.", "verdict": "new", "goal": "g-4c"}
+    {
+      "about": "any command given a wrong unit name, and the suggestion it answers with",
+      "verdict": "new",
+      "why": "It asks the same of `convert`, `rates` and every other command. Put on g-4c it would be built for `convert` alone."
+    }
     ```
-    It is the same goal. A "new" verdict also carries no goal.
 
-    ❌ WRONG, more is asked for and nobody is told what:
+    ❌ WRONG, and refused: the requirement is what the model makes of the goal, not what
+    it says:
     ```json
-    {"difference": "The rate is missing.", "verdict": "add_criteria", "goal": "g-4c"}
+    {
+      "about": "`help`, and what it says about `convert`",
+      "verdict": "same",
+      "goal": "g-4c",
+      "requirement": "The program makes clear how `convert` is used.",
+      "failing": null
+    }
+    ```
+    g-4c has no such words, so it is not about this behaviour: the verdict is "new".
+
+    ❌ WRONG, and it would be built: the criteria demand the defect, and half the report
+    is lost:
+    ```json
+    {
+      "about": "`rates`, and the list it prints",
+      "verdict": "add_criteria",
+      "goal": "g-9a",
+      "requirement": "Every rate is printed on a line with both its units.",
+      "criteria": "After `rates`, a rate is printed twice."
+    }
     ```
   cache: true
 - id: proposal
@@ -155,4 +241,4 @@ sections:
 - id: output_reminder
   content: |
     ---
-    Now respond with ONLY the fenced JSON object, the difference first.
+    Now respond with ONLY the fenced JSON object, "about" first.

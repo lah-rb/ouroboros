@@ -1062,22 +1062,23 @@ class ProposalRecord(BaseModel):
     sentence: str
     at: str = Field(min_length=1)
     state: ProposalState
-    #: Whole while the proposal is undecided; what came of it holds it afterwards.
+    #: Whole until the proposal is decided for good; what came of it holds it afterwards.
     proposal: Proposal | None = None
     #: Its proposer takes the behaviour to be missing from the program.
     absent: bool = False
-    #: The goal an earlier report under the same signature was matched to. The model is
-    #: not asked about such a one again.
+    #: The goal an earlier report under the same signature was filed as or reopened. The
+    #: model is not asked about such a one.
     repeats: str = ""
     #: Why the last asking gave no decision.
     fault: str = ""
-    #: The reply as accepted (agent/goal_admission/contract.py), whatever its fields.
+    #: The model's reply as accepted (agent/goal_admission/contract.py), whatever its
+    #: fields; None where it was not asked.
     verdict: dict[str, Any] | None = None
     #: The goal filed, or the goal it was matched to.
     goal_id: str = ""
     #: Who decided. ``admission``: the step, by the model's reply or by an earlier
     #: decision on the same signature, and the design pass where it was a reversal.
-    #: ``operator``: by hand (`mission proposals`), with no verdict of a model's.
+    #: ``operator``: by hand (`mission proposals`).
     decided_by: Literal["admission", "operator"] | None = None
     #: What the design pass said of a reversal, or the operator of a decision by hand.
     ruling: str = ""
@@ -1085,24 +1086,25 @@ class ProposalRecord(BaseModel):
 
     @model_validator(mode="after")
     def _state_says_what_is_held(self) -> "ProposalRecord":
-        undecided = self.state in ("waiting", "held")
-        if undecided != (self.proposal is not None):
+        kept = self.state in ("waiting", "held", "undecided")
+        if kept != (self.proposal is not None):
             raise ValueError(f"a {self.state} entry and its proposal do not agree")
         hand = self.decided_by == "operator"
-        if hand and self.state not in ("filed", "dropped"):
-            raise ValueError(f"an operator files or drops, not: {self.state}")
+        if hand and self.state not in ("filed", "declined", "dropped"):
+            raise ValueError(f"an operator's decision does not leave it {self.state}")
+        if self.state == "dropped" and not hand:
+            raise ValueError("only the operator drops a proposal")
         decided = self.state != "waiting"
         needed = {
             "decided_by": decided,
             "decided_at": decided,
-            "verdict": decided and not hand,
             "goal_id": decided and self.state != "dropped",
         }
+        if not hand:  # by hand, one that was asked about keeps the reply it got
+            needed["verdict"] = decided and not self.repeats
         for field, there in needed.items():
             if bool(getattr(self, field)) != there:
                 raise ValueError(f"a {self.state} entry and its {field} do not agree")
-        if self.state == "dropped" and not hand:
-            raise ValueError("only the operator drops a proposal")
         return self
 
 

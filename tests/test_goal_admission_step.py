@@ -424,7 +424,7 @@ def test_the_first_turn_shows_the_proposal_as_it_was_written():
 
 # ── the prompts ───────────────────────────────────────────────────────
 
-_FENCED = re.compile(r"(✅|❌)([^\n]*)\n\s*```json\n(.*?)```", re.DOTALL)
+_FENCED = re.compile(r"(✅|❌)(.*?)```json\n(.*?)```", re.DOTALL)
 #: What the decision prompt's examples quote from, as the prompt itself gives it.
 _ASKED = {
     "g-4c": "`convert 5 mi km` prints the result with its unit\n"
@@ -432,7 +432,7 @@ _ASKED = {
     "g-9a": "`rates` lists the rates\n"
     "The user types `rates`. Every rate is printed on a line with both its units.",
 }
-_SEEN = "> rates\nmi km 1.609\nmi km 1.609\nkg lb 2.205"
+_SEEN = "> rates\nmi km 1.609\nmi km 1.609\n2.205"
 
 
 def _template(turn) -> str:

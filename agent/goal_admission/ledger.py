@@ -6,9 +6,10 @@ is booked. Its decision is entered in the save that holds what the decision did.
 whatever cuts a harvest short leaves each proposal either waiting or decided, and what
 was decided is not asked again.
 
-A finding reported again under a signature that was decided is known: the ledger says
-which goal it was matched to, and it is that goal reported again (``repeats``). That is
-also how a reworded finding meets the reopen limit of the goal it was matched to.
+A finding that led to work on a goal and is reported again under its signature is known:
+it is that goal failing again (``repeats``). That is also how a reworded finding meets
+the reopen limit of the goal it was matched to. One whose goal was left alone is asked
+about again: that rested on the evidence of the day.
 """
 
 from __future__ import annotations
@@ -44,7 +45,8 @@ def propose(
             return ProposalEntry.IN_FLIGHT
         if last.state in ("declined", "undecided", "dropped"):
             return ProposalEntry.RULED
-        repeats = last.goal_id
+        if last.state in ("filed", "reopened"):
+            repeats = last.goal_id
     mission.proposals.append(
         ProposalRecord(
             signature=proposal.signature,
@@ -69,10 +71,20 @@ def held(mission: MissionState) -> ProposalRecord | None:
     return next((r for r in mission.proposals if r.state == "held"), None)
 
 
+def open_reversals(mission: MissionState) -> list[ProposalRecord]:
+    """The reversals nobody has decided: those before the design pass, and those it found
+    no ground to rule on."""
+    return [r for r in mission.proposals if r.state in ("held", "undecided")]
+
+
 def settle(
-    mission: MissionState, record: ProposalRecord, verdict: Verdict, done: CarriedOut
+    mission: MissionState,
+    record: ProposalRecord,
+    verdict: Verdict | None,
+    done: CarriedOut,
 ) -> ProposalRecord:
-    """Enter a decision and what carrying it out did."""
+    """Enter a decision and what carrying it out did. ``verdict`` is None for a finding
+    known already, about which nobody was asked."""
     state = done.action.value
     return _replace(
         mission,
@@ -80,7 +92,7 @@ def settle(
         state=state,
         proposal=record.proposal if state == "held" else None,
         fault="",
-        verdict=verdict.model_dump(),
+        verdict=verdict.model_dump() if verdict else None,
         goal_id=done.goal.id,
         decided_by="admission",
         decided_at=_now_iso(),
@@ -102,6 +114,7 @@ def compare_again(mission: MissionState, record: ProposalRecord) -> ProposalReco
         goal_id="",
         decided_by=None,
         decided_at="",
+        ruling="",
     )
 
 
@@ -112,16 +125,19 @@ def rule(
     ruling: str,
     *,
     goal_id: str = "",
+    by: Literal["admission", "operator"] = "admission",
 ) -> ProposalRecord:
-    """Enter the design pass's ruling on a held reversal. ``goal_id``: the goal it was
-    filed as."""
+    """Enter a ruling on a reversal, the design pass's or the operator's. ``goal_id``:
+    the goal it was filed as. One left undecided keeps its proposal, for the operator.
+    """
     return _replace(
         mission,
         record,
         state=state,
-        proposal=None,
+        proposal=record.proposal if state == "undecided" else None,
         ruling=ruling,
         goal_id=goal_id or record.goal_id,
+        decided_by=by,
         decided_at=_now_iso(),
     )
 

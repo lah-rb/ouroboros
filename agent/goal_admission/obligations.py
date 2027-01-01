@@ -1,31 +1,28 @@
 """Each verdict on a proposal, carried out on a mission's goals in memory.
 
 The obligations are stated in contract.py. Nothing here saves the mission, asks a
-model or runs a check: ``same`` reads the evidence already on the goal.
+model or runs a check.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from agent.flow_facts import flow_role
 from agent.goal_admission.contract import (
     AddCriteria,
     ForProposal,
     New,
     Reverses,
     Ruling,
-    Same,
     Verdict,
 )
 from agent.goal_admission.proposal import nameable
+from agent.goal_admission.view import reports_a_defect, what_is_wanted
 from agent.goal_factory import functional_goal, quality_goal
 from agent.persistence.models import (
     AddedCriterion,
-    DirectiveReport,
     GoalRecord,
     Proposal,
 )
@@ -55,11 +52,9 @@ def carry_out(
     verdict: Verdict,
     *,
     absent: bool = False,
-    reports: Sequence[DirectiveReport] = (),
 ) -> CarriedOut:
     """Do what ``verdict`` obliges. ``absent``: the caller takes the behaviour to be
-    missing from the program; it reaches only a goal filed as new. ``reports``: the
-    named goal's reports that are no longer on it, oldest first."""
+    missing from the program; it reaches only a goal filed as new."""
     if isinstance(verdict, New):
         goal = _as_goal(proposal, absent=absent)
         mission.goals.append(goal)
@@ -67,23 +62,22 @@ def carry_out(
     goal = _named(mission, verdict.goal)
     if isinstance(verdict, Reverses):
         return CarriedOut(Action.HELD, goal)
-    done = goal.status == "complete"
-    if isinstance(verdict, Same) and (
-        not done or _shown_working(goal, proposal, reports)
-    ):
-        return CarriedOut(Action.LEFT, goal)
     if isinstance(verdict, AddCriteria):
         _ask(goal, proposal, verdict.criteria)
         # The checks it has still hold and stay; one for the addition is derived
         # after the next pass (pipeline_actions.acceptance_needs_derive).
         goal.acceptance_grounded = False
         goal.acceptance_derive_attempts = 0
-    elif proposal.observed:
-        goal.repro_commands = list(proposal.repro_commands)
-        goal.verification_evidence = proposal.observed
-    else:
-        _ask(goal, proposal, proposal.pass_criteria or proposal.description)
-    return _reopened(goal, proposal)
+        return _reopened(goal, proposal)
+    if verdict.failing is None and not _seen_but_not_shown(proposal):
+        return CarriedOut(Action.LEFT, goal)
+    return _failed_again(goal, proposal)
+
+
+def reported_again(mission: Any, proposal: Proposal, goal_id: str) -> CarriedOut:
+    """A finding already known for a goal has come back: what a verdict of ``same`` with
+    evidence does, without asking for one."""
+    return _failed_again(_named(mission, goal_id), proposal)
 
 
 def release(mission: Any, proposal: Proposal, ruling: Ruling) -> GoalRecord | None:
@@ -124,19 +118,24 @@ def _as_goal(proposal: Proposal, *, absent: bool) -> GoalRecord:
     )
 
 
-def _shown_working(
-    goal: GoalRecord, proposal: Proposal, reports: Sequence[DirectiveReport]
-) -> bool:
-    """Whether a completed goal's evidence shows it working. A probe that has just
-    failed to disprove the failure is newer than anything on the goal; if it was wrong,
-    the reopened goal passes its play-test and closes. A required check counts: the
-    regression sweep runs it after every edit and reopens the goal when it fails."""
-    if proposal.observed or goal.regression_check_failed:
-        return False
-    if any(c.get("required", True) for c in goal.acceptance_checks):
-        return True
-    played = [r for r in (*reports, *goal.reports) if flow_role(r.flow) == "play_test"]
-    return bool(played) and played[-1].status == "success"
+def _seen_but_not_shown(proposal: Proposal) -> bool:
+    """A defect whose reporter saw it and handed on no evidence: every finding the
+    quality gate calls a matter of quality. That nothing shown has it failing says
+    nothing then."""
+    return reports_a_defect(proposal) and not proposal.observed
+
+
+def _failed_again(goal: GoalRecord, proposal: Proposal) -> CarriedOut:
+    """Reopen a completed goal whose behaviour fails, with what came with the report. An
+    open one is being worked."""
+    if goal.status != "complete":
+        return CarriedOut(Action.LEFT, goal)
+    if proposal.observed:
+        goal.repro_commands = list(proposal.repro_commands)
+        goal.verification_evidence = proposal.observed
+    else:
+        _ask(goal, proposal, what_is_wanted(proposal))
+    return _reopened(goal, proposal)
 
 
 def _ask(goal: GoalRecord, proposal: Proposal, text: str) -> None:

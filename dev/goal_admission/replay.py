@@ -8,6 +8,7 @@ every disagreement with both readings and the model's stated reason.
 
     P=dev/goal_admission/replay.py
     python $P plan --mission WORKSPACE/.agent --write-tps 60 --write-tps 100 [--out DIR]
+    python $P reuse --mission WORKSPACE/.agent --from OLD --out DIR
     python $P run  --mission WORKSPACE/.agent --endpoint URL --label MODEL --out DIR \\
                    [--concurrency 2] [--only 90,91,150]
     python $P show --mission WORKSPACE/.agent --out DIR
@@ -17,6 +18,8 @@ text and every call whole (prompt, reply, the model's thinking, token counts). `
 never repeats a finished call, so it can be stopped and started again; a call made with
 another wording is refused, and wants a new DIR. ``plan`` loads nothing and asks nobody;
 with the DIR of a run it prices only what is left, at the lengths the run has had.
+``reuse`` copies the first turn's calls of an earlier run whose first prompt was the
+same, so that a change of the second prompt alone asks the second turn alone.
 """
 
 from __future__ import annotations
@@ -73,11 +76,10 @@ READINGS: dict[type, str] = {
 }
 FAILED, NOT_RUN = "failed", "not run"
 
-# Assumptions of ``plan`` until a run has replies of its own. The mission's model wrote a
-# median of 404 tokens to judge one finding against a transcript, and 13,000 to 19,000 to
-# route or plan a whole round; a verdict on one proposal lies between.
-NOMINATE_TOKENS = 2000
-DECIDE_TOKENS = 5000
+# What ``plan`` takes a reply to be until a run has replies of its own: the mean of the
+# mission's own model over the replay of 2026-12-31, thinking included.
+NOMINATE_TOKENS = 10600
+DECIDE_TOKENS = 7500
 #: How fast it read the prompts of that mission's triage and planner turns.
 READ_TPS = 1400
 #: The goals a decision is assumed to be shown, when none were named yet.
@@ -103,12 +105,12 @@ class Store:
         if self.root.is_relative_to(ROOT):
             raise ReplayError(f"{root} must lie outside the repository")
 
-    def _path(self, case: Case, request: AdmissionRequest) -> Path:
+    def path(self, case: Case, request: AdmissionRequest) -> Path:
         name = f"{request.turn.value}-{request.attempt}.json"
         return self.root / "calls" / f"{case.index:03}" / name
 
     def saved(self, case: Case, request: AdmissionRequest) -> dict | None:
-        path = self._path(case, request)
+        path = self.path(case, request)
         if not path.exists():
             return None
         call = json.loads(path.read_text())
@@ -120,7 +122,7 @@ class Store:
         return call
 
     def save(self, case: Case, request: AdmissionRequest, call: dict) -> None:
-        _write(self._path(case, request), call)
+        _write(self.path(case, request), call)
 
     def begin(self, label: str) -> None:
         path = self.root / "run.json"
@@ -135,6 +137,25 @@ class Store:
         """The tokens each saved call of ``turn`` took to write."""
         paths = self.root.glob(f"calls/*/{turn.value}-*.json")
         return [json.loads(p.read_text())["generated_tokens"] for p in paths]
+
+
+def reuse(old: Store, new: Store, cases: Sequence[Case]) -> tuple[int, int]:
+    """Copy the first turns of ``old`` that were asked what they would be asked now.
+    Returns how many proposals were copied and how many were not."""
+    new.begin(json.loads((old.root / "run.json").read_text())["label"])
+    copied = 0
+    for case in cases:
+        request = step.nominate_request(case.proposal, case.goals)
+        first = old.path(case, request)
+        if not first.exists():
+            continue
+        if json.loads(first.read_text())["digest"] != request.digest:
+            continue
+        for path in first.parent.glob(f"{Turn.NOMINATE.value}-*.json"):
+            target = new.path(case, request).with_name(path.name)
+            _write(target, json.loads(path.read_text()))
+        copied += 1
+    return copied, len(cases) - copied
 
 
 def _write(path: Path, data: Any) -> None:
@@ -366,6 +387,16 @@ async def judge(
     return judged
 
 
+def refusals(judged: Sequence[Judged]) -> dict[tuple[str, str], list[int]]:
+    """The cases of each refused reply, by the verdict it gave and the cause."""
+    found: dict[tuple[str, str], list[int]] = {}
+    for j in judged:
+        for refusal in j.got.refusals if j.got else ():
+            key = (refusal.verdict or "no verdict", refusal.cause.value)
+            found.setdefault(key, []).append(j.case.index)
+    return found
+
+
 def _share(part: int, whole: int) -> str:
     return f"{part} of {whole}" + (f" ({part / whole:.0%})" if whole else "")
 
@@ -403,6 +434,11 @@ def table(judged: Sequence[Judged], reference: Reference) -> str:
         f"{_share(sum(bool(j.same_goal) for j in both), len(both))}",
         f"not new, and its goal never compared: {_share(len(lost), len(old))}",
     ]
+    refused = refusals(asked)
+    lines += ["", f"REPLIES REFUSED ({sum(map(len, refused.values()))}), by verdict"]
+    for (verdict, cause), cases in sorted(refused.items()):
+        where = ", ".join(map(str, cases))
+        lines.append(f"  {verdict:<13}{cause:<23}{len(cases):>3}  in {where}")
     apart = [j for j in asked if not j.agrees or j.same_goal is False]
     lines += ["", f"DISAGREEMENTS ({len(apart)})"]
     for j in apart:
@@ -427,11 +463,8 @@ def _disagreement(j: Judged) -> list[str]:
     lines.append(f"    step: {j.given}")
     if j.named is not None:
         lines.append(quoted(j.named))
-    lines.append(f"      difference: {verdict.difference}")
-    if isinstance(verdict, AddCriteria):
-        lines.append(f"      criteria: {verdict.criteria}")
-    if isinstance(verdict, Reverses):
-        lines.append(f"      why: {verdict.why}")
+    for field, said in verdict.model_dump(exclude={"verdict", "goal"}).items():
+        lines.append(f"      {field}: {said if said is not None else 'none'}")
     lines.append(f"      compared with: {', '.join(map(str, j.candidates))}")
     return lines
 
@@ -533,6 +566,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--decide-tokens", type=_positive(int), default=DECIDE_TOKENS)
     p.add_argument("--out", type=Path, help="a run whose saved calls are not priced")
 
+    p = command("reuse", "copy the first turns of a run that asked them the same")
+    p.add_argument("--from", dest="old", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+
     p = command("run", "make the calls that are not saved yet")
     p.add_argument("--endpoint", required=True, help="LLMVP's GraphQL URL")
     p.add_argument("--label", required=True, help="the model's name in the results")
@@ -588,6 +625,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 decide_tokens=args.decide_tokens,
             )
             print(_plan_text(cost, args.write_tps, args.read_tps))
+        elif args.command == "reuse":
+            copied, not_copied = reuse(Store(args.old), Store(args.out), cases)
+            print(
+                f"{copied} first turns copied; {not_copied} to be asked, as their "
+                "prompt is another or was never asked."
+            )
         elif args.command == "run":
             asyncio.run(_run_command(args, cases))
         else:

@@ -35,8 +35,9 @@ of the two is built.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
+from agent.goal_admission.contract import Ruling
 from agent.models import StepInput, StepOutput
 from agent.persistence.models import NoteRecord, OperatorWarningTag, ProposalRecord
 
@@ -375,6 +376,7 @@ async def _gather_reversal(
         exhibit,
         record.proposal,
         session.transcript if from_session else "",
+        record.verdict["requirement"],
         record.verdict["why"],
     )
     return record, brief
@@ -394,30 +396,52 @@ async def action_apply_reversal_ruling(step_input: StepInput) -> StepOutput:
 
     Context: mission, contention_pair, inference_response.  Publishes: mission.
     """
-    from agent.actions.admission_actions import satisfy_gate_left_with_nothing
-    from agent.goal_admission import contract, ledger, obligations
-    from agent.persistence.models import goal_statement
+    from agent.goal_admission import contract
 
     effects = step_input.effects
     mission = step_input.context["mission"]
     ids = step_input.context["contention_pair"]
     record = next(r for r in mission.proposals if r.id == ids["proposal"])
-    goal = next(g for g in mission.goals if g.id == ids["reopened"])
     try:
         text = str(step_input.context.get("inference_response") or "")
         ruling = contract.read_ruling(text)
     except contract.ReplyRefused as e:
         why = f"its reply could not be used: {e}"
         ruling = contract.Undecided(governs="undecided", why=why)
+    retired = await rule_on_reversal(effects, mission, record, ruling)
+    await effects.save_mission(mission)
+    return StepOutput(
+        result={"governs": ruling.governs, "retired": retired},
+        observations=f"Design question on '{record.sentence}': {ruling.governs}",
+        context_updates={"mission": mission},
+    )
 
+
+async def rule_on_reversal(
+    effects: Any,
+    mission: Any,
+    record: ProposalRecord,
+    ruling: Ruling,
+    *,
+    by: Literal["admission", "operator"] = "admission",
+) -> int:
+    """Carry a ruling on a reversal out on the mission, unsaved: the design pass's, or
+    the operator's by hand (`mission proposals --rule`). Returns how many checks were
+    retired. ``effects`` moves the test file of a goal that is closed."""
+    from agent.actions.admission_actions import satisfy_gate_left_with_nothing
+    from agent.goal_admission import contract, ledger, obligations
+    from agent.persistence.models import goal_statement
+
+    goal = next(g for g in mission.goals if g.id == record.goal_id)
     retired = 0
     if isinstance(ruling, contract.Undecided):
         said = ruling.why
-        ledger.rule(mission, record, "undecided", said)
+        ledger.rule(mission, record, "undecided", said, by=by)
         message = (
             f"A proposed goal reverses a goal and the design pass could not decide "
             f"between them ({said}). The goal stands and the proposal is not built, "
-            f"until the operator decides.\n"
+            f"until the operator decides: `mission proposals --rule {record.id} goal` "
+            f"or `--rule {record.id} proposal`, with the mission paused.\n"
             f"- goal {goal.id} '{goal.description[:120]}'; its checks demand:\n"
             f"{_checks_demand(goal)}\n"
             f"- proposed: '{record.sentence}'"
@@ -430,10 +454,10 @@ async def action_apply_reversal_ruling(step_input: StepInput) -> StepOutput:
         if filed is not None:
             retired = await _retire_checks(effects, mission, goal, f"goal {filed.id}")
             _close(goal, filed.id)
-            ledger.rule(mission, record, "filed", said, goal_id=filed.id)
+            ledger.rule(mission, record, "filed", said, goal_id=filed.id, by=by)
             mission.quality_verified = False
         else:
-            ledger.rule(mission, record, "declined", said)
+            ledger.rule(mission, record, "declined", said, by=by)
         if isinstance(ruling, contract.ForNeither):
             retired = await _retire_checks(effects, mission, goal, "a new direction")
             _close(goal, "directive")
@@ -455,9 +479,4 @@ async def action_apply_reversal_ruling(step_input: StepInput) -> StepOutput:
     )
     if record.origin == "quality_gate":
         satisfy_gate_left_with_nothing(mission)
-    await effects.save_mission(mission)
-    return StepOutput(
-        result={"governs": ruling.governs, "retired": retired},
-        observations=f"Design question on '{record.sentence}': {ruling.governs}",
-        context_updates={"mission": mission},
-    )
+    return retired

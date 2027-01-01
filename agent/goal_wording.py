@@ -25,6 +25,18 @@ _UNTESTED = "untested:"
 _DEFECT_ORIGINS = ("quality_gate", "test_gate")
 
 
+class Told(str, Enum):
+    """What kind of sentence a goal is stated in, or proposed in."""
+
+    #: What the program does, or should do.
+    WANTED = "wanted"
+    DEFECT = "defect"
+    #: That something was never tried.
+    UNTRIED = "untried"
+    #: A complaint or a target: nothing says which.
+    REPORT = "report"
+
+
 class Standing(str, Enum):
     """What a goal's sentence says about the program today."""
 
@@ -61,23 +73,39 @@ def sentence(goal: GoalRecord) -> str:
     return lines[0].strip() if lines else ""
 
 
-def standing(goal: GoalRecord) -> Standing:
-    done = goal.status == "complete"
-    if goal.superseded_by:
-        return Standing.AS_WRITTEN  # ruled against: whether it holds is not asked
-    if goal.origin in _DEFECT_ORIGINS:
-        if goal.description.strip().lower().startswith(_UNTESTED):
-            return Standing.PLAY_VERIFIED if done else Standing.PLAY_OWED
-        return Standing.DEFECT_FIXED if done else Standing.DEFECT_OPEN
-    if (
-        goal.origin == "polish_gate"
-        and goal.type == "functional"
-        and not goal.pass_criteria
-    ):
+def told_as(origin: str, type_: str, text: str, pass_criteria: str) -> Told:
+    """Which kind ``text`` is, by who wrote it."""
+    if origin in _DEFECT_ORIGINS:
+        untried = text.strip().lower().startswith(_UNTESTED)
+        return Told.UNTRIED if untried else Told.DEFECT
+    if origin == "polish_gate" and type_ == "functional" and not pass_criteria:
         # Triage writes every functional finding a pass description. One without was
         # filed untriaged (before 2026-12-22), or triage left it out.
-        return Standing.REPORT_SETTLED if done else Standing.REPORT_OPEN
-    return Standing.AS_WRITTEN
+        return Told.REPORT
+    return Told.WANTED
+
+
+_STANDING = {
+    Told.WANTED: (Standing.AS_WRITTEN, Standing.AS_WRITTEN),
+    Told.DEFECT: (Standing.DEFECT_OPEN, Standing.DEFECT_FIXED),
+    Told.UNTRIED: (Standing.PLAY_OWED, Standing.PLAY_VERIFIED),
+    Told.REPORT: (Standing.REPORT_OPEN, Standing.REPORT_SETTLED),
+}
+
+
+def standing(goal: GoalRecord) -> Standing:
+    if goal.superseded_by:
+        return Standing.AS_WRITTEN  # ruled against: whether it holds is not asked
+    told = told_as(goal.origin, goal.type, goal.description, goal.pass_criteria)
+    return _STANDING[told][goal.status == "complete"]
+
+
+def untested_dropped(text: str) -> str:
+    """``text`` without the mark of a report that something was never tried."""
+    text = text.strip()
+    return (
+        text[len(_UNTESTED) :].strip() if text.lower().startswith(_UNTESTED) else text
+    )
 
 
 def worded(goal: Any, text: str) -> str:
@@ -85,7 +113,7 @@ def worded(goal: Any, text: str) -> str:
     it is true of the program today."""
     how = standing(_record(goal))
     if how in (Standing.PLAY_OWED, Standing.PLAY_VERIFIED):
-        text = text.strip()[len(_UNTESTED) :].strip()
+        text = untested_dropped(text)
     return _SHOWN[how].format(text)
 
 
