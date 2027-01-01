@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -309,6 +310,8 @@ class Bench:
             URL,
             agent=(sys.executable, str(script)),
             answers=answers,
+            # These tests may run from an export, which has no commit.
+            code=lambda: "the code under test",
             look_every=0.05,
         )
 
@@ -345,6 +348,7 @@ def test_a_segment_is_run_and_what_it_did_is_kept(tmp_path, stored):
     assert got["steps"] == ["diagnose_issue.investigate", "interact.plan_interaction"]
     assert got["goals"] == {"completed": 1, "opened_again": 0, "open": 0}
     assert got["contract_errors"] == got["crashed_cycles"] == [FAULT]
+    assert got["code"] == "the code under test"
     assert got["cycles"] == 1 and got["died"] == [] and not got["cut"]
 
 
@@ -537,3 +541,57 @@ def test_the_command_line_says_what_is_wrong(tmp_path, capsys):
     assert checks.main(["run", "--check", "1", *out, "--at-once", "3"]) == 1
     said = capsys.readouterr().err
     assert "cannot run it" in said and "give --stored" in said and "--speed 3" in said
+
+
+# ── which code it is ──────────────────────────────────────────────────
+
+
+def git(root: Path, *args: str) -> str:
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    done = subprocess.run(
+        ["git", "-C", str(root), *who, *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def checkout(tmp_path) -> Path:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    (root / "a.py").write_text("one\n")
+    git(root, "init", "-q")
+    git(root, "add", "a.py")
+    git(root, "commit", "-q", "-m", "one", "--no-gpg-sign")
+    return root
+
+
+def test_the_code_is_its_commit_and_whether_it_was_changed(checkout):
+    commit = git(checkout, "rev-parse", "HEAD")
+    (checkout / "beside.txt").write_text("not tracked\n")
+    assert checks.code_version(checkout) == commit[:12]
+    (checkout / "a.py").write_text("two\n")
+    assert checks.code_version(checkout) == commit[:12] + "+"
+
+
+def test_a_tree_that_is_no_checkout_is_refused(checkout):
+    """An export of a commit, alone or inside another repository."""
+    export = checkout / "export"
+    export.mkdir()
+    for tree in (export, checkout.parent):
+        with pytest.raises(CheckError, match="not a git checkout.*git worktree add"):
+            checks.code_version(tree)
+
+
+def test_the_refusal_comes_before_anything_is_asked_or_written(tmp_path, stored):
+    bench = Bench(tmp_path, stored, repair={"steps": STEPS})
+
+    def none() -> str:
+        raise CheckError("no checkout")
+
+    bench.runner.code = none
+    with pytest.raises(CheckError, match="no checkout"):
+        bench.go(STATE)
+    assert bench.starts() == [] and not (bench.store.root / "work").exists()

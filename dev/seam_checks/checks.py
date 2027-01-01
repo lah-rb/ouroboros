@@ -150,6 +150,32 @@ async def endpoint_answers(endpoint: str) -> bool:
         await client.close()
 
 
+def code_version(root: Path = ROOT) -> str:
+    """The commit of the code at ``root``. A tree without one is refused, an export
+    of a commit too: nothing in it says which code it is, or that it was not changed."""
+
+    def git(*args: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    try:
+        # A tree inside another repository would be given that one's commit.
+        own = Path(git("rev-parse", "--show-toplevel")).resolve() == root.resolve()
+        commit = git("rev-parse", "HEAD") if own else ""
+    except (OSError, subprocess.CalledProcessError):
+        commit = ""
+    if not commit:
+        raise CheckError(
+            f"{root} is not a git checkout with a commit, and a run directory is tied to "
+            "the commit its runs were made on. Run this from a clone or a worktree of the "
+            "commit (git worktree add DIR COMMIT)"
+        )
+    changed = git("status", "--porcelain", "--untracked-files=no")
+    return commit[:12] + ("+" if changed else "")
+
+
 @dataclass
 class Runner:
     """Runs segments, each in a process of its own."""
@@ -161,6 +187,8 @@ class Runner:
     #: The command line with the listener in front; a test puts its own here.
     agent: Sequence[str] = (sys.executable, "-m", "dev.seam_checks.child")
     answers: Callable[[str], Awaitable[bool]] = endpoint_answers
+    #: Which code a segment runs on, asked when it starts.
+    code: Callable[[], str] = code_version
     look_every: float = LOOK_EVERY
     grace_s: float = GRACE_MINUTES * 60
     _running: set[asyncio.subprocess.Process] = field(default_factory=set)
@@ -215,7 +243,7 @@ class Runner:
     async def run(self, segment: Segment) -> dict:
         """Run a prepared segment to the end of its time and gather what it did."""
         work = self.store.path("work", segment)
-        before = _goals(work)
+        before, code = _goals(work), self.code()
         whole = segment.minutes * 60 * self.stretched
         started = time.monotonic()
         ended: list[dict] = []
@@ -229,7 +257,7 @@ class Runner:
             if end["how"] != "stopped by the check":
                 break
         seconds = time.monotonic() - started
-        return gather(segment, work, self.store, before, ended, seconds)
+        return gather(segment, work, self.store, before, ended, seconds, code)
 
     async def _process(
         self, segment: Segment, work: Path, clock_s: int, stop_in: float | None
@@ -320,6 +348,7 @@ async def run_check(
     todo.sort(key=lambda s: -s.minutes)
     if not todo:
         return
+    runner.code()  # refuses a tree that is no checkout
     if not await runner.answers(runner.endpoint):
         raise CheckError("the endpoint does not answer with its window")
     for segment in todo:
@@ -362,6 +391,7 @@ def gather(
     before: dict[str, str],
     ended: list[dict],
     seconds: float,
+    code: str,
 ) -> dict:
     """The record of a segment, from its history, its mission and the listener."""
     events = reader.load_events(str(work / ".agent"))
@@ -376,7 +406,7 @@ def gather(
     done = [g for g, s in after.items() if s == "complete"]
     return {
         "segment": segment.name,
-        "code": _code(),
+        "code": code,
         "minutes": round(seconds / 60, 1),
         "processes": ended,
         "ended": mission["status"],
@@ -412,17 +442,6 @@ def gather(
             "failed_calls": sum(bool(t.get("error")) for t in turns),
         },
     }
-
-
-def _code() -> str:
-    def git(*args: str) -> str:
-        done = subprocess.run(
-            ["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True
-        )
-        return done.stdout.strip()
-
-    dirty = git("status", "--porcelain", "--untracked-files=no")
-    return git("rev-parse", "HEAD")[:12] + ("+" if dirty else "")
 
 
 def _line(segment: Segment, r: dict) -> str:
