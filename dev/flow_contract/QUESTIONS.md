@@ -130,7 +130,9 @@ are a good pair for testing the upper and lower acceptable range)." The runs, pa
 (a) The mission pauses when it hits the same error at the same step twice in a row. (b) It goes on until the budget
 ends. (c) It pauses at once.
 *Recommendation: (a).*
-**Answer:** Agreed: a pause at the second time in a row.
+**Answer:** Agreed: a pause at the second time in a row. On 2026-12-31, whether a required context key, input, section or
+return that is missing or empty twice in a row counts too, which a weak model can cause: "I think it is fine, if a model
+is that weak it probably does not need to be handling agent work". It counts.
 
 **Q11. Who rules on a field with several writers?** Before S3; `goals[].status`
 first.

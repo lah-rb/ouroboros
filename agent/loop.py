@@ -311,7 +311,10 @@ async def run_agent(
     # The contract errors of each flow's latest run, its sub-flows' included.
     # One that the flow's next run raises again is a fault of the flows or the
     # actions, which no further cycle cures (the operator, 2026-12-31: it
-    # pauses the mission). ``parked_on`` is the cause, from then until the
+    # pauses the mission). A required value that is missing or empty twice
+    # running counts too, also when a weak model caused it: "I think it is
+    # fine, if a model is that weak it probably does not need to be handling
+    # agent work" (the operator, 2026-12-31). ``parked_on`` is the cause, from then until the
     # mission is back at the entry flow, where a park can be resumed.
     standing: dict[str, set[tuple]] = {}
     parked_on = ""

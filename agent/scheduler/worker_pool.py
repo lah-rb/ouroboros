@@ -470,6 +470,11 @@ class WorkerPool:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: BLE001
+                    # A contract error (agent/errors.py) is a failed unit like
+                    # any other, and the lane goes on: a lane does not pause
+                    # the mission as the loop does when one comes back. The
+                    # operator deferred that on 2026-12-31: "mark it and wait"
+                    # (dev/flow_contract/PLAN.md, S7).
                     st.units_failed += 1
                     logger.warning(
                         "lane %s: unit failed (%s: %s)",

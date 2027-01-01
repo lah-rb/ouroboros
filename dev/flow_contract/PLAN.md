@@ -823,7 +823,9 @@ operations: otherwise a whole save from one of them can still erase a step's. Ex
 mission replayed from its operations equals the saved one. Removes: `save_mission` from an action's effects, the
 whole-mission write into the document, and the fallback that interprets ops without it.
 
-**S7. Databank and notes.** Expanded below. It depends only on S1a.
+**S7. Databank and notes.** Expanded below. It depends only on S1a. Deferred to it by the operator on 2026-12-31 ("mark
+it and wait"): a worker-pool lane does not pause on a contract error, it books a failed unit and goes on
+(`agent/scheduler/worker_pool.py`).
 
 **The order.** By cases caught an hour the ranking is S4 (9 in 3 hours), S7 (14 in 5), S3 (7 in 2.5) and S1a (5 in 2);
 by cases caught outright S1a leads. S1a goes first for that and because the rest builds on it. S1b follows because no
