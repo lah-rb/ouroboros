@@ -90,6 +90,10 @@ escalate: #FlowDefinition & {
 				// Stated in the seed so the model knows its budget.
 				tool_budget: _escalate_budget
 			}
+			on_failed: {
+				to:      "deferred_no_session"
+				because: "no session opens, and the caller goes on without an escalation"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -358,6 +362,10 @@ escalate: #FlowDefinition & {
 			context: required: ["escalation_choice_arg"]
 			input_map: {
 				brief:             {$ref: "context.escalation_choice_arg"}
+			}
+			on_failed: {
+				to:      "fold_search"
+				because: "a search that broke is folded in as one that found nothing"
 			}
 			resolver: {
 				type: "rule"

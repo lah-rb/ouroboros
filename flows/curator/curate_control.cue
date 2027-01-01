@@ -201,6 +201,10 @@ curate_control: #FlowDefinition & {
 				mission_id:        {$ref: "input.mission_id"}
 				working_directory: {$ref: "context.mission.config.working_directory"}
 			}
+			on_failed: {
+				to:      "gate_blocked"
+				because: "a gate that broke, or failed with nothing left to curate, parks the mission"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

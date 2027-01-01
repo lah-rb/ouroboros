@@ -134,6 +134,10 @@ research_control_v3: #FlowDefinition & {
 				mission_id:        {$ref: "input.mission_id"}
 				working_directory: {$ref: "context.mission.config.working_directory"}
 			}
+			on_failed: {
+				to:      "harvest_findings"
+				because: "the gate's findings are filed, and a gate that left none parks the mission"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

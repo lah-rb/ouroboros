@@ -19,7 +19,7 @@ from agent.runtime import execute_flow, watched_steps
 from agent.smoke import known
 from agent.smoke.effects import Choices, Running, running
 from agent.smoke.project import STATES
-from agent.smoke.reach import SmokeReach, loses_failures, units_named, ways_of
+from agent.smoke.reach import ON_FAILED, SmokeReach, units_named, ways_of
 from agent.smoke.replies import _EXAMPLE, replies_to
 from agent.smoke.scenes import SCENES
 from tests.conftest import REPO_ROOT, load_compiled_flow
@@ -91,35 +91,12 @@ def test_a_unit_that_nothing_ran_fails():
     assert "action dig never ran" in problem and "yard.dig" in problem
 
 
-@pytest.mark.parametrize(
-    "rules, found",
-    [
-        (["done"], True),
-        ([("result.status == 'success'", "done"), "done"], True),
-        ([("result.status == 'failed'", "done"), "done"], False),
-        ([("result.failed == true", "done"), "done"], False),
-    ],
-)
-def test_a_sub_flow_that_fails_with_no_rule_for_it_fails(rules, found):
-    ends = {"action": "noop", "terminal": True, "status": "failed"}
-    yard = _flow("yard", go=_calling("shed", *rules), done=END)
-    _, problems = _run(yard, _flow("shed", stop=ends))
-    assert bool(problems) is found
-    if found:
-        assert "yard.go failed" in problems[0] and "done" in problems[0]
-
-
-def test_a_step_that_fails_with_one_way_out_fails():
-    dig = {"action": "dig", "resolver": _to("done")}
-    _, (problem,) = _run(_flow("yard", go=dig, done=END))
-    assert "the spade broke" in problem
-
-
 def test_an_exception_inside_a_sub_flow_fails_though_its_parent_goes_on():
-    told = [("result.failed == true", "done"), "done"]
-    yard = _flow("yard", go=_calling("shed", *told), done=END)
+    go = {**_calling("shed", "done"), "on_failed": {"to": "done", "because": "so"}}
+    yard = _flow("yard", go=go, done=END)
     fall = {"action": "fall", "resolver": _to("done")}
-    _, problems = _run(yard, _flow("shed", climb=fall, done=END))
+    reach, problems = _run(yard, _flow("shed", climb=fall, done=END))
+    assert reach.ways["yard", "go", ON_FAILED] == 1
     assert any("shed.climb" in p and "the ladder fell" in p for p in problems)
 
 
@@ -133,28 +110,16 @@ def test_a_loop_that_meets_its_limit_fails():
 def test_a_failure_that_ends_its_flow_with_its_cause_is_told():
     dig = {"action": "dig", "resolver": _to(("result.soil == true", "done"))}
     reach, _ = _run(_flow("yard", go=dig, done=END))
-    assert not reach.broken and not reach.untold
+    assert not reach.broken
 
 
 # ── what is known and waits ──────────────────────────────────────────
 
 
-def test_the_known_failures_are_those_of_the_flows():
+def test_what_is_known_is_of_the_flows():
     flows = load_compiled(REPO_ROOT / "flows")
-    unruled = {
-        (name, step)
-        for name, flow in flows.items()
-        for step, definition in flow.steps.items()
-        if definition.action in ("flow", "parallel") and loses_failures(flow, step)
-    }
-    listed = known.NO_RULE.keys()
-    assert unruled <= listed
-    for name, step in listed | known.BREAKS.keys():
-        definition = flows[name].steps[step]
-        ways = {rule.transition for rule in definition.resolver.rules}
-        assert known.NO_RULE.get((name, step), set()) <= ways
-    for name, step in listed - unruled:  # a step that fails with one way out
-        assert loses_failures(flows[name], step)
+    for name, step in known.BREAKS:
+        assert step in flows[name].steps
 
 
 # ── the answers ──────────────────────────────────────────────────────

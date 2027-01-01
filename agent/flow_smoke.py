@@ -181,8 +181,8 @@ def unfed(flows: dict[str, FlowDefinition]) -> list[str]:
 
 
 def problems_in(reach: SmokeReach, flows: dict[str, FlowDefinition]) -> list[str]:
-    """What fails the smoke: a unit nothing ran, and a failure no one is told of
-    (agent/smoke/known.py lists the ones that wait for a later stage)."""
+    """What fails the smoke: a unit nothing ran, and an exception that no step
+    states (agent/smoke/known.py lists the ones that wait for a later stage)."""
     found = [
         f"{unit} never ran, and {', '.join(where[:3])} uses it: reach it with a state "
         f"(agent/smoke/project.py, corpus.py) or a scene (agent/smoke/scenes.py)"
@@ -193,12 +193,6 @@ def problems_in(reach: SmokeReach, flows: dict[str, FlowDefinition]) -> list[str
         f"{flow}.{step} ended its flow with an exception no step states: {error}"
         for (flow, step), error in sorted(reach.broken.items())
         if (flow, step) not in known.BREAKS
-    ]
-    found += [
-        f"{flow}.{step} failed ({message}) and went on to {', '.join(sorted(to))} "
-        f"with no rule for it: give the step one on result.failed"
-        for (flow, step), (message, to) in sorted(reach.untold.items())
-        if not to <= known.NO_RULE.get((flow, step), frozenset())
     ]
     return found
 
@@ -235,8 +229,7 @@ def report(
         for name, step, way in sorted(ways - reach.ways.keys()):
             if (name, step) in reach.steps:
                 print(f"  way not taken: {name}.{step}: {way}")
-    waiting = len(reach.untold) + len(reach.broken)
-    print(f"Failures no one is told of: {waiting}, known: {waiting - len(problems)}")
+    print(f"Flows ended by an exception no step states: {len(reach.broken)}")
     for problem in problems:
         print(f"  {problem}")
 

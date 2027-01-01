@@ -41,6 +41,10 @@ curate_paper: #FlowDefinition & {
 		ingest_review: #StepDefinition & {
 			action:      "curate_ingest_review"
 			description: "Ingest the curator doc, review it, pin the snapshot"
+			on_failed: {
+				to:      "book_result"
+				because: "the paper is booked with the verdict it has"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -71,6 +75,10 @@ curate_paper: #FlowDefinition & {
 			description: "Book the outcome; end session + purge snapshot (all paths)"
 			context: {
 				required: ["curate_state"]
+			}
+			on_failed: {
+				to:      "return_failed"
+				because: "the paper stays as it was, and the report says so"
 			}
 			resolver: {
 				type: "rule"

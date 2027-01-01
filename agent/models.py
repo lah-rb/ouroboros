@@ -465,6 +465,20 @@ class BranchSpec(BaseModel):
     input_map: dict[str, Any] | None = None
 
 
+#: The condition of a resolver's last rule, for whatever no other rule took. It
+#: never takes a failure.
+CATCH_ALL = "true"
+
+
+class OnFailed(BaseModel):
+    """Where a flow goes on after a failure of the step, and what it does about
+    it there (flows/shared/flow.cue #OnFailed)."""
+
+    model_config = ConfigDict(extra="forbid")
+    to: str
+    because: str = Field(min_length=1)
+
+
 class StepDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: str
@@ -480,6 +494,7 @@ class StepDefinition(BaseModel):
     pre_compute: list[PreComputeStep] = Field(default_factory=list)
     config: dict[str, Any] = Field(default_factory=dict)
     resolver: ResolverDefinition | None = None
+    on_failed: OnFailed | None = None
     publishes: list[str] = Field(default_factory=list)
     # An output that may be absent though the step did not fail -> why.
     may_publish: dict[str, str] = Field(default_factory=dict)

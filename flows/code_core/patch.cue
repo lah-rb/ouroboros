@@ -68,6 +68,10 @@ patch: #FlowDefinition & {
 			params: {
 				task_description: {$ref: "input.flow_directive"}
 			}
+			on_failed: {
+				to:      "session_failed"
+				because: "no session opens, so no symbol is rewritten"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -222,6 +226,10 @@ patch: #FlowDefinition & {
 				// {context.already_rewritten_block}.
 				{formatter: "format_already_rewritten", output_key: "already_rewritten_block", params: {}},
 			]
+			on_failed: {
+				to:      "write_file"
+				because: "the symbol is left as it was, and what was rewritten before it is written"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -340,6 +348,10 @@ patch: #FlowDefinition & {
 				change_spec:      {$ref: "input.change_spec", default: ""}
 				flow_directive:   {$ref: "input.flow_directive"}
 				file_context:     {$ref: "context.file_context", default: ""}
+			}
+			on_failed: {
+				to:      "advance_file"
+				because: "the data file is left as it was, and the walk goes on to the next file"
 			}
 			resolver: {
 				type: "rule"

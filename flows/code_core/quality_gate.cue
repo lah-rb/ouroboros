@@ -334,6 +334,10 @@ quality_gate: #FlowDefinition & {
 				timeout:           15
 				stop_on_error:     true
 			}
+			on_failed: {
+				to:      "summarize"
+				because: "the verdict is written without having seen the program start"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -431,6 +435,10 @@ quality_gate: #FlowDefinition & {
 				// — its session must run the full charter. Termination is
 				// the operator's `close` choice plus the runtime
 				// safeguards (stuck_detected, process_exited).
+			}
+			on_failed: {
+				to:      "choose_ux_eval_mode"
+				because: "the assessment is written from what the session left, which may be nothing"
 			}
 			resolver: {
 				type: "rule"
@@ -752,6 +760,10 @@ quality_gate: #FlowDefinition & {
 				// A timed-out repro line is itself evidence (a hang appears
 				// in the transcript for the judge); keep the sequence going.
 				stop_on_error: false
+			}
+			on_failed: {
+				to:      "record_probe_error"
+				because: "a finding whose probe broke is kept as unproved"
 			}
 			resolver: {
 				type: "rule"

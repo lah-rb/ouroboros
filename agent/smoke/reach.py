@@ -2,7 +2,7 @@
 
 A unit is what a flow names and the runtime looks up: an action, a pre_compute
 formatter or renderer, a projection. A way is one rule of a step's resolver, or
-one answer its turn routes on.
+one answer its turn routes on, or its ``on_failed``.
 """
 
 from __future__ import annotations
@@ -17,11 +17,19 @@ from typing import Any, Callable, Iterator
 from agent import loader, projections
 from agent.actions.registry import ActionRegistry
 from agent.errors import StepFailedError
-from agent.models import RUNTIME_ACTIONS, FlowDefinition, StepInput, StepOutput
+from agent.models import (
+    CATCH_ALL,
+    RUNTIME_ACTIONS,
+    FlowDefinition,
+    StepInput,
+    StepOutput,
+)
 from agent.resolvers import ResolverError, resolve
 
 Step = tuple[str, str]
 Way = tuple[str, str, str]
+#: The way a failure takes that no rule with a condition took.
+ON_FAILED = "on_failed"
 
 
 def units_named(flows: dict[str, FlowDefinition]) -> dict[str, list[str]]:
@@ -57,6 +65,8 @@ def ways_of(flows: dict[str, FlowDefinition]) -> list[Way]:
                 found += [
                     (name, step, rule.condition) for rule in definition.resolver.rules
                 ]
+                if definition.on_failed:
+                    found.append((name, step, ON_FAILED))
     return found
 
 
@@ -69,27 +79,13 @@ def _way(flow: FlowDefinition, step: str, output: StepOutput, facts: dict) -> st
         known = {"no_answer", *(definition.turn.transitions.options or {})}
         return option if option in known else "default"
     for rule in definition.resolver.rules:
+        if output.failure and rule.condition == CATCH_ALL:
+            continue
         one = {"type": "rule", "rules": [rule.model_dump()]}
         with contextlib.suppress(ResolverError):
             resolve(resolver_def=one, step_output=output, **facts)
             return rule.condition
-    return ""
-
-
-def loses_failures(flow: FlowDefinition, step: str) -> bool:
-    """Whether the flow has no rule for a failure of the step: none of a step that
-    runs a flow names it, or the step has one way out whatever it did."""
-    definition = flow.steps[step]
-    if definition.turn is not None and definition.action == "inference":
-        return False
-    rules = [rule.condition for rule in definition.resolver.rules]
-    if definition.action in ("flow", "parallel"):
-        return not any(word in r for word in _SAYS_FAILED for r in rules)
-    return len(rules) == 1
-
-
-#: What a rule reads when it takes a sub-flow's failure for what it is.
-_SAYS_FAILED = ("result.failed", "== 'failed'", "subflow_error", "terminal_failure")
+    return ON_FAILED
 
 
 @dataclass
@@ -99,9 +95,6 @@ class SmokeReach:
     units: Counter = field(default_factory=Counter)
     steps: Counter = field(default_factory=Counter)
     ways: Counter = field(default_factory=Counter)
-    #: (flow, step) -> (what failed there, the steps it went on to), for a
-    #: failure the flow has no rule for.
-    untold: dict[Step, tuple[str, set[str]]] = field(default_factory=dict)
     #: (flow, step) -> the exception that ended the flow there. A failure the
     #: step stated (StepFailedError) is not among them.
     broken: dict[Step, str] = field(default_factory=dict)
@@ -121,9 +114,6 @@ class SmokeReach:
             return
         way = _way(flow, step, output, facts)
         self.ways[flow.flow, step, way] += 1
-        if output.failure and loses_failures(flow, step):
-            held = (output.failure.message, set())
-            self.untold.setdefault((flow.flow, step), held)[1].add(next_step)
 
     def broke(self, flow: FlowDefinition, step: str, error: Exception) -> None:
         if not isinstance(error, StepFailedError):

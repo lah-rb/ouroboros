@@ -113,6 +113,16 @@ import "list"
 	rules: [#RuleCondition, ...]
 }
 
+// Where a flow goes on after a step that could not do its job (a failure the
+// action states, a sub-flow that raised or ended `failed`). A rule with a
+// condition of its own is asked first; the catch-all never takes a failure.
+// Without this, the flow fails too, with the same cause. `because` says what
+// the flow does about it from there.
+#OnFailed: {
+	to:      string & =~"^[a-z][a-z0-9_]*$"
+	because: string & !=""
+}
+
 // ── Context Requirements ────────────────────────────────────────────
 
 #ContextRequirements: {
@@ -332,6 +342,10 @@ import "list"
 
 	// Transition logic
 	resolver?: #Resolver
+
+	// Where a failure of this step goes on. Every step that runs a sub-flow
+	// has it, or a rule that names the failure (flow_lint).
+	on_failed?: #OnFailed
 
 	// Context keys this step adds to the accumulator, every time it does not
 	// fail. None is no value; an empty text or list is one.

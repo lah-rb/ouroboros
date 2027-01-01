@@ -19,19 +19,21 @@ from agent.actions import intake_actions
 from agent.actions.registry import ActionRegistry
 from agent.flow_sets import FLOW_SETS, get_flow_set
 from agent.loop import _resolve_tail_call, _route_director_return
-from agent.models import FlowDefinition, StepInput
+from agent.models import FlowDefinition, StepDefinition, StepInput
 from agent.persistence.models import Event, MissionState
 from agent.runtime import execute_flow, watched_steps
 from agent.smoke import corpus  # noqa: F401 - its states join STATES
 from agent.smoke.effects import Choices, Running, World, running
 from agent.smoke.project import STATES, SmokeState
-from agent.smoke.reach import SmokeReach
+from agent.smoke.reach import ON_FAILED, SmokeReach
 from agent.smoke.scenes import SCENES
 from agent.tail_call import FlowTailCall
 
 #: A flow run by itself is done after so many runs that reached nothing new.
 _QUIET_RUNS = 12
 _MOST_RUNS = 120
+#: The one step of a flow that breaks.
+_BROKEN = "broken"
 #: How many flows a mission is followed through.
 _HOPS = 8
 #: The flow sets that work on a corpus, and those one code mission can run on.
@@ -79,6 +81,18 @@ def _of_set(state: SmokeState, flow_set: str) -> tuple[str, SmokeState]:
     return get_flow_set(flow_set).entry_flow, replace(state, mission=mission)
 
 
+def _breaks(flow: FlowDefinition) -> FlowDefinition:
+    """The flow cut to one step that no action is there to run."""
+    stop = {"action": _BROKEN, "resolver": {"type": "rule"}}
+    return flow.model_copy(
+        update={
+            "entry": _BROKEN,
+            "steps": {_BROKEN: StepDefinition.model_validate(stop)},
+            "projections": {},
+        }
+    )
+
+
 class Watch(SmokeReach):
     """A SmokeReach that also tells the effects which step is running."""
 
@@ -86,6 +100,10 @@ class Watch(SmokeReach):
         now = running.get()
         running.set(now.then(flow.flow, step, flow.steps[step].turn, given))
         super().starts(flow, step, given)
+
+    def broke(self, flow: FlowDefinition, step: str, error: Exception) -> None:
+        if step != _BROKEN:
+            super().broke(flow, step, error)
 
 
 class Explorer:
@@ -160,12 +178,21 @@ class Explorer:
         elif name.startswith("ops"):
             kind = [s for s in STATES if s.startswith("chore")]
         else:
-            kind = [
-                s
+            # A controller gets the missions of its own set, any other flow
+            # those of a code mission.
+            sets = {s.entry_flow: key for key, s in FLOW_SETS.items()}
+            own = sets.get(name, "code_core")
+            held = {
+                s: mission.config.flow_set
                 for s, state in STATES.items()
                 if (mission := state.mission()) is not None
-                and mission.config.flow_set == "code_core"
-            ]
+            }
+            if own in _CODE or own not in held.values():
+                kind = [s for s in held if held[s] == "code_core"]
+            else:
+                kind = [s for s in held if held[s] == own]
+            if own in _CODE[1:]:
+                return [_of_set(STATES[s], own)[1] for s in kind]
         if any(
             step.action == "load_mission_state"
             for step in self.flows[name].steps.values()
@@ -217,10 +244,30 @@ class Explorer:
             await self.alone(calls_of)
             for faults in (0, 3):
                 await self.missions(faults)
+            await self.breaking(calls_of)
+
+    async def breaking(self, calls_of: Callable[[str], list[dict]]) -> None:
+        """Each step that runs a flow, where that flow breaks: what comes after
+        has to go on without it."""
+        whole = self.flows
+        for name, flow in whole.items():
+            for step, definition in flow.steps.items():
+                if definition.action != "flow":
+                    continue
+                child = whole[definition.flow]
+                self.flows = {**whole, child.flow: _breaks(child)}
+                runs = itertools.product(self.states_of(name), calls_of(name))
+                for state, given in itertools.islice(runs, _MOST_RUNS):
+                    if self.reach.ways[name, step, ON_FAILED]:
+                        break
+                    await self.run(name, given, state)
+        self.flows = whole
 
     async def scenes(self, calls_of: Callable[[str], list[dict]]) -> None:
         """What is reached only where one call goes one way."""
+        whole = self.flows
         for scene in SCENES:
+            self.flows = whole | {f: _breaks(whole[f]) for f in scene.breaks}
             inputs = {**calls_of(scene.flow)[0], **scene.inputs}
             states = [(scene.flow, STATES[scene.state])]
             if scene.flow == get_flow_set("code_core").entry_flow:
@@ -231,6 +278,7 @@ class Explorer:
                     for call, way in scene.script.items()
                 }
                 await self.run(entry, inputs, state, hops=scene.hops, script=script)
+        self.flows = whole
 
     async def told(self) -> None:
         """Every controller, on a mission that has ended or is told something."""

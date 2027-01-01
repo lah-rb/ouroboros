@@ -101,6 +101,10 @@ rewrite: #FlowDefinition & {
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
 			input_map: target_file_path: {$ref: "input.target_file_path", default: ""}
+			on_failed: {
+				to:      "offer_context_menu"
+				because: "the file is rewritten without a view of the project"
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "offer_context_menu"}]

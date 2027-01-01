@@ -165,6 +165,10 @@ polish_gate: #FlowDefinition & {
 				// the program to stay open in front of them.
 				launch_command: {$ref: "input.architecture_run_command", default: "python main.py"}
 			}
+			on_failed: {
+				to:      "prepare_questionnaire"
+				because: "a session that broke is asked about like one that ended"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

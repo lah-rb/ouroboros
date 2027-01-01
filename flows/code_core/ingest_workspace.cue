@@ -145,6 +145,10 @@ ingest_workspace: #FlowDefinition & {
 			action:      "parse_and_store_architecture"
 			description: "Parse the extracted architecture and store as mission.architecture"
 			context: required: ["mission", "inference_response"]
+			on_failed: {
+				to:      "handoff"
+				because: "the mission goes on without a design read from the workspace"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -167,6 +171,10 @@ ingest_workspace: #FlowDefinition & {
 			input_map: {
 				research_query: {$ref: "context.mission.objective"}
 				max_results:    3
+			}
+			on_failed: {
+				to:      "handoff"
+				because: "the mission goes on without research"
 			}
 			resolver: {
 				type: "rule"

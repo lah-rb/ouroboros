@@ -53,6 +53,10 @@ run_commands: #FlowDefinition & {
 				// and no step keeps or returns a per-turn history.
 				transcript: false
 			}
+			on_failed: {
+				to:      "close_failure"
+				because: "without a terminal no command runs, and the ending gives the cause"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -71,6 +75,10 @@ run_commands: #FlowDefinition & {
 				commands:      {$ref: "input.commands"}
 				stop_on_error: {$ref: "input.stop_on_error", default: true}
 				command_timeout: {$ref: "input.timeout", default: 30}
+			}
+			on_failed: {
+				to:      "close_session"
+				because: "the commands stopped short, and the terminal is closed with what they printed"
 			}
 			resolver: {
 				type: "rule"

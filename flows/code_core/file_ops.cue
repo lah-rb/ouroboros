@@ -118,6 +118,10 @@ file_ops: #FlowDefinition & {
 				file_context:     {$ref: "input.file_context"}
 				prompt_variant:   {$ref: "input.prompt_variant", default: ""}
 			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "nothing was written, and the report says so with the cause"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -207,6 +211,10 @@ file_ops: #FlowDefinition & {
 				target_file_path: {$ref: "input.target_file_path"}
 				file_content:     {$ref: "context.target_file.content", default: ""}
 			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "the line was not taken out, and the report says so"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -232,6 +240,10 @@ file_ops: #FlowDefinition & {
 				module_directive:  {$ref: "context.module_directive", default: ""}
 				module_statement:  {$ref: "context.module_statement", default: ""}
 				change_spec:       {$ref: "input.change_spec", default: ""}
+			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "the line was not edited, and the report says so"
 			}
 			resolver: {
 				type: "rule"
@@ -460,6 +472,10 @@ file_ops: #FlowDefinition & {
 				// (import traceback / lint finding) instead of an empty section.
 				validation_errors: {$ref: "context.validation_results", fallback: [{$ref: "input.error_output"}, ""]}
 			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "nothing was written, and the report says so with the cause"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -501,6 +517,10 @@ file_ops: #FlowDefinition & {
 				// error_output so the fix prompt sees the actual gate output
 				// (import traceback / lint finding) instead of an empty section.
 				validation_errors: {$ref: "context.validation_results", fallback: [{$ref: "input.error_output"}, ""]}
+			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "nothing was written, and the report says so with the cause"
 			}
 			resolver: {
 				type: "rule"
@@ -561,6 +581,10 @@ file_ops: #FlowDefinition & {
 				module_statement: {$ref: "context.module_statement", default: ""}
 				change_spec:      {$ref: "input.change_spec", default: ""}
 			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "the import the new code needs was not added, and the report says so"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -585,6 +609,10 @@ file_ops: #FlowDefinition & {
 				change_spec:       {$ref: "input.change_spec", default: ""}
 				flow_directive:    {$ref: "input.flow_directive"}
 				file_context:      {$ref: "input.file_context"}
+			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "nothing was written, and the report says so with the cause"
 			}
 			resolver: {
 				type: "rule"
@@ -629,6 +657,10 @@ file_ops: #FlowDefinition & {
 				// here: a line to remove or replace, or one the frame editor
 				// could not splice.
 				module_directive: {$ref: "context.module_directive", default: ""}
+			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "nothing was written, and the report says so with the cause"
 			}
 			resolver: {
 				type: "rule"
@@ -696,6 +728,10 @@ file_ops: #FlowDefinition & {
 				working_directory: {$ref: "input.working_directory"}
 				target_file_path:  {$ref: "input.target_file_path"}
 				mission_id:        {$ref: "input.mission_id"}
+			}
+			on_failed: {
+				to:      "compile_report_success"
+				because: "no checks are known for the file, so the edit is reported as it landed, unchecked"
 			}
 			resolver: {
 				type: "rule"
@@ -804,6 +840,10 @@ file_ops: #FlowDefinition & {
 				error_output:      {$ref: "context.validation_output", default: ""}
 				// Not file_context: diagnose_issue builds its own, of the file
 				// as this edit left it.
+			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "the checks failed and no diagnosis came of it: the report says the edit failed"
 			}
 			resolver: {
 				type: "rule"

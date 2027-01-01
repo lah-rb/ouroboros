@@ -225,6 +225,10 @@ ops_task: #FlowDefinition & {
 				execution_persona: {$ref: "context.inference_response"}
 				working_directory: {$ref: "input.working_directory"}
 			}
+			on_failed: {
+				to:      "gate_reground_criteria"
+				because: "the checks run on the workspace as it is, as after a session that ended"
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "gate_reground_criteria"}]

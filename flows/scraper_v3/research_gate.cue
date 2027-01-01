@@ -37,6 +37,10 @@ research_gate: #FlowDefinition & {
 
 		load_mission: #StepDefinition & _templates.load_mission & {
 			description: "Load mission (research plan for coverage targets)"
+			on_failed: {
+				to:      "coverage_check"
+				because: "without a mission the next step stops the gate"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

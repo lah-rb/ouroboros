@@ -68,6 +68,10 @@ classify: #FlowDefinition & {
 			context: required: ["mission"]
 			// Stated in the seed so the model knows its budget.
 			params: tool_budget: _classify_budget
+			on_failed: {
+				to:      "persist_routing"
+				because: "no session opens to look around in, so the mission is routed by the default rules"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

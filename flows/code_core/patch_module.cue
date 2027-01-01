@@ -104,6 +104,10 @@ patch_module: #FlowDefinition & {
 				required: ["target_file_path", "model_frame", "preserved_bodies", "frame_text"]
 				optional: ["module_statement"]
 			}
+			on_failed: {
+				to:      "report_failure"
+				because: "the edited frame was not written"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

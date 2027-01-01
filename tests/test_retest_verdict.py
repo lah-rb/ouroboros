@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import reads
 from agent.actions.diagnosis_session_actions import action_conclude_diagnosis
 from agent.actions.diagnostic_actions import action_compile_diagnosis
 from agent.actions.mission_actions import (
@@ -419,8 +420,7 @@ class TestTheFlowGraphCarriesTheVerdict:
         ]
 
     def test_compile_declares_test_guidance(self, diagnose_flow):
-        opt = diagnose_flow["steps"]["compile_diagnosis"]["context"]["optional"]
-        assert "test_guidance" in opt
+        assert "test_guidance" in reads(diagnose_flow["steps"]["compile_diagnosis"])
 
     def test_conclude_prompt_documents_the_bar(self):
         """The operator's guardrail: careful prompting against over-blaming

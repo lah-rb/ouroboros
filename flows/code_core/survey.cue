@@ -82,6 +82,10 @@ survey: #FlowDefinition & {
 		}
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
+			on_failed: {
+				to:      "size_world"
+				because: "the survey goes on without a view of the project"
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "size_world"}]
@@ -257,6 +261,10 @@ survey: #FlowDefinition & {
 				execution_persona: {$ref: "context.execution_persona"}
 				working_directory: {$ref: "input.working_directory"}
 				expected_prompt:   {$ref: "input.interactive_prompt", default: ""}
+			}
+			on_failed: {
+				to:      "end_session_gave_up"
+				because: "nothing was played, so no goal is confirmed and each is tested by itself"
 			}
 			resolver: {
 				type: "rule"

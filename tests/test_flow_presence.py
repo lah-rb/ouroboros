@@ -97,7 +97,10 @@ def test_a_rule_on_a_failure_does_not_read_a_count():
 
 
 def _after_dig(rules, **lists) -> dict:
-    return _flow({"act": _step("dig", **DIG, **rules), "read": _reader(**lists)})
+    # A broken spade goes where whatever else is left goes.
+    to = rules["resolver"]["rules"][-1]["transition"]
+    act = _step("dig", **DIG, **rules, on_failed={"to": to, "because": "so"})
+    return _flow({"act": act, "read": _reader(**lists)})
 
 
 @pytest.mark.parametrize(

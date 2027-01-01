@@ -85,6 +85,10 @@ set_env: #FlowDefinition & {
 			action:      "persist_validation_env"
 			description: "Parse tooling config and save to .agent/env.json"
 			context: required: ["inference_response"]
+			on_failed: {
+				to:      "done"
+				because: "the flow ends as if the commands had been stored, and the caller finds none"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

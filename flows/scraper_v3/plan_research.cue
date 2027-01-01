@@ -86,6 +86,10 @@ plan_research: #FlowDefinition & {
 			context: {
 				required: ["mission", "inference_response"]
 			}
+			on_failed: {
+				to:      "failed"
+				because: "without a plan there is nothing to search for"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

@@ -90,6 +90,10 @@ build_structure_session: #FlowDefinition & {
 			context: {
 				required: ["mission"]
 			}
+			on_failed: {
+				to:      "report_failed"
+				because: "no session opens, so no file is written"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -190,6 +194,10 @@ build_structure_session: #FlowDefinition & {
 				required: ["current_file", "inference_response", "session_files_written", "files_changed", "inference_truncated"]
 				optional: [
 					"session_truncated_files"]
+			}
+			on_failed: {
+				to:      "rewind_failed_file"
+				because: "the turn is taken back and the walk goes on to the next file"
 			}
 			resolver: {
 				type: "rule"

@@ -154,6 +154,10 @@ diagnose_issue: #FlowDefinition & {
 				invoking_flow:    "diagnose_issue (stuck goal)"
 				force_consult:    {$ref: "context.force_consult", default: false}
 			}
+			on_failed: {
+				to:      "store_search_findings"
+				because: "the diagnosis starts without an escalation's findings"
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "store_search_findings"}]
@@ -199,6 +203,10 @@ diagnose_issue: #FlowDefinition & {
 					"what_happened", "error_headline",
 					"failed_attempts_context",
 				]
+			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "no session opens, and the report says nothing was diagnosed"
 			}
 			resolver: {
 				type: "rule"
@@ -567,11 +575,7 @@ diagnose_issue: #FlowDefinition & {
 				// root_cause: the faulty access often stands there and not in the
 				// change, and the pre-scan looks for what the two name (the
 				// operator, 2026-12-31; the step had asked for it in vain).
-				required: ["diagnosis_session_id", "root_cause", "working_directory"]
-				optional: [
-					"target_file", "target_symbol", "related_symbols",
-					"change_spec", "diagnosis_kind",
-				]
+				required: ["diagnosis_session_id", "root_cause", "working_directory", "target_file", "target_symbol", "related_symbols", "change_spec", "diagnosis_kind"]
 			}
 			resolver: {
 				type: "rule"
@@ -607,11 +611,8 @@ diagnose_issue: #FlowDefinition & {
 			action:      "gate_author_test"
 			description: "Is this a repair round that can carry an authored regression test?"
 			context: {
-				required: ["change_spec", "working_directory"]
-				optional: [
-					"target_file", "target_symbol", "root_cause",
-					"recommended_flow", "diagnosis_kind",
-				]
+				required: ["change_spec", "working_directory", "target_file", "target_symbol", "root_cause", "diagnosis_kind"]
+				optional: ["recommended_flow"]
 			}
 			resolver: {
 				type: "rule"
@@ -767,18 +768,8 @@ diagnose_issue: #FlowDefinition & {
 			action:      "compile_diagnosis"
 			description: "Assemble structured diagnosis"
 			context: {
-				required: ["hypotheses", "change_spec", "related_symbols"]
-				optional: [
-					"error_analysis", "error_description", "diagnosis_text", "recommended_flow",
-					// Phase A — structured fields from flattened schema
-					"target_file", "target_symbol",
-					"diagnosis_kind", "diagnosis_confidence", "root_cause",
-					// Structured module-fix declaration
-					"module_statement", "module_operation",
-					// Multi-symbol patching (505 round)
-					// Retest verdict (2026-08-06)
-					"test_guidance",
-				]
+				required: ["hypotheses", "change_spec", "related_symbols", "error_analysis", "diagnosis_text", "target_file", "target_symbol", "diagnosis_kind", "diagnosis_confidence", "root_cause", "module_statement", "module_operation", "test_guidance"]
+				optional: ["error_description", "recommended_flow"]
 			}
 			resolver: {
 				type: "rule"
@@ -791,8 +782,8 @@ diagnose_issue: #FlowDefinition & {
 			action:      "create_fix_task_from_diagnosis"
 			description: "Create a follow-up fix task from the diagnosis"
 			context: {
-				required: ["diagnosis"]
-				optional: ["error_analysis", "target_file_path"]
+				required: ["diagnosis", "error_analysis"]
+				optional: ["target_file_path"]
 			}
 			resolver: {
 				type: "rule"
@@ -805,8 +796,8 @@ diagnose_issue: #FlowDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize diagnosis for goal report"
 			context: {
-				required: ["diagnosis", "fix_task_created"]
-				optional: ["diagnosis_text", "diagnosis_contradiction"]
+				required: ["diagnosis", "fix_task_created", "diagnosis_text"]
+				optional: ["diagnosis_contradiction"]
 			}
 			params: {
 				flow_name: "diagnose_issue"

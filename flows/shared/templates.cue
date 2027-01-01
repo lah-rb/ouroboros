@@ -207,6 +207,10 @@ _templates: {
 			target_file_path:  {$ref: "context.primary_code_file"}
 			mission_id:        {$ref: "input.mission_id"}
 		}
+		on_failed: {
+			to:      "run_batch_checks"
+			because: "the files are checked with the commands there are"
+		}
 		resolver: {
 			type: "rule"
 			rules: [

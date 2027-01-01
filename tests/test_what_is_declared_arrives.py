@@ -117,7 +117,8 @@ ROCK = Failure(kind="action", message="the spade broke")
 
 
 def test_a_step_that_reports_a_failure_owes_no_output():
-    result = _run(_flow(publishes=["soil"]), _returns({}, ROCK))
+    on = {"to": "done", "because": "there is no soil to see to"}
+    result = _run(_flow(publishes=["soil"], on_failed=on), _returns({}, ROCK))
     assert result.status == "done" and "soil" not in result.context
 
 

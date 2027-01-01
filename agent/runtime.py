@@ -44,6 +44,7 @@ from agent.trace import (
     trace_enabled,
 )
 from agent.models import (
+    CATCH_ALL,
     FAILED_STATUS,
     Failure,
     FlowDefinition,
@@ -678,11 +679,7 @@ async def execute_flow(
                     },
                 }
                 try:
-                    next_step = resolve(
-                        resolver_def=step_def.resolver.model_dump(),
-                        step_output=step_output,
-                        **facts,
-                    )
+                    next_step = _next_step(step_def, step_output, facts)
                 except ResolverError as e:
                     if step_output.failure is not None:
                         raise StepFailedError(
@@ -2359,6 +2356,28 @@ def _missing_menu_arg(
     if _reply_menu_arg(arg_spec["name"], response_text) is None:
         return arg_spec["name"]
     return None
+
+
+def _next_step(
+    step_def: StepDefinition, step_output: StepOutput, facts: dict[str, Any]
+) -> str:
+    """Where the resolver sends the flow. A failure is asked of the rules with a
+    condition of their own, then goes where ``on_failed`` says; the catch-all
+    never takes one.
+
+    Raises:
+        ResolverError: no rule matched; for a failure, the flow fails too.
+    """
+    rules = step_def.resolver.model_dump()
+    if step_output.failure is None:
+        return resolve(resolver_def=rules, step_output=step_output, **facts)
+    rules["rules"] = [r for r in rules["rules"] if r["condition"] != CATCH_ALL]
+    try:
+        return resolve(resolver_def=rules, step_output=step_output, **facts)
+    except ResolverError:
+        if step_def.on_failed is None:
+            raise
+        return step_def.on_failed.to
 
 
 def _resolve_turn_transition(

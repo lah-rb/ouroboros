@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable, Iterator
 
 from agent.models import (
     AMBIENT_CONTEXT_KEYS,
+    CATCH_ALL,
     FAILED_STATUS,
     INFERENCE_RUNTIME_KEYS,
     RUNTIME_ACTIONS,
@@ -167,20 +168,27 @@ def _parsed(condition: str) -> ast.Expression:
     return ast.parse(condition.strip(), mode="eval")
 
 
-def _routes(step: dict, seen: _Seen) -> Iterator[tuple[str, set[str]]]:
-    """(next step, the context keys taking that route proves)."""
+def _routes(
+    step: dict, seen: _Seen, failed: bool = False
+) -> Iterator[tuple[str, set[str]]]:
+    """(next step, the context keys taking that route proves). A failure is not
+    the catch-all's: it goes where ``on_failed`` says, or ends the flow."""
     proved: set[str] = set()
     for rule in (step.get("resolver") or {}).get("rules") or []:
+        if failed and rule["condition"] == CATCH_ALL:
+            continue
         condition = _parsed(rule["condition"])
         try:
             value = _evaluate(condition, seen)
         except _Raises:
-            return
+            break
         if value is _MAYBE or value:
             yield rule["transition"], proved | _proves(condition, True)
         if value is not _MAYBE and value:
             return
         proved |= _proves(condition, False)
+    if failed and step.get("on_failed"):
+        yield step["on_failed"]["to"], proved
 
 
 def _routed_on(steps: dict) -> frozenset[str]:
@@ -495,7 +503,9 @@ class Presence:
                 routes = (
                     [(t, set()) for t in way.to]
                     if way.to is not None
-                    else _routes(steps[at], _Seen(way.result, some | way.may))
+                    else _routes(
+                        steps[at], _Seen(way.result, some | way.may), way.failed
+                    )
                 )
                 for target, proved in routes:
                     if target in steps and target not in seen and key not in proved:
@@ -555,7 +565,7 @@ class Presence:
                 if way.to is not None:
                     routes = [(t, set()) for t in way.to]
                 else:
-                    routes = _routes(step, _Seen(way.result, new_some))
+                    routes = _routes(step, _Seen(way.result, new_some), way.failed)
                 for target, proved in routes:
                     if target in steps and proved <= new_some:
                         arrive((target, failed), new_sure | proved, new_some)

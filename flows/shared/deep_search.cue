@@ -63,6 +63,10 @@ deep_search: #FlowDefinition & {
 			// Stated in the seed and published as search_budget for the
 			// reflect prompt, so both say the number the gate enforces.
 			params: tool_budget: _search_budget
+			on_failed: {
+				to:      "unavailable"
+				because: "no session opens, and the caller goes on without a search"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

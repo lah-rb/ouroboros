@@ -15,7 +15,8 @@ ERROR:
      check_presence); parallel branches that are missing, tail-call, or use
      mission-mutating actions (ERROR / WARNING). A placeholder of a prompt that
      may have no value and whose section does not say so (ERROR, see
-     check_placeholders).
+     check_placeholders). A sub-flow's failure with no rule for it (ERROR, see
+     check_failure_rules).
   3a. Declared context: a pre_compute $ref to an undeclared context key
      (ERROR); a prompt_template context_key the step neither declares nor
      computes, so it renders empty (WARNING).
@@ -816,6 +817,44 @@ def check_presence(flows: dict) -> list[LintResult]:
     return found
 
 
+#: How a rule says that it takes a failure.
+_NAMES_FAILED = re.compile(r"result\.fail(ed|ure)\b|result\.status\s*==\s*'failed'")
+
+
+def check_failure_rules(flows: dict) -> list[LintResult]:
+    """A failure goes somewhere on purpose:
+
+    failure_unruled      a step that runs a flow, with neither `on_failed` nor
+                         a rule that names the failure
+    on_failed_unneeded   an `on_failed` on a step that never fails
+    """
+    found: list[LintResult] = []
+    presence = load_presence(flows)
+    for flow_name, flow_def in presence.flows.items():
+        for step_name, step_def in flow_def["steps"].items():
+            rules = (step_def.get("resolver") or {}).get("rules") or []
+            on_failed = step_def.get("on_failed")
+            if on_failed is None:
+                if step_def["action"] != "flow" or any(
+                    _NAMES_FAILED.search(r["condition"]) for r in rules
+                ):
+                    continue
+                check, message = "failure_unruled", (
+                    f"runs '{step_def['flow']}' and has no rule for its failure: the "
+                    f"catch-all does not take one, so this flow would fail too. Say "
+                    f"so with a rule on result.failed, or where it goes on with "
+                    f"on_failed: {{to, because}}"
+                )
+            elif not any(w.failed for w in presence.ways(flow_name, step_name)):
+                check, message = "on_failed_unneeded", (
+                    f"has on_failed, and '{step_def['action']}' reports no failure"
+                )
+            else:
+                continue
+            found.append(LintResult("ERROR", flow_name, step_name, check, message))
+    return found
+
+
 def _placeholder_sections(step_def: dict, prompts_dir: Path):
     """(name, its placeholders, its may_lack) for every section of the step's
     prompt. A placeholder the section's own ``when`` names is not among them:
@@ -1500,7 +1539,7 @@ def step_transitions(step_def: dict) -> list[tuple[str, str]]:
     """Every statically known transition target of one compiled step, as
     ``(field, target)`` pairs, the field naming where the target is written.
 
-    Covers rule-resolver transitions and a turn's ``transitions``
+    Covers rule-resolver transitions, ``on_failed`` and a turn's ``transitions``
     (default, no_answer, options). Flow names (sub-flow, tail call, branches) are not
     step targets. `cue-compile` checks every target exists; the lint graph
     checks walk the same edges.
@@ -1510,6 +1549,8 @@ def step_transitions(step_def: dict) -> list[tuple[str, str]]:
     for i, rule in enumerate(resolver.get("rules") or []):
         if rule.get("transition"):
             found.append((f"resolver.rules[{i}].transition", rule["transition"]))
+    if step_def.get("on_failed"):
+        found.append(("on_failed.to", step_def["on_failed"]["to"]))
     transitions = (step_def.get("turn") or {}).get("transitions") or {}
     for field in ("default", "no_answer"):
         if transitions.get(field):
@@ -1813,6 +1854,7 @@ def lint_flows(
     # Strategy 3: what is declared arrives
     results.extend(check_presence(flows))
     results.extend(check_placeholders(flows, prompts))
+    results.extend(check_failure_rules(flows))
     # Parallel-branch ownership contract (branch flows exist, end terminal,
     # avoid mission-mutating actions)
     results.extend(check_parallel_branches(flows))

@@ -74,6 +74,10 @@ consumer_session: #FlowDefinition & {
 				persona:        "personas/consumer"
 				launch_command: {$ref: "input.launch_command"}
 			}
+			on_failed: {
+				to:      "close_failure"
+				because: "without a terminal nothing is played, and the ending gives the cause"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -184,6 +188,10 @@ consumer_session: #FlowDefinition & {
 					// Cleared by any input: the consumer chose to keep going.
 					"close_question_pending",
 				]
+			}
+			on_failed: {
+				to:      "close_failure"
+				because: "the terminal took no input any more, so the session closes"
 			}
 			resolver: {
 				type: "rule"

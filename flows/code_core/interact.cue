@@ -104,6 +104,10 @@ interact: #FlowDefinition & {
 				timeout:           15
 				stop_on_error:     true
 			}
+			on_failed: {
+				to:      "evaluate_deterministic"
+				because: "the program's output is judged, and the step that judges it stops where there is none"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -144,6 +148,10 @@ interact: #FlowDefinition & {
 		// run_session for multi-turn interactive exploration.
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {
+			on_failed: {
+				to:      "size_world"
+				because: "the play test goes on without a view of the project"
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "size_world"}]
@@ -393,6 +401,10 @@ interact: #FlowDefinition & {
 			// closed at once, or it raised) has nothing
 			// to judge, as in survey. Until 2026-12-30 it went on to the
 			// evaluator, whose "goal met" on no evidence completed the goal.
+			on_failed: {
+				to:      "note_empty_session"
+				because: "nothing was played: the report says the verdict was lost, and why"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -450,6 +462,10 @@ interact: #FlowDefinition & {
 			action:      "gate_goal_acceptance"
 			description: "Load the goal's stored acceptance checks (no pre-pass derivation)"
 			context: required: ["workspace_snapshot"]
+			on_failed: {
+				to:      "choose_eval_mode"
+				because: "the goal's stored checks are not run, and the evaluator judges alone"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -700,6 +716,10 @@ interact: #FlowDefinition & {
 				// other key it carries (an acceptance_ok, say) is dropped.
 				required_fields: ["goal_met", "headline"]
 				optional_fields: ["summary"]
+			}
+			on_failed: {
+				to:      "end_eval_session_failure"
+				because: "a verdict that cannot be read does not pass the goal"
 			}
 			resolver: {
 				type: "rule"

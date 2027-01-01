@@ -174,6 +174,8 @@ def built(monkeypatch):
 
 def _parent(step: dict) -> FlowDefinition:
     rules = [{"condition": "true", "transition": "end"}]
+    if step["action"] == "flow":
+        step = {**step, "on_failed": {"to": "end", "because": "the cause is kept"}}
     return FlowDefinition.model_validate(
         {
             "flow": "parent",

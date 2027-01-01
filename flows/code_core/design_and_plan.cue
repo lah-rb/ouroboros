@@ -147,6 +147,10 @@ design_and_plan: #FlowDefinition & {
 				research_query: {$ref: "context.mission.objective"}
 				max_results:    3
 			}
+			on_failed: {
+				to:      "design_initial"
+				because: "the design is made without research"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -168,6 +172,10 @@ design_and_plan: #FlowDefinition & {
 			input_map: {
 				brief:             {$ref: "context.mission.objective"}
 				working_directory: {$ref: "context.mission.config.working_directory"}
+			}
+			on_failed: {
+				to:      "design_initial"
+				because: "the design is made without research"
 			}
 			resolver: {
 				type: "rule"
@@ -306,6 +314,10 @@ design_and_plan: #FlowDefinition & {
 			action:      "parse_and_store_architecture"
 			description: "Parse architecture JSON and store as mission.architecture"
 			context: required: ["mission", "inference_response"]
+			on_failed: {
+				to:      "derive_goals"
+				because: "the goals are derived from the design the mission has, if any"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -326,6 +338,10 @@ design_and_plan: #FlowDefinition & {
 			action:      "parse_and_store_architecture"
 			description: "Parse updated architecture after drift reconciliation"
 			context: required: ["mission", "inference_response"]
+			on_failed: {
+				to:      "derive_goals"
+				because: "the goals are derived from the design the mission has"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -457,6 +473,10 @@ design_and_plan: #FlowDefinition & {
 			context: {
 				required: ["mission"]
 				optional: ["architecture"]
+			}
+			on_failed: {
+				to:      "complete"
+				because: "the planning ends, and the controller plans again"
 			}
 			resolver: {
 				type: "rule"

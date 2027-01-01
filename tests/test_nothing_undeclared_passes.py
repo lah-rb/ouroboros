@@ -487,7 +487,8 @@ def test_lint_passes_what_is_declared():
 
 def _parent(child: dict) -> tuple[FlowDefinition, dict]:
     """``dig`` with a sub-flow, and the registry that holds both."""
-    parent = _flow({"action": "flow", "flow": "sieve"})
+    on = {"to": "done", "because": "the bed is dug without it"}
+    parent = _flow({"action": "flow", "flow": "sieve", "on_failed": on})
     flows = {
         name: FlowDefinition.model_validate({**f, "flow": name})
         for name, f in {"dig": parent, "sieve": child}.items()
@@ -552,7 +553,12 @@ class _Mission:
         dig = _flow({}, input={"optional": ["goal_id"]})
         dig["steps"] = {
             "act": (
-                {"action": "flow", "flow": "sieve", "resolver": _rule("back")}
+                {
+                    "action": "flow",
+                    "flow": "sieve",
+                    "resolver": _rule("back"),
+                    "on_failed": {"to": "back", "because": "it is dug again"},
+                }
                 if nested
                 else ask
             ),

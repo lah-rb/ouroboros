@@ -69,6 +69,10 @@ add_symbol: #FlowDefinition & {
 			context: {
 				required: ["target_symbol"]
 			}
+			on_failed: {
+				to:      "failed"
+				because: "no symbol was named, so there is nothing to add"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -138,6 +142,10 @@ add_symbol: #FlowDefinition & {
 			context: {
 				required: ["file_path", "file_content", "symbol_table", "target_symbol", "inference_response"]
 				optional: ["working_directory"]
+			}
+			on_failed: {
+				to:      "report_failure"
+				because: "the symbol was not written, and the ending gives the cause"
 			}
 			resolver: {
 				type: "rule"

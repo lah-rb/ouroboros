@@ -59,6 +59,10 @@ project_ops: #FlowDefinition & {
 			// turns below cannot do their job without a listing, and a retry
 			// cannot change one, so only an empty workspace may lack it.
 			input_map: name_every_file: true
+			on_failed: {
+				to:      "declare_artifacts"
+				because: "the setup is planned without a view of the project"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -152,6 +156,10 @@ project_ops: #FlowDefinition & {
 			context: required: ["inference_response"]
 			// The mission it loaded: check_declared_deps notes a finding on it.
 			publishes: ["mission"]
+			on_failed: {
+				to:      "plan_setup"
+				because: "the setup goes on without the files the program writes being noted"
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "plan_setup"}]
@@ -318,6 +326,10 @@ project_ops: #FlowDefinition & {
 				working_directory: {$ref: "input.working_directory"}
 				mission_id:        {$ref: "input.mission_id"}
 			}
+			on_failed: {
+				to:      "collect_installs"
+				because: "the install commands known from before are used"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -358,6 +370,10 @@ project_ops: #FlowDefinition & {
 				working_directory: {$ref: "input.working_directory"}
 				timeout:           120
 				stop_on_error:     true
+			}
+			on_failed: {
+				to:      "escalate_env"
+				because: "installs that did not run are escalated like installs that failed"
 			}
 			resolver: {
 				type: "rule"
@@ -435,6 +451,10 @@ project_ops: #FlowDefinition & {
 				expected_outcome:  "The project's declared dependencies are installed and importable by the interpreter that runs the program."
 				invoking_flow:     "project_ops"
 			}
+			on_failed: {
+				to:      "build_report_failure"
+				because: "the setup is reported as failed"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -503,6 +523,10 @@ project_ops: #FlowDefinition & {
 				working_directory: {$ref: "input.working_directory"}
 				timeout:           120
 				stop_on_error:     false
+			}
+			on_failed: {
+				to:      "build_report_success"
+				because: "the setup is reported as done without the test tools"
 			}
 			resolver: {
 				type: "rule"

@@ -16,6 +16,7 @@ class Scene:
     script: dict[str, str] = field(default_factory=dict)
     inputs: dict[str, Any] = field(default_factory=dict)
     hops: int = 1
+    breaks: tuple[str, ...] = ()  # flows that break wherever they are run
 
 
 _PLOTS = {"target_file_path": "plots.py"}
@@ -41,6 +42,12 @@ SCENES = [
         "mission_control",
         "broken_at_once",
         {"mission_control.regression_sweep_next command": "fails"},
+    ),
+    Scene(
+        "mission_control",
+        "broken_at_once",
+        {"mission_control.regression_sweep_next command": "fails"},
+        breaks=("escalate",),
     ),
     # The gate has no terminal to start the program in, or to play in.
     Scene(
@@ -167,5 +174,11 @@ SCENES = [
             **_DUE,
             "related_symbols": ["water.py:main", "plots.json:/plots/beans"],
         },
+    ),
+    Scene(
+        "file_ops",
+        "testing",
+        inputs={**_DUE, "related_symbols": ["plots.json:/plots/beans"]},
+        breaks=("data_patch",),
     ),
 ]

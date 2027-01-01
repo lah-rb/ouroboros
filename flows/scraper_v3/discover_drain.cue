@@ -78,6 +78,10 @@ discover_drain: #FlowDefinition & {
 				corpus_languages:   {$ref: "context.discover_target.corpus_languages", default: []}
 				working_directory:  {$ref: "input.working_directory"}
 			}
+			on_failed: {
+				to:      "record"
+				because: "the round is given back unbooked, so the aspect is searched again"
+			}
 			resolver: {
 				type: "rule"
 				rules: [

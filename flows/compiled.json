@@ -327,6 +327,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "persist_routing",
+          "because": "no session opens to look around in, so the mission is routed by the default rules"
+        },
         "publishes": [
           "inference_session_id",
           "router_session_id",
@@ -725,6 +729,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "close_failure",
+          "because": "without a terminal nothing is played, and the ending gives the cause"
+        },
         "publishes": [
           "mcp_connection_id",
           "mcp_session_id",
@@ -893,6 +901,10 @@
               "transition": "close_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "close_failure",
+          "because": "the terminal took no input any more, so the session closes"
         },
         "publishes": [
           "mcp_session_id",
@@ -1526,6 +1538,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "unavailable",
+          "because": "no session opens, and the caller goes on without a search"
+        },
         "publishes": [],
         "may_publish": {
           "search_corrections": "no session: web research is off, or nothing was asked",
@@ -1864,6 +1880,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "deferred_no_session",
+          "because": "no session opens, and the caller goes on without an escalation"
+        },
         "publishes": [
           "inference_session_id",
           "escalation_session_id",
@@ -2152,6 +2172,10 @@
               "transition": "fold_search"
             }
           ]
+        },
+        "on_failed": {
+          "to": "fold_search",
+          "because": "a search that broke is folded in as one that found nothing"
         },
         "publishes": [
           "research_summary"
@@ -2490,6 +2514,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "close_failure",
+          "because": "without a terminal no command runs, and the ending gives the cause"
+        },
         "publishes": [
           "mcp_connection_id",
           "mcp_session_id",
@@ -2529,6 +2557,10 @@
               "transition": "close_session"
             }
           ]
+        },
+        "on_failed": {
+          "to": "close_session",
+          "because": "the commands stopped short, and the terminal is closed with what they printed"
         },
         "publishes": [
           "mcp_session_id",
@@ -2658,6 +2690,10 @@
               "transition": "close_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "close_failure",
+          "because": "without a terminal nothing is played, and the ending gives the cause"
         },
         "publishes": [
           "mcp_connection_id",
@@ -2898,6 +2934,10 @@
               "transition": "close_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "close_failure",
+          "because": "the terminal took no input any more, so the session closes"
         },
         "publishes": [
           "mcp_session_id",
@@ -4296,6 +4336,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "failed",
+          "because": "no symbol was named, so there is nothing to add"
+        },
         "publishes": [
           "current_symbol"
         ],
@@ -4411,6 +4455,10 @@
               "transition": "report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "report_failure",
+          "because": "the symbol was not written, and the ending gives the cause"
         },
         "publishes": [
           "files_changed",
@@ -4738,6 +4786,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "run_batch_checks",
+          "because": "the files are checked with the commands there are"
+        },
         "publishes": [],
         "terminal": false,
         "flow": "set_env",
@@ -4991,6 +5043,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "report_failed",
+          "because": "no session opens, so no file is written"
+        },
         "publishes": [
           "structural_session_id",
           "inference_session_id",
@@ -5133,6 +5189,10 @@
               "transition": "rewind_failed_file"
             }
           ]
+        },
+        "on_failed": {
+          "to": "rewind_failed_file",
+          "because": "the turn is taken back and the walk goes on to the next file"
         },
         "publishes": [
           "files_changed",
@@ -6201,6 +6261,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "design_initial",
+          "because": "the design is made without research"
+        },
         "publishes": [],
         "may_publish": {
           "research_summary": "the search found nothing"
@@ -6237,6 +6301,10 @@
               "transition": "design_initial"
             }
           ]
+        },
+        "on_failed": {
+          "to": "design_initial",
+          "because": "the design is made without research"
         },
         "publishes": [
           "research_summary"
@@ -6461,6 +6529,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "derive_goals",
+          "because": "the goals are derived from the design the mission has, if any"
+        },
         "publishes": [
           "mission",
           "architecture"
@@ -6491,6 +6563,10 @@
               "transition": "derive_goals"
             }
           ]
+        },
+        "on_failed": {
+          "to": "derive_goals",
+          "because": "the goals are derived from the design the mission has"
         },
         "publishes": [
           "mission",
@@ -6705,6 +6781,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "complete",
+          "because": "the planning ends, and the controller plans again"
+        },
         "publishes": [
           "goals",
           "mission"
@@ -6868,6 +6948,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "store_search_findings",
+          "because": "the diagnosis starts without an escalation's findings"
+        },
         "publishes": [
           "escalation_started"
         ],
@@ -6952,6 +7036,10 @@
               "transition": "compile_report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "no session opens, and the report says nothing was diagnosed"
         },
         "publishes": [
           "diagnosis_session_id",
@@ -7175,15 +7263,14 @@
           "required": [
             "diagnosis_session_id",
             "root_cause",
-            "working_directory"
-          ],
-          "optional": [
+            "working_directory",
             "target_file",
             "target_symbol",
             "related_symbols",
             "change_spec",
             "diagnosis_kind"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "config": {},
@@ -7208,14 +7295,14 @@
         "context": {
           "required": [
             "change_spec",
-            "working_directory"
-          ],
-          "optional": [
+            "working_directory",
             "target_file",
             "target_symbol",
             "root_cause",
-            "recommended_flow",
             "diagnosis_kind"
+          ],
+          "optional": [
+            "recommended_flow"
           ]
         },
         "params": {},
@@ -7453,13 +7540,9 @@
           "required": [
             "hypotheses",
             "change_spec",
-            "related_symbols"
-          ],
-          "optional": [
+            "related_symbols",
             "error_analysis",
-            "error_description",
             "diagnosis_text",
-            "recommended_flow",
             "target_file",
             "target_symbol",
             "diagnosis_kind",
@@ -7468,6 +7551,10 @@
             "module_statement",
             "module_operation",
             "test_guidance"
+          ],
+          "optional": [
+            "error_description",
+            "recommended_flow"
           ]
         },
         "params": {},
@@ -7491,10 +7578,10 @@
         "description": "Create a follow-up fix task from the diagnosis",
         "context": {
           "required": [
-            "diagnosis"
+            "diagnosis",
+            "error_analysis"
           ],
           "optional": [
-            "error_analysis",
             "target_file_path"
           ]
         },
@@ -7520,10 +7607,10 @@
         "context": {
           "required": [
             "diagnosis",
-            "fix_task_created"
+            "fix_task_created",
+            "diagnosis_text"
           ],
           "optional": [
-            "diagnosis_text",
             "diagnosis_contradiction"
           ]
         },
@@ -7776,6 +7863,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "nothing was written, and the report says so with the cause"
+        },
         "publishes": [
           "files_changed",
           "edit_failure",
@@ -7942,6 +8033,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "the line was not taken out, and the report says so"
+        },
         "publishes": [
           "files_changed",
           "edit_summary"
@@ -7981,6 +8076,10 @@
               "transition": "compile_report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "the line was not edited, and the report says so"
         },
         "publishes": [],
         "may_publish": {
@@ -8208,6 +8307,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "nothing was written, and the report says so with the cause"
+        },
         "publishes": [
           "files_changed",
           "edit_summary"
@@ -8295,6 +8398,10 @@
               "transition": "compile_report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "nothing was written, and the report says so with the cause"
         },
         "publishes": [
           "files_changed",
@@ -8411,6 +8518,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "the import the new code needs was not added, and the report says so"
+        },
         "publishes": [],
         "terminal": false,
         "flow": "patch_module",
@@ -8468,6 +8579,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "nothing was written, and the report says so with the cause"
+        },
         "publishes": [],
         "may_publish": {
           "files_changed": "no surgical edit was made",
@@ -8515,6 +8630,10 @@
               "transition": "compile_report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "nothing was written, and the report says so with the cause"
         },
         "publishes": [
           "files_changed",
@@ -8668,6 +8787,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "compile_report_success",
+          "because": "no checks are known for the file, so the edit is reported as it landed, unchecked"
+        },
         "publishes": [],
         "terminal": false,
         "flow": "set_env",
@@ -8790,6 +8913,10 @@
               "transition": "compile_report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "the checks failed and no diagnosis came of it: the report says the edit failed"
         },
         "publishes": [
           "directive_report"
@@ -9399,6 +9526,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "handoff",
+          "because": "the mission goes on without a design read from the workspace"
+        },
         "publishes": [
           "mission"
         ],
@@ -9427,6 +9558,10 @@
               "transition": "handoff"
             }
           ]
+        },
+        "on_failed": {
+          "to": "handoff",
+          "because": "the mission goes on without research"
         },
         "publishes": [],
         "may_publish": {
@@ -9638,6 +9773,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "evaluate_deterministic",
+          "because": "the program's output is judged, and the step that judges it stops where there is none"
+        },
         "publishes": [
           "terminal_output",
           "all_passed",
@@ -9706,6 +9845,10 @@
               "transition": "size_world"
             }
           ]
+        },
+        "on_failed": {
+          "to": "size_world",
+          "because": "the play test goes on without a view of the project"
         },
         "publishes": [
           "project_manifest"
@@ -10146,6 +10289,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "note_empty_session",
+          "because": "nothing was played: the report says the verdict was lost, and why"
+        },
         "publishes": [
           "terminal_output",
           "inference_session_id",
@@ -10218,6 +10365,10 @@
               "transition": "choose_eval_mode"
             }
           ]
+        },
+        "on_failed": {
+          "to": "choose_eval_mode",
+          "because": "the goal's stored checks are not run, and the evaluator judges alone"
         },
         "publishes": [
           "mission",
@@ -10534,6 +10685,10 @@
               "transition": "end_eval_session_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "end_eval_session_failure",
+          "because": "a verdict that cannot be read does not pass the goal"
         },
         "publishes": [],
         "may_publish": {
@@ -12125,6 +12280,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "harvest_quality_findings",
+          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+        },
         "publishes": [],
         "may_publish": {
           "quality_results": "the gate had no terminal to run in",
@@ -12226,6 +12385,10 @@
               "transition": "harvest_polish_findings"
             }
           ]
+        },
+        "on_failed": {
+          "to": "harvest_polish_findings",
+          "because": "the entry is booked as one that could not run, with the cause"
         },
         "publishes": [
           "polish_findings",
@@ -12462,6 +12625,10 @@
               "transition": "store_env_escalation"
             }
           ]
+        },
+        "on_failed": {
+          "to": "store_env_escalation",
+          "because": "the reopened goals are worked without the escalation's findings"
         },
         "publishes": [
           "escalation_started"
@@ -12756,6 +12923,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "session_failed",
+          "because": "no session opens, so no symbol is rewritten"
+        },
         "publishes": [
           "edit_session_id",
           "file_content",
@@ -12948,6 +13119,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "write_file",
+          "because": "the symbol is left as it was, and what was rewritten before it is written"
+        },
         "publishes": [
           "rewrite_queue",
           "dropped_rewrites"
@@ -13072,6 +13247,10 @@
               "transition": "advance_file"
             }
           ]
+        },
+        "on_failed": {
+          "to": "advance_file",
+          "because": "the data file is left as it was, and the walk goes on to the next file"
         },
         "publishes": [],
         "may_publish": {
@@ -13370,6 +13549,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "report_failure",
+          "because": "the edited frame was not written"
+        },
         "publishes": [],
         "may_publish": {
           "files_changed": "the frame could not be put back: the file goes to a whole rewrite",
@@ -13637,6 +13820,10 @@
               "transition": "prepare_questionnaire"
             }
           ]
+        },
+        "on_failed": {
+          "to": "prepare_questionnaire",
+          "because": "a session that broke is asked about like one that ended"
         },
         "publishes": [
           "terminal_output",
@@ -14354,6 +14541,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "declare_artifacts",
+          "because": "the setup is planned without a view of the project"
+        },
         "publishes": [
           "project_manifest"
         ],
@@ -14481,6 +14672,10 @@
               "transition": "plan_setup"
             }
           ]
+        },
+        "on_failed": {
+          "to": "plan_setup",
+          "because": "the setup goes on without the files the program writes being noted"
         },
         "publishes": [
           "mission"
@@ -14659,6 +14854,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "collect_installs",
+          "because": "the install commands known from before are used"
+        },
         "publishes": [],
         "terminal": false,
         "flow": "set_env",
@@ -14722,6 +14921,10 @@
               "transition": "escalate_env"
             }
           ]
+        },
+        "on_failed": {
+          "to": "escalate_env",
+          "because": "installs that did not run are escalated like installs that failed"
         },
         "publishes": [
           "all_passed",
@@ -14792,6 +14995,10 @@
               "transition": "build_report_failure"
             }
           ]
+        },
+        "on_failed": {
+          "to": "build_report_failure",
+          "because": "the setup is reported as failed"
         },
         "publishes": [],
         "terminal": false,
@@ -14882,6 +15089,10 @@
               "transition": "build_report_success"
             }
           ]
+        },
+        "on_failed": {
+          "to": "build_report_success",
+          "because": "the setup is reported as done without the test tools"
         },
         "publishes": [],
         "terminal": false,
@@ -15504,6 +15715,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "summarize",
+          "because": "the verdict is written without having seen the program start"
+        },
         "publishes": [
           "terminal_output",
           "terminal_failure"
@@ -15627,6 +15842,10 @@
               "transition": "choose_ux_eval_mode"
             }
           ]
+        },
+        "on_failed": {
+          "to": "choose_ux_eval_mode",
+          "because": "the assessment is written from what the session left, which may be nothing"
         },
         "publishes": [
           "terminal_output",
@@ -16082,6 +16301,10 @@
               "transition": "record_probe_error"
             }
           ]
+        },
+        "on_failed": {
+          "to": "record_probe_error",
+          "because": "a finding whose probe broke is kept as unproved"
         },
         "publishes": [
           "terminal_output"
@@ -17199,6 +17422,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "offer_context_menu",
+          "because": "the file is rewritten without a view of the project"
+        },
         "publishes": [
           "project_manifest"
         ],
@@ -17754,6 +17981,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "done",
+          "because": "the flow ends as if the commands had been stored, and the caller finds none"
+        },
         "publishes": [
           "env_config"
         ],
@@ -17876,6 +18107,10 @@
               "transition": "size_world"
             }
           ]
+        },
+        "on_failed": {
+          "to": "size_world",
+          "because": "the survey goes on without a view of the project"
         },
         "publishes": [
           "project_manifest"
@@ -18205,6 +18440,10 @@
               "transition": "end_session_gave_up"
             }
           ]
+        },
+        "on_failed": {
+          "to": "end_session_gave_up",
+          "because": "nothing was played, so no goal is confirmed and each is tested by itself"
         },
         "publishes": [
           "terminal_output",
@@ -19401,6 +19640,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "run_batch_checks",
+          "because": "the files are checked with the commands there are"
+        },
         "publishes": [],
         "terminal": false,
         "flow": "set_env",
@@ -20084,6 +20327,10 @@
               "transition": "run_batch_checks"
             }
           ]
+        },
+        "on_failed": {
+          "to": "run_batch_checks",
+          "because": "the files are checked with the commands there are"
         },
         "publishes": [],
         "terminal": false,
@@ -20934,6 +21181,10 @@
               "transition": "run_batch_checks"
             }
           ]
+        },
+        "on_failed": {
+          "to": "run_batch_checks",
+          "because": "the files are checked with the commands there are"
         },
         "publishes": [],
         "terminal": false,
@@ -22428,6 +22679,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "harvest_quality_findings",
+          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+        },
         "publishes": [],
         "may_publish": {
           "quality_results": "the gate had no terminal to run in",
@@ -22529,6 +22784,10 @@
               "transition": "harvest_polish_findings"
             }
           ]
+        },
+        "on_failed": {
+          "to": "harvest_polish_findings",
+          "because": "the entry is booked as one that could not run, with the cause"
         },
         "publishes": [
           "polish_findings",
@@ -22765,6 +23024,10 @@
               "transition": "store_env_escalation"
             }
           ]
+        },
+        "on_failed": {
+          "to": "store_env_escalation",
+          "because": "the reopened goals are worked without the escalation's findings"
         },
         "publishes": [
           "escalation_started"
@@ -24126,6 +24389,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "harvest_quality_findings",
+          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+        },
         "publishes": [],
         "may_publish": {
           "quality_results": "the gate had no terminal to run in",
@@ -24227,6 +24494,10 @@
               "transition": "harvest_polish_findings"
             }
           ]
+        },
+        "on_failed": {
+          "to": "harvest_polish_findings",
+          "because": "the entry is booked as one that could not run, with the cause"
         },
         "publishes": [
           "polish_findings",
@@ -24463,6 +24734,10 @@
               "transition": "store_env_escalation"
             }
           ]
+        },
+        "on_failed": {
+          "to": "store_env_escalation",
+          "because": "the reopened goals are worked without the escalation's findings"
         },
         "publishes": [
           "escalation_started"
@@ -25824,6 +26099,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "harvest_quality_findings",
+          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+        },
         "publishes": [],
         "may_publish": {
           "quality_results": "the gate had no terminal to run in",
@@ -25925,6 +26204,10 @@
               "transition": "harvest_polish_findings"
             }
           ]
+        },
+        "on_failed": {
+          "to": "harvest_polish_findings",
+          "because": "the entry is booked as one that could not run, with the cause"
         },
         "publishes": [
           "polish_findings",
@@ -26161,6 +26444,10 @@
               "transition": "store_env_escalation"
             }
           ]
+        },
+        "on_failed": {
+          "to": "store_env_escalation",
+          "because": "the reopened goals are worked without the escalation's findings"
         },
         "publishes": [
           "escalation_started"
@@ -26745,6 +27032,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "gate_blocked",
+          "because": "a gate that broke, or failed with nothing left to curate, parks the mission"
+        },
         "publishes": [
           "pending_curation",
           "subflow_error"
@@ -27032,6 +27323,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "book_result",
+          "because": "the paper is booked with the verdict it has"
+        },
         "publishes": [
           "curate_state"
         ],
@@ -27085,6 +27380,10 @@
               "transition": "return_failed"
             }
           ]
+        },
+        "on_failed": {
+          "to": "return_failed",
+          "because": "the paper stays as it was, and the report says so"
         },
         "publishes": [
           "directive_report"
@@ -27534,6 +27833,10 @@
               "transition": "gate_blocked"
             }
           ]
+        },
+        "on_failed": {
+          "to": "gate_blocked",
+          "because": "a gate that broke, or failed with nothing left to extract, parks the mission"
         },
         "publishes": [
           "pending_extractions",
@@ -28541,6 +28844,10 @@
               "transition": "gate_reground_criteria"
             }
           ]
+        },
+        "on_failed": {
+          "to": "gate_reground_criteria",
+          "because": "the checks run on the workspace as it is, as after a session that ended"
         },
         "publishes": [
           "terminal_output",
@@ -30042,6 +30349,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "record",
+          "because": "the round is given back unbooked, so the aspect is searched again"
+        },
         "publishes": [
           "discovery_stats"
         ],
@@ -30918,6 +31229,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "failed",
+          "because": "without a plan there is nothing to search for"
+        },
         "publishes": [
           "mission"
         ],
@@ -31341,6 +31656,10 @@
             }
           ]
         },
+        "on_failed": {
+          "to": "harvest_findings",
+          "because": "the gate's findings are filed, and a gate that left none parks the mission"
+        },
         "publishes": [
           "gate_results",
           "subflow_error"
@@ -31519,6 +31838,10 @@
               "transition": "coverage_check"
             }
           ]
+        },
+        "on_failed": {
+          "to": "coverage_check",
+          "because": "without a mission the next step stops the gate"
         },
         "publishes": [
           "mission",
@@ -31896,6 +32219,10 @@
               "transition": "done"
             }
           ]
+        },
+        "on_failed": {
+          "to": "done",
+          "because": "the round ends with the summary of what it did"
         },
         "publishes": [
           "translate_summary"

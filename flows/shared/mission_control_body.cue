@@ -706,6 +706,10 @@ _mission_control: {
 				// for a repair mission it runs the no-collateral regression rung.
 				task_profile:             {$ref: "context.mission.config.task_profile", default: ""}
 			}
+			on_failed: {
+				to:      "harvest_quality_findings"
+				because: "a gate that broke is filed as a gate that failed, as a goal to repair"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -766,6 +770,10 @@ _mission_control: {
 				architecture_run_command: {$ref: "context.mission.architecture.run_command", default: ""}
 				architecture:             {$ref: "context.mission.architecture", default: ""}
 				mission_goals:            {$ref: "context.mission.goals", default: ""}
+			}
+			on_failed: {
+				to:      "harvest_polish_findings"
+				because: "the entry is booked as one that could not run, with the cause"
 			}
 			resolver: {
 				type: "rule"
@@ -919,6 +927,10 @@ _mission_control: {
 				failure_evidence: {$ref: "context.env_failure_evidence"}
 				expected_outcome: {$ref: "context.env_expected_outcome"}
 				invoking_flow:    "regression_sweep (common-cause failure)"
+			}
+			on_failed: {
+				to:      "store_env_escalation"
+				because: "the reopened goals are worked without the escalation's findings"
 			}
 			resolver: {
 				type: "rule"

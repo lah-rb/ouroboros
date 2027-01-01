@@ -38,4 +38,9 @@ translate_drain: #FlowDefinition & _drain_flow & {
 	_summary: "translate_summary"
 	_what:    "Claim + translate one lingual paper; gate; book"
 	_done:    "Drain complete"
+
+	steps: drain: on_failed: {
+		to:      "done"
+		because: "the round ends with the summary of what it did"
+	}
 }
