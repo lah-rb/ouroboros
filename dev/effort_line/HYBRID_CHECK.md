@@ -455,3 +455,72 @@ Nothing of this kind on the 27B is on record. What is:
   every turn; sessions whose routine turns are brief will be shorter, and so will their histories.)
 - A session pays once a CHANGE of sentence, not once a turn: 10, 10, 75 is one. A turn at 0 changes nothing.
 - A replay takes a head of any length, so with it the padding serves nothing.
+
+### The operator's ruling: no history is read again for a level (2026-12-31, about 22:00)
+
+> I would prefer not to reread history as it can be very expensive even with good speed. Since this is looking like a more global problem
+> for hybrids, (I assume Deepseek as well), it can wait until the Kimi strategies are tested. I now recomend using the faster Qwen 3.8 27B
+> as the canary instead of Kimi for the planned tests. I thought we proved that this worked in ops sessions for Deepseek though.
+
+So the re-read is not built, and the strategies planned for Kimi are tried on this model first (the canary, below).
+
+### DeepSeek-V4.1-Flash-1214: what is on record
+
+**The ops sessions were Inkling 2 Mini's** (sections 6 and 7, 2026-12-16), not DeepSeek's. What DeepSeek has is of 2026-12-19
+(`dev/moe_stream/ds41_port/README.md`, "A session changes level"; raw files in `dev/moe_stream/results/ds1214_20261219/session_levels/`):
+
+1. **The probe of this section, on DeepSeek** (`probe_100_10.json`, exact routing, 100 to 10, two asks, bodies of 613 and 2,023 tokens,
+   64 positions each). The README quotes only its one-token-a-pass control (`probe1_100_10.json`, one case). All four cases, median
+   |difference| in logits from exact_B, and first choices changed:
+
+   | ask / body | noise_B | old_A | **stale_body** | free reply, tokens: old_A / exact_B / stale_body |
+   |---|---|---|---|---|
+   | 1 / 613 | 0.73 / 0 | 1.89 / 1 | **1.16 / 2** | 323 / 521 / 289 |
+   | 1 / 2,023 | 0.80 / 1 | 2.03 / 2 | **1.37 / 1** | 274 / 319 / 368 |
+   | 2 / 613 | 0.67 / 1 | 1.88 / 3 | **1.01 / 1** | 481 / 308 / 440 |
+   | 2 / 2,023 | 0.71 / 1 | 1.84 / 3 | **0.94 / 5** | 492 / 453 / 381 |
+
+2. **One served session**, lean 1, seven turns at 10, 10, 100, 50, none, 0, 50, history up to 2,705 tokens: `effortPoint` as asked each time, no reasoning
+   at 0, the code word of turn one recalled at turn seven. `effortPoint` says which head was put in place, not that the model followed it. Each turn
+   had its own question, and there was no second session at one level to set it beside.
+
+**Is it the same kind of evidence?** (1) is the same instrument, so yes in kind: 256 positions where Qwen has 384 a pair, one direction, no history past 2,023 tokens. What it says:
+- **The splice moved the next turn toward the new level in all four cases**: its distance from the exact read is 51 to 68 % of what leaving the old head in place gives
+  (here, on Qwen, 80 %, 100 % and 60 %), and that noise alone is 36 to 39 %. Part of the way, where Qwen's 100 to 10 went none.
+- **It cannot say that the model then THINKS at the new level, because the level did not show there even when read exactly.** Every reply, at 100 and at 10,
+  opens "We need answer", so there is no opening to read; and the exact reply at 10 was longer than the old head's at 100 in two of four. The stateless
+  check of the day before found the same (75 wrote 1,020 tokens of reasoning, 100 wrote 699).
+
+**Inside or outside the problem?** Outside its cause, as far as is known: what held the level on Qwen and Kimi is a recurrent state that has read the old
+head and carries it on without end, and DeepSeek-V4.1 has none. llama.cpp files its memory with the recurrent ones, but it is attention over raw and compressed
+rows (`llama-kv-cache-dsv4.h`: what it keeps besides is the compressor's buffer of the last few rows), and the new head's rows can be read by every later token. What stays stale is the body's rows. So neither "it works" nor "it fails" is proven.
+**Not shown by any record:** the level in the length or the manner of a reply after a splice; a raise; a history above 2,705 tokens; a level against the same history read exactly in a served session;
+quality. The README says as much ("Not measured").
+
+**The models with attention alone** (gpt-oss, Muse, Gemma, Mistral) have no such state either, and are outside by the same reasoning. On record:
+- June 2026: 16 alternating turns and a 54-minute agent run on gpt-oss, 237 swaps in 13 sessions of up to 39 turns, "0 corruption". That is that the memory stayed whole.
+  No table of reasoning by level after a swap was found.
+- 2026-12-04, gemma-4-12b (HEAD_SWAP.md §5): a session that went from off to 100 thought again after the splice, in both repeats, and did not under the off head. The plainest proof on file that
+  a level follows there, and it is on and off, not depth.
+- Nothing of either kind for Muse or Mistral was found.
+
+### The canary: the Kimi screen's comparison on this model
+
+`splice_parts.py` (from branch `kimi-tail-copy`) now runs a config that is not streamed, on the plain hybrid memory, with heads rendered at two efforts. It came
+through its own identity checks on a tiny random model of this architecture, on the CPU; it has not been run on the 27B.
+
+- **Arms:** `old` the head kept; `splice` what the server does; `head` (N of 0), `tail:512`, `tail:2048`, `tail:8192`, `tail:16384` the last N tokens read again; `replay` the reference; `replay2` the
+  same with other seeds; `noise:256` the same in smaller decodes, the scale.
+- **Why such N.** A tail starts from the NEW head's own recurrent state, so the level is there at N of 0 (`head` is the `llama_splice` above, which opened the new way 12 of 12). N buys
+  back the conversation, which 48 of 64 layers have otherwise forgotten; Kimi's 32 and 128 cannot ask that of 25,000 to 84,000 tokens. At 1,200 tokens a second:
+
+  | N | 512 | 2,048 | 8,192 | 16,384 | all, median session | all, p90 |
+  |---|---|---|---|---|---|---|
+  | seconds | under 1 | 1.7 | 6.8 | 13.7 | 21 | 50 to 70 |
+
+- **Read for each arm:** KL from `replay` over 512 forced tokens and the first choices changed (beside `noise:256`), the closing tag's probability, the first token's distribution
+  against `replay` and `old`, samples with their openings, reasoning lengths and whether they were cut, recall of an early detail, and what the change cost.
+- **Cases:** five stored sessions of the rig's arm (never in the repository): three verdicts behind play tests, 10 to 100, bodies of 24,475, 61,217 and 78,785 tokens; two diagnoses'
+  last turns, 100 to 10, 25,298 and 58,598.
+- **Its limit:** every stored history was WRITTEN at the top level. The drops are real cases; in a raise the old, brief level is only in the head and not in the earlier answers, so a splice is flattered there.
+  Brief histories come with the first missions served by request.
