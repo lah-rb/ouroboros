@@ -637,6 +637,7 @@ escalation. They miss 8 steps of the full 456 minutes, 7 of them the survey.
 gate reached 92 to 124 of the steps (305 then), and eight around a polish round 78 to 121. So I expect a check to come within a
 quarter of the table. For gpt-oss-120b no step list is stored. 74 of the 302 steps have never been run by any arm;
 smoke runs 72 of them since S1c. The two left are `file_ops`'s report of a patch that bailed.
+S2's own list, in the file since it is done, has 91 steps (309 in all); the table counts its 33 callers.
 
 *What it needs:* a small tool, 2 to 3 agent-hours, most of it there in the guidance replay: restore, replace the old
 path, start with a wall clock, and compare the steps and errors with the last check's. *The states:* copies of the

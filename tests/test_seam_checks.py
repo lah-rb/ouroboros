@@ -487,7 +487,7 @@ def shown(tmp_path, **here) -> str:
 def test_a_check_like_its_baseline_passes(tmp_path):
     text = shown(tmp_path)
     assert "\nPASSED" in text
-    assert "S2 1 of 33" in text
+    assert f"S2 1 of {len(changed.read()['S2'])}" in text
 
 
 @pytest.mark.parametrize(

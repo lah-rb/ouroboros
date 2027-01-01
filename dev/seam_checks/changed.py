@@ -1,7 +1,7 @@
 """Which steps of a ``code_core`` mission each stage changes (changed.json).
 
 Made before the first stage and kept: once a stage is in, the code no longer shows what
-it changed. S1a and S1b are in: their steps were written down from the stages' own work (the
+it changed. S1a, S1b and S2 are in: their steps were written down from the stages' own work (the
 steps whose definition or action they changed), and ``find`` does not find them. The others
 come from the flows and the scan."""
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from agent import paths
 from agent.actions.registry import build_action_registry
-from dev.flow_contract import carriers, statuses, table
+from dev.flow_contract import carriers, table
 
 FILE = Path(__file__).with_name("changed.json")
 #: What the controller dispatches by a name it computes.
@@ -55,7 +55,6 @@ def find() -> dict[str, list[str]]:
         if action.__name__ in callers
     }
     stages = {
-        "S2": {(c.flow, c.step) for c in statuses.calls(flows)},
         "S3b": {k for k, s in steps.items() if s.reads},
         "S4": {k for k, s in steps.items() if s.action in asking},
         "S5": {k for k, s in steps.items() if s.reads or s.writes},
