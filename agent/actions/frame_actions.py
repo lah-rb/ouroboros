@@ -1253,7 +1253,8 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
 
     scope = str(parsed.get("scope") or "").strip().lower()
     symbol = str(parsed.get("target_symbol") or "").strip()
-    change_spec = str(parsed.get("change_spec") or "")
+    # A reply that names a place and no change leaves the one it was asked for.
+    change_spec = str(parsed.get("change_spec") or params.get("change_spec") or "")
     module_statement = str(parsed.get("module_statement") or "").strip()
     operation = module_operation_of(parsed.get("module_operation"))
 
