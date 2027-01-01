@@ -827,20 +827,15 @@ diagnose_issue: #FlowDefinition & {
 			publishes: ["directive_report"]
 		}
 
-		// `status` is what a parent that runs this flow as a sub-flow
-		// (file_ops' escalate_diagnose) reads as result.status; without it
-		// a tail-call step returns "tail_call" whichever way it ended.
 		done: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis complete — fix task created"
 			context: required: ["directive_report"]
-			status: "diagnosed"
 			status: "diagnosed"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis failed"
 			context: required: ["directive_report"]
-			status: "failed"
 			status: "failed"
 		}
 	}
