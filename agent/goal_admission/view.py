@@ -70,8 +70,11 @@ def _told(p: Proposal) -> Told:
     return told_as(p.origin, p.type, p.description, p.pass_criteria)
 
 
-def reports_a_defect(p: Proposal) -> bool:
-    return _told(p) is Told.DEFECT
+def reports_a_fault(p: Proposal) -> bool:
+    """Whether someone saw the program fall short: a gate's defect, or a complaint. What a
+    person's session gave rise to is one, though triage words it as what is wanted. What
+    was planned, and a report that something was never tried, are not."""
+    return _told(p) is Told.DEFECT or p.origin == "polish_gate"
 
 
 def what_is_wanted(p: Proposal) -> str:

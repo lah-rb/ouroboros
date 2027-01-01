@@ -466,7 +466,7 @@ So there it is always true, and changes nothing.
 - `agent/goal_admission/obligations.py:134`: a completed goal with the mark does not count as shown to be working, so
   a finding reported again reopens it instead of leaving it. **A decision.** It is rarely reached: a goal with checks
   is nearly always completed on a path that clears the mark. It is a guard. **Gone since the admission prompt's
-  rework:** a finding reported again reopens a goal on the evidence line the model quotes, not on the goal's results,
+  rework:** a fault reported again reopens its completed goal whatever the goal's own results say,
   so the first reader is the only one left in goal admission.
 
 The mark also says something the first does not: on the second reopening in a row `regression_reopened` is turned off

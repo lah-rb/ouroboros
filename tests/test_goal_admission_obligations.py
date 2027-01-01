@@ -15,6 +15,7 @@ import pytest
 from agent.goal_admission import contract, obligations
 from agent.goal_admission.contract import AddCriteria, New, Reverses, Same
 from agent.goal_admission.obligations import Action
+from agent.goal_admission.view import what_is_wanted
 from agent.goal_factory import functional_goal, quality_goal, structural_goal
 from agent.persistence.models import Proposal
 
@@ -91,29 +92,66 @@ def test_a_new_quality_goal_is_filed_as_one():
 # ── same ──────────────────────────────────────────────────────────────
 
 
+#: Who reports a fault, and who restates a wish: a finding of the consumer session is a
+#: person's complaint, though triage words it as what is wanted.
+GATE = dict(
+    origin="quality_gate",
+    description="`convert` prints no rate",
+    pass_criteria="",
+    finding=None,
+    round=None,
+)
+FAULTS = {
+    "the gate's defect": GATE,
+    "the gate's defect, with a probe": {**GATE, "observed": "it ended early"},
+    "a person's complaint": {},
+    "a person's complaint, untriaged": {"pass_criteria": ""},
+    "a person's matter of taste": {"type": "quality", "pass_criteria": ""},
+}
+WISHES = {
+    "the planner's": {"origin": "directive"},
+    "the gate's, of what was never tried": {
+        **GATE,
+        "description": "untested: the rate was not looked at",
+    },
+}
+
+
+@pytest.mark.parametrize("line", [None, "8.05"], ids=["null", "a line quoted"])
+@pytest.mark.parametrize("kind", FAULTS)
+def test_a_fault_reported_again_reopens_its_completed_goal(kind, line):
+    """Though no line shows it and its check passes: the probe may have ended before it
+    got there, and the check may not look where the person did. It costs one re-test."""
+    g = existing()
+    g.acceptance_checks = [CHECK]
+    m, p = mission(g), proposal(**FAULTS[kind])
+    done = obligations.carry_out(m, p, same(g, line), absent=True)
+    assert (done.action, done.reopened) == (Action.REOPENED, True)
+    assert m.goals == [g] and g.status == "incomplete"
+    assert not g.capability_absent
+    (reason,) = g.added_criteria
+    assert reason.by == p.origin and reason.text == what_is_wanted(p)
+    assert ("8.05" in (reason.finding or "")) is (line is not None)
+    assert (p.finding or "") in (reason.finding or "")
+
+
 @pytest.mark.parametrize("checks", [[], [CHECK]], ids=["no check", "a check"])
-def test_same_leaves_a_goal_nothing_shows_failing(checks):
-    """Whatever the goal's own record proves: the reply says what the evidence shows."""
+@pytest.mark.parametrize("kind", WISHES)
+def test_a_wish_restated_leaves_a_completed_goal_closed(kind, checks):
     g = existing()
     g.acceptance_checks = checks
     m = mission(g)
     before = g.model_dump()
-    done = obligations.carry_out(m, proposal(observed="x"), same(g), absent=True)
+    done = obligations.carry_out(m, proposal(**WISHES[kind]), same(g), absent=True)
     assert done.action is Action.LEFT
     assert m.goals == [g] and g.model_dump() == before
 
 
-def test_same_reopens_a_goal_the_evidence_shows_failing():
-    """Though its check passes: the check may not look where the person did."""
+def test_a_wish_whose_evidence_shows_the_goal_failing_reopens_it():
     g = existing()
-    g.acceptance_checks = [CHECK]
-    m = mission(g)
-    done = obligations.carry_out(m, proposal(), failing(g), absent=True)
-    assert done.action is Action.REOPENED
-    assert m.goals == [g] and g.status == "incomplete"
-    assert not g.capability_absent
-    (entry,) = g.added_criteria
-    assert (entry.text, entry.round) == (proposal().pass_criteria, 4)
+    wish = proposal(origin="directive")
+    done = obligations.carry_out(mission(g), wish, failing(g))
+    assert done.action is Action.REOPENED and g.status == "incomplete"
 
 
 def test_a_probe_that_shows_it_failing_gives_the_goal_its_evidence():
@@ -138,10 +176,13 @@ def test_a_defect_reported_again_is_never_asked_for():
     assert "no longer" in entry.text
 
 
-def test_same_as_an_open_goal_changes_nothing():
+@pytest.mark.parametrize("line", [None, "8.05"], ids=["null", "a line quoted"])
+@pytest.mark.parametrize("kind", [*FAULTS, *WISHES])
+def test_same_as_an_open_goal_changes_nothing(kind, line):
     g = existing(status="incomplete")
     before = g.model_dump()
-    done = obligations.carry_out(mission(g), proposal(), failing(g))
+    p = proposal(**{**FAULTS, **WISHES}[kind])
+    done = obligations.carry_out(mission(g), p, same(g, line))
     assert done.action is Action.LEFT and g.model_dump() == before
 
 

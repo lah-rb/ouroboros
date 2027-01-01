@@ -172,15 +172,17 @@ def test_only_a_new_capability_is_flagged_absent():
     assert old.status == "incomplete"
 
 
-@pytest.mark.parametrize("verified", [True, False])
-def test_a_finding_that_leads_to_work_sends_the_product_back_to_the_gate(verified):
+@pytest.mark.parametrize("wish", [True, False])
+def test_only_what_leads_to_work_sends_the_product_back_to_the_gate(wish):
     g = done()
     g.acceptance_checks = [CHECK]
     m = mission(g, quality_verified=True)
-    polish(m, finding("the unit is named"))
-    reply = verdict_on_first("same", failing=None if verified else "Ready.")
-    admit(m, AdmissionScript({"unit is named": reply}, mission=m))
-    assert m.quality_verified is verified
+    if wish:
+        directive(m, "the unit is named")
+    else:
+        polish(m, finding("the unit is named"))
+    admit(m, AdmissionScript({"unit is named": verdict_on_first("same")}, mission=m))
+    assert m.quality_verified is wish
 
 
 def test_the_archived_reports_of_a_goal_are_shown_with_it():
@@ -366,20 +368,24 @@ def test_a_goal_the_gate_files_has_failed_it_once():
 ODD = {"class": "quality", "verification_evidence": "8.05 km\nall is well"}
 
 
-def test_a_gate_whose_findings_are_all_covered_is_satisfied():
-    """Else it runs again, finds the same in other words, and never ends."""
+UNTRIED = "untested: the unit was not looked at"
+
+
+def test_a_gate_that_only_misses_what_a_goal_covers_is_satisfied():
+    """Else it runs again, misses the same in other words, and never ends."""
     m = mission(done())
-    gate(m, "the unit reads oddly", **ODD)
+    gate(m, UNTRIED)
     admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
     assert m.proposals[0].state == "left" and m.quality_verified
 
 
-def test_a_defect_that_came_without_evidence_still_opens_its_goal():
-    """The gate saw it in a session it did not hand on, as with every finding it calls
-    a matter of quality: "nothing shows it failing" says nothing then."""
+@pytest.mark.parametrize("fields", [ODD, {"class": "quality"}])
+def test_a_defect_opens_its_goal_though_no_line_shows_it(fields):
+    """Whether the gate handed on what a probe printed or only its word. It counts
+    against the goal's limit, which is what ends a gate that keeps rewording one."""
     g = done()
     m = mission(g)
-    gate(m, "the unit reads oddly", **{"class": "quality"})
+    gate(m, "the unit reads oddly", **fields)
     admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
     assert (m.proposals[0].state, g.status, g.gate_failures) == (
         "reopened",
@@ -397,7 +403,7 @@ def test_a_gate_with_something_else_unsettled_is_not_satisfied(out_of_reopens):
     if out_of_reopens:
         rest.gate_failures = _GATE_GOAL_REOPEN_CEILING + 2
     m = mission(g, rest)
-    gate(m, "the unit reads oddly", **ODD)
+    gate(m, UNTRIED)
     out = admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
     assert not m.quality_verified
     assert bool(out.result.get("blocked")) is out_of_reopens

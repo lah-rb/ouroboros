@@ -234,7 +234,7 @@ def test_a_round_is_admitted_verdict_by_verdict_and_parks_on_the_undecided(arm):
 
     assert _states(mission) == {
         "a wrong unit name gets a suggestion": "filed",
-        "the answer names its unit": "left",
+        "the answer names its unit": "reopened",
         "all rates can be seen": "reopened",
         "the history keeps the whole day": "reopened",
         "the answer is the bare number": "held",
@@ -244,7 +244,7 @@ def test_a_round_is_admitted_verdict_by_verdict_and_parks_on_the_undecided(arm):
     assert (new.origin, new.capability_absent) == ("polish_gate", False)
     assert (new.filed.round, new.filed.finding) == (1, "typo is just refused")
     assert (unit.status, unit.pass_criteria) == (
-        "complete",
+        "incomplete",
         "See: `convert` prints the unit.",
     )
     assert rates.status == "incomplete"

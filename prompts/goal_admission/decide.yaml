@@ -14,6 +14,11 @@
 # THE QUOTES ARE CHECKED by code against the goal and the evidence as shown, and a reply
 # whose quote is not there is asked for again.
 #
+# ONE SENTENCE IS STRICTER THAN THE CODE. "The goal is left as it is" after a null holds
+# for a wish only: a completed goal is reopened on any reported fault (obligations.py,
+# after the second replay). The text is kept as it was replayed; a change is a prompt
+# nobody has measured.
+#
 # The examples are a unit converter's, for the reason given in nominate.yaml. Each quotes
 # only what this prompt itself shows of the goals.
 #

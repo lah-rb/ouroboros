@@ -211,9 +211,9 @@ def _work_left(mission: MissionState, besides: Sequence[GoalRecord] = ()) -> boo
 
 
 def satisfy_gate_left_with_nothing(mission: MissionState) -> bool:
-    """Pass a failed quality gate none of whose findings led to work: each is covered
-    by a goal that nothing shows failing, or was ruled against. Run again on an unchanged program it
-    would report the same in other words, without end."""
+    """Pass a failed quality gate none of whose findings led to work: each asks to
+    have tried what a completed goal covers, or was ruled against. Run again on an
+    unchanged program it would report the same in other words, without end."""
     if _work_left(mission):
         return False
     mission.pass_quality_gate()

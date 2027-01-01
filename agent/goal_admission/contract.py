@@ -4,9 +4,11 @@ WHAT EACH VERDICT OBLIGES THE CALLER TO DO (obligations.py carries them out):
 
     new           files the goal. Only a goal filed as new may be flagged absent
                   (GoalRecord.capability_absent): the flag sends it to be built.
-    same          files nothing. The named goal is reopened when the reply quotes
-                  evidence that shows its behaviour failing now (``failing``), and is
-                  left alone when it says that none does.
+    same          files nothing. A completed goal is reopened for a re-test when the
+                  proposal reports a fault (view.reports_a_fault), with the report as
+                  the reason, whatever ``failing`` says; a wish restated leaves it
+                  closed unless ``failing`` quotes a line. An open goal is left alone:
+                  it is being worked.
     add_criteria  files nothing. The criteria are added to what is asked of the named
                   goal, with their source (GoalRecord.added_criteria), and the goal is
                   reopened.
@@ -21,6 +23,12 @@ model was shown it; likewise the quoted evidence. Only the spacing may differ. I
 replay of 2026-12-31 three readings judged, the step had argued goals into requiring
 what they do not: of its 22 "same", 9 would have dropped work, and 19 of its 71 additions
 went to a goal about another behaviour.
+
+WHAT ``failing`` IS FOR. It is evidence, kept with the reason a goal was reopened for. It
+does not decide whether a reported fault is looked at again: a report that a goal's
+behaviour is broken costs one re-test. Until the second replay of 2026-12-31 a null left
+the goal closed. The model gave null for all 7 of its "same", and readers found the
+goal failing in 3 of them.
 
 A reply that is none of these is ``ReplyRefused`` with its cause. It is asked for again
 once (step.py); a second refusal is a failure of the step, and never ``new``.
@@ -71,7 +79,7 @@ class _Named(_Verdict):
 class Same(_Named):
     verdict: Literal["same"]
     #: The line of the evidence that shows the behaviour failing now. Null, said
-    #: outright: no line does.
+    #: outright: no line does. That alone closes nothing: see above.
     failing: Text | None
 
 

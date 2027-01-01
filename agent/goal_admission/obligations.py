@@ -19,7 +19,7 @@ from agent.goal_admission.contract import (
     Verdict,
 )
 from agent.goal_admission.proposal import nameable
-from agent.goal_admission.view import reports_a_defect, what_is_wanted
+from agent.goal_admission.view import reports_a_fault, what_is_wanted
 from agent.goal_factory import functional_goal, quality_goal
 from agent.persistence.models import (
     AddedCriterion,
@@ -69,15 +69,28 @@ def carry_out(
         goal.acceptance_grounded = False
         goal.acceptance_derive_attempts = 0
         return _reopened(goal, proposal)
-    if verdict.failing is None and not _seen_but_not_shown(proposal):
+    if goal.status != "complete":
+        return CarriedOut(Action.LEFT, goal)  # it is being worked
+    if verdict.failing is None and not reports_a_fault(proposal):
         return CarriedOut(Action.LEFT, goal)
-    return _failed_again(goal, proposal)
+    # The goal was matched to a report in other words than its own: what was reported is
+    # what its re-test has to look at.
+    _ask(goal, proposal, what_is_wanted(proposal), seen=verdict.failing)
+    _take_evidence(goal, proposal)
+    return _reopened(goal, proposal)
 
 
 def reported_again(mission: Any, proposal: Proposal, goal_id: str) -> CarriedOut:
-    """A finding already known for a goal has come back: what a verdict of ``same`` with
-    evidence does, without asking for one."""
-    return _failed_again(_named(mission, goal_id), proposal)
+    """A finding already known for a goal has come back: the goal is reopened, as by a
+    verdict of ``same`` on a report of a fault, and nobody is asked."""
+    goal = _named(mission, goal_id)
+    if goal.status != "complete":
+        return CarriedOut(Action.LEFT, goal)
+    if proposal.observed:
+        _take_evidence(goal, proposal)
+    else:
+        _ask(goal, proposal, what_is_wanted(proposal))
+    return _reopened(goal, proposal)
 
 
 def release(mission: Any, proposal: Proposal, ruling: Ruling) -> GoalRecord | None:
@@ -118,28 +131,18 @@ def _as_goal(proposal: Proposal, *, absent: bool) -> GoalRecord:
     )
 
 
-def _seen_but_not_shown(proposal: Proposal) -> bool:
-    """A defect whose reporter saw it and handed on no evidence: every finding the
-    quality gate calls a matter of quality. That nothing shown has it failing says
-    nothing then."""
-    return reports_a_defect(proposal) and not proposal.observed
-
-
-def _failed_again(goal: GoalRecord, proposal: Proposal) -> CarriedOut:
-    """Reopen a completed goal whose behaviour fails, with what came with the report. An
-    open one is being worked."""
-    if goal.status != "complete":
-        return CarriedOut(Action.LEFT, goal)
+def _take_evidence(goal: GoalRecord, proposal: Proposal) -> None:
+    """What a new probe ran and printed takes the place of an older one's."""
     if proposal.observed:
         goal.repro_commands = list(proposal.repro_commands)
         goal.verification_evidence = proposal.observed
-    else:
-        _ask(goal, proposal, what_is_wanted(proposal))
-    return _reopened(goal, proposal)
 
 
-def _ask(goal: GoalRecord, proposal: Proposal, text: str) -> None:
-    """Add ``text`` to what is asked of the goal, with its source, once."""
+def _ask(
+    goal: GoalRecord, proposal: Proposal, text: str, *, seen: str | None = None
+) -> None:
+    """Add ``text`` to what is asked of the goal, with its source, once. ``seen``: the
+    line of the evidence that shows the goal failing."""
     if text in (goal.pass_criteria, *(c.text for c in goal.added_criteria)):
         return
     goal.added_criteria.append(
@@ -148,9 +151,14 @@ def _ask(goal: GoalRecord, proposal: Proposal, text: str) -> None:
             by=proposal.origin,
             at=proposal.at,
             round=proposal.round,
-            finding=proposal.finding,
+            finding=_with_line(proposal.finding, seen),
         )
     )
+
+
+def _with_line(finding: str | None, seen: str | None) -> str | None:
+    shown = seen and f"The line that shows it: {seen}"
+    return " ".join(filter(None, [finding, shown])) or None
 
 
 def _reopened(goal: GoalRecord, proposal: Proposal) -> CarriedOut:
