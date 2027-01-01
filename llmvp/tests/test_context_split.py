@@ -821,3 +821,118 @@ def test_where_a_loads_layers_live(
     machine_with(monkeypatch, physical_gb=137.4, cards=cards, unified=unified)
     placement = be._preflight_placement(gguf_sizes.header(str(be.config.model.path)))
     assert bool(placement.cards) is on_cards
+
+
+# ── the row gather at the boot (2026-12-31) ───────────────────────────
+#
+# llama.cpp's kv_rows reserves on Metal one layer's K and V for the whole pool for every sequence. Nothing at boot priced
+# it until this: gpt-oss-120b-a5-swarm-524k passed the check and asked for 160 GiB. Catalog rule R8 holds the configs in
+# the repository; this holds the one on the machine, from the file's own header.
+
+HY3 = {  # 81 layers x 8 KV heads x (128 + 128) x 2 B: 4,096 bytes a cell a layer
+    "general.architecture": "hy",
+    "hy.block_count": 81,
+    "hy.attention.head_count_kv": 8,
+    "hy.attention.key_length": 128,
+    "hy.attention.value_length": 128,
+}
+
+
+@pytest.fixture
+def mac(tmp_path, monkeypatch):
+    """(config changes) -> a backend on the Mac (137.4 GB, unified) for a 108.3 GB model of 81 layers at 32,768 cells and
+    128 seats, its preflight ready to run."""
+    from inference.backends import llama_cpp_backend as lcb
+    from inference.llama_compat import KV_ROWS_DISABLE
+
+    _stub_gguf(monkeypatch, HY3)
+    machine_with(monkeypatch, physical_gb=137.4, unified=True)
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p, *a: 108_278_458_240)  # fmt: skip
+    monkeypatch.setattr(lcb, "bundle_lib_dir", lambda: None)
+    for name in ("OURO_KV_PREFLIGHT_GB", KV_ROWS_DISABLE):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "m.gguf").write_bytes(b"x")
+
+    def build(seats=128, **model):
+        be = _backend(_model_cfg(32_768, 262_144))
+        be.config.model.path = tmp_path / "m.gguf"
+        be.config.model.swa_full = True
+        for key, value in model.items():
+            setattr(be.config.model, key, value)
+        be.config.resources.max_concurrent_requests = seats
+        return LlamaCppBackend(be.config)
+
+    return build
+
+
+@pytest.mark.parametrize("verified", [None, 36_864])
+def test_a_boot_the_row_gather_would_overrun_is_refused(mac, verified):
+    """119.1 GB pass today's check; the gather of 131 sequences is 17.6 more. A context a probe verified is refused too:
+    the probe ran before the gather existed, or at another seat count."""
+    model = {
+        "probe_verified_n_ctx": verified,
+        "probe_verified_weights_bytes": verified and 108_278_458_240,
+    }
+    mac(kv_rows=False, **model)._kv_preflight()
+    be = mac(**model)
+    sequences = be._batched_seq_map().n_seq_max
+    assert sequences > 128
+    with pytest.raises(RuntimeError) as refused:
+        be._kv_preflight()
+    said = str(refused.value)
+    gather = 4096 * 32_768 * sequences / 1e9
+    for part in (
+        "KV preflight REFUSED",
+        f"{sequences} sequences",
+        "32,768 cells",
+        "4,096 bytes",
+        f"{gather:.1f}GB",
+        "10.9GB KV",
+        "108.3GB weights",
+        f"{gather + 119.15:.1f}GB > 119.5GB",
+        "model.kv_rows: false",
+        "resources.max_concurrent_requests (128 now)",
+    ):
+        assert part in said, (part, said)
+
+
+def test_fewer_sequences_boot_with_the_gather_on(mac):
+    be = mac(seats=128, n_ctx=8192)
+    be._kv_preflight()  # 4.4 GB of gather beside 111.0
+    mac(seats=1, n_ctx=24_576)._kv_preflight()
+
+
+def test_the_gather_is_priced_only_where_it_is_reserved(mac, monkeypatch):
+    """Off in the environment, on a bundle older than kv_rows, without flash attention, or on cards: nothing is added."""
+    from inference.backends import llama_cpp_backend as lcb
+    from inference.llama_compat import KV_ROWS_DISABLE
+
+    with pytest.raises(RuntimeError, match="row gather"):
+        mac()._kv_preflight()
+    mac(flash_attn_type="off")._kv_preflight()
+    with monkeypatch.context() as m:
+        m.setenv(KV_ROWS_DISABLE, "1")
+        mac()._kv_preflight()
+        with pytest.raises(RuntimeError, match="row gather"):
+            mac(kv_rows=True)._kv_preflight()  # clears the switch before the context
+    with monkeypatch.context() as m:
+        m.setattr(lcb, "kv_rows_known", lambda lib: False)
+        mac()._kv_preflight()
+    machine_with(monkeypatch, physical_gb=137.4, unified=False)
+    mac(n_gpu_layers=0)._kv_preflight()
+
+
+def test_a_load_over_by_itself_keeps_its_own_refusal(mac):
+    """Where the KV alone does not fit, turning the gather off would not help: the refusal says to shrink n_ctx."""
+    with pytest.raises(RuntimeError, match="Shrink n_ctx"):
+        mac(n_ctx=65_536)._kv_preflight()
+
+
+def test_the_largest_layer_reads_each_layers_own_heads_and_lengths():
+    facts = {"block_count": 3, "head_count": 32, "head_count_kv": [16, 0, 4], "key_length": 512, "value_length": 512}  # fmt: skip
+    assert gguf_sizes.largest_layer_bytes(facts) == 16 * 1024 * 2
+    swa = {"key_length_swa": 256, "value_length_swa": 256, "sliding_window_pattern": [True, False, False]}  # fmt: skip
+    assert gguf_sizes.largest_layer_bytes({**facts, **swa}) == 16 * 512 * 2
+    plain = {"block_count": 36, "head_count": 64, "head_count_kv": 8, "embedding_length": 4096}  # fmt: skip
+    assert gguf_sizes.largest_layer_bytes(plain) == 2048
+    assert gguf_sizes.largest_layer_bytes({}) == 0
