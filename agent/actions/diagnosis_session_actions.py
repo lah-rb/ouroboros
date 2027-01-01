@@ -2157,7 +2157,8 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
     """Optional post-conclude pass: catch sibling symbols sharing the defect class.
 
     A structural pre-scan (tree-sitter, _find_systemic_access_sites) first looks
-    for the diagnosis's access pattern at sites outside the target. Only when it
+    for the access patterns the diagnosis names, in its root cause or its change,
+    at sites outside the target. Only when it
     finds candidates does ONE inference run in the still-open diagnosis session
     (so the model reasons over the trace evidence + its own conclusion already
     in the KV cache) to name file-qualified sibling symbols and the pattern's
@@ -2206,9 +2207,7 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
         mech_evidence, mech_siblings = await _find_systemic_access_sites(
             effects,
             working_directory,
-            # The step does not list the diagnosis's root cause, so a pattern
-            # is looked for in the change alone.
-            "",
+            ctx.get("root_cause") or "",
             change_spec,
             target_file,
             target_symbol,

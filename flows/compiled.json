@@ -7175,7 +7175,8 @@
         "description": "Pattern-widen the diagnosis: append sibling symbols sharing the same defect class",
         "context": {
           "required": [
-            "diagnosis_session_id"
+            "diagnosis_session_id",
+            "root_cause"
           ],
           "optional": [
             "target_file",

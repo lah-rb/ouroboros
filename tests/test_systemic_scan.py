@@ -18,11 +18,15 @@ patch fixes the whole class at once. These lock in:
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from agent.actions.diagnosis_session_actions import action_systemic_scan
+from agent.actions.diagnosis_session_actions import SCAN_PROMPT, action_systemic_scan
 from agent.effects.mock import MockEffects
-from agent.models import FlowMeta, StepInput
+from agent.models import FlowDefinition, FlowMeta, StepInput, StepOutput
+from agent.runtime import execute_flow
+from tests.conftest import compiled_flow, entered_with
 
 COMMANDS_SRC = """
 class TakeCommand:
@@ -198,3 +202,119 @@ async def test_scan_skips_inference_for_local_ops():
     assert out.result["scanned"] is False
     assert effects.call_count("session_inference") == 0  # no inference burned
     assert out.context_updates["change_spec"] == "create newmod.py"
+
+
+# ── the root cause reaches the scan (the operator, 2026-12-31) ────────
+
+GAUGES_SRC = """
+class RainGauge:
+    def read(self, probe):
+        return probe.depth * 2
+
+
+class SnowGauge:
+    def read(self, probe):
+        return probe.depth * 3
+
+
+class FogGauge:
+    def read(self, probe):
+        return probe.haze
+"""
+
+
+def _scan_step(root_cause: str, change_spec: str) -> tuple[list[str], dict]:
+    """diagnose_issue's own step after a conclusion, through the runtime: the
+    prompts it sent and what it published."""
+    real = compiled_flow("diagnose_issue")
+    flow = FlowDefinition.model_validate(
+        {
+            "flow": "scan_probe",
+            "entry": "systemic_scan",
+            "steps": {
+                "systemic_scan": real["steps"]["systemic_scan"],
+                "author_test_gate": {
+                    "action": "noop",
+                    "terminal": True,
+                    "status": "done",
+                },
+            },
+        }
+    )
+    held = {
+        "diagnosis_session_id": "s",
+        "target_file": "gauges.py",
+        "target_symbol": "RainGauge.read",
+        "related_symbols": [],
+        "change_spec": change_spec,
+        "diagnosis_kind": "fix",
+        "root_cause": root_cause,
+    }
+    sent = []
+
+    class Model(MockEffects):
+        async def session_inference(self, session_id, prompt, *args, **kw):
+            sent.append(prompt)
+            return await super().session_inference(session_id, prompt, *args, **kw)
+
+    async def noop(step_input):
+        return StepOutput()
+
+    result = asyncio.run(
+        execute_flow(
+            entered_with(flow, *held),
+            held,
+            {"systemic_scan": action_systemic_scan, "noop": noop},
+            effects=Model(
+                files={"gauges.py": GAUGES_SRC},
+                inference_responses=[_fence('{"systemic": false, "siblings": []}')],
+            ),
+        )
+    )
+    return sent, result.context
+
+
+CAUSE = "RainGauge.read uses probe.depth in inches, and the probe reports it in mm."
+CHANGE = "Convert the reading to inches before doubling it."
+
+_EVIDENCE = """\
+STRUCTURAL SCAN (tree-sitter) — the access pattern(s) from your diagnosis \
+repeat across the codebase. If the root cause is a contract mismatch, EVERY \
+site below shares the same defect and must change together:
+  `probe.depth` — 2 access site(s) across 2 function(s):
+    - gauges.py:4 in RainGauge.read
+    - gauges.py:9 in SnowGauge.read"""
+
+
+def test_a_pattern_only_the_root_cause_names_is_looked_for():
+    """The change says what to do and the cause says what is wrong, so the
+    faulty access often stands in the cause alone. Without it the scan found no
+    pattern, sent nothing and added no sibling."""
+    sent, context = _scan_step(CAUSE, CHANGE)
+    assert sent == [f"{SCAN_PROMPT}\n\n{_EVIDENCE}"]
+    assert context["related_symbols"] == ["gauges.py:SnowGauge.read"]
+
+
+def test_without_a_pattern_in_either_the_scan_sends_nothing():
+    sent, context = _scan_step("The reading is in the wrong unit.", CHANGE)
+    assert sent == [] and context["related_symbols"] == []
+
+
+def test_a_cause_that_names_what_the_change_names_changes_nothing():
+    change = "Divide probe.depth by 25.4."
+    named, without = _scan_step(CAUSE, change), _scan_step("", change)
+    assert named[0] == without[0] == [f"{SCAN_PROMPT}\n\n{_EVIDENCE}"]
+    assert named[1]["related_symbols"] == without[1]["related_symbols"]
+
+
+def test_the_scan_shows_the_pattern_of_the_cause_before_that_of_the_change():
+    sent, context = _scan_step(CAUSE, "Return probe.haze from RainGauge.read.")
+    haze = (
+        "  `probe.haze` — 1 access site(s) across 1 function(s):\n"
+        "    - gauges.py:14 in FogGauge.read"
+    )
+    assert sent == [f"{SCAN_PROMPT}\n\n{_EVIDENCE}\n{haze}"]
+    assert sorted(context["related_symbols"]) == [
+        "gauges.py:FogGauge.read",
+        "gauges.py:SnowGauge.read",
+    ]

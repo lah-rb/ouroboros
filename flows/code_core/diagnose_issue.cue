@@ -547,7 +547,10 @@ diagnose_issue: #FlowDefinition & {
 			action:      "systemic_scan"
 			description: "Pattern-widen the diagnosis: append sibling symbols sharing the same defect class"
 			context: {
-				required: ["diagnosis_session_id"]
+				// root_cause: the faulty access often stands there and not in the
+				// change, and the pre-scan looks for what the two name (the
+				// operator, 2026-12-31; the step had asked for it in vain).
+				required: ["diagnosis_session_id", "root_cause"]
 				optional: [
 					"target_file", "target_symbol", "related_symbols",
 					"change_spec", "diagnosis_kind", "working_directory",
