@@ -28,10 +28,9 @@ def arms(monkeypatch):
 
 def _pairs(arms, family, ask="Q"):
     r = get_renderer(family).for_config(make_config({"family": family}))
-    # what Kimi's vocabulary counts (formats/kimi3.yaml), and the Qwen 3.8 27B's (test_hybrid_head_swap.py)
-    need = {"kimi3": {"": 68, "max": 1}, "qwen38": {"": 38, "Reasoning effort is set to low": 12}}  # fmt: skip
+    need = {"": 68, "max": 1}  # what Kimi's vocabulary counts (formats/kimi3.yaml)
     return r, arms.pairs(
-        r, ask, lambda p: need.get(family, {}).get(p.line.split(".")[0], 0)
+        r, ask, lambda p: need.get(p.line, 0) if family == "kimi3" else 0
     )
 
 
@@ -45,9 +44,9 @@ def _messages(arms, *more):
 
 def test_kimis_arms_stand_on_the_templates_bytes(arms):
     _, got = _pairs(arms, "kimi3")
-    assert set(got) == set(arms.ARMS)
-    assert [a for a, v in got.items() if isinstance(v, str)] == ["low_filler"]
-    got.pop("low_filler")  # low has as many tokens as high
+    assert set(got) == set(arms.ARMS) and not [
+        v for v in got.values() if isinstance(v, str)
+    ]
     text = {arm: tuple(map(arms.text_of, pair)) for arm, pair in got.items()}
     on, off = {"thinking_effort": "max"}, {"thinking": False}
     assert text["max_filler"][0] == kimi_template(_messages(arms), **on)
@@ -60,21 +59,8 @@ def test_kimis_arms_stand_on_the_templates_bytes(arms):
     assert text["mixed"][0] == kimi_template(_messages(arms, *earlier), **on)
 
 
-def test_qwens_filler_arms_ask_each_padded_head(arms):
-    _, got = _pairs(arms, "qwen38")
-    filler = "<|audio_pad|>"
-    for arm, n, effort in (("max_filler", 38, "medium"), ("low_filler", 12, "low")):
-        template, other = map(arms.text_of, got[arm])
-        assert other.count(filler) == n and other.replace(filler, "") == template
-        assert ("set to low" in template) is (effort == "low")
-        assert "set to xhigh" not in template and got[arm].other.thinks
-    template, other = map(arms.text_of, got["off_fillers"])
-    assert other.count(filler) == 38 and not got["off_fillers"].other.thinks
-
-
 def test_kimis_other_forms_differ_by_what_the_arm_names(arms):
     _, got = _pairs(arms, "kimi3")
-    got.pop("low_filler")
     text = {arm: tuple(map(arms.text_of, pair)) for arm, pair in got.items()}
     for arm, n in (("max_filler", 1), ("off_fillers", 68)):
         template, other = text[arm]
@@ -90,8 +76,7 @@ def test_kimis_other_forms_differ_by_what_the_arm_names(arms):
     )
     template, other = text["mixed"]
     assert template.replace("<|open|>think<|sep|><|close|>think<|sep|>", "") == other
-    thinks = [got[a].other.thinks for a in arms.ARMS if a in got]
-    assert thinks == [True, False, False, False, True]
+    assert [got[a].other.thinks for a in arms.ARMS] == [True, False, False, False, True]
 
 
 def test_laguna_can_be_asked_question_two(arms):

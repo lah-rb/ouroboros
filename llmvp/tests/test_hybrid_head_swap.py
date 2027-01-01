@@ -38,7 +38,6 @@ from conftest import (
 from core.config import Config, get_config, set_config
 from formats.effort import resolve_effort
 from formats.registry import get_renderer, load_schema
-from formats.renderer import join_segments
 from inference.batched_engine import (
     BatchedEngine,
     CacheProfile,
@@ -1787,13 +1786,12 @@ def test_a_family_that_keeps_its_reasoning_swaps_before_the_append_check(
     assert r.restores() == 0 and r.seat.checkpoint is None
 
 
-# ── Qwen 3.8: the official medium at 50, heads of one length, sessions that follow (2026-12-31) ──
+# ── Qwen 3.8 with the swap on: the official medium at 50, and a session keeps its first head (2026-12-31) ──
 #
-# The operator, 2026-12-31: "I would just pad them to equal lengths", and "Qwen 3.8 does support a proper medium that could fill
-# 50 and a no think for 0". The official medium writes NO sentence (tests/fixtures/qwen38_chat_template.jinja:66-70 has a
+# No live config serves it so: a later turn does not follow (dev/effort_line/HYBRID_CHECK.md section 9). The operator, 2026-12-31: "Qwen
+# 3.8 does support a proper medium that could fill 50 and a no think for 0". The official medium writes NO sentence (tests/fixtures/qwen38_chat_template.jinja:66-70 has a
 # sentence for xhigh and low alone), so its head is the thinking-off head: three heads, not four.
 
-FILLER = "<|audio_pad|>"
 QWEN_EFFORTS = (0, 10, 50, 75, 100)
 
 #: The two sentences in the 27B's own vocabulary (qwen35's pre-tokenizer and merges, read from the header of
@@ -1811,13 +1809,13 @@ XHIGH = (
 
 
 class RealSentences:
-    """The family's sentences cut as the model's vocabulary cuts them, the filler and the frame whole, every other character a
+    """The family's sentences cut as the model's vocabulary cuts them, the frame whole, every other character a
     token of its own."""
 
     def tokenize(self, b, add_special=False, parse_special=False):
         text, out = b.decode(), []
         whole = {"".join(LOW): LOW, "".join(XHIGH): XHIGH}
-        for mark in (FILLER, "<|im_start|>", "<|im_end|>") if parse_special else ():
+        for mark in ("<|im_start|>", "<|im_end|>") if parse_special else ():
             whole[mark] = [mark]
         while text:
             for known, pieces in whole.items():
@@ -1836,7 +1834,7 @@ class RealSentences:
 
 @pytest.fixture
 def qwen_heads(monkeypatch, tmp_path):
-    """padding -> {effort: the head as the builder makes it, in RealSentences' tokens}."""
+    """{effort: the head as the builder makes it, in RealSentences' tokens}."""
     import inference.metadata as metadata
     import inference.tokenizer as tokenizer
     import preprocessing.builder as builder
@@ -1851,19 +1849,11 @@ def qwen_heads(monkeypatch, tmp_path):
     monkeypatch.setattr(builder, "maybe_generate_tools_txt", lambda *a: None)
     monkeypatch.setattr(tokenizer, "create_tokenizer", lambda c: RealSentences())
 
-    def build(padding: bool) -> dict:
-        config = make_config(
-            {
-                "family": "qwen38",
-                "default_effort": 100,
-                "reasoning_head_swap": True,
-                "reasoning_head_padding": padding,
-            }
-        )
-        config.prompt.persona_file = str(tmp_path / "SOUL.md")
-        return {e: builder.build_static_tokens(config, effort=e) for e in QWEN_EFFORTS}
-
-    return build
+    config = make_config(
+        {"family": "qwen38", "default_effort": 100, "reasoning_head_swap": True}
+    )
+    config.prompt.persona_file = str(tmp_path / "SOUL.md")
+    return {e: builder.build_static_tokens(config, effort=e) for e in QWEN_EFFORTS}
 
 
 # ── the points ────────────────────────────────────────────────────────
@@ -1879,57 +1869,25 @@ def test_fifty_is_the_official_medium_and_thinks_under_no_sentence():
     assert got[100].line.startswith("Reasoning effort is set to xhigh.")
 
 
-# ── the padding, token by token ───────────────────────────────────────
+def test_the_three_heads_have_three_lengths(qwen_heads):
+    """The sentences take 38 tokens and 26; medium and thinking-off write none."""
+    n = {e: len(h) - len(qwen_heads[0]) for e, h in qwen_heads.items()}
+    assert n == {0: 0, 10: 26, 50: 0, 75: 38, 100: 38}
 
 
-def test_every_levels_head_has_one_length_and_differs_by_fillers_alone(qwen_heads):
-    """38 fillers where no sentence stands, 12 after the brief one, none after the top one, which is the template's own."""
-    plain, padded = qwen_heads(False), qwen_heads(True)
-    assert {e: h.count(FILLER) for e, h in padded.items()} == {
-        0: 38,
-        10: 12,
-        50: 38,
-        75: 0,
-        100: 0,
-    }
-    assert len({len(h) for h in padded.values()}) == 1
-    assert len({len(h) for h in plain.values()}) == 3
-    for e in QWEN_EFFORTS:
-        assert [t for t in padded[e] if t != FILLER] == plain[e]
-
-
-def test_the_fillers_stand_where_the_sentence_does():
-    """Inside the system message, after the sentence and its blank line or in their place, before the identity line."""
-    r = get_renderer("qwen38").for_config(make_config({"family": "qwen38"}))
-    opened, body = "<|im_start|>system\n", "You are a helpful assistant.\nP<|im_end|>\n"
-
-    def text(effort, n):
-        return join_segments(
-            r.render_system_segments(persona="P", effort=effort, fillers=n)
-        )
-
-    low = "".join(LOW)
-    assert text(10, 2) == opened + low + FILLER * 2 + body
-    assert text(50, 3) == opened + FILLER * 3 + body
-    assert text(0, 3) == text(50, 3)
-    segments = r.render_system_segments(persona=FILLER, effort=50, fillers=1)
-    assert (FILLER, True) in segments  # parsed as the control token
-    assert not [s for s, framing in segments if framing and "helpful" in s]
-
-
-# ── a session follows each turn ───────────────────────────────────────
+# ── a session ───────────────────────────────────────
 
 
 @pytest.fixture
 def qwen_session(monkeypatch, qwen_heads):
-    """padding -> a SwapRig on qwen38, resting at 100, whose pinned heads are the builder's."""
+    """A SwapRig on qwen38, resting at 100, whose pinned heads are the builder's."""
     prev = getattr(get_config, "_config", None)
 
-    def build(padding=True, arch="qwen35"):
+    def build(arch="qwen35"):
         ids: dict = {}
         built = {
             e: [ids.setdefault(t, 1 + len(ids)) for t in h]
-            for e, h in qwen_heads(padding).items()
+            for e, h in qwen_heads.items()
         }
         set_config(make_config({"family": "qwen38", "default_effort": 100}))
         made = SwapRig(
@@ -1959,40 +1917,14 @@ def _walk(r, efforts) -> list:
     return [by_head[tuple(head)] for head, _line in r.heads_seen]
 
 
-#: What the sessions of the flows ask, turn by turn, and the head each turn must run on. A turn at 0 has no head of its own: its
-#: gate closes it under whichever head stands. 50's head is found as 0's, the same tokens; 100's as 75's.
-SESSIONS = {
-    "run_session, then the verdict": ([10, 10, 75], [10, 10, 75]),
-    "run_session, then the UX verdict": ([10, 10, 50], [10, 10, 0]),
-    "diagnose_issue": ([50, 10, 50, 75, 75], [0, 10, 0, 75, 75]),
-    "deep_search": ([10, 10], [10, 10]),
-    "escalate": ([50, 50, 10], [0, 0, 10]),
-    "classify": ([0, 0, 50], [75, 75, 0]),
-    "consumer_session, then the polish questions": ([0, 10, 50], [75, 10, 0]),
-    "patch": ([75, 75, 0], [75, 75, 75]),
-    "a turn that names no effort": ([10, None], [10, 75]),
-}
-
-
-@pytest.mark.parametrize("asked, ran_on", SESSIONS.values(), ids=list(SESSIONS))
-def test_every_turn_of_a_session_is_served_at_its_level(qwen_session, asked, ran_on):
+def test_a_session_keeps_its_first_head_where_the_heads_differ_in_length(qwen_session):
     r = qwen_session()
-    assert _walk(r, asked) == ran_on
-    counts = r.counts()
-    assert counts["reasoning_head_kept_unequal_length"] == 0
-    kept = {k: v for k, v in counts.items() if "_kept_" in k and v}
-    assert set(kept) <= {"reasoning_head_kept_not_thinking"}
-    assert r.restores() == 0  # the seat's body stays: no history read again
-
-
-def test_without_the_padding_the_session_keeps_its_first_head(qwen_session):
-    r = qwen_session(padding=False)
     assert _walk(r, [10, 10, 75]) == [10, 10, 10]
     assert r.counts()["reasoning_head_kept_unequal_length"] == 1
 
 
 def test_a_cache_that_copies_whole_sequences_keeps_it_whatever_the_length(qwen_session):
-    """Flash-Next's memory (qwen4exp): equal heads do not help there, so its config does not pad."""
+    """Flash-Next's memory (qwen4exp)."""
     r = qwen_session(arch="qwen4exp")
     assert _walk(r, [10, 10, 75]) == [10, 10, 10]
     assert r.counts()["reasoning_head_kept_no_splice"] == 1

@@ -52,6 +52,13 @@ _GEMMA_WINDOWED = (
     "refuses the swap there (a sliding-window model on windowed caches, no recurrent state)"
 )
 
+_QWEN38 = (
+    'the top level for every request, as every stored measurement was made (the operator, 2026-12-31: "Serving Qwen 3.8 27B at '
+    "max on the rig with dflash and ideally swarm is fine, just not as economical as it could be. It still represents a strong "
+    "fast model well like this\"); by request it would serve a session's first turn and not its later ones "
+    "(dev/effort_line/HYBRID_CHECK.md section 9)"
+)
+
 #: Live configs that serve one level, or one depth, whatever is asked: each with its reason.
 ONE_LEVEL = {
     "gemma-4-12b-3060": _GEMMA_WINDOWED,
@@ -91,6 +98,16 @@ ONE_LEVEL = {
     "qwen3.5-9b-3060-pool3": _DRAIN,
     "qwen3.5-9b-3060-vl": _DRAIN,
     "qwen3.5-9b-3060-think": "the thinking arm of the bench of 2026-10-04",
+    "qwen3.8-27b": _QWEN38,
+    "qwen3.8-27b-vision": _QWEN38,
+    "qwen3.8-27b-cuda": _QWEN38,
+    "qwen3.8-27b-cuda-tensor": _QWEN38,
+    "qwen3.8-27b-cuda-parallel": _QWEN38,
+    "qwen3.8-flash-next-177b-a6-apex": _QWEN38,
+    "qwen3.8-27b-batched": (
+        "as the Mac serves it: 0 closes the thought, and every request that thinks does so under the low sentence, whatever "
+        "depth it asks and effortPoint reports"
+    ),
     "qwen3.8-27b-cuda-translate": (
         "the rig's translator, thinking off: with it on, chunks were spent inside an unclosed thought (2026-09-18)"
     ),
@@ -149,12 +166,13 @@ def test_the_list_names_live_configs_that_have_a_choice():
     assert not [n for n in ONE_LEVEL if n not in LIVE or not _has_a_choice(LIVE[n])]
 
 
-#: What each config changed on 2026-12-31 served to a request without an effort, and still does.
+#: What a request without an effort was served before 2026-12-31, and still is.
 RESTS_AT = {
     "qwen3.8-27b": 100,
     "qwen3.8-27b-vision": 100,
     "qwen3.8-27b-cuda": 100,
     "qwen3.8-27b-cuda-tensor": 100,
+    "qwen3.8-27b-cuda-parallel": 100,
     "qwen3.8-flash-next-177b-a6-apex": 100,
     "qwen3.8-27b-batched": 10,
     "inkling-2-mini-26b-a3": 75,
@@ -171,37 +189,30 @@ def test_a_request_without_an_effort_is_served_as_before(name, at):
     assert resolve_effort(load_schema(m.family), None, model_cfg=m).at == at
 
 
-@pytest.mark.parametrize(
-    "name", ["qwen3.8-27b-cuda-tensor", "qwen3.8-flash-next-177b-a6-apex"]
-)
-def test_what_a_qwen38_server_gives_each_effort_the_flows_ask_for(name):
-    """0 no thinking; 10 and 25 the brief sentence; 50 the official medium, which thinks under no sentence; 75, 90 and
-    100 the top one. The backend pins a head for each line but the resting one's: medium's is the off head's.
-    """
+@pytest.mark.parametrize("name", [n for n, why in ONE_LEVEL.items() if why is _QWEN38])
+def test_qwen38_serves_the_top_level_to_every_request(name):
     cfg = LIVE[name]
     schema = load_schema("qwen38")
-    words = {}
-    for effort in (0, 4, 5, 25, 29, 30, 50, 62, 63, 75, 90, 100):
-        r = resolve_effort(schema, effort, model_cfg=cfg.model)
-        words[effort] = (r.think, r.line.split(".")[0])
-    brief, top = (f"Reasoning effort is set to {w}" for w in ("low", "xhigh"))
-    assert words == {
-        0: (False, ""),
-        4: (False, ""),
-        5: (True, brief),
-        25: (True, brief),
-        29: (True, brief),
-        30: (True, ""),
-        50: (True, ""),
-        62: (True, ""),
-        63: (True, top),
-        75: (True, top),
-        90: (True, top),
-        100: (True, top),
-    }
-    backend = LlamaCppBackend(cfg)
-    assert backend._reasoning_head_swap
-    assert [line.split(".")[0] for line in backend._reasoning_pin_levels] == ["", brief]
+    got = {resolve_effort(schema, e, model_cfg=cfg.model) for e in (None, 0, 10, 50, 75, 100)}  # fmt: skip
+    (one,) = {(r.think, r.line.split(".")[0]) for r in got}
+    assert one == (True, "Reasoning effort is set to xhigh")
+    assert not LlamaCppBackend(cfg)._reasoning_head_swap
+
+
+def test_the_sixteen_seats_rest_at_the_low_sentence_as_the_mac_serves_them():
+    m = LIVE["qwen3.8-27b-batched"].model
+    got = {e: resolve_effort(load_schema("qwen38"), e, model_cfg=m).think for e in (0, 10, 50, 100)}  # fmt: skip
+    assert got == {0: False, 10: True, 50: True, 100: True}
+    assert (m.thinking, m.default_effort, m.reasoning_head_swap) == ("per_request", 10, False)  # fmt: skip
+
+
+def test_no_live_config_states_a_head_key_that_nothing_serves():
+    """Padded heads are for putting another head under a session's body, which no served config does: Qwen 3.8's family has no
+    filler, and the one config that states the padding is the record of Kimi's level check.
+    """
+    padded = {n for n, c in LIVE.items() if c.model.reasoning_head_padding}
+    assert padded == {"kimi-k3.1-pro-mix-d-check-levels"}
+    assert not load_schema("qwen38").system_block.head_filler
 
 
 @pytest.mark.parametrize("name", RESTS_AT)
@@ -222,26 +233,6 @@ def test_a_config_changed_here_shares_its_head_cache_with_no_other_head(name):
         and c.model.path == mine.model.path
     }
     assert set(others.values()) == {head(mine)}, others
-
-
-def test_the_qwen38_sessions_that_can_change_level_have_heads_of_one_length():
-    """The operator, 2026-12-31: "I would just pad them to equal lengths". Flash-Next's memory copies whole sequences only,
-    so no other head goes under a body there and padding would change its heads for nothing.
-    """
-    padded = {
-        n: c.model.reasoning_head_padding
-        for n, c in LIVE.items()
-        if c.model.family == "qwen38" and c.model.reasoning_head_swap
-    }
-    assert padded == {
-        "qwen3.8-27b": True,
-        "qwen3.8-27b-batched": True,
-        "qwen3.8-27b-cuda": True,
-        "qwen3.8-27b-cuda-parallel": True,
-        "qwen3.8-27b-cuda-tensor": True,
-        "qwen3.8-27b-vision": True,
-        "qwen3.8-flash-next-177b-a6-apex": False,
-    }
 
 
 @pytest.mark.parametrize("name", ["qwen3.5-122b-a10", "qwen3.6-35b-a3"])

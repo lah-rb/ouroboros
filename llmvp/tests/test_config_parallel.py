@@ -88,17 +88,17 @@ def test_the_rigs_parallel_qwen_admits_a_call_a_seat_at_its_full_limit():
     )
     assert seats == 4 and limit == 40_960
     asks = [(MEDIAN_CONTEXT, limit)] * seats
-    assert _admitted(cfg, asks, level_heads=2) == [limit] * seats
+    assert _admitted(cfg, asks) == [limit] * seats
     # the most context four calls may begin with, each, and keep the whole limit
-    assert _admitted(cfg, [(22_566, limit)] * seats, level_heads=2) == [limit] * seats
-    assert _admitted(cfg, [(22_567, limit)] * seats, level_heads=2)[-1] < limit
+    assert _admitted(cfg, [(23_552, limit)] * seats) == [limit] * seats
+    assert _admitted(cfg, [(23_553, limit)] * seats)[-1] < limit
 
 
 def test_without_a_limit_the_first_call_holds_the_whole_pool():
     """The tensor config, and the reason the parallel one states a limit."""
     cfg = _config("qwen3.8-27b-cuda-tensor")
     window = cfg.model.stream_context_limit
-    first, second = _admitted(cfg, [(MEDIAN_CONTEXT, window)] * 2, level_heads=2)
+    first, second = _admitted(cfg, [(MEDIAN_CONTEXT, window)] * 2)
     assert first > 200_000 and second is None
 
 

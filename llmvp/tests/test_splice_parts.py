@@ -1755,23 +1755,29 @@ def test_a_case_of_efforts_is_a_record_s_body_and_a_config_s_heads(parts, tmp_pa
         parts.cases_from_records(a)
 
 
-def test_the_heads_are_the_ones_the_server_builds_padded_to_one_length(parts, monkeypatch):  # fmt: skip
-    """The server's own builder, with the padding on whatever the config says: a tail keeps the body's positions, so the heads must be one length."""
+def test_the_heads_are_the_ones_the_server_builds_filled_to_one_length(parts, monkeypatch):  # fmt: skip
+    """The server's own builder, and the filling made here, for no config serves padded heads on this model: a tail and a splice keep the
+    body's rows at their positions. The filler goes where the effort's sentence ends, or where it would stand.
+    """
+    import inference.tokenizer as tokenizer
     import preprocessing.builder as builder
     from core.config import load_named_config
 
     seen = []
+    made = {0: [1, 50, 51], 10: [1, 20, 21, 50, 51], 100: [1, 30, 31, 32, 33, 50, 51]}
 
     def build(config, *, effort):
-        seen.append((config.model.reasoning_head_padding, effort))
-        return [effort]
+        seen.append(effort)
+        return list(made[effort])
 
     monkeypatch.setattr(builder, "build_static_tokens", build)
-    config = load_named_config(CANARY)
-    off = config.model.model_copy(update={"reasoning_head_padding": False})
-    head_at = parts.served_head(config.model_copy(update={"model": off}))
-    assert [head_at(e) for e in (10, 100, 10)] == [[10], [100], [10]]
-    assert seen == [(True, 10), (True, 100)]  # each rendered once
+    monkeypatch.setattr(tokenizer, "create_tokenizer", lambda c: "the vocabulary")
+    monkeypatch.setattr(tokenizer, "tokenize_text", lambda tok, text, special: [9] if (text, special) == ("<|audio_pad|>", True) else None)  # fmt: skip
+    head_at = parts.served_head(load_named_config(CANARY))
+    assert head_at(100) == made[100]  # the longest is the template's own
+    assert head_at(10) == [1, 20, 21, 9, 9, 50, 51]
+    assert head_at(50 - 50) == [1, 9, 9, 9, 9, 50, 51]
+    assert len(seen) == len(set(seen))  # each rendered once
 
 
 def test_a_config_that_is_not_streamed_loads_in_its_own_options(parts, monkeypatch):
