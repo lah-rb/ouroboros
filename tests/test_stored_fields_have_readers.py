@@ -37,7 +37,6 @@ from dev.flow_contract.fields import Scanner
 from dev.flow_contract.readers import is_idle, read_in_the_repository, stored
 from tests.conftest import compiled_flows
 
-ADMISSION = "new with goal admission, whose own work settles it"
 PEOPLE = "shown to people: `mission status`, `mission reopen`"
 
 UNREAD = {
@@ -52,11 +51,6 @@ UNREAD = {
     ),
     "DirectiveReport.test_guidance": "a round's own copy, for the guidance work",
     "CheckFinding.member": "the seam gate reads it on a fresh check, not a stored one",
-    "AddedCriterion.finding": ADMISSION,
-    "ProposalRecord.at": ADMISSION,
-    "ProposalRecord.decided_at": ADMISSION,
-    "ProposalRecord.decided_by": ADMISSION,
-    "ProposalRecord.ruling": ADMISSION,
     "ProposalRecord.fault": "shown to people: `mission proposals`, the parked note",
 }
 
@@ -245,6 +239,28 @@ def _noted(field: str) -> Callable:
     return outcome
 
 
+def _listed(field: str) -> Callable:
+    """What `ouroboros.py mission proposals --decided` says of a dropped proposal."""
+
+    def outcome(tmp_path, monkeypatch, value):
+        from agent.goal_admission.cli import decided_lines
+        from agent.persistence.models import ProposalRecord
+
+        known = {"decided_at": "t", "at": "t", "ruling": ""}
+        record = ProposalRecord(
+            id="p",
+            signature="s",
+            origin="quality_gate",
+            sentence="the can leaks",
+            state="dropped",
+            decided_by="operator",
+            **{**known, field: value},
+        )
+        return decided_lines(record)
+
+    return outcome
+
+
 WITNESSES: dict[str, tuple[Callable, Any, Any]] = {
     "MissionState.quality_verified": (_phase("quality_verified"), False, True),
     "MissionState.tests_verified": (_phase("tests_verified"), False, True),
@@ -267,6 +283,9 @@ WITNESSES: dict[str, tuple[Callable, Any, Any]] = {
     "MissionConfig.max_cycles": (_started("max_cycles"), 4, 9),
     "MissionConfig.max_wall_clock_s": (_started("max_wall_clock_s"), 60.0, 90.0),
     "MissionConfig.workspace_before": (_cleaned, "empty", "occupied"),
+    "ProposalRecord.at": (_listed("at"), "monday", "tuesday"),
+    "ProposalRecord.decided_at": (_listed("decided_at"), "monday", "tuesday"),
+    "ProposalRecord.ruling": (_listed("ruling"), "too late", "too dear"),
     "NoteRecord.id": (_parks, ["a", "a"], ["a", "b"]),
     "DirectiveReport.no_turns": (_booked_attempts, False, True),
     "DirectiveReport.terminal_failure": (_next_test, "", "no terminal"),

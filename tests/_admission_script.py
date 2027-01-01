@@ -13,10 +13,11 @@ from agent.effects.mock import MockEffects
 from agent.effects.protocol import InferenceResult
 from agent.models import FlowMeta, StepInput, StepOutput
 
-NEW = {"difference": "It is another behaviour.", "verdict": "new"}
+NEW = {"about": "a", "verdict": "new", "why": "It is another behaviour."}
 
 _LISTED = re.compile(r"^- (\S+) \((?:functional|quality), ", re.M)
-_IN_FULL = re.compile(r"^=== GOAL (\S+) ", re.M)
+#: The first goal shown in full: its id, and the line after it, its sentence.
+_IN_FULL = re.compile(r"^=== GOAL (\S+) [^\n]*\n([^\n]+)", re.M)
 
 
 def proposal_of(prompt: str) -> str:
@@ -24,14 +25,17 @@ def proposal_of(prompt: str) -> str:
     return prompt.split("## The proposal\n", 1)[1].split("\n## The ", 1)[0]
 
 
-def verdict_on_first(verdict: str, **fields: str) -> Callable[[str], dict]:
-    """A verdict naming the goal the request shows first."""
-    return lambda prompt: {
-        "difference": "d",
-        "verdict": verdict,
-        "goal": _IN_FULL.search(prompt).group(1),
-        **fields,
-    }
+def verdict_on_first(verdict: str, **fields: str | None) -> Callable[[str], dict]:
+    """A verdict naming the goal the request shows first, and quoting its sentence."""
+    if verdict == "same":
+        fields = {"failing": None, **fields}
+
+    def reply(prompt: str) -> dict:
+        goal, sentence = _IN_FULL.search(prompt).groups()
+        named = {"goal": goal, "requirement": sentence}
+        return {"about": "a", "verdict": verdict, **named, **fields}
+
+    return reply
 
 
 class AdmissionScript(MockEffects):

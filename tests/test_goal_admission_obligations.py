@@ -16,9 +16,9 @@ from agent.goal_admission import contract, obligations
 from agent.goal_admission.contract import AddCriteria, New, Reverses, Same
 from agent.goal_admission.obligations import Action
 from agent.goal_factory import functional_goal, quality_goal, structural_goal
-from agent.persistence.models import DirectiveReport, Proposal
+from agent.persistence.models import Proposal
 
-NEW = New(difference="d", verdict="new")
+NEW = New(about="a", verdict="new", why="w")
 
 
 def existing(status="complete", make=functional_goal, **kw):
@@ -45,13 +45,23 @@ def proposal(**kw):
     return Proposal(**{**base, **kw})
 
 
-def same(goal):
-    return Same(difference="none", verdict="same", goal=goal.id)
+def same(goal, failing=None):
+    return Same(
+        about="a", verdict="same", goal=goal.id, requirement="r", failing=failing
+    )
+
+
+def failing(goal):
+    return same(goal, "8.05")
 
 
 def more(goal, criteria="The reply also states the rate."):
     return AddCriteria(
-        difference="d", verdict="add_criteria", goal=goal.id, criteria=criteria
+        about="a",
+        verdict="add_criteria",
+        goal=goal.id,
+        requirement="r",
+        criteria=criteria,
     )
 
 
@@ -81,41 +91,24 @@ def test_a_new_quality_goal_is_filed_as_one():
 # ── same ──────────────────────────────────────────────────────────────
 
 
-def test_same_leaves_a_goal_whose_check_holds():
+@pytest.mark.parametrize("checks", [[], [CHECK]], ids=["no check", "a check"])
+def test_same_leaves_a_goal_nothing_shows_failing(checks):
+    """Whatever the goal's own record proves: the reply says what the evidence shows."""
     g = existing()
-    g.acceptance_checks = [CHECK]
+    g.acceptance_checks = checks
     m = mission(g)
     before = g.model_dump()
-    done = obligations.carry_out(m, proposal(), same(g), absent=True)
+    done = obligations.carry_out(m, proposal(observed="x"), same(g), absent=True)
     assert done.action is Action.LEFT
     assert m.goals == [g] and g.model_dump() == before
 
 
-def test_a_passed_play_test_is_evidence_and_a_failed_one_is_not():
-    def last(status):
-        g = existing()
-        rows = [DirectiveReport(flow="interact", status=status, summary="s")]
-        return obligations.carry_out(mission(g), proposal(), same(g), reports=rows)
-
-    assert last("success").action is Action.LEFT
-    assert last("failed").action is Action.REOPENED
-
-
-@pytest.mark.parametrize(
-    "spoil",
-    [
-        lambda g: setattr(g, "acceptance_checks", []),
-        lambda g: setattr(g, "acceptance_checks", [{**CHECK, "required": False}]),
-        lambda g: setattr(g, "regression_check_failed", True),
-    ],
-    ids=["no check", "a retired check", "a failed check"],
-)
-def test_same_reopens_a_goal_nothing_shows_working(spoil):
+def test_same_reopens_a_goal_the_evidence_shows_failing():
+    """Though its check passes: the check may not look where the person did."""
     g = existing()
     g.acceptance_checks = [CHECK]
-    spoil(g)
     m = mission(g)
-    done = obligations.carry_out(m, proposal(), same(g), absent=True)
+    done = obligations.carry_out(m, proposal(), failing(g), absent=True)
     assert done.action is Action.REOPENED
     assert m.goals == [g] and g.status == "incomplete"
     assert not g.capability_absent
@@ -123,23 +116,42 @@ def test_same_reopens_a_goal_nothing_shows_working(spoil):
     assert (entry.text, entry.round) == (proposal().pass_criteria, 4)
 
 
-def test_a_probe_that_shows_it_failing_beats_the_goals_older_check():
+def test_a_probe_that_shows_it_failing_gives_the_goal_its_evidence():
     g = existing()
-    g.acceptance_checks = [CHECK]
     p = proposal(
         origin="quality_gate", observed="it printed 8.05", repro_commands=["convert"]
     )
-    done = obligations.carry_out(mission(g), p, same(g))
+    done = obligations.carry_out(mission(g), p, failing(g))
     assert done.action is Action.REOPENED
     assert g.verification_evidence == "it printed 8.05"
     assert g.repro_commands == ["convert"]
 
 
+def test_a_defect_reported_again_is_never_asked_for():
+    """A quality gate's sentence is the defect itself."""
+    defect = "`convert` prints the number twice"
+    g = existing()
+    p = proposal(origin="quality_gate", description=defect, pass_criteria="")
+    obligations.carry_out(mission(g), p, failing(g))
+    (entry,) = g.added_criteria
+    assert defect in entry.text and entry.text != defect
+    assert "no longer" in entry.text
+
+
 def test_same_as_an_open_goal_changes_nothing():
     g = existing(status="incomplete")
     before = g.model_dump()
-    done = obligations.carry_out(mission(g), proposal(observed="x"), same(g))
+    done = obligations.carry_out(mission(g), proposal(), failing(g))
     assert done.action is Action.LEFT and g.model_dump() == before
+
+
+def test_a_finding_known_for_its_goal_reopens_it_without_a_verdict():
+    g = existing()
+    done = obligations.reported_again(mission(g), proposal(), g.id)
+    assert (done.action, done.reopened) == (Action.REOPENED, True)
+    assert (
+        obligations.reported_again(mission(g), proposal(), g.id).action is Action.LEFT
+    )
 
 
 # ── add_criteria ──────────────────────────────────────────────────────
@@ -172,7 +184,7 @@ def test_the_same_criteria_are_not_appended_twice():
     assert len(g.added_criteria) == 1
 
 
-@pytest.mark.parametrize("verdict", [more, same])
+@pytest.mark.parametrize("verdict", [more, failing])
 def test_a_quality_goal_given_something_to_test_becomes_functional(verdict):
     """A quality goal completes when its patch lands and is never play-tested."""
     g = existing(make=quality_goal)
@@ -190,7 +202,9 @@ def test_a_reversal_files_nothing_until_the_ruling():
     g = existing()
     before = g.model_dump()
     m = mission(g)
-    verdict = Reverses(difference="d", verdict="reverses", goal=g.id, why="no unit")
+    verdict = Reverses(
+        about="a", verdict="reverses", goal=g.id, requirement="r", why="no unit"
+    )
     done = obligations.carry_out(m, proposal(), verdict, absent=True)
     assert (done.action, done.goal) == (Action.HELD, g)
     assert m.goals == [g] and g.model_dump() == before
@@ -225,5 +239,7 @@ def test_a_module_or_a_goal_ruled_against_cannot_be_named():
         with pytest.raises(ValueError, match=g.id):
             obligations.carry_out(mission(g), proposal(), same(g))
     with pytest.raises(ValueError, match="gone"):
-        verdict = Same(difference="d", verdict="same", goal="gone")
-        obligations.carry_out(mission(), proposal(), verdict)
+        gone = Same(
+            about="a", verdict="same", goal="gone", requirement="r", failing=None
+        )
+        obligations.carry_out(mission(), proposal(), gone)

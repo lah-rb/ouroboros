@@ -91,6 +91,7 @@ def test_the_brief_shows_both_sides_and_speaks_of_no_bounce():
         "Only the number is printed.",
         SESSION,
         "the unit is required",
+        m.proposals[0].verdict["requirement"],
     ):
         assert part in brief
     assert "BOUNCE" not in brief
@@ -149,6 +150,7 @@ def test_without_a_decision_the_goal_stands_and_the_operator_is_told(reply):
     assert m.proposals[0].state == "undecided" and not m.contention_pending
     (note,) = [n for n in m.notes if "contested_goals" in n.tags]
     assert "the answer is the bare number" in note.content and goal.id in note.content
+    assert "mission proposals" in note.content and m.proposals[0].id in note.content
 
 
 @pytest.mark.parametrize("governs", ["goal", "undecided"])

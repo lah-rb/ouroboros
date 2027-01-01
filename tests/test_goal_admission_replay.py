@@ -221,8 +221,14 @@ class Endpoint:
         if marker in text:
             body = {"candidates": [text.split(marker)[1].split()[0]]}
         else:
-            goal = text.split("=== GOAL ")[1].split()[0]
-            body = {"difference": "none", "verdict": "same", "goal": goal}
+            head, sentence = text.split("=== GOAL ")[1].splitlines()[:2]
+            body = {
+                "about": "a",
+                "verdict": "same",
+                "goal": head.split()[0],
+                "requirement": sentence,
+                "failing": None,
+            }
         return InferenceResult(
             text=json.dumps(body), tokens_generated=7, generated_tokens=7
         )
@@ -305,6 +311,48 @@ def test_the_agreement_and_every_disagreement_are_shown(mission, reference, tmp_
     assert "not_json" in text, "a failure is shown with its cause"
     assert "the answer states the rate" in text
     assert "converts miles" in text, "the goal the model named is shown"
+
+
+def test_the_replies_refused_are_counted_by_verdict_and_cause(
+    mission, reference, tmp_path
+):
+    """A reply whose quote is nowhere in the goal is asked for again; how often, and of
+    which verdict, says whether the model argues a goal into what it is not."""
+    out = tmp_path / "out"
+    cases = world.load_cases(mission)
+    first = json.dumps({"candidates": [cases[0].goals[0].id]})
+    unfounded = json.dumps(
+        {
+            "about": "a",
+            "verdict": "same",
+            "goal": cases[0].goals[0].id,
+            "requirement": "it prints whatever is proposed",
+            "failing": None,
+        }
+    )
+    _run(mission, out, Endpoint(bad=[first, unfounded]), only={1})
+    _run(mission, out, Endpoint(bad=["prose"]), only={2})
+    judged = asyncio.run(replay.judge(Store(out), cases, replay.Reference(reference)))
+    assert replay.refusals(judged) == {
+        ("same", "quote_not_in_goal"): [1],
+        ("no verdict", "not_json"): [2],
+    }
+    text = replay.table(judged, replay.Reference(reference))
+    line = next(x for x in text.splitlines() if "quote_not_in_goal" in x)
+    assert "same" in line and "1" in line
+
+
+def test_the_first_turn_of_another_run_is_used_again(mission, tmp_path):
+    """Its prompt has not changed, so only the second turn is asked."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    _run(mission, old, Endpoint())
+    cases = world.load_cases(mission)
+    stale = old / "calls" / "003" / "nominate-1.json"
+    stale.write_text(json.dumps({**json.loads(stale.read_text()), "digest": "0"}))
+    assert replay.reuse(Store(old), Store(new), cases) == (2, 1)
+    client = Endpoint()
+    _run(mission, new, client)
+    assert client.sent == 2 + 2, "two decisions, and both turns of the stale one"
 
 
 def test_a_case_not_run_yet_is_not_a_failure(mission, reference, tmp_path):

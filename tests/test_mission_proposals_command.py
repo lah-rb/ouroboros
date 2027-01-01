@@ -11,6 +11,8 @@ import pytest
 
 import ouroboros
 from agent.goal_admission import ledger
+from agent.goal_admission.contract import Reverses
+from agent.goal_admission.obligations import Action, CarriedOut
 from agent.goal_factory import functional_goal
 from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import MissionConfig, MissionState, Proposal
@@ -130,3 +132,92 @@ def test_a_running_mission_is_not_written_to(pm, capsys):
     assert "pause" in capsys.readouterr().out
     assert pm.load_mission().proposals_waiting
     command(pm)  # listing is only a look
+
+
+# ── a reversal the design pass left open ──────────────────────────────
+
+
+@pytest.fixture
+def left_open(pm):
+    """The first proposal reverses the goal, and the design pass found no ground."""
+    mission = pm.load_mission()
+    (goal,) = mission.goals
+    goal.acceptance_checks = [{"command": "x", "name": "unit", "required": True}]
+    verdict = Reverses(
+        about="a", verdict="reverses", goal=goal.id, requirement="r", why="w"
+    )
+    held = ledger.settle(
+        mission, mission.proposals[0], verdict, CarriedOut(Action.HELD, goal)
+    )
+    ledger.rule(mission, held, "undecided", "no ground to choose")
+    pm.save_mission(mission)
+    return pm
+
+
+def test_it_is_listed_with_the_goal_it_reverses(left_open, capsys):
+    command(left_open)
+    said = capsys.readouterr().out
+    goal = left_open.load_mission().goals[0]
+    for part in ("the rate is stated", goal.id, goal.description, "no ground"):
+        assert part in said
+
+
+def test_the_hand_rules_for_the_proposal(left_open):
+    command(left_open, "--rule", ids(left_open)[0], "proposal", "--why", "scripts")
+    mission = left_open.load_mission()
+    old, new = mission.goals
+    assert new.description == "the rate is stated" and not new.capability_absent
+    assert (old.superseded_by, old.acceptance_checks) == (new.id, [])
+    record = mission.proposals[0]
+    assert (record.state, record.goal_id) == ("filed", new.id)
+    assert (record.decided_by, record.ruling) == ("operator", "scripts")
+    assert not mission.quality_verified
+
+
+def test_the_hand_rules_for_the_goal(left_open):
+    before = left_open.load_mission().goals
+    command(left_open, "--rule", ids(left_open)[0], "goal")
+    mission = left_open.load_mission()
+    assert mission.goals == before
+    assert (mission.proposals[0].state, mission.proposals[0].decided_by) == (
+        "declined",
+        "operator",
+    )
+
+
+@pytest.mark.parametrize(
+    "args", [["nosuch", "goal"], ["WAITS", "goal"], ["OPEN", "neither"]]
+)
+def test_only_an_open_reversal_can_be_ruled_and_only_for_a_side(left_open, args):
+    waits_or_open = {"OPEN": ids(left_open)[0], "WAITS": ids(left_open)[1]}
+    before = left_open.load_mission()
+    with pytest.raises(SystemExit) as e:
+        command(left_open, "--rule", waits_or_open.get(args[0], args[0]), args[1])
+    assert e.value.code == 1
+    after = left_open.load_mission()
+    assert (after.goals, after.proposals) == (before.goals, before.proposals)
+
+
+def test_a_reversal_of_a_goal_that_is_gone_is_sent_to_be_compared(left_open, capsys):
+    mission = left_open.load_mission()
+    mission.goals[0].superseded_by = "other"
+    left_open.save_mission(mission)
+    command(left_open, "--rule", ids(left_open)[0], "proposal")
+    after = left_open.load_mission()
+    assert after.proposals[0].state == "waiting" and len(after.goals) == 1
+    assert "compared" in capsys.readouterr().out
+
+
+# ── what was decided ──────────────────────────────────────────────────
+
+
+def test_what_was_decided_is_listed_when_asked_for(pm, capsys):
+    first, second = ids(pm)
+    command(pm, "--drop", second, "--why", "a matter of taste")
+    capsys.readouterr()
+    command(pm)
+    assert "a matter of taste" not in capsys.readouterr().out
+    command(pm, "--decided")
+    said = capsys.readouterr().out
+    for part in ("colours", "dropped", "operator", "a matter of taste", "2026-01-01"):
+        assert part in said

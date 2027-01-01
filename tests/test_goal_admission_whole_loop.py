@@ -156,7 +156,7 @@ def arm(monkeypatch, tmp_path):
     model = Model(
         {
             "names its unit": verdict_on_first("same"),
-            "all rates can be seen": verdict_on_first("same"),
+            "all rates can be seen": verdict_on_first("same", failing="Ready."),
             "keeps the whole day": verdict_on_first(
                 "add_criteria", criteria="Answers from the morning are listed."
             ),
@@ -164,7 +164,7 @@ def arm(monkeypatch, tmp_path):
             "easy on the eye": [
                 "it is nice",
                 '{"verdict": "maybe"}',
-                {"difference": "how it looks", "verdict": "new"},
+                {"about": "a", "verdict": "new", "why": "how it looks"},
             ],
         },
         near={

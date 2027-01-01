@@ -117,6 +117,16 @@ def test_a_candidate_is_shown_with_all_that_is_known_of_it():
         assert part not in text
 
 
+def test_the_finding_behind_an_added_criterion_is_shown():
+    g = goal(pass_criteria="It prints km.")
+    g.added_criteria.append(
+        AddedCriterion(
+            text="The rate too.", by="polish_gate", at="t", finding="which rate?"
+        )
+    )
+    assert "which rate?" in view.candidate_details([g], {})
+
+
 def test_a_candidates_added_criteria_are_part_of_what_it_requires():
     g = goal(pass_criteria="It prints km.")
     before = view.candidate_details([g], {})
@@ -234,7 +244,13 @@ def admit(effects, goals, session=""):
 
 
 def same(g):
-    return {"difference": "none", "verdict": "same", "goal": g.id}
+    return {
+        "about": "a",
+        "verdict": "same",
+        "goal": g.id,
+        "requirement": headline(g),
+        "failing": None,
+    }
 
 
 def test_the_model_names_the_closest_goals_and_then_decides_on_their_details():
@@ -242,7 +258,7 @@ def test_the_model_names_the_closest_goals_and_then_decides_on_their_details():
     far = goal("`rates` lists every rate", pass_criteria="FAR CRITERIA")
     fx = Effects({"candidates": [near.id]}, same(near))
     got = admit(fx, [near, far], SESSION)
-    assert got.verdict == Same(difference="none", verdict="same", goal=near.id)
+    assert got.verdict == Same(**same(near))
     assert got.candidates == (near.id,)
     first, second = (s["text"] for s in fx.sent)
     assert headline(far) in first and "NEAR CRITERIA" not in first
@@ -325,27 +341,142 @@ def test_each_request_carries_what_makes_it_the_same_request():
     assert seen[0].text == fx.sent[0]["text"]
 
 
+def test_the_requirement_is_checked_against_what_the_goal_asks_and_nothing_else():
+    """What was changed for a goal, and how its last play-test went, are shown beside it
+    and are not what it requires."""
+    g = goal(pass_criteria="The answer ends in km.")
+    g.acceptance_checks = [{"command": "x", "name": "the authored unit check"}]
+    told = {**same(g), "requirement": "the authored unit check"}
+    fx = Effects({"candidates": [g.id]}, told, same(g))
+    got = admit(fx, [g])
+    assert "the authored unit check" in fx.sent[1]["text"]
+    (refusal,) = got.refusals
+    assert refusal.cause is Cause.QUOTE_NOT_IN_GOAL and refusal.verdict == "same"
+
+
+def test_a_criterion_added_to_a_goal_can_be_quoted_as_its_requirement():
+    g = goal(pass_criteria="It prints km.")
+    g.added_criteria.append(
+        AddedCriterion(text="The rate is printed too.", by="polish_gate", at="t")
+    )
+    reply = {**same(g), "requirement": "The rate is printed too."}
+    assert admit(Effects({"candidates": [g.id]}, reply), [g]).refusals == ()
+
+
+def test_the_failure_is_quoted_from_what_was_typed_and_printed():
+    g = goal()
+    nomination = {"candidates": [g.id]}
+    shown = {**same(g), "failing": "8.05"}
+    got = admit(Effects(nomination, shown), [g], SESSION)
+    assert got.verdict.failing == "8.05"
+    fx = Effects(nomination, shown, shown)
+    with pytest.raises(AdmissionFailed) as e:
+        admit(fx, [g])
+    assert [x.cause for x in e.value.refusals] == [Cause.QUOTE_NOT_IN_EVIDENCE] * 2
+
+
+# ── a proposal that reports a defect ──────────────────────────────────
+
+
+DEFECT = "`rates` prints every rate twice"
+
+
+@pytest.mark.parametrize(
+    "fields,defect",
+    [
+        ({"origin": "quality_gate"}, True),
+        ({"origin": "polish_gate"}, True),
+        ({"origin": "polish_gate", "pass_criteria": "Each once."}, False),
+        ({"origin": "polish_gate", "type": "quality"}, False),
+        ({"origin": "directive"}, False),
+    ],
+    ids=["gate", "untriaged", "triaged", "quality", "planner"],
+)
+def test_what_is_wanted_is_said_where_the_sentence_reports_what_is_wrong(
+    fields, defect
+):
+    """A gate's sentence is the fault it saw. Given bare, it was taken twice for what
+    the program must do, and the criteria written from it demanded the fault."""
+    p = proposal(**{"description": DEFECT, "pass_criteria": "", **fields})
+    text = view.wanted(p)
+    assert DEFECT in text
+    assert ("Wanted:" in text) is defect
+
+
+def test_a_report_that_something_was_not_tried_wants_it_tried():
+    p = proposal(
+        origin="quality_gate",
+        description="untested: `rates` was not run",
+        pass_criteria="",
+    )
+    text = view.wanted(p)
+    assert "Wanted:" in text and "untested:" not in text and "no longer" not in text
+
+
+def test_the_first_turn_shows_the_proposal_as_it_was_written():
+    """Which goals a defect has to be compared with does not turn on its direction."""
+    g = goal()
+    p = proposal(origin="quality_gate", description=DEFECT, pass_criteria="")
+    first = step.nominate_request(p, [g]).text
+    second = step.decide_request(p, [g], {}).text
+    assert "Wanted:" not in first and "Wanted:" in second
+
+
 # ── the prompts ───────────────────────────────────────────────────────
 
-_FENCED = re.compile(r"(✅|❌)[^\n]*\n\s*```json\n(.*?)```", re.DOTALL)
+_FENCED = re.compile(r"(✅|❌)([^\n]*)\n\s*```json\n(.*?)```", re.DOTALL)
+#: What the decision prompt's examples quote from, as the prompt itself gives it.
+_ASKED = {
+    "g-4c": "`convert 5 mi km` prints the result with its unit\n"
+    "The user types `convert 5 mi km`. The answer is the number followed by km.",
+    "g-9a": "`rates` lists the rates\n"
+    "The user types `rates`. Every rate is printed on a line with both its units.",
+}
+_SEEN = "> rates\nmi km 1.609\nmi km 1.609\nkg lb 2.205"
 
 
-@pytest.mark.parametrize("turn", list(Turn))
-def test_the_prompts_examples_are_what_the_reader_takes_and_refuses(turn):
+def _template(turn) -> str:
+    sections = PromptRenderer(prompts_dir()).load_template(turn.template)["sections"]
+    return "\n".join(s["content"] for s in sections)
+
+
+def test_the_first_prompts_examples_are_what_the_reader_takes_and_refuses():
     """The spelling of the reply cannot drift between the prompt and the schema."""
-    template = PromptRenderer(prompts_dir()).load_template(turn.template)
-    text = "\n".join(s["content"] for s in template["sections"])
+    text = _template(Turn.NOMINATE)
     shown = set(re.findall(r"\bg-\w+", text))
-    read = {
-        Turn.NOMINATE: contract.read_nomination,
-        Turn.DECIDE: contract.read_verdict,
-    }[turn]
-    good = [body for mark, body in _FENCED.findall(text) if mark == "✅"]
-    bad = [body for mark, body in _FENCED.findall(text) if mark == "❌"]
-    assert bad
-    kinds = {type(read(body, shown)) for body in good}
-    if turn is Turn.DECIDE:
-        assert len(kinds) == 4, "every verdict has an example"
-    for body in bad:
-        with pytest.raises(contract.ReplyRefused):
-            read(body, shown)
+    marks = set()
+    for mark, _, body in _FENCED.findall(text):
+        marks.add(mark)
+        if mark == "✅":
+            contract.read_nomination(body, shown)
+        else:
+            with pytest.raises(contract.ReplyRefused):
+                contract.read_nomination(body, shown)
+    assert marks == {"✅", "❌"}
+
+
+def test_the_second_prompts_examples_are_what_the_reader_takes_and_refuses():
+    text = _template(Turn.DECIDE)
+    spaced = " ".join(text.split())
+    for asked in (*_ASKED.values(), _SEEN):
+        for line in asked.splitlines():
+            assert " ".join(line.split()) in spaced, "an example quotes what is shown"
+    taken, refused, harmful = [], [], []
+    for mark, said, body in _FENCED.findall(text):
+        if mark == "❌" and "refused" in said:
+            with pytest.raises(contract.ReplyRefused) as e:
+                contract.read_verdict(body, _ASKED, _SEEN)
+            refused.append(e.value.cause)
+        else:
+            (taken if mark == "✅" else harmful).append(
+                contract.read_verdict(body, _ASKED, _SEEN)
+            )
+    assert {type(v).__name__ for v in taken} == {
+        "New",
+        "Same",
+        "AddCriteria",
+        "Reverses",
+    }
+    assert {v.failing is None for v in taken if isinstance(v, Same)} == {True, False}
+    assert Cause.QUOTE_NOT_IN_GOAL in refused
+    assert harmful, "a reply that reads and does harm is shown as one"

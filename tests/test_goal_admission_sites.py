@@ -31,6 +31,7 @@ from tests._admission_script import (
 
 SESSION = "[Turn 0] (launch)\n  > python convert.py\nReady."
 CHECK = {"command": "pytest -q", "name": "unit", "required": True}
+FAILING = verdict_on_first("same", failing="Ready.")
 
 
 def mission(*goals, **kw):
@@ -177,25 +178,21 @@ def test_a_finding_that_leads_to_work_sends_the_product_back_to_the_gate(verifie
     g.acceptance_checks = [CHECK]
     m = mission(g, quality_verified=True)
     polish(m, finding("the unit is named"))
-    reply = verdict_on_first("same") if verified else None
-    admit(m, AdmissionScript({"unit is named": reply} if reply else {}, mission=m))
+    reply = verdict_on_first("same", failing=None if verified else "Ready.")
+    admit(m, AdmissionScript({"unit is named": reply}, mission=m))
     assert m.quality_verified is verified
 
 
-def test_the_archived_reports_of_a_goal_are_its_evidence():
+def test_the_archived_reports_of_a_goal_are_shown_with_it():
     g = done()
     report = DirectiveReport(flow="interact", status="success", summary="prints 8 km")
     line = json.dumps({"kind": "report", **report.model_dump(mode="json")})
     m = mission(g)
     polish(m, finding("the unit is named"))
-    fx = AdmissionScript(
-        {"unit is named": verdict_on_first("same")},
-        mission=m,
-        files={f".agent/archive/goals/{g.id}.jsonl": line + "\n"},
-    )
+    archive = {f".agent/archive/goals/{g.id}.jsonl": line + "\n"}
+    fx = AdmissionScript(mission=m, files=archive)
     admit(m, fx)
     assert any("prints 8 km" in p for p in fx.asked)
-    assert m.proposals[0].state == "left" and g.status == "complete"
 
 
 # ── carried out once ──────────────────────────────────────────────────
@@ -279,7 +276,7 @@ def test_added_criteria_outlive_the_same_finding_reported_again():
 
 
 VERDICTS = {
-    "same": verdict_on_first("same"),
+    "same": verdict_on_first("same", failing="8.05 alone"),
     "add_criteria": verdict_on_first("add_criteria", criteria="In the middle too."),
 }
 
@@ -294,7 +291,9 @@ def test_a_reworded_finding_counts_against_its_goals_limit(verdict):
     parked = []
     for n in range(_GATE_GOAL_REOPEN_CEILING + 2):
         g.status, g.added_criteria = "complete", []
-        gate(m, f"the unit is lost, said in way {n}", verification_evidence="8.05")
+        gate(
+            m, f"the unit is lost, said in way {n}", verification_evidence="8.05 alone"
+        )
         out = admit(m, fx)
         parked.append(bool(out.result.get("blocked")))
     assert parked == [False] * (_GATE_GOAL_REOPEN_CEILING + 1) + [True]
@@ -306,8 +305,8 @@ def test_a_reworded_finding_counts_against_its_goals_limit(verdict):
 
 def _at_the_limit(m, g, *others):
     g.gate_failures = _GATE_GOAL_REOPEN_CEILING + 1
-    gate(m, "the unit is lost", *others, verification_evidence="8.05")
-    fx = AdmissionScript({"unit is lost": verdict_on_first("same")}, mission=m)
+    gate(m, "the unit is lost", *others, verification_evidence="8.05 alone")
+    fx = AdmissionScript({"unit is lost": VERDICTS["same"]}, mission=m)
     return admit(m, fx)
 
 
@@ -322,8 +321,13 @@ def test_past_the_limit_the_goal_is_worked_with_what_else_was_found():
 def test_a_finding_told_twice_by_one_gate_is_one_failure():
     g = done()
     m = mission(g)
-    gate(m, "the unit is lost", "the unit is lost again", verification_evidence="8.05")
-    admit(m, AdmissionScript({"unit is lost": verdict_on_first("same")}, mission=m))
+    gate(
+        m,
+        "the unit is lost",
+        "the unit is lost again",
+        verification_evidence="8.05 alone",
+    )
+    admit(m, AdmissionScript({"unit is lost": VERDICTS["same"]}, mission=m))
     assert [r.state for r in m.proposals] == ["reopened", "left"]
     assert g.gate_failures == 1
 
@@ -331,21 +335,21 @@ def test_a_finding_told_twice_by_one_gate_is_one_failure():
 def test_a_finding_admitted_to_a_goal_reopens_it_when_reported_again():
     g = done()
     m = mission(g)
-    gate(m, "the unit is lost", verification_evidence="8.05")
-    fx = AdmissionScript({"unit is lost": verdict_on_first("same")}, mission=m)
+    gate(m, "the unit is lost", verification_evidence="8.05 alone")
+    fx = AdmissionScript({"unit is lost": VERDICTS["same"]}, mission=m)
     admit(m, fx)
     g.status, asked = "complete", len(fx.asked)
-    gate(m, "the unit is lost", verification_evidence="8.05 again")
+    gate(m, "the unit is lost", verification_evidence="8.05 again alone")
     admit(m, fx)
     assert g.status == "incomplete" and g.gate_failures == 2
-    assert g.verification_evidence == "8.05 again" and len(fx.asked) == asked
+    assert g.verification_evidence == "8.05 again alone" and len(fx.asked) == asked
 
 
 def test_a_consumers_report_does_not_count_against_the_gates_limit():
     g = done()
     m = mission(g)
     polish(m, finding("the unit is named"))
-    admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
+    admit(m, AdmissionScript({"unit": FAILING}, mission=m))
     assert g.status == "incomplete" and g.gate_failures == 0
 
 
@@ -359,14 +363,29 @@ def test_a_goal_the_gate_files_has_failed_it_once():
 # ── a gate left with nothing to work on ───────────────────────────────
 
 
+ODD = {"class": "quality", "verification_evidence": "8.05 km\nall is well"}
+
+
 def test_a_gate_whose_findings_are_all_covered_is_satisfied():
     """Else it runs again, finds the same in other words, and never ends."""
+    m = mission(done())
+    gate(m, "the unit reads oddly", **ODD)
+    admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
+    assert m.proposals[0].state == "left" and m.quality_verified
+
+
+def test_a_defect_that_came_without_evidence_still_opens_its_goal():
+    """The gate saw it in a session it did not hand on, as with every finding it calls
+    a matter of quality: "nothing shows it failing" says nothing then."""
     g = done()
-    g.acceptance_checks = [CHECK]
     m = mission(g)
     gate(m, "the unit reads oddly", **{"class": "quality"})
     admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
-    assert m.proposals[0].state == "left" and m.quality_verified
+    assert (m.proposals[0].state, g.status, g.gate_failures) == (
+        "reopened",
+        "incomplete",
+        1,
+    )
 
 
 @pytest.mark.parametrize("out_of_reopens", [False, True])
@@ -374,11 +393,11 @@ def test_a_gate_with_something_else_unsettled_is_not_satisfied(out_of_reopens):
     """The harvest reopened another goal by its signature. When that one is past its
     limit and nothing else came of the round, the mission parks on it."""
     g, rest = done(), done("`rates` lists every rate", make=quality_goal)
-    g.acceptance_checks, rest.status = [CHECK], "incomplete"
+    rest.status = "incomplete"
     if out_of_reopens:
         rest.gate_failures = _GATE_GOAL_REOPEN_CEILING + 2
     m = mission(g, rest)
-    gate(m, "the unit reads oddly", **{"class": "quality"})
+    gate(m, "the unit reads oddly", **ODD)
     out = admit(m, AdmissionScript({"unit": verdict_on_first("same")}, mission=m))
     assert not m.quality_verified
     assert bool(out.result.get("blocked")) is out_of_reopens

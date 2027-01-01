@@ -37,9 +37,11 @@ def proposal(signature="polish:rate", **kw):
 
 
 GOAL = functional_goal(description="g", origin="design")
-SAME = Same(difference="none", verdict="same", goal=GOAL.id)
-NEW = New(difference="another", verdict="new")
-REVERSES = Reverses(difference="d", verdict="reverses", goal=GOAL.id, why="no unit")
+SAME = Same(about="a", verdict="same", goal=GOAL.id, requirement="r", failing=None)
+NEW = New(about="a", verdict="new", why="another")
+REVERSES = Reverses(
+    about="a", verdict="reverses", goal=GOAL.id, requirement="r", why="no unit"
+)
 
 
 def decided(m, verdict, action):
@@ -62,7 +64,11 @@ def test_the_record_keeps_the_verdict_and_lets_the_proposal_go():
     m = mission()
     ledger.propose(m, proposal())
     verdict = AddCriteria(
-        difference="d", verdict="add_criteria", goal=GOAL.id, criteria="c"
+        about="a",
+        verdict="add_criteria",
+        goal=GOAL.id,
+        requirement="r",
+        criteria="c",
     )
     record = decided(m, verdict, Action.REOPENED)
     assert m.proposals == [record]
@@ -79,14 +85,36 @@ def test_a_waiting_proposal_is_not_recorded_twice():
     assert len(m.proposals) == 1
 
 
-@pytest.mark.parametrize("action", [Action.LEFT, Action.REOPENED])
-def test_a_finding_reported_again_is_known_for_the_goal_it_was_matched_to(action):
+def test_a_finding_that_opened_a_goal_is_known_for_it_when_reported_again():
     m = mission()
     ledger.propose(m, proposal())
-    decided(m, SAME, action)
+    decided(m, SAME, Action.REOPENED)
     assert ledger.propose(m, proposal()) is ProposalEntry.PROPOSED
     (again,) = ledger.waiting(m)
     assert again.repeats == GOAL.id
+    done = ledger.settle(m, again, None, CarriedOut(Action.REOPENED, GOAL))
+    assert (done.verdict, done.decided_by) == (None, "admission")
+
+
+def test_one_whose_goal_was_left_is_asked_about_again():
+    """What was decided rested on the evidence of that day."""
+    m = mission()
+    ledger.propose(m, proposal())
+    decided(m, SAME, Action.LEFT)
+    ledger.propose(m, proposal())
+    assert ledger.waiting(m)[0].repeats == ""
+
+
+def test_a_reversal_the_design_pass_left_open_can_be_ruled_by_hand():
+    m = mission()
+    ledger.propose(m, proposal())
+    held = decided(m, REVERSES, Action.HELD)
+    left = ledger.rule(m, held, "undecided", "no ground")
+    assert left.proposal == proposal() and ledger.open_reversals(m) == [left]
+    ruled = ledger.rule(m, left, "declined", "the unit stays", by="operator")
+    assert (ruled.state, ruled.decided_by) == ("declined", "operator")
+    assert ruled.verdict == held.verdict, "what the model found stays on record"
+    assert ledger.open_reversals(m) == [] and ruled.proposal is None
 
 
 def test_a_reversal_is_held_until_it_is_ruled_and_not_asked_about_again():
@@ -153,6 +181,7 @@ def test_the_ledger_survives_the_mission_file():
         {"state": "dropped", "decided_by": "admission", "decided_at": "t"},
         {"state": "dropped", "decided_by": "operator"},
         {"state": "left", "goal_id": "g", "decided_by": "operator", "decided_at": "t"},
+        {"state": "left", "goal_id": "g", "decided_by": "admission", "decided_at": "t"},
     ],
 )
 def test_a_record_that_contradicts_itself_is_refused(fields):
