@@ -140,6 +140,7 @@ FLOW_VARIANTS: dict[str, list[dict[str, object]]] = {
     "create": [{"prompt_variant": "test_generation"}],
     "chat_control": [{"search_available": False}],
     "file_ops": [
+        {"target_file_path": ""},
         {"target_file_path": "README.md"},
         {
             "target_file_path": "plots.py",

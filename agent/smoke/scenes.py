@@ -141,6 +141,16 @@ SCENES = [
         "before_the_gate",
         {**_DEPS, "quality_gate.summarize reply": "reply 1"},
     ),
+    # And one whose judge says nothing.
+    Scene(
+        "quality_gate",
+        "before_the_gate",
+        {
+            **_DEPS,
+            "quality_gate.summarize reply": "reply 1",
+            "quality_gate.judge_finding reply": "nothing",
+        },
+    ),
     # A new file fails its checks, and so does its repair.
     Scene(
         "build_structure_session",
