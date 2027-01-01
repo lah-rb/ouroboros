@@ -25,14 +25,30 @@ ever before, but it has no concrete shape yet. Just a few pontial shapes tucked 
 YAGNI violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed
 set of contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
-`FIELD_RULINGS.md` has a ruling for every shared field, before S3, and since 2026-12-31 every one has his answer. Two
-things are open: what to do with test guidance (`GOAL_MARKS.md`), and what clears each counter (he asked whether trigger
-spots calling something like `clear(id, trigger, why)` would be over-abstracting).
+`FIELD_RULINGS.md` has a ruling for every shared field, before S3, and since 2026-12-31 every one has his answer. Open:
+what to do with test guidance (`GOAL_MARKS.md`; a replay that withholds it is waiting to run), and which of the
+reductions in `PLAN.md` section 4 he wants.
+
+**What clears a counter: answered (2026-12-31).** He had asked whether trigger spots calling something like
+`clear(id, trigger, why)` would be over-abstracting. The advice: each counter declares what clears it; the operation
+that is the trigger does the clearing; the linter refuses any other write that lowers one; no free-standing `clear`.
+"I will defer to your judgement here since you are closer to the whole of the code". The design is in `PLAN.md` section
+2.4, the proposed values in `GOAL_MARKS.md`.
+
+**The Qwen polish run that was held: finished (2026-12-31).** "It is finished. If we want to do a follow up we will start
+from scratch." Nothing is converted or resumed.
+
+**The content brief: a step of its own (2026-12-31).** After the test on the written files: "Agreed, the content brief as
+a step of its own is the next place to go with this". It is part of S4, not built and not yet measured.
+
+**Machine time for the checks (2026-12-31).** "I would focus on the check we need to merge the seam work to mainline. That
+being said, if we can economize by running multiple checks over swarm configs or checking for reduction possibilities it
+would be appreciated." `PLAN.md` section 4 has the reductions, each proposed with its risk.
 
 **Which fields are deleted: answered and done (2026-12-31).** He asked: "Can you prove that retest_count and
 attempts_archived are dead and qualifiy whether the death was replacement or rot? The other potential deletions should
-undergo the same rigor." On the proof (`DEAD_FIELDS.md`, which has the list and his words): "agreed, now". The loader refuses a mission file of another version, and the invariants are checked when a mission is
-loaded: "I agree, check the save missions at load and refuse." (2026-12-31)
+undergo the same rigor." On the proof (`DEAD_FIELDS.md`, which has the list and his words): "agreed, now". The loader will refuse a mission file
+of another version, and the invariants will be checked when a mission is loaded (ruled; built with S3b, not in the code yet): "I agree, check the save missions at load and refuse." (2026-12-31)
 
 ## Answered
 
@@ -101,7 +117,7 @@ With (b) a fault of S1b or S5 is found three stages later. (c) leaves the 31 uni
 *Recommendation: (a), with a fast model, as filler between other runs.*
 **Answer:** "Take as much time as is needed to be [thorough] with a fast model or 2 (qwen 3.8 27b and gpt-oss 120b (mac)
 are a good pair for testing the upper and lower acceptable range)." The runs, passes and hours are in `PLAN.md` section
-4.
+4, planned anew on 2026-12-31 for economy.
 
 **Q10. When the same contract error comes back?** Before S1a.
 (a) The mission pauses when it hits the same error at the same step twice in a row. (b) It goes on until the budget
@@ -125,7 +141,7 @@ and the rest read `latest`. (c) No rulings; the linter lists the fields.
   hold their weight? If we are rethinking the schema more coheasively I think these should be audited." On the audit:
   "agreed". They become the two records `completed` and `reopened`, and the status follows from them.
 - A goal at the reopen limit reads as open while the mission is parked on it, and a resume works it once more before the
-  gate runs again: "agreed" (being built on `r108-fixes`).
+  gate runs again: "agreed" (built, `0c01ec7b`).
 - Saved missions when the shape changes: "This makes the decision easy. If the artifact is of interest, archieve the
   mission and start the mission brownfield. No change needed. We are not published, so this is a non-issue." They are not
   carried over in any form.

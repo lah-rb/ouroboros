@@ -5,26 +5,33 @@ It covers two scheduled changes: enforce a step's outputs (item 2) and declare w
 writes (item 3). Numbers come from `python -m dev.flow_contract` unless another source is named; the README says how to
 run it again.
 
-**Where things stand (2026-12-31, r107, `a46a99f1`).** S0 is done: `fail-on-absence`, `likely-defects` and the dry run
-are on the main line. Section 1 keeps the numbers measured before them, which the plan was priced on; sections 2.10, 5
-and 6 say what r107 changed. The same tools on r107:
+**Where things stand (2026-12-31, evening, `4ddeeedd`).** The stack this plan builds on holds r107, the defect repairs of
+`r108-fixes`, the goal admission step, the deletion of the dead fields (`DEAD_FIELDS.md`) and the repaired dry run. S0 is
+done. S1a is next and waits for no decision. Section 1 keeps the numbers measured before S0, which the plan was priced
+on; sections 2.10, 5 and 6 say what r107 changed. The same tools since:
 
-| | `759c0e76` | r107 |
-|---|---|---|
-| fields of the mission's records; touched | 244; 216 | 256; 228 |
-| steps; touching a field | 732; 343 | 754; 351 |
-| units to declare; read paths; written paths | 135; 895; 222 | 137; 940; 255 |
-| writes in place inside steps, ops included | 268 | 277 |
-| places that save the whole mission | 94 | 98 |
-| fields with several writers; writers disagree | 39; 16 | 41; 16 |
-| undeclared results; declared and absent | 127; 417 | 106; 420 |
-| reads of a real `code_core` mission that can be proved | 767 of 993 (77 %) | 798 of 1,031 (77 %) |
+| | `759c0e76` | r107, `a46a99f1` | `4ddeeedd` |
+|---|---|---|---|
+| fields of the mission's records; touched | 244; 216 | 256; 228 | 271; 251 |
+| steps; touching a field | 732; 343 | 754; 351 | 777; 373 |
+| units to declare; read paths; written paths | 135; 895; 222 | 137; 940; 255 | 137; 1,061; 287 |
+| writes in place inside steps, ops included | 268 | 277 | 279 |
+| places that save the whole mission | 94 | 98 | 105 |
+| undeclared results; declared and absent | 127; 417 | 106; 420 | not measured |
+| reads of a real `code_core` mission that can be proved | 767 of 993 (77 %) | 798 of 1,031 (77 %) | not measured |
+
+The shared fields and their rulings are in `FIELD_RULINGS.md`; all of them are answered. The hours in section 5 were set
+before goal admission and have not been raised for it: it adds about an eighth to the paths S3, S5 and S6 declare.
 
 **Why enforcement is the point.** Ouroboros is meant to edit itself with local models. A model that edits a flow must be
 stopped by the contract, not trusted to keep to it: a declaration that is only read by a linter can be forgotten in the
 same edit that breaks it. S5 and S6 make the runtime hold a step to what it declared, on every read and every write.
 They catch few of the old faults, and are the stages that let a change made by a model be believed. All stages are
 approved in principle; none is optional.
+
+**What the operator wants next (2026-12-31).** "I would focus on the check we need to merge the seam work to mainline.
+That being said, if we can economize by running multiple checks over swarm configs or checking for reduction possibilities
+it would be appreciated." Section 4 is planned anew for that.
 
 ## 1. What was measured
 
@@ -270,7 +277,29 @@ order is section 2.9 (states and invariants) and, for what they leave, section 2
 an empty value means, or the step fails.
 
 Rulings live in one table by field, `flows/shared/mission_fields.cue`: `owner` (one function), `latest`, `append`,
-`widen` (never narrows), or `transition` (a named set of allowed changes, for `goals[].status`).
+`widen` (never narrows), or `transition` (a named set of allowed changes, for `goals[].status`). A counter or a one-time
+marker also states `cleared_by`.
+
+**What clears a counter.** The operator had asked whether trigger spots calling something like `clear(id, trigger, why)`
+would be over-abstracting. Settled on 2026-12-31, he leaving it to the one closer to the code: "I will defer to your
+judgement here since you are closer to the whole of the code".
+
+```cue
+"goals[].gate_failures":  {ruling: "count", cleared_by: ["pass_quality_gate"]}
+"goals[].round_failures": {ruling: "count", cleared_by: ["complete"]}
+"goals[].escalation_count": {ruling: "count", cleared_by: []}   // never
+```
+
+- The field table says what clears it: a completion, a gate pass, a fix, or never.
+- The operation that is the trigger does the clearing, for every counter that names it: `complete`, `reopen`,
+  `pass_quality_gate`, and the step that books a fix. That is one place a trigger, which reads the table.
+- The operation's own record is the "why": `completed {by, at}` says what ended the count.
+- The linter refuses any other write that lowers a counter or takes a marker back.
+- There is no free-standing `clear(...)`. Callable from anywhere, it would keep today's fault, a count cleared in some
+  ways of finishing a goal and forgotten in others, and only write it down.
+
+The proposed `cleared_by` of each is in `GOAL_MARKS.md`. The table and the lint rule come with S3, the clearing inside
+the operations with S6.
 
 ### 2.5 Outputs, and "may be absent"
 
@@ -322,17 +351,18 @@ ends: {
 ```
 
 - Every flow can also end `failed`, without declaring it. It means the flow could not do its job, never that it judged
-  something bad. It carries `Failure {flow, step, kind, key, message, via}`; `kind` is one of `contract`,
-  `no_answer`, `action`, `limit`, `refused`.
+  something bad. It carries `Failure {flow, step, kind, key, message, via}`; `kind` is one of `contract`, `no_answer`,
+  `action`, `limit`, `refused`.
 - A gate that finds faults ends `rejected`. Today `quality_gate` ends `failed` for that and when it crashes, and
   `mission_control` sends both to `harvest_quality_findings`.
-- Returns are listed per ending, so `optional` on a return goes. Of the 131 returns of flows with a good ending, 92
-  are there on all of them at today's word (66 by the dry run), and 35 of 81 on every failed one. That is why
+- Returns are listed per ending, so `optional` on a return goes. Of the 131 returns of flows with a good ending, 92 are
+  there on all of them at today's word (66 by the dry run), and 35 of 81 on every failed one. That is why
   `fail-on-absence` had to make three returns optional.
 - The child owns its state. A parent sees the ending and that ending's returns, not the child's context, which is where
   `publishes` on a sub-flow step reads from today (3 of 51 steps take a key the child does not return).
 - A parent routes every ending. If it has no rule for `failed`, it ends `failed` itself with the same cause, its own
-  name added to `via`. A catch-all rule no longer matches `failed`; carrying on needs `on_failed: {to: ..., because: ...}`.
+  name added to `via`. A catch-all rule no longer matches `failed`; carrying on needs `on_failed: {to: ..., because:
+  ...}`.
 - `last_status`, written by hand in 37 tail calls, comes from the ending.
 
 This is the operator's idea with one limit added: the *cause* passes through, the child's *state* does not.
@@ -347,8 +377,8 @@ This is the operator's idea with one limit added: the *cause* passes through, th
 | **declare them** (chosen, Q8) | about 3 agent-hours | `calls` on the step: template, sections, effort, output limit. The action says `step_input.call("content_brief", values)`; the runtime renders, checks and sends. An action's effects no longer offer `run_inference` |
 | lift them into steps | the 19 single ones 10 to 15 agent-hours; the 19 repeated ones need a fan-out step first | routing, retries and traces by the runtime |
 
-Declare all of them, then lift only where a failed call should change the route. The first candidate is the content
-brief: today its failure is a warning, and the design goes on without one.
+Declare all of them, then lift only where a failed call should change the route. One is lifted, the content brief: today
+its failure is a warning, and the design goes on without one. It also moves: S4 says where.
 
 ### 2.9 Proving that a mission field is there
 
@@ -527,43 +557,148 @@ I expect this to bring smoke to most steps outside the drains, but have not meas
 - Contract errors are `FlowRuntimeError`s. The loop turns one into a failed cycle, so a wrong declaration costs a cycle
   and not the mission. Since `likely-defects` that cycle comes back tied to its goal, with a report that says it crashed.
   The same error at the same step twice in a row pauses the mission.
-- Every stage merges into a paused mission, with both suites run in a quiet window, `lint-flows`, `smoke` and
-  `cli-smoke`.
+- No mission runs while a stage merges; both suites run in a quiet window, with `lint-flows`, `smoke` and `cli-smoke`. The
+  Qwen polish run that was held paused through the earlier merges is finished, by the operator's word: "It is finished. If
+  we want to do a follow up we will start from scratch." Nothing is converted or resumed for it.
 - `python -m dev.flow_contract runs` replays finished missions' published keys against the new declarations.
 - Each stage deletes what it replaces. None leaves a switch or a second way in.
 - Served runs with two models, below.
 
 ### Served checks
 
-Qwen 3.8 27B on the rig (`qwen3.8-27b-cuda`) is the upper end of the acceptable range, gpt-oss-120b on the Mac
-(`gpt-oss-120b-a5`) the lower. They run at the same time on different machines, so a check takes as long as the slower.
+Two models: Qwen 3.8 27B on the rig is the upper end of the acceptable range, gpt-oss-120b on the Mac the lower. They run
+at the same time on different machines, so a check takes as long as the slower one, which is Qwen.
 
-| when | what each model runs | hours, elapsed |
-|---|---|---|
-| before S1b | a baseline: the tier mission as S1a leaves it | 2.5 |
-| after S1b | tier mission, ceiling `functional` | 2.5 |
-| after S2 | tier mission, ceiling `quality`, so that a gate ends both ways | 3 |
-| after S3b | tier mission to the first functional goal; a brownfield ingest with a replan | 2 |
-| after S4 | tier mission, ceiling `functional`; prompts compared with the baseline's | 2.5 |
-| after S5 | one run after each of its two merges: ceiling `quality`, then `polish` | 5.5 |
-| after S6 | `code_core` to `polish`; `ops_demo`; a run stopped and resumed in mid-step, twice | 6 |
-| after S7 | the corpus check in section 5 | 6 |
+**Before anything is measured:** the branch `effort-per-request` has to land. Until now Qwen was served at its top level
+whatever a step asked for. A baseline taken before that could not be compared with anything after it.
 
-The tier mission is `game_challenge_tier`. Its two-hour wall is the basis of the hours: the gpt-oss-120b arm of
-2026-12-19 did 58 cycles and 29 of 37 goals in 122 minutes. For Qwen 3.8 27B I have no closed arm of that length, so its
-time is a guess. In all about 30 hours elapsed, most of it unattended.
+**The hours planned before were too low.** They took a mission's two-hour wall as the time to reach a ceiling. The stored
+Qwen run says otherwise: first play test after 37 minutes, first quality gate after 260, first polish round after 396.
+(Muse: 6, 140 and 149.) The gpt-oss-120b arm of 2026-12-19 did 58 cycles in 122 minutes and never reached the gate. With
+requests served at the effort they ask, Qwen should be faster; by how much is not known.
 
-*A pass:* no contract error at all, on either model; every step that ran in the baseline and had the chance ran again;
-no crashed cycle the baseline does not have; and goals completed no worse than the baseline by more than a third. The
-last is only an alarm: two arms cannot measure quality, and an arm that finds a real contract error has done its job. A
-contract error is repaired, and that check runs again from the start on both models.
+#### What only a served run can show
+
+| stage | what lint, smoke and replay leave over |
+|---|---|
+| S1a | almost nothing: an untried branch with a computed key (1 of the 47 keys missions published) |
+| S1b | a real reply that is empty, cut or unusable, on a branch that then omits a declared output |
+| S1c | nothing; it is a test stage |
+| S2 | a real failure travelling up through its parents; a gate ending both `rejected` and `passed` |
+| S3 | nothing; nothing changes at run time |
+| S3b | a design by a weak model that breaks an invariant |
+| S4 | nothing about the prompts, which a replay of stored calls compares byte for byte; how the runtime handles the replies. The concept step is another matter: it changes behaviour and is measured by itself |
+| S5 | a read no scan named, on a branch smoke does not reach |
+| S6 | lost or doubled writes over a long mission, and after a stop in mid-step; state that grows by the new code |
+| S7 | bookings by real lanes over more than one round |
+
+For S1b, S2, S4 and S5 that is the same thing: **real replies in as many different steps as possible**. How the mission
+got to the step does not matter. Only S6 needs a mission driven from its first step to its last.
+
+#### Starting from a stored state instead of from nothing
+
+A mission's history keeps its whole workspace at every step. A state can be copied into a new directory and the real
+controller run from there for a fixed time; the guidance replay does this for single play tests, and restored 214 of 215
+with the very directive that had been sent. A fresh start and four stored ones reach the whole ladder. Of the 404 steps
+a `code_core` mission can run, the stages S1a to S6 change 305; this is how many the stored Qwen run reached:
+
+| what is run | minutes | of the 305 (higher is better) | S1b | S2 | S3b | S5 | S6 |
+|---|---|---|---|---|---|---|---|
+| from nothing, ceiling `functional`, as planned | 150 | 119 | 101 of 260 | 11 of 33 | 54 of 127 | 56 of 133 | 27 of 63 |
+| from nothing to an hour past the first gate | 330 | 150 | 128 | 15 | 68 | 73 | 37 |
+| from nothing to an hour past the first polish round | 456 | 186 | 160 | 18 | 80 | 85 | 40 |
+| **the segments: four of 45 minutes, one of 20** | **200** | **178** | 154 | 17 | 76 | 81 | 36 |
+| every arm ever stored, together | | 240 | 204 | 30 | 99 | 104 | 47 |
+
+*The segments:* a fresh mission (design, build, set-up, first tests); before the first diagnosis (repairs); before the
+first gate (gate, harvest, quality sweep); before the first polish round (consumer, triage, replan); before the first
+escalation. They miss 8 steps of the full 456 minutes, 7 of them the survey.
+
+*How firm.* Which steps S1a and S1b change is from the dry run on r107, the rest from today's flows. The counts are of
+what one run did in those minutes; another run takes other branches. In that run nine windows of 45 minutes around a
+gate reached 92 to 124 of the 305 steps, and eight around a polish round 78 to 121. So I expect a check to come within a
+quarter of the table. For gpt-oss-120b no step list is stored. 65 of the 305 steps have never been run by any arm: S1c
+has to give them a fixture, no served check will.
+
+*What it needs:* a small tool, 2 to 3 agent-hours, most of it there in the guidance replay: restore, replace the old
+path, start with a wall clock, and compare the steps and errors with the last check's. *The states:* copies of the
+finished Qwen and muse runs, thrown away afterwards. That resumes and converts nothing, but it does use that run, so it
+is his to allow. They load as long as a mission file's version stays 7. From the first stage that raises it (S6 for
+certain) the loader is to refuse them, and new ones come from that stage's own full run.
+
+*A by-product:* the same states before and after a stage make a paired comparison. Two separate missions never were one.
+
+#### Each check, before and after
+
+"Real" is the planned check at the pace of the stored Qwen run. Every reduction is **PROPOSED**.
+
+| check | what it proves | machine and config | hours planned (real) | hours proposed | what is dropped, and the risk |
+|---|---|---|---|---|---|
+| 1. baseline, when S1a and the effort branch are in | S1a holds with real replies; the reference for the rest | rig `qwen3.8-27b-cuda-tensor`, Mac `gpt-oss-120b-a5` | 2.5 (2.5) | 3.3, segments | nothing; it grows, to reach gate and polish |
+| 2. after S2, for S1b, S1c and S2 | outputs arrive or say why; failures route; a gate ends both ways | the same | 2.5 + 3 (7.8) | 3.3, segments | the check of S1b alone. *Risk, low:* its errors are found a stage later; each names its step and key, so it is still clear whose it is |
+| 3. after S4, for S3, S3b and S4 | invariants hold on fresh designs; calls sent by the runtime come back the same | the same | 2 + 2.5 (4.5) | 4.3: segments, and six designs a model (1.0) | the prompts by eye, done by replay on the CPU; the separate mission for S3b; the replan, which the polish segment runs. *Risk, low to middle:* brownfield ingest is covered by one short start only |
+| 4. after S5, both merges | no undeclared read | the same | 5.5 (12.6) | 3.3, segments | the check between the two merges, and two long runs. *Risk, middle:* a read on a branch only a long mission reaches; 8 steps fewer than the full run |
+| 5. after S6 | nothing lost over a whole mission or over a stop in mid-step; `ops_demo` | the same | 6 (10) | 8.3: one mission from nothing to the first polish round and 45 minutes on, **stopped and resumed twice inside it**; `ops_demo` | the separate stop-and-resume runs. *Risk, low.* Not shortened otherwise: this is the one that needs the whole way |
+| 6. after S7 | bookings keep to their owner; a second run finds nothing to do | Mac; text recognition on the 3060 | 6 (6) | 3, a guess: 35 pilot papers on both models, the 300 papers on one | 300 papers on the second model. *Risk, low:* whose field a stage writes does not depend on the model |
+| **total** | | | **30 (43.4)** | **25.5** | |
+
+Beside these, and new: measuring the concept step of S4, about 3 hours on each model at the pace of the earlier tests (a
+guess, since the critic's rounds are new). It is a quality test and blocks only that step.
+
+**The smallest set for the merge to mainline.** If the stages S1b to S5 stay on one branch and come to mainline
+together, checks 2 and 4 fall into check 3: baseline 3.3, one check before S6 4.3, the check of S6 8.3, in all **15.9
+hours**, and 3 more for S7. *Risk, middle:* errors of five stages come up at once. Contract errors still say whose they
+are. A drop in finished goals does not, and would have to be searched for stage by stage, at 3.3 hours a step. And
+mainline gets nothing until all five are done.
+
+*A pass,* as before: no contract error at all, on either model; every step that ran in the baseline's segment and had the
+chance ran again; no crashed cycle the baseline does not have; and, in the segments, goals finished from the same state
+no worse by more than a third. The last is only an alarm. A contract error is repaired, and the segment it came from runs
+again on both models, not the whole check (**PROPOSED**; before it was the whole check).
+
+#### Several missions at once on one server
+
+**What a server does.** All seats of a config share one pool of cells, and a request reserves its prompt and all it may
+still write. A mission's calls state no limit for most steps, so each may write up to the window.
+
+| machine, config | pool; seats | missions at once, unlimited replies | speed, all streams together (higher is better) | the segments, run together |
+|---|---|---|---|---|
+| rig, `qwen3.8-27b-cuda-tensor` | 262,144; 2 | 1: an unlimited call reserves the whole pool | 83 tokens a second alone in the stored run, 103 by two | 3.3 h to 2.7, **with a limit** |
+| Mac, `gpt-oss-120b-a5` | 131,072; 1 | 1 | about 50 | 3.3 h, time-boxed |
+| Mac, `gpt-oss-120b-a5-swarm-524k` | 589,824; 32 | **4**: 4 windows of 131,072 fit | 94 by four, short prompts | the work of 3.3 h in about 1.8, **without a limit** |
+| Mac, `qwen3.8-27b-batched` | 262,144; 16 | 1 | about 50 by eight, with a limit of 20,000 | slower than the rig alone; no use here |
+
+- **gpt-oss-120b: yes.** Its swarm config takes four missions with nothing cut. It gains no elapsed time while Qwen is
+  the slower, but it gives room for a second set of segments from other states, so more steps for the same wait. *Risk:*
+  the speed was measured with short prompts; with a mission's long ones it is less. The arms so far used the one-seat
+  config.
+- **Qwen on the rig: a fifth faster, with a limit on each reply.** It would be one line,
+  `generation.max_tokens_default`, in a serving config of its own with the reason beside it. Steps that state a smaller
+  limit keep it. At 85,000 two replies and a middling prompt each fit. Of the 17,630 replies of the stored Qwen run the
+  longest was 83,685 tokens, so **this limit would have cut none**; 20,000 would have cut 156, and those hold a quarter
+  of all tokens written, most of them charters. Prompts are up to 257,000 tokens, so some calls would still wait for the
+  other mission.
+- **Comparable?** A limited reply is not what an arm has, and the rule is that limits are not lowered except as a test
+  of that one thing. For contract errors it does not matter. For the alarm on finished goals it is the same on both
+  sides, if the baseline has it too. No arm for the league may be run that way.
+
+**Can missions share a server?** Yes, but not under the tier runner: it stops every LLMVP process it finds, starts its own on the
+one fixed port and runs arms one after another. Missions started by hand or by the small tool can. Each has its own
+workspace, history lock and shell history, and starts its own terminal server as a child, without a port. They share
+`/tmp` and the home directory, and a program under test that opens a fixed port would meet its twin. A server restart hits
+all of them.
+
+Saved this way: 0.6 hours in each of the four checks with segments, so **23.1 hours** in place of 25.5, and 14.7 in place
+of 15.9 for the smallest set. **PROPOSED**, and the last thing to add: it saves least and is the only one that touches a
+limit.
 
 ## 5. Stages
 
 Sizes are agent-hours of one agent's work. The only calibration is `fail-on-absence`: 56 files and 2,132 changed lines,
 15 minutes from its worktree to its last commit. The hours below allow several times that rate, because these stages
 change behaviour. In all 37 agent-hours, S0's one done, or a little over 4.5 agent-days of 8 hours; the estimate could
-be off by a factor of two either way. Served checks (30 hours) and suites come on top.
+be off by a factor of two either way. Lifting and moving the content brief, and the tool that starts a check from a
+stored state, are not in them (2 to 3 hours each, a guess). Served checks (section 4) and suites come on top.
 
 | stage | hours | size | catches (outright) | risk to a served mission |
 |---|---|---|---|---|
@@ -572,7 +707,7 @@ be off by a factor of two either way. Served checks (30 hours) and suites come o
 | S1b what is declared arrives | 3 | 273 action keys, 533 inputs | 2 (1) | medium |
 | S1c smoke reaches further | 2.5 | 31 fixtures, saved states, every way out | none itself | none |
 | S2 typed endings | 2.5 | 64 flows, 199 endings, 51 callers | 3 (1) | medium |
-| S3 the mission table, linted | 2.5 | 137 generated declarations, 47 rulings | 7 (0) | none |
+| S3 the mission table, linted | 2.5 | 137 generated declarations, 53 rulings, 14 `cleared_by` | 7 (0) | none |
 | S3b mission states and invariants | 3 | 2 states a flow set, 64 flows, 12 invariants | 1 (1) | medium |
 | S4 model calls declared | 3 | 38 calls, 20 files | 9 (3) | medium: prompts must not change |
 | S5 read views, projections | 5.5 | 135 units, 447 soft reads, 7 materializers | 0 | medium |
@@ -581,13 +716,14 @@ be off by a factor of two either way. Served checks (30 hours) and suites come o
 
 **S0. Merge `fail-on-absence`, `likely-defects`, `output-dry-run`.** Done in r107.
 
-**S1a. Nothing undeclared passes. Start here.** Reject a result no list names. A read of an undeclared context key
-raises, and so does a param the step does not state and the action does not default. A flow refuses an input it does not
-declare: that is how a crashed flow's goal was lost (`goal_id` for `last_goal_id`, repaired in r107). A shared action
-asks `step_input.declares("diagnosis")` before a key only some flows have; `compile_directive_report` alone makes 90 of
-the 139 undeclared reads. *Why first:* the work list exists, and it closes the fault the survey found most often
-outright. Exit: smoke's undeclared reads and the replay's 47 undeclared keys are 0. Removes: the filter that hides
-undeclared keys, the merge observer, the lint warning the raise replaces.
+**S1a. Nothing undeclared passes. Start here.** No decision is open for it (Q1, Q10 and Q13 are answered). Reject a
+result no list names. A read of an undeclared context key raises, and so does a param the step does not state and the
+action does not default. A flow refuses an input it does not declare: that is how a crashed flow's goal was lost
+(`goal_id` for `last_goal_id`, repaired in r107). A shared action asks `step_input.declares("diagnosis")` before a key
+only some flows have; `compile_directive_report` alone makes 90 of the 139 undeclared reads. *Why first:* the work list
+exists, and it closes the fault the survey found most often outright. Exit: smoke's undeclared reads and the replay's 47
+undeclared keys are 0. Removes: the filter that hides undeclared keys, the merge observer, the lint warning the raise
+replaces.
 
 **S1b. What is declared arrives.** `may_publish`, `failure`, the three presence rules, placeholders. `returns.py` of the
 dry run moves into the linter, and `dev/output_contract` is deleted.
@@ -602,8 +738,8 @@ Exit: no ending without a status, no caller without a rule for `failed`. Removes
 
 **S3. The mission table.** `mission: {reads, writes}` generated by the scan, reviewed, and checked by the linter
 (`fields.py` and `table.py` move into it). Nothing changes at run time. The rulings of `FIELD_RULINGS.md`, as approved,
-become `mission_fields.cue`; 16 of the 41 shared fields have writers that disagree, and their repair is part of S6,
-except the small ones. Of the 13 fields listed here as written and never read, four are alive: `code`, `line`, `message`
+become `mission_fields.cue`, with the `cleared_by` of every counter (section 2.4); 16 of the shared fields have writers
+that disagree, and their repair is part of S6, except the small ones. Of the 13 fields listed here as written and never read, four are alive: `code`, `line`, `message`
 and `member` of `check_findings[]`, which the scan loses in the check policy's loops. `reports[].test_guidance` is kept
 for the guidance work. The other eight are deleted, with more like them (`DEAD_FIELDS.md`), and
 `tests/test_stored_fields_have_readers.py` keeps new ones out. Tools and people reading `mission.json` are outside the
@@ -613,13 +749,42 @@ access declare it. Removes: nothing yet. `mission` stays in `context` until S5, 
 **S3b. Mission states and invariants.** Section 2.9. The invariants are checked when a design is stored and a record is
 made, and when a mission is loaded: a file of another version, or one that breaks an invariant, is refused with the
 remedy named (archive the mission and start one on the workspace as brownfield). The operator, 2026-12-31, after ruling
-that saved missions are not carried over: "I agree, check the save missions at load and refuse." Exit: every flow requires a
+that saved missions are not carried over: "I agree, check the save missions at load and refuse." Not built: today
+`load_mission` still takes any version, and `schema_version` is written and never read. Exit: every flow requires a
 state; the linter proves its reads or names the field's absence. Removes: `requires_planning` as a rule that may be
 passed without a plan, and the tests for a missing design in flows that require one.
 
 **S4. Model calls declared.** Prompts move from Python strings to templates byte for byte, each with a test that the
 text sent is unchanged; efforts and limits move to the step.
 Exit: no inference call in `agent/actions/`. Removes: `run_inference` and its kin from an action's effects.
+
+*The content brief becomes a step of its own, before the design.* **Not built, and not yet measured in this form.** The
+operator, 2026-12-31, after the test on the written files: "Agreed, the content brief as a step of its own is the next
+place to go with this". What that test showed (`dev/content_brief/`, 12 samples a model, files judged blind):
+
+| against today | richer files, of the decided pairs (higher is better) | inconsistencies with the design, a sample (lower is better) |
+|---|---|---|
+| concept written before the design, Qwen 3.8 27B | 7 of 10 | 1.83 against 3.40 |
+| the same, gpt-oss-120b | 9 of 11 | 3.17 against 1.75, mostly mechanics |
+| brief that is shown the design, both models | 8 of 22 | Qwen 0.70, gpt-oss 2.33 |
+| the same in its second wording, both models | 4 of 22 | fewest on both: Qwen 0.20, gpt-oss 0.83 |
+
+So writing the concept first buys richness (16 of 21 pairs), and showing the brief the design gives it away. A third
+variant, another frame for the author of the files, was no richer than the plain concept (8 of 23) and is withdrawn.
+What is left to solve is that a design drops or contradicts parts of the concept, most on the weaker model. The plan:
+
+1. `write_concept`, a step before `design_initial`, with a typed `failed` of its own. It publishes the concept; the
+   mission stores it, and the design's prompt and each data file's author are shown it.
+2. The design is asked what it does with each idea of the concept. The design critic (`design_gate_critique`) is shown
+   the concept beside the design and holds it to that: an idea is covered, or declined with a reason. It sends back a
+   design that is silent on one, within its present number of rounds.
+3. `derive_goals` stops calling a model for briefs, and `content_brief` leaves the data shapes. So does the write that
+   replaces a goal's text with the brief (ruling on `goals[].description`).
+
+*Measured in S4's checks, on both models:* today against the concept step with the critic, by the harness of the test
+above: files judged in pairs for richness, and audited against their design. To keep it: at least 60 % of the decided
+pairs, and on gpt-oss no more inconsistencies than today. The critic is the new part, and nothing says yet that it
+closes the gap.
 
 **S5. Read views.** Two merges: first the formatters, renderers and projections (21 units, no writes; section 2.10),
 then the actions. The `mission.` namespace, and `mission` out of every `context` and `publishes` (82 steps publish it
@@ -628,13 +793,13 @@ now). Exit: recorder and declarations agree; no projection unmade or unread. Rem
 
 **S6. Writes as operations.** The draft, the ops, then one flow set at a time, `code_core` last. `complete(goal, by)`
 and `reopen(goal, by, evidence)`, agreed on 2026-12-31 with "a fairly strict schema", replace 21 ways to change a status
-(`GoalRecord.reopen()` of r107 is half of the second). `GOAL_MARKS.md` has the schema, its
-shape agreed: the three regression marks become two records and the status follows from them. While it runs, a unit is either on the draft or on the old object, never both, and the
-linter lists which. The loop, the archive and the commands use the same operations: otherwise a whole save from one of
-them can still erase a step's. By the ruling proposed for `goals[].description`, the brief no longer replaces a goal's
-text: that write goes under either route of `content-brief-routes`. Exit: no `save_mission` in an action; a mission
-replayed from its operations equals the saved one. Removes: `save_mission` from an action's effects, the whole-mission
-write into the document, and the fallback that interprets ops without it.
+(`GoalRecord.reopen()` of r107 is half of the second). `GOAL_MARKS.md` has the schema, its shape agreed: the three
+regression marks become two records and the status follows from them. The trigger operations clear the counters that
+name them (section 2.4), and a write that lowers one anywhere else is refused. While it runs, a unit is either on the
+draft or on the old object, never both, and the linter lists which. The loop, the archive and the commands use the same
+operations: otherwise a whole save from one of them can still erase a step's. Exit: no `save_mission` in an action; a
+mission replayed from its operations equals the saved one. Removes: `save_mission` from an action's effects, the
+whole-mission write into the document, and the fallback that interprets ops without it.
 
 **S7. Databank and notes.** Expanded below. It depends only on S1a.
 
@@ -703,7 +868,7 @@ does not own, and a second run finds nothing to do. About 6 hours. No corpus mis
 
 ## 6. What the merged branches did, and what this plan changes in them
 
-All are part of r107 except where noted.
+The first three are part of r107.
 
 - `fail-on-absence`: its three open sections are settled. S2 replaces the three
   returns it had to make optional (it says so itself) by per-ending lists. A section whose key S1b proves present changes
@@ -718,8 +883,11 @@ All are part of r107 except where noted.
     into one `Failure`. Its `blocked` ending, for a gate that could not run, becomes `failed`.
 - `output-dry-run`: S1a removes the merge observer it added to `agent/runtime.py`, S1b its directory. Its rule for "a
   return that reports a failure" is a guess from result keys; `failure` replaces it.
-- `content-brief-routes`: its change to what the brief is shown changes `derive_goals`' reads, so whichever lands second
-  regenerates that declaration; S4 uses its split-out prompt.
+- `content-brief-routes` is on the stack as a harness only (`dev/content_brief/`); no route was merged into the flow. S4
+  builds the concept step from what it showed.
+- The goal admission step (r108) is on the stack: a phase of its own, a ledger of proposals on the mission, and about
+  120 more read paths. Its obligations already write goals in one place, which S6 can use as it is.
+- The dead fields are deleted and a guard keeps new ones out (`DEAD_FIELDS.md`), so S3 declares nothing that nobody reads.
 - Also in r107: projections made for every flow (section 2.10), `GoalRecord.reopen()`, and eight counts and
   markers with fields of their own, most of them read back before from notes or from a list the archive empties
   (`FIELD_RULINGS.md`).
@@ -728,7 +896,8 @@ All are part of r107 except where noted.
 
 - Which of the 417 absent outputs happen after a failure in served missions: the traces hold keys, not failures.
 - The whole suite under the recorder. The README has the command; it needs a quiet window.
-- How far S1c raises smoke's reach, and how long Qwen 3.8 27B takes for the tier mission.
+- How far S1c raises smoke's reach.
+- How long both models take once a request's effort is followed, and how far gpt-oss-120b gets beyond two hours.
 - Tools that edit `mission.json` directly, and writes nothing has run: 59 of the 222 pairs of unit and written field
   were not seen to change.
 - Whether invariants that hold on 29 saved missions, all greenfield, hold on brownfield ones: there is none on disk among

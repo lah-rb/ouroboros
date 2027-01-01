@@ -86,7 +86,7 @@ same two operations.
 
 **Answer:** Agreed. We will probably want to define a fairly strict schema here. and, on the schema's shape, "agreed"
 (2026-12-31). At the reopen limit the goal reads as open while the mission is parked on it, and a resume works it once
-more: "agreed", being built on `r108-fixes`.
+more: "agreed", built (`0c01ec7b`).
 
 - `action_apply_batch_results`, `agent/actions/batch_structural_actions.py:1661`
 
@@ -259,7 +259,7 @@ Since r107 only `reopen` and the archive empty the list; the two hand-written cl
 the reports away: the archive has them only if it ran while the goal was complete.
 
 **Answer:** agreed, and that a reopen archives the reports it drops instead of throwing them away: "agreed"
-(2026-12-31). Being built on `r108-fixes`.
+(2026-12-31). Built (`d0ee4a4e`).
 
 - `action_apply_batch_results`, `agent/actions/batch_structural_actions.py:1658`
 

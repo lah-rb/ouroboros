@@ -4,7 +4,8 @@ The operator, 2026-12-31, on the three regression marks: "The shape makes sense,
 we are rethinking the schema more coheasively I think these should be audited." Audited at `a46a99f1` (r107).
 
 **Ruled, 2026-12-31: "agreed".** The three marks become the two records `completed` and `reopened`, and the status
-follows from them. Nothing is built yet. How saved missions are treated is ruled as well (below). Open: what to do with test guidance; the last section says what the stored runs show about it.
+follows from them. Nothing is built yet. How saved missions are treated is ruled as well (below), and how a counter is
+cleared. Open: what to do with test guidance; the last section says what the stored runs show about it.
 
 **Where the numbers come from.** The logs of the five runs in which the regression sweep did anything (GLM-5.3-Flash
 once, muse three times, Qwen 3.8 with its open polish run), replayed goal by goal: 194 reopenings by the sweep, 169
@@ -67,8 +68,8 @@ last reopening would not.
 ### `regression_autocompleted`: a true fact under a poor name
 
 It guards against a check that flips: closed by a check, reopened by the sweep, and so on without anyone looking. It
-stepped in at 68 of 194 reopenings (35 %). 49 of those goals were then closed by a play test; 19 are still open, all in
-the paused Qwen run. What it does not do is find bad checks: a check was retired 17 times in those 68 rounds and 35
+stepped in at 68 of 194 reopenings (35 %). 49 of those goals were then closed by a play test; 19 were still open at the
+end, all in the Qwen run. What it does not do is find bad checks: a check was retired 17 times in those 68 rounds and 35
 times in the other 126, about the same rate. So the fact earns a place, and the place is "who completed this goal last".
 
 It is also set where it is not true. The functional sweep runs the checks before it reads the last report. In 10 of its
@@ -113,11 +114,12 @@ class GoalRecord:
   that nothing can set it.
 - `reopen` needs a completed goal; `complete` needs a `by`. An unknown `by` or empty evidence is refused.
 - At the reopen limit a goal reads as open while the mission is parked on it, and a resume works it once more before the
-  gate runs again. Ruled "agreed", 2026-12-31; the defects work builds it on `r108-fixes`. So the limit never closes a
+  gate runs again. Ruled "agreed", 2026-12-31, and built (`0c01ec7b`). So the limit never closes a
   goal, and `reopen` does not look at it: the caller parks the mission after opening the goal.
 - `complete` also clears `capability_absent` when `by` is a play test or a check, and `round_failures`. `reopen` moves the
   reports to the archive.
-- Neither touches `gate_failures` or `retest_streak`. Both have to outlive a completion.
+- `gate_failures` outlives a completion. So does `retest_streak`, except one by a check alone, which ends it today too
+  (corrected: this said "neither touches them"). What clears each counter is the next section but one.
 
 **What it gains beyond the three marks.** `last_completed_at` becomes `completed.at`, set every time instead of when the
 archive passes. The evidence of a failed check stands on the goal: the escalation step now searches the mission's notes
@@ -163,8 +165,42 @@ out. "Stored" is how many of the 1,273 goals carry a value at the end. No ruling
 approved "Blocks 2 and 3 look safe as is" for the count, and then: "delete and drop" (`DEAD_FIELDS.md`).
 
 Of these 22, 5 are facts, 13 are a process's counters, bookmarks or markers, and 4 are caches. The counters share one
-question nobody has written down: what clears them. Four answers are in use (a completion, a gate pass, a fix, never),
+question nobody had written down: what clears them. Four answers are in use (a completion, a gate pass, a fix, never),
 and r107 repaired bounds that were kept where something else cleared them.
+
+## What clears each counter
+
+**Settled, 2026-12-31** ("I will defer to your judgement here since you are closer to the whole of the code"): each
+counter declares `cleared_by`, and the operation that is the trigger does the clearing (`PLAN.md` section 2.4). The
+values below are **PROPOSED**. "Certain" means the code does exactly this today. "A choice" means the code does something
+else, does nothing, or does it in a place the design does not keep.
+
+| counter or marker | `cleared_by` | certain, or a choice |
+|---|---|---|
+| `gate_failures` | `pass_quality_gate` | certain (`MissionState.pass_quality_gate`) |
+| `round_failures` | `complete` | certain for quality goals, the only ones that have it (`_close_quality_goal`) |
+| `retest_streak` | a fix booked; `complete` by `acceptance_checks`; the escalation it sets off | certain. "Booked" is today's rule: an edit or setup round that ran counts, landed or not; one refused before it ran does not |
+| `capability_absent` | `complete` by `play_test` or `acceptance_checks` | certain, in three places that become one |
+| `acceptance_conflicts`, one entry a check | `retire` of that check | certain. A choice left open: a check that passes again does not clear its entry today, so conflicts far apart add up |
+| `acceptance_derive_attempts` | a criterion added to the goal; **`retire` of a check** | the first is certain; the second is a choice. Today a goal whose two tries gave nothing gets no new check when its old one is retired |
+| `escalation_count` | never | certain. But the gate books it before the escalation starts and takes it back when none started; the linter would refuse that write. **Choice:** book it when the escalation has started |
+| `last_escalation_attempts` | the archive, when it takes the attempts | certain. It is a bookmark into `failed_attempts`, so it must go with them and not at `complete` |
+| `creation_parked_at` | **the archive, when it takes the attempts** | a choice. Nothing clears it today. It is a bookmark into the same list, so after a completion it points at rounds that are gone; the worst it does is one round too many before the mission parks |
+| `authored_test_attempts` | never | certain (ruling: only up) |
+| `shape_refutes` | never | certain. Alternative: `pass_quality_gate`, as for `gate_failures`; today two refutations silence that finding for good |
+| `lint_reviewed` | never | certain. A reopened file with new lint findings gets no second pass |
+| `import_reviewed` | never | certain, the same for imports |
+| `batch_triaged` | never | certain (ruling: set once) |
+
+That is the 13 counters, bookmarks and markers of the table above, and `capability_absent`, the one fact that something
+clears. Three things follow for the design:
+
+- A trigger needs its `by`: two entries ask for a completion of one kind only.
+- Two triggers are not among the four first named: `retire` of a check, and the archive. Both are one place already.
+- `reopen` clears nothing. No counter names it.
+
+Four counters of the mission itself come under the same lint rule and are never cleared: `seam_gate_tries`,
+`refuted_claims`, `polish_entries`, `cycles_consumed`.
 
 ## Guidance when the sweep reopens a goal
 
@@ -188,7 +224,7 @@ plain test and never carries guidance, whatever the mark says. So the marks as s
 | further tests until the goal closed: mean, median (lower is better) | 0.6, 0 | 0.85, 1 | 0.8, 0.5 |
 | never closed (lower is better) | 0 | 0 | 0 |
 
-The 19 goals never closed are all in the paused Qwen run, mark off, and no test had been run for them yet.
+The 19 goals never closed are all in the Qwen run, mark off; it ended before a test was run for them.
 
 **The fair comparison** is between re-tests of goals that had guidance to give, with no code change just before:
 
