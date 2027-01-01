@@ -22,8 +22,8 @@ from agent.persistence.models import (
 from tests.conftest import REPO_ROOT
 
 
-def _stub(flow: str, action: str) -> FlowDefinition:
-    """A gate of two terminals: what its action reports is how it ends."""
+def _stub(real: FlowDefinition, action: str, publishes: list[str]) -> FlowDefinition:
+    """``real`` cut to two terminals: what its action reports is how it ends."""
     ends = {
         name: {"action": "noop", "terminal": True, "status": name}
         for name in ("success", "failed")
@@ -34,12 +34,14 @@ def _stub(flow: str, action: str) -> FlowDefinition:
     ]
     return FlowDefinition.model_validate(
         {
-            "flow": flow,
+            "flow": real.flow,
             "version": 1,
             "description": "a stub",
+            "input": real.input.model_dump(),
             "steps": {
                 "run": {
                     "action": action,
+                    "publishes": publishes,
                     "resolver": {"type": "rule", "rules": rules},
                 },
                 **ends,
@@ -117,10 +119,18 @@ class Run:
         monkeypatch.setattr(loop, "execute_flow", execute)
         monkeypatch.setattr(loop, "build_action_registry", actions)
         stubs = {
-            "quality_gate": _stub("quality_gate", "run_gate"),
-            "polish_gate": _stub("polish_gate", "run_polish"),
+            "quality_gate": ("run_gate", ["quality_results", "gate_failure_reason"]),
+            "polish_gate": (
+                "run_polish",
+                ["polish_findings", "triage_failure", "triaged_findings"],
+            ),
         }
-        monkeypatch.setattr(loop, "_load_flows", lambda p: {**real_flows(p), **stubs})
+
+        def flows(path):
+            real = real_flows(path)
+            return real | {name: _stub(real[name], *stubs[name]) for name in stubs}
+
+        monkeypatch.setattr(loop, "_load_flows", flows)
         self.start(max_cycles)
 
     def start(self, max_cycles: int = 60) -> None:

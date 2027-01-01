@@ -45,7 +45,11 @@ def _make_flow_start_session_then_boom() -> FlowDefinition:
                     "type": "rule",
                     "rules": [{"condition": "true", "transition": "explode"}],
                 },
-                publishes=["inference_session_id"],
+                publishes=[
+                    "inference_session_id",
+                    "mcp_connection_id",
+                    "mcp_session_id",
+                ],
             ),
             "explode": StepDefinition(
                 action="mock_explode",

@@ -16,6 +16,7 @@ from agent.effects.mock import MockEffects
 from agent.errors import (
     ContractError,
     FlowRuntimeError,
+    UndeclaredOutputError,
     UndeclaredParamError,
     UndeclaredReadError,
 )
@@ -179,6 +180,44 @@ def test_a_part_of_an_action_gets_the_same_view():
 
     with pytest.raises(UndeclaredReadError):
         _run(_flow({}), act)
+
+
+# ── what a step returns ──────────────────────────────────────────────
+
+
+def test_returning_a_key_the_step_does_not_list_raises():
+    async def act(step_input):
+        return StepOutput(context_updates={"soil": "clay", "bed": 2, "depth": 1})
+
+    flow = _flow({"publishes": ["depth"]})
+    with pytest.raises(UndeclaredOutputError) as e:
+        _run(flow, act)
+    assert e.value.identity == ("UndeclaredOutputError", "dig", "act", "bed, soil")
+    assert "publishes" in str(e.value)
+
+
+def test_a_refused_return_still_gives_up_the_session_it_opened():
+    seen = {}
+
+    async def act(step_input):
+        return StepOutput(
+            context_updates={"inference_session_id": "s1", "soil": "clay"}
+        )
+
+    class Effects(MockEffects):
+        async def end_inference_session(self, session_id):
+            seen["ended"] = session_id
+
+    with pytest.raises(UndeclaredOutputError):
+        asyncio.run(
+            execute_flow(
+                FlowDefinition.model_validate(_flow({})),
+                {},
+                {"noop": _noop, "act": act},
+                effects=Effects(),
+            )
+        )
+    assert seen == {"ended": "s1"}
 
 
 # ── the same, before anything runs ───────────────────────────────────

@@ -24,6 +24,7 @@ from agent.errors import (
     MaxStepsExceeded,
     MissingContextError,
     MissingInputError,
+    UndeclaredOutputError,
 )
 from agent.step_view import StepContext, StepParams
 from agent.trace import (
@@ -467,6 +468,15 @@ async def execute_flow(
             # Merge context updates into the accumulator
             if step_output.context_updates:
                 execution.accumulator.update(step_output.context_updates)
+                undeclared = step_output.context_updates.keys() - (
+                    step_def.output_keys()
+                )
+                if undeclared:
+                    # After the merge: a session the step opened is released
+                    # with the rest of the flow's.
+                    raise UndeclaredOutputError(
+                        flow=flow_def.flow, step=step_name, keys=sorted(undeclared)
+                    )
                 logger.debug(
                     "Step %r published context keys: %s",
                     step_name,

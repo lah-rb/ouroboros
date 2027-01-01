@@ -75,27 +75,27 @@ class UndeclaredParamError(ContractError):
 
 
 class UndeclaredOutputError(ContractError):
-    """A step returned a context key its ``publishes`` does not list."""
+    """A step returned context keys its ``publishes`` does not list."""
 
-    def __init__(self, *, flow: str, step: str, key: str) -> None:
+    def __init__(self, *, flow: str, step: str, keys: list[str]) -> None:
         super().__init__(
-            f"Flow {flow!r}, step {step!r}: returned {key!r}, which its "
-            f"publishes does not list",
+            f"Flow {flow!r}, step {step!r}: returned context keys {keys}, which "
+            f"its publishes does not list (a shared action asks "
+            f"step_input.publishes(key) first)",
             flow=flow,
             step=step,
-            key=key,
+            key=", ".join(keys),
         )
 
 
 class UndeclaredInputError(ContractError):
-    """A flow was handed an input it does not declare."""
+    """A flow was handed inputs it does not declare."""
 
-    def __init__(self, *, flow: str, key: str) -> None:
+    def __init__(self, *, flow: str, keys: list[str]) -> None:
         super().__init__(
-            f"Flow {flow!r} was handed {key!r}, which it does not declare as an "
-            f"input",
+            f"Flow {flow!r} was handed {keys}, which it does not declare as " f"inputs",
             flow=flow,
-            key=key,
+            key=", ".join(keys),
         )
 
 

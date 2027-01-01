@@ -416,8 +416,11 @@ async def test_a_round_through_the_runtime_records_the_flows_work_units():
 
         return action
 
+    async def noop(step_input):
+        return StepOutput()
+
     reg = ActionRegistry()
-    reg.register("noop", publishes("_", {}))
+    reg.register("noop", noop)
     reg.register(
         "figtext_drain_batch",
         publishes("figtext_summary", {**_COUNTERS, "work_units": 3}),
