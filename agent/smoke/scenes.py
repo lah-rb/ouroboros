@@ -60,16 +60,15 @@ SCENES = [
         "before_the_gate",
         {**_DEPS, "run_session.start_session terminal": "none"},
     ),
-    # The gate probes a function told by examples, and passes.
+    # A test file fails on the program as it is now.
     Scene(
         "quality_gate",
         "before_the_gate",
         {
             **_DEPS,
-            "quality_gate.plan_checks reply": "reply 0",
-            "quality_gate.summarize reply": "reply 0",
+            "quality_gate.run_stale_tests record": "older",
+            "quality_gate.run_stale_tests command": "fails",
         },
-        {"mission_objective": "Write the function f(x). Example: f(1) -> 2."},
     ),
     # A player who does the same again and again.
     Scene(

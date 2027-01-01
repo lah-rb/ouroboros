@@ -691,7 +691,7 @@ async def action_run_validation_checks(
     ACCEPTANCE checks: then each check runs on the cold floor
     (agent/actions/cold_floor.py, operator 2026-12-19), ``snapshot`` being
     the flow's pre-session listing or None. Registered as itself, for an ops
-    task's criteria and the quality gate's plan, it runs as it always has.
+    task's criteria, it runs as it always has.
     """
     if snapshot is not None and not cold:
         raise TypeError("run_validation_checks: a snapshot is for the cold floor")
@@ -732,8 +732,8 @@ async def action_run_validation_checks(
         # right and says so out loud ("NOT assumed pass"). Same function,
         # opposite verdicts on the same evidence: none.
         #
-        # Measured cost — the 2026-08-11 quality gate. plan_checks proposed
-        # py_compile and pytest; the strategy did not parse into checks; this
+        # Measured cost — the 2026-08-11 quality gate, which then had a model
+        # plan its checks. It proposed py_compile and pytest; the strategy did not parse into checks; this
         # branch returned an empty PASS; and summarize, reading an empty
         # validation_results, reasoned verbatim "No validation results given
         # ... Not exercised but implemented? Assume exists. So pass." gate_pass

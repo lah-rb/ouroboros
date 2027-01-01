@@ -353,6 +353,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "run_validation_checks",
         ),
     ),
+    ("stale_tests", ("run_stale_tests",)),
     ("operations_actions", ("detect_solver_task", "run_property_probe")),
     ("refinement_actions", ("execute_project_setup", "apply_quality_gate_results")),
     (

@@ -27,7 +27,7 @@ from agent.effects.capacity import CapacityFeed
 from agent.effects.inference import InferenceEffect
 from agent.effects.route import DEFAULT_DOMAIN, lane_route
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, glob_in
-from agent.persistence.manager import mission_path
+from agent.persistence.manager import AGENT_DIR, mission_path
 from agent.history.excludes import is_excluded_dir
 from agent.history.store import HISTORY_MODES, HistoryStore
 from agent.trace import (
@@ -303,6 +303,16 @@ class LocalEffects:
         ctx = dict(get_step_context() or {})
         ctx.setdefault("branch", get_current_branch())
         return await self._history.restore_tree(commit_sha, trigger=trigger, ctx=ctx)
+
+    async def workspace_log(self) -> list[dict] | None:
+        """See the protocol. None without a store that keeps the trees."""
+        if self._history is None or self._history_snapshotter is None:
+            return None
+        from agent.history.reader import workspace_log
+
+        await self._history.flush("workspace_log")
+        agent_dir = os.path.join(self._working_dir, AGENT_DIR)
+        return await asyncio.to_thread(workspace_log, agent_dir)
 
     async def history_close(self, final_status: str = "ended") -> None:
         """Finalize the ledger into the run's summary and close the store.

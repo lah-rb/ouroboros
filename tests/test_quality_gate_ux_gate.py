@@ -132,8 +132,8 @@ def test_regression_routes_to_functional_sweep():
 # ("NOT assumed pass"). Same function, opposite verdicts on the same
 # evidence: none.
 #
-# Measured on the 2026-08-11 quality gate. plan_checks proposed py_compile
-# and pytest; the strategy did not parse; this branch returned an empty
+# Measured on the 2026-08-11 quality gate, which then had a model plan its
+# checks. It proposed py_compile and pytest; the strategy did not parse; this branch returned an empty
 # PASS; and summarize, reading an empty validation_results, reasoned
 # verbatim "No validation results given ... Assume exists. So pass."
 # gate_pass fired on an artifact whose own suite was 4/12 RED, whose win
@@ -155,7 +155,7 @@ def _vsi(effects, **ctx) -> StepInput:
     return StepInput(
         context=dict(ctx),
         params={},
-        meta=FlowMeta(flow_name="quality_gate", step_id="execute_checks"),
+        meta=FlowMeta(flow_name="ops_task", step_id="run_checks"),
         effects=effects,
     )
 
@@ -182,7 +182,7 @@ async def test_no_effects_still_refuses_to_assume_a_pass():
         StepInput(
             context={"validation_strategy": "[]"},
             params={},
-            meta=FlowMeta(flow_name="quality_gate", step_id="execute_checks"),
+            meta=FlowMeta(flow_name="ops_task", step_id="run_checks"),
             effects=None,
         )
     )

@@ -245,12 +245,6 @@ _BY_STEP: dict[str, list[Reply]] = {
         _fenced({**_NEEDS, "missing_dependencies": []}),
         _fenced({**_NEEDS, "missing_dependencies": ["six"]}),
     ],
-    # The gate reads an object, its prompt asks for a list (see
-    # tests/test_smoke_reaches.py).
-    "plan_checks": [
-        _fenced({"checks": [{"command": "python -m py_compile water.py"}]}),
-        _fenced([{"command": "python -m py_compile water.py"}]),
-    ],
     "admit_proposals": [
         _admits(verdict="new", why="It is another behaviour."),
         _admits(verdict="same", failing=None),

@@ -1007,6 +1007,14 @@ mission_units: {
 			"observed_transient_files",
 		]
 	}
+	run_stale_tests: {
+		reads: [
+			"architecture.data_shapes[].file",
+			"architecture.modules[].file",
+			"architecture.{creation_order,transient_files}",
+			"observed_transient_files",
+		]
+	}
 	run_test_suite_gate: {
 		reads: [
 			"config.{held_out_tests,test_gate}",

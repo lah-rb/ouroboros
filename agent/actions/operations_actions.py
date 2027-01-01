@@ -7,8 +7,7 @@ derived once up front (terminal-bench grades by final state, so the agent's
 self-checks mirror the grader's shape).
 
 Composed: the done-checker is `action_run_validation_checks` (reused
-verbatim); the criteria/check/judge pipeline mirrors the quality gate's
-plan_checks → execute_checks → summarize.
+verbatim) between the criteria and the judge.
 """
 
 from __future__ import annotations

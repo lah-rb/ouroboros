@@ -230,6 +230,31 @@ def get_turn(agent_dir: str, ref: str) -> Optional[dict]:
     return None
 
 
+def workspace_log(agent_dir: str) -> list[dict]:
+    """What was run in the workspace and what changed in it, oldest first:
+    ``{"command", "passed"}`` for a command, ``{"changed": [path], "first"}`` for
+    a recorded tree, ``first`` for the one the mission started from."""
+    commands = [
+        {
+            "command": e.get("command", ""),
+            "passed": e.get("return_code") == 0 and not e.get("timed_out"),
+            "_history": e["_history"],
+        }
+        for e in load_events(agent_dir, include_turns=False)
+        if e["event_type"] == "command_run"
+    ]
+    trees = [
+        {
+            "changed": [c["path"] for c in json.loads(row["changes_json"] or "[]")],
+            "first": not row["parent_sha"],
+            "_history": row,
+        }
+        for row in load_commits(agent_dir)
+    ]
+    entries = sorted(commands + trees, key=_sort_key(_run_order(agent_dir)))
+    return [{k: v for k, v in e.items() if k != "_history"} for e in entries]
+
+
 # ── summary ───────────────────────────────────────────────────────────
 
 

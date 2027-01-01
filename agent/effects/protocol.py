@@ -865,6 +865,12 @@ class Effects(Protocol):
         """
         ...
 
+    async def workspace_log(self) -> list[dict] | None:
+        """The commands run in the workspace and the changes to its files, in
+        the order they were recorded (agent/history/reader.py workspace_log);
+        None where no such record is kept."""
+        ...
+
     async def history_close(self, final_status: str = "ended") -> None:
         """Finalize and close the history store (drain_effects calls it after
         the inference sessions end, before MCP disconnects). Optional —

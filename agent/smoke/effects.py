@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agent.actions.authored_test_actions import is_test_file
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import (
     CommandResult,
@@ -212,6 +213,18 @@ class World(MockEffects):
         result = await super().append_file(self._here(path), content)
         self._on_disk(self._here(path), self._files[self._here(path)])
         return result
+
+    async def workspace_log(self):
+        way = self.choices.pick("record", ["older", "of now", "not kept"])
+        tests = [path for path in self._files if is_test_file(path)]
+        command = "/bin/sh -c python -m pytest -q " + " ".join(tests)
+        log = [
+            {"changed": [".agent/mission.json"], "first": True},
+            {"changed": [*self._files], "first": False},
+            {"command": command, "passed": True},
+            {"changed": ["water.py"], "first": False},
+        ]
+        return {"older": log, "of now": log[:3], "not kept": None}[way]
 
     async def run_command(self, command, working_dir=None, timeout=30):
         text = " ".join(command)

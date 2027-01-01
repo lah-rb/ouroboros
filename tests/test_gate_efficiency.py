@@ -183,7 +183,7 @@ def test_the_gate_runs_no_shape_check():
     steps = compiled["quality_gate"]["steps"]
     assert "data_shape_check" not in steps
     assert steps["cross_file_check"]["resolver"]["rules"][0]["transition"] == (
-        "plan_checks"
+        "run_stale_tests"
     )
     assert (
         "data_shape_summary"

@@ -9,7 +9,6 @@ import json
 
 import pytest
 
-from agent.actions.refinement_actions import _parse_validation_strategy
 from agent.actions.registry import ActionRegistry
 from agent.errors import MaxStepsExceeded
 from agent.flow_smoke import problems_in
@@ -20,7 +19,7 @@ from agent.smoke import known
 from agent.smoke.effects import Choices, Running, running
 from agent.smoke.project import STATES
 from agent.smoke.reach import ON_FAILED, SmokeReach, units_named, ways_of
-from agent.smoke.replies import _EXAMPLE, replies_to
+from agent.smoke.replies import replies_to
 from agent.smoke.scenes import SCENES
 from tests.conftest import REPO_ROOT, load_compiled_flow
 
@@ -197,23 +196,6 @@ def test_ways_and_units_are_read_from_the_flows():
 
 
 # ── faults it came upon that are not repaired ────────────────────────
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="the prompt asks for a list and the gate reads an object: no check a "
-    "model planned has run. Open: running them changes what the gate decides.",
-)
-def test_the_checks_the_gate_asks_for_are_run():
-    import yaml
-
-    file = REPO_ROOT / "prompts" / "quality_gate" / "plan_checks.yaml"
-    sections = yaml.safe_load(file.read_text())["sections"]
-    example = next(
-        found for section in sections if (found := _EXAMPLE.findall(section["content"]))
-    )[0]
-    checks, _ = _parse_validation_strategy(example, 8)
-    assert checks
 
 
 @pytest.mark.xfail(

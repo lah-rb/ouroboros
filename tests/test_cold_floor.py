@@ -325,13 +325,12 @@ def test_every_acceptance_run_step_carries_the_snapshot_and_the_floor():
 
 
 def test_other_check_kinds_keep_the_general_runner():
-    """An ops task's criteria and the quality gate's plan are not a goal's
-    acceptance checks: they stay on run_validation_checks, which runs as it
-    always has (the fixture test above runs it)."""
-    for flow in ("ops_task", "quality_gate"):
-        actions = {s.action for s in load_compiled_flow(flow).steps.values()}
-        assert "run_validation_checks" in actions, flow
-        assert "run_goal_acceptance" not in actions, flow
+    """An ops task's criteria are not a goal's acceptance checks: they stay on
+    run_validation_checks, which runs as it always has (the fixture test above
+    runs it)."""
+    actions = {s.action for s in load_compiled_flow("ops_task").steps.values()}
+    assert "run_validation_checks" in actions
+    assert "run_goal_acceptance" not in actions
 
 
 @pytest.mark.asyncio

@@ -60,6 +60,7 @@ class MockEffects:
         http_downloads: dict[str, Any] | None = None,
         supports_host_tools: bool = True,
         pool_health: dict[str, Any] | None = None,
+        workspace_log: list[dict] | None = None,
     ) -> None:
         # Host-tool capability flag (mirrors LocalEffects/ContainerEffects) —
         # tests flip it to False to exercise the container-skip path.
@@ -78,6 +79,8 @@ class MockEffects:
         # Canned downloads: URL -> DownloadResult; unmatched URLs succeed,
         # writing a mock PDF body into the in-memory file store.
         self._http_downloads: dict[str, Any] = dict(http_downloads or {})
+        # What was run and changed before the test; None = no record is kept.
+        self._workspace_log = workspace_log
         self._calls: list[CallRecord] = []
         self._log: list[EffectsLogEntry] = []
         self._state: dict[str, Any] = {}  # In-memory persistence store
@@ -816,6 +819,9 @@ class MockEffects:
     async def emit_trace(self, event: Any) -> None:
         """Append a trace event to the public trace_events list for assertions."""
         self.trace_events.append(event)
+
+    async def workspace_log(self) -> list[dict] | None:
+        return self._workspace_log
 
     async def flush_traces(self) -> None:
         """No-op — tests inspect trace_events directly."""

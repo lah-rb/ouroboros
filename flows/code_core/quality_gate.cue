@@ -1,7 +1,8 @@
 // quality_gate.cue — Project-Wide Quality Validation
 //
 // Four-phase gate:
-//   1. Deterministic checks — file scan, cross-file AST, imports, lint
+//   1. Deterministic checks — file scan, cross-file AST, test files whose
+//      last result is older than the program, dependency coverage
 //   2. Behavioral validation (completion mode only):
 //      a. run_commands — does it start? (fast-fail)
 //      b. run_session  — does it work well? (UX verification)
@@ -26,7 +27,8 @@ quality_gate: #FlowDefinition & {
 	max_steps: 1000
 	description: """
 		Project-wide quality validation. Four-phase gate:
-		1. Deterministic checks — file scan, cross-file consistency, lint
+		1. Deterministic checks — file scan, cross-file consistency,
+		   test files whose last result is older than the program
 		2. Behavioral validation — run_commands (fast-fail), then
 		   run_session (UX verification, completion mode only)
 		3. Summary — LLM reviews all results and emits findings
@@ -86,7 +88,7 @@ quality_gate: #FlowDefinition & {
 			params: root: "."
 			resolver: {
 				type: "rule"
-				rules: [{condition: "true", transition: "plan_checks"}]
+				rules: [{condition: "true", transition: "run_stale_tests"}]
 			}
 		}
 
@@ -99,44 +101,12 @@ quality_gate: #FlowDefinition & {
 		// release-quality concern — deliberately NOT ported to structural;
 		// the seam story gets readdressed whole (OPEN_TASKS §23).
 
-		plan_checks: #StepDefinition & {
-			action:      "inference"
-			description: "LLM plans deterministic validation checks (imports, lint)"
-			context: {
-				required: ["project_manifest", "cross_file_summary"]
-			}
-			prompt_template: {
-				template: "quality_gate/plan_checks"
-				output: "parsed"
-				context_keys: ["project_listing"]
-				input_keys: ["working_directory"]
-			}
-			pre_compute: [{
-				formatter:  "format_project_listing"
-				output_key: "project_listing"
-				params: {source: {$ref: "context.project_manifest"}}
-			}]
-			config: temperature: "t*0.0"
-			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 75
-			// ("assessment/planning steps run deliberate", a2442e96): a list of at
-			// most 8 commands read off the file listing. a2442e96's evidence came
-			// from ops judge_step, not from this step.
-			config: effort:      10
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.tokens_generated > 0", transition: "execute_checks"},
-					{condition: "true", transition: "check_mode_for_behavioral"},
-				]
-			}
-			publishes: ["inference_response"]
-		}
-
-		execute_checks: #StepDefinition & {
-			action:      "run_validation_checks"
-			description: "Execute all deterministic quality checks"
-			context: required: ["inference_response"]
-			params: max_checks: 20
+		// The gate asks nothing new of the program here: a test file whose last
+		// recorded run is older than the program is run again, alone and on the
+		// cold floor (agent/actions/stale_tests.py). Only a failure is a row.
+		run_stale_tests: #StepDefinition & {
+			action:      "run_stale_tests"
+			description: "Run again each test file whose last result is older than the program"
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "profile_oracle"}]
@@ -367,8 +337,7 @@ quality_gate: #FlowDefinition & {
 			action:      "check_boot_liveness"
 			description: "Deterministic floor: error trace in exit-0 startup output"
 			context: {
-				required: ["terminal_output"]
-				optional: ["validation_results"]
+				required: ["terminal_output", "validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -587,9 +556,8 @@ quality_gate: #FlowDefinition & {
 			action:      "inference"
 			description: "Summarize all quality results into actionable findings"
 			context: {
-				required: ["project_manifest", "cross_file_summary"]
+				required: ["project_manifest", "cross_file_summary", "validation_results"]
 				optional: [
-					"validation_results",
 					"terminal_output",
 					"ux_session_assessment",
 				]
@@ -665,10 +633,9 @@ quality_gate: #FlowDefinition & {
 			action:      "apply_quality_gate_results"
 			description: "Parse quality summary and determine pass/fail"
 			context: {
-				required: ["inference_response", "project_manifest"]
 				// data_shape_results retired with the exemplar eviction
 				// (operator, 2026-08-08 — see the data_shape_check tombstone).
-				optional: ["validation_results"]
+				required: ["inference_response", "project_manifest", "validation_results"]
 			}
 			resolver: {
 				type: "rule"

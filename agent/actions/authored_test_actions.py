@@ -132,6 +132,14 @@ def _parse_candidate(text: str) -> dict:
     }
 
 
+def is_test_file(path: str) -> bool:
+    """Does pytest collect the file by its name?"""
+    base = path.rsplit("/", 1)[-1]
+    return base.endswith(".py") and (
+        base.startswith("test_") or base.endswith("_test.py")
+    )
+
+
 def _path_error(path: str) -> str | None:
     """Reject anything that isn't a fresh file under ``tests/``."""
     if not path:
@@ -142,8 +150,8 @@ def _path_error(path: str) -> str | None:
         return f"path outside tests/: {path}"
     if not path.endswith(".py"):
         return f"not a python test file: {path}"
-    base = path.rsplit("/", 1)[-1]
-    if not (base.startswith("test_") or base.endswith("_test.py")):
+    if not is_test_file(path):
+        base = path.rsplit("/", 1)[-1]
         return f"pytest will not collect {base} (needs test_*.py)"
     return None
 

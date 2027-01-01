@@ -4224,6 +4224,15 @@
       ],
       "writes": {}
     },
+    "run_stale_tests": {
+      "reads": [
+        "architecture.data_shapes[].file",
+        "architecture.modules[].file",
+        "architecture.{creation_order,transient_files}",
+        "observed_transient_files"
+      ],
+      "writes": {}
+    },
     "run_test_suite_gate": {
       "reads": [
         "config.{held_out_tests,test_gate}",
@@ -19824,7 +19833,7 @@
   "quality_gate": {
     "flow": "quality_gate",
     "version": 7,
-    "description": "Project-wide quality validation. Four-phase gate:\n1. Deterministic checks \u2014 file scan, cross-file consistency, lint\n2. Behavioral validation \u2014 run_commands (fast-fail), then\n   run_session (UX verification, completion mode only)\n3. Summary \u2014 LLM reviews all results and emits findings\n4. Verification \u2014 findings with repros are probed against the\n   live program; the verdict is derived from surviving claims",
+    "description": "Project-wide quality validation. Four-phase gate:\n1. Deterministic checks \u2014 file scan, cross-file consistency,\n   test files whose last result is older than the program\n2. Behavioral validation \u2014 run_commands (fast-fail), then\n   run_session (UX verification, completion mode only)\n3. Summary \u2014 LLM reviews all results and emits findings\n4. Verification \u2014 findings with repros are probed against the\n   live program; the verdict is derived from surviving claims",
     "max_steps": 1000,
     "context_tier": "mission_objective",
     "returns": {
@@ -19951,7 +19960,7 @@
           "rules": [
             {
               "condition": "true",
-              "transition": "plan_checks"
+              "transition": "run_stale_tests"
             }
           ]
         },
@@ -19960,72 +19969,14 @@
         ],
         "terminal": false
       },
-      "plan_checks": {
-        "action": "inference",
-        "description": "LLM plans deterministic validation checks (imports, lint)",
+      "run_stale_tests": {
+        "action": "run_stale_tests",
+        "description": "Run again each test file whose last result is older than the program",
         "context": {
-          "required": [
-            "project_manifest",
-            "cross_file_summary"
-          ],
+          "required": [],
           "optional": []
         },
         "params": {},
-        "prompt_template": {
-          "template": "quality_gate/plan_checks",
-          "context_keys": [
-            "project_listing"
-          ],
-          "input_keys": [
-            "working_directory"
-          ],
-          "output": "parsed"
-        },
-        "pre_compute": [
-          {
-            "formatter": "format_project_listing",
-            "output_key": "project_listing",
-            "params": {
-              "source": {
-                "$ref": "context.project_manifest"
-              }
-            }
-          }
-        ],
-        "config": {
-          "temperature": "t*0.0",
-          "effort": 10
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.tokens_generated > 0",
-              "transition": "execute_checks"
-            },
-            {
-              "condition": "true",
-              "transition": "check_mode_for_behavioral"
-            }
-          ]
-        },
-        "publishes": [
-          "inference_response"
-        ],
-        "terminal": false
-      },
-      "execute_checks": {
-        "action": "run_validation_checks",
-        "description": "Execute all deterministic quality checks",
-        "context": {
-          "required": [
-            "inference_response"
-          ],
-          "optional": []
-        },
-        "params": {
-          "max_checks": 20
-        },
         "mission": {
           "reads": [
             "architecture.data_shapes[].file",
@@ -20376,11 +20327,10 @@
         "description": "Deterministic floor: error trace in exit-0 startup output",
         "context": {
           "required": [
-            "terminal_output"
-          ],
-          "optional": [
+            "terminal_output",
             "validation_results"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "config": {},
@@ -20751,10 +20701,10 @@
         "context": {
           "required": [
             "project_manifest",
-            "cross_file_summary"
+            "cross_file_summary",
+            "validation_results"
           ],
           "optional": [
-            "validation_results",
             "terminal_output",
             "ux_session_assessment"
           ]
@@ -20855,11 +20805,10 @@
         "context": {
           "required": [
             "inference_response",
-            "project_manifest"
-          ],
-          "optional": [
+            "project_manifest",
             "validation_results"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "mission": {

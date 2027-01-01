@@ -150,7 +150,6 @@ FLOW_VARIANTS: dict[str, list[dict[str, object]]] = {
     ],
     "quality_gate": [
         {"mode": "checkpoint"},
-        {"mission_objective": "Write the function f(x). Example: f(1) -> 2."},
     ],
     "escalate": [{"force_consult": True}],
 }
