@@ -56,8 +56,8 @@ logger = logging.getLogger(__name__)
 ENV_ATTEMPT_TARGET = "<environment>"
 
 # A diagnosis's verdict on what fixes the goal (its recommended_flow): a code
-# edit (file_ops), an environment fix (project_ops), or a re-test with better
-# charter steps (retest, no code change).
+# edit (file_ops), an environment fix (project_ops), or another play test
+# (retest, no code change).
 FIX_VERDICTS = ("file_ops", "project_ops", "retest")
 
 
@@ -1358,12 +1358,18 @@ def _stated_symbol(target_file: str, target_symbol: str) -> str:
 async def _refute_target_symbol(
     effects: Any, cu: dict, traced_symbols: list[str]
 ) -> tuple[str, str]:
-    """(reason, missing name) when a `fix` targets a symbol its file does not
-    define — the reason refutes the conclusion, and the name (`file:symbol`,
-    or the file) joins the goal's not-in-this-project list. ("", "") when
-    there is nothing to refute.
+    """(reason, missing name) when a conclusion changes a file the project does
+    not have, or a `fix` targets a symbol its file does not define — the
+    reason refutes the conclusion, and the name (`file:symbol`, or the file)
+    joins the goal's not-in-this-project list. ("", "") when there is nothing
+    to refute.
 
-    Refutes only what the file itself can state: the name is not among its
+    The file is asked for first, whatever the kind and with or without a
+    symbol: only a `new_file` may be one that is not there (operator,
+    2027-01-01). A verdict that edits no file (retest, project_ops) names one
+    as evidence and is not asked.
+
+    Of a symbol it refutes only what the file itself can state: the name is not among its
     definitions AND appears nowhere in its text. A name the file mentions
     without defining — a method it calls that does not exist, an instance
     attribute — is a legitimate thing to fix and is left alone, as is a
@@ -1372,17 +1378,13 @@ async def _refute_target_symbol(
     from 25 arms: 749 name a plain dotted symbol, 2 are file-qualified, 1 is
     prose."""
     nothing = ("", "")
+    from agent.actions.mission_actions import _JUNK_TARGET_TOKENS
+
     kind = str(cu.get("diagnosis_kind", "") or "").strip().lower()
-    if kind not in _FIX_KINDS or cu.get("recommended_flow") == "retest":
+    if kind == "new_file" or cu.get("recommended_flow") in ("retest", "project_ops"):
         return nothing
     target_file = str(cu.get("target_file", "") or "").strip()
-    target_symbol = str(cu.get("target_symbol", "") or "").strip()
-    if not target_file or not target_symbol:
-        return nothing
-    if f"{target_file}:{target_symbol}" in (traced_symbols or []):
-        return nothing
-    symbol = _stated_symbol(target_file, target_symbol)
-    if not symbol:
+    if target_file.lower() in _JUNK_TARGET_TOKENS:
         return nothing
     try:
         fc = await effects.read_file(target_file)
@@ -1390,10 +1392,19 @@ async def _refute_target_symbol(
         return nothing
     if not getattr(fc, "exists", False):
         return (
-            f"`{target_file}` does not exist in this project; a `{kind}` changes "
-            f"code that exists (a file that must be created is kind `new_file`).",
+            f"`{target_file}` does not exist in this project; a `{kind or 'fix'}` "
+            f"changes code that exists (a file that must be created is kind "
+            f"`new_file`).",
             target_file,
         )
+    target_symbol = str(cu.get("target_symbol", "") or "").strip()
+    if kind not in _FIX_KINDS or not target_symbol:
+        return nothing
+    if f"{target_file}:{target_symbol}" in (traced_symbols or []):
+        return nothing
+    symbol = _stated_symbol(target_file, target_symbol)
+    if not symbol:
+        return nothing
     content = getattr(fc, "content", "") or ""
     from agent.repomap import extract_file_symbols
 
@@ -1463,9 +1474,9 @@ async def action_conclude_diagnosis(
     # ── Inline conclude payload (2026-08-19: one menu shape per session) ──
     # The investigate turn's conclude choice carries the diagnosis fields in
     # the SAME object. When they arrived, record THEM — no second inference,
-    # no second vocabulary. The separate CONCLUDE_PROMPT below survives only
-    # as the fallback for no_answer / crash-guard entries, where the model
-    # never produced a conclude object at all.
+    # no second vocabulary. The separate CONCLUDE_PROMPT below asks for every
+    # field once, for a conclude that carried none, no_answer and the crash
+    # guard; a reply without any ends the round failed.
     inline_text = ""
     raw_resp = str(step_input.context.get("investigation_response", "") or "")
     if raw_resp:
@@ -1488,36 +1499,6 @@ async def action_conclude_diagnosis(
                 import json as _json
 
                 inline_text = _json.dumps(payload)
-            else:
-                # The model said conclude and delivered nothing. Name the
-                # missing keys IN the session and resume the one menu —
-                # uncapped, so the correction costs one cheap turn instead
-                # of a junk report + an evidence-free downstream edit.
-                from agent.session_injections import queue as queue_injection
-
-                context_updates: dict = {}
-                queue_injection(
-                    context_updates,
-                    step_input.context,
-                    "[Your `conclude` carried no diagnosis fields. Emit it "
-                    'again as ONE object: {"choice": "conclude", '
-                    '"target_file": ..., "target_symbol": ..., '
-                    '"root_cause": ..., "change_spec": ..., '
-                    '"kind": ..., "recommended_flow": ...} — or '
-                    "`trace` again if you are not ready.]",
-                )
-                logger.warning(
-                    "Conclude: inline payload EMPTY — correction injected, "
-                    "resuming the investigate menu"
-                )
-                return StepOutput(
-                    result={"payload_incomplete": True},
-                    observations=(
-                        "conclude choice carried no usable fields — "
-                        "correction injected, session resumed"
-                    ),
-                    context_updates=context_updates,
-                )
 
     out = await _conclude_diagnosis(
         effects, session_id, turn, traced_symbols, inline_text=inline_text

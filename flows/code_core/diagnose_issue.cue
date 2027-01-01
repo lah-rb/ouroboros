@@ -488,10 +488,6 @@ diagnose_issue: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					// Inline conclude arrived with NO usable fields — a
-					// correction injection names the missing keys and the
-					// session resumes (uncapped, so the retry is cheap and
-					// in-vocabulary).
 					// The same missing target named again after being told is not
 					// a diagnosis: the round ends failed with the reason
 					// (bail_reason), the sweep books it as an attempt and
@@ -504,11 +500,11 @@ diagnose_issue: #FlowDefinition & {
 					// A refuted conclusion is re-asked THROUGH the budget gate: a
 					// re-ask is a lap, bounded by the one engine guard.
 					{condition: "result.conclusion_refuted == true", transition: "check_budget"},
-					{condition: "result.payload_incomplete == true", transition: "investigate"},
 					// Diagnosis ready — widen by pattern before closing.
 					{condition: "true", transition: "systemic_scan"},
 				]
 			}
+			publishes: ["investigation_turn"]
 			may_publish: {
 				// Phase A (patch redesign): structured fields from the
 				// flattened schema. The dispatcher + downstream flows
@@ -521,9 +517,6 @@ diagnose_issue: #FlowDefinition & {
 				// PASS: conclude_diagnosis puts it on the goal, and the
 				// retest reads it there.
 				// Multi-symbol patching (505 round)
-				// Retest verdict (2026-08-06): charter steps riding
-				// recommended_flow == "retest". LOAD-BEARING — undeclared,
-				// _build_step_input filters it out before compile_diagnosis.
 				// §16.6/§20.2: what was already refuted; why a rejected
 				// conclusion ended the round (read by compile_report_failure);
 				// and a test contradiction the model stood by (read by
@@ -546,7 +539,6 @@ diagnose_issue: #FlowDefinition & {
 				conclusion_refuted: "the conclusion stands"
 				conclusion_rejected: "the conclusion stands"
 				diagnosis_confidence: "the conclusion was sent back to the session, so there is no diagnosis yet"
-				investigation_turn: "an empty conclusion does not use up a turn"
 				root_cause: "the conclusion was sent back to the session, so there is no diagnosis yet"
 			}
 		}

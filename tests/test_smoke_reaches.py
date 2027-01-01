@@ -7,9 +7,8 @@ from __future__ import annotations
 import asyncio
 import json
 
-import pytest
-
-from agent.actions.registry import ActionRegistry
+from agent.actions.registry import ActionRegistry, build_action_registry
+from agent.effects.mock import MockEffects
 from agent.errors import MaxStepsExceeded
 from agent.flow_smoke import problems_in
 from agent.loader import load_compiled
@@ -198,10 +197,25 @@ def test_ways_and_units_are_read_from_the_flows():
 # ── faults it came upon that are not repaired ────────────────────────
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="file_ops sends a call without a target to `create`, which needs one",
-)
-def test_a_call_without_a_target_has_a_step_that_can_take_it():
-    rules = load_compiled_flow("file_ops").steps["check_exists"].resolver.rules
-    assert not any("== ''" in rule.condition for rule in rules)
+def test_a_call_without_a_target_is_told_so():
+    """It went on to create a file, which needs a name."""
+    effects = MockEffects(mission=STATES["testing"].mission())
+    asked = {
+        "mission_id": "garden",
+        "goal_id": "due",
+        "target_file_path": "",
+        "flow_directive": "Water the leeks.",
+        "working_directory": "/w",
+    }
+    result = asyncio.run(
+        execute_flow(
+            flow_def=load_compiled_flow("file_ops"),
+            inputs=asked,
+            action_registry=build_action_registry(),
+            effects=effects,
+            flow_registry=load_compiled(REPO_ROOT / "flows"),
+        )
+    )
+    assert result.status == "failed" and "run_create" not in result.steps_executed
+    report = result.context["directive_report"]
+    assert report["summary"] == "Nothing was written: no target file was named"

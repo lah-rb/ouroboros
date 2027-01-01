@@ -10548,16 +10548,14 @@
               "transition": "check_budget"
             },
             {
-              "condition": "result.payload_incomplete == true",
-              "transition": "investigate"
-            },
-            {
               "condition": "true",
               "transition": "systemic_scan"
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "investigation_turn"
+        ],
         "may_publish": {
           "error_analysis": "the conclusion was sent back to the session, so there is no diagnosis yet",
           "diagnosis_text": "the conclusion was sent back to the session, so there is no diagnosis yet",
@@ -10576,7 +10574,6 @@
           "conclusion_refuted": "the conclusion stands",
           "conclusion_rejected": "the conclusion stands",
           "diagnosis_confidence": "the conclusion was sent back to the session, so there is no diagnosis yet",
-          "investigation_turn": "an empty conclusion does not use up a turn",
           "root_cause": "the conclusion was sent back to the session, so there is no diagnosis yet"
         },
         "terminal": false
@@ -11198,10 +11195,6 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "input.get('target_file_path', '') == ''",
-              "transition": "run_create"
-            },
-            {
               "condition": "result.file_found == true",
               "transition": "read_target"
             },
@@ -11210,6 +11203,11 @@
               "transition": "run_create"
             }
           ]
+        },
+        "on_failed": {
+          "to": "compile_report_failure",
+          "because": "no file was named: create needs a path too, and the report says so",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {

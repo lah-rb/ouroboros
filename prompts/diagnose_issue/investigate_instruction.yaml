@@ -15,12 +15,16 @@ content: |
        "target_symbol": "<Class.method or function>",
        "root_cause": "<the defect, and why it produces the observed failure>",
        "change_spec": "<what to change, concretely>",
-       "kind": "<code_fix | module_fix | enhancement>",
+       "kind": "<code_fix | module_fix | enhancement | new_file>",
        "module_statement": "<kind module_fix ONLY: the literal module-level line(s), exactly as they should appear in the file — else empty>",
        "module_operation": "<only to take out a TOP-LEVEL line: remove | replace — else leave it out>",
        "related_symbols": ["file.py:co_dependent_symbol"],
        "recommended_flow": "<file_ops | project_ops | retest>",
        "test_guidance": "<optional for any flow: the steps a player takes to reach the behavior — commands typed into the running program>"}
+
+  A new_file is a file the program needs and does not have: "target_file"
+  is the path it gets and change_spec says what it holds. Every other kind
+  changes a file that is there.
 
   A module_fix is a missing or wrong MODULE-LEVEL line (an import, a
   shebang) — the fix is applied by splicing "module_statement" into the

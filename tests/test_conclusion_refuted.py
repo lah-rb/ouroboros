@@ -218,14 +218,13 @@ async def test_a_conclusion_the_file_supports_or_cannot_judge_is_accepted(fields
 
 @pytest.mark.asyncio
 async def test_a_symbol_a_resolved_trace_showed_is_not_looked_up_again():
-    fx = MockEffects(inference_responses=[_conclusion()])  # no files at all
+    fx = _effects(_conclusion(target_symbol="GameEngine._shown"))
 
     out = await action_conclude_diagnosis(
-        _step(fx, traced_symbols=["engine.py:GameEngine._handle_combat_command"])
+        _step(fx, traced_symbols=["engine.py:GameEngine._shown"])
     )
 
     assert out.result.get("concluded") is True
-    assert fx.calls_to("read_file") == []
 
 
 @pytest.mark.asyncio
@@ -238,6 +237,50 @@ async def test_a_fix_on_a_file_that_does_not_exist_is_re_asked():
     assert "dispatcher.py" in _injections(out)
     assert out.context_updates["unresolved_symbols"] == ["dispatcher.py"]
     assert out.context_updates["conclusion_refuted"] == ["dispatcher.py"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("symbol", ["", "dispatch", "the end of the file"])
+@pytest.mark.parametrize("kind", ["fix", "code_fix", "enhancement", "module_fix", ""])
+async def test_only_a_new_file_may_be_one_that_does_not_exist(kind, symbol):
+    """An edit of a file that is not there became its creation, out of a
+    sentence about code nobody wrote (operator, 2027-01-01)."""
+    named = {"target_file": "dispatcher.py", "target_symbol": symbol}
+
+    out = await action_conclude_diagnosis(
+        _step(_effects(_conclusion(**named, kind=kind)))
+    )
+    assert out.result.get("conclusion_refuted") is True
+    assert "`dispatcher.py` does not exist" in _injections(out)
+    assert "`new_file`" in _injections(out)
+
+    made = _effects(_conclusion(**named, kind="new_file"))
+    out = await action_conclude_diagnosis(_step(made))
+    assert out.result.get("concluded") is True
+    assert out.context_updates["target_file"] == "dispatcher.py"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"target_file": "gone.py", "recommended_flow": "retest"},
+        {"target_file": "gone.py", "recommended_flow": "project_ops"},
+        {"target_file": "", "target_symbol": ""},
+        {"target_file": "unknown", "target_symbol": ""},
+    ],
+    ids=["edits nothing", "sets the environment up", "none named", "a placeholder"],
+)
+async def test_a_target_no_edit_will_open_is_not_looked_for(fields):
+    out = await action_conclude_diagnosis(_step(_effects(_conclusion(**fields))))
+    assert out.result.get("concluded") is True
+
+
+def test_the_investigation_offers_a_new_file_as_a_kind():
+    from agent.loader import load_prompt_text
+
+    said = load_prompt_text("diagnose_issue/investigate_instruction")
+    assert '"kind": "<code_fix | module_fix | enhancement | new_file>"' in said
 
 
 @pytest.mark.parametrize(
@@ -815,14 +858,13 @@ def test_the_flow_carries_the_split_end_to_end():
     rules = conclude["resolver"]["rules"]
     where = {
         key: next(i for i, r in enumerate(rules) if key in r["condition"])
-        for key in ("conclusion_rejected", "conclusion_refuted", "payload_incomplete")
+        for key in ("conclusion_rejected", "conclusion_refuted")
     }
     assert rules[where["conclusion_rejected"]]["transition"] == "end_session_failure"
     # A re-ask is a lap: it returns through the budget gate, not straight to
     # the menu, so the session's one engine guard bounds it.
     assert rules[where["conclusion_refuted"]]["transition"] == "check_budget"
     assert where["conclusion_rejected"] < where["conclusion_refuted"]
-    assert where["conclusion_refuted"] < where["payload_incomplete"]
     assert {"conclusion_refuted", "unresolved_symbols"} <= reads(conclude)
     for key in (
         "conclusion_refuted",

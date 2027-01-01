@@ -104,11 +104,7 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
     target = step_input.params.get("target", "")
 
     if not target:
-        return StepOutput(
-            result={"file_found": False},
-            observations="No target file path provided.",
-            context_updates={},
-        )
+        return StepOutput.failed("contract", "no target file was named")
 
     # Use effects interface if available
     if step_input.effects is not None:

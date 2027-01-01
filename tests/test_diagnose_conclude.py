@@ -62,7 +62,7 @@ async def test_conclude_preserves_related_symbols():
         "}\n"
         "```"
     )
-    effects = MockEffects(inference_responses=[fenced])
+    effects = MockEffects(inference_responses=[fenced], files={"loader.py": ""})
     step_input = _step_input(
         effects,
         diagnosis_session_id="sess1",
@@ -99,7 +99,7 @@ async def test_conclude_drops_primary_and_dedupes_related():
         "}\n"
         "```"
     )
-    effects = MockEffects(inference_responses=[fenced])
+    effects = MockEffects(inference_responses=[fenced], files={"engine.py": ""})
     step_input = _step_input(
         effects, diagnosis_session_id="s", investigation_turn=1, traced_symbols=[]
     )
@@ -127,7 +127,7 @@ async def test_conclude_publishes_module_fix_declaration_verbatim():
         "}\n"
         "```"
     )
-    effects = MockEffects(inference_responses=[fenced])
+    effects = MockEffects(inference_responses=[fenced], files={"parser.py": ""})
     step_input = _step_input(
         effects, diagnosis_session_id="s", investigation_turn=2, traced_symbols=[]
     )
@@ -141,7 +141,7 @@ async def test_conclude_publishes_module_fix_declaration_verbatim():
 @pytest.mark.asyncio
 async def test_conclude_module_statement_defaults_empty():
     fenced = '```json\n{"target_file": "x.py", "kind": "fix"}\n```'
-    effects = MockEffects(inference_responses=[fenced])
+    effects = MockEffects(inference_responses=[fenced], files=_FILES)
     step_input = _step_input(
         effects, diagnosis_session_id="s", investigation_turn=1, traced_symbols=[]
     )
@@ -260,7 +260,7 @@ async def test_conclude_clears_stale_expected_error_on_redigagnose():
 
 @pytest.mark.asyncio
 async def test_inline_conclude_payload_is_recorded_without_a_second_inference():
-    effects = MockEffects()
+    effects = MockEffects(files={"src/game.py": ""})
     out = await action_conclude_diagnosis(
         _step_input(
             effects,
@@ -284,28 +284,6 @@ async def test_inline_conclude_payload_is_recorded_without_a_second_inference():
     # diagnosis. A second inference here is the second vocabulary reborn.
     calls = [c for c in effects.calls if c.method == "session_inference"]
     assert not calls, "inline payload must not trigger a conclude inference"
-
-
-@pytest.mark.asyncio
-async def test_bare_conclude_choice_bounces_back_with_a_correction():
-    """{"choice": "conclude"} with no fields is not a conclusion — the old
-    pipeline recorded it as a junk diagnosis and downstream edited an
-    arbitrary file. Now it names the missing keys IN the session and routes
-    back to the (uncapped) menu."""
-    effects = MockEffects()
-    out = await action_conclude_diagnosis(
-        _step_input(
-            effects,
-            diagnosis_session_id="s1",
-            investigation_turn=2,
-            investigation_response='{"choice": "conclude"}',
-        )
-    )
-    assert out.result.get("payload_incomplete") is True
-    inj = (out.context_updates or {}).get("session_injections") or []
-    assert inj and "conclude" in inj[0], "correction must be queued in-session"
-    calls = [c for c in effects.calls if c.method == "session_inference"]
-    assert not calls
 
 
 @pytest.mark.asyncio
@@ -340,13 +318,9 @@ def test_flow_pins_one_shape_and_the_crash_guard():
     assert "investigation_response" in steps["investigate"].get("publishes", [])
     # conclude declares it readable (the context FILTER lesson, 6ac6a78)
     assert "investigation_response" in reads(steps["conclude"])
-    # incomplete payload routes back to the menu
+    # no conclusion goes back to the menu outside the budget
     rules = steps["conclude"]["resolver"]["rules"]
-    assert any(
-        "payload_incomplete" in r.get("condition", "")
-        and r.get("transition") == "investigate"
-        for r in rules
-    )
+    assert "investigate" not in {r["transition"] for r in rules}
     # The budget is an engine-crash guard, not a judgment cap: resolved at 54
     # and 55 laps in test_diagnose_trace_gate::test_the_crash_guard_counts_corrections.
 
@@ -384,7 +358,7 @@ async def test_a_conclusion_with_no_fields_ends_the_round_failed(effects):
         assert "Session 6c958fd8 not found" in reason
 
 
-def _conclude_route(effects) -> tuple[str, list[str]]:
+def _conclude_route(effects, answer: str = "") -> tuple[str, list[str]]:
     """diagnose_issue's real conclude step and its failure path; the success
     path (systemic_scan onward) ends the probe as "diagnosed"."""
     import asyncio
@@ -421,7 +395,7 @@ def _conclude_route(effects) -> tuple[str, list[str]]:
                 "investigation_turn": 7,
                 "traced_symbols": [],
                 "unresolved_symbols": [],
-                "investigation_response": "",
+                "investigation_response": answer,
             },
             action_registry=build_action_registry(),
             effects=effects,
@@ -434,13 +408,32 @@ def test_an_empty_conclusion_takes_the_failure_path():
     assert _conclude_route(_SessionGone(files=_FILES))[0] == "failed"
 
 
+_FULL = (
+    '```json\n{"target_file": "src/x.py", "target_symbol": "f", '
+    '"root_cause": "r", "change_spec": "c", "kind": "code_fix", '
+    '"recommended_flow": "file_ops"}\n```'
+)
+
+
 def test_a_conclusion_with_a_target_still_goes_on():
-    effects = MockEffects(
-        files=_FILES,
-        inference_responses=[
-            '```json\n{"target_file": "src/x.py", "target_symbol": "f", '
-            '"root_cause": "r", "change_spec": "c", "kind": "code_fix", '
-            '"recommended_flow": "file_ops"}\n```'
-        ],
-    )
+    effects = MockEffects(files=_FILES, inference_responses=[_FULL])
     assert _conclude_route(effects)[0] == "diagnosed"
+
+
+@pytest.mark.parametrize(
+    "bare", ['{"choice": "conclude"}', '{"choice": "conclude", "target_file": ""}']
+)
+@pytest.mark.parametrize(
+    "reply, ends", [(_FULL, "diagnosed"), ("", "failed"), ("I am done.", "failed")]
+)
+def test_a_conclude_without_a_diagnosis_is_asked_for_every_field_once(
+    bare, reply, ends
+):
+    """It used to be corrected in the menu, as often as it came, outside the
+    session's budget."""
+    effects = MockEffects(files=_FILES, inference_responses=[reply])
+    status, steps = _conclude_route(effects, bare)
+    assert status == ends
+    assert steps.count("conclude") == 1
+    (asked,) = effects.calls_to("session_inference")
+    assert "produce the diagnosis" in asked.args["prompt"]

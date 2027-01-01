@@ -91,12 +91,14 @@ file_ops: #FlowDefinition & {
 			params: {
 				target: {$ref: "input.target_file_path"}
 			}
+			on_failed: {
+				to:      "compile_report_failure"
+				because: "no file was named: create needs a path too, and the report says so"
+				cause:   "failure"
+			}
 			resolver: {
 				type: "rule"
 				rules: [
-					// Empty target → always create (the create flow will
-					// infer the path from the directive or fail gracefully)
-					{condition: "input.get('target_file_path', '') == ''", transition: "run_create"},
 					{condition: "result.file_found == true", transition: "read_target"},
 					{condition: "true", transition: "run_create"},
 				]
