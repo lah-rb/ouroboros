@@ -45,9 +45,9 @@ measured. The code refuses the same operations on every hybrid either way.
     `llama_cpp_backend.py:445-449`; box: `:482-487`).
 - **Since 2026-12-31 the swap is on in every live Qwen 3.8 config that thinks** (this section is the state of
   2026-12-04), and the 27B's heads are padded to one length (`formats/qwen38.yaml`, `head_filler`), so reason 3 below is
-  gone there: a later turn at another level takes the stale-body splice of section 3. Whether the LEVEL follows it on a
-  GDN model is not measured: `stale_body_probe.py --config qwen3.8-27b-cuda-tensor` asks. Flash-Next (`qwen4exp`) copies
-  whole sequences only, and its sessions keep their first head.
+  gone there: a later turn at another level takes the stale-body splice of section 3. **The level does not follow it on
+  this model: section 9, measured that night.** Flash-Next (`qwen4exp`) copies whole sequences only, and its sessions
+  keep their first head.
 - **Three more reasons hold on both lines, so "no resident cache" is not the only bar:**
   1. Every qwen3.8 config runs `thinking: "on"` or `"off"`, which serves one point to every request
      (`llmvp/formats/effort.py:17-23`; `qwen3.8-27b.yaml:116-117`).
@@ -354,3 +354,104 @@ to the experiment's. Item 2, on the cards from that series (Inkling 2 Mini, the 
 - **Swap without the drafter.** With the band pinned the rig holds 124,928 cells with 1 GiB free on both cards after
   two-seat use (1,052 / 1,223 MiB; 125,440 dips to 993). At 124,928: the same gates with the same results, both
   24-turn cost arms passing (effort 100 at about 72 tok/s), a 21-minute soak with no error.
+
+## 9. Qwen 3.8 27B: the padded heads, and whether the level follows a splice (2026-12-31, the rig)
+
+Config `qwen3.8-27b-cuda-tensor` (UD-IQ4_XS, tensor split, bundle `plain-b13358`) at `2dbb482c`, the target alone (no server, no
+drafter), greedy. Records: `~/tmp/effort_checks_20261231/`. The operator had expected it to hold: "I expect the padded heads to work
+on qwen since the method was initially developed and tested on this model. This is likely just an implementation miss."
+
+**What holds.**
+1. The padding works as built: heads of one length, no visible harm in a small test.
+2. A head put under a session's body (the stale-body splice, what the server does) does NOT carry this model's level.
+3. Reading the history again under the new head does, by construction. It is exact and costs about 20 s at the median session.
+
+### The padding
+
+Token counts as planned: 38 fillers for medium and for thinking-off, 12 for the brief head. `head_padding_arms.py`, four short prompts:
+
+| arm | KL | first choice the same | positions parted | tags whole | own log-probability, nats a token |
+|---|---|---|---|---|---|
+| medium + 38 (`max_filler`) | 0.0097 | 98.1 % | 5 of 339 | 4 of 4 | -0.004 |
+| brief + 12 (`low_filler`) | 0.0065 | 97.4 % | 5 of 236 | 4 of 4 | -0.014 |
+| thinking-off + 38 (`off_fillers`) | 0.0054 | 95.4 % | 2 of 50 | 4 of 4 | -0.016 |
+
+- **The floor was not zero but 0.0002, 0.0003 and 0.00002**, printed to four places. It reads the same prompt cut into two decodes and
+  then the same continuation: the arithmetic of one prompt boundary, which these cards nearly repeat bit for bit. On Kimi, where
+  the rule "within twice the floor" was written, it was 0.001 to 0.003. The arm does what it says; **the rule was wrong for a
+  machine that repeats itself**, and no change to a prompt could pass it here.
+- **A scale that exists on both sides: positions whose first choice changes along a greedy text.** Another chunking of the same
+  prompt (`noise_B` below) changes 5 of 1,152 (0.4 %); the fillers 12 of 625 (1.9 %); changing the level itself, 10 against 100, 64
+  of 768 (8.3 %). So the fillers do more than arithmetic noise and about a quarter of what a level does. (Other prompts, so a scale and not a
+  test.)
+- **Verdict:** no reason found to expect harm. Every sum is right, no tag broke, no filler was written, and the KL is that of
+  Kimi's 68 fillers (0.0046), which the operator accepted. It is not proof: four prompts of 53 to 93 tokens, greedy, no long session.
+- Reasoning lengths moved both ways (39 to 35, 46 to 40, 13 to 35, 95 to 59 tokens, four unchanged).
+
+### The level under a splice
+
+`stale_body_probe.py --config`, three asks, bodies of 408 and 3,027 tokens. The ways: **old_A** the session left alone under its old
+head; **exact_B** head and history read again under the new one, the reference; **noise_B** the same in chunks of 96, the noise;
+**check_AA** the splice's two copies with the OLD head put back, the assembly's own cost; **stale_body** the splice, new head over the
+old body's cells and recurrent state; **llama_splice** the new head's cells AND recurrent state over the old body's cells, so the
+recurrent layers have forgotten the conversation (the server never does this).
+
+Median |difference| in logits from exact_B, and first choices changed, of 384 positions a pair:
+
+| way | 10 to 100 | 100 to 10 | 10 to 50 |
+|---|---|---|---|
+| noise_B | 0.29 / 0 | 0.23 / 2 | 0.21 / 3 |
+| old_A (nothing changed) | 2.20 / 36 | 3.98 / 28 | 2.77 / 14 |
+| check_AA | 2.21 / 37 | 3.94 / 28 | 2.78 / 14 |
+| **stale_body** | **1.76 / 25** | **3.99 / 25** | **1.67 / 10** |
+| llama_splice | 2.38 / 15 | 2.43 / 12 | 2.35 / 22 |
+
+- **How the reply opens.** At 100 this model starts "We need answer ...", at 10 "Let me work through ..." or "The user is asking ...".
+  Between 10 and 100 stale_body opened the OLD way in 12 of 12, llama_splice the new way in 12 of 12. (10 to 50 mostly opens alike;
+  where it does not, stale_body went one each way.)
+- **How long it writes.** One ask of the three separates the levels (the lamp's decay). Whole replies in tokens, cap 1,500, at 408 / 3,027:
+
+| swap | old_A | exact_B | stale_body |
+|---|---|---|---|
+| 10 to 100 | 288 / 314 | 1,500+ / 1,500+ | 730 / 1,500+ |
+| 100 to 10 | 1,500+ / 1,500+ | 288 / 314 | 1,500+ / 1,500+ |
+| 10 to 50 | 288 / 314 | 842 / 1,453 | 268 / 305 |
+
+- So four of the six stayed at the old level, one went part of the way, one followed. On the other two asks the lengths do not rank the
+  levels at all, exact_B included.
+- **Why, as far as it shows.** 48 of the 64 layers are recurrent, and their state is the old head's. llama_splice changes that state and the
+  opening changes with it; stale_body changes the attention cells alone and it does not. The same as Kimi K3.1 (KIMI_LEVELS.md §3); Inkling's
+  recurrent part is a short convolution that forgets its head, and there the level took (section 3).
+- **Read the medians, not the maxima.** check_AA, with no head changed, is 0.6 to 4.4 from old_A at most in 16 cases, and 11.9 and 8.5 in
+  two. Its replies open as old_A's: the assembly is sound.
+- The probe's "reasoning tokens" are empty here (it looks for a channel's closing token, which this family does not declare): the lengths
+  are whole replies. Three asks, greedy, one body text: weak on sizes, clear on direction.
+
+### What was measured before, and on which model
+
+Nothing of this kind on the 27B is on record. What is:
+- **2026-10-11, Qwen3.5-0.8B, CPU** (`dev/caching/HYBRID.md` §6): heads PADDED to 416 tokens on the same architecture (qwen35). Installing one at turn 0
+  was right, a mid-session splice (llama.cpp's own) "silently wrong", a replay right, at 49, 392 and 1,176 tokens of history. Its
+  conclusion: "Never splice a recurrent seat." This is likely what the operator remembers; the method it found good is the replay.
+- **2026-12-04, Qwen3.8-27B** (HEAD_SWAP.md §5): which head under which gate thinks. Whole prompts, no session, no splice.
+- **2026-12-15, Qwen3.5-0.8B, CPU** (section 3): the stale-body splice, bodies of 74 to 3,526 tokens. It carried a CODEWORD, which attention reads out of the head. The
+  level line there was made up, and moved the logits by 1.0 in all, so it could not tell the ways apart. Section 3 said then that a level "is a disposition, and part of it
+  could live in the recurrent state". It does.
+- **2026-12-15 to 17, Inkling 2 Mini** (sections 3, 6 to 8): the level took, and the splice was merged on that model's evidence.
+
+### What the server does, and what a replay costs
+
+- A later turn at another level takes the splice. Only when the drafter's last step left rejected rows waiting is the seat cleared and the history read again,
+  which is exact (`reasoning_head_replays`). On Inkling that was 7 of 46 changes and 3 of 33 (sections 6 and 7); on this model it is not counted. So the drafter
+  does not make the level right, it makes it right now and then.
+- **The read speed of this config**, from the stored arm's log (`tier_20261220-225153`, calls that read 4,000 tokens or more): about 1,200 tokens a second.
+
+| one re-read before a session's last turn | sessions | history, median / p90 / most | seconds, median / p90 / most |
+|---|---|---|---|
+| play test, then its verdict | 425 | 25,600 / 84,300 / 231,700 | 21 / 70 / 193 |
+| diagnosis, then its conclusion (some are escalations) | 202 | 25,400 / 60,100 / 94,900 | 21 / 50 / 79 |
+
+- For the whole arm: 3.7 hours on play-test sessions that lasted 11.5, and 1.5 on diagnoses that lasted 8.6. (That arm thought at the top level on
+  every turn; sessions whose routine turns are brief will be shorter, and so will their histories.)
+- A session pays once a CHANGE of sentence, not once a turn: 10, 10, 75 is one. A turn at 0 changes nothing.
+- A replay takes a head of any length, so with it the padding serves nothing.
