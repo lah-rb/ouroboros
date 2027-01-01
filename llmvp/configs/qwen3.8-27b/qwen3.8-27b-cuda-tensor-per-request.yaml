@@ -29,5 +29,18 @@ model:
   reasoning_head_swap: true
   default_effort: 100  # what the base's policy "on" serves; here only a request that names no effort gets it
 
+generation:
+  # A REPLY LIMIT, FOR THIS MEASUREMENT ONLY. The two seats share one pool of 262,144 cells, and a stream reserves
+  # all its reply may write: with no limit the first stream holds the whole pool and the second waits, so two play
+  # tests at once ran one after the other (the admission replays of 2026-12-31 gained nothing from their second
+  # seat). 85,000 tokens and a prompt fit twice.
+  max_tokens_default: 85000
+  below_window:
+    protects: >-
+      Two replayed play tests at a time on the rig's two seats, for the guidance replay's 174 runs.
+    costs: >-
+      Nothing the stored arm shows: none of its 17,630 replies reached 85,000 tokens. A reply that did would be cut,
+      and its run would carry the cut in its record; the arms themselves are served without this limit.
+
 knowledge:
   tokens_bin: "./data/qwen3.8-27b-cuda-tensor-per-request.tokens.bin"
