@@ -102,7 +102,7 @@ def test_without_a_limit_the_first_call_holds_the_whole_pool():
     assert first > 200_000 and second is None
 
 
-def test_the_parallel_config_is_the_tensor_one_but_for_its_seats_and_limit():
+def test_the_parallel_config_is_the_tensor_one_but_for_its_seats_limit_and_scheme():
     cfg, base = _config(PARALLEL), _config("qwen3.8-27b-cuda-tensor")
     ours, theirs = cfg.model_dump(), base.model_dump()
     differ = {
@@ -120,11 +120,15 @@ def test_the_parallel_config_is_the_tensor_one_but_for_its_seats_and_limit():
     }
     assert differ == {
         ("model", "name"),
+        ("model", "speculative_scheme"),
         ("generation", "max_tokens_default"),
         ("generation", "below_window"),
         ("resources", "max_concurrent_requests"),
     }
     assert "never" in cfg.generation.below_window.costs  # an arm for the ladder
+    # A block for each number of streams its seats can have writing (measured 2027-01-01).
+    assert len(cfg.model.speculative_scheme) == cfg.resources.max_concurrent_requests
+    assert max(cfg.model.speculative_scheme) <= cfg.model.speculative_n_max
 
 
 def test_the_macs_gpt_oss_pool_holds_four_whole_windows():
