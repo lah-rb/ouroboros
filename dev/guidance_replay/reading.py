@@ -1,0 +1,267 @@
+"""The blind reading pack of a replay, and the count of the answers.
+
+A reader is shown a goal and one session's transcript and says whether the session got
+to the behaviour. Nothing in the pack names an arm. It has two parts, each with one run
+of every case: a reader who is given items of one part only never sees both runs of a
+case.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from collections import Counter
+from collections.abc import Callable, Sequence
+from enum import Enum
+from pathlib import Path
+
+from dev.content_brief.judge_pack import checked_paths, sign_test, wilson
+from dev.content_brief.routes import RouteError
+from dev.guidance_replay.replay import Arm, Job, ReplayError, Store, _write
+from dev.guidance_replay.stored import Verdict
+
+
+class Reached(str, Enum):
+    YES = "yes"
+    PARTLY = "partly"
+    NO = "no"
+
+
+class Why(str, Enum):
+    """Why a session did not get there, or only partly."""
+
+    WRONG_ROUTE = "wrong_route"
+    STRAYED = "strayed"
+    STOPPED = "stopped_early"
+    PROGRAM = "program_in_the_way"
+
+
+README = """\
+# Did the session get there?
+
+Each file in `part1/items` and `part2/items` has the goal of a play test and the
+transcript of one session with the program. Read it and answer one question: did this
+session get to the behaviour the goal speaks of?
+
+Write `verdicts/<id>.json` for every item you are given:
+
+    {"id": "q001", "reached": "yes", "line": "...", "why": ""}
+
+- `reached`: `yes` when the session brought the program to the situation and did the
+  thing, so that the transcript shows how the program behaves there. Whether the program
+  then behaved RIGHT is another matter: a session that shows the fault is a `yes`.
+  `partly` when it showed a part of what the goal asks for. `no` when the transcript
+  does not show it.
+- `line`: the line of the transcript that shows it, copied exactly; for a `no`, the line
+  where the session went another way, or its last line.
+- `why`: empty for a `yes`. Otherwise one of `wrong_route` (it followed steps that could
+  not lead there), `strayed` (it did other things), `stopped_early` (it was on the way
+  and ended), `program_in_the_way` (the program itself kept it from going on).
+
+Judge the transcript only. Do not run anything and do not look at other items to decide
+one.
+"""
+
+ITEM = """\
+# {id}
+
+## The goal
+{kind}
+
+{goal}
+
+## The transcript
+
+{fence}
+{transcript}
+{fence}
+"""
+
+KINDS = {
+    True: "A review reported this as a DEFECT. The session was to do what the report "
+    "speaks of, and so show whether the defect is still there.",
+    False: "The program is to have this. The session was to try it out.",
+}
+
+
+def _hide(transcript: str, workspace: Path) -> str:
+    """The transcript with the run's own directory under a name all runs share."""
+    names = [str(workspace)]
+    if workspace.is_relative_to(Path.home()):
+        names.append(f"~/{workspace.relative_to(Path.home())}")
+    for name in names:
+        transcript = transcript.replace(name, "/project")
+    return transcript.replace(workspace.name, "project")
+
+
+def write_pack(store: Store, pack: Path, key: Path, seed: int) -> str:
+    """Write an item for both runs of every case that has both and a transcript."""
+    try:
+        pack, key = checked_paths(pack, key)
+    except RouteError as e:
+        raise ReplayError(str(e)) from e
+    rng = random.Random(seed)
+    parts: list[list[tuple[Job, dict]]] = [[], []]
+    left_out = {}
+    for case in store.cases():
+        pair = [(job, store.result(job)) for job in (Job(case, a) for a in Arm)]
+        if any(result is None for _, result in pair):
+            left_out[case.name] = "a run is missing"
+            continue
+        if any(not result["transcript"] for _, result in pair):
+            left_out[case.name] = "a run has no transcript"
+            continue
+        for part, one in zip(parts, rng.sample(pair, 2)):
+            part.append(one)
+    if not parts[0]:
+        raise ReplayError("no case has both of its runs")
+    (pack / "verdicts").mkdir(parents=True)
+    (pack / "README.md").write_text(README)
+    entries = []
+    for number, part in enumerate(parts, 1):
+        rng.shuffle(part)
+        folder = pack / f"part{number}" / "items"
+        folder.mkdir(parents=True)
+        for job, result in part:
+            item_id = f"q{len(entries) + 1:03}"
+            text = _hide(result["transcript"], Path(result["workspace"]))
+            fence = "`" * 6
+            while fence in text:
+                fence += "`"
+            body = ITEM.format(
+                id=item_id,
+                kind=KINDS[job.case.defect],
+                goal=job.case.goal,
+                fence=fence,
+                transcript=text.strip("\n"),
+            )
+            (folder / f"{item_id}.md").write_text(body)
+            entries.append(
+                {
+                    "id": item_id,
+                    "item": str(folder / f"{item_id}.md"),
+                    "case": job.case.name,
+                    "arm": job.arm.value,
+                    "verdict": result["verdict"],
+                    "known_not_arrived": job.case.known_not_arrived,
+                    "use": job.case.use,
+                }
+            )
+    _write(key, {"seed": seed, "items": entries, "left_out": left_out})
+    lines = [f"{len(entries)} items of {len(parts[0])} cases, in two parts"]
+    lines += [f"left out: {case}: {why}" for case, why in left_out.items()]
+    return "\n".join(lines)
+
+
+# ── tally ─────────────────────────────────────────────────────────────
+
+
+def _answer(directory: Path, entry: dict) -> dict:
+    path = directory / f"{entry['id']}.json"
+    try:
+        said = json.loads(path.read_text())
+    except FileNotFoundError as e:
+        raise ReplayError(f"{path.name} is missing") from e
+    except json.JSONDecodeError as e:
+        raise ReplayError(f"{path.name} is not JSON: {e}") from e
+    if not isinstance(said, dict) or said.get("id") != entry["id"]:
+        raise ReplayError(f"{path.name} does not answer {entry['id']}")
+    try:
+        reached = Reached(said.get("reached"))
+        why = None if reached is Reached.YES else Why(said.get("why"))
+    except ValueError as e:
+        raise ReplayError(f"{path.name}: {e}") from e
+    shown = " ".join(Path(entry["item"]).read_text().split())
+    line = " ".join(str(said.get("line", "")).split())
+    return {
+        **entry,
+        "reached": reached,
+        "why": why,
+        "quoted": bool(line) and line in shown,
+    }
+
+
+def _share(count: int, whole: int) -> str:
+    low, high = wilson(count, whole)
+    return f"{count} of {whole} ({count / whole:.0%}; 95 % {low:.0%} to {high:.0%})"
+
+
+def _by_arm(answers: Sequence[dict]) -> list[str]:
+    """One line for each thing counted, the arms side by side."""
+    of = {arm: [a for a in answers if a["arm"] == arm.value] for arm in Arm}
+    rows: list[tuple[str, Callable[[dict], bool]]] = [
+        ("arrived (higher is better)", lambda a: a["reached"] is Reached.YES),
+        ("arrived partly", lambda a: a["reached"] is Reached.PARTLY),
+        (
+            "passed, by the flow (higher is better)",
+            lambda a: a["verdict"] == Verdict.PASSED.value,
+        ),
+        (
+            "a check refused a pass (lower is better)",
+            lambda a: a["verdict"] == Verdict.REFUSED.value,
+        ),
+    ]
+    rows += [
+        (
+            f"not there, or partly: {why.value} (lower is better)",
+            lambda a, why=why: a["why"] is why,
+        )
+        for why in Why
+    ]
+    lines = [f"{'':50}{'guided':40}unguided"]
+    for name, test in rows:
+        shares = [_share(sum(map(test, got)), len(got)) for got in of.values()]
+        lines.append(f"{name:50}{shares[0]:40}{shares[1]}")
+    return lines
+
+
+def _paired(answers: Sequence[dict]) -> list[str]:
+    """Each case's two runs together; a partly counts as not arrived."""
+    arrived = {(a["case"], a["arm"]): a["reached"] is Reached.YES for a in answers}
+    pairs = Counter(
+        tuple(arrived[case, arm.value] for arm in Arm)
+        for case in {a["case"] for a in answers}
+    )
+    whole = pairs.total()
+    only_guided, only_unguided = pairs[True, False], pairs[False, True]
+    return [
+        f"both arrived        {pairs[True, True]} of {whole}",
+        f"only the guided     {only_guided} of {whole}",
+        f"only the unguided   {only_unguided} of {whole}",
+        f"neither             {pairs[False, False]} of {whole}",
+        "guided against unguided, exact sign test over the "
+        f"{only_guided + only_unguided} cases that differ: "
+        f"p = {sign_test(only_guided, only_unguided):.3f}",
+    ]
+
+
+def tally(key_path: Path, directory: Path) -> str:
+    """The count of every answer; raises on one that is missing or not an answer."""
+    if not key_path.is_file():
+        raise ReplayError(f"{key_path} is not a file")
+    key = json.loads(key_path.read_text())
+    answers = [_answer(directory, entry) for entry in key["items"]]
+    groups: list[tuple[str, Callable[[dict], bool]]] = [
+        ("ALL CASES", lambda a: True),
+        (
+            "CASES WHOSE STORED TEST DID NOT ARRIVE (chosen for that: their shares say "
+            "nothing of re-tests at large)",
+            lambda a: a["known_not_arrived"],
+        ),
+        ("THE OTHER CASES, drawn at random", lambda a: not a["known_not_arrived"]),
+        ("FIRST USES of a guidance", lambda a: a["use"] == 1),
+        ("LATER USES of a guidance", lambda a: a["use"] > 1),
+    ]
+    blocks = []
+    for name, test in groups:
+        got = [a for a in answers if test(a)]
+        if got:
+            blocks.append("\n".join([name, *_by_arm(got), "", *_paired(got)]))
+    unquoted = [a["id"] for a in answers if not a["quoted"]]
+    if unquoted:
+        blocks.append(
+            f"{len(unquoted)} answers quote a line their item does not have: "
+            + ", ".join(unquoted)
+        )
+    blocks += [f"left out: {case}: {why}" for case, why in key["left_out"].items()]
+    return "\n\n".join(blocks)

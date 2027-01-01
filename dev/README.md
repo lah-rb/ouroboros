@@ -110,6 +110,9 @@ at `48e9cafb`).
 - **Served checks of the seam work** — `seam_checks/` (`checks.py plan | run | show`): the real controller run from a
   fresh mission and from copies of a stored run's states, several at once, and set beside a baseline
   (`flow_contract/PLAN.md` section 4).
+- **Guidance replay** — `guidance_replay/` (`replay.py plan | run | show | pack | tally`): stored play tests that
+  carried a diagnosis's test guidance, run again with it and without it from the program as it stood, and a blind
+  reading pack on whether the session got to the behaviour.
 - **Field-level flow contract** — `flow_contract/` (`python -m dev.flow_contract`): which mission fields every
   step reads and writes, and the plan and open questions for declaring them (`PLAN.md`, `QUESTIONS.md`).
 - `second_opinion_denials.py` — reflip denials for the gemma second-opinion pass.

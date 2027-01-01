@@ -1,0 +1,21 @@
+{
+ "what": "Stored play tests that carried guidance and did not get to the behaviour they were sent to. One reader's reading of the evaluations of the failed tests, not blind (dev/flow_contract/GOAL_MARKS.md on branch rulings-audit, 2026-12-31).",
+ "tests": [
+  ["20261215T162631-d18b5c", 73],
+  ["20261215T183136-3786ea", 20],
+  ["20261219T205132-03daf1", 65],
+  ["20261219T205132-03daf1", 67],
+  ["20261219T205132-03daf1", 77],
+  ["20261220T002629-39dc9b", 1],
+  ["20261220T002629-39dc9b", 46],
+  ["20261221T080529-c8e712", 76],
+  ["20261221T080529-c8e712", 79],
+  ["20261222T064133-d46b12", 3],
+  ["20261223T032621-8ff422", 36],
+  ["20261223T185142-bba8ab", 1],
+  ["20261223T223047-55f222", 5],
+  ["20261228T050637-f35c68", 19],
+  ["20261228T050637-f35c68", 57],
+  ["20261231T134138-ec210a", 15]
+ ]
+}
