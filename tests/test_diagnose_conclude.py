@@ -18,6 +18,7 @@ import pytest
 from agent.actions.diagnosis_session_actions import action_conclude_diagnosis
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from tests.conftest import reads
 
 # The conclude step now checks a `fix` against its file (FIX_LIST tier_20260924
 # §20.2): the targets these fixtures name must exist, with their symbols.
@@ -338,7 +339,7 @@ def test_flow_pins_one_shape_and_the_crash_guard():
     # investigate publishes the full response for conclude to consume
     assert "investigation_response" in steps["investigate"].get("publishes", [])
     # conclude declares it readable (the context FILTER lesson, 6ac6a78)
-    assert "investigation_response" in steps["conclude"]["context"]["optional"]
+    assert "investigation_response" in reads(steps["conclude"])
     # incomplete payload routes back to the menu
     rules = steps["conclude"]["resolver"]["rules"]
     assert any(
@@ -413,11 +414,14 @@ def _conclude_route(effects) -> tuple[str, list[str]]:
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=entered_with(flow, "diagnosis_session_id", "investigation_turn"),
+            flow_def=entered_with(flow, *(flow.steps["conclude"].context.required)),
             inputs={
                 "goal_id": "",
                 "diagnosis_session_id": "s1",
                 "investigation_turn": 7,
+                "traced_symbols": [],
+                "unresolved_symbols": [],
+                "investigation_response": "",
             },
             action_registry=build_action_registry(),
             effects=effects,

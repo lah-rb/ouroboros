@@ -1402,9 +1402,10 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     "reason": what,
                     "work_units": round_chars,
                 }
-                return StepOutput(
+                return StepOutput.failed(
+                    "action",
+                    f"translate failed {key}: {what}",
                     result=summary,
-                    observations=f"translate failed {key}: {what}",
                     context_updates={"translate_summary": summary},
                 )
 

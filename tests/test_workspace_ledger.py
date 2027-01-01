@@ -107,6 +107,7 @@ async def test_the_decide_step_books_provision():
     accumulator = {
         "mission": m,
         "inference_response": json.dumps({"task_complete": False, "feedback": "x"}),
+        "validation_results": [],
         "setup_results": [{"name": "pip install torch", "passed": True}],
     }
     si = _build_step_input(

@@ -69,7 +69,6 @@ add_symbol: #FlowDefinition & {
 			description: "Synthesize current_symbol from target_symbol for envelope"
 			context: {
 				required: ["target_symbol"]
-				optional: ["target_kind"]
 			}
 			resolver: {
 				type: "rule"
@@ -84,12 +83,13 @@ add_symbol: #FlowDefinition & {
 		generate_new_symbol: #StepDefinition & {
 			action:      "inference"
 			description: "Generate the body of a new symbol matching the change_spec"
-			context: optional: [
-				"file_content", "file_path", "symbol_table",
-				"target_symbol", "change_spec", "flow_directive",
-				"file_context", "mode", "validation_errors",
-				"file_outline_block", "current_symbol",
-			]
+			context: {
+				required: ["file_content", "file_path", "symbol_table", "target_symbol", "flow_directive", "current_symbol"]
+				optional: [
+					"change_spec",
+					"file_context", "mode", "validation_errors",
+				]
+			}
 			turn: #Turn & {
 				// HIGH: code-gen: new symbol body — dev/REASONING_DEPTH_POLICY_2026-08-16.md
 				config: effort: 75
@@ -154,7 +154,10 @@ add_symbol: #FlowDefinition & {
 			// from disk (reread_after_module_fix).
 			// needed_imports: import lines the reply put above the symbol,
 			// taken off it; file_ops hands them to the module-frame editor.
-			publishes: ["files_changed", "edit_summary", "needed_imports", "edit_failure"]
+			publishes: ["files_changed", "edit_summary", "needed_imports"]
+			may_publish: {
+				edit_failure: "the symbol was inserted"
+			}
 		}
 
 		// ── Terminal reporting ───────────────────────────────────
@@ -172,6 +175,9 @@ add_symbol: #FlowDefinition & {
 
 		failed: #StepDefinition & _templates.edit_failed & {
 			description: "Inference failed to produce a symbol body"
+			// Reached too when no symbol was named, before any turn.
+			_requires: []
+			_may_have: ["inference_error", "inference_truncated", "inference_tokens_generated"]
 		}
 	}
 

@@ -123,6 +123,7 @@ def _dispatch(fx, **inputs):
             flow_def=region,
             inputs={
                 "mission_id": "m",
+                "working_directory": "",
                 "goal_id": "g",
                 "target_file_path": "engine.py",
                 "flow_directive": "Fix F821 Undefined name `random` in engine.py",

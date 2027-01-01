@@ -65,7 +65,7 @@ classify: #FlowDefinition & {
 		open_router_session: #StepDefinition & {
 			action:      "open_router_session"
 			description: "Open the read-only exploration session, seeded with the task"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			// Stated in the seed so the model knows its budget.
 			params: tool_budget: _classify_budget
 			resolver: {
@@ -88,8 +88,7 @@ classify: #FlowDefinition & {
 			action:      "inference"
 			description: "Scout the workspace: run a command, read a file, or conclude"
 			context: {
-				required: ["router_session_id"]
-				optional: ["router_turn"]
+				required: ["router_session_id", "router_turn"]
 			}
 			turn: #Turn & {
 				// LOW: workspace-scout menu pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md
@@ -146,8 +145,7 @@ classify: #FlowDefinition & {
 			action:      "router_run"
 			description: "Run the scout command; inject exit code + output into the session"
 			context: {
-				required: ["router_session_id"]
-				optional: ["router_choice_arg", "router_turn", "router_corrections"]
+				required: ["router_session_id", "router_choice_arg", "router_turn", "router_corrections"]
 			}
 			resolver: {
 				type: "rule"
@@ -155,15 +153,17 @@ classify: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["router_turn", "router_corrections"]
+			may_publish: {
+				router_corrections: "the action was accepted"
+				router_turn:        "a refused action does not use up a turn"
+			}
 		}
 
 		do_read: #StepDefinition & {
 			action:      "router_read"
 			description: "Read the named file; inject a bounded view into the session"
 			context: {
-				required: ["router_session_id"]
-				optional: ["router_choice_arg", "router_turn", "router_corrections"]
+				required: ["router_session_id", "router_choice_arg", "router_turn", "router_corrections"]
 			}
 			resolver: {
 				type: "rule"
@@ -171,7 +171,10 @@ classify: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["router_turn", "router_corrections"]
+			may_publish: {
+				router_corrections: "the action was accepted"
+				router_turn:        "a refused action does not use up a turn"
+			}
 		}
 
 		// Every lap — an action or a correction — passes this one gate.

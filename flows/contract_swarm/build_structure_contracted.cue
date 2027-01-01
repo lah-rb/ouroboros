@@ -65,8 +65,7 @@ build_structure_contracted: #FlowDefinition & {
 			action:      "inference"
 			description: "Generate every file in one completion, implementing the authored contracts"
 			context: {
-				required: ["mission"]
-				optional: ["contract_set"]
+				required: ["mission", "contract_set"]
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: the one-shot that decides seam quality — dev/REASONING_DEPTH_POLICY_2026-08-16.md

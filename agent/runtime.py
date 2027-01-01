@@ -26,6 +26,8 @@ from agent.errors import (
     MaxStepsExceeded,
     MissingContextError,
     MissingInputError,
+    MissingOutputError,
+    StepFailedError,
     UndeclaredInputError,
     UndeclaredOutputError,
 )
@@ -42,6 +44,8 @@ from agent.trace import (
     trace_enabled,
 )
 from agent.models import (
+    FAILED_STATUS,
+    Failure,
     FlowDefinition,
     FlowExecution,
     FlowMeta,
@@ -508,6 +512,19 @@ async def execute_flow(
                     list(step_output.context_updates.keys()),
                 )
 
+            if step_output.failure is None:
+                missing = [
+                    key
+                    for key in step_def.publishes
+                    if (step_output.context_updates or {}).get(key) is None
+                ]
+                if missing:
+                    raise MissingOutputError(
+                        flow=flow_def.flow, step=step_name, keys=missing
+                    )
+            else:
+                step_output.result["failed"] = True
+
             # Check for terminal step
             if step_def.terminal:
                 await _step_end(
@@ -623,6 +640,12 @@ async def execute_flow(
                         },
                     )
                 except ResolverError as e:
+                    if step_output.failure is not None:
+                        raise StepFailedError(
+                            flow=flow_def.flow,
+                            step=step_name,
+                            cause=step_output.failure.message,
+                        ) from e
                     raise FlowRuntimeError(
                         f"Resolver failed for step {step_name!r}: {e}"
                     ) from e
@@ -867,7 +890,8 @@ async def _execute_subflow_action(
                 )
             )
         return StepOutput(
-            result={"status": "failed", "error": str(e)},
+            result={"status": FAILED_STATUS, "error": str(e)},
+            failure=Failure(kind="action", message=str(e) or type(e).__name__),
             observations=f"Sub-flow {target_flow_name} failed: {e}",
             context_updates=(
                 {SUBFLOW_ERROR: str(e) or type(e).__name__}
@@ -891,7 +915,7 @@ async def _execute_subflow_action(
 
     # Extract published context keys from sub-flow result
     context_updates: dict[str, Any] = {}
-    for key in step_def.publishes:
+    for key in (*step_def.publishes, *step_def.may_publish):
         if key == SUBFLOW_ERROR:
             # It ran to its end: an earlier run's error must not stand.
             context_updates[key] = ""
@@ -900,8 +924,12 @@ async def _execute_subflow_action(
         elif key in sub_result.result:
             context_updates[key] = sub_result.result[key]
 
+    failure = None
+    if sub_result.status == FAILED_STATUS:
+        failure = Failure(kind="action", message=f"{target_flow_name} ended failed")
     return StepOutput(
         result={"status": sub_result.status, **sub_result.result},
+        failure=failure,
         observations=f"Sub-flow {target_flow_name}: {sub_result.status} "
         f"({len(sub_result.steps_executed)} steps)",
         context_updates=context_updates,
@@ -2328,7 +2356,7 @@ def _validate_inputs(flow_def: FlowDefinition, inputs: dict[str, Any]) -> None:
         MissingInputError: If any required input is missing.
         UndeclaredInputError: If it is handed one it does not declare.
     """
-    missing = [key for key in flow_def.input.required if key not in inputs]
+    missing = [key for key in flow_def.input.required if inputs.get(key) is None]
     if missing:
         raise MissingInputError(flow=flow_def.flow, keys=missing, there=list(inputs))
     undeclared = flow_def.input.undeclared(inputs)
@@ -2376,7 +2404,7 @@ def _build_step_input(
     held = {k: accumulator[k] for k in step_def.context_keys() if k in accumulator}
 
     # Validate required context keys
-    missing = [key for key in step_def.context.required if key not in accumulator]
+    missing = [key for key in step_def.context.required if accumulator.get(key) is None]
     if missing:
         raise MissingContextError(
             flow=flow_def.flow, step=step_name, keys=missing, there=list(accumulator)

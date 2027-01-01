@@ -106,7 +106,9 @@ plan_research: #FlowDefinition & {
 					{condition: "true", transition: "complete"},
 				]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "there is no research plan to make goals of"
+			}
 		}
 
 		complete: #StepDefinition & {

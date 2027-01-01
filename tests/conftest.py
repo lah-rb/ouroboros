@@ -129,6 +129,17 @@ def load_compiled_flow(name: str) -> FlowDefinition:
     return FlowDefinition.model_validate(_compiled_flows()[name])
 
 
+def reads(step: dict) -> set[str]:
+    """The context keys a compiled step lists, required or optional."""
+    context = step.get("context") or {}
+    return {*(context.get("required") or []), *(context.get("optional") or [])}
+
+
+def gives(step: dict) -> set[str]:
+    """The context keys a compiled step returns, always or not."""
+    return {*(step.get("publishes") or []), *(step.get("may_publish") or {})}
+
+
 def entered_with(flow: FlowDefinition, *held: str) -> FlowDefinition:
     """``flow`` for a test that enters it in its middle: what an earlier step
     would have left in the context is handed in as inputs, so they are
@@ -1132,6 +1143,7 @@ def dispatch_module_fix(fx, **inputs):
                 "goal_id": "g",
                 "target_file_path": "util.py",
                 "flow_directive": "Fix the quality issue in util.py",
+                "working_directory": "",
                 **inputs,
             },
             action_registry=build_action_registry(),

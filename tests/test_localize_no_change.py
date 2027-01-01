@@ -157,6 +157,7 @@ def _file_ops(fx, goal, **inputs):
             flow_def=FlowDefinition.model_validate({**fo, "steps": steps}),
             inputs={
                 "mission_id": "m",
+                "working_directory": "",
                 "goal_id": goal.id,
                 "target_file_path": FILE,
                 "flow_directive": "Decide: fix it, or make NO change.",

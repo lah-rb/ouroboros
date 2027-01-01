@@ -198,7 +198,7 @@ async def test_fig_batch_books_done_and_failed():
     assert out.result == {
         "status": "success",
         "done": 1,
-        "failed": 0,
+        "papers_failed": 0,
         "partial": 0,
         "described": 2,  # figures the tool described (its per-paper `figs`)
     }

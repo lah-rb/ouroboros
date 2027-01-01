@@ -86,7 +86,6 @@ ingest_workspace: #FlowDefinition & {
 		build_repomap: #StepDefinition & {
 			action:      "build_and_query_repomap"
 			description: "Build AST-based dependency map of the existing code"
-			context: optional: ["target_file_path"]
 			params: {
 				root:             "."
 				include_patterns: ["*.py", "*.js", "*.ts", "*.rs", "*.yaml", "*.yml", "*.sh"]
@@ -104,8 +103,7 @@ ingest_workspace: #FlowDefinition & {
 		extract_architecture: #StepDefinition & {
 			action: "inference"
 			context: {
-				required: ["mission"]
-				optional: ["project_manifest", "repo_map_formatted"]
+				required: ["mission", "project_manifest", "repo_map_formatted"]
 			}
 			prompt_template: {
 				template: "design_and_plan/extract_architecture"
@@ -177,11 +175,13 @@ ingest_workspace: #FlowDefinition & {
 					{condition: "true", transition: "handoff"},
 				]
 			}
-			publishes: ["research_summary"]
+			may_publish: {
+				research_summary: "the search found nothing"
+			}
 		}
 
 		save_research: #StepDefinition & _templates.push_note & {
-			context: optional: ["mission", "research_summary"]
+			context: required: ["mission", "research_summary"]
 			params: {
 				category:    "codebase_observation"
 				content_key: "research_summary"

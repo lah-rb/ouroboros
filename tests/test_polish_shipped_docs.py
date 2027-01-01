@@ -214,6 +214,7 @@ def _triage_accumulator(shipped_docs: dict) -> dict:
         ],
         "experience_summary": "I guessed at commands.",
         "shipped_docs": shipped_docs,
+        "project_manifest": {},
     }
 
 

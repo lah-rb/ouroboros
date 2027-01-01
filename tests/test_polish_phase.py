@@ -613,6 +613,8 @@ def _accumulator(**extra) -> dict:
             {"question": "What confused you?", "answer": _ANSWER}
         ],
         "experience_summary": _REFLECTION,
+        "project_manifest": {},
+        "shipped_docs": {},
         **extra,
     }
 
@@ -756,7 +758,7 @@ async def test_the_brief_and_the_questions_go_to_different_places():
     out = await action_split_consumer_brief(
         _step({"inference_response": _AUTHORED, "shipped_docs": {}})
     )
-    assert out.result == {"ok": True, "has_questions": True}
+    assert out.result == {"has_questions": True}
     charter = out.context_updates["consumer_charter"]
     questions = out.context_updates["questionnaire"]
     assert charter.startswith("You bought a lighthouse game. Type `help`.\n")
@@ -770,7 +772,7 @@ async def test_a_brief_without_an_orientation_spends_the_entry():
 
     raw = "---QUESTIONNAIRE---\n1. Anything?\n---END QUESTIONNAIRE---\n"
     out = await action_split_consumer_brief(_step({"inference_response": raw}))
-    assert out.result == {"ok": False}
+    assert out.failure is not None
     assert out.context_updates == {"consumer_charter": "", "questionnaire": ""}
 
 

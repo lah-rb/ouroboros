@@ -8,6 +8,13 @@ return path the walk can tell apart, each with the keys that path always
 returns, those it may return, and the expressions it could not read
 (``opaque``). Loose where it must be: `may` can only be too wide where a
 branch is infeasible, and `must` too narrow.
+
+A key is returned when its value is there: ``None`` is an absent key
+(agent/runtime.py holds a step to that). The walk knows a value that may be
+None from a literal, a ``.get`` without a default, an ``X | None`` annotation or
+record field, and from the tests the code makes on it. What the runtime
+guarantees rules branches out: the effects are there, and so is a context key
+the step lists as required.
 """
 
 from __future__ import annotations
@@ -19,9 +26,12 @@ import importlib
 import inspect
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable
+from types import NoneType
+from typing import Any, Callable, get_args
 
-AGENT_DIR = Path(__file__).resolve().parents[2] / "agent"
+from agent.persistence.models import ArchitectureState, MissionState
+
+AGENT_DIR = Path(__file__).resolve().parent
 _MAX_DEPTH = 9
 _MAX_ALTERNATIVES = 60
 
@@ -34,6 +44,21 @@ class _Unknown:
 
 
 UNKNOWN = _Unknown()
+
+
+@dataclass(frozen=True)
+class Known:
+    """What is known of a value the walk does not track: that it may be None
+    (``there`` False), that it is not, or that it is also true. ``record``: the
+    class of a record of the mission, whose fields say which may be None."""
+
+    there: bool
+    true: bool = False
+    record: Any = None
+
+
+NULLABLE = Known(False)
+THERE = Known(True)
 
 
 @dataclass(frozen=True)
@@ -50,8 +75,9 @@ class Keys:
         values = {k: v for k, v in self.values if k != key}
         if sure and _is_constant(value):
             values[key] = value
+        here = sure and value is not None and not _may_be_none(value)
         return Keys(
-            self.must | {key} if sure else self.must,
+            self.must | {key} if here else self.must - {key},
             self.may | {key},
             self.opaque,
             tuple(sorted(values.items())),
@@ -96,10 +122,16 @@ class Output:
     where: str
     updates: Keys = field(default_factory=Keys)
     result: Keys = field(default_factory=Keys)
+    failed: bool = False  # it states a ``failure``
+
+    @property
+    def cleared(self) -> frozenset[str]:
+        """Keys it returns as None: an earlier value does not survive it."""
+        return frozenset(k for k, v in self.updates.values if v is None)
 
 
 @dataclass(frozen=True)
-class Outputs:
+class OneReturn:
     """A StepOutput that is one of several."""
 
     each: tuple[Output, ...]
@@ -142,12 +174,36 @@ class Partial:
 
 
 @dataclass(frozen=True)
-class StepParams:
-    """The action's ``step_input``: its params, and the keys the step lists
-    (``step_input.publishes(key)``); None when no step is given."""
+class StepGiven:
+    """The action's ``step_input``: its params, the keys the step lists
+    (``step_input.publishes(key)``; None when no step is given), and the context
+    keys it requires."""
 
     params: Keys
     listed: frozenset[str] | None = None
+    required: frozenset[str] = frozenset()
+    context: frozenset[str] | None = None  # every context key the step lists
+
+
+@dataclass(frozen=True)
+class ContextKeys:
+    """``step_input.context``."""
+
+    required: frozenset[str]
+
+    def get(self, key: Any) -> Any:
+        if key not in self.required:
+            return NULLABLE
+        record = _RECORDS.get(key)
+        return Known(True, record is not None, record)
+
+
+#: The context keys that hold a record of the mission, never an empty one.
+_RECORDS = {"mission": MissionState, "architecture": ArchitectureState}
+
+
+def _may_be_none(value: Any) -> bool:
+    return isinstance(value, Known) and not value.there
 
 
 def _is_constant(value: Any) -> bool:
@@ -159,22 +215,24 @@ def _join(a: Any, b: Any) -> Any:
         return a
     if isinstance(a, Keys) and isinstance(b, Keys):
         return a.joined(b)
-    if isinstance(a, Outputs) and isinstance(b, Outputs):
+    if isinstance(a, OneReturn) and isinstance(b, OneReturn):
         return _outputs(a.each + b.each)
     # `out = None` before the branch that fills it.
     for x, y in ((a, b), (b, a)):
-        if x is None and isinstance(y, (Outputs, Keys)):
+        if x is None and isinstance(y, (OneReturn, Keys)):
             return y
+    if a is None or b is None or _may_be_none(a) or _may_be_none(b):
+        return NULLABLE
     if isinstance(a, Items) and isinstance(b, Items) and len(a.each) == len(b.each):
         return Items(tuple(_join(x, y) for x, y in zip(a.each, b.each)))
     return UNKNOWN
 
 
-def _outputs(each: tuple[Output, ...]) -> Outputs:
+def _outputs(each: tuple[Output, ...]) -> OneReturn:
     unique = tuple(dict.fromkeys(each))
     if len(unique) > _MAX_ALTERNATIVES:
         raise RecursionError("too many return paths to tell apart")
-    return Outputs(unique)
+    return OneReturn(unique)
 
 
 def _join_env(a: dict | None, b: dict | None) -> dict | None:
@@ -215,7 +273,7 @@ def _in_agent(fn: Any) -> bool:
     return path.is_absolute() and path.is_relative_to(AGENT_DIR)
 
 
-class _Walk:
+class _ReturnWalk:
     """One function body. ``env`` maps local names to abstract values."""
 
     def __init__(self, fn: Any, node: Any, trail: tuple, seen: dict):
@@ -224,6 +282,8 @@ class _Walk:
         self.trail = trail
         self.seen = seen
         self.returns: list[tuple[Any, dict]] = []
+        # For each open loop, where its breaks and its continues leave from.
+        self.loops: list[tuple[list[dict], list[dict]]] = []
         self.file = Path(fn.__code__.co_filename)
 
     # ── names ────────────────────────────────────────────────────────
@@ -244,7 +304,8 @@ class _Walk:
     def _abstract(value: Any) -> Any:
         """A live Python object as an abstract value."""
         if _is_constant(value) or isinstance(
-            value, (Keys, Outputs, Items, OneOf, Local, Live, Partial, StepParams)
+            value,
+            (Keys, OneReturn, Items, OneOf, Local, Live, Partial, StepGiven, Known),
         ):
             return value
         if isinstance(value, dict):
@@ -367,16 +428,20 @@ class _Walk:
         return Keys(opaque=frozenset({f"{self.file.name}: {ast.unparse(expr)[:90]}"}))
 
     def _listed(self, test: ast.expr, env: dict) -> Any:
-        """``step_input.publishes("key")``: whether the step lists the key;
-        None when ``test`` is not that."""
+        """``step_input.publishes("key")`` or ``declares("key")``: whether the
+        step lists the key; None when ``test`` is neither."""
         if not (
             isinstance(test, ast.Call)
             and isinstance(test.func, ast.Attribute)
-            and test.func.attr == "publishes"
+            and test.func.attr in ("publishes", "declares")
         ):
             return None
         step, key = self.value(test.func.value, env), self.value(test.args[0], env)
-        if not isinstance(step, StepParams) or step.listed is None:
+        if test.func.attr == "declares":
+            if not isinstance(step, StepGiven) or step.context is None:
+                return None
+            return key in step.context if isinstance(key, str) else None
+        if not isinstance(step, StepGiven) or step.listed is None:
             return None
         return key in step.listed if isinstance(key, str) else step.listed
 
@@ -385,7 +450,10 @@ class _Walk:
         decided = listed if isinstance(listed, bool) else self._decided(expr.test, env)
         if decided is not None:
             return self.value(expr.body if decided else expr.orelse, env)
-        return _join(self.value(expr.body, env), self.value(expr.orelse, env))
+        return _join(
+            self.value(expr.body, self._assumed(expr.test, True, env)),
+            self.value(expr.orelse, self._assumed(expr.test, False, env)),
+        )
 
     def _x_BoolOp(self, expr, env):
         values = [self.value(v, env) for v in expr.values]
@@ -396,6 +464,10 @@ class _Walk:
                 values = values[1:]
             if _is_constant(values[0]) and values[0]:
                 return values[0]
+            # Every operand but the last is taken only when it is true.
+            values = [THERE if _may_be_none(v) else v for v in values[:-1]] + [
+                values[-1]
+            ]
         out = values[0]
         for v in values[1:]:
             out = _join(out, v)
@@ -415,6 +487,9 @@ class _Walk:
     def _x_Subscript(self, expr, env):
         base = self.value(expr.value, env)
         index = self.value(expr.slice, env)
+        if isinstance(base, ContextKeys):
+            held = base.get(index)
+            return held if held.there else THERE  # a missing one raises
         if isinstance(base, Items) and isinstance(index, int):
             if -len(base.each) <= index < len(base.each):
                 return base.each[index]
@@ -422,12 +497,18 @@ class _Walk:
 
     def _x_Attribute(self, expr, env):
         base = self.value(expr.value, env)
-        if isinstance(base, Outputs) and expr.attr in ("context_updates", "result"):
+        if isinstance(base, OneReturn) and expr.attr in ("context_updates", "result"):
             attr = "updates" if expr.attr == "context_updates" else "result"
             each = [getattr(o, attr) for o in base.each]
             return functools.reduce(Keys.joined, each)
-        if isinstance(base, StepParams):
+        if isinstance(base, StepGiven):
+            if expr.attr == "context":
+                return ContextKeys(base.required)
+            if expr.attr == "effects":
+                return Known(True, True)
             return base.params if expr.attr == "params" else UNKNOWN
+        if isinstance(base, Known) and base.record is not None:
+            return _field(base.record, expr.attr)
         return self._abstract(self._live(expr, env))
 
     def _x_Call(self, expr, env):
@@ -435,6 +516,10 @@ class _Walk:
         kwargs = {k.arg: k.value for k in expr.keywords if k.arg}
         if isinstance(func, ast.Name) and func.id == "StepOutput":
             return self._step_output(expr, kwargs, env)
+        if ast.unparse(func) == "StepOutput.failed":
+            return self._step_output(
+                expr, {**kwargs, "failure": ast.Constant("a failure")}, env
+            )
         if isinstance(func, ast.Name) and func.id == "dict":
             keys = self._keys(expr.args[0], env) if expr.args else Keys()
             for k in expr.keywords:
@@ -468,7 +553,7 @@ class _Walk:
             return self.value(expr.args[0], env)
         return self._call(target, expr, env)
 
-    def _step_output(self, expr, kwargs, env) -> Outputs:
+    def _step_output(self, expr, kwargs, env) -> OneReturn:
         def part(name: str) -> Keys:
             return self._keys(kwargs[name], env) if name in kwargs else Keys()
 
@@ -477,12 +562,19 @@ class _Walk:
         for k in expr.keywords:
             if k.arg is None:
                 updates = updates.hidden(f"{self.file.name}: **{ast.unparse(k.value)}")
-        return Outputs((Output(f"{self.file.name}:{expr.lineno}", updates, result),))
+        where = f"{self.file.name}:{expr.lineno}"
+        why = self.value(kwargs.get("failure"), env)
+        each = []
+        if why is None or _may_be_none(why):
+            each.append(Output(where, updates, result))
+        if why is not None:
+            each.append(Output(where, updates, result, failed=True))
+        return OneReturn(tuple(each))
 
     def _method(self, expr, func, kwargs, env) -> tuple[bool, Any]:
         """A method of a tracked value: (handled, its value)."""
         base = self.value(func.value, env)
-        if isinstance(base, Outputs) and func.attr == "model_copy":
+        if isinstance(base, OneReturn) and func.attr == "model_copy":
             update = kwargs.get("update")
             changed = {}
             if isinstance(update, ast.Dict):
@@ -500,6 +592,13 @@ class _Walk:
             return True, _outputs(each)
         if isinstance(base, str) and func.attr in ("strip", "lower") and not expr.args:
             return True, getattr(base, func.attr)()
+        if func.attr == "get" and expr.args and not isinstance(base, Keys):
+            # A dict the walk does not track, or the step's context.
+            key = self.value(expr.args[0], env)
+            held = base.get(key) if isinstance(base, ContextKeys) else NULLABLE
+            if held.there or not expr.args[1:]:
+                return True, held
+            return True, _join(THERE, self.value(expr.args[1], env))
         if not isinstance(base, Keys):
             return False, UNKNOWN
         if func.attr == "copy":
@@ -546,9 +645,12 @@ class _Walk:
         tracked = [
             v
             for v in bound.values()
-            if isinstance(v, (Keys, Outputs, Items, Local, Partial, StepParams))
+            if isinstance(
+                v, (Keys, OneReturn, Items, Local, Partial, StepGiven, ContextKeys)
+            )
         ]
         source = ast.unparse(node)
+        unread = NULLABLE if _returns_none(node) else UNKNOWN
         if not (
             tracked
             or isinstance(target, Local)
@@ -556,23 +658,23 @@ class _Walk:
             or "return {" in source
             or "dict[" in source
         ):
-            return UNKNOWN
+            return unread
         if len(self.trail) >= _MAX_DEPTH or node in self.trail:
-            return UNKNOWN
+            return unread
         memo = (fn.__code__, node.lineno, repr(sorted(bound.items(), key=str)))
         if isinstance(target, Local) or memo not in self.seen:
-            walk = _Walk(fn, node, self.trail + (node,), self.seen)
+            walk = _ReturnWalk(fn, node, self.trail + (node,), self.seen)
             walk.run({**closure, **bound})
             self.seen[memo] = walk.returns
         returns = self.seen[memo]
         if not returns:
-            return UNKNOWN
+            return unread
         value, after = returns[0]
         for v, e in returns[1:]:
             value, after = _join(value, v), _join_env(after, e)
         # A dict handed over is the caller's own: keep what the callee added.
         for param, arg in given.items():
-            if isinstance(bound[param], (Keys, Outputs)) and param in after:
+            if isinstance(bound[param], (Keys, OneReturn)) and param in after:
                 self._mutate(arg, after[param], env)
         if isinstance(target, Local):
             for name in env.keys() & after.keys() - bound.keys():
@@ -663,7 +765,7 @@ class _Walk:
                 )
         elif isinstance(target, ast.Attribute):
             base = self.value(target.value, env)
-            if isinstance(base, Outputs) and isinstance(value, Keys):
+            if isinstance(base, OneReturn) and isinstance(value, Keys):
                 part = {"context_updates": "updates", "result": "result"}.get(
                     target.attr
                 )
@@ -704,38 +806,79 @@ class _Walk:
         return env
 
     def _decided(self, test: ast.expr, env: dict) -> bool | None:
-        """``name == "literal"``, or ``name`` alone, where the local name holds
-        a known string (a mode the step's params chose), and a flag among the
-        params; None when it is not decided."""
-        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
-            return (
-                False
-                if any(self._decided(v, env) is False for v in test.values)
-                else None
-            )
-        if isinstance(test, ast.Name) and isinstance(env.get(test.id), str):
-            return bool(env[test.id])
-        if isinstance(test, ast.Call):
+        """Whether ``test`` is true, where what is known decides it: a string or
+        a flag the step's params chose, a value the runtime guarantees."""
+        if isinstance(test, ast.BoolOp):
+            stop = isinstance(test.op, ast.Or)
+            each = [self._decided(v, env) for v in test.values]
+            if stop in each:
+                return stop
+            return None if None in each else not stop
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            held = self._decided(test.operand, env)
+            return None if held is None else not held
+        if isinstance(test, (ast.Name, ast.Attribute, ast.Call)):
             held = self.value(test, env)
-            return held if isinstance(held, bool) else None
-        if not (
-            isinstance(test, ast.Compare)
-            and isinstance(test.left, ast.Name)
-            and isinstance(env.get(test.left.id), str)
-            and isinstance(test.ops[0], (ast.Eq, ast.NotEq))
-            and isinstance(test.comparators[0], ast.Constant)
-        ):
+            if isinstance(held, Known):
+                return True if held.true else None
+            if isinstance(test, ast.Name) and isinstance(held, (str, bool, type(None))):
+                return bool(held)
+            return (
+                held if isinstance(held, bool) and isinstance(test, ast.Call) else None
+            )
+        if not isinstance(test, ast.Compare) or len(test.ops) != 1:
             return None
-        same = env[test.left.id] == test.comparators[0].value
-        return same if isinstance(test.ops[0], ast.Eq) else not same
+        op, other = test.ops[0], test.comparators[0]
+        if not isinstance(other, ast.Constant):
+            return None
+        held = self.value(test.left, env)
+        if other.value is None and isinstance(op, (ast.Is, ast.IsNot)):
+            if held is None:
+                return isinstance(op, ast.Is)
+            if isinstance(held, Known) and held.there:
+                return isinstance(op, ast.IsNot)
+            return None
+        if (
+            isinstance(test.left, ast.Name)
+            and isinstance(held, str)
+            and isinstance(op, (ast.Eq, ast.NotEq))
+        ):
+            return (held == other.value) is isinstance(op, ast.Eq)
+        return None
+
+    def _assumed(self, test: ast.expr, holds: bool, env: dict) -> dict:
+        """``env`` where ``test`` came out as ``holds``: a name tested for a
+        value has one."""
+        env = dict(env)
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self._assumed(test.operand, not holds, env)
+        if isinstance(test, ast.BoolOp):
+            if holds is isinstance(test.op, ast.And):
+                for v in test.values:
+                    env = self._assumed(v, holds, env)
+            return env
+        name, there = test, holds
+        if isinstance(test, ast.Compare) and len(test.ops) == 1:
+            other = test.comparators[0]
+            if not (isinstance(other, ast.Constant) and other.value is None):
+                return env
+            name = test.left
+            there = holds is isinstance(test.ops[0], ast.IsNot)
+        if isinstance(name, ast.NamedExpr):
+            name = name.target
+        if there and isinstance(name, ast.Name) and _may_be_none(env.get(name.id)):
+            env[name.id] = THERE
+        return env
 
     def _s_If(self, stmt, env):
         self.value(stmt.test, env)
-        decided = self._decided(stmt.test, env)
+        listed = self._listed(stmt.test, env)
+        decided = listed if isinstance(listed, bool) else self._decided(stmt.test, env)
         if decided is not None:
             return self.block(stmt.body if decided else stmt.orelse, env)
         return _join_env(
-            self.block(stmt.body, dict(env)), self.block(stmt.orelse, dict(env))
+            self.block(stmt.body, self._assumed(stmt.test, True, env)),
+            self.block(stmt.orelse, self._assumed(stmt.test, False, env)),
         )
 
     def _s_For(self, stmt, env):
@@ -748,21 +891,45 @@ class _Walk:
         )
         inner = dict(env)
         self._store(stmt.target, OneOf(source.each) if literal else UNKNOWN, inner)
-        after = self.block(stmt.body, inner)
-        if after is not None:  # a second turn sees what the first left
-            after = _join_env(after, self.block(stmt.body, dict(after)))
+        after, left = self._loop(stmt.body, inner)
         if not literal:
             after = _join_env(dict(env), after)
-        return self.block(stmt.orelse, after)
+        return _join_env(self.block(stmt.orelse, after), left)
+
+    def _loop(self, body: list[ast.stmt], env: dict) -> tuple[dict | None, dict | None]:
+        """The environment after the loop's turns (a second turn sees what the
+        first left), and the one a ``break`` leaves with."""
+        self.loops.append(([], []))
+        after = self._turn(body, env)
+        if after is not None:
+            after = _join_env(after, self._turn(body, dict(after)))
+        breaks, _ = self.loops.pop()
+        return after, functools.reduce(_join_env, breaks, None)
+
+    def _turn(self, body: list[ast.stmt], env: dict) -> dict | None:
+        after = self.block(body, env)
+        _, skips = self.loops[-1]
+        after = functools.reduce(_join_env, skips, after)
+        skips.clear()
+        return after
+
+    def _s_Break(self, stmt, env):
+        self.loops[-1][0].append(env)
+        return None
+
+    def _s_Continue(self, stmt, env):
+        self.loops[-1][1].append(env)
+        return None
 
     _s_AsyncFor = _s_For
 
     def _s_While(self, stmt, env):
         self.value(stmt.test, env)
-        after = self.block(stmt.body, dict(env))
-        if after is not None:
-            after = _join_env(after, self.block(stmt.body, dict(after)))
-        return self.block(stmt.orelse, _join_env(dict(env), after))
+        endless = isinstance(stmt.test, ast.Constant) and bool(stmt.test.value)
+        after, left = self._loop(stmt.body, self._assumed(stmt.test, True, env))
+        if endless:
+            return left
+        return _join_env(self.block(stmt.orelse, _join_env(dict(env), after)), left)
 
     def _s_With(self, stmt, env):
         for item in stmt.items:
@@ -810,28 +977,43 @@ def params_of(step_params: dict) -> Keys:
     return keys
 
 
+def _returns_none(node: Any) -> bool:
+    """Whether a function's annotation says it may return None."""
+    return node.returns is not None and "None" in ast.unparse(node.returns)
+
+
+def _field(record: Any, name: str) -> Any:
+    """A record's field: whether it may be None, by its annotation."""
+    spec = record.model_fields.get(name)
+    if spec is None:
+        return UNKNOWN
+    return NULLABLE if NoneType in get_args(spec.annotation) else THERE
+
+
 def action_outputs(
     fn: Callable,
     step_params: dict | None = None,
     listed: frozenset[str] | None = None,
+    required: frozenset[str] = frozenset(),
+    context: frozenset[str] | None = None,
 ) -> list[Output]:
-    """Every output ``fn`` (an action) can return on a step with these params
-    and these listed output keys;
-    one whose updates are opaque stands for a return the walk could not
-    follow. Without params, every read of one is unknown."""
+    """Every output ``fn`` (an action) can return on a step with these params,
+    these listed output keys and these required context keys; one whose updates
+    are opaque stands for a return the walk could not follow. Without params,
+    every read of one is unknown."""
     fn = inspect.unwrap(fn)
     node = _function_node(fn)
     params = [a.arg for a in node.args.args]
-    walk = _Walk(fn, node, (node,), {})
+    walk = _ReturnWalk(fn, node, (node,), {})
     given = (
         Keys(opaque=frozenset({"params"}))
         if step_params is None
         else params_of(step_params)
     )
-    walk.run({params[0]: StepParams(given, listed)})
+    walk.run({params[0]: StepGiven(given, listed, required, context)})
     found: list[Output] = []
     for value, _ in walk.returns:
-        if isinstance(value, Outputs):
+        if isinstance(value, OneReturn):
             found.extend(value.each)
         else:
             lost = Keys(opaque=frozenset({f"{walk.file.name}: return not followed"}))

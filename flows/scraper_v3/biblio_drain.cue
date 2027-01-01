@@ -72,7 +72,7 @@ biblio_drain: #FlowDefinition & {
 		done: #StepDefinition & {
 			action:      "noop"
 			description: "Biblio round complete"
-			context: optional: ["biblio_summary"]
+			context: required: ["biblio_summary"]
 			terminal: true
 			status:   "success"
 		}

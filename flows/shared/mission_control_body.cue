@@ -118,8 +118,8 @@ _mission_control: {
 			action:      "attach_directive_report"
 			description: "Attach returning flow's directive report to goal"
 			context: {
-				required: ["mission"]
-				optional: ["events", "last_result", "last_status", "last_goal_id"]
+				required: ["mission", "events"]
+				optional: ["last_result", "last_status", "last_goal_id"]
 			}
 			resolver: {
 				type: "rule"
@@ -205,7 +205,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["mission", "gate_failure_reason"]
+			publishes: ["mission"]
+			may_publish: {
+				gate_failure_reason: "every proposal was decided, so nothing holds the mission"
+			}
 		}
 
 		admission_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "goal admission"}
@@ -217,7 +220,7 @@ _mission_control: {
 		dispatch_planning: #StepDefinition & {
 			action:      "noop"
 			description: "No architecture or goals — dispatch design_and_plan"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			tail_call: {
 				flow: "design_and_plan"
 				input_map: {
@@ -232,7 +235,7 @@ _mission_control: {
 		dispatch_replan: #StepDefinition & {
 			action:      "noop"
 			description: "Pending directive — decompose against the existing codebase"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			tail_call: {
 				flow: "replan"
 				input_map: {
@@ -280,7 +283,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config", "gate_failure_reason"]
+			may_publish: {
+				dispatch_config: "no file is sent out: the sweep is done or blocked"
+				gate_failure_reason: "nothing holds the sweep up"
+			}
 		}
 
 		structural_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "the structural sweep"}
@@ -446,7 +452,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config", "gate_failure_reason"]
+			may_publish: {
+				dispatch_config: "no goal is sent out: the sweep is done, blocked or looks again"
+				gate_failure_reason: "nothing holds the sweep up"
+			}
 		}
 
 		functional_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "the functional sweep"}
@@ -462,8 +471,7 @@ _mission_control: {
 			action:      "inference"
 			description: "Model selects which file to fix based on diagnosis"
 			context: {
-				required: ["mission"]
-				optional: ["dispatch_config"]
+				required: ["mission", "dispatch_config"]
 			}
 			turn: #Turn & {
 				response_shape: "menu_single"
@@ -529,8 +537,7 @@ _mission_control: {
 			action:      "record_unresolved_fix_target"
 			description: "No fix target resolved — record it on the goal; the sweep re-diagnoses next cycle"
 			context: {
-				required: ["mission"]
-				optional: ["dispatch_config", "inference_error"]
+				required: ["mission", "dispatch_config", "inference_error"]
 			}
 			tail_call: {
 				flow: "mission_control"
@@ -538,7 +545,9 @@ _mission_control: {
 					mission_id: {$ref: "input.mission_id"}
 				}
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "nothing was changed on the mission"
+			}
 		}
 
 		apply_fix_target: #StepDefinition & {
@@ -582,7 +591,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["mission", "dispatch_config"]
+			may_publish: {
+				mission: "nothing was changed on the mission"
+				dispatch_config: "no warning is waiting"
+			}
 		}
 
 		dispatch_warning_diagnosis: #StepDefinition & {
@@ -707,7 +719,10 @@ _mission_control: {
 					{condition: "true", transition: "harvest_quality_findings"},
 				]
 			}
-			publishes: ["quality_results", "gate_failure_reason"]
+			may_publish: {
+				quality_results: "the gate had no terminal to run in"
+				gate_failure_reason: "the gate passed, or its findings say it"
+			}
 		}
 
 		quality_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "quality_gate"}
@@ -716,8 +731,7 @@ _mission_control: {
 			action:      "mark_quality_verified"
 			description: "Record that the quality gate passed"
 			context: {
-				required: ["mission"]
-				optional: ["quality_results"]
+				required: ["mission", "quality_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -762,7 +776,10 @@ _mission_control: {
 			// subflow_error: a gate that raised returns none of the others, and
 			// that must not read as a consumer who wanted nothing changed.
 			// terminal_output: the consumer's session, for the goals proposed from it.
-			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output", "subflow_error"]
+			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "subflow_error"]
+			may_publish: {
+				terminal_output: "no consumer used the product"
+			}
 		}
 
 		// Books the entry whether or not anything was found: a consumer who
@@ -773,8 +790,8 @@ _mission_control: {
 			action:      "harvest_polish_findings"
 			description: "Propose goals from the consumer's experience, or re-open theirs"
 			context: {
-				required: ["mission"]
-				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output", "subflow_error"]
+				required: ["mission", "subflow_error"]
+				optional: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure", "terminal_output"]
 			}
 			resolver: {
 				type: "rule"
@@ -809,7 +826,10 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["mission", "gate_failure_reason"]
+			may_publish: {
+				mission: "the findings were saved one by one, so the mission in hand is as before"
+				gate_failure_reason: "nothing holds the mission: the findings became goals, or none stood"
+			}
 		}
 
 		reopen_limit_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "quality_gate"}
@@ -828,7 +848,9 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			may_publish: {
+				dispatch_config: "no goal is sent out: the sweep is done or looks again"
+			}
 		}
 
 		// Test-suite gate (Phase B.5): run the repo's own suite deterministically
@@ -874,7 +896,13 @@ _mission_control: {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["mission", "env_failure_evidence", "env_expected_outcome", "env_affected_goal_ids", "env_common_cause_signature"]
+			publishes: ["mission"]
+			may_publish: {
+				env_affected_goal_ids: "the regressions do not share a cause in the environment"
+				env_common_cause_signature: "the regressions do not share a cause in the environment"
+				env_expected_outcome: "the regressions do not share a cause in the environment"
+				env_failure_evidence: "the regressions do not share a cause in the environment"
+			}
 		}
 
 		// Direct escalate dispatch for a common-cause failure (operator
@@ -898,15 +926,18 @@ _mission_control: {
 			}
 			// escalation_started: False when no session could open — the
 			// store step then re-arms the signature instead of storing.
-			publishes: ["escalation_summary", "escalation_started"]
+			publishes: ["escalation_started"]
+			may_publish: {
+				escalation_summary: "the escalation never started"
+			}
 		}
 
 		store_env_escalation: #StepDefinition & {
 			action:      "store_env_escalation_findings"
 			description: "Write the escalation's findings onto the affected goals"
 			context: {
-				required: ["mission"]
-				optional: ["escalation_summary", "env_affected_goal_ids", "escalation_started", "env_common_cause_signature"]
+				required: ["mission", "env_affected_goal_ids", "env_common_cause_signature"]
+				optional: ["escalation_summary", "escalation_started"]
 			}
 			resolver: {
 				type: "rule"
@@ -949,7 +980,10 @@ _mission_control: {
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission", "quality_results"]
+			context: {
+				required: ["mission"]
+				optional: ["quality_results"]
+			}
 			terminal: true
 			status:   "completed"
 		}

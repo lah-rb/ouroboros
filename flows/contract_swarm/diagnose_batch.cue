@@ -70,7 +70,7 @@ diagnose_batch: #FlowDefinition & {
 					{condition: "true", transition: "report_failed"},
 				]
 			}
-			publishes: ["directive_report", "mission"]
+			publishes: ["directive_report"]
 		}
 
 		report_success: #StepDefinition & _templates.return_success & {

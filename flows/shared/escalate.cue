@@ -84,7 +84,6 @@ escalate: #FlowDefinition & {
 			description: "Open the memoryful session; seed = failure evidence + expected outcome"
 			context: {
 				required: []
-				optional: ["escalation_corrections", "escalation_turn"]
 			}
 			params: {
 				force_consult: {$ref: "input.force_consult", default: false}
@@ -108,9 +107,10 @@ escalate: #FlowDefinition & {
 				// escalation that never ran (FIX_LIST tier_20260924 §11.1).
 				"escalation_started",
 				"escalation_turn", "escalation_corrections",
-				// The forced-consult question (only set when force_consult).
-				"escalation_choice_arg",
 			]
+			may_publish: {
+				escalation_choice_arg: "no consult is forced, so the model picks the first action"
+			}
 		}
 
 		// One compound menu per turn: pick a tool or conclude. The runtime
@@ -125,8 +125,7 @@ escalate: #FlowDefinition & {
 			action:      "inference"
 			description: "Pick one action: read a file, run a command, propose a fix, research, consult, or conclude"
 			context: {
-				required: ["escalation_session_id"]
-				optional: ["escalation_turn"]
+				required: ["escalation_session_id", "escalation_turn"]
 			}
 			turn: #Turn & {
 				response_shape: "menu_compound"
@@ -286,11 +285,7 @@ escalate: #FlowDefinition & {
 			action:      "escalation_read"
 			description: "Read the named file; inject a bounded view"
 			context: {
-				required: ["escalation_session_id"]
-				optional: [
-					"escalation_choice_arg", "escalation_turn",
-					"escalation_corrections",
-				]
+				required: ["escalation_session_id", "escalation_choice_arg", "escalation_turn", "escalation_corrections"]
 			}
 			resolver: {
 				type: "rule"
@@ -298,18 +293,17 @@ escalate: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["escalation_turn", "escalation_corrections"]
+			may_publish: {
+				escalation_corrections: "the action was accepted"
+				escalation_turn: "a refused action does not use up a turn"
+			}
 		}
 
 		do_run: #StepDefinition & {
 			action:      "escalation_run"
 			description: "Run the command; inject exit code + output"
 			context: {
-				required: ["escalation_session_id"]
-				optional: [
-					"escalation_choice_arg", "escalation_turn",
-					"escalation_corrections",
-				]
+				required: ["escalation_session_id", "escalation_choice_arg", "escalation_turn", "escalation_corrections"]
 			}
 			resolver: {
 				type: "rule"
@@ -319,22 +313,24 @@ escalate: #FlowDefinition & {
 			}
 			// escalation_last_exit: the latest command's exit code — the
 			// evidence conclude needs before it may report "resolved".
-			publishes: ["escalation_turn", "escalation_corrections", "escalation_last_exit"]
+			may_publish: {
+				escalation_last_exit: "no command ran"
+				escalation_corrections: "the action was accepted"
+				escalation_turn: "a refused action does not use up a turn"
+			}
 		}
 
 		do_propose: #StepDefinition & {
 			action:      "escalation_propose"
 			description: "Record draft_proposal's block for the picked file as an advisory proposal — never written to disk"
 			context: {
-				required: ["escalation_session_id", "inference_response"]
+				required: ["escalation_session_id", "inference_response", "escalation_choice_arg", "escalation_turn", "escalation_corrections", "inference_truncated"]
 				// escalation_proposals must be DECLARED or _build_step_input
 				// filters it out and each proposal overwrites the last.
 				// inference_truncated: draft_proposal's text was cut at the
 				// server's window, and a cut text is never recorded.
 				optional: [
-					"escalation_choice_arg", "escalation_turn",
-					"escalation_corrections", "escalation_proposals",
-					"inference_truncated",
+					"escalation_proposals",
 				]
 			}
 			resolver: {
@@ -343,7 +339,11 @@ escalate: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["escalation_turn", "escalation_corrections", "escalation_proposals"]
+			may_publish: {
+				escalation_proposals: "the action was refused, or it proposed nothing"
+				escalation_corrections: "the action was accepted"
+				escalation_turn: "a refused action does not use up a turn"
+			}
 		}
 
 		// web_search tool: dispatch the reflect-and-refine deep_search sub-flow
@@ -355,7 +355,7 @@ escalate: #FlowDefinition & {
 			action:      "flow"
 			description: "Research the question via the deep_search sub-flow"
 			flow:        "deep_search"
-			context: optional: ["escalation_choice_arg"]
+			context: required: ["escalation_choice_arg"]
 			input_map: {
 				brief:             {$ref: "context.escalation_choice_arg"}
 			}
@@ -370,8 +370,8 @@ escalate: #FlowDefinition & {
 			action:      "escalation_fold_search"
 			description: "Inject the research summary into the session; spend one turn"
 			context: {
-				required: ["escalation_session_id"]
-				optional: ["research_summary", "escalation_turn", "escalation_corrections"]
+				required: ["escalation_session_id", "escalation_turn", "escalation_corrections"]
+				optional: ["research_summary"]
 			}
 			resolver: {
 				type: "rule"
@@ -379,7 +379,7 @@ escalate: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["escalation_turn", "escalation_corrections"]
+			publishes: ["escalation_turn"]
 		}
 
 		// consult_boss tool: one STATELESS completion routed to the boss
@@ -424,8 +424,7 @@ escalate: #FlowDefinition & {
 			action:      "escalation_fold_consult"
 			description: "Inject the supervisor's direction into the session; spend one turn"
 			context: {
-				required: ["escalation_session_id"]
-				optional: ["inference_response", "escalation_turn", "escalation_corrections"]
+				required: ["escalation_session_id", "inference_response", "escalation_turn", "escalation_corrections"]
 			}
 			resolver: {
 				type: "rule"
@@ -433,7 +432,7 @@ escalate: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["escalation_turn", "escalation_corrections"]
+			publishes: ["escalation_turn"]
 		}
 
 		// Every lap — an action or a correction — passes this one gate.
@@ -490,19 +489,17 @@ escalate: #FlowDefinition & {
 		resolved: #StepDefinition & {
 			action:      "noop"
 			description: "Escalation resolved — invoker re-validates and continues"
-			context: optional: ["escalation_summary"]
+			context: required: ["escalation_summary"]
 			terminal: true
 			status:   "resolved"
-			publishes: ["escalation_summary"]
 		}
 
 		deferred: #StepDefinition & {
 			action:      "noop"
 			description: "Escalation deferred — invoker takes its failure path"
-			context: optional: ["escalation_summary"]
+			context: required: ["escalation_summary"]
 			terminal: true
 			status:   "deferred"
-			publishes: ["escalation_summary"]
 		}
 
 		deferred_no_session: #StepDefinition & {

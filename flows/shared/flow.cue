@@ -333,8 +333,14 @@ import "list"
 	// Transition logic
 	resolver?: #Resolver
 
-	// Context keys this step adds to the accumulator
+	// Context keys this step adds to the accumulator, every time it does not
+	// fail. None is no value; an empty text or list is one.
 	publishes: [...string] | *[]
+
+	// The ones that may be absent though the step did its job, each with what
+	// its absence means, in the words a section uses for absent_means
+	// (turn.cue). In one list or the other, never in both.
+	may_publish?: {[string]: string & !=""}
 
 	// Terminal step config
 	terminal: bool | *false

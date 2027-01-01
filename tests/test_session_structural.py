@@ -46,6 +46,7 @@ from agent.persistence.models import (
     MissionState,
     StateShapeContract,
 )
+from tests.conftest import reads
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -905,7 +906,7 @@ def test_apply_results_declares_the_manifest():
     """_build_step_input filters context to declared keys, so a manifest
     apply_results does not declare never reaches it — the same silent
     degradation, one layer up."""
-    assert "batch_manifest" in _steps()["apply_results"]["context"]["optional"]
+    assert "batch_manifest" in reads(_steps()["apply_results"])
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1600,7 +1601,7 @@ async def test_no_declared_contract_no_round_trip_at_the_checkpoint():
 def test_the_checkpoint_step_declares_pending_files():
     """Undeclared, _build_step_input filters it out and the action reads []
     on every file — the gate silently never fires."""
-    assert "pending_files" in _steps()["check_file"]["context"]["optional"]
+    assert "pending_files" in reads(_steps()["check_file"])
 
 
 # ══════════════════════════════════════════════════════════════════════

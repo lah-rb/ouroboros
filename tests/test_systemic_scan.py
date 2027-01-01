@@ -249,6 +249,7 @@ def _scan_step(root_cause: str, change_spec: str) -> tuple[list[str], dict]:
         "change_spec": change_spec,
         "diagnosis_kind": "fix",
         "root_cause": root_cause,
+        "working_directory": "/w",
     }
     sent = []
 

@@ -43,6 +43,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from tests.conftest import compiled_flows
+from tests.conftest import reads
 
 ENGINE = "class GameEngine:\n    def run(self):\n        return 1\n"
 GHOST = "engine.py:GameEngine._dispatch_command"
@@ -330,5 +331,5 @@ def test_failed_attempts_context_carries_both_ledgers_on_every_attempt():
 
 def test_the_flow_carries_unresolved_symbols_through_the_session():
     steps = compiled_flows()["diagnose_issue"]["steps"]
-    assert "unresolved_symbols" in steps["execute_trace"]["context"]["optional"]
-    assert "unresolved_symbols" in steps["conclude"]["context"]["optional"]
+    assert "unresolved_symbols" in reads(steps["execute_trace"])
+    assert "unresolved_symbols" in reads(steps["conclude"])

@@ -186,12 +186,17 @@ def _file_ops_from_its_failed_checks():
     names = ("compile_report_done", "done", "compile_report_failure", "failed")
     diag["steps"] = {n: diag["steps"][n] for n in names}
     diag["entry"] = "compile_report_done"
+    # Entered here, the steps that make the diagnosis did not run.
+    diag["steps"]["compile_report_done"]["context"] = {
+        "optional": ["diagnosis", "fix_task_created"]
+    }
     return asyncio.run(
         execute_flow(
             flow_def=entered_with(
                 FlowDefinition.model_validate(parent),
                 "files_changed",
                 "validation_results",
+                "validation_output",
             ),
             inputs={
                 "working_directory": "/w",
@@ -201,6 +206,7 @@ def _file_ops_from_its_failed_checks():
                 "target_file_path": "engine.py",
                 "target_symbol": "use_item",
                 "files_changed": ["engine.py"],
+                "validation_output": "F821 tonic",
                 "validation_results": [
                     {"name": "lint", "passed": False, "stderr": "F821 tonic"},
                     {"name": "syntax", "passed": True},

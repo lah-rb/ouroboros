@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 from agent import ocr_loops
-from agent.models import StepInput, StepOutput
+from agent.models import Failure, StepInput, StepOutput
 from agent.paths import pdf_extract_lib
 from agent.paths import repo_root as _repo_root
 from agent.knobs import knob
@@ -1142,9 +1142,9 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
     working_dir = str(step_input.inputs.get("working_directory") or "")
     vl = role("vl_ocr", effects)
     if not effects or not keys:
-        return StepOutput(
-            result={"status": "failed"},
-            observations="No effects or empty batch",
+        return StepOutput.failed(
+            "contract",
+            "No effects or empty batch",
             context_updates={
                 "directive_report": {
                     "flow": "extract_pdfs",
@@ -1797,9 +1797,9 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             f"{len(resolved_keys)} paper(s) ({unjudged_detail}) — the batch "
             f"is unjudged and stays pending"
         )
-        return StepOutput(
-            result={"status": "failed"},
-            observations=summary,
+        return StepOutput.failed(
+            "action",
+            summary,
             context_updates={
                 "directive_report": {
                     "flow": "extract_pdfs",
@@ -1829,9 +1829,11 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             else ""
         )
     )
+    nothing = Failure(kind="action", message=summary) if extracted == 0 else None
     return StepOutput(
         result={"status": status},
         observations=summary,
+        failure=nothing,
         context_updates={
             "directive_report": {
                 "flow": "extract_pdfs",

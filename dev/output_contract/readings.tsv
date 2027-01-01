@@ -1,9 +1,0 @@
-kind	flow	action	key	class	why
-missing	interact	gate_goal_acceptance	mission	a	only with has_checks and needs_derive false, which route past every reader that requires it
-missing	ops_task	check_artifact_oracles	sanity_artifact_excerpt	a	check_plausibility is true only when the excerpt is set, and only then is the reader reached
-missing	polish_gate	prepare_questionnaire	question_current	a	has_next is false exactly when it is absent
-missing	curate_paper	curate_ingest_review	curate_state	a	only without effects or paper_key (a required input)
-missing	build_structure	slice_batch_files	*	a	both returns are resamples (retry_batch), which route back to the generation
-missing	file_ops	localize_fix_target	localized_symbol	a	the flow routes on result.localized_symbol_in_ast, true only with the symbol
-missing	quality_gate	record_finding_verification	probe_commands	a	has_next is false exactly when it is absent
-missing	polish_gate	record_answer	question_current	a	has_next is false exactly when it is absent

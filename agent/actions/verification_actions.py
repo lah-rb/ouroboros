@@ -221,21 +221,33 @@ async def action_prepare_finding_verification(step_input: StepInput) -> StepOutp
         "refuted_findings": refuted,
         "gate_terminal_output": step_input.context.get("terminal_output", ""),
     }
-    if queue:
-        context_updates.update(_probe_keys(queue[0], launch, run_command))
-
+    observations = (
+        f"Finding verification: {len(queue)} claim(s) to probe, "
+        f"{len(passthrough)} pass-through, {len(refuted)} refuted by policy"
+    )
+    if not queue:
+        return StepOutput(
+            result={
+                "has_next": False,
+                "queued": len(queue),
+                "passthrough": len(passthrough),
+                "refuted_no_repro": len(refuted),
+            },
+            observations=observations,
+            context_updates=context_updates,
+        )
     return StepOutput(
         result={
-            "has_next": bool(queue),
+            "has_next": True,
             "queued": len(queue),
             "passthrough": len(passthrough),
             "refuted_no_repro": len(refuted),
         },
-        observations=(
-            f"Finding verification: {len(queue)} claim(s) to probe, "
-            f"{len(passthrough)} pass-through, {len(refuted)} refuted by policy"
-        ),
-        context_updates=context_updates,
+        observations=observations,
+        context_updates={
+            **context_updates,
+            **_probe_keys(queue[0], launch, run_command),
+        },
     )
 
 
@@ -327,16 +339,23 @@ async def action_record_finding_verification(step_input: StepInput) -> StepOutpu
         "verified_findings": verified,
         "refuted_findings": refuted,
     }
-    if queue:
-        context_updates.update(_probe_keys(queue[0], launch, run_command))
-
+    observations = (
+        f"Probe verdict for '{_finding_text(task)[:60]}': {disposition} "
+        f"({len(queue)} remaining)"
+    )
+    if not queue:
+        return StepOutput(
+            result={"has_next": False, "confirmed": confirmed},
+            observations=observations,
+            context_updates=context_updates,
+        )
     return StepOutput(
-        result={"has_next": bool(queue), "confirmed": confirmed},
-        observations=(
-            f"Probe verdict for '{_finding_text(task)[:60]}': {disposition} "
-            f"({len(queue)} remaining)"
-        ),
-        context_updates=context_updates,
+        result={"has_next": True, "confirmed": confirmed},
+        observations=observations,
+        context_updates={
+            **context_updates,
+            **_probe_keys(queue[0], launch, run_command),
+        },
     )
 
 

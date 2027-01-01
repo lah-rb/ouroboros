@@ -30,6 +30,7 @@ from agent.actions.diagnosis_session_actions import action_execute_symbol_trace
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.session_injections import _KEY as INJECTION_KEY
+from tests.conftest import gives, reads
 
 _ENGINE_SRC = """\
 class GameEngine:
@@ -117,17 +118,16 @@ def test_execute_trace_declares_traced_symbols_in_compiled_flow():
     )
     steps = compiled["diagnose_issue"]["steps"]
 
-    et_optional = steps["execute_trace"]["context"]["optional"]
-    assert "traced_symbols" in et_optional, (
+    assert "traced_symbols" in reads(steps["execute_trace"]), (
         "execute_trace must declare traced_symbols as readable context, or the "
         "identical-symbol gate never fires"
     )
     # It must also persist out (so it accumulates turn-to-turn).
-    assert "traced_symbols" in steps["execute_trace"]["publishes"]
+    assert "traced_symbols" in gives(steps["execute_trace"])
     # And the seed must initialize it so turn 0 starts from a real [].
-    assert "traced_symbols" in steps["start_session"]["publishes"]
+    assert "traced_symbols" in gives(steps["start_session"])
     # The conclude recap reads it too (already correct — guard against regress).
-    assert "traced_symbols" in steps["conclude"]["context"]["optional"]
+    assert "traced_symbols" in reads(steps["conclude"])
 
 
 # ── Failed-trace corrections cap ───────────────────────────────────────
@@ -240,7 +240,7 @@ def test_the_crash_guard_counts_corrections():
         (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
     )
     step = compiled["diagnose_issue"]["steps"]["check_budget"]
-    assert "trace_corrections" in step["context"]["optional"]
+    assert "trace_corrections" in reads(step)
 
     class _Out:
         result: dict = {}
@@ -271,11 +271,11 @@ def test_execute_trace_persists_trace_corrections_in_compiled_flow():
         (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
     )
     et = compiled["diagnose_issue"]["steps"]["execute_trace"]
-    assert "trace_corrections" in et["context"]["optional"], (
+    assert "trace_corrections" in reads(et), (
         "execute_trace must DECLARE trace_corrections readable, or the cap reads "
         "0 every turn and never fires"
     )
-    assert "trace_corrections" in et["publishes"], (
+    assert "trace_corrections" in gives(et), (
         "execute_trace must PUBLISH trace_corrections, or the increment doesn't "
         "persist to the next turn"
     )

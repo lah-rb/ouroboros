@@ -56,7 +56,9 @@ async def action_build_and_query_repomap(step_input: StepInput) -> StepOutput:
         except (json.JSONDecodeError, TypeError):
             focus_files = [focus_files] if focus_files else []
 
-    target = step_input.context.get("target_file_path", "")
+    target = ""
+    if step_input.declares("target_file_path"):
+        target = step_input.context.get("target_file_path", "")
     if target and target not in focus_files:
         focus_files.append(target)
 

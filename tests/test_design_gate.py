@@ -22,7 +22,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, gives
 from tests.conftest import compiled_flows as _compiled
 
 
@@ -460,7 +460,7 @@ class TestTheGateVerdictReachesTheReconcile:
         one side fails loudly here. That a rendered key is also declared is
         test_flow_contract's tree-wide rule."""
         steps = _compiled()["design_and_plan"]["steps"]
-        assert "design_gate_feedback" in steps["design_gate_ground"]["publishes"]
+        assert "design_gate_feedback" in gives(steps["design_gate_ground"])
         keys = steps["design_reconcile"]["prompt_template"]["context_keys"]
         assert (
             "design_gate_feedback" in keys

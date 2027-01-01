@@ -87,9 +87,10 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     if not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects interface — cannot start escalation",
             result={"session_started": False},
-            observations="No effects interface — cannot start escalation",
             context_updates={"escalation_started": False},
         )
     try:
@@ -100,9 +101,10 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
         # ever opened (FIX_LIST tier_20260924 §11.1) — the invoker un-books
         # an escalation that never ran. A crash later in the loop publishes
         # nothing, and stays booked.
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"Failed to start escalation session: {e}",
             result={"session_started": False},
-            observations=f"Failed to start escalation session: {e}",
             context_updates={"escalation_started": False},
         )
 

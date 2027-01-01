@@ -606,7 +606,7 @@ async def test_a_batch_with_no_reports_at_all_leaves_every_paper_pending():
     bank = await read_databank(fx)
     assert not bank["a"].get("extraction_status")
     assert not bank["b"].get("extraction_status")
-    assert out.result["status"] == "failed"
+    assert out.failure is not None
     # The reason has to name the toolchain, or the next reader repeats the
     # investigation that cost 99 papers.
     assert "toolchain" in out.observations

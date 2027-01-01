@@ -70,10 +70,16 @@ deep_research: #FlowDefinition & {
 				]
 			}
 			publishes: [
-				"research_brief", "research_candidates", "research_angles",
-				"research_ledger", "research_wave_n", "research_queries_run",
 				"research_summary", "research_sufficient",
 			]
+			may_publish: {
+				research_wave_n: "no research: the web is off, or nothing was asked"
+				research_angles: "no research: the web is off, or nothing was asked"
+				research_queries_run: "no research: the web is off, or nothing was asked"
+				research_brief: "no research: the web is off, or nothing was asked"
+				research_candidates: "no research: the web is off, or nothing was asked"
+				research_ledger: "no research: the web is off, or nothing was asked"
+			}
 		}
 
 		// Proposer burst + panel vote: pick the B searches worth their API
@@ -82,11 +88,7 @@ deep_research: #FlowDefinition & {
 			action:      "research_select"
 			description: "Proposers derive queries; a panel votes the budget's worth"
 			context: {
-				required: []
-				optional: [
-					"research_brief", "research_candidates", "research_ledger",
-					"research_queries_run",
-				]
+				required: ["research_brief", "research_candidates", "research_ledger", "research_queries_run"]
 			}
 			params: {
 				search_budget: 6
@@ -107,8 +109,7 @@ deep_research: #FlowDefinition & {
 			action:      "research_wave"
 			description: "Respectful searches, then per-hit extract fan-out"
 			context: {
-				required: ["research_angles"]
-				optional: ["research_ledger", "research_wave_n", "research_queries_run"]
+				required: ["research_angles", "research_ledger", "research_wave_n", "research_queries_run"]
 			}
 			params: {
 				max_workers: 32
@@ -121,9 +122,13 @@ deep_research: #FlowDefinition & {
 				rules: [{condition: "true", transition: "verify"}]
 			}
 			publishes: [
-				"research_ledger", "research_wave_n", "research_queries_run",
+ "research_wave_n",
 				"research_wave_hits",
 			]
+			may_publish: {
+				research_ledger: "the wave did not run"
+				research_queries_run: "the wave did not run"
+			}
 		}
 
 		// Adversarial pass: one grounded skeptic per fresh finding (claim +
@@ -133,8 +138,7 @@ deep_research: #FlowDefinition & {
 			action:      "research_verify"
 			description: "Grounded per-finding refutation over the wave's sources"
 			context: {
-				required: ["research_ledger"]
-				optional: ["research_wave_n", "research_wave_hits"]
+				required: ["research_ledger", "research_wave_n", "research_wave_hits"]
 			}
 			params: {
 				max_workers: 32
@@ -144,7 +148,10 @@ deep_research: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "merge_reflect"}]
 			}
-			publishes: ["research_ledger", "research_wave_hits"]
+			publishes: ["research_wave_hits"]
+			may_publish: {
+				research_ledger: "this wave has no finding that can be checked"
+			}
 		}
 
 		// ONE inference per wave: audit the verdict-annotated ledger, emit
@@ -153,8 +160,7 @@ deep_research: #FlowDefinition & {
 			action:      "research_merge_reflect"
 			description: "Ledger audit → sufficient, or the next candidate pool"
 			context: {
-				required: ["research_ledger"]
-				optional: ["research_brief", "research_wave_n"]
+				required: ["research_ledger", "research_brief", "research_wave_n"]
 			}
 			resolver: {
 				type: "rule"
@@ -172,7 +178,7 @@ deep_research: #FlowDefinition & {
 		check_budget: #StepDefinition & {
 			action:      "noop"
 			description: "Wave budget gate (3 research waves)"
-			context: optional: ["research_wave_n"]
+			context: required: ["research_wave_n"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -186,8 +192,7 @@ deep_research: #FlowDefinition & {
 			action:      "research_synthesize"
 			description: "One inference: ledger → grounded summary + citations"
 			context: {
-				required: ["research_ledger"]
-				optional: ["research_brief", "research_queries_run"]
+				required: ["research_ledger", "research_brief", "research_queries_run"]
 			}
 			resolver: {
 				type: "rule"
@@ -200,19 +205,17 @@ deep_research: #FlowDefinition & {
 		done: #StepDefinition & {
 			action:      "noop"
 			description: "Research complete — caller consumes research_summary"
-			context: optional: ["research_summary", "research_sufficient", "queries_run"]
+			context: required: ["research_summary", "research_sufficient", "queries_run"]
 			terminal: true
 			status:   "success"
-			publishes: ["research_summary", "research_sufficient", "queries_run"]
 		}
 
 		unavailable: #StepDefinition & {
 			action:      "noop"
 			description: "Declined (web_research off / no brief) — empty summary"
-			context: optional: ["research_summary", "research_sufficient"]
+			context: required: ["research_summary", "research_sufficient"]
 			terminal: true
 			status:   "deferred"
-			publishes: ["research_summary", "research_sufficient"]
 		}
 	}
 

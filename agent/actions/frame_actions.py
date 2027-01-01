@@ -877,9 +877,9 @@ async def action_remove_module_line(step_input: StepInput) -> StepOutput:
         reason = out.error or "the write failed"
     reason = f"{stmt!r} was not removed from {target}: {reason or removal.value}"
     logger.warning("remove_module_line: %s", reason)
-    return StepOutput(
-        result={"status": "failed"},
-        observations=reason,
+    return StepOutput.failed(
+        "refused",
+        reason,
         context_updates={"headline": reason, "bail_reason": reason},
     )
 
@@ -1076,14 +1076,13 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
             context_updates={},
         )
     if out is not None and not out.written:
-        return StepOutput(
-            result={"status": "failed"},
-            observations=(
+        return StepOutput.failed(
+            "refused",
+            (
                 "frame splice write failed"
                 if out.guard == "write"
                 else f"frame splice refused: {out.error}"
             ),
-            context_updates={},
         )
 
     logger.info(

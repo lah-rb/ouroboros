@@ -22,6 +22,7 @@ from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.resolvers.rule import resolve_rule
 from tests.conftest import StubStepOutput as _Out
+from tests.conftest import reads
 
 WORLD = """\
 # Blackwood Hall
@@ -144,8 +145,7 @@ def test_apply_ops_declares_data_ops_summary():
     compiled = json.loads(
         (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
     )
-    ctx = compiled["data_patch"]["steps"]["apply_ops"]["context"]
-    assert "data_ops_summary" in ctx.get("optional", [])
+    assert "data_ops_summary" in reads(compiled["data_patch"]["steps"]["apply_ops"])
 
 
 def test_run_data_patch_success_then_validate():

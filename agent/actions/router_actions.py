@@ -67,9 +67,10 @@ async def action_open_router_session(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     if not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects — cannot open router session",
             result={"session_started": False},
-            observations="No effects — cannot open router session",
         )
     # No client-side retry here: start_inference_session already WAITS
     # backend_timeout (180s) for a free seat server-side before raising
@@ -83,9 +84,10 @@ async def action_open_router_session(step_input: StepInput) -> StepOutput:
         session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to start router session: %s", e)
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"Failed to start router session: {e}",
             result={"session_started": False},
-            observations=f"Failed to start router session: {e}",
         )
 
     from agent.context_fit import estimate_tokens, output_view
@@ -198,7 +200,7 @@ async def action_conclude_route(step_input: StepInput) -> StepOutput:
                 and parsed.get("flow_set") in ROUTABLE_FLOW_SETS
             ):
                 flow_set, method = parsed["flow_set"], "llm"
-                pr = parsed.get("profile")
+                pr = str(parsed.get("profile") or "")
                 profile = pr if pr in TASK_PROFILES else ROUTER_DEFAULT[1]
                 findings = str(parsed.get("findings", "") or "")
                 break

@@ -360,6 +360,10 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
         for name in ("compile_report_done", "done", "compile_report_failure", "failed")
     }
     diag["entry"] = "compile_report_done"
+    # Entered here, the steps that make the diagnosis did not run.
+    diag["steps"]["compile_report_done"]["context"] = {
+        "optional": ["diagnosis", "fix_task_created"]
+    }
     fo_steps = compiled["file_ops"]["steps"]
     parent = FlowDefinition.model_validate(
         {
@@ -391,13 +395,14 @@ def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
     )
     result = asyncio.run(
         execute_flow(
-            flow_def=entered_with(parent, "validation_output"),
+            flow_def=entered_with(parent, "validation_output", "validation_results"),
             inputs={
                 "mission_id": "m1",
                 "goal_id": "g1",
                 "target_file_path": "parser.py",
                 "working_directory": ".",
                 "validation_output": "parser.py:9: E402",
+                "validation_results": [],
             },
             action_registry=build_action_registry(),
             effects=MockEffects(mission=bare_mission()),

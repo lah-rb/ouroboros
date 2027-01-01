@@ -12,7 +12,8 @@ them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows`
   (`ChangeWatch`). `pytest_plugin.py` does it under the test suite.
 - `runs.py` reads what the steps of finished missions published from their history: undeclared keys, those their step
   cannot return any more apart, and declared keys that did not arrive.
-- `pairing.py` says for every declared input whether it is there on every path, on some or on none.
+- `pairing.py` counts the declared inputs by the paths that deliver them, which the linter now holds each step to
+  (`agent/flow_presence.py`).
 - `proof.py` asks how many mission reads have a write on every path; `states.py` what else makes a read sure (its type,
   the mission's state, a record's invariant) and holds the invariants against saved missions.
 - `readers.py` says which stored fields some step reads for more than a log line or the field itself: half of the guard
@@ -29,10 +30,9 @@ Run from the repository root:
     python -m dev.flow_contract runs RUNS.json RUN/history/events ...
     python -m dev.flow_contract states RUN/mission.json ...
     python -m dev.flow_contract rulings
-    python -m dev.flow_contract tables DIR --observed SMOKE.json TESTS.json --dry-run WORKLIST.json
+    python -m dev.flow_contract tables DIR --observed SMOKE.json TESTS.json
 
-For a pass over the whole suite, give the second command `tests` in place of the one file. `--dry-run` takes the
-`worklist.json` of `dev/output_contract`.
+For a pass over the whole suite, give the second command `tests` in place of the one file.
 
 Limits: a change to a dict inside a list is invisible to `Recorder` (`ChangeWatch` sees it); code in other tasks of a
 gather is booked on no unit; a field name taken from a table at run time (`agent/flow_sets.py`) is invisible to the

@@ -8,13 +8,12 @@ the stage's own work lists, and ``find`` does not find them."""
 
 from __future__ import annotations
 
-import csv
 import json
 from pathlib import Path
 
 from agent import paths
 from agent.actions.registry import build_action_registry
-from dev.flow_contract import carriers, pairing, statuses, table
+from dev.flow_contract import carriers, statuses, table
 
 FILE = Path(__file__).with_name("changed.json")
 #: What the controller dispatches by a name it computes.
@@ -45,23 +44,10 @@ def _runs_in_code_core(flows: dict) -> set[str]:
     return reached
 
 
-def find(worklist: Path) -> dict[str, list[str]]:
-    """The steps by stage. ``worklist``: the dry run's worklist.json, its .tsv beside it."""
+def find() -> dict[str, list[str]]:
+    """The steps by stage, for the stages still to come."""
     compiled = json.loads((Path(paths.flows_dir()) / "compiled.json").read_text())
     flows = {k: v for k, v in compiled.items() if isinstance(v, dict) and "steps" in v}
-    with worklist.with_suffix(".tsv").open() as f:
-        listed = list(csv.DictReader(f, delimiter="\t"))
-    said = {
-        kind: {(r["flow"], r["step"]) for r in listed if r["kind"] == kind}
-        for kind in ("missing", "undeclared")
-    }
-    misread = {
-        (r.flow, r.step)
-        for r in pairing.readings(flows, pairing.absent_outputs(worklist))
-        if (r.declared, r.present)
-        not in {("optional", "some paths"), ("required", "every path"), ("", "no path")}
-        and r.declared
-    }
     steps = table.build_steps(flows)
     callers = {site.function for site in carriers.model_calls()}
     asking = {
@@ -70,8 +56,6 @@ def find(worklist: Path) -> dict[str, list[str]]:
         if action.__name__ in callers
     }
     stages = {
-        "S1a": said["undeclared"],
-        "S1b": said["missing"] | misread,
         "S2": {(c.flow, c.step) for c in statuses.calls(flows)},
         "S3b": {k for k, s in steps.items() if s.reads},
         "S4": {k for k, s in steps.items() if s.action in asking},
@@ -89,7 +73,9 @@ def find(worklist: Path) -> dict[str, list[str]]:
     }
 
 
-def write(worklist: Path, made_on: str) -> None:
-    what = "The steps each stage changes, in flows a code_core mission can run."
-    data = {"what": what, "made_on": made_on, "stages": find(worklist)}
+def write(made_on: str) -> None:
+    """Renew the stages ``find`` finds and keep the others."""
+    data = json.loads(FILE.read_text())
+    data["made_on"] = made_on
+    data["stages"].update(find())
     FILE.write_text(json.dumps(data, indent=1) + "\n")

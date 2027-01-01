@@ -393,9 +393,10 @@ async def action_start_edit_session(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     if not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects interface — cannot start session",
             result={"session_started": False},
-            observations="No effects interface — cannot start session",
         )
 
     params = step_input.params
@@ -407,9 +408,10 @@ async def action_start_edit_session(step_input: StepInput) -> StepOutput:
         session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:
         logger.error("Failed to start inference session: %s", e)
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"Failed to start inference session: {e}",
             result={"session_started": False},
-            observations=f"Failed to start inference session: {e}",
         )
 
     # Send initial context to the session
@@ -1235,10 +1237,10 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             len(file_content) if isinstance(file_content, str) else -1,
             type(current_symbol).__name__,
         )
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            f"BAIL: {', '.join(missing)}",
             result={"rewrite_success": False, "has_next": False},
-            observations=f"BAIL: {', '.join(missing)}",
-            context_updates={},
         )
 
     # Build the rewrite prompt from the attached turn declaration.
@@ -2353,9 +2355,15 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
     observation; the flow routes that to report_failure.
     """
     out = await _insert_new_symbol(step_input)
-    if not out.result["inserted"]:
-        out.context_updates["edit_failure"] = out.observations
-    return out
+    if out.failure is None:
+        return out
+    why = out.failure.message
+    return StepOutput.failed(
+        out.failure.kind,
+        why,
+        result={"inserted": False},
+        context_updates={"edit_failure": why},
+    )
 
 
 async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
@@ -2371,13 +2379,14 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
     ) or step_input.params.get("working_directory", "")
 
     if not (file_path and file_content and target_symbol and inference_response):
-        return StepOutput(
-            result={"inserted": False},
-            observations=(
+        return StepOutput.failed(
+            "contract",
+            (
                 "insert_new_symbol: missing required context "
                 f"(file_path={bool(file_path)}, content={bool(file_content)}, "
                 f"target_symbol={bool(target_symbol)}, response={bool(inference_response)})"
             ),
+            result={"inserted": False},
         )
 
     # Strip code fences / commentary from the model's response. Import lines
@@ -2390,9 +2399,10 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
     )
     symbol_code = symbol_code.strip()
     if not symbol_code:
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            f"insert_new_symbol: {why_no_code(inference_response)}",
             result={"inserted": False},
-            observations=f"insert_new_symbol: {why_no_code(inference_response)}",
         )
 
     # ── Ground-truth presence check via stdlib ast ──────────────
@@ -2418,14 +2428,15 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
     if file_path.endswith(".py"):
         already_defined = _symbol_already_bound(file_content, target_symbol)
         if already_defined:
-            return StepOutput(
-                result={"inserted": False},
-                observations=(
+            return StepOutput.failed(
+                "refused",
+                (
                     f"insert_new_symbol: {target_symbol!r} is already defined "
                     f"in {file_path} (stdlib ast ground truth). Aborting to "
                     f"avoid appending a duplicate definition. Route this "
                     f"change through patch instead."
                 ),
+                result={"inserted": False},
             )
 
     # ── Compute insertion point ─────────────────────────────────
@@ -2445,12 +2456,13 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
                 break
 
         if parent_entry is None:
-            return StepOutput(
-                result={"inserted": False},
-                observations=(
+            return StepOutput.failed(
+                "contract",
+                (
                     f"insert_new_symbol: parent class {parent_name!r} not found in "
                     f"symbol_table for {file_path}"
                 ),
+                result={"inserted": False},
             )
 
         # Find the last method of this class by max end_line among
@@ -2510,9 +2522,10 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
     # the file around it), and the whole file with it inserted must parse.
     effects = step_input.effects
     if effects is None:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "insert_new_symbol: no effects available for file write",
             result={"inserted": False},
-            observations="insert_new_symbol: no effects available for file write",
         )
 
     from pathlib import Path
@@ -2528,9 +2541,10 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
             effects, EDIT_INSERT, target_path, new_content, symbol_code
         )
     except Exception as e:
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"insert_new_symbol: write raised: {e}",
             result={"inserted": False},
-            observations=f"insert_new_symbol: write raised: {e}",
         )
     if not out.written:
         observation = (
@@ -2538,7 +2552,7 @@ async def _insert_new_symbol(step_input: StepInput) -> StepOutput:
             if out.guard == "write"
             else f"insert_new_symbol: {out.error}"
         )
-        return StepOutput(result={"inserted": False}, observations=observation)
+        return StepOutput.failed("refused", observation, result={"inserted": False})
 
     edit_summary = (
         f"Inserted new symbol {target_symbol} into {file_path} "
@@ -2587,16 +2601,13 @@ async def action_prepare_insert_context(step_input: StepInput) -> StepOutput:
         or ""
     )
     if not target_symbol:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "prepare_insert_context: no target_symbol in context",
             result={"prepared": False},
-            observations="prepare_insert_context: no target_symbol in context",
         )
 
-    explicit_kind = (
-        step_input.context.get("target_kind", "")
-        or step_input.params.get("target_kind", "")
-        or ""
-    )
+    explicit_kind = step_input.params.get("target_kind", "")
     if explicit_kind in ("method", "function", "class"):
         kind = explicit_kind
     elif "." in target_symbol:

@@ -93,7 +93,9 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
     Publishes task_spec so a mission-less caller's probe_generate prompt can
     render the objective.
     """
-    mission = step_input.context.get("mission")
+    mission = (
+        step_input.context.get("mission") if step_input.declares("mission") else None
+    )
     obj = str(getattr(mission, "objective", "") or "") if mission else ""
     if not obj and step_input.takes("mission_objective"):
         obj = str(step_input.inputs.get("mission_objective") or "")

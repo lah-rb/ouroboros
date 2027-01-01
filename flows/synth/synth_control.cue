@@ -86,7 +86,9 @@ synth_control: #FlowDefinition & {
 					{condition: "true", transition: "idle"},
 				]
 			}
-			publishes: ["synth_units"]
+			may_publish: {
+				synth_units: "there is no round to run now"
+			}
 		}
 
 		generate_round: #StepDefinition & {
@@ -106,8 +108,7 @@ synth_control: #FlowDefinition & {
 			action:      "synth_check_done"
 			description: "Bank complete or round ceiling reached → finish; else loop"
 			context: {
-				required: ["mission"]
-				optional: ["synth_summary"]
+				required: ["mission", "synth_summary"]
 			}
 			resolver: {
 				type: "rule"
@@ -124,7 +125,7 @@ synth_control: #FlowDefinition & {
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

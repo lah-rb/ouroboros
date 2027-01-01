@@ -65,7 +65,7 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
 )
-from tests.conftest import compiled_flows
+from tests.conftest import compiled_flows, gives, reads
 
 ENGINE = (
     "COMMAND_ALIASES = {'x': 'examine'}\n"
@@ -825,8 +825,7 @@ def test_the_flow_carries_the_split_end_to_end():
     assert rules[where["conclusion_refuted"]]["transition"] == "check_budget"
     assert where["conclusion_rejected"] < where["conclusion_refuted"]
     assert where["conclusion_refuted"] < where["payload_incomplete"]
-    optional = conclude["context"]["optional"]
-    assert "conclusion_refuted" in optional and "unresolved_symbols" in optional
+    assert {"conclusion_refuted", "unresolved_symbols"} <= reads(conclude)
     for key in (
         "conclusion_refuted",
         "conclusion_rejected",
@@ -834,8 +833,8 @@ def test_the_flow_carries_the_split_end_to_end():
         "diagnosis_contradiction",
         "unresolved_symbols",
     ):
-        assert key in conclude["publishes"], key
-    failure = steps["compile_report_failure"]["context"]["optional"]
+        assert key in gives(conclude), key
+    failure = reads(steps["compile_report_failure"])
     for key in ("bail_reason", "conclusion_rejected", "target_file", "target_symbol"):
         assert key in failure, key
     assert (

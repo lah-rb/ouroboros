@@ -65,6 +65,10 @@ def test_the_gates_verdict_prompt_lists_the_behaviours_that_passed(control):
 
     fx = Effects(mission=mission, inference_responses=['{"verdict": "pass"}'])
     gate = load_compiled_flow("quality_gate").model_copy(update={"entry": "summarize"})
+    # Entered here, the steps whose results it summarizes did not run.
+    for step in gate.steps.values():
+        context = step.context
+        context.optional, context.required = [*context.optional, *context.required], []
     controller = load_compiled_flow(control)
     after = {
         name: controller.steps[name].model_copy(

@@ -45,11 +45,14 @@ def _make_flow_start_session_then_boom() -> FlowDefinition:
                     "type": "rule",
                     "rules": [{"condition": "true", "transition": "explode"}],
                 },
-                publishes=[
-                    "inference_session_id",
-                    "mcp_connection_id",
-                    "mcp_session_id",
-                ],
+                may_publish={
+                    key: "each test opens one kind of session"
+                    for key in (
+                        "inference_session_id",
+                        "mcp_connection_id",
+                        "mcp_session_id",
+                    )
+                },
             ),
             "explode": StepDefinition(
                 action="mock_explode",

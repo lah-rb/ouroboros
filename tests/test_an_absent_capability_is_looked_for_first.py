@@ -108,6 +108,7 @@ def test_the_session_and_its_judge_are_asked_not_told(step):
     before = {
         "interaction_context_view": {"modules": [], "run_command": "python quiz.py"},
         "terminal_output": "$ python quiz.py",
+        "world_pulls_block": "",
     }
     interact = load_compiled_flow("interact")
     asked = interact.steps[step]

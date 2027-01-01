@@ -126,10 +126,9 @@ chat_control: #FlowDefinition & {
 			description: "Web-search the named fact via the Exa MCP"
 			// search_queries declared like ops_task.exa_search: the action's
 			// primary read path; here it stays absent and params.query feeds it.
-			context: optional: [
-				"chat_choice_arg",
-				"search_queries",
-			]
+			context: {
+				required: ["chat_choice_arg"]
+			}
 			params: {
 				query:       {$ref: "context.chat_choice_arg", default: ""}
 				num_results: 5

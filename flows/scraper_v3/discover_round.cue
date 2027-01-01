@@ -62,7 +62,7 @@ discover_round: #FlowDefinition & {
 			description: "Refine scholarly queries for the aspect"
 			// The step input carries only declared context: without this the
 			// prompt's prior_queries section never sees load_history's block.
-			context: optional: ["prior_queries"]
+			context: required: ["prior_queries"]
 			prompt_template: {
 				template: "scraper/refine_queries"
 				output: "parsed"
@@ -142,7 +142,7 @@ discover_round: #FlowDefinition & {
 		snowball: #StepDefinition & {
 			action:      "snowball_expand"
 			description: "Expand repeatedly-cited but uncollected references"
-			context: optional: ["raw_candidates"]
+			context: required: ["raw_candidates"]
 			params: {
 				aspect_name:   {$ref: "input.aspect_name"}
 				min_citations: 2
@@ -174,7 +174,7 @@ discover_round: #FlowDefinition & {
 		done: #StepDefinition & {
 			action:      "noop"
 			description: "Round complete; the lane books it"
-			context: optional: ["discovery_stats", "directive_report"]
+			context: required: ["discovery_stats", "directive_report"]
 			terminal: true
 			status:   "success"
 		}

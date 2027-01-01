@@ -160,6 +160,10 @@ def _diagnosis():
         for name in ("compile_report_done", "done", "compile_report_failure", "failed")
     }
     diag["entry"] = "compile_report_done"
+    # Entered here, the steps that make the diagnosis did not run.
+    diag["steps"]["compile_report_done"]["context"] = {
+        "optional": ["diagnosis", "fix_task_created"]
+    }
     return FlowDefinition.model_validate(diag)
 
 

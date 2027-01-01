@@ -31,6 +31,7 @@ from agent.actions.pipeline_actions import action_parse_dep_check_result
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import MissionConfig, MissionState
+from tests.conftest import gives
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -136,9 +137,7 @@ class TestTheReasonSurvivesTheSubflowBoundary:
     )
     def test_each_variant_publishes_and_declares_it(self, flow):
         steps = self._compiled()[flow]["steps"]
-        assert "gate_failure_reason" in (
-            steps["dispatch_quality_gate"].get("publishes") or []
-        )
+        assert "gate_failure_reason" in (gives(steps["dispatch_quality_gate"]))
         assert "gate_failure_reason" in (
             steps["harvest_quality_findings"]["context"].get("optional") or []
         )

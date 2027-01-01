@@ -68,7 +68,6 @@ replan: #FlowDefinition & {
 		build_repomap: #StepDefinition & {
 			action:      "build_and_query_repomap"
 			description: "Build AST-based dependency map of the existing code"
-			context: optional: ["target_file_path"]
 			params: {
 				root:             "."
 				include_patterns: ["*.py", "*.js", "*.ts", "*.rs", "*.yaml", "*.yml"]
@@ -78,7 +77,10 @@ replan: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "choose_design"}]
 			}
-			publishes: ["repo_map_formatted", "repo_file_index"]
+			publishes: ["repo_map_formatted"]
+			may_publish: {
+				repo_file_index: "no file matched, or none could be read"
+			}
 		}
 
 		// A held pair of goals first: its decision can add a directive.
@@ -118,7 +120,7 @@ replan: #FlowDefinition & {
 					{condition: "true", transition: "choose_design"},
 				]
 			}
-			publishes: ["contention_brief", "contention_pair", "mission"]
+			publishes: ["contention_brief", "contention_pair"]
 		}
 
 		resolve_contention: #StepDefinition & {
@@ -226,7 +228,7 @@ replan: #FlowDefinition & {
 			action:      "inference"
 			description: "Decompose the pending directive into goals against the existing codebase"
 			context: {
-				required: ["mission"]
+				required: ["mission", "repo_map_formatted", "project_manifest"]
 				// project_manifest carries the MODALITY SIDECAR digests, not
 				// just a file list: action_scan_project runs
 				// _digest_modality_sidecars and mutates the manifest with the
@@ -234,8 +236,8 @@ replan: #FlowDefinition & {
 				// (refinement_actions.py:440). Before this was declared,
 				// scan_workspace paid for that digestion every replan and the
 				// decomposition never saw a word of it.
-				optional: ["repo_map_formatted", "repo_file_index",
-					"project_manifest"]
+				optional: ["repo_file_index",
+]
 			}
 			pre_compute: [
 				{formatter: "format_mission_meta", output_key: "mission_objective"
@@ -295,7 +297,7 @@ replan: #FlowDefinition & {
 			action:      "inference"
 			description: "Decompose a bug-fix directive into the minimal fix goal(s)"
 			context: {
-				required: ["mission"]
+				required: ["mission", "repo_map_formatted", "project_manifest"]
 				// project_manifest carries the MODALITY SIDECAR digests, not
 				// just a file list: action_scan_project runs
 				// _digest_modality_sidecars and mutates the manifest with the
@@ -303,8 +305,8 @@ replan: #FlowDefinition & {
 				// (refinement_actions.py:440). Before this was declared,
 				// scan_workspace paid for that digestion every replan and the
 				// decomposition never saw a word of it.
-				optional: ["repo_map_formatted", "repo_file_index",
-					"project_manifest"]
+				optional: ["repo_file_index",
+]
 			}
 			pre_compute: [
 				{formatter: "format_mission_meta", output_key: "mission_objective"
@@ -354,7 +356,9 @@ replan: #FlowDefinition & {
 				// cleared either way, so it can't loop).
 				rules: [{condition: "true", transition: "complete"}]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "the directive was already turned into goals"
+			}
 		}
 
 		complete: #StepDefinition & {

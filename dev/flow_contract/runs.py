@@ -3,7 +3,7 @@ now: the trace of a served run names every step's published keys
 (agent/trace.py StepEnd), so no run is needed to ask it.
 
 A run is as old as the code it ran, so an undeclared key is told from one the
-step's action no longer returns (dev/output_contract reads its source)."""
+step's action no longer returns (agent/step_returns.py reads its source)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Callable
 
 from agent.flow_lint import _step_publishes
-from agent.models import AMBIENT_CONTEXT_KEYS, is_flow
+from agent.flow_presence import load_presence
+from agent.models import AMBIENT_CONTEXT_KEYS, RUNTIME_ACTIONS, is_flow
 
 
 @dataclass(frozen=True)
@@ -43,14 +44,15 @@ def published(event_dirs: list[Path]) -> Counter:
     return out
 
 
-def returned_today() -> Callable[[dict, str], bool]:
+def returned_today(flows: dict) -> Callable[[dict, str], bool]:
     """Whether a compiled step's action can still return a context key."""
-    from dev.output_contract.findings import load_world
-
-    world = load_world()
+    presence = load_presence(flows)
 
     def may(step: dict, key: str) -> bool:
-        return key in world.possibly(step) or world.unseen(step)
+        if step["action"] in RUNTIME_ACTIONS:
+            return False  # only what it lists
+        outputs = presence.outputs(step)
+        return any(key in o.updates.may or o.updates.opaque for o in outputs)
 
     return may
 

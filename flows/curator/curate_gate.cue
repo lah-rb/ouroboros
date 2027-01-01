@@ -58,7 +58,9 @@ curate_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_fail"},
 				]
 			}
-			publishes: ["gate_failure_reason"]
+			may_publish: {
+				gate_failure_reason: "the corpus was built"
+			}
 		}
 
 		gate_pass: #StepDefinition & {

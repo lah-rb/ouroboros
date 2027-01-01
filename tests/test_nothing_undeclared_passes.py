@@ -73,7 +73,7 @@ def test_a_shared_action_asks_what_its_step_lists():
     async def act(step_input):
         for key in ("depth", "made", "session_injections", "soil"):
             asked[key] = (step_input.declares(key), step_input.publishes(key))
-        return StepOutput()
+        return StepOutput(context_updates={"soil": "loam"})
 
     _run(
         _flow(

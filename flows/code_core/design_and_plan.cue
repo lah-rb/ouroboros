@@ -67,7 +67,6 @@ design_and_plan: #FlowDefinition & {
 		build_repomap: #StepDefinition & {
 			action:      "build_and_query_repomap"
 			description: "Build AST-based dependency map of existing code"
-			context: optional: ["target_file_path"]
 			params: {
 				root:             "."
 				include_patterns: ["*.py", "*.js", "*.ts", "*.rs", "*.yaml", "*.yml"]
@@ -93,8 +92,7 @@ design_and_plan: #FlowDefinition & {
 			description: "design_gate (mode:route) — drift facts route design/reconcile/derive"
 			params: mode: "route"
 			context: {
-				required: ["mission"]
-				optional: ["project_manifest"]
+				required: ["mission", "project_manifest"]
 			}
 			resolver: {
 				type: "rule"
@@ -157,7 +155,9 @@ design_and_plan: #FlowDefinition & {
 					{condition: "true", transition: "design_initial"},
 				]
 			}
-			publishes: ["research_summary"]
+			may_publish: {
+				research_summary: "the search found nothing"
+			}
 		}
 
 		deep_domain_research: #StepDefinition & {
@@ -181,7 +181,7 @@ design_and_plan: #FlowDefinition & {
 
 		// Kept as the mission's record of what research found.
 		save_research: #StepDefinition & _templates.push_note & {
-			context: optional: ["mission", "research_summary"]
+			context: required: ["mission", "research_summary"]
 			params: {
 				category:    "codebase_observation"
 				content_key: "research_summary"
@@ -205,11 +205,10 @@ design_and_plan: #FlowDefinition & {
 		let _design_context_keys = [
 			"mission_objective", "repo_map_formatted",
 			"project_file_list",
-			// WAS MISSING — the gate published its verdict and no step
-			// ever consumed it, so every reconcile attempt was blind to
-			// the defect it was meant to fix. See the gate_feedback
-			// section in design_architecture.yaml.
-			"design_gate_feedback",
+			// design_reconcile adds the gate's verdict, which no step consumed
+			// once, so every reconcile attempt was blind to the defect it was
+			// meant to fix. See the gate_feedback section in
+			// design_architecture.yaml.
 			// What domain research found (Phase 1c) — "" when research
 			// was off or empty, and the template section is conditional.
 			"research_summary",
@@ -218,12 +217,8 @@ design_and_plan: #FlowDefinition & {
 		let _design_step = {
 			action: "inference"
 			context: {
-				required: ["mission"]
-				// design_gate_feedback is OPTIONAL because only the reconcile
-				// path has one: the gate clears it to "" on a pass, so
-				// design_initial renders no feedback section at all.
-				optional: ["project_manifest", "repo_map_formatted",
-					"design_gate_feedback", "research_summary"]
+				required: ["mission", "project_manifest", "repo_map_formatted"]
+				optional: [...string]
 			}
 			prompt_template: {
 				template: "design_and_plan/design_architecture"
@@ -243,6 +238,7 @@ design_and_plan: #FlowDefinition & {
 
 		design_initial: #StepDefinition & _design_step & {
 			description: "Design project architecture from scratch"
+			context: optional: ["research_summary"]
 			// critical planning step: deliberate (per-request completion head-swap)
 			// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
 			// the research sandwich puts the ceiling at plan/verify ends, never in
@@ -282,7 +278,9 @@ design_and_plan: #FlowDefinition & {
 
 		design_reconcile: #StepDefinition & _design_step & {
 			description: "Reconcile architecture with drifted codebase"
-			prompt_template: context_keys: list.Concat([_design_context_keys, ["existing_architecture"]])
+			// The drift route gets here before any verdict.
+			context: optional: ["design_gate_feedback", "research_summary"]
+			prompt_template: context_keys: list.Concat([_design_context_keys, ["design_gate_feedback", "existing_architecture"]])
 			pre_compute: list.Concat([_design_base_precompute, [
 				{formatter: "format_existing_architecture", output_key: "existing_architecture"
 					params: {source: {$ref: "context.mission.architecture"}}},
@@ -352,8 +350,7 @@ design_and_plan: #FlowDefinition & {
 			description: "design_gate (mode:facts) — publish drift facts for the critic"
 			params: mode: "facts"
 			context: {
-				required: ["mission"]
-				optional: ["project_manifest"]
+				required: ["mission", "project_manifest"]
 			}
 			resolver: {
 				type: "rule"
@@ -371,8 +368,7 @@ design_and_plan: #FlowDefinition & {
 			// blueprint independently. The pre_compute renders the evidence bundle
 			// from mission.architecture (the parsed object, not the design prose).
 			context: {
-				required: ["mission"]
-				optional: ["drift_facts"]
+				required: ["mission", "drift_facts"]
 			}
 			prompt_template: {
 				template: "design_and_plan/critique_coherence"
@@ -431,7 +427,10 @@ design_and_plan: #FlowDefinition & {
 					{condition: "true", transition: "failed"},
 				]
 			}
-			publishes: ["mission", "design_gate_feedback"]
+			publishes: ["mission"]
+			may_publish: {
+				design_gate_feedback: "there is no design to criticise"
+			}
 		}
 
 		design_gate_pass: #StepDefinition & {

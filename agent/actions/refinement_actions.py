@@ -579,7 +579,9 @@ async def action_exa_search(step_input: StepInput) -> StepOutput:
     # Earlier versions unconditionally str()'d the list here, which
     # produced its Python repr ("['q1', 'q2']") and caused Exa to
     # search for that literal string — observed in the e75 run.
-    search_queries_ctx = step_input.context.get("search_queries")
+    search_queries_ctx = None
+    if step_input.declares("search_queries"):
+        search_queries_ctx = step_input.context.get("search_queries")
     max_queries = int(step_input.params.get("max_queries", 3))
     num_results = int(step_input.params.get("num_results", 5))
 

@@ -148,16 +148,16 @@ async def action_load_mission_state(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     if not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects interface — cannot load state",
             result={"mission": None},
-            observations="No effects interface — cannot load state",
         )
 
     mission = await effects.load_mission()
     if mission is None:
-        return StepOutput(
-            result={"mission": None},
-            observations="No mission found in persistence",
+        return StepOutput.failed(
+            "contract", "No mission found in persistence", result={"mission": None}
         )
 
     events = await effects.read_events()
@@ -459,9 +459,10 @@ async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutp
     )
 
     if not mission or not response:
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            "No mission or inference response",
             result={"architecture_parsed": False},
-            observations="No mission or inference response",
         )
 
     from agent.persistence.models import (
@@ -476,9 +477,10 @@ async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutp
     # Parse JSON from response
     data = parse_llm_json(response)
     if not isinstance(data, dict):
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            "Failed to parse architecture JSON",
             result={"architecture_parsed": False},
-            observations="Failed to parse architecture JSON",
         )
 
     # Build ArchitectureState. Any field the model gets wrong (a list where a
@@ -568,12 +570,13 @@ async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutp
         if not modules and dropped_modules:
             # Nothing salvageable — treat as a parse failure so the flow
             # takes its failure branch (greenfield: back to design).
-            return StepOutput(
-                result={"architecture_parsed": False},
-                observations=(
+            return StepOutput.failed(
+                "no_answer",
+                (
                     f"Architecture failed validation: all "
                     f"{len(dropped_modules)} modules invalid"
                 ),
+                result={"architecture_parsed": False},
             )
 
         interfaces = _salvage_list(
@@ -668,9 +671,10 @@ async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutp
         )
     except Exception as e:  # ValidationError or malformed field shapes
         logger.warning("Architecture validation failed: %s", e)
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            f"Architecture failed validation: {e}",
             result={"architecture_parsed": False},
-            observations=f"Architecture failed validation: {e}",
         )
 
     mission.architecture = arch
@@ -754,17 +758,25 @@ async def action_persist_transient_files(step_input: StepInput) -> StepOutput:
     from agent.llm_json import parse_llm_json
 
     effects = step_input.effects
-    mission = step_input.context.get("mission")
+    mission = (
+        step_input.context.get("mission") if step_input.declares("mission") else None
+    )
     response = step_input.context.get("inference_response", "")
 
     if mission is None and effects is not None:
         mission = await effects.load_mission()
-    arch = getattr(mission, "architecture", None) if mission else None
+    if mission is None:
+        return StepOutput.failed(
+            "contract",
+            "no mission to record runtime artifacts on",
+            result={"transient_files": []},
+        )
+    arch = getattr(mission, "architecture", None)
     if arch is None:
         return StepOutput(
             result={"transient_files": []},
             observations="no architecture to record runtime artifacts on",
-            context_updates=({"mission": mission} if mission else {}),
+            context_updates={"mission": mission},
         )
 
     data = parse_llm_json(response)
@@ -1028,8 +1040,14 @@ async def action_park_on_gate_fault(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     mission = step_input.context["mission"]
     gate = str(step_input.params["gate"])
-    raised = str(step_input.context.get("subflow_error") or "").strip()
-    reason = str(step_input.context.get("gate_failure_reason") or "").strip()
+    raised, reason = (
+        (
+            str(step_input.context.get(key) or "").strip()
+            if step_input.declares(key)
+            else ""
+        )
+        for key in ("subflow_error", "gate_failure_reason")
+    )
     if raised:
         message = f"{gate} could not run: {raised}"
     else:
@@ -1315,9 +1333,8 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     )
 
     if not effects or not mission:
-        return StepOutput(
-            result={"goals_derived": False},
-            observations="No effects or mission state",
+        return StepOutput.failed(
+            "contract", "No effects or mission state", result={"goals_derived": False}
         )
 
     # Import persistence model
@@ -1350,9 +1367,8 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
             modules = getattr(arch, "modules", [])
             data_shapes = getattr(arch, "data_shapes", [])
     else:
-        return StepOutput(
-            result={"goals_derived": False},
-            observations="Cannot read mission state",
+        return StepOutput.failed(
+            "contract", "Cannot read mission state", result={"goals_derived": False}
         )
 
     # Runtime state is never a structural goal. Filtered HERE, at the source,
@@ -2540,14 +2556,17 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 ),
                 "recent_reports": [],
             }
-            flag = "needs_session_create" if session_mode else "needs_batch_create"
             logger.info(
                 "Structural sweep: %s-creating %d files",
                 mode,
                 len(sweep_files),
             )
             return StepOutput(
-                result={"sweep_complete": False, flag: True},
+                result={
+                    "sweep_complete": False,
+                    "needs_session_create": session_mode,
+                    "needs_batch_create": not session_mode,
+                },
                 observations=(
                     f"Structural sweep: {mode} mode — creating all "
                     f"{len(sweep_files)} files"
@@ -6750,27 +6769,31 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     result = {
         "reopened": len(reopened),
         "autocompleted": len(autocompleted),
-        "common_cause": common_cause,
+        "common_cause": False,
         "held_back": len(held_back),
         "pairs_held": len(held_now),
     }
-    updates: dict = {"mission": mission}
     if common_cause:
-        obs += f" — COMMON CAUSE across {len(env_goal_ids)} goals, escalating"
-        updates.update(
-            {
+        return StepOutput(
+            result={**result, "common_cause": True},
+            observations=(
+                f"Regression sweep: {obs} — COMMON CAUSE across "
+                f"{len(env_goal_ids)} goals, escalating"
+            ),
+            context_updates={
+                "mission": mission,
                 "env_failure_evidence": env_evidence,
                 "env_expected_outcome": env_expected,
                 "env_affected_goal_ids": env_goal_ids,
                 # Un-marked by store_env_escalation if the escalation never
                 # started, so the next wave tries it again.
                 "env_common_cause_signature": env_signature,
-            }
+            },
         )
     return StepOutput(
         result=result,
         observations=f"Regression sweep: {obs}",
-        context_updates=updates,
+        context_updates={"mission": mission},
     )
 
 

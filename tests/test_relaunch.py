@@ -43,6 +43,7 @@ from agent.actions.interactive_actions import (
 from agent.effects.mock import MockEffects
 from agent.models import AMBIENT_CONTEXT_KEYS, FlowMeta, StepInput
 from agent.resolvers.rule import resolve_rule
+from tests.conftest import gives, reads
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -323,7 +324,7 @@ class _Session:
 
     async def _step(self, name):
         step = self.flow["steps"][name]
-        declared = set(step["context"]["required"]) | set(step["context"]["optional"])
+        declared = reads(step)
         ctx = {k: self.acc[k] for k in declared | AMBIENT_CONTEXT_KEYS if k in self.acc}
         out = await _ACTIONS[step["action"]](_si(self.effects, ctx))
         self.acc.update(out.context_updates or {})
@@ -597,14 +598,14 @@ class TestCloseQuestionWiring:
 
     def test_the_send_step_reads_and_clears_the_pending_flag(self, flow_name):
         step = self._steps(flow_name)["execute_interaction"]
-        assert "close_question_pending" in step["context"]["optional"]
-        assert "close_question_pending" in step["publishes"]
+        assert "close_question_pending" in reads(step)
+        assert "close_question_pending" in gives(step)
 
     def test_the_gate_reads_and_publishes_its_state(self, flow_name):
         step = self._steps(flow_name)["confirm_close"]
         for key in ("close_questions", "close_question_pending"):
-            assert key in step["context"]["optional"]
-            assert key in step["publishes"]
+            assert key in reads(step)
+            assert key in gives(step)
 
 
 # ── The relaunch option: the framework runs the saved launch command ───

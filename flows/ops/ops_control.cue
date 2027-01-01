@@ -59,8 +59,8 @@ ops_control: #FlowDefinition & {
 			action:      "attach_directive_report"
 			description: "Attach returning flow's directive report to goal"
 			context: {
-				required: ["mission"]
-				optional: ["events", "last_result", "last_status", "last_goal_id"]
+				required: ["mission", "events"]
+				optional: ["last_result", "last_status", "last_goal_id"]
 			}
 			resolver: {
 				type: "rule"
@@ -90,7 +90,9 @@ ops_control: #FlowDefinition & {
 					{condition: "true", transition: "completed"},
 				]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "the mission has no objective to make a goal of"
+			}
 		}
 
 		// Phase names are the contract with the ops set's phases (set.cue);
@@ -127,7 +129,7 @@ ops_control: #FlowDefinition & {
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

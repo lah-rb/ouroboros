@@ -41,7 +41,7 @@ def _stub(real: FlowDefinition, action: str, publishes: list[str]) -> FlowDefini
             "steps": {
                 "run": {
                     "action": action,
-                    "publishes": publishes,
+                    "may_publish": dict.fromkeys(publishes, "a stub's gate"),
                     "resolver": {"type": "rule", "rules": rules},
                 },
                 **ends,
@@ -122,7 +122,12 @@ class Run:
             "quality_gate": ("run_gate", ["quality_results", "gate_failure_reason"]),
             "polish_gate": (
                 "run_polish",
-                ["polish_findings", "triage_failure", "triaged_findings"],
+                [
+                    "experience_summary",
+                    "polish_findings",
+                    "triage_failure",
+                    "triaged_findings",
+                ],
             ),
         }
 
@@ -166,7 +171,9 @@ class Run:
         passed = next(self._gate, False)
         self.log.append("gate passes" if passed else "gate fails")
         if passed:
-            return StepOutput(result={"passed": True})
+            return StepOutput(
+                result={"passed": True}, context_updates={"quality_results": {}}
+            )
         if self._other_goals:  # worked after the gate's own
             self.mission.goals.append(GoalRecord(description="another", type="quality"))
         if self._finding:
@@ -183,6 +190,7 @@ class Run:
         return StepOutput(
             result={"passed": True},
             context_updates={
+                "experience_summary": "",
                 "polish_findings": "[]",
                 "triage_failure": "",
                 "triaged_findings": json.dumps([{**finding, "route": "fix"}]),

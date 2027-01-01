@@ -402,8 +402,7 @@ def test_the_repository_lints_with_no_error_and_no_warning(monkeypatch):
     reports no ERROR, and no WARNING but the sections still to be settled
     (AGENT.md: new warnings are defects).
     Before this, the fence was a manual step, and a CUE edit that left a
-    required key unpublished on some path (`required_key_no_publisher`,
-    `required_key_not_reachable`) passed the whole suite. The run also proves
+    required key unpublished on some path (`required_unproved`) passed the whole suite. The run also proves
     the duplicate-class rule is wired into it, over agent/."""
     import agent.flow_lint as fl
 

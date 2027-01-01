@@ -48,7 +48,7 @@ _drain_flow: {
 		done: #StepDefinition & {
 			action:      "noop"
 			description: _done
-			context: optional: [_summary]
+			context: required: [_summary]
 			terminal: true
 			status:   "success"
 		}

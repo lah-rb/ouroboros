@@ -35,6 +35,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from tests.conftest import compiled_flows
+from tests.conftest import gives, reads
 
 HEADLINE = "No NPC dialogue exercised; Hollow Bishop never reached or confronted."
 SUMMARY = (
@@ -249,10 +250,10 @@ async def test_a_judged_failure_still_diagnoses():
 def test_the_verdict_keys_reach_the_compiler():
     steps = compiled_flows()["interact"]["steps"]
     for parser in ("parse_evaluation", "evaluate_deterministic"):
-        assert "summary" in steps[parser]["publishes"], parser
-        assert "headline" in steps[parser]["publishes"], parser
+        assert "summary" in gives(steps[parser]), parser
+        assert "headline" in gives(steps[parser]), parser
     for compiler in ("compile_report_success", "compile_report_failure"):
-        optional = steps[compiler]["context"]["optional"]
+        optional = reads(steps[compiler])
         assert "summary" in optional and "headline" in optional, compiler
     # The lost-verdict cause is the evaluation turn's own error.
-    assert "inference_error" in steps["compile_report_failure"]["context"]["optional"]
+    assert "inference_error" in reads(steps["compile_report_failure"])

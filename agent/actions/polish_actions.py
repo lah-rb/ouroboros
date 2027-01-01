@@ -182,9 +182,9 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
         # No orientation means nothing honest to put in front of a consumer.
         # Better to spend the entry than to run a session on a broken brief and
         # harvest findings from a confused one.
-        return StepOutput(
-            result={"ok": False},
-            observations="No orientation in the brief — skipping the consumer run",
+        return StepOutput.failed(
+            "no_answer",
+            "No orientation in the brief — skipping the consumer run",
             context_updates={"consumer_charter": "", "questionnaire": ""},
         )
     docs = format_project_docs({"source": step_input.context.get("shipped_docs")}, {})
@@ -192,7 +192,7 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
         orientation=brief, docs=docs
     )
     return StepOutput(
-        result={"ok": True, "has_questions": bool(questions)},
+        result={"has_questions": bool(questions)},
         observations=(
             f"Consumer charter ready ({len(brief)} chars of orientation, "
             f"{len(docs)} of shipped documentation)"
@@ -268,20 +268,17 @@ async def action_prepare_questionnaire(step_input: StepInput) -> StepOutput:
     invites answering them all at once in a single flattened paragraph.
     """
     questions = _questions(step_input.context.get("questionnaire"))
-    updates: dict[str, Any] = {
-        "question_queue": questions,
-        "questionnaire_answers": [],
-    }
-    if questions:
-        updates["question_current"] = questions[0]
+    updates = {"question_queue": questions, "questionnaire_answers": []}
+    if not questions:
+        return StepOutput(
+            result={"has_next": False, "count": 0},
+            observations="Questionnaire produced no questions — skipping the report",
+            context_updates=updates,
+        )
     return StepOutput(
-        result={"has_next": bool(questions), "count": len(questions)},
-        observations=(
-            f"Questionnaire: {len(questions)} question(s)"
-            if questions
-            else "Questionnaire produced no questions — skipping the report"
-        ),
-        context_updates=updates,
+        result={"has_next": True, "count": len(questions)},
+        observations=f"Questionnaire: {len(questions)} question(s)",
+        context_updates={**updates, "question_current": questions[0]},
     )
 
 
@@ -293,16 +290,18 @@ async def action_record_answer(step_input: StepInput) -> StepOutput:
     asked = queue.pop(0) if queue else ""
     if asked:
         answers.append({"question": asked, "answer": answer})
-    updates: dict[str, Any] = {
-        "question_queue": queue,
-        "questionnaire_answers": answers,
-    }
-    if queue:
-        updates["question_current"] = queue[0]
+    updates = {"question_queue": queue, "questionnaire_answers": answers}
+    observations = f"Recorded answer {len(answers)} ({len(queue)} remaining)"
+    if not queue:
+        return StepOutput(
+            result={"has_next": False, "answered": len(answers)},
+            observations=observations,
+            context_updates=updates,
+        )
     return StepOutput(
-        result={"has_next": bool(queue), "answered": len(answers)},
-        observations=f"Recorded answer {len(answers)} ({len(queue)} remaining)",
-        context_updates=updates,
+        result={"has_next": True, "answered": len(answers)},
+        observations=observations,
+        context_updates={**updates, "question_current": queue[0]},
     )
 
 

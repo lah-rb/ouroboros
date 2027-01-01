@@ -60,8 +60,8 @@ extract_control: #FlowDefinition & {
 			action:      "attach_directive_report"
 			description: "Attach returning flow's directive report to goal"
 			context: {
-				required: ["mission"]
-				optional: ["events", "last_result", "last_status", "last_goal_id"]
+				required: ["mission", "events"]
+				optional: ["last_result", "last_status", "last_goal_id"]
 			}
 			resolver: {
 				type: "rule"
@@ -126,7 +126,9 @@ extract_control: #FlowDefinition & {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			may_publish: {
+				dispatch_config: "no paper waits to be extracted"
+			}
 		}
 
 		dispatch_extract: #StepDefinition & {
@@ -168,7 +170,10 @@ extract_control: #FlowDefinition & {
 			publishes: ["pending_extractions", "subflow_error"]
 		}
 
-		gate_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "extract_gate"}
+		gate_blocked: #StepDefinition & _templates.gate_blocked & {
+			params: gate: "extract_gate"
+			_requires: ["mission", "subflow_error"]
+		}
 
 		reopen_goal: #StepDefinition & {
 			action:      "reopen_extraction_goal"
@@ -189,7 +194,7 @@ extract_control: #FlowDefinition & {
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

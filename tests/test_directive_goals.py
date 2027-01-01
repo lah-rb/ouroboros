@@ -269,7 +269,8 @@ def _planner_prompt(mission) -> str:
 
     flow = load_compiled_flow("replan")
     step = flow.steps["decompose_directive"]
-    si = _build_step_input(step, "decompose_directive", flow, {"mission": mission}, {})
+    held = {"mission": mission, "repo_map_formatted": "", "project_manifest": {}}
+    si = _build_step_input(step, "decompose_directive", flow, held, {})
     namespaces = {"input": {}, "context": dict(si.context), "meta": {}}
     run_pre_compute(step.pre_compute, namespaces)
     return PromptRenderer(str(REPO_ROOT / "prompts")).render(

@@ -80,6 +80,14 @@ def _implicated_file(message: str, written: list[str]) -> str:
     return best
 
 
+def _data_registry(step_input: StepInput) -> list:
+    """The registry of data ids, where the flow makes one (contract_swarm's
+    store_data_registry); the session flow does not."""
+    if not step_input.declares("data_registry"):
+        return []
+    return step_input.context.get("data_registry") or []
+
+
 def _data_registry_violations(
     data_sources: dict[str, str], registry: list[dict] | None
 ) -> list[str]:
@@ -311,9 +319,10 @@ async def action_open_structural_session(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     mission = step_input.context.get("mission")
     if not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects interface — cannot open a structural session",
             result={"session_started": False},
-            observations="No effects interface — cannot open a structural session",
         )
 
     arch = getattr(mission, "architecture", None)
@@ -327,9 +336,10 @@ async def action_open_structural_session(step_input: StepInput) -> StepOutput:
         session_id = await effects.start_inference_session({"ttl_seconds": 1800})
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to open structural session: %s", e)
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"Failed to open structural session: {e}",
             result={"session_started": False},
-            observations=f"Failed to open structural session: {e}",
         )
 
     objective = (getattr(mission, "objective", "") or "").strip()
@@ -448,7 +458,7 @@ async def action_session_next_file(step_input: StepInput) -> StepOutput:
 
     current = pending.pop(0)
     written = await _read_written(effects, written_paths) if effects else {}
-    registry = ctx.get("data_registry") or []
+    registry = _data_registry(step_input)
     vocabulary = _binding_vocabulary(mission, written, registry)
 
     logger.info(
@@ -508,9 +518,10 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
     bookkeeping = {"session_truncated_files": truncated_files}
 
     if not current or not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "session write: no target file or effects",
             result={"write_success": False},
-            observations="session write: no target file or effects",
             context_updates=bookkeeping,
         )
 
@@ -526,20 +537,22 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
     # whose only block names another file is refused, never written under
     # this file's name: one file's code saved as another's (audit 2026-12-13).
     if not body:
-        return StepOutput(
-            result={"write_success": False},
-            observations=(
+        return StepOutput.failed(
+            "no_answer",
+            (
                 f"session write: the turn produced no block for {current}"
                 + (f" (saw {', '.join(extra[:4])})" if extra else "")
             ),
+            result={"write_success": False},
             context_updates=bookkeeping,
         )
 
     ok, err = await guarded_write_file(effects, current, body)
     if not ok:
-        return StepOutput(
+        return StepOutput.failed(
+            "refused",
+            f"session write: {current} refused — {err or 'guard'}",
             result={"write_success": False},
-            observations=f"session write: {current} refused — {err or 'guard'}",
             context_updates=bookkeeping,
         )
     if extra:
@@ -668,7 +681,7 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
                 sources, declared_persisted_contracts(ctx.get("mission"))
             ).findings
         )
-        for msg in _data_registry_violations(data, ctx.get("data_registry") or []):
+        for msg in _data_registry_violations(data, _data_registry(step_input)):
             cross.append((_implicated_file(msg, written_paths) or current, msg))
 
     entry = results.setdefault(

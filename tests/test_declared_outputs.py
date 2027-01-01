@@ -47,7 +47,7 @@ def test_a_key_that_is_read_later_is_declared_where_it_is_returned(flow, step, k
         step_def,
         step,
         definition,
-        {"inference_response": _FILE},
+        {"inference_response": _FILE, "workspace_snapshot": {}},
         {"goal_id": goal.id, "target_file_path": "a.py"},
         effects=MockEffects(mission=mission),
     )

@@ -121,9 +121,10 @@ async def action_open_search_session(step_input: StepInput) -> StepOutput:
         session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to start research session: %s", e)
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"Failed to start research session: {e}",
             result={"session_started": False},
-            observations=f"Failed to start research session: {e}",
             context_updates={"research_summary": "", "search_sufficient": False},
         )
 

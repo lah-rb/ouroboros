@@ -86,7 +86,7 @@ def test_the_gate_hands_its_refuted_claims_to_both_routes():
     assert out.context_updates["quality_results"]["refuted"] == refuted
     steps = load_compiled_flow("mission_control").steps
     for name in ("mark_quality_verified", "harvest_quality_findings"):
-        assert "quality_results" in steps[name].context.optional
+        assert "quality_results" in steps[name].context_keys()
 
 
 def test_the_structural_batch_is_sent_once(tmp_path):

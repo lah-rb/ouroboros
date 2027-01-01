@@ -17,6 +17,7 @@ import pytest
 
 from agent.resolvers.rule import resolve_rule
 from tests.conftest import StubStepOutput as _Out
+from tests.conftest import gives, reads
 
 _COMPILED = json.loads(
     (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
@@ -166,7 +167,7 @@ def test_launch_command_declared_wherever_its_param_ref_lives():
     # the self-terminating startup command (observed live: every repro
     # line answered to bare bash).
     steps = _COMPILED["quality_gate"]["steps"]
-    assert "launch_command" in steps["run_ux_verification"]["publishes"]
+    assert "launch_command" in gives(steps["run_ux_verification"])
     for name in (
         "prepare_finding_verification",
         "record_and_advance",
@@ -176,4 +177,4 @@ def test_launch_command_declared_wherever_its_param_ref_lives():
         assert (
             step["params"]["ux_launch_command"]["$ref"] == "context.launch_command"
         ), name
-        assert "launch_command" in step["context"]["optional"], name
+        assert "launch_command" in reads(step), name

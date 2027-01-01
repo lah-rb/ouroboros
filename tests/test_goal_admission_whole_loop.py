@@ -90,6 +90,8 @@ def _stub_polish_gate(real: FlowDefinition) -> FlowDefinition:
                         "polish_findings",
                         "triaged_findings",
                         "terminal_output",
+                        "experience_summary",
+                        "triage_failure",
                     ],
                 },
                 "end": {"action": "noop", "terminal": True, "status": "success"},
@@ -116,6 +118,8 @@ async def _run_polish(step_input):
             "polish_findings": json.dumps({"findings": blind}),
             "triaged_findings": json.dumps(findings),
             "terminal_output": SESSION,
+            "experience_summary": "",
+            "triage_failure": "",
         },
     )
 

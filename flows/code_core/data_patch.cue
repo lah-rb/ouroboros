@@ -73,20 +73,22 @@ data_patch: #FlowDefinition & {
 					{condition: "true", transition:                     "request_rewrite"},
 				]
 			}
-			publishes: ["data_patched_text", "data_ops_summary", "data_ops_authored", "data_edit"]
+			may_publish: {
+				data_patched_text: "no surgical edit: none is needed, or the file goes to a whole rewrite"
+				data_edit: "the edit is ready, and is booked when it is made"
+				data_ops_summary: "no surgical edit: none is needed, or the file goes to a whole rewrite"
+				data_ops_authored: "no surgical edit: none is needed, or the file goes to a whole rewrite"
+			}
 		}
 
 		apply_ops: #StepDefinition & {
 			action:      "apply_data_ops"
 			description: "Write the dry-run-validated patched file"
 			context: {
-				required: ["data_patched_text"]
-				// Op-count summary from translate_ops; without this
-				// declaration the runtime filtered it out and
-				// edit_summary always fell back to "data patch".
+				// data_ops_summary: translate_ops's op count, the edit_summary.
 				// data_ops_authored: the values the ops wrote, the text the
 				// write path's elision guard reads.
-				optional: ["data_ops_summary", "data_ops_authored"]
+				required: ["data_patched_text", "data_ops_summary", "data_ops_authored"]
 			}
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}
@@ -98,7 +100,12 @@ data_patch: #FlowDefinition & {
 					{condition: "true", transition:                       "request_rewrite"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "data_files_changed", "data_edit"]
+			may_publish: {
+				data_files_changed: "the edit was not made: the file goes to a whole rewrite"
+				files_changed: "the edit was not made: the file goes to a whole rewrite"
+				data_edit: "the edit was not made: the file goes to a whole rewrite"
+				edit_summary: "the edit was not made: the file goes to a whole rewrite"
+			}
 		}
 
 		finalize: #StepDefinition & _templates.terminal_success & {

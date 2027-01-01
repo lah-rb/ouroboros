@@ -1045,9 +1045,10 @@ async def action_persist_validation_env(step_input: StepInput) -> StepOutput:
         env_config = parse_llm_json(raw)
 
     if not env_config or not isinstance(env_config, dict):
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            "Could not parse validation config",
             result={"env_saved": False},
-            observations="Could not parse validation config",
         )
 
     # SANITIZE BEFORE PERSISTING (2026-08-03, the title-match root cause).
@@ -1084,9 +1085,8 @@ async def action_persist_validation_env(step_input: StepInput) -> StepOutput:
     if not getattr(write, "success", False):
         err = getattr(write, "error", "") or "unknown"
         logger.error("Failed to write .agent/env.json: %s", err)
-        return StepOutput(
-            result={"env_saved": False},
-            observations=f"Failed to write env config: {err}",
+        return StepOutput.failed(
+            "action", f"Failed to write env config: {err}", result={"env_saved": False}
         )
 
     return StepOutput(
@@ -1802,23 +1802,24 @@ async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
 
     raw = step_input.context.get(source_key, "")
     if not raw:
-        return StepOutput(
-            result={"parsed": False},
-            observations=f"No content in {source_key}",
+        return StepOutput.failed(
+            "no_answer", f"No content in {source_key}", result={"parsed": False}
         )
 
     data = parse_llm_json(raw)
     if not isinstance(data, dict):
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            f"Could not parse JSON from {source_key}",
             result={"parsed": False},
-            observations=f"Could not parse JSON from {source_key}",
         )
 
     missing = [f for f in required_fields if f not in data]
     if missing:
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            f"Parsed JSON missing required fields: {missing}",
             result={"parsed": False, "missing_fields": missing},
-            observations=f"Parsed JSON missing required fields: {missing}",
         )
 
     fields = {f: data[f] for f in (*required_fields, *optional_fields) if f in data}
@@ -2041,6 +2042,16 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
         mission = await effects.load_mission() if effects else None
     except Exception:
         mission = None
+    if mission is None:
+        return StepOutput.failed(
+            "contract",
+            "goal-acceptance: no mission — evaluator judges alone",
+            result={"has_checks": False, "needs_derive": False},
+            context_updates={
+                "goal_acceptance_checks": [],
+                "acceptance_needs_derive": False,
+            },
+        )
     goal = next(
         (g for g in getattr(mission, "goals", []) or [] if g.id == goal_id), None
     )
@@ -2049,6 +2060,7 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
             result={"has_checks": False, "needs_derive": False},
             observations="goal-acceptance: no eligible goal — evaluator judges alone",
             context_updates={
+                "mission": mission,
                 "goal_acceptance_checks": [],
                 "acceptance_needs_derive": False,
             },

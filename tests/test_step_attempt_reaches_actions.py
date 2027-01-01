@@ -145,6 +145,9 @@ class TestTheBatchLadderTerminatesOnItsOwnCap:
             "mission": mission,
             "inference_response": ONE_FILE,
             "inference_tokens_generated": 500,  # cheap -> wants a resample
+            "inference_truncated": False,
+            "inference_degenerate": False,
+            "inference_request_id": "",
         }
 
         async def slice_step(step_input: StepInput) -> StepOutput:
@@ -167,7 +170,7 @@ class TestTheBatchLadderTerminatesOnItsOwnCap:
                 "slice_step",
                 cap=BATCH_MAX_ATTEMPTS + 5,
                 given=given,
-                **{k: shipped[k] for k in ("context", "publishes")},
+                **{k: shipped[k] for k in ("context", "may_publish")},
             ),
             inputs=given,
             action_registry={"slice_step": slice_step, "noop": noop},

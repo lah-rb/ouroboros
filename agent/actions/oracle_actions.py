@@ -789,7 +789,9 @@ async def action_check_profile_oracle(step_input: StepInput) -> StepOutput:
     Publishes: validation_results.
     """
     effects = step_input.effects
-    mission = step_input.context.get("mission")
+    mission = (
+        step_input.context.get("mission") if step_input.declares("mission") else None
+    )
     results = list(step_input.context.get("validation_results") or [])
     # ops_task has the mission; quality_gate (code_core) threads task_profile as a
     # flow input instead (it holds only working_directory + mission_id).
@@ -931,8 +933,7 @@ async def action_check_artifact_oracles(step_input: StepInput) -> StepOutput:
         else None
     )
     results = list(step_input.context.get("validation_results") or [])
-    updates: dict = {"validation_results": results}
-    check_plausibility = False
+    excerpt = ""
     notes: list[str] = []
     rungs: dict = {}
 
@@ -947,16 +948,23 @@ async def action_check_artifact_oracles(step_input: StepInput) -> StepOutput:
         if "validation_results" in cu:
             results = list(cu["validation_results"])
         if name == "sanity":
-            check_plausibility = bool(out.result.get("check_plausibility"))
-            if cu.get("sanity_artifact_excerpt"):
-                updates["sanity_artifact_excerpt"] = cu["sanity_artifact_excerpt"]
+            if out.result.get("check_plausibility"):
+                excerpt = str(cu.get("sanity_artifact_excerpt") or "")
         rungs[name] = out.result
         if out.observations:
             notes.append(out.observations)
 
-    updates["validation_results"] = results
+    if excerpt:
+        return StepOutput(
+            result={"check_plausibility": True, "rungs": rungs},
+            observations="; ".join(notes),
+            context_updates={
+                "validation_results": results,
+                "sanity_artifact_excerpt": excerpt,
+            },
+        )
     return StepOutput(
-        result={"check_plausibility": check_plausibility, "rungs": rungs},
+        result={"check_plausibility": False, "rungs": rungs},
         observations="; ".join(notes),
-        context_updates=updates,
+        context_updates={"validation_results": results},
     )

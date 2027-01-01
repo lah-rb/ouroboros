@@ -88,6 +88,21 @@ class UndeclaredOutputError(ContractError):
         )
 
 
+class MissingOutputError(ContractError):
+    """A step that did not fail left out a context key its ``publishes``
+    lists, or returned it as None."""
+
+    def __init__(self, *, flow: str, step: str, keys: list[str]) -> None:
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: did not return {keys}, which its "
+            f"publishes lists (one that may be absent belongs in may_publish, "
+            f"with the reason)",
+            flow=flow,
+            step=step,
+            key=", ".join(keys),
+        )
+
+
 class UndeclaredInputError(ContractError):
     """A flow was handed inputs it does not declare."""
 
@@ -151,6 +166,14 @@ class MissingInputError(ContractError):
             flow=flow,
             key=", ".join(keys),
         )
+
+
+class StepFailedError(FlowRuntimeError):
+    """A step reported a failure (``StepOutput.failure``) and no rule of its
+    resolver takes it."""
+
+    def __init__(self, *, flow: str, step: str, cause: str) -> None:
+        super().__init__(f"Flow {flow!r}, step {step!r} failed: {cause}")
 
 
 class ProjectionError(FlowRuntimeError):

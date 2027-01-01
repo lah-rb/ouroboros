@@ -142,11 +142,11 @@ polish_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.ok == true", transition: "consumer_run"},
 					// No usable orientation means there is nothing honest to
 					// put in front of a consumer. Book the entry and leave
 					// rather than running a session on a broken brief.
-					{condition: "true", transition: "no_brief"},
+					{condition: "result.failed == true", transition: "no_brief"},
+					{condition: "true", transition: "consumer_run"},
 				]
 			}
 			publishes: ["consumer_charter", "questionnaire"]
@@ -193,7 +193,10 @@ polish_gate: #FlowDefinition & {
 					{condition: "true", transition: "summarize_experience"},
 				]
 			}
-			publishes: ["question_queue", "question_current", "questionnaire_answers"]
+			publishes: ["question_queue", "questionnaire_answers"]
+			may_publish: {
+				question_current: "the brief asks no questions"
+			}
 		}
 
 		ask_question: #StepDefinition & {
@@ -244,8 +247,7 @@ polish_gate: #FlowDefinition & {
 			action:      "record_answer"
 			description: "Store the answer and advance the queue"
 			context: {
-				required: ["question_queue", "inference_response"]
-				optional: ["questionnaire_answers"]
+				required: ["question_queue", "inference_response", "questionnaire_answers"]
 			}
 			resolver: {
 				type: "rule"
@@ -254,7 +256,10 @@ polish_gate: #FlowDefinition & {
 					{condition: "true", transition: "summarize_experience"},
 				]
 			}
-			publishes: ["question_queue", "question_current", "questionnaire_answers"]
+			publishes: ["question_queue", "questionnaire_answers"]
+			may_publish: {
+				question_current: "that was the last question"
+			}
 		}
 
 		// Also inside the consumer's session: this is a look back over what
@@ -279,8 +284,8 @@ polish_gate: #FlowDefinition & {
 				response: {}
 				transitions: {
 					default: "end_session"
-					// Every attempt empty: conclude reads the answers alone
-					// (experience_summary is optional there).
+					// Every attempt empty: experience_summary is "", and conclude
+					// reads the answers alone.
 					no_answer: "end_session"
 				}
 				// MEDIUM: reflection — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
@@ -312,8 +317,7 @@ polish_gate: #FlowDefinition & {
 			action:      "inference"
 			description: "Turn the consumer's experience into goals"
 			context: {
-				required: ["questionnaire_answers"]
-				optional: ["experience_summary"]
+				required: ["questionnaire_answers", "experience_summary"]
 			}
 			prompt_template: {
 				template:     "polish_gate/conclude"
@@ -370,12 +374,11 @@ polish_gate: #FlowDefinition & {
 			action:      "inference"
 			description: "Route each finding to a direct fix, a documentation remedy or a design pass, with its pass description"
 			context: {
-				required: ["polish_findings"]
+				required: ["polish_findings", "project_manifest", "shipped_docs", "questionnaire_answers", "experience_summary"]
 				optional: [
-					"project_manifest", "shipped_docs",
 					// The consumer's session (consumer_run), their answers
 					// (record_answer) and their reflection (summarize_experience).
-					"terminal_output", "questionnaire_answers", "experience_summary",
+					"terminal_output",
 					// Set by route_findings when it asks again: what was wrong
 					// with the previous reply.
 					"triage_note",
@@ -469,8 +472,8 @@ polish_gate: #FlowDefinition & {
 			action:      "route_polish_findings"
 			description: "Parse the triage verdict, asking again for an unusable one"
 			context: {
-				required: ["inference_response"]
-				optional: ["polish_findings", "triage_attempts"]
+				required: ["inference_response", "polish_findings"]
+				optional: ["triage_attempts"]
 			}
 			resolver: {
 				type: "rule"
@@ -479,7 +482,10 @@ polish_gate: #FlowDefinition & {
 					{condition: "true", transition: "gate_done"},
 				]
 			}
-			publishes: ["triaged_findings", "triage_note", "triage_failure", "triage_attempts"]
+			publishes: ["triaged_findings", "triage_note", "triage_failure"]
+			may_publish: {
+				triage_attempts: "the triage settled every finding"
+			}
 		}
 
 		gate_done: #StepDefinition & _templates.terminal_success

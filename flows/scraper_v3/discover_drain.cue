@@ -59,7 +59,9 @@ discover_drain: #FlowDefinition & {
 					{condition: "true", transition: "done"},
 				]
 			}
-			publishes: ["discover_target"]
+			may_publish: {
+				discover_target: "no aspect is left to search for now"
+			}
 		}
 
 		round: #StepDefinition & {
@@ -98,7 +100,9 @@ discover_drain: #FlowDefinition & {
 					{condition: "true", transition: "done"},
 				]
 			}
-			publishes: ["discover_summary"]
+			may_publish: {
+				discover_summary: "no round was searched, or it failed before it was booked"
+			}
 		}
 
 		done: #StepDefinition & {

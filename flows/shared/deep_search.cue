@@ -70,11 +70,16 @@ deep_search: #FlowDefinition & {
 					{condition: "true", transition: "unavailable"},
 				]
 			}
-			publishes: [
-				"inference_session_id", "search_session_id",
-				"search_round", "search_corrections", "search_queries_run",
-				"search_budget", "research_summary", "search_sufficient",
-			]
+			may_publish: {
+				search_corrections: "no session: web research is off, or nothing was asked"
+				research_summary: "the session is open and has found nothing yet"
+				inference_session_id: "no session: web research is off, or nothing was asked"
+				search_budget: "no session: web research is off, or nothing was asked"
+				search_sufficient: "the session is open and has found nothing yet"
+				search_round: "no session: web research is off, or nothing was asked"
+				search_queries_run: "no session: web research is off, or nothing was asked"
+				search_session_id: "no session: web research is off, or nothing was asked"
+			}
 		}
 
 		// One compound menu per round: search the named gap, or finish.
@@ -82,8 +87,7 @@ deep_search: #FlowDefinition & {
 			action:      "inference"
 			description: "Name the missing fact → search it, or conclude done"
 			context: {
-				required: ["search_session_id"]
-				optional: ["search_round", "search_budget"]
+				required: ["search_session_id", "search_round", "search_budget"]
 			}
 			turn: #Turn & {
 				response_shape: "menu_compound"
@@ -142,11 +146,7 @@ deep_search: #FlowDefinition & {
 			action:      "search_run"
 			description: "Run one Exa query; publish raw hits for condense"
 			context: {
-				required: ["search_session_id"]
-				optional: [
-					"search_choice_arg", "search_round",
-					"search_corrections", "search_queries_run",
-				]
+				required: ["search_session_id", "search_choice_arg", "search_round", "search_corrections", "search_queries_run"]
 			}
 			resolver: {
 				type: "rule"
@@ -155,10 +155,12 @@ deep_search: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: [
-				"raw_search_results", "search_queries_run", "last_query",
-				"search_corrections",
-			]
+			may_publish: {
+				search_corrections: "the query was accepted"
+				last_query: "the query was refused"
+				raw_search_results: "the query was refused"
+				search_queries_run: "the query was refused"
+			}
 		}
 
 		// condense: distill the hits → the answer-bearing fact, fold ONLY that
@@ -167,10 +169,8 @@ deep_search: #FlowDefinition & {
 			action:      "condense_results"
 			description: "Distill raw hits to the fact; fold into the session"
 			context: {
-				required: ["search_session_id"]
+				required: ["search_session_id", "raw_search_results", "last_query", "search_choice_arg", "search_round"]
 				optional: [
-					"raw_search_results", "last_query", "search_choice_arg",
-					"search_round",
 					// Busy-skip (2026-08-07): set after the first
 					// instances-busy failure so later rounds don't retry a
 					// second session a limit=1 pool can never grant.
@@ -183,7 +183,10 @@ deep_search: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "check_budget"}]
 			}
-			publishes: ["search_round", "condense_unavailable"]
+			publishes: ["search_round"]
+			may_publish: {
+				condense_unavailable: "the results were condensed"
+			}
 		}
 
 		// Every lap — a condensed round or a correction — passes this one gate.
@@ -200,8 +203,7 @@ deep_search: #FlowDefinition & {
 			action:      "conclude_search"
 			description: "One session turn → research_summary + sufficient"
 			context: {
-				required: ["search_session_id"]
-				optional: ["search_queries_run"]
+				required: ["search_session_id", "search_queries_run"]
 			}
 			resolver: {
 				type: "rule"
@@ -220,19 +222,17 @@ deep_search: #FlowDefinition & {
 		done: #StepDefinition & {
 			action:      "noop"
 			description: "Research complete — caller consumes research_summary"
-			context: optional: ["research_summary", "search_sufficient", "queries_run"]
+			context: required: ["research_summary", "search_sufficient", "queries_run"]
 			terminal: true
 			status:   "success"
-			publishes: ["research_summary", "search_sufficient", "queries_run"]
 		}
 
 		unavailable: #StepDefinition & {
 			action:      "noop"
 			description: "No session (web_research off / no key / no brief) — empty summary"
-			context: optional: ["research_summary", "search_sufficient"]
+			context: required: ["research_summary", "search_sufficient"]
 			terminal: true
 			status:   "deferred"
-			publishes: ["research_summary", "search_sufficient"]
 		}
 	}
 

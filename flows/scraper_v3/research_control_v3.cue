@@ -57,8 +57,8 @@ research_control_v3: #FlowDefinition & {
 			action:      "attach_directive_report"
 			description: "Attach a returning flow's directive report"
 			context: {
-				required: ["mission"]
-				optional: ["events", "last_result", "last_status", "last_goal_id"]
+				required: ["mission", "events"]
+				optional: ["last_result", "last_status", "last_goal_id"]
 			}
 			resolver: {
 				type: "rule"
@@ -90,7 +90,7 @@ research_control_v3: #FlowDefinition & {
 		dispatch_planning: #StepDefinition & {
 			action:      "noop"
 			description: "No research plan or goals — dispatch plan_research"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			tail_call: {
 				flow: "plan_research"
 				input_map: {
@@ -164,15 +164,21 @@ research_control_v3: #FlowDefinition & {
 					{condition: "true", transition: "gate_blocked"},
 				]
 			}
-			publishes: ["gate_failure_reason"]
+			may_publish: {
+				gate_failure_reason: "the findings became work"
+			}
 		}
 
-		gate_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "research_gate"}
+		gate_blocked: #StepDefinition & _templates.gate_blocked & {
+			params: gate: "research_gate"
+			_requires: ["mission", "subflow_error"]
+			context: optional: ["gate_failure_reason"]
+		}
 
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

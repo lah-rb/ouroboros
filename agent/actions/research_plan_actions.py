@@ -42,13 +42,16 @@ async def action_parse_and_store_research_plan(step_input: StepInput) -> StepOut
     effects = step_input.effects
     mission = step_input.context.get("mission")
     if not mission:
-        return StepOutput(result={"plan_parsed": False}, observations="No mission")
+        return StepOutput.failed(
+            "contract", "No mission", result={"plan_parsed": False}
+        )
 
     parsed = parse_llm_json(str(step_input.context.get("inference_response", "")))
     if not isinstance(parsed, dict):
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            "Research plan JSON did not parse",
             result={"plan_parsed": False},
-            observations="Research plan JSON did not parse",
         )
 
     aspects = []
@@ -60,9 +63,10 @@ async def action_parse_and_store_research_plan(step_input: StepInput) -> StepOut
             aspects.append(aspect)
 
     if not aspects:
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            "Research plan parsed but contained no named aspects",
             result={"plan_parsed": False},
-            observations="Research plan parsed but contained no named aspects",
         )
 
     # The planner sets the SHAPE, mission.config sets the SCALE. Rescaling

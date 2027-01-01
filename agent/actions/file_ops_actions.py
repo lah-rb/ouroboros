@@ -811,14 +811,17 @@ async def action_name_edit_failure(step_input: StepInput) -> StepOutput:
     Publishes: edit_failure.
     """
     ctx = step_input.context
-    refused = str(ctx.get("edit_failure") or "").strip()
-    error = str(ctx.get("inference_error") or "").strip()
-    cut = (
-        f"the reply was cut at its limit after "
-        f"{ctx.get('inference_tokens_generated', 0)} tokens"
-        if ctx.get("inference_truncated")
-        else ""
-    )
+    refused = error = cut = ""
+    if step_input.declares("edit_failure"):
+        refused = str(ctx.get("edit_failure") or "").strip()
+    if step_input.declares("inference_error"):
+        error = str(ctx.get("inference_error") or "").strip()
+    if step_input.declares("inference_truncated") and step_input.declares(
+        "inference_tokens_generated"
+    ):
+        spent = ctx.get("inference_tokens_generated", 0)
+        if ctx.get("inference_truncated"):
+            cut = f"the reply was cut at its limit after {spent} tokens"
     if refused:
         cause = f"{refused} ({cut})" if cut else refused
     elif error:

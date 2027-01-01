@@ -32,6 +32,7 @@ from agent.actions.ast_actions import (
 )
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from tests.conftest import gives, reads
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -185,7 +186,7 @@ class TestTheFlowGraphRoutesTheHop:
         step = patch_flow["steps"]["patch_data_file"]
         assert step["flow"] == "data_patch"
         assert step["resolver"]["rules"][-1]["transition"] == "advance_file"
-        assert set(step["publishes"]) == {"data_files_changed", "data_edit"}, (
+        assert gives(step) == {"data_files_changed", "data_edit"}, (
             "the hop's own keys only — the sub-flow's files_changed would "
             "replace the walk's accumulated list"
         )
@@ -283,6 +284,7 @@ def _run_hop(inference: str, *, world: str = WORLD, effects_cls=MockEffects):
                     },
                     # Exactly what the walk's step publishes.
                     "publishes": patch_step["publishes"],
+                    "may_publish": patch_step["may_publish"],
                 },
                 "end": {
                     "action": "noop",
@@ -513,7 +515,7 @@ class TestUnresolvedTargetsRaiseWarnings:
 
     def test_the_flow_declares_change_spec_for_the_evidence(self):
         compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
-        opt = compiled["patch"]["steps"]["finalize"]["context"]["optional"]
+        opt = reads(compiled["patch"]["steps"]["finalize"])
         assert (
             "change_spec" in opt
         ), "LOAD-BEARING: undeclared, the spec never reaches the warning"

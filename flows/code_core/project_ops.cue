@@ -145,18 +145,11 @@ project_ops: #FlowDefinition & {
 		persist_artifacts: #StepDefinition & {
 			action:      "persist_transient_files"
 			description: "Record the declaration on architecture.transient_files"
-			// `mission` is NOT required here. design_and_plan's parse_architecture
-			// can require it because that flow publishes it; project_ops does not,
-			// and the linter is right to refuse. The action loads the mission
-			// through effects instead — safe because the persistence manager's
-			// parse cache hands back the same shared object, so the patch is
-			// visible to everything later in the cycle.
-			context: {
-				required: ["inference_response"]
-				// OPTIONAL, not required: used when an earlier step happens to have
-				// published it, loaded via effects otherwise.
-				optional: ["mission"]
-			}
+			// No earlier step of this flow makes `mission`, so it is not listed
+			// and the action loads it through effects — safe because the
+			// persistence manager's parse cache hands back the same shared object,
+			// so the patch is visible to everything later in the cycle.
+			context: required: ["inference_response"]
 			// The mission it loaded: check_declared_deps notes a finding on it.
 			publishes: ["mission"]
 			resolver: {
@@ -433,7 +426,10 @@ project_ops: #FlowDefinition & {
 			action:      "flow"
 			description: "Dependency install failed — bounded read/run/write recovery"
 			flow:        "escalate"
-			context: optional: ["terminal_output", "terminal_failure", "install_commands"]
+			context: {
+				required: ["install_commands"]
+				optional: ["terminal_output", "terminal_failure"]
+			}
 			input_map: {
 				failure_evidence:  {$ref: "context.terminal_output", fallback: [{$ref: "context.terminal_failure"}, "The dependency install commands failed."]}
 				expected_outcome:  "The project's declared dependencies are installed and importable by the interpreter that runs the program."
@@ -550,13 +546,16 @@ project_ops: #FlowDefinition & {
 
 		report_success: #StepDefinition & _templates.return_to_director & {
 			description: "Project setup complete"
-			context: optional: ["files_changed", "directive_report"]
+			context: {
+				required: ["directive_report"]
+				optional: ["files_changed"]
+			}
 			tail_call: input_map: last_status: "success"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Setup failed"
-			context: optional: ["directive_report"]
+			context: required: ["directive_report"]
 			tail_call: input_map: last_status: "failed"
 		}
 	}

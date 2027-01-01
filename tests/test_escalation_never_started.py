@@ -40,6 +40,7 @@ from agent.persistence.models import (
 )
 from agent.runtime import execute_flow
 from tests.conftest import compiled_flows, load_compiled_flow
+from tests.conftest import gives, reads
 
 BUSY = (
     "All inference instances are busy [default] — try again later (active=1, limit=1)"
@@ -273,10 +274,10 @@ async def test_the_escalate_flow_hands_the_signal_to_its_caller():
 def test_the_signal_and_the_prior_counters_are_declared_end_to_end():
     flows = compiled_flows()
     escalate = flows["escalate"]
-    assert "escalation_started" in escalate["steps"]["start_session"]["publishes"]
+    assert "escalation_started" in gives(escalate["steps"]["start_session"])
     assert "escalation_started" in escalate["returns"]
     steps = flows["diagnose_issue"]["steps"]
-    assert "escalation_prior" in steps["search_gate"]["publishes"]
-    assert "escalation_started" in steps["do_escalate"]["publishes"]
-    optional = steps["store_search_findings"]["context"]["optional"]
+    assert "escalation_prior" in gives(steps["search_gate"])
+    assert "escalation_started" in gives(steps["do_escalate"])
+    optional = reads(steps["store_search_findings"])
     assert "escalation_started" in optional and "escalation_prior" in optional

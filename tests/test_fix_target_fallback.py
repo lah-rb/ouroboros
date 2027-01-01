@@ -35,7 +35,7 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
 )
-from tests.conftest import compiled_flows
+from tests.conftest import compiled_flows, reads
 
 BUSY = (
     "All inference instances are busy [default] — try again later (active=1, limit=1)"
@@ -238,7 +238,7 @@ def test_no_answer_records_and_ends_the_cycle(flow):
     assert record["action"] == "record_unresolved_fix_target"
     assert record["tail_call"]["flow"] == "mission_control"
     # The step must be able to read why the turn got no answer.
-    assert "inference_error" in record["context"]["optional"]
+    assert "inference_error" in reads(record)
     # No blind deterministic pick survives in any variant.
     assert "fallback_fix_target" not in steps
 

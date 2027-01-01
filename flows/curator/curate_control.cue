@@ -61,8 +61,8 @@ curate_control: #FlowDefinition & {
 			action:      "attach_directive_report"
 			description: "Attach returning flow's directive report to goal"
 			context: {
-				required: ["mission"]
-				optional: ["events", "last_result", "last_status", "last_goal_id"]
+				required: ["mission", "events"]
+				optional: ["last_result", "last_status", "last_goal_id"]
 			}
 			resolver: {
 				type: "rule"
@@ -128,7 +128,9 @@ curate_control: #FlowDefinition & {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config"]
+			may_publish: {
+				dispatch_config: "no paper waits for its figures"
+			}
 		}
 
 		dispatch_fig_review: #StepDefinition & {
@@ -164,7 +166,10 @@ curate_control: #FlowDefinition & {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["dispatch_config", "gate_failure_reason"]
+			may_publish: {
+				dispatch_config: "no paper is ready to curate"
+				gate_failure_reason: "nothing holds the sweep up"
+			}
 		}
 
 		sweep_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "the curation sweep"}
@@ -205,10 +210,17 @@ curate_control: #FlowDefinition & {
 					{condition: "true", transition: "gate_blocked"},
 				]
 			}
-			publishes: ["pending_curation", "gate_failure_reason", "subflow_error"]
+			publishes: ["pending_curation", "subflow_error"]
+			may_publish: {
+				gate_failure_reason: "the gate passed"
+			}
 		}
 
-		gate_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "curate_gate"}
+		gate_blocked: #StepDefinition & _templates.gate_blocked & {
+			params: gate: "curate_gate"
+			_requires: ["mission", "subflow_error"]
+			context: optional: ["gate_failure_reason"]
+		}
 
 		reopen_goal: #StepDefinition & {
 			action:      "reopen_curation_goal"
@@ -229,7 +241,7 @@ curate_control: #FlowDefinition & {
 		completed: #StepDefinition & {
 			action:      "finalize_mission"
 			description: "Mark mission complete"
-			context: optional: ["mission"]
+			context: required: ["mission"]
 			terminal: true
 			status:   "completed"
 		}

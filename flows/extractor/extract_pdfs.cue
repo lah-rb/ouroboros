@@ -36,7 +36,7 @@ extract_pdfs: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.status == 'failed'", transition: "return_failed"},
+					{condition: "result.failed == true", transition: "return_failed"},
 					{condition: "true", transition: "return_success"},
 				]
 			}

@@ -1574,7 +1574,7 @@ async def action_figtext_drain_batch(step_input):
         "attempted_papers": len(keys),
         "figures": figures,
         "done": result.get("done", 0),
-        "failed": result.get("failed", 0),
+        "failed": result.get("papers_failed", 0),
         "partial": result.get("partial", 0),
         # the balancer's unit: figures actually described this round
         # (`figures` is the round's budget -- it read 4x the truth, 2026-10-08)
@@ -4496,15 +4496,15 @@ async def action_fig_review_batch(step_input):
     import os
 
     from agent.actions.extraction_actions import is_toolchain_fault
-    from agent.models import StepOutput
+    from agent.models import Failure, StepOutput
 
     effects = step_input.effects
     keys = list(step_input.inputs.get("paper_keys") or [])
     working_dir = str(step_input.inputs.get("working_directory") or "")
     if not effects or not keys:
-        return StepOutput(
-            result={"status": "failed"},
-            observations="No effects or empty fig batch",
+        return StepOutput.failed(
+            "contract",
+            "No effects or empty fig batch",
             context_updates={
                 "directive_report": {
                     "flow": "fig_review",
@@ -4567,10 +4567,10 @@ async def action_fig_review_batch(step_input):
         # reports still books below — a permanently absent tool must not
         # spin forever (the curator e2e pins that).
         if not await server_alive(effects):
-            summary = {"status": "failed", "reason": "server unreachable — declined"}
-            return StepOutput(
-                result=summary,
-                observations="Fig review declined: server unreachable, nothing booked",
+            return StepOutput.failed(
+                "action",
+                "Fig review declined: server unreachable, nothing booked",
+                result={"reason": "server unreachable — declined"},
             )
 
     databank = await read_databank(effects)
@@ -4675,11 +4675,12 @@ async def action_fig_review_batch(step_input):
         result={
             "status": status,
             "done": done,
-            "failed": failed,
+            "papers_failed": failed,
             "partial": partial,
             "described": described,
         },
         observations=summary,
+        failure=(None if done or partial else Failure(kind="action", message=summary)),
         context_updates={
             "directive_report": {
                 "flow": "fig_review",
@@ -4846,9 +4847,8 @@ async def action_curate_ingest_review(step_input):
     effects = step_input.effects
     paper_key = str(step_input.inputs.get("paper_key") or "")
     if not effects or not paper_key:
-        return StepOutput(
-            result={"verdict": "error"},
-            observations="No effects or paper_key",
+        return StepOutput.failed(
+            "contract", "No effects or paper_key", result={"verdict": "error"}
         )
 
     doc = await cd.build_doc_for(effects, paper_key)
@@ -5194,9 +5194,9 @@ async def action_curate_book_result(step_input):
             logger.warning("snapshot purge failed for %s", paper_key)
 
     if not effects or not paper_key:
-        return StepOutput(
-            result={"status": "failed"},
-            observations="Nothing to book",
+        return StepOutput.failed(
+            "action",
+            "Nothing to book",
             context_updates={
                 "directive_report": {
                     "flow": "curate_paper",

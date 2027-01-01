@@ -134,14 +134,20 @@ diagnose_issue: #FlowDefinition & {
 			// escalation_prior: the goal's counters before this gate booked the
 			// escalation — restored by store_search_findings when the escalation
 			// never started (§11.1).
-			publishes: ["mission", "search_brief", "expected_outcome", "force_consult", "escalation_prior"]
+			may_publish: {
+				mission: "nothing was changed on the mission"
+				search_brief: "no escalation is due"
+				escalation_prior: "no escalation is due"
+				expected_outcome: "no escalation is due"
+				force_consult: "no escalation is due"
+			}
 		}
 
 		do_escalate: #StepDefinition & {
 			action:      "flow"
 			description: "Run the full escalation loop on the stuck goal (read/run/write/consult)"
 			flow:        "escalate"
-			context: optional: ["search_brief", "expected_outcome", "force_consult"]
+			context: required: ["search_brief", "expected_outcome", "force_consult"]
 			input_map: {
 				failure_evidence: {$ref: "context.search_brief"}
 				expected_outcome: {$ref: "context.expected_outcome", default: "The goal's behaviour is observable in a test session."}
@@ -156,21 +162,26 @@ diagnose_issue: #FlowDefinition & {
 			// nothing in diagnose consumes it (the escalation's edits show up
 			// in the traced code itself), and an unconsumed publish is lint
 			// noise. The summary is the contract.
-			publishes: ["escalation_summary", "escalation_started"]
+			publishes: ["escalation_started"]
+			may_publish: {
+				escalation_summary: "the escalation never started"
+			}
 		}
 
 		store_search_findings: #StepDefinition & {
 			action:      "store_goal_search_findings"
 			description: "Store the escalation summary on the goal (freshest wins)"
 			context: {
-				required: ["mission"]
-				optional: ["escalation_summary", "escalation_started", "escalation_prior"]
+				required: ["mission", "escalation_prior"]
+				optional: ["escalation_summary", "escalation_started"]
 			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "start_session"}]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "nothing was changed on the mission"
+			}
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -181,12 +192,12 @@ diagnose_issue: #FlowDefinition & {
 			action:      "start_diagnosis_session"
 			description: "Open session; inject Goal / What happened / What crashed / Transcript / Project / Prior attempts"
 			context: {
-				required: []
+				required: ["flow_directive", "file_context"]
 				optional: [
-					"goal_description", "flow_directive",
+					"goal_description",
 					"error_output", "error_description",
 					"what_happened", "error_headline",
-					"file_context", "failed_attempts_context",
+					"failed_attempts_context",
 				]
 			}
 			resolver: {
@@ -240,8 +251,7 @@ diagnose_issue: #FlowDefinition & {
 			action:      "inference"
 			description: "Trace another symbol or conclude — single compound menu, loops until budget or conclude"
 			context: {
-				required: ["diagnosis_session_id"]
-				optional: ["investigation_turn", "file_context"]
+				required: ["diagnosis_session_id", "investigation_turn", "file_context"]
 			}
 			turn: #Turn & {
 				response_shape: "menu_compound"
@@ -340,10 +350,8 @@ diagnose_issue: #FlowDefinition & {
 			action:      "execute_symbol_trace"
 			description: "Trace the named file:symbol; queue evidence; route back (no budget cost on correction)"
 			context: {
-				required: ["diagnosis_session_id"]
+				required: ["diagnosis_session_id", "investigation_choice_arg", "investigation_turn", "traced_symbols", "unresolved_symbols", "file_context", "working_directory"]
 				optional: [
-					"investigation_choice_arg",
-					"investigation_turn",
 					// traced_symbols MUST be declared here, not just in
 					// conclude — the runtime filters each step's readable
 					// context to its declared keys (build_step_input). The
@@ -352,7 +360,6 @@ diagnose_issue: #FlowDefinition & {
 					// so the identical-symbol gate read a perpetually-empty
 					// list and never fired (and the list never accumulated
 					// past one entry, degrading the conclude recap too).
-					"traced_symbols",
 					// SAME contract for the failed-trace counter: the action
 					// increments it on every correction and check_budget's
 					// crash guard counts it. Without this declaration the
@@ -361,10 +368,7 @@ diagnose_issue: #FlowDefinition & {
 					// max-step crash.
 					// Names the project does not define (§20.1): refused on a
 					// repeat, never entered into traced_symbols.
-					"unresolved_symbols",
 					"trace_corrections",
-					"file_context",
-					"working_directory",
 				]
 			}
 			resolver: {
@@ -376,7 +380,12 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["investigation_turn", "traced_symbols", "unresolved_symbols", "trace_corrections"]
+			may_publish: {
+				trace_corrections: "the trace was accepted"
+				unresolved_symbols: "every name asked for was found"
+				traced_symbols: "nothing new was traced"
+				investigation_turn: "a refused trace does not use up a turn"
+			}
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -451,22 +460,20 @@ diagnose_issue: #FlowDefinition & {
 			action:      "conclude_diagnosis"
 			description: "Run CONCLUDE_PROMPT over the session evidence; publish the structured diagnosis"
 			context: {
-				required: ["diagnosis_session_id"]
+				// investigation_response: the investigate turn's full response
+				// object. When it carries choice=="conclude" with usable
+				// diagnosis fields, the action records THAT payload and skips
+				// its own CONCLUDE_PROMPT inference — the fallback prompt now
+				// fires only when the model failed to speak the one vocabulary
+				// (no_answer / crash-guard paths).
+				// unresolved_symbols: §20.1, persisted onto the goal as
+				// diagnosis_unresolved.
+				required: ["diagnosis_session_id", "investigation_turn", "traced_symbols", "unresolved_symbols", "investigation_response"]
 				optional: [
-					"investigation_turn", "traced_symbols",
-					// §20.1: persisted onto the goal as diagnosis_unresolved.
-					"unresolved_symbols",
 					// §16.6/§20.2: the names this session's conclusions were
 					// already refuted for — a missing symbol named twice ends
 					// the round; a passing test shown once is not shown again.
 					"conclusion_refuted",
-					// The investigate turn's full response object. When it
-					// carries choice=="conclude" with usable diagnosis
-					// fields, the action records THAT payload and skips its
-					// own CONCLUDE_PROMPT inference — the fallback prompt
-					// now fires only when the model failed to speak the one
-					// vocabulary (no_answer / crash-guard paths).
-					"investigation_response",
 				]
 			}
 			resolver: {
@@ -493,37 +500,47 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "systemic_scan"},
 				]
 			}
-			publishes: [
-				"diagnosis_text", "hypotheses", "error_analysis",
-				"recommended_flow", "investigation_turn",
+			may_publish: {
 				// Phase A (patch redesign): structured fields from the
 				// flattened schema. The dispatcher + downstream flows
 				// read these directly instead of re-parsing
 				// diagnosis_text.
-				"target_file", "target_symbol", "change_spec",
-				"diagnosis_kind", "diagnosis_confidence", "root_cause",
 				// Structured module-fix declaration: the literal module-level
 				// line accompanying kind == "module_fix", and what happens to
 				// it (add | remove | replace).
-				"module_statement", "module_operation",
 				// Not `expected_error`, the exception a retest may accept as
 				// PASS: conclude_diagnosis puts it on the goal, and the
 				// retest reads it there.
 				// Multi-symbol patching (505 round)
-				"related_symbols",
 				// Retest verdict (2026-08-06): charter steps riding
 				// recommended_flow == "retest". LOAD-BEARING — undeclared,
 				// _build_step_input filters it out before compile_diagnosis.
-				"test_guidance",
 				// §16.6/§20.2: what was already refuted; why a rejected
 				// conclusion ended the round (read by compile_report_failure);
 				// and a test contradiction the model stood by (read by
 				// compile_report_done).
-				"conclusion_refuted", "bail_reason", "conclusion_rejected",
-				"diagnosis_contradiction",
 				// A refuted target joins the not-in-this-project names (§20.1).
-				"unresolved_symbols",
-			]
+				error_analysis: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				diagnosis_text: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				recommended_flow: "the diagnosis names no flow: a code edit is the default"
+				related_symbols: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				hypotheses: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				diagnosis_contradiction: "the diagnosis names what the project holds"
+				unresolved_symbols: "every name asked for was found"
+				target_symbol: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				bail_reason: "the round ended with a diagnosis"
+				module_statement: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				diagnosis_kind: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				target_file: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				module_operation: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				test_guidance: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				change_spec: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				conclusion_refuted: "the conclusion stands"
+				conclusion_rejected: "the conclusion stands"
+				diagnosis_confidence: "the conclusion was sent back to the session, so there is no diagnosis yet"
+				investigation_turn: "an empty conclusion does not use up a turn"
+				root_cause: "the conclusion was sent back to the session, so there is no diagnosis yet"
+			}
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -550,10 +567,10 @@ diagnose_issue: #FlowDefinition & {
 				// root_cause: the faulty access often stands there and not in the
 				// change, and the pre-scan looks for what the two name (the
 				// operator, 2026-12-31; the step had asked for it in vain).
-				required: ["diagnosis_session_id", "root_cause"]
+				required: ["diagnosis_session_id", "root_cause", "working_directory"]
 				optional: [
 					"target_file", "target_symbol", "related_symbols",
-					"change_spec", "diagnosis_kind", "working_directory",
+					"change_spec", "diagnosis_kind",
 				]
 			}
 			resolver: {
@@ -589,10 +606,13 @@ diagnose_issue: #FlowDefinition & {
 		author_test_gate: #StepDefinition & {
 			action:      "gate_author_test"
 			description: "Is this a repair round that can carry an authored regression test?"
-			context: optional: [
-				"target_file", "target_symbol", "change_spec", "root_cause",
-				"recommended_flow", "diagnosis_kind", "working_directory",
-			]
+			context: {
+				required: ["change_spec", "working_directory"]
+				optional: [
+					"target_file", "target_symbol", "root_cause",
+					"recommended_flow", "diagnosis_kind",
+				]
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -600,7 +620,9 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "end_session"},
 				]
 			}
-			publishes: ["author_test_brief"]
+			may_publish: {
+				author_test_brief: "this round carries no regression test"
+			}
 		}
 
 		// The author may READ before it writes (FIX_LIST tier_20260924 §1.2).
@@ -619,8 +641,7 @@ diagnose_issue: #FlowDefinition & {
 			action:      "inference"
 			description: "Before writing the regression test: trace what it needs, or write"
 			context: {
-				required: ["diagnosis_session_id"]
-				optional: ["investigation_turn"]
+				required: ["diagnosis_session_id", "investigation_turn"]
 			}
 			turn: #Turn & {
 				response_shape: "menu_compound"
@@ -674,22 +695,21 @@ diagnose_issue: #FlowDefinition & {
 			action:      "execute_symbol_trace"
 			description: "Trace the symbol the test author asked for; queue its body for the next turn"
 			context: {
-				required: ["diagnosis_session_id"]
+				required: ["diagnosis_session_id", "investigation_choice_arg", "investigation_turn", "traced_symbols", "unresolved_symbols", "file_context", "working_directory"]
 				optional: [
-					"investigation_choice_arg",
-					"investigation_turn",
-					"traced_symbols",
-					"unresolved_symbols",
 					"trace_corrections",
-					"file_context",
-					"working_directory",
 				]
 			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "author_budget"}]
 			}
-			publishes: ["investigation_turn", "traced_symbols", "unresolved_symbols", "trace_corrections"]
+			may_publish: {
+				trace_corrections: "the trace was accepted"
+				unresolved_symbols: "every name asked for was found"
+				traced_symbols: "nothing new was traced"
+				investigation_turn: "a refused trace does not use up a turn"
+			}
 		}
 
 		author_budget: #StepDefinition & {
@@ -712,8 +732,7 @@ diagnose_issue: #FlowDefinition & {
 			action:      "author_regression_test"
 			description: "Author a regression test for this goal; keep it only if it probes RED from a cold workspace"
 			context: {
-				required: ["diagnosis_session_id"]
-				optional: ["author_test_brief", "working_directory"]
+				required: ["diagnosis_session_id", "author_test_brief", "working_directory"]
 			}
 			resolver: {
 				type: "rule"
@@ -748,16 +767,15 @@ diagnose_issue: #FlowDefinition & {
 			action:      "compile_diagnosis"
 			description: "Assemble structured diagnosis"
 			context: {
-				required: ["hypotheses"]
+				required: ["hypotheses", "change_spec", "related_symbols"]
 				optional: [
 					"error_analysis", "error_description", "diagnosis_text", "recommended_flow",
 					// Phase A — structured fields from flattened schema
-					"target_file", "target_symbol", "change_spec",
+					"target_file", "target_symbol",
 					"diagnosis_kind", "diagnosis_confidence", "root_cause",
 					// Structured module-fix declaration
 					"module_statement", "module_operation",
 					// Multi-symbol patching (505 round)
-					"related_symbols",
 					// Retest verdict (2026-08-06)
 					"test_guidance",
 				]
@@ -786,7 +804,10 @@ diagnose_issue: #FlowDefinition & {
 		compile_report_done: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize diagnosis for goal report"
-			context: optional: ["diagnosis", "diagnosis_text", "fix_task_created", "diagnosis_contradiction"]
+			context: {
+				required: ["diagnosis", "fix_task_created"]
+				optional: ["diagnosis_text", "diagnosis_contradiction"]
+			}
 			params: {
 				flow_name: "diagnose_issue"
 				status:    "diagnosed"
@@ -818,14 +839,14 @@ diagnose_issue: #FlowDefinition & {
 		// a tail-call step returns "tail_call" whichever way it ended.
 		done: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis complete — fix task created"
-			context: optional: ["directive_report"]
+			context: required: ["directive_report"]
 			status: "diagnosed"
 			tail_call: input_map: last_status: "diagnosed"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis failed"
-			context: optional: ["directive_report"]
+			context: required: ["directive_report"]
 			status: "failed"
 			tail_call: input_map: last_status: "failed"
 		}

@@ -58,11 +58,13 @@ patch: #FlowDefinition & {
 		start_session: #StepDefinition & {
 			action:      "start_edit_session"
 			description: "Open memoryful inference session"
-			context: optional: [
-				"file_content", "file_path", "flow_directive",
-				"mode", "file_context", "working_directory",
-				"symbol_table", "validation_errors",
-			]
+			context: {
+				required: ["file_content", "file_path", "flow_directive", "symbol_table"]
+				optional: [
+					"mode", "file_context", "working_directory",
+					"validation_errors",
+				]
+			}
 			params: {
 				task_description: {$ref: "input.flow_directive"}
 			}
@@ -88,8 +90,7 @@ patch: #FlowDefinition & {
 			action:      "prepare_next_rewrite"
 			description: "Resolve target_symbol to current_symbol dict; seed rewrite_queue + cross_file_queue with related_symbols"
 			context: {
-				required: ["symbol_table"]
-				optional: ["target_symbol", "file_path"]
+				required: ["symbol_table", "target_symbol", "file_path"]
 			}
 			params: {
 				target_symbol:   {$ref: "input.target_symbol", default: ""}
@@ -114,7 +115,10 @@ patch: #FlowDefinition & {
 					{condition: "true", transition:                    "capture_bail_reason"},
 				]
 			}
-			publishes: ["rewrite_queue", "current_symbol", "cross_file_queue", "unresolved_symbols", "files_changed"]
+			publishes: ["rewrite_queue", "cross_file_queue", "unresolved_symbols", "files_changed"]
+			may_publish: {
+				current_symbol: "the symbol to rewrite is not in the file"
+			}
 		}
 
 		// Build a structural context block for the symbol about to be
@@ -135,8 +139,8 @@ patch: #FlowDefinition & {
 			action:      "build_call_graph"
 			description: "Scan project for callers of current_symbol; extract callees; format structural block"
 			context: {
-				required: ["current_symbol"]
-				optional: ["symbol_table", "file_path", "working_directory"]
+				required: ["current_symbol", "symbol_table", "file_path"]
+				optional: ["working_directory"]
 			}
 			params: {
 				working_directory: {$ref: "input.working_directory", default: ""}
@@ -152,8 +156,8 @@ patch: #FlowDefinition & {
 			action:      "rewrite_symbol_turn"
 			description: "Model produces complete rewritten symbol body"
 			context: {
-				required: ["edit_session_id", "current_symbol"]
-				optional: ["rewrite_queue", "file_content", "file_content_updated", "file_path", "mode", "call_graph_block", "already_rewritten", "already_rewritten_block", "dropped_rewrites", "needed_imports"]
+				required: ["edit_session_id", "current_symbol", "rewrite_queue", "file_content", "file_path", "mode", "call_graph_block"]
+				optional: ["file_content_updated", "already_rewritten", "dropped_rewrites", "needed_imports"]
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: symbol-scoped rewrite — dev/REASONING_DEPTH_POLICY_2026-08-16.md
@@ -244,7 +248,13 @@ patch: #FlowDefinition & {
 			// needed_imports: import lines replies put above their symbols,
 			// per file, taken off them; file_ops hands them to the
 			// module-frame editor once the batch is written.
-			publishes: ["current_symbol", "rewrite_queue", "file_content_updated", "already_rewritten", "dropped_rewrites", "needed_imports"]
+			publishes: ["rewrite_queue", "dropped_rewrites"]
+			may_publish: {
+				file_content_updated: "the turn failed before it had a reply"
+				current_symbol: "no symbol is left in this file"
+				needed_imports: "this rewrite was refused or failed"
+				already_rewritten: "this rewrite was refused or failed"
+			}
 		}
 
 		// Current file's queue drained — persist its accumulated
@@ -254,8 +264,8 @@ patch: #FlowDefinition & {
 			action:      "write_patched_file"
 			description: "Write the current file's accumulated splices to disk"
 			context: {
-				required: ["file_path"]
-				optional: ["file_content_updated", "files_changed", "already_rewritten", "edit_summary_parts"]
+				required: ["file_path", "files_changed"]
+				optional: ["file_content_updated", "already_rewritten", "edit_summary_parts"]
 			}
 			resolver: {
 				type: "rule"
@@ -277,10 +287,13 @@ patch: #FlowDefinition & {
 			// here). Each hop REPLACES data_files_changed / data_edit, so this
 			// step folds them into data_hop_files / data_hop_edits and clears
 			// them — a walk with two data files keeps both.
-			context: optional: [
-				"cross_file_queue", "unresolved_symbols", "working_directory",
-				"data_files_changed", "data_edit", "data_hop_files", "data_hop_edits",
-			]
+			context: {
+				required: ["cross_file_queue", "unresolved_symbols"]
+				optional: [
+					"working_directory",
+					"data_files_changed", "data_edit", "data_hop_files", "data_hop_edits",
+				]
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -295,11 +308,18 @@ patch: #FlowDefinition & {
 				]
 			}
 			publishes: [
-				"current_symbol", "rewrite_queue", "cross_file_queue",
-				"file_path", "file_content", "file_content_updated",
-				"symbol_table", "unresolved_symbols", "data_sections",
+ "rewrite_queue", "cross_file_queue",
+ "unresolved_symbols",
 				"data_files_changed", "data_edit", "data_hop_files", "data_hop_edits",
 			]
+			may_publish: {
+				file_content: "no file is left"
+				data_sections: "the next file is code, or there is none"
+				current_symbol: "no symbol is next: the queue is empty, or the file holds data"
+				file_path: "no file is left"
+				file_content_updated: "no code file is next"
+				symbol_table: "no code file is next"
+			}
 		}
 
 		// Data hop in the cross-file walk: hand the whole file to data_patch
@@ -311,8 +331,8 @@ patch: #FlowDefinition & {
 			description: "Apply the diagnosed change to a data file via data_patch"
 			flow:        "data_patch"
 			context: {
-				required: ["file_path", "file_content"]
-				optional: ["data_sections", "file_context"]
+				required: ["file_path", "file_content", "data_sections"]
+				optional: ["file_context"]
 			}
 			input_map: {
 				target_file_path: {$ref: "context.file_path"}
@@ -328,27 +348,28 @@ patch: #FlowDefinition & {
 				// hold code files that must not be abandoned.
 				rules: [{condition: "true", transition: "advance_file"}]
 			}
-			publishes: ["data_files_changed", "data_edit"]
+			may_publish: {
+				data_edit:          "the edit was not tried"
+				data_files_changed: "no surgical edit was made"
+			}
 		}
 
 		finalize: #StepDefinition & {
 			action:      "finalize_edit_session"
 			description: "Close session; assemble batch edit_summary (writes happened per file)"
 			context: {
-				required: ["edit_session_id"]
+				required: ["edit_session_id", "files_changed", "edit_summary_parts", "unresolved_symbols", "change_spec"]
 				// data_files_changed / data_edit are LOAD-BEARING
 				// declarations, not documentation: _build_step_input filters
 				// context to what a step declares, so without them a data
 				// hop's results silently vanish before the merge — the exact
 				// silent-wire class as meta.attempt and workspace_snapshot.
 				optional: [
-					"files_changed", "edit_summary_parts", "unresolved_symbols",
 					"data_files_changed", "data_edit",
 					"data_hop_files", "data_hop_edits",
 					// change_spec: quoted into the unresolved-edit-target
 					// warning's evidence so the diverted diagnosis sees WHAT
 					// was prescribed, not just which ref was dropped.
-					"change_spec",
 					// dropped_rewrites: resolved symbols whose rewrite produced
 					// nothing. Same silent-wire class as the two above.
 					"dropped_rewrites",
@@ -370,8 +391,7 @@ patch: #FlowDefinition & {
 			action:      "capture_bail_turn"
 			description: "Capture reasoning for bailing from the edit"
 			context: {
-				required: ["edit_session_id"]
-				optional: ["file_content", "file_path", "current_symbol", "mode"]
+				required: ["edit_session_id", "file_content", "file_path", "mode"]
 			}
 			turn: #Turn & {
 				response_shape: "prose"
@@ -405,13 +425,12 @@ patch: #FlowDefinition & {
 			action:      "close_edit_session"
 			description: "Close session after capturing bail reasoning"
 			context: {
-				required: ["edit_session_id"]
-				optional: ["bail_reason"]
+				required: ["edit_session_id", "bail_reason"]
 			}
 			params: return_status: "bail"
 			terminal: true
 			status:   "bail"
-			publishes: ["edit_summary", "bail_reason"]
+			publishes: ["edit_summary"]
 		}
 
 		session_failed: #StepDefinition & _templates.terminal_failure & {

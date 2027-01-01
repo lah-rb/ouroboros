@@ -83,14 +83,18 @@ research_gate: #FlowDefinition & {
 			}
 			publishes: [
 				"grounding_queue", "grounded_tags", "ungrounded_tags",
-				"probe_abstract", "probe_tags", "probe_paper_key",
 			]
+			may_publish: {
+				probe_paper_key: "every tag was settled without a judge"
+				probe_abstract: "every tag was settled without a judge"
+				probe_tags: "every tag was settled without a judge"
+			}
 		}
 
 		judge_grounding: #StepDefinition & {
 			action:      "inference"
 			description: "Judge whether the abstract supports the queued tags"
-			context: optional: ["probe_abstract", "probe_tags", "probe_paper_key"]
+			context: required: ["probe_abstract", "probe_tags", "probe_paper_key"]
 			prompt_template: {
 				template: "scraper/judge_grounding"
 				output: "parsed"
@@ -124,8 +128,7 @@ research_gate: #FlowDefinition & {
 			action:      "record_tag_grounding"
 			description: "Record the judge verdict, advance the queue"
 			context: {
-				required: ["grounding_queue"]
-				optional: ["inference_response", "grounded_tags", "ungrounded_tags"]
+				required: ["grounding_queue", "inference_response", "grounded_tags", "ungrounded_tags"]
 			}
 			resolver: {
 				type: "rule"
@@ -134,18 +137,21 @@ research_gate: #FlowDefinition & {
 					{condition: "true", transition: "apply_results"},
 				]
 			}
-			publishes: [
-				"grounding_queue", "grounded_tags", "ungrounded_tags",
-				"probe_abstract", "probe_tags", "probe_paper_key",
-			]
+			may_publish: {
+				ungrounded_tags: "the queue was empty, so nothing was recorded"
+				grounding_queue: "the queue was empty, so nothing was recorded"
+				probe_paper_key: "no record is left to judge"
+				grounded_tags: "the queue was empty, so nothing was recorded"
+				probe_abstract: "no record is left to judge"
+				probe_tags: "no record is left to judge"
+			}
 		}
 
 		apply_results: #StepDefinition & {
 			action:      "apply_research_gate_results"
 			description: "Derive the verdict from coverage + grounding facts"
 			context: {
-				required: ["mission"]
-				optional: ["coverage_report", "ungrounded_tags"]
+				required: ["mission", "coverage_report", "ungrounded_tags"]
 			}
 			resolver: {
 				type: "rule"

@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from agent.flow_lint import _iter_flows, check_path_reachability, subflow_statuses
+from agent.flow_lint import _iter_flows, subflow_statuses
+from agent.flow_presence import declared_outputs, load_presence
 from agent.models import SUBFLOW_ERROR
 
 _ROUTED = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
@@ -86,7 +87,7 @@ def calls(flows: dict) -> list[Call]:
                     can_end,
                     routed,
                     shared,
-                    set(step.get("publishes") or []) - {SUBFLOW_ERROR},
+                    set(declared_outputs(step)) - {SUBFLOW_ERROR},
                     set(fields)
                     | {
                         f["from"].partition(".")[2].split(".")[0]
@@ -98,30 +99,10 @@ def calls(flows: dict) -> list[Call]:
 
 
 def unmet_returns(flows: dict) -> dict[str, dict[str, list[str]]]:
-    """flow -> required return -> the endings some path reaches without it.
-    An ending is given the return's key as a required input, and the linter's
-    own path check says whether it can be missing there."""
+    """flow -> required return -> the endings some path reaches without it."""
     out: dict[str, dict[str, list[str]]] = {}
-    for name, flow in _iter_flows(flows):
-        ends = [
-            s
-            for s, d in flow["steps"].items()
-            if d.get("terminal") or d.get("tail_call")
-        ]
-        for ret, spec in (flow.get("returns") or {}).items():
-            space, _, path = spec["from"].partition(".")
-            if space != "context" or spec.get("optional"):
-                continue
-            key = path.split(".")[0]
-            steps = dict(flow["steps"])
-            for end in ends:
-                made = set(steps[end].get("publishes") or [])
-                if key not in made:
-                    steps[end] = {**steps[end], "context": {"required": [key]}}
-            found = check_path_reachability({name: {**flow, "steps": steps}})
-            missing = sorted(
-                {r.step for r in found if key in r.message and r.step in ends}
-            )
-            if missing:
-                out.setdefault(name, {})[ret] = missing
+    presence = load_presence(flows)
+    for name in presence.flows:
+        for end, ret in sorted(set(presence.lost_returns(name))):
+            out.setdefault(name, {}).setdefault(ret, []).append(end)
     return out

@@ -99,9 +99,10 @@ def _terminal_not_started(
     is the typed signal the callers route on: nothing ran, so there is no
     output, no exit code and nothing to judge."""
     logger.error("The terminal did not start: %s", cause)
-    return StepOutput(
+    return StepOutput.failed(
+        "action",
+        f"The terminal did not start: {cause}",
         result={"session_started": False},
-        observations=f"The terminal did not start: {cause}",
         context_updates={
             "mcp_connection_id": conn_id,
             "mcp_session_id": "",
@@ -350,9 +351,10 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     inference_response = step_input.context.get("inference_response", "")
 
     if not effects or not conn_id or not session_id:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects, connection, or session",
             result={"command_sent": False},
-            observations="No effects, connection, or session",
             context_updates={
                 "mcp_session_id": session_id,
                 "session_history": session_history,
@@ -1197,9 +1199,10 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
     timeout_ms = int(step_input.params.get("command_timeout", 30)) * 1000
 
     if not effects or not conn_id or not session_id:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects, connection, or session",
             result={"command_sent": False},
-            observations="No effects, connection, or session",
             context_updates={
                 "terminal_output": "",
                 "exit_codes": [],
@@ -1971,7 +1974,9 @@ async def action_flush_transient_files(step_input: StepInput) -> StepOutput:
     # An EMPTY snapshot list is a real snapshot (empty workspace); only an
     # ABSENT key means no snapshot step ran (quality_gate today, brownfield
     # resumes, older flows) and drops back to declaration-only behaviour.
-    snapshot = step_input.context.get("workspace_snapshot")
+    snapshot = None
+    if step_input.declares("workspace_snapshot"):
+        snapshot = step_input.context.get("workspace_snapshot")
     observed: list[str] = []
     if isinstance(snapshot, list):
         snap_set = {str(p) for p in snapshot}

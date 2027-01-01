@@ -63,9 +63,8 @@ survey: #FlowDefinition & {
 
 	input: {
 		// survey_goals: [{id, description}] — the goals the session exercises.
-		required: ["mission_id", "flow_directive", "survey_goals"]
+		required: ["mission_id", "flow_directive", "survey_goals", "working_directory"]
 		optional: [
-			"working_directory",
 			"interaction_context",
 			"interactive_prompt",
 		]
@@ -115,12 +114,7 @@ survey: #FlowDefinition & {
 		offer_world_menu: #StepDefinition & {
 			action:      "inference"
 			description: "Pull the world entries the route needs before writing the charter"
-			context: optional: [
-				"interaction_context_view",
-				"world_pulls_block",
-				"world_feedback",
-				"world_pulls",
-			]
+			context: required: ["interaction_context_view", "world_pulls_block", "world_feedback", "world_pulls"]
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
@@ -184,12 +178,16 @@ survey: #FlowDefinition & {
 		fetch_world_entry: #StepDefinition & {
 			action:      "fetch_world_entry"
 			description: "Read one world entry by pointer from the whole data file"
-			context: optional: ["world_request_arg", "world_pulls", "world_base_tokens"]
+			context: required: ["world_request_arg", "world_pulls", "world_base_tokens"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "offer_world_menu"}]
 			}
-			publishes: ["world_pulls", "world_pulls_block", "world_feedback"]
+			publishes: ["world_feedback"]
+			may_publish: {
+				world_pulls: "the entry asked for is not in the index"
+				world_pulls_block: "the entry asked for is not in the index"
+			}
 		}
 
 		// The charter: ONE session's route through the whole program, every
@@ -197,7 +195,10 @@ survey: #FlowDefinition & {
 		plan_survey: #StepDefinition & {
 			action:      "inference"
 			description: "Write the charter for one session that plays the whole program"
-			context: optional: ["project_manifest", "repo_map_formatted", "interaction_context_view", "world_pulls_block"]
+			context: {
+				required: ["interaction_context_view", "world_pulls_block"]
+				optional: ["project_manifest", "repo_map_formatted"]
+			}
 			turn: #Turn & {
 				response_shape: "prose"
 				sections: [
@@ -401,7 +402,10 @@ survey: #FlowDefinition & {
 			fit: {session_tail: "tail"}
 			action:      "inference"
 			description: "Derive the regression checks for every confirmed goal in one reply"
-			context: optional: ["terminal_output", "survey_verified"]
+			context: {
+				required: ["survey_verified"]
+				optional: ["terminal_output"]
+			}
 			prompt_template: {
 				template: "survey/derive_goal_acceptance"
 				output:   "parsed"
@@ -436,8 +440,7 @@ survey: #FlowDefinition & {
 			action:      "store_survey_acceptance"
 			description: "Run each derived check now, keep the passing ones on their goal"
 			context: {
-				required: ["inference_response", "survey_verified"]
-				optional: ["workspace_snapshot"]
+				required: ["inference_response", "survey_verified", "workspace_snapshot"]
 			}
 			params: goals: {$ref: "context.survey_verified"}
 			resolver: {
@@ -492,8 +495,7 @@ survey: #FlowDefinition & {
 			action:      "store_survey_acceptance"
 			description: "Run each repaired check now, keep the passing ones on their goal"
 			context: {
-				required: ["inference_response", "survey_unarmed"]
-				optional: ["workspace_snapshot"]
+				required: ["inference_response", "survey_unarmed", "workspace_snapshot"]
 			}
 			params: goals: {$ref: "context.survey_unarmed"}
 			resolver: {
@@ -506,8 +508,7 @@ survey: #FlowDefinition & {
 			action:      "book_survey_results"
 			description: "Complete the confirmed goals with a report; note what the survey found about the rest"
 			context: {
-				required: ["survey_verified"]
-				optional: ["survey_findings", "survey_headline", "survey_summary"]
+				required: ["survey_verified", "survey_findings", "survey_headline", "survey_summary"]
 			}
 			resolver: {
 				type: "rule"

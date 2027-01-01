@@ -320,7 +320,7 @@ def test_every_acceptance_run_step_carries_the_snapshot_and_the_floor():
         survey["store_checks"],
         survey["store_repaired_checks"],
     ):
-        assert "workspace_snapshot" in step.context.optional
+        assert "workspace_snapshot" in step.context_keys()
     assert interact["run_acceptance_checks"].action == "run_goal_acceptance"
 
 

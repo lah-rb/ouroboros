@@ -76,8 +76,7 @@ _contract_steps: {
 		action:      "store_data_registry"
 		description: "Parse + clean the registry (drop dangling refs) into data_registry"
 		context: {
-			required: ["inference_response"]
-			optional: ["mission"]
+			required: ["inference_response", "mission"]
 		}
 		resolver: {
 			type: "rule"
@@ -149,8 +148,8 @@ _contract_steps: {
 		action:      "parse_contracts"
 		description: "Parse + validate contract stubs; build skeletons and symbol slices"
 		context: {
-			required: ["inference_response", "mission"]
-			optional: ["contract_revision", "swarm_token_base", "inference_tokens_generated", "data_registry"]
+			required: ["inference_response", "mission", "inference_tokens_generated"]
+			optional: ["contract_revision", "swarm_token_base", "data_registry"]
 		}
 		resolver: {
 			type: "rule"
@@ -219,8 +218,7 @@ _contract_steps: {
 		action:      "apply_contract_review"
 		description: "Apply the reviewer verdict: approve, or send back for revision"
 		context: {
-			required: ["inference_response", "contract_set"]
-			optional: ["contract_revision", "swarm_token_base", "inference_tokens_generated"]
+			required: ["inference_response", "contract_set", "contract_revision", "swarm_token_base", "inference_tokens_generated"]
 		}
 		resolver: {
 			type: "rule"
@@ -255,8 +253,7 @@ _contract_steps: {
 		action:      "swarm_generate_symbols"
 		description: "Implement every contract symbol with concurrent workers"
 		context: {
-			required: ["contract_set"]
-			optional: ["swarm_token_base"]
+			required: ["contract_set", "swarm_token_base"]
 		}
 		params: {
 			max_workers: 32
@@ -281,8 +278,7 @@ _contract_steps: {
 	run_doctests: {
 		action: "run_contract_doctests"
 		context: {
-			required: ["files_changed", "contract_set"]
-			optional: ["batch_check_results"]
+			required: ["files_changed", "contract_set", "batch_check_results"]
 		}
 		resolver: {
 			type: "rule"

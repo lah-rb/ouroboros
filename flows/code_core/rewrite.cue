@@ -50,9 +50,8 @@ rewrite: #FlowDefinition & {
 
 
 	input: {
-		required: ["mission_id", "goal_id", "target_file_path", "flow_directive"]
+		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "working_directory"]
 		optional: [
-			"working_directory",
 			"file_context",
 			"validation_errors",
 			// The diagnosis's change for this file, when one was dispatched.
@@ -95,7 +94,7 @@ rewrite: #FlowDefinition & {
 		too_large: #StepDefinition & {
 			action:      "flag_rewrite_too_large"
 			description: "Target exceeds the whole-file rewrite budget — demand a symbol-scoped fix"
-			context: optional: ["target_file"]
+			context: required: ["target_file"]
 			terminal:    true
 			status:      "failed"
 			publishes: ["headline", "edit_refused"]
@@ -209,15 +208,16 @@ rewrite: #FlowDefinition & {
 		fetch_symbol: #StepDefinition & {
 			action:      "fetch_symbol_body"
 			description: "Load file.py:Symbol via effects; append its body or queue a correction"
-			context: optional: [
-				"context_request_arg",
-				"working_directory",
-				"drilldown_bodies",
-				"drilldown_picks",
-				"drilldown_corrections",
-				// Non-empty: the previous pull was refused.
-				"drilldown_feedback",
-			]
+			context: {
+				required: ["context_request_arg", "working_directory"]
+				optional: [
+					"drilldown_bodies",
+					"drilldown_picks",
+					"drilldown_corrections",
+					// Non-empty: the previous pull was refused.
+					"drilldown_feedback",
+				]
+			}
 			// No pick or correction count cap (2026-09-26): the model proceeds
 			// when it has what it needs. The loop ends by construction: a pick
 			// adds a body not already pulled (a repeat is refused), and a

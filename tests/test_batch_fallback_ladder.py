@@ -48,6 +48,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
+from tests.conftest import reads
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -307,8 +308,7 @@ class TestTheFlowIsWiredForIt:
         undeclared key is not merely absent — it silently reads as unknown
         cost, which the verdict correctly refuses to resample on. The ladder
         would go quiet without a single test failing."""
-        ctx = self._step()["context"]
-        assert "inference_tokens_generated" in ctx.get("optional", [])
+        assert "inference_tokens_generated" in reads(self._step())
 
     # Where the step goes, resolved by the real rule resolver: (result, the
     # step's attempt) -> next step. A resample goes back to the generator, and
@@ -331,7 +331,7 @@ class TestTheFlowIsWiredForIt:
         "a resample past the action's bound": (
             {"retry_batch": True, "files_written": 0},
             BATCH_MAX_ATTEMPTS,
-            "apply_results",
+            "report_failed",
         ),
         "a kept attempt that wrote": (
             {"retry_batch": False, "files_written": 2},

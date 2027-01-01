@@ -267,12 +267,11 @@ run_session: #FlowDefinition & {
 			action:      "send_interaction"
 			description: "Dispatch the model's structured action to MCP terminal"
 			context: {
-				required: ["mcp_connection_id", "mcp_session_id", "session_history", "inference_response"]
+				required: ["mcp_connection_id", "mcp_session_id", "session_history", "inference_response", "planned_action", "inference_truncated"]
 				// planned_action / planned_action_arg are published by
 				// the preceding plan_interaction turn (via menu_compound
-				// publish_selection + arg). Declared optional because
-				// the action falls back to re-parsing inference_response
-				// when these aren't available (tests, legacy paths).
+				// publish_selection + arg); the argument is optional
+				// because close and some other choices take none.
 				// launch_command: read to avoid re-capturing after the
 				// first shell command; the close question names it as the
 				// command that starts the program again, and quality_gate's
@@ -285,8 +284,8 @@ run_session: #FlowDefinition & {
 				// inference_truncated: on a write_file, compose_file's text was
 				// cut at the server's window, and a cut text is never written.
 				optional: [
-					"planned_action", "planned_action_arg", "launch_command",
-					"close_question_pending", "inference_truncated",
+					"planned_action_arg", "launch_command",
+					"close_question_pending",
 				]
 			}
 			resolver: {
@@ -333,9 +332,12 @@ run_session: #FlowDefinition & {
 				]
 			}
 			publishes: [
-				"mcp_session_id", "session_history", "launch_command",
-				"close_question_pending",
+				"mcp_session_id", "session_history",
 			]
+			may_publish: {
+				launch_command: "this turn did not start the program"
+				close_question_pending: "no question about closing was open"
+			}
 		}
 
 		// ── Close confirmation: one question per close ──────────────────
@@ -360,13 +362,12 @@ run_session: #FlowDefinition & {
 			action:      "confirm_close_gate"
 			description: "Ask once whether to end the session; a close that answers it, or any close past the backstop, ends it"
 			context: {
-				required: ["mcp_session_id"]
+				required: ["mcp_session_id", "session_history", "planned_action"]
 				optional: [
 					// Questions asked this session (the backstop's count) and
 					// whether one is waiting for its answer.
 					"close_questions", "close_question_pending",
 					// Whether the program is still running, from the last turn.
-					"session_history",
 					// The injection target: the question is queued onto this
 					// inference session so the NEXT plan turn carries it.
 					"inference_session_id",
@@ -378,7 +379,7 @@ run_session: #FlowDefinition & {
 					// previous send_input's text; a live question once called
 					// "attack" the close reason), so it is echoed only when
 					// planned_action == "close".
-					"planned_action", "planned_action_arg",
+					"planned_action_arg",
 				]
 			}
 			resolver: {
@@ -388,7 +389,10 @@ run_session: #FlowDefinition & {
 					{condition: "true", transition: "close_session"},
 				]
 			}
-			publishes: ["close_questions", "close_question_pending"]
+			may_publish: {
+				close_questions: "no question was asked this time"
+				close_question_pending: "no more questions are asked: the session closes"
+			}
 		}
 
 		// PTY closes but inference session stays alive for the caller
@@ -397,23 +401,32 @@ run_session: #FlowDefinition & {
 			action:      "close_interactive_session"
 			description: "Close PTY — inference session stays alive for caller evaluation"
 			context: {
-				required: ["mcp_session_id", "session_history"]
-				optional: ["mcp_connection_id", "inference_session_id", "terminal_output"]
+				required: ["mcp_session_id", "session_history", "mcp_connection_id"]
+				optional: ["inference_session_id"]
 			}
 			params: keep_inference_session: true
 			terminal: true
 			status:   "success"
-			publishes: ["terminal_output", "inference_session_id"]
+			publishes: ["terminal_output"]
+			may_publish: {
+				inference_session_id: "the session ends here: no verdict is asked in it"
+			}
 		}
 
 		close_failure: #StepDefinition & {
 			action:      "close_interactive_session"
 			description: "Close session — failed (inference session preserved for evaluation)"
-			context: optional: ["mcp_connection_id", "mcp_session_id", "session_history", "inference_session_id", "terminal_output"]
+			context: {
+				required: ["mcp_connection_id", "mcp_session_id", "session_history"]
+				optional: ["inference_session_id"]
+			}
 			params: keep_inference_session: true
 			terminal: true
 			status:   "failed"
-			publishes: ["terminal_output", "inference_session_id"]
+			publishes: ["terminal_output"]
+			may_publish: {
+				inference_session_id: "the session ends here: no verdict is asked in it"
+			}
 		}
 	}
 

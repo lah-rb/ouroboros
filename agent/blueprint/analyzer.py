@@ -345,7 +345,7 @@ def _step_def_to_ir(
     # Assemble the full publishes list: step-level publishes plus any
     # turn-level publish_selection (menu shapes' mechanism for naming
     # where the chosen option key lands in context).
-    publishes = list(step_def.publishes)
+    publishes = [*step_def.publishes, *step_def.may_publish]
     if step_def.turn is not None:
         publish_selection = getattr(step_def.turn.response, "publish_selection", None)
         if publish_selection and publish_selection not in publishes:

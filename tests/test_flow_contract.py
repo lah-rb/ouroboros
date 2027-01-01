@@ -334,7 +334,10 @@ def test_no_compiled_prompt_names_an_undelivered_context_key():
     initial = steps["design_initial"]["prompt_template"]["context_keys"]
     reconcile = steps["design_reconcile"]["prompt_template"]["context_keys"]
     assert "existing_architecture" not in initial
-    assert set(reconcile) == set(initial) | {"existing_architecture"}
+    assert set(reconcile) == set(initial) | {
+        "existing_architecture",
+        "design_gate_feedback",
+    }
 
 
 def test_refine_queries_sees_the_query_history():

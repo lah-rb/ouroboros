@@ -41,6 +41,7 @@ from agent.persistence.models import (
 )
 from tests.conftest import compiled_flows as _compiled
 from tests.conftest import entered_with
+from tests.conftest import gives, reads
 
 
 def _mission(goals=None) -> MissionState:
@@ -630,7 +631,7 @@ def test_escalate_forced_consult_entry_wiring():
         == "do_consult"
     )
     assert rules["result.session_started == true"] == "work"
-    assert "escalation_choice_arg" in steps["start_session"]["publishes"]
+    assert "escalation_choice_arg" in gives(steps["start_session"])
     assert (
         steps["start_session"]["params"]["force_consult"]["$ref"]
         == "input.force_consult"
@@ -696,8 +697,8 @@ def test_condense_flag_is_declared_in_the_graph():
     """LOAD-BEARING: undeclared context is filtered; unpublished never
     persists."""
     step = _compiled()["deep_search"]["steps"]["condense"]
-    assert "condense_unavailable" in step["context"]["optional"]
-    assert "condense_unavailable" in step["publishes"]
+    assert "condense_unavailable" in reads(step)
+    assert "condense_unavailable" in gives(step)
 
 
 class TestEvaluatorStandardIsGuidanceFree:
@@ -798,9 +799,9 @@ class TestAcceptanceVetoRetestsInsteadOfDiagnosing:
 
     def test_the_report_step_declares_the_veto_key(self):
         step = _compiled()["interact"]["steps"]["compile_report_failure"]
-        assert "acceptance_vetoed" in step["context"]["optional"]
+        assert "acceptance_vetoed" in reads(step)
         rec = _compiled()["interact"]["steps"]["reconcile_acceptance"]
-        assert "acceptance_vetoed" in rec["publishes"]
+        assert "acceptance_vetoed" in gives(rec)
 
 
 class TestEvaluationIsStatelessAndBounded:
@@ -900,11 +901,8 @@ class TestRewriteSizeGate:
     def test_the_gate_outputs_ride_the_return_chain(self, key):
         c = _compiled()
         assert c["rewrite"]["returns"][key]["from"] == f"context.{key}"
-        assert key in c["file_ops"]["steps"]["run_rewrite"]["publishes"]
-        assert (
-            key
-            in c["file_ops"]["steps"]["compile_report_failure"]["context"]["optional"]
-        )
+        assert key in gives(c["file_ops"]["steps"]["run_rewrite"])
+        assert key in reads(c["file_ops"]["steps"]["compile_report_failure"])
 
     @pytest.mark.asyncio
     async def test_read_files_reports_content_bytes(self):

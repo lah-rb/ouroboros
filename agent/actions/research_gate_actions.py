@@ -273,20 +273,23 @@ async def action_prepare_tag_grounding(step_input: StepInput) -> StepOutput:
         "grounded_tags": grounded,
         "ungrounded_tags": [],
     }
-    if queue:
-        context_updates.update(_probe_keys(queue[0]))
-
+    observations = (
+        f"Tag grounding: {len(grounded)} tag(s) grounded deterministically, "
+        f"{len(queue)} record(s) to judge"
+    )
+    if not queue:
+        return StepOutput(
+            result={"has_next": False, "grounded": len(grounded), "queued": len(queue)},
+            observations=observations,
+            context_updates=context_updates,
+        )
     return StepOutput(
-        result={
-            "has_next": bool(queue),
-            "grounded": len(grounded),
-            "queued": len(queue),
+        result={"has_next": True, "grounded": len(grounded), "queued": len(queue)},
+        observations=observations,
+        context_updates={
+            **context_updates,
+            **_probe_keys(queue[0]),
         },
-        observations=(
-            f"Tag grounding: {len(grounded)} tag(s) grounded deterministically, "
-            f"{len(queue)} record(s) to judge"
-        ),
-        context_updates=context_updates,
     )
 
 
@@ -340,16 +343,23 @@ async def action_record_tag_grounding(step_input: StepInput) -> StepOutput:
         "grounded_tags": grounded,
         "ungrounded_tags": ungrounded,
     }
-    if queue:
-        context_updates.update(_probe_keys(queue[0]))
-
+    observations = (
+        f"Grounding verdict for {entry['paper_key']}: "
+        f"{len(ungrounded)} ungrounded so far ({len(queue)} remaining)"
+    )
+    if not queue:
+        return StepOutput(
+            result={"has_next": False},
+            observations=observations,
+            context_updates=context_updates,
+        )
     return StepOutput(
-        result={"has_next": bool(queue)},
-        observations=(
-            f"Grounding verdict for {entry['paper_key']}: "
-            f"{len(ungrounded)} ungrounded so far ({len(queue)} remaining)"
-        ),
-        context_updates=context_updates,
+        result={"has_next": True},
+        observations=observations,
+        context_updates={
+            **context_updates,
+            **_probe_keys(queue[0]),
+        },
     )
 
 

@@ -57,7 +57,9 @@ catalog_drain: #FlowDefinition & {
 					{condition: "true", transition: "done"},
 				]
 			}
-			publishes: ["catalog_keys"]
+			may_publish: {
+				catalog_keys: "there is nothing to catalog"
+			}
 		}
 
 		load_batch: #StepDefinition & {
@@ -179,7 +181,9 @@ catalog_drain: #FlowDefinition & {
 					{condition: "true", transition: "done"},
 				]
 			}
-			publishes: ["catalog_summary"]
+			may_publish: {
+				catalog_summary: "there was nothing to catalog"
+			}
 		}
 
 		done: #StepDefinition & {

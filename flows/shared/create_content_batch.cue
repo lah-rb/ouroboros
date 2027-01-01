@@ -79,7 +79,7 @@ create_content_batch: #FlowDefinition & {
 					{condition: "true", transition: "report_failed"},
 				]
 			}
-			publishes: ["files_changed", "directive_report", "mission"]
+			publishes: ["files_changed", "directive_report"]
 		}
 
 		report_success: #StepDefinition & _templates.return_success & {

@@ -45,6 +45,7 @@ from agent.persistence.models import (
 )
 from agent.projections import _recent_issues, project_interaction_context
 from tests.conftest import compiled_flows
+from tests.conftest import gives, reads
 
 RELIQUARY = "The reliquary has hidden, guarded, or puzzle-like access."
 BLOCKED = (
@@ -502,10 +503,10 @@ async def test_a_common_cause_escalation_that_ran_keeps_its_mark():
 )
 def test_the_signature_and_the_signal_reach_the_store_step(flow):
     steps = compiled_flows()[flow]["steps"]
-    assert "env_common_cause_signature" in steps["regression_sweep_next"]["publishes"]
-    assert "escalation_started" in steps["dispatch_env_escalation"]["publishes"]
-    optional = steps["store_env_escalation"]["context"]["optional"]
-    assert "escalation_started" in optional and "env_common_cause_signature" in optional
+    assert "env_common_cause_signature" in gives(steps["regression_sweep_next"])
+    assert "escalation_started" in gives(steps["dispatch_env_escalation"])
+    read = reads(steps["store_env_escalation"])
+    assert {"escalation_started", "env_common_cause_signature"} <= read
 
 
 @pytest.mark.asyncio

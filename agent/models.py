@@ -87,6 +87,10 @@ AMBIENT_CONTEXT_KEYS: frozenset[str] = frozenset(
 SUBFLOW_ERROR = "subflow_error"
 
 
+#: The status of a flow that could not do its job. A step that ran one reports a
+#: failure, as it does for a sub-flow that raised.
+FAILED_STATUS = "failed"
+
 # ── Keys the runtime publishes ──────────────────────────────────────
 #
 # Besides a step's own `publishes`, the runtime writes these into the
@@ -470,6 +474,8 @@ class StepDefinition(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
     resolver: ResolverDefinition | None = None
     publishes: list[str] = Field(default_factory=list)
+    # An output that may be absent though the step did not fail -> why.
+    may_publish: dict[str, str] = Field(default_factory=dict)
     terminal: bool = False
     status: str | None = None
     tail_call: dict[str, Any] | None = None
@@ -489,13 +495,13 @@ class StepDefinition(BaseModel):
         return frozenset((*listed, *made)) | AMBIENT_CONTEXT_KEYS
 
     def output_keys(self) -> frozenset[str]:
-        """Every context key the step may return: its ``publishes``, what the
-        runtime adds to an inference step's output (and a menu's selection),
+        """Every context key the step may return: its ``publishes`` and
+        ``may_publish``, what the runtime adds to an inference step's output (and a menu's selection),
         a parallel step's result slots, and the ambient keys."""
         response = self.turn.response if self.turn else None
         return (
             step_output_keys(
-                self.publishes,
+                (*self.publishes, *self.may_publish),
                 self.action,
                 has_turn=self.turn is not None,
                 selection=getattr(response, "publish_selection", None),
@@ -505,6 +511,15 @@ class StepDefinition(BaseModel):
             | {f"{b.flow}_result" for b in self.branches or []}
             | AMBIENT_CONTEXT_KEYS
         )
+
+    @model_validator(mode="after")
+    def outputs_are_listed_once(self) -> "StepDefinition":
+        for key, why in self.may_publish.items():
+            if key in self.publishes:
+                raise ValueError(f"{key!r} is in publishes and in may_publish")
+            if not why.strip():
+                raise ValueError(f"may_publish {key!r} gives no reason")
+        return self
 
     @model_validator(mode="after")
     def terminal_requires_status(self) -> "StepDefinition":
@@ -700,12 +715,45 @@ class StepInput(BaseModel):
         return self.output_keys is None or key in self.output_keys
 
 
+class Failure(BaseModel):
+    """Why a step could not do its job. ``kind``: ``contract`` (it was not
+    given what it needs), ``no_answer`` (the model gave nothing usable),
+    ``action`` (something it ran raised or was refused by the system),
+    ``limit`` (a budget ran out), ``refused`` (a guard refused the result)."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["contract", "no_answer", "action", "limit", "refused"]
+    message: str = Field(min_length=1)
+
+
 class StepOutput(BaseModel):
+    """What a step returns. A step with a ``failure`` owes none of the outputs
+    it lists, and its resolver reads ``result.failed``."""
+
     result: dict[str, Any] = Field(default_factory=dict)
     observations: str = ""
     context_updates: dict[str, Any] = Field(default_factory=dict)
+    failure: Failure | None = None
     transition_hint: str | None = None
     effects_log: list[dict[str, Any]] = Field(default_factory=list)
+
+    @classmethod
+    def failed(
+        cls,
+        kind: str,
+        message: str,
+        *,
+        result: dict[str, Any] | None = None,
+        context_updates: dict[str, Any] | None = None,
+    ) -> "StepOutput":
+        """The return of a step that could not do its job (``Failure``); the
+        message is its observation too."""
+        return cls(
+            result=result or {},
+            observations=message,
+            context_updates=context_updates or {},
+            failure=Failure(kind=kind, message=message),
+        )
 
 
 class FlowResult(BaseModel):

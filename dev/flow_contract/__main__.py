@@ -2,7 +2,7 @@
 python -m dev.flow_contract runs FILE EVENT_DIR ...
 python -m dev.flow_contract states [MISSION_JSON ...]
 python -m dev.flow_contract rulings
-python -m dev.flow_contract tables DIR [--observed FILE ...] [--dry-run FILE]
+python -m dev.flow_contract tables DIR [--observed FILE ...]
 
 ``smoke`` runs ``ouroboros.py smoke`` with the recorder on. ``runs`` reads the
 history of finished missions (their ``history/events`` directories): the keys
@@ -97,7 +97,7 @@ def _spread(values: list[int]) -> str:
     return f"median {middle}, 90th percentile {tenth}, most {values[-1]}"
 
 
-def tables(out: Path, observed: list[str], dry_run: str | None) -> None:
+def tables(out: Path, observed: list[str]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     flows = json.loads(flows_file().read_text(encoding="utf-8"))
     steps, units = build(flows)
@@ -222,35 +222,22 @@ def tables(out: Path, observed: list[str], dry_run: str | None) -> None:
     say.append("")
 
     say.append("DECLARED INPUTS, BY PRESENCE")
-    readings = [("each output taken at its word", pairing.readings(flows))]
-    if dry_run:
-        may = pairing.absent_outputs(dry_run)
-        readings.append(
-            ("the dry run's absent outputs taken as such", pairing.readings(flows, may))
-        )
-    for title, found_in in readings:
-        say.append(f"  {title}:")
-        for (declared, present), n in sorted(pairing.summary(found_in).items()):
-            say.append(f"    {declared}, there on {present}: {n}")
+    readings = pairing.readings(flows)
+    for (declared, present), n in sorted(pairing.summary(readings).items()):
+        say.append(f"  {declared}, there on {present}: {n}")
     good = {"success", "completed", "diagnosed", "resolved"}
-    for title, mine in (
-        ("at their word", set()),
-        ("dry run", may if dry_run else None),
-    ):
-        if mine is None:
-            continue
-        promised = pairing.promised_returns(flows, mine)
-        ending_well = [e for e in promised.values() if good & e.keys()]
-        always = sum(all(e[s] for s in good & e.keys()) for e in ending_well)
-        failed = [e["failed"] for e in promised.values() if "failed" in e]
-        say.append(
-            f"  returns there on every good ending ({title}): {always} of "
-            f"{len(ending_well)}; on every failed one: {sum(failed)} of {len(failed)}"
-        )
+    promised = pairing.promised_returns(flows)
+    ending_well = [e for e in promised.values() if good & e.keys()]
+    always = sum(all(e[s] for s in good & e.keys()) for e in ending_well)
+    failed = [e["failed"] for e in promised.values() if "failed" in e]
+    say.append(
+        f"  returns there on every good ending: {always} of {len(ending_well)}; on "
+        f"every failed one: {sum(failed)} of {len(failed)}"
+    )
     _tsv(
         out / "inputs.tsv",
         ("flow", "step", "key", "declared", "there on"),
-        sorted((r.flow, r.step, r.key, r.declared, r.present) for r in readings[-1][1]),
+        sorted((r.flow, r.step, r.key, r.declared, r.present) for r in readings),
     )
     say.append("")
 
@@ -339,7 +326,7 @@ def tables(out: Path, observed: list[str], dry_run: str | None) -> None:
 def served(path: str, directories: list[str]) -> None:
     flows = json.loads(flows_file().read_text(encoding="utf-8"))
     seen = runs.published([Path(d) for d in directories])
-    rows = runs.against_flows(seen, flows, runs.returned_today())
+    rows = runs.against_flows(seen, flows, runs.returned_today(flows))
     data: dict[str, Any] = {
         "runs": len(directories),
         "step_ends": sum(seen.values()),
@@ -405,7 +392,6 @@ def main() -> int:
     table = sub.add_parser("tables")
     table.add_argument("dir", type=Path)
     table.add_argument("--observed", nargs="*", default=[], metavar="FILE")
-    table.add_argument("--dry-run", metavar="WORKLIST_JSON")
     args = parser.parse_args()
     if args.command == "smoke":
         return smoke(args.file)
@@ -418,7 +404,7 @@ def main() -> int:
     elif args.command == "runs":
         served(args.file, args.directories)
     else:
-        tables(args.dir, args.observed, args.dry_run)
+        tables(args.dir, args.observed)
     return 0
 
 

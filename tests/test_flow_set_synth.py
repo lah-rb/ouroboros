@@ -11,6 +11,7 @@ from __future__ import annotations
 from agent.flow_sets import FLOW_SETS, evaluate_phases
 from agent.persistence.models import MissionConfig, MissionState
 from tests.conftest import compiled_flows as _compiled
+from tests.conftest import gives
 
 
 def test_synth_registered_standalone_and_unpooled():
@@ -65,7 +66,7 @@ def test_compiled_synth_control_wiring():
     assert pr["result.units_ready == true"] == "generate_round"
     assert pr["result.bank_complete == true"] == "completed"
     assert pr["true"] == "idle"
-    assert steps["plan_round"]["publishes"] == ["synth_units"]
+    assert gives(steps["plan_round"]) == {"synth_units"}
     assert steps["generate_round"]["action"] == "synth_generate_round"
     assert steps["generate_round"]["publishes"] == ["synth_summary"]
     assert "synth_units" in steps["generate_round"]["context"]["required"]

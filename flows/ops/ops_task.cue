@@ -96,15 +96,16 @@ ops_task: #FlowDefinition & {
 					{condition: "true", transition: "plan_provision"},
 				]
 			}
-			publishes: ["search_queries"]
+			may_publish: {
+				search_queries: "no search is due"
+			}
 		}
 
 		exa_search: #StepDefinition & {
 			action:      "exa_search"
 			description: "Web-search the stuck problem via the Exa MCP"
 			context: {
-				required: ["mission"]
-				optional: ["search_queries"]
+				required: ["mission", "search_queries"]
 			}
 			resolver: {
 				type: "rule"
@@ -117,14 +118,15 @@ ops_task: #FlowDefinition & {
 			action:      "store_search_findings"
 			description: "Store the exa hits on the mission for the charter (one-shot)"
 			context: {
-				required: ["mission"]
-				optional: ["raw_search_results"]
+				required: ["mission", "raw_search_results"]
 			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "plan_provision"}]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "the mission has no task definition"
+			}
 		}
 
 		plan_provision: #StepDefinition & {
@@ -177,8 +179,7 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Write an accomplish-charter for the terminal session"
 			context: {
-				required: ["mission"]
-				optional: ["project_manifest"]
+				required: ["mission", "project_manifest"]
 			}
 			prompt_template: {
 				template: "ops/charter_accomplish"
@@ -257,8 +258,8 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Derive the definition-of-done grounded in the explored workspace"
 			context: {
-				required: ["mission"]
-				optional: ["project_manifest", "terminal_output"]
+				required: ["mission", "project_manifest"]
+				optional: ["terminal_output"]
 			}
 			prompt_template: {
 				template: "ops/reground_completion_criteria"
@@ -297,7 +298,9 @@ ops_task: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "run_checks"}]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "the mission has no task definition"
+			}
 		}
 
 		run_checks: #StepDefinition & {
@@ -308,8 +311,7 @@ ops_task: #FlowDefinition & {
 			// undeclared mission would render an empty strategy → zero checks →
 			// the deterministic gate silently bypassed (the judge alone deciding).
 			context: {
-				required: ["mission"]
-				optional: ["validation_strategy", "inference_response"]
+				required: ["mission", "inference_response"]
 			}
 			pre_compute: [{
 				formatter:  "format_completion_criteria"
@@ -350,8 +352,8 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Re-derive the output-format spec grounded in the scanned workspace"
 			context: {
-				required: ["mission"]
-				optional: ["project_manifest", "terminal_output"]
+				required: ["mission", "project_manifest"]
+				optional: ["terminal_output"]
 			}
 			prompt_template: {
 				template: "ops/reground_output_format"
@@ -390,7 +392,9 @@ ops_task: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "artifact_oracle"}]
 			}
-			publishes: ["mission"]
+			may_publish: {
+				mission: "the mission has no task definition"
+			}
 		}
 
 		// ── Artifact oracle: all deterministic rungs, ONE artifact read ──
@@ -407,8 +411,7 @@ ops_task: #FlowDefinition & {
 			action:      "check_artifact_oracles"
 			description: "Deterministic artifact rungs (sanity + format + profile), one read"
 			context: {
-				required: ["mission"]
-				optional: ["validation_results"]
+				required: ["mission", "validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -417,7 +420,10 @@ ops_task: #FlowDefinition & {
 					{condition: "true", transition: "probe_gate"},
 				]
 			}
-			publishes: ["validation_results", "sanity_artifact_excerpt"]
+			publishes: ["validation_results"]
+			may_publish: {
+				sanity_artifact_excerpt: "the sanity floor already decided, or there is no answer file to judge"
+			}
 		}
 
 		sanity_plausibility: #StepDefinition & {
@@ -454,14 +460,15 @@ ops_task: #FlowDefinition & {
 			action:      "record_output_sanity"
 			description: "Append a required fail on a confident implausible verdict"
 			context: {
-				required: ["inference_response"]
-				optional: ["validation_results", "sanity_artifact_excerpt"]
+				required: ["inference_response", "validation_results", "sanity_artifact_excerpt"]
 			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "probe_gate"}]
 			}
-			publishes: ["validation_results"]
+			may_publish: {
+				validation_results: "the answer is plausible, so there is no row to add"
+			}
 		}
 
 		// ── Tiered asym-probe (property-based differential test) ──────────
@@ -476,8 +483,7 @@ ops_task: #FlowDefinition & {
 			action:      "detect_solver_task"
 			description: "Gate the asym-probe to function+examples tasks"
 			context: {
-				required: ["mission"]
-				optional: ["validation_results"]
+				required: ["mission", "validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -522,8 +528,7 @@ ops_task: #FlowDefinition & {
 			action:      "run_property_probe"
 			description: "Run the property test; append PASS/FAIL as a required check"
 			context: {
-				required: ["inference_response"]
-				optional: ["validation_results"]
+				required: ["inference_response", "validation_results"]
 			}
 			params: working_directory: {$ref: "input.working_directory"}
 			resolver: {
@@ -541,8 +546,8 @@ ops_task: #FlowDefinition & {
 			action:      "inference"
 			description: "Judge whether the task is complete"
 			context: {
-				required: ["mission"]
-				optional: ["validation_results", "terminal_output"]
+				required: ["mission", "validation_results"]
+				optional: ["terminal_output"]
 			}
 			prompt_template: {
 				template: "ops/judge_task_completion"
@@ -579,8 +584,7 @@ ops_task: #FlowDefinition & {
 			action:      "reprobe_completion"
 			description: "Re-probe completion criteria + artifact when the judge claims done"
 			context: {
-				required: ["mission"]
-				optional: ["inference_response"]
+				required: ["mission", "inference_response"]
 			}
 			resolver: {
 				type: "rule"
@@ -589,7 +593,10 @@ ops_task: #FlowDefinition & {
 					{condition: "true", transition: "decide"},
 				]
 			}
-			publishes: ["vbh_transcript", "judge_response"]
+			may_publish: {
+				vbh_transcript: "the claim is not checked again: no completion was claimed, or it cannot be"
+				judge_response: "the claim is not checked again: no completion was claimed, or it cannot be"
+			}
 		}
 
 		verify_completion: #StepDefinition & {
@@ -622,8 +629,7 @@ ops_task: #FlowDefinition & {
 			action:      "record_completion_verify"
 			description: "Append a required fail on a confident not-done verify verdict"
 			context: {
-				required: ["inference_response"]
-				optional: ["validation_results"]
+				required: ["inference_response", "validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -639,9 +645,9 @@ ops_task: #FlowDefinition & {
 			action:      "judge_task_completion"
 			description: "Complete the goal (done) or store feedback (loop)"
 			context: {
-				required: ["mission", "inference_response"]
+				required: ["mission", "inference_response", "validation_results"]
 				// setup_results: this cycle's provision run, for the ledger.
-				optional: ["validation_results", "judge_response", "setup_results"]
+				optional: ["judge_response", "setup_results"]
 			}
 			resolver: {
 				type: "rule"

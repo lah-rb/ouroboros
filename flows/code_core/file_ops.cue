@@ -41,9 +41,8 @@ file_ops: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "goal_id", "target_file_path", "flow_directive"]
+		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "working_directory"]
 		optional: [
-			"working_directory",
 			// What the failed checks printed; a creation has none to show.
 			"error_output",
 			"file_context",     // replaces relevant_notes — materialized by loop.py
@@ -100,7 +99,9 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "run_create"},
 				]
 			}
-			publishes: ["target_file"]
+			may_publish: {
+				target_file: "there is no such file"
+			}
 		}
 
 		// ── Create path (file doesn't exist) ─────────────────────
@@ -148,7 +149,7 @@ file_ops: #FlowDefinition & {
 		check_module_fix: #StepDefinition & {
 			action:      "check_module_fix"
 			description: "Route a declared module-class fix to the module-frame editor"
-			context: optional: ["target_file"]
+			context: required: ["target_file"]
 			params: {
 				target_file_path: {$ref: "input.target_file_path", default: ""}
 				file_content:     {$ref: "context.target_file.content", default: ""}
@@ -186,7 +187,11 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition:                          "extract_symbols"},
 				]
 			}
-			publishes: ["module_statement", "module_directive", "module_fix_symbol_continue", "headline", "bail_reason"]
+			publishes: ["module_statement", "module_directive", "module_fix_symbol_continue"]
+			may_publish: {
+				bail_reason: "the line is a module-level fix, or none was asked for"
+				headline: "the line is a module-level fix, or none was asked for"
+			}
 		}
 
 		// Then the checks, like any edit: a file that still does not parse (a
@@ -196,8 +201,7 @@ file_ops: #FlowDefinition & {
 			action:      "remove_module_line"
 			description: "Take out a top-level line that is not code"
 			context: {
-				required: ["module_statement"]
-				optional: ["target_file"]
+				required: ["module_statement", "target_file"]
 			}
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}
@@ -210,7 +214,11 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "headline", "bail_reason"]
+			publishes: ["files_changed", "edit_summary"]
+			may_publish: {
+				headline: "the line was taken out"
+				bail_reason: "the line was taken out"
+			}
 		}
 
 		run_module_frame_edit: #StepDefinition & {
@@ -244,7 +252,11 @@ file_ops: #FlowDefinition & {
 			}
 			// module_frame_edited (true once the splice wrote): the dispatch's
 			// latch, read by extract_symbols.
-			publishes: ["files_changed", "edit_summary", "module_frame_edited"]
+			may_publish: {
+				files_changed: "the frame could not be edited: the file goes to a whole rewrite"
+				module_frame_edited: "the frame could not be edited: the file goes to a whole rewrite"
+				edit_summary: "the frame could not be edited: the file goes to a whole rewrite"
+			}
 		}
 
 		// Refresh the file snapshot between the two halves of a multi-part
@@ -376,9 +388,8 @@ file_ops: #FlowDefinition & {
 			action:      "localize_fix_target"
 			description: "Eval error evidence → most likely in-file target (pre-rewrite rung)"
 			context: {
-				required: ["symbol_table"]
-				// The file, to tell a top-level line from one inside a symbol.
-				optional: ["target_file"]
+				// target_file: to tell a top-level line from one inside a symbol.
+				required: ["symbol_table", "target_file"]
 			}
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}
@@ -412,7 +423,13 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "run_rewrite"},
 				]
 			}
-			publishes: ["localized_symbol", "localized_change_spec", "module_statement", "module_directive", "edit_summary"]
+			may_publish: {
+				module_directive: "the fix is not a module-level line"
+				module_statement: "the fix is not a module-level line"
+				localized_change_spec: "no place to change was found"
+				localized_symbol: "the fix is not inside one symbol"
+				edit_summary: "a place to change was found, or none could be named"
+			}
 		}
 
 		run_patch: #StepDefinition & {
@@ -452,7 +469,11 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "bail_reason", "needed_imports"]
+			publishes: ["files_changed", "edit_summary"]
+			may_publish: {
+				bail_reason: "the symbols were rewritten"
+				needed_imports: "no symbol was rewritten"
+			}
 		}
 
 		// Phase D (patch redesign): insert a new symbol into an
@@ -470,7 +491,7 @@ file_ops: #FlowDefinition & {
 				file_content:    {$ref: "context.target_file.content"}
 				symbol_table:    {$ref: "context.symbol_table"}
 				flow_directive:  {$ref: "input.flow_directive"}
-				target_symbol:   {$ref: "input.target_symbol"}
+				target_symbol:   {$ref: "input.target_symbol", default: ""}
 				change_spec:     {$ref: "input.change_spec", default: ""}
 				mode:            {$ref: "input.mode", default: "fix"}
 				file_context:    {$ref: "input.file_context"}
@@ -488,7 +509,10 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "needed_imports", "edit_failure", "subflow_error"]
+			publishes: ["files_changed", "edit_summary", "needed_imports", "subflow_error"]
+			may_publish: {
+				edit_failure: "the symbol was inserted"
+			}
 		}
 
 		// ── An import a symbol edit asked for ─────────────────────
@@ -511,7 +535,13 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "lookup_env"},
 				]
 			}
-			publishes: ["needed_imports", "import_fix_file", "import_fix_content", "module_statement", "module_directive"]
+			publishes: ["needed_imports"]
+			may_publish: {
+				module_directive: "no import is left to add"
+				import_fix_file: "no import is left to add"
+				module_statement: "no import is left to add"
+				import_fix_content: "no import is left to add"
+			}
 		}
 
 		// Publishes nothing: the symbol edit's files_changed and edit_summary
@@ -522,7 +552,7 @@ file_ops: #FlowDefinition & {
 			action:      "flow"
 			description: "Add the import a symbol edit asked for (module-frame edit)"
 			flow:        "patch_module"
-			context: optional: ["import_fix_file", "import_fix_content", "module_directive", "module_statement"]
+			context: required: ["import_fix_file", "import_fix_content", "module_directive", "module_statement"]
 			input_map: {
 				target_file_path: {$ref: "context.import_fix_file"}
 				file_content:     {$ref: "context.import_fix_content"}
@@ -569,7 +599,10 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary"]
+			may_publish: {
+				files_changed: "no surgical edit was made"
+				edit_summary: "no surgical edit was made"
+			}
 		}
 
 		run_rewrite: #StepDefinition & {
@@ -604,7 +637,11 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "headline", "edit_refused", "edit_failure", "subflow_error"]
+			publishes: ["files_changed", "edit_failure", "subflow_error"]
+			may_publish: {
+				headline: "the file was written"
+				edit_refused: "the file was written"
+			}
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -628,7 +665,9 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "run_set_env"},
 				]
 			}
-			publishes: ["validation_commands"]
+			may_publish: {
+				validation_commands: "the file has no commands: it is data, needs none, or none are known yet"
+			}
 		}
 
 		run_data_check: #StepDefinition & {
@@ -713,7 +752,10 @@ file_ops: #FlowDefinition & {
 					{condition: "result.has_issues == true", transition: "log_and_report_success"},
 				]
 			}
-			publishes: ["validation_results", "validation_output"]
+			publishes: ["validation_results"]
+			may_publish: {
+				validation_output: "there was nothing to run"
+			}
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -751,7 +793,7 @@ file_ops: #FlowDefinition & {
 			action:      "flow"
 			description: "A check failed after the edit — deep diagnosis"
 			flow:        "diagnose_issue"
-			context: optional: ["validation_results", "validation_output"]
+			context: required: ["validation_results", "validation_output"]
 			input_map: {
 				mission_id:        {$ref: "input.mission_id"}
 				goal_id:           {$ref: "input.goal_id"}
@@ -780,8 +822,7 @@ file_ops: #FlowDefinition & {
 			action:      "note_failed_edit"
 			description: "Record the edit the diagnosis is about on its report"
 			context: {
-				required: ["directive_report"]
-				optional: ["validation_results"]
+				required: ["directive_report", "validation_results"]
 			}
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}
@@ -802,11 +843,10 @@ file_ops: #FlowDefinition & {
 			action:      "log_validation_notes"
 			description: "Log non-blocking issues as notes, then compile report"
 			context: {
-				required: ["validation_results"]
 				// target_file_path: the lint_warning note tags the target file
 				// so _filter_notes_for_file surfaces it next time the file is
 				// touched (the 2026-08-02 wire-up of a write-only channel).
-				optional: ["mission", "target_file_path"]
+				required: ["validation_results", "target_file_path"]
 			}
 			resolver: {
 				type: "rule"
@@ -881,26 +921,32 @@ file_ops: #FlowDefinition & {
 
 		report_success: #StepDefinition & _templates.return_to_director & {
 			description: "File operation completed successfully"
-			context: optional: ["files_changed", "edit_summary", "directive_report"]
+			context: {
+				required: ["directive_report"]
+				optional: ["files_changed", "edit_summary"]
+			}
 			tail_call: input_map: last_status: "success"
 		}
 
 		report_failure: #StepDefinition & _templates.return_to_director & {
 			description: "File operation failed"
-			context: optional: ["validation_results", "directive_report"]
+			context: {
+				required: ["directive_report"]
+				optional: ["validation_results"]
+			}
 			tail_call: input_map: last_status: "failed"
 		}
 
 		report_diagnosed: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis complete — its report goes to the goal"
-			context: optional: ["directive_report"]
+			context: required: ["directive_report"]
 			tail_call: input_map: last_status: "diagnosed"
 		}
 
 		compile_report_bail: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize bailed file operation for goal report"
-			context: optional: ["bail_reason", "edit_summary"]
+			context: required: ["bail_reason", "edit_summary"]
 			params: {
 				flow_name: "file_ops"
 				status:    "failed"
@@ -915,7 +961,9 @@ file_ops: #FlowDefinition & {
 		report_bail: #StepDefinition & {
 			action:      "push_note"
 			description: "No applicable changes found"
-			context: optional: ["bail_reason", "mission", "directive_report"]
+			context: {
+				required: ["bail_reason", "directive_report"]
+			}
 			params: {
 				content_key: "bail_reason"
 				category:    "approach_rejected"

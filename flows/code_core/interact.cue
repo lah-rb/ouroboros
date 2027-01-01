@@ -47,9 +47,8 @@ interact: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "goal_id", "flow_directive"]
+		required: ["mission_id", "goal_id", "flow_directive", "working_directory"]
 		optional: [
-			"working_directory",
 			"interaction_context",
 			"interaction_mode",
 			"run_command",
@@ -184,12 +183,7 @@ interact: #FlowDefinition & {
 		offer_world_menu: #StepDefinition & {
 			action:      "inference"
 			description: "Pull the world entries the test needs before writing the charter"
-			context: optional: [
-				"interaction_context_view",
-				"world_pulls_block",
-				"world_feedback",
-				"world_pulls",
-			]
+			context: required: ["interaction_context_view", "world_pulls_block", "world_feedback", "world_pulls"]
 			turn: #Turn & {
 				response_shape: "menu_compound"
 				sections: [
@@ -259,12 +253,16 @@ interact: #FlowDefinition & {
 		fetch_world_entry: #StepDefinition & {
 			action:      "fetch_world_entry"
 			description: "Read one world entry by pointer from the whole data file"
-			context: optional: ["world_request_arg", "world_pulls", "world_base_tokens"]
+			context: required: ["world_request_arg", "world_pulls", "world_base_tokens"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "offer_world_menu"}]
 			}
-			publishes: ["world_pulls", "world_pulls_block", "world_feedback"]
+			publishes: ["world_feedback"]
+			may_publish: {
+				world_pulls: "the entry asked for is not in the index"
+				world_pulls_block: "the entry asked for is not in the index"
+			}
 		}
 
 		// charter_mode="explore" (a capability planned as new) → the explore
@@ -287,7 +285,10 @@ interact: #FlowDefinition & {
 		plan_interaction: #StepDefinition & {
 			action:      "inference"
 			description: "Craft a test charter for the run_session sub-flow"
-			context: optional: ["project_manifest", "repo_map_formatted", "interaction_context_view", "world_pulls_block"]
+			context: {
+				required: ["interaction_context_view", "world_pulls_block"]
+				optional: ["project_manifest", "repo_map_formatted"]
+			}
 			turn: #Turn & {
 				// MEDIUM: charter authoring — the literature's planning tier — dev/REASONING_DEPTH_POLICY_2026-08-16.md
 				config: effort: 50
@@ -338,7 +339,10 @@ interact: #FlowDefinition & {
 		plan_interaction_explore: #StepDefinition & {
 			action:      "inference"
 			description: "Craft an explore-and-build charter for a not-yet-built capability"
-			context: optional: ["project_manifest", "repo_map_formatted", "interaction_context_view", "world_pulls_block"]
+			context: {
+				required: ["interaction_context_view", "world_pulls_block"]
+				optional: ["project_manifest", "repo_map_formatted"]
+			}
 			turn: #Turn & {
 				// MEDIUM: explore-and-build charter authoring — dev/REASONING_DEPTH_POLICY_2026-08-16.md
 				config: effort: 50
@@ -406,7 +410,7 @@ interact: #FlowDefinition & {
 		note_empty_session: #StepDefinition & {
 			action:      "note_empty_session"
 			description: "The session produced no turns: fail the evaluation, saying so"
-			context: optional: ["subflow_error"]
+			context: required: ["subflow_error"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "end_eval_session_failure"}]
@@ -443,7 +447,7 @@ interact: #FlowDefinition & {
 		load_stored_checks: #StepDefinition & {
 			action:      "gate_goal_acceptance"
 			description: "Load the goal's stored acceptance checks (no pre-pass derivation)"
-			context: optional: ["workspace_snapshot"]
+			context: required: ["workspace_snapshot"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -460,10 +464,7 @@ interact: #FlowDefinition & {
 			action:      "run_goal_acceptance"
 			description: "Run the goal's stored acceptance checks, each on the cold floor"
 			context: {
-				optional: [
-					"goal_acceptance_checks", "validation_strategy",
-					"inference_response", "workspace_snapshot",
-				]
+				required: ["goal_acceptance_checks", "inference_response", "workspace_snapshot"]
 			}
 			pre_compute: [{
 				formatter:  "format_completion_criteria"
@@ -562,7 +563,7 @@ interact: #FlowDefinition & {
 		acceptance_verdict: #StepDefinition & {
 			action:      "apply_acceptance_verdict"
 			description: "Fold the check run into a deterministic verdict for the evaluator"
-			context: optional: ["validation_results"]
+			context: required: ["validation_results"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "choose_eval_mode"}]
@@ -713,7 +714,10 @@ interact: #FlowDefinition & {
 			}
 			// summary rides to the report compiler verbatim (FIX_LIST
 			// tier_20260924 §2.1): the verdict IS the report.
-			publishes: ["headline", "summary"]
+			may_publish: {
+				headline: "the reply has none"
+				summary: "the reply has none"
+			}
 		}
 
 		// Behavior refutes an acceptance check (goal_met=true but a required
@@ -727,8 +731,7 @@ interact: #FlowDefinition & {
 			action:      "reconcile_acceptance"
 			description: "Disarm a behavior-refuted acceptance check; recompute the verdict"
 			context: {
-				required: ["mission"]
-				optional: ["validation_results"]
+				required: ["mission", "validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -742,7 +745,12 @@ interact: #FlowDefinition & {
 			// just happened — a disarmed check is replaced, not just removed
 			// (grounding is one-shot; without this the goal completes with a
 			// guard hole and drops out of the regression sweep).
-			publishes: ["mission", "acceptance_ok", "acceptance_needs_derive", "acceptance_vetoed"]
+			publishes: ["acceptance_ok"]
+			may_publish: {
+				mission: "nothing was changed on the mission"
+				acceptance_needs_derive: "no check was retired, so none has to be written anew"
+				acceptance_vetoed: "no stored check overruled the verdict"
+			}
 		}
 
 		// Release the memoryful inference session now that evaluation is done.
@@ -806,14 +814,16 @@ interact: #FlowDefinition & {
 			action:      "store_goal_acceptance"
 			description: "Validate each derived check against the just-passed state, store survivors (tighten-only, one-shot)"
 			context: {
-				required: ["mission", "inference_response"]
-				optional: ["workspace_snapshot"]
+				required: ["mission", "inference_response", "workspace_snapshot"]
 			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "flush_transient_success"}]
 			}
-			publishes: ["mission", "goal_acceptance_checks"]
+			publishes: ["goal_acceptance_checks"]
+			may_publish: {
+				mission: "nothing was changed on the mission"
+			}
 		}
 
 		end_eval_session_failure: #StepDefinition & _templates.close_session & {
@@ -884,13 +894,19 @@ interact: #FlowDefinition & {
 
 		report_success: #StepDefinition & _templates.return_to_director & {
 			description: "Interaction completed — observations captured"
-			context: optional: ["terminal_output", "directive_report"]
+			context: {
+				required: ["directive_report"]
+				optional: ["terminal_output"]
+			}
 			tail_call: input_map: last_status: "success"
 		}
 
 		report_with_issues: #StepDefinition & _templates.return_to_director & {
 			description: "Interaction found issues"
-			context: optional: ["terminal_output", "directive_report"]
+			context: {
+				required: ["directive_report"]
+				optional: ["terminal_output"]
+			}
 			tail_call: input_map: last_status: "failed"
 		}
 

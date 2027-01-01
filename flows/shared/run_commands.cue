@@ -83,8 +83,8 @@ run_commands: #FlowDefinition & {
 			action:      "close_terminal"
 			description: "Close PTY session and return results"
 			context: {
-				required: ["mcp_session_id"]
-				optional: ["mcp_connection_id", "inference_session_id"]
+				required: ["mcp_session_id", "mcp_connection_id"]
+				optional: ["inference_session_id"]
 			}
 			terminal: true
 			status:   "success"
@@ -93,7 +93,10 @@ run_commands: #FlowDefinition & {
 		close_failure: #StepDefinition & {
 			action:      "close_terminal"
 			description: "Terminal failed to start"
-			context: optional: ["mcp_connection_id", "mcp_session_id", "inference_session_id"]
+			context: {
+				required: ["mcp_connection_id", "mcp_session_id"]
+				optional: ["inference_session_id"]
+			}
 			terminal: true
 			status:   "failed"
 		}

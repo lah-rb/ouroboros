@@ -215,18 +215,20 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
     """Open a memoryful session and inject seed context with guided framing."""
     effects = step_input.effects
     if not effects:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects interface — cannot start session",
             result={"session_started": False},
-            observations="No effects interface — cannot start session",
         )
 
     try:
         session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:
         logger.error("Failed to start diagnosis session: %s", e)
-        return StepOutput(
+        return StepOutput.failed(
+            "action",
+            f"Failed to start diagnosis session: {e}",
             result={"session_started": False},
-            observations=f"Failed to start diagnosis session: {e}",
         )
 
     # ── Build seed context ──────────────────────────────────────
@@ -1439,9 +1441,10 @@ async def action_conclude_diagnosis(
     session_id = step_input.context.get("diagnosis_session_id", "")
     turn = int(step_input.context.get("investigation_turn", 0))
     if not effects or not session_id:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "Missing session or effects — skipping conclude",
             result={"investigation_complete": True, "concluded": True},
-            observations="Missing session or effects — skipping conclude",
         )
 
     # The symbols the model actually traced this session (populated by
@@ -1530,9 +1533,10 @@ async def action_conclude_diagnosis(
     if (out.result or {}).get("conclusion_empty"):
         text = str((out.context_updates or {}).get("diagnosis_text", "") or "")
         logger.warning("Conclude: no diagnosis fields — the round ends failed")
-        return StepOutput(
+        return StepOutput.failed(
+            "no_answer",
+            "conclusion carried no diagnosis — round ends failed",
             result={"conclusion_empty": True, "investigation_complete": True},
-            observations="conclusion carried no diagnosis — round ends failed",
             context_updates={
                 "bail_reason": (
                     "the conclusion carried no target, root cause or change"
@@ -1599,9 +1603,10 @@ async def action_conclude_diagnosis(
             # The round ends without a diagnosis, but what it LEARNED is
             # kept: the traces it resolved and the names it found missing.
             await _persist_ledgers(effects, goal_id, traced_symbols, unresolved_symbols)
-            return StepOutput(
+            return StepOutput.failed(
+                "refused",
+                f"conclusion rejected: {reason[:120]}",
                 result={"conclusion_rejected": True, "investigation_complete": True},
-                observations=f"conclusion rejected: {reason[:120]}",
                 context_updates={
                     "bail_reason": (
                         "the conclusion named, again after being told, a "
@@ -2398,7 +2403,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
     goal = next(
         (g for g in getattr(mission, "goals", []) or [] if g.id == goal_id), None
     )
-    if goal is None:
+    if mission is None or goal is None:
         return StepOutput(
             result={"should_search": False},
             observations="goal-escalation: no goal — skip",

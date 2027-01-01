@@ -356,6 +356,7 @@ def _routing(content, **inputs):
             flow_def=flow,
             inputs={
                 "mission_id": "m",
+                "working_directory": "",
                 "goal_id": "g",
                 "target_file_path": "feature.py",
                 "flow_directive": "Fix the quality issue in feature.py",

@@ -10,15 +10,13 @@ ERROR:
      state and the code does not default (ERROR).
   2. Cycle guards: step-graph cycles (resolver and turn edges) with no
      meta.attempt guard, action-level counter, or exit (WARNING).
-  3. Publish/consume chains: a required context key nothing in the flow
-     publishes (ERROR); parallel branches that are missing, tail-call, or use
+  3. What is declared arrives: an output a return lacks, a required key a path
+     does not deliver, an optional one every path or none does (ERROR, see
+     check_presence); parallel branches that are missing, tail-call, or use
      mission-mutating actions (ERROR / WARNING).
   3a. Declared context: a pre_compute $ref to an undeclared context key
      (ERROR); a prompt_template context_key the step neither declares nor
      computes, so it renders empty (WARNING).
-  3b. Path reachability: a required context key not published on every path
-     reaching the step (ERROR); a required `returns` field whose key is not
-     published on every path to a step that ends the flow (ERROR).
   3c. Dead publishes: a key published and consumed by nothing — no step
      context, $ref, prompt key, resolver condition, flow return or Python
      read (WARNING); consumed only by Python (INFO, context_key_python_only).
@@ -65,6 +63,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from agent.flow_presence import calls_of, load_presence
 from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
@@ -373,7 +372,10 @@ def _step_publishes(step_def: dict, implicit: bool = True) -> set[str]:
     """
     turn = step_def.get("turn") or {}
     selection = _publish_selection(step_def)
-    published = step_def.get("publishes") or []
+    published = [
+        *(step_def.get("publishes") or []),
+        *(step_def.get("may_publish") or {}),
+    ]
     if not implicit:
         return {*published, *([selection] if selection else [])}
     return set(
@@ -562,39 +564,6 @@ def check_parallel_branches(flows: dict) -> list[LintResult]:
                                 ),
                             )
                         )
-    return results
-
-
-def check_publish_consume_chains(flows: dict) -> list[LintResult]:
-    """Verify required context keys have an upstream publisher (a step of the
-    flow, the runtime after an inference step, or a flow input). Keys
-    published and never consumed are check_dead_publishes' question.
-    """
-    results = []
-
-    for flow_name, flow_def in _iter_flows(flows):
-        steps = flow_def["steps"]
-        available = _flow_input_keys(flow_def)
-        for step_def in steps.values():
-            available |= _step_publishes(step_def)
-
-        # Required keys with no publisher
-        for step_name, step_def in steps.items():
-            for key in step_def.get("context", {}).get("required", []):
-                if key not in available:
-                    results.append(
-                        LintResult(
-                            level="ERROR",
-                            flow=flow_name,
-                            step=step_name,
-                            check="required_key_no_publisher",
-                            message=(
-                                f"requires context key '{key}' but no step "
-                                f"or input in this flow publishes it"
-                            ),
-                        )
-                    )
-
     return results
 
 
@@ -794,230 +763,53 @@ def check_prompt_context_keys_declared(flows: dict) -> list[LintResult]:
     return results
 
 
-# ── Check 3b: Path-reachability of required context ──────────────────
+# ── Check 3: what is declared arrives ────────────────────────────────
 
 
-# Short-circuit evaluation states for resolver rule conditions.
-# TRUE: this rule fires on the current path — subsequent rules don't.
-# FALSE: this rule can't fire — skip, continue to next rule.
-# UNKNOWN: could fire or not — the rule's target is possible, and so
-#   are subsequent rules (because if UNKNOWN doesn't fire at runtime,
-#   the next rule gets evaluated).
-_COND_TRUE = "TRUE"
-_COND_FALSE = "FALSE"
-_COND_UNKNOWN = "UNKNOWN"
+def check_presence(flows: dict) -> list[LintResult]:
+    """A step returns what it lists, and the lists it reads say what the paths
+    to it deliver (agent/flow_presence.py):
 
-# Condition shapes we can evaluate statically. All others are UNKNOWN.
-_COND_CONTEXT_GET = re.compile(r"""^\s*context\.get\(\s*['"]([^'"]+)['"]\s*\)\s*$""")
-_COND_NOT_CONTEXT_GET = re.compile(
-    r"""^\s*not\s+context\.get\(\s*['"]([^'"]+)['"]\s*\)\s*$"""
-)
-
-
-def _evaluate_condition(cond: str, published: frozenset[str]) -> str:
-    """Evaluate a resolver rule condition against the known-published set.
-
-    Returns one of ``_COND_TRUE`` / ``_COND_FALSE`` / ``_COND_UNKNOWN``.
-
-    Supported shapes:
-      * ``true`` — always fires.
-      * ``context.get('X')`` — fires iff X is in ``published``. When X
-        is not published along the path being walked, the branch is
-        statically unreachable and the walker can skip it.
-      * ``not context.get('X')`` — inverse.
-
-    Any other shape (conditions involving step result fields,
-    comparisons, boolean composition) is reported as UNKNOWN. The
-    walker treats UNKNOWN as "might fire" — the target is explored,
-    and subsequent rules are also explored (since at runtime the
-    condition may evaluate false and the next rule gets its chance).
-    This preserves soundness: real paths are never pruned, only
-    provably-unreachable ones are.
+      output_may_be_absent    a `publishes` key some return lacks, though the
+                              step did not fail there
+      output_always_there     a `may_publish` key every such return has
+      required_unproved       a `required` key some path does not deliver,
+                              though nothing failed on it
+      optional_always_there   an `optional` key every path delivers
+      optional_never_there    an `optional` key no path delivers
+      return_unproved         a flow's required return with no value at an end
+      input_unproved          a call that may hand a flow nothing for an input it
+                              requires
+      failed_is_a_count       a rule routes on `result.failed`, and the action
+                              returns a value of its own under that name
     """
-    cond = (cond or "").strip()
-    if cond == "true":
-        return _COND_TRUE
-
-    m = _COND_CONTEXT_GET.match(cond)
-    if m:
-        key = m.group(1)
-        return _COND_TRUE if key in published else _COND_FALSE
-
-    m = _COND_NOT_CONTEXT_GET.match(cond)
-    if m:
-        key = m.group(1)
-        return _COND_FALSE if key in published else _COND_TRUE
-
-    return _COND_UNKNOWN
-
-
-def _resolver_possible_targets(resolver: dict, published: frozenset[str]) -> list[str]:
-    """Return transition targets reachable from a rule resolver given
-    the currently published context, honoring rule order and short-
-    circuit semantics (first TRUE rule wins, subsequent rules skipped).
-    """
-    targets: list[str] = []
-    for rule in (resolver or {}).get("rules", []) or []:
-        cond = rule.get("condition", "")
-        t = rule.get("transition")
-        if not t:
-            continue
-        state = _evaluate_condition(cond, published)
-        if state == _COND_TRUE:
-            targets.append(t)
-            break  # short-circuit: subsequent rules don't run
-        elif state == _COND_FALSE:
-            continue
-        else:
-            # UNKNOWN: might fire at runtime, or might fall through.
-            # Explore this target AND keep walking the remaining rules
-            # because they're both possible.
-            targets.append(t)
-    return targets
-
-
-def check_path_reachability(flows: dict) -> list[LintResult]:
-    """Verify that on *every* execution path reaching step X, all of
-    X's required context keys are produced by some earlier step — and,
-    at every step that ends the flow, the keys its required `returns`
-    resolve from (assemble_returns raises on a missing one).
-
-    This is stronger than check_publish_consume_chains, which only
-    verifies "some step in the flow publishes this key." That's
-    insufficient: the post-a85 diagnose_issue trace showed pick_action
-    routing __conclude__ → end_session → compile_diagnosis, where
-    compile_diagnosis needs `hypotheses`, which only force_conclude
-    publishes — but force_conclude wasn't on that path. The flow
-    compiled clean, per-step existence passed, but the execution
-    crashed at runtime with MissingContextError.
-
-    Algorithm: DFS from flow.entry, tracking the accumulated set of
-    keys published by steps visited so far. When we arrive at a step,
-    any of its required keys not in the accumulated set is a gap.
-    The (step, frozen-published-set) tuple is memoized to keep the
-    walk tractable on flows with cycles — once we've certified a
-    state, we don't re-explore it.
-
-    Flow inputs are seeded into the initial published set, since
-    they're available throughout the flow. Ambient context keys
-    (session_injections, inference_session_id) are also seeded
-    because the runtime treats them as flow-wide regardless of
-    whether any step publishes them.
-
-    Rule-resolver branches are evaluated via _evaluate_condition so
-    branches guarded on ``context.get('X')`` are only considered
-    reachable when X has actually been published along the current
-    path. This is the difference between "publisher exists somewhere
-    in the flow" and "publisher has run by the time we get here."
-    """
-    results: list[LintResult] = []
-
-    for flow_name, flow_def in _iter_flows(flows):
-        steps = flow_def["steps"]
-        entry = flow_def.get("entry")
-        if not entry or entry not in steps:
-            continue
-
-        seed = set(_flow_input_keys(flow_def)) | AMBIENT_CONTEXT_KEYS
-
-        def publishes_of(step_name: str) -> set[str]:
-            return _step_publishes(steps.get(step_name, {}))
-
-        def required_of(step_name: str) -> set[str]:
-            step = steps.get(step_name, {})
-            return set((step.get("context") or {}).get("required", []) or [])
-
-        # A required return's context key -> the return fields it feeds.
-        return_keys: dict[str, list[str]] = {}
-        for name, spec in (flow_def.get("returns") or {}).items():
-            namespace, _, path = spec["from"].partition(".")
-            if namespace == "context" and not spec.get("optional"):
-                return_keys.setdefault(path.split(".")[0], []).append(name)
-
-        def successors_of(step_name: str, published: frozenset[str]) -> list[str]:
-            # Rule targets go through condition evaluation; every other
-            # edge (menu resolver, turn transitions) is always possible.
-            step = steps.get(step_name, {})
-            targets = _resolver_possible_targets(step.get("resolver") or {}, published)
-            targets.extend(
-                target
-                for field, target in step_transitions(step)
-                if not field.startswith("resolver.rules")
-            )
-            return targets
-
-        # Per-flow gap set: (step, missing_keys_tuple) → sample_path.
-        # Deduplicated so a cycle doesn't produce thousands of identical
-        # findings.
-        gaps: dict[tuple[str, tuple[str, ...]], tuple[str, ...]] = {}
-        return_gaps: dict[tuple[str, tuple[str, ...]], tuple[str, ...]] = {}
-        visited: set[tuple[str, frozenset]] = set()
-
-        def walk(step_name: str, published: frozenset, path: tuple[str, ...]) -> None:
-            key = (step_name, published)
-            if key in visited:
-                return
-            visited.add(key)
-
-            if step_name not in steps:
-                # Transition target to a step that doesn't exist — a
-                # separate check flags this; skip to avoid noise here.
-                return
-
-            req = required_of(step_name)
-            missing = tuple(sorted(req - published))
-            if missing:
-                gap_key = (step_name, missing)
-                if gap_key not in gaps:
-                    gaps[gap_key] = path + (step_name,)
-
-            new_published = published | publishes_of(step_name)
-            if steps[step_name].get("terminal") or steps[step_name].get("tail_call"):
-                lost = tuple(
-                    sorted(
-                        field
-                        for key, fields in return_keys.items()
-                        if key not in new_published
-                        for field in fields
-                    )
+    found: list[LintResult] = []
+    presence = load_presence(flows)
+    for flow_name, flow_def in presence.flows.items():
+        for step_name, step_def in flow_def["steps"].items():
+            for check, message in presence.faults(flow_name, step_name):
+                found.append(LintResult("ERROR", flow_name, step_name, check, message))
+            for target, key in presence.lost_inputs(flow_name, step_name):
+                message = (
+                    f"hands '{target}' no value for '{key}' on some path, and it "
+                    f"requires one: map it, give the ref a default, or make the "
+                    f"input optional"
                 )
-                if lost:
-                    return_gaps.setdefault((step_name, lost), path + (step_name,))
-            for succ in successors_of(step_name, new_published):
-                walk(succ, new_published, path + (step_name,))
-
-        walk(entry, frozenset(seed), ())
-
-        for (step_name, missing), sample_path in gaps.items():
-            results.append(
+                found.append(
+                    LintResult("ERROR", flow_name, step_name, "input_unproved", message)
+                )
+        for step_name, field_name in presence.lost_returns(flow_name):
+            found.append(
                 LintResult(
-                    level="ERROR",
-                    flow=flow_name,
-                    step=step_name,
-                    check="required_key_not_reachable",
-                    message=(
-                        f"required context {list(missing)} not published on "
-                        f"every path reaching this step. Example gap path: "
-                        f"{' -> '.join(sample_path)}"
-                    ),
+                    "ERROR",
+                    flow_name,
+                    step_name,
+                    "return_unproved",
+                    f"required return '{field_name}' has no value on every path "
+                    f"ending here, so the flow would fail at its end",
                 )
             )
-        for (step_name, lost), sample_path in return_gaps.items():
-            results.append(
-                LintResult(
-                    level="ERROR",
-                    flow=flow_name,
-                    step=step_name,
-                    check="required_return_not_reachable",
-                    message=(
-                        f"required returns {list(lost)} have no value on every "
-                        f"path ending here, so the flow would fail at its end. "
-                        f"Example gap path: {' -> '.join(sample_path)}"
-                    ),
-                )
-            )
-
-    return results
+    return found
 
 
 # ── Check 5: Unused optional inputs ──────────────────────────────────
@@ -1513,8 +1305,8 @@ def check_projections(flows: dict) -> list[LintResult]:
 
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
-            for target, handed in _handed(step_def):
-                for name in sorted(declared.get(target, set()) & handed):
+            for target, handed, _ in calls_of(step_def):
+                for name in sorted(declared.get(target, set()) & set(handed)):
                     refuse(
                         flow_name,
                         step_name,
@@ -1522,25 +1314,6 @@ def check_projections(flows: dict) -> list[LintResult]:
                         "drop it from the input_map",
                     )
     return results
-
-
-def _handed(step_def: dict) -> list[tuple[str, set[str]]]:
-    """(flow, the input names it is handed) for every call the step makes. A
-    sub-flow step's params are inputs too; a computed tail call is one call to
-    each of its ``targets``."""
-    calls = []
-    if step_def.get("action") == "flow":
-        handed = {**(step_def.get("input_map") or {}), **(step_def.get("params") or {})}
-        calls.append((step_def.get("flow"), set(handed)))
-    for branch in step_def.get("branches") or []:
-        calls.append((branch["flow"], set(branch.get("input_map") or {})))
-    if tail := step_def.get("tail_call"):
-        common = set(tail.get("input_map") or {})
-        if isinstance(tail["flow"], str):
-            calls.append((tail["flow"], common))
-        for target, more in (tail.get("targets") or {}).items():
-            calls.append((target, common | set(more)))
-    return calls
 
 
 def check_flow_inputs(flows: dict, prompts_dir: Path | None = None) -> list[LintResult]:
@@ -1556,10 +1329,10 @@ def check_flow_inputs(flows: dict, prompts_dir: Path | None = None) -> list[Lint
     for flow_name, flow_def in _iter_flows(flows):
         readable = declared[flow_name] | set(flow_def.get("projections") or {})
         for step_name, step_def in flow_def["steps"].items():
-            for target, handed in _handed(step_def):
+            for target, handed, _ in calls_of(step_def):
                 if target not in declared:
                     refuse(flow_name, step_name, f"calls '{target}', which is no flow")
-                elif extra := sorted(handed - declared[target]):
+                elif extra := sorted(set(handed) - declared[target]):
                     refuse(
                         flow_name,
                         step_name,
@@ -1955,8 +1728,8 @@ def lint_flows(
     # Strategy 2: Unguarded cycles
     results.extend(check_unguarded_cycles(flows, action_name_map, internal_guards))
 
-    # Strategy 3: Publish/consume chains
-    results.extend(check_publish_consume_chains(flows))
+    # Strategy 3: what is declared arrives
+    results.extend(check_presence(flows))
     # Parallel-branch ownership contract (branch flows exist, end terminal,
     # avoid mission-mutating actions)
     results.extend(check_parallel_branches(flows))
@@ -1966,10 +1739,6 @@ def lint_flows(
     # Strategy 3c: Dead publishes (the design_gate_feedback class), and
     # keys the flow layer declares nothing about but Python reads.
     results.extend(check_dead_publishes(flows, actions.parent, action_name_map))
-
-    # Strategy 3b: Path reachability of required context (stronger —
-    # catches gaps where the publisher exists but isn't on the taken path)
-    results.extend(check_path_reachability(flows))
 
     # Strategy 5: Unused optional inputs
     results.extend(

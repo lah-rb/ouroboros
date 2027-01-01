@@ -101,8 +101,7 @@ quality_gate: #FlowDefinition & {
 			action:      "inference"
 			description: "LLM plans deterministic validation checks (imports, lint)"
 			context: {
-				required: ["project_manifest"]
-				optional: ["cross_file_summary"]
+				required: ["project_manifest", "cross_file_summary"]
 			}
 			prompt_template: {
 				template: "quality_gate/plan_checks"
@@ -152,13 +151,15 @@ quality_gate: #FlowDefinition & {
 			action:      "check_profile_oracle"
 			description: "Profile-gated oracle (repair → no-collateral regression)"
 			context: {
-				optional: ["mission", "validation_results"]
+				required: ["validation_results"]
 			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "probe_gate"}]
 			}
-			publishes: ["validation_results"]
+			may_publish: {
+				validation_results: "the task has no such check, or the check could not run"
+			}
 		}
 
 		// ── Tiered asym-probe (ops port — property-based differential test) ──
@@ -172,7 +173,9 @@ quality_gate: #FlowDefinition & {
 		probe_gate: #StepDefinition & {
 			action:      "detect_solver_task"
 			description: "Gate the asym-probe to function+examples objectives (completion mode)"
-			context: optional: ["validation_results", "mission"]
+			context: {
+				required: ["validation_results"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -186,7 +189,7 @@ quality_gate: #FlowDefinition & {
 		probe_generate: #StepDefinition & {
 			action:      "inference"
 			description: "Generate a property-based differential test for the candidate"
-			context: optional: ["task_spec"]
+			context: required: ["task_spec"]
 			prompt_template: {
 				template: "ops/generate_property_test"
 				output: "parsed"
@@ -210,8 +213,7 @@ quality_gate: #FlowDefinition & {
 			action:      "run_property_probe"
 			description: "Run the property test; append PASS/FAIL as a required check"
 			context: {
-				required: ["inference_response"]
-				optional: ["validation_results"]
+				required: ["inference_response", "validation_results"]
 			}
 			params: working_directory: {$ref: "input.working_directory"}
 			resolver: {
@@ -239,7 +241,11 @@ quality_gate: #FlowDefinition & {
 					{condition: "true", transition: "analyze_deps"},
 				]
 			}
-			publishes: ["dep_check_imports", "dep_check_manifest", "dep_manifest_defects"]
+			may_publish: {
+				dep_check_imports: "there is no manifest to compare with the imports"
+				dep_check_manifest: "there is no manifest to compare with the imports"
+				dep_manifest_defects: "there is no manifest to compare with the imports"
+			}
 		}
 
 		analyze_deps: #StepDefinition & {
@@ -273,12 +279,9 @@ quality_gate: #FlowDefinition & {
 			action:      "parse_dep_check_result"
 			description: "Parse dependency analysis — route based on coverage"
 			context: {
-				required: ["inference_response"]
-				// The DETERMINISTIC manifest verdict from gather_dep_info.
-				// Optional because the rung is reachable when it published
-				// nothing; undeclared, the runtime filters it out and the
-				// action silently loses its veto over the LLM's reading.
-				optional: ["dep_manifest_defects"]
+				// dep_manifest_defects: the DETERMINISTIC manifest verdict from
+				// gather_dep_info, the action's veto over the LLM's reading.
+				required: ["inference_response", "dep_manifest_defects"]
 			}
 			resolver: {
 				type: "rule"
@@ -292,7 +295,10 @@ quality_gate: #FlowDefinition & {
 			// quality_results, so the mission-side harvester sees no findings.
 			// Undeclared, it is filtered out and the harvester can only file a
 			// generic "the gate failed" goal instead of naming the missing deps.
-			publishes: ["dep_coverage_result", "gate_failure_reason"]
+			publishes: ["dep_coverage_result"]
+			may_publish: {
+				gate_failure_reason: "every dependency is declared"
+			}
 		}
 
 		// ── Phase 2: Behavioral validation (completion mode only) ───
@@ -318,7 +324,7 @@ quality_gate: #FlowDefinition & {
 			action:      "flow"
 			description: "Run the project to verify it starts without errors"
 			flow:        "run_commands"
-			context: optional: ["project_manifest"]
+			context: required: ["project_manifest"]
 			input_map: {
 				// The smoke command launches, exercises imports/setup, and
 				// exits on its own — the right semantics for a fast-fail
@@ -363,7 +369,8 @@ quality_gate: #FlowDefinition & {
 			action:      "check_boot_liveness"
 			description: "Deterministic floor: error trace in exit-0 startup output"
 			context: {
-				optional: ["terminal_output", "validation_results"]
+				required: ["terminal_output"]
+				optional: ["validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -372,7 +379,9 @@ quality_gate: #FlowDefinition & {
 					{condition: "true", transition: "summarize"},
 				]
 			}
-			publishes: ["validation_results"]
+			may_publish: {
+				validation_results: "the program booted clean, so there is no row to add"
+			}
 		}
 
 		// Phase 2b-i: Author the EXPLORER charter (quality gate's counterpart
@@ -435,7 +444,10 @@ quality_gate: #FlowDefinition & {
 			// the verification probes replay it (architecture.run_command
 			// may be the self-terminating startup variant, which would
 			// leave probe stdin lines answering to the bare shell).
-			publishes: ["terminal_output", "inference_session_id", "launch_command", "terminal_failure"]
+			publishes: ["terminal_output", "inference_session_id", "terminal_failure"]
+			may_publish: {
+				launch_command: "the tester never started the program"
+			}
 		}
 
 		// IN SESSION WHEN THE ASSESSMENT FITS THERE, ELSE STATELESS (FIX_LIST
@@ -477,7 +489,7 @@ quality_gate: #FlowDefinition & {
 			fit: {ux_transcript: "tail"}
 			action:      "inference"
 			description: "Assess the UX session from its transcript (the session did not fit)"
-			context: optional: ["terminal_output"]
+			context: required: ["terminal_output"]
 			prompt_template: {
 				template: "quality_gate/evaluate_ux_session"
 				// A UX ASSESSMENT published verbatim as ux_session_assessment:
@@ -507,7 +519,10 @@ quality_gate: #FlowDefinition & {
 			fit: {terminal_output: "tail"}
 			action:      "inference"
 			description: "Assess UX session — the model already has full context in KV cache"
-			context: optional: ["inference_session_id", "terminal_output"]
+			context: {
+				required: ["terminal_output"]
+				optional: ["inference_session_id"]
+			}
 			prompt_template: {
 				template: "quality_gate/evaluate_ux_session"
 				// A UX ASSESSMENT published verbatim as ux_session_assessment:
@@ -533,12 +548,17 @@ quality_gate: #FlowDefinition & {
 		check_ux_assessment: #StepDefinition & {
 			action:      "note_lost_ux_assessment"
 			description: "If the assessment came back empty, record that the UX half was not judged"
-			context: optional: ["ux_session_assessment", "inference_error"]
+			context: {
+				required: ["ux_session_assessment"]
+				optional: ["inference_error"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "end_ux_session"}]
 			}
-			publishes: ["ux_session_assessment"]
+			may_publish: {
+				ux_session_assessment: "the assessment is there already"
+			}
 		}
 
 		// Release the inference session now that assessment is captured.
@@ -552,6 +572,7 @@ quality_gate: #FlowDefinition & {
 		// UX session's program run may have written (see interact.cue's
 		// flush_transient_* steps for the rationale).
 		flush_transient_ux: #StepDefinition & _templates.flush_transient & {
+			_requires:   [] // this flow takes no snapshot
 			_next:       "summarize"
 			description: "Delete architecture-declared transient files (test isolation)"
 		}
@@ -563,11 +584,14 @@ quality_gate: #FlowDefinition & {
 			fit: {validation_summary: "tail", terminal_output: "tail"}
 			action:      "inference"
 			description: "Summarize all quality results into actionable findings"
-			context: optional: [
-				"validation_results", "project_manifest",
-				"cross_file_summary", "terminal_output",
-				"ux_session_assessment",
-			]
+			context: {
+				required: ["project_manifest", "cross_file_summary"]
+				optional: [
+					"validation_results",
+					"terminal_output",
+					"ux_session_assessment",
+				]
+			}
 			prompt_template: {
 				template: "quality_gate/summarize"
 				output: "parsed"
@@ -639,10 +663,10 @@ quality_gate: #FlowDefinition & {
 			action:      "apply_quality_gate_results"
 			description: "Parse quality summary and determine pass/fail"
 			context: {
-				required: ["inference_response"]
+				required: ["inference_response", "project_manifest"]
 				// data_shape_results retired with the exemplar eviction
 				// (operator, 2026-08-08 — see the data_shape_check tombstone).
-				optional: ["validation_results", "project_manifest", "mission"]
+				optional: ["validation_results"]
 			}
 			resolver: {
 				type: "rule"
@@ -708,9 +732,14 @@ quality_gate: #FlowDefinition & {
 				"verification_queue", "passthrough_tasks",
 				"verified_findings", "refuted_findings",
 				"gate_terminal_output",
-				"probe_commands", "probe_launch", "probe_claim",
-				"probe_expected", "probe_repro_block",
 			]
+			may_publish: {
+				probe_expected: "no finding needs a probe"
+				probe_launch: "no finding needs a probe"
+				probe_claim: "no finding needs a probe"
+				probe_repro_block: "no finding needs a probe"
+				probe_commands: "no finding needs a probe"
+			}
 		}
 
 		run_probe: #StepDefinition & {
@@ -742,10 +771,9 @@ quality_gate: #FlowDefinition & {
 			fit: {terminal_output: "tail"}
 			action:      "inference"
 			description: "Judge whether the probe transcript confirms the claimed defect"
-			context: optional: [
-				"probe_claim", "probe_expected", "probe_repro_block",
-				"probe_launch", "terminal_output",
-			]
+			context: {
+				required: ["terminal_output", "probe_claim", "probe_expected", "probe_repro_block", "probe_launch"]
+			}
 			prompt_template: {
 				template: "quality_gate/judge_finding"
 				output: "parsed"
@@ -772,10 +800,9 @@ quality_gate: #FlowDefinition & {
 			action:      "record_finding_verification"
 			description: "Parse judge verdict, annotate finding, advance the queue"
 			context: {
-				required: ["verification_queue"]
+				required: ["verification_queue", "inference_response", "verified_findings", "refuted_findings", "terminal_output"]
 				optional: [
-					"inference_response", "verified_findings",
-					"refuted_findings", "terminal_output", "launch_command",
+					"launch_command",
 				]
 			}
 			params: {
@@ -790,11 +817,16 @@ quality_gate: #FlowDefinition & {
 					{condition: "true", transition: "flush_transient_final"},
 				]
 			}
-			publishes: [
-				"verification_queue", "verified_findings", "refuted_findings",
-				"probe_commands", "probe_launch", "probe_claim",
-				"probe_expected", "probe_repro_block",
-			]
+			may_publish: {
+				verification_queue: "the queue was empty, so nothing was recorded"
+				verified_findings: "the queue was empty, so nothing was recorded"
+				probe_expected: "no finding is left to probe"
+				probe_launch: "no finding is left to probe"
+				probe_claim: "no finding is left to probe"
+				probe_repro_block: "no finding is left to probe"
+				refuted_findings: "the queue was empty, so nothing was recorded"
+				probe_commands: "no finding is left to probe"
+			}
 		}
 
 		// Probe infra failed (PTY no-start / judge gave no answer) — keep
@@ -803,10 +835,9 @@ quality_gate: #FlowDefinition & {
 			action:      "record_finding_verification"
 			description: "Probe could not run or judge gave no answer — keep claim unverified"
 			context: {
-				required: ["verification_queue"]
+				required: ["verification_queue", "inference_response", "verified_findings", "refuted_findings"]
 				optional: [
-					"inference_response", "verified_findings",
-					"refuted_findings", "terminal_output", "launch_command",
+					"terminal_output", "launch_command",
 				]
 			}
 			params: {
@@ -822,21 +853,28 @@ quality_gate: #FlowDefinition & {
 					{condition: "true", transition: "flush_transient_final"},
 				]
 			}
-			publishes: [
-				"verification_queue", "verified_findings", "refuted_findings",
-				"probe_commands", "probe_launch", "probe_claim",
-				"probe_expected", "probe_repro_block",
-			]
+			may_publish: {
+				verification_queue: "the queue was empty, so nothing was recorded"
+				verified_findings: "the queue was empty, so nothing was recorded"
+				probe_expected: "no finding is left to probe"
+				probe_launch: "no finding is left to probe"
+				probe_claim: "no finding is left to probe"
+				probe_repro_block: "no finding is left to probe"
+				refuted_findings: "the queue was empty, so nothing was recorded"
+				probe_commands: "no finding is left to probe"
+			}
 		}
 
 		// Test isolation between probes (same action as flush_transient_ux:
 		// a probe's save files must not leak into the next probe's run).
 		flush_transient_probe: #StepDefinition & _templates.flush_transient & {
+			_requires:   [] // this flow takes no snapshot
 			_next:       "run_probe"
 			description: "Delete architecture-declared transient files between probes"
 		}
 
 		flush_transient_final: #StepDefinition & _templates.flush_transient & {
+			_requires:   [] // this flow takes no snapshot
 			_next:       "apply_verification_results"
 			description: "Flush transients after the last probe"
 		}
@@ -845,11 +883,7 @@ quality_gate: #FlowDefinition & {
 			action:      "apply_verification_results"
 			description: "Rebuild quality_results from surviving claims; derive the verdict"
 			context: {
-				required: ["quality_results"]
-				optional: [
-					"verified_findings", "refuted_findings",
-					"passthrough_tasks", "gate_terminal_output",
-				]
+				required: ["quality_results", "verified_findings", "refuted_findings", "passthrough_tasks", "gate_terminal_output"]
 			}
 			resolver: {
 				type: "rule"

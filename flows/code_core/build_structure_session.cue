@@ -117,10 +117,10 @@ build_structure_session: #FlowDefinition & {
 			action:      "session_next_file"
 			description: "Pop the next file in creation order; assemble its binding vocabulary"
 			context: {
-				required: ["mission"]
+				required: ["mission", "session_files_written"]
 				// EVERY cursor key must be declared or _build_step_input
 				// filters it out and the walk silently restarts from the top.
-				optional: ["pending_files", "session_files_written", "data_registry",
+				optional: ["pending_files",
 					"session_truncated_files"]
 			}
 			resolver: {
@@ -135,9 +135,14 @@ build_structure_session: #FlowDefinition & {
 			// Undeclared, the runtime filters it out and every goal is skipped
 			// — nine files on disk, nine goals incomplete, flow reports FAILURE.
 			publishes: [
-				"pending_files", "session_files_written", "batch_manifest",
-				"current_file", "binding_vocabulary", "session_repairs",
+				"pending_files", "session_files_written",
 			]
+			may_publish: {
+				session_repairs: "every file is written"
+				binding_vocabulary: "every file is written"
+				current_file: "every file is written"
+				batch_manifest: "files are left to write"
+			}
 		}
 
 		// A turn IN the session — the runtime routes on the ambient
@@ -147,8 +152,7 @@ build_structure_session: #FlowDefinition & {
 			action:      "inference"
 			description: "Write ONE file, bound to the contracts and to its written siblings"
 			context: {
-				required: ["structural_session_id", "current_file"]
-				optional: ["binding_vocabulary"]
+				required: ["structural_session_id", "current_file", "binding_vocabulary"]
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: one file bound to written siblings — dev/REASONING_DEPTH_POLICY_2026-08-16.md
@@ -183,9 +187,9 @@ build_structure_session: #FlowDefinition & {
 			action:      "write_session_file"
 			description: "Write this turn's file through the same guard batch uses"
 			context: {
-				required: ["current_file", "inference_response"]
-				optional: ["session_files_written", "files_changed",
-					"inference_truncated", "session_truncated_files"]
+				required: ["current_file", "inference_response", "session_files_written", "files_changed", "inference_truncated"]
+				optional: [
+					"session_truncated_files"]
 			}
 			resolver: {
 				type: "rule"
@@ -209,15 +213,14 @@ build_structure_session: #FlowDefinition & {
 			action:      "check_session_file"
 			description: "Gate this file and the fileset it now belongs to"
 			context: {
-				required: ["current_file", "session_files_written"]
+				required: ["current_file", "session_files_written", "mission", "session_repairs", "pending_files"]
 				// pending_files is LOAD-BEARING, not informational: the
 				// fileset-wide checks fire only when it is empty (last file).
 				// Undeclared, _build_step_input filters it out, the action
 				// reads [] on every file, and the checks run against an
 				// incomplete fileset again — the exact bug this declares away.
 				optional: [
-					"mission", "batch_check_results", "session_repairs",
-					"data_registry", "pending_files",
+					"batch_check_results",
 				]
 			}
 			resolver: {
@@ -242,7 +245,11 @@ build_structure_session: #FlowDefinition & {
 					{condition: "true", transition: "next_file"},
 				]
 			}
-			publishes: ["batch_check_results", "violations", "session_repairs"]
+			may_publish: {
+				session_repairs: "no file is in hand to check"
+				batch_check_results: "no file is in hand to check"
+				violations: "no file is in hand to check"
+			}
 		}
 
 		// Repair IN the session: the model still has the file it just wrote
@@ -252,8 +259,7 @@ build_structure_session: #FlowDefinition & {
 			action:      "inference"
 			description: "Rewrite the file to satisfy the violations, in-session"
 			context: {
-				required: ["structural_session_id", "current_file", "violations"]
-				optional: ["binding_vocabulary"]
+				required: ["structural_session_id", "current_file", "violations", "binding_vocabulary"]
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: in-session repair against live violations — dev/REASONING_DEPTH_POLICY_2026-08-16.md
@@ -286,8 +292,8 @@ build_structure_session: #FlowDefinition & {
 			action:      "rewind_session_turn"
 			description: "Take the unusable file turn back out of the session"
 			context: {
-				required: ["structural_session_id"]
-				optional: ["inference_session_turn_id", "current_file"]
+				required: ["structural_session_id", "current_file"]
+				optional: ["inference_session_turn_id"]
 			}
 			resolver: {
 				type: "rule"
@@ -302,8 +308,8 @@ build_structure_session: #FlowDefinition & {
 			action:      "apply_batch_results"
 			description: "Book per-goal reports, complete passing goals, note the run"
 			context: {
-				required: ["mission"]
-				optional: ["batch_check_results", "session_files_written", "batch_manifest"]
+				required: ["mission", "session_files_written", "batch_manifest"]
+				optional: ["batch_check_results"]
 			}
 			params: {
 				flow_label: "build_structure_session"

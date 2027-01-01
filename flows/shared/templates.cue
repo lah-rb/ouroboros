@@ -41,7 +41,7 @@ _templates: {
 		_continue:         string
 		action:            "noop"
 		description:       "Tool-loop gate (\(_budget) actions, \(_correction_limit) corrections)"
-		context: optional: [_turn_key, _corrections_key]
+		context: required: [_turn_key, _corrections_key]
 		resolver: {
 			type: "rule"
 			rules: [
@@ -58,14 +58,7 @@ _templates: {
 		action: "push_note"
 		context: {
 			required: [...string] | *[]
-			optional: *[
-				"mission",
-				"inference_response",
-				"test_results",
-				"diagnosis",
-				"plan",
-				"reflection",
-			] | [...string]
+			optional: [...string] | *[]
 			...
 		}
 		params: {
@@ -100,10 +93,14 @@ _templates: {
 	// and the caller's report says it to the goal.
 	edit_failed: {
 		action: "name_edit_failure"
-		context: optional: [
-			"edit_failure", "inference_error", "inference_truncated",
-			"inference_tokens_generated",
-		]
+		// What the turn said of itself. A flow that failed before its turn ran,
+		// or that names the failure itself, states its own.
+		_requires: [...string] | *["inference_error", "inference_truncated", "inference_tokens_generated"]
+		_may_have: [...string] | *["edit_failure"] // a write that was tried says why
+		context: {
+			required: [for k in _requires {k}]
+			optional: [for k in _may_have {k}]
+		}
 		terminal: true
 		status:   "failed"
 		publishes: ["edit_failure"]
@@ -139,21 +136,30 @@ _templates: {
 		_resample: bool | *false
 		action:    "slice_batch_files"
 		context: {
-			required: ["inference_response", "mission"]
-			optional: ["inference_truncated", "inference_degenerate", "inference_request_id",
-				if _resample {"inference_tokens_generated"}]
+			required: [
+				"inference_response", "mission",
+				"inference_truncated", "inference_degenerate", "inference_request_id",
+				if _resample {"inference_tokens_generated"},
+			]
 		}
 		resolver: {
 			type: "rule"
 			rules: [
 				if _resample {{condition: "result.retry_batch == true and meta.attempt < 3", transition: "generate_all_files"}},
+				// The action stops at its own bound, so this is the loop's
+				// hard stop: such an attempt wrote nothing and has no manifest.
+				if _resample {{condition: "result.retry_batch == true", transition: "report_failed"}},
 				{condition: "result.files_written > 0", transition: "lookup_env"},
 				// Nothing written (empty/unsliceable response) — record
 				// the attempt so the sweep falls back to serial.
 				{condition: "true", transition: "apply_results"},
 			]
 		}
-		publishes: ["batch_manifest", "files_changed", "primary_code_file"]
+		may_publish: {
+			primary_code_file: "the batch is asked for again, and this attempt wrote nothing"
+			files_changed: "the batch is asked for again, and this attempt wrote nothing"
+			batch_manifest: "the batch is asked for again, and this attempt wrote nothing"
+		}
 		...
 	}
 
@@ -219,8 +225,7 @@ _templates: {
 		action:      "run_batch_file_checks"
 		description: "Per-file gates: env checks for code, parse-validity for data"
 		context: {
-			required: ["files_changed"]
-			optional: ["mission"]
+			required: ["files_changed", "mission"]
 		}
 		resolver: {
 			type: "rule"
@@ -240,8 +245,7 @@ _templates: {
 	run_type_check: {
 		action:      "run_contract_typecheck"
 		context: {
-			required: ["files_changed"]
-			optional: ["batch_check_results"]
+			required: ["files_changed", "batch_check_results"]
 		}
 		resolver: {
 			type: "rule"
@@ -259,8 +263,8 @@ _templates: {
 		action:      "apply_batch_results"
 		description: "Book per-goal reports, complete passing goals, note the batch"
 		context: {
-			required: ["mission", "batch_manifest"]
-			optional: ["batch_check_results", "inference_tokens_generated"]
+			required: ["mission", "batch_manifest", "inference_tokens_generated"]
+			optional: ["batch_check_results"]
 		}
 		resolver: {
 			type: "rule"
@@ -274,7 +278,9 @@ _templates: {
 
 	read_target_file: {
 		action: "read_files"
-		publishes: ["target_file"]
+		may_publish: {
+			target_file: "there is no such file"
+		}
 		params: {
 			target: {$ref: "input.target_file_path"}
 			...
@@ -287,7 +293,10 @@ _templates: {
 	gather_project_context: {
 		action: "flow"
 		flow:   "prepare_context"
-		publishes: ["project_manifest", "repo_map_formatted"]
+		publishes: ["project_manifest"]
+		may_publish: {
+			repo_map_formatted: "the workspace is empty"
+		}
 		input_map: {
 			working_directory: {$ref: "input.working_directory"}
 			task_description:  {$ref: "input.flow_directive", default: ""}
@@ -356,7 +365,7 @@ _templates: {
 	mission_aborted: {
 		action:      "finalize_mission"
 		description: "Mission aborted"
-		context: optional: ["mission"]
+		context: required: ["mission"]
 		params: abort: true
 		terminal: true
 		status:   "aborted"
@@ -372,10 +381,10 @@ _templates: {
 	gate_blocked: {
 		action:      "park_on_gate_fault"
 		description: "The gate gave no verdict a sweep can work on: park the mission with its cause"
-		context: {
-			required: ["mission"]
-			optional: ["subflow_error", "gate_failure_reason"]
-		}
+		// Every step that parks states which of the two causes it was reached
+		// with: a sweep's reason, as here, or the gate's own error.
+		_requires: [...string] | *["mission", "gate_failure_reason"]
+		context: required: [for k in _requires {k}]
 		params: gate: string
 		terminal: true
 		status:   "blocked"
@@ -416,13 +425,10 @@ _templates: {
 	flush_transient: {
 		_next:  string
 		action: "flush_transient_files"
-		// LOAD-BEARING declaration, not documentation: _build_step_input
-		// filters the accumulator to declared context, so without this the
-		// flush reads no snapshot and silently degrades to declaration-only
-		// behaviour — the same silent-wire class as the batch ladder's
-		// inference_tokens_generated. Optional: quality_gate and brownfield
-		// paths run no snapshot step, and the flush must keep working there.
-		context: optional: ["workspace_snapshot"]
+		// quality_gate runs no snapshot step and lists none: the flush then
+		// goes by what the program declares it writes.
+		_requires: [...string] | *["workspace_snapshot"]
+		context: required: [for k in _requires {k}]
 		resolver: {
 			type: "rule"
 			rules: [{condition: "true", transition: _next}]

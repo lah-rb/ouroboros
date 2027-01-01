@@ -27,6 +27,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
+from tests.conftest import reads
 
 
 def _mission(tmp_path: Path, mode: str, goals=None, notes=None) -> MissionState:
@@ -399,7 +400,7 @@ def test_compiled_build_structure_wiring():
     # The slicer needs these context keys declared or its $refs go blank.
     assert "inference_response" in steps["slice_and_write"]["context"]["required"]
     assert "mission" in steps["slice_and_write"]["context"]["required"]
-    assert "inference_truncated" in steps["slice_and_write"]["context"]["optional"]
+    assert "inference_truncated" in reads(steps["slice_and_write"])
 
 
 @pytest.mark.asyncio

@@ -57,7 +57,7 @@ patch_module: #FlowDefinition & {
 		prepare_frame: #StepDefinition & {
 			action:      "prepare_frame"
 			description: "Build frame view (bodies → sentinels); preserve original bodies"
-			context: optional: ["target_file_path", "file_content"]
+			context: required: ["target_file_path", "file_content"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -79,9 +79,9 @@ patch_module: #FlowDefinition & {
 			// target_file_path: the prompt names the file it edits (the
 			// operator, 2026-12-31); until then it said "a file".
 			context: {
-				required: ["target_file_path"]
+				required: ["target_file_path", "frame_text", "flow_directive"]
 				optional: [
-					"frame_text", "module_directive", "flow_directive",
+					"module_directive",
 					"change_spec", "root_cause",
 				]
 			}
@@ -100,7 +100,10 @@ patch_module: #FlowDefinition & {
 			description: "Re-insert preserved bodies, validate (symbol-set + parse), write"
 			// frame_text: the frame the model was shown; the lines it wrote
 			// are the ones not in it (the write path's elision guard reads only those).
-			context: optional: ["target_file_path", "model_frame", "preserved_bodies", "frame_text", "module_statement"]
+			context: {
+				required: ["target_file_path", "model_frame", "preserved_bodies", "frame_text"]
+				optional: ["module_statement"]
+			}
 			resolver: {
 				type: "rule"
 				rules: [
@@ -112,7 +115,11 @@ patch_module: #FlowDefinition & {
 			// The file's new content is not returned: file_ops reads it again.
 			// module_frame_edited: file_ops reads it to edit the frame at most
 			// once per dispatch (see file_ops.extract_symbols).
-			publishes: ["files_changed", "edit_summary", "module_frame_edited"]
+			may_publish: {
+				files_changed: "the frame could not be put back: the file goes to a whole rewrite"
+				module_frame_edited: "the frame could not be put back: the file goes to a whole rewrite"
+				edit_summary: "the frame could not be put back: the file goes to a whole rewrite"
+			}
 		}
 
 		// ── Terminal reporting ───────────────────────────────────

@@ -23,7 +23,7 @@ import pytest
 from agent.effects.mock import MockEffects
 from agent.errors import FlowRuntimeError, MissingReturnError, MissingSectionError
 from agent.flow_lint import (
-    check_path_reachability,
+    check_presence,
     check_section_absence,
 )
 from agent.loader import assemble_returns
@@ -305,20 +305,22 @@ def test_the_flow_fails_at_its_end():
 
 def test_lint_sees_a_return_no_path_provides():
     """A required return is a required key of every step that ends the flow."""
+
+    def lost(flow: dict) -> list:
+        found = check_presence({"probe": flow})
+        return [f for f in found if f.check == "return_unproved"]
+
     flow = _flow(_turn(_GO), returns=_returns())
-    (finding,) = check_path_reachability({"probe": flow})
-    assert (finding.level, finding.check) == ("ERROR", "required_return_not_reachable")
-    assert finding.step == "done" and "answer" in finding.message
+    (finding,) = lost(flow)
+    assert (finding.level, finding.step) == ("ERROR", "done")
+    assert "answer" in finding.message
 
     published = copy.deepcopy(flow)
     published["steps"]["ask"]["publishes"] = ["x"]
-    assert check_path_reachability({"probe": published}) == []
+    assert lost(published) == []
     given = _flow(_turn(_GO), returns=_returns(), input={"required": ["x"]})
-    assert check_path_reachability({"probe": given}) == []
-    assert (
-        check_path_reachability({"probe": _flow(_turn(_GO), returns=_returns(True))})
-        == []
-    )
+    assert lost(given) == []
+    assert lost(_flow(_turn(_GO), returns=_returns(True))) == []
 
 
 # ── the shipped flows ────────────────────────────────────────────────
