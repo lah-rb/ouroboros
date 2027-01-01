@@ -95,3 +95,65 @@ samples in brackets):
 **What was not measured.** Whether an author writes a better data file from any of these briefs: the judges read briefs
 and designs, not files. A2 against today's brief directly on richness. More than one judge an item. Ten to twelve samples
 a model and three objectives decide the large effects above and leave the small ones open.
+
+## Third run: the files an author writes (288 items, eight judges; 2026-12-31)
+
+The first two runs judged briefs and designs. Nobody meets those: a user meets the data file an author wrote from
+them. `authored.py` takes the saved designs, briefs and concepts of those runs and has the model that made them write
+every data file with production's own prompt for one file, under six arrangements: the five arms above, and
+`route_b_framed`, route B's design and concept under a new frame (`texts.ROUTE_B_FRAME`: the concept is the source of
+what a user reads, the design decides what the program depends on, and the ideas the design declined are listed as not
+part of it). The frame needs no further model call, and it was the repair proposed after the second run.
+
+gpt-oss 120b wrote its files on the serving that made its designs. Qwen's were written by another serving of the same
+model (on the Mac, Q8_0, many seats) than the one that made its designs (the rig, UD-IQ4_XS): the same for all six
+arrangements, so arrangements compare; what the rig's quantisation would have written is not known. Eight Opus judges,
+one an item, each with a scratch directory of its own: 137 audits of an arrangement's files against its own design, and
+151 pairs of two arrangements of one cell on which gives the richer, more engaging content. Nine arrangement cells were
+left out (a design with no data file, a reply that held no such file, a brief that could not be read).
+
+**Richness of the files** (pairs won of those decided; higher is better for the first):
+
+| pair | gpt-oss 120b | Qwen 3.8 27B | both |
+|---|---|---|---|
+| B over today | 9 of 11 | 7 of 10 | 16 of 21 (76 %) |
+| C over today | 8 of 12 | 5 of 9 | 13 of 21 (62 %) |
+| B framed over today | 8 of 11 | 5 of 10 | 13 of 21 (62 %) |
+| A over today | 4 of 12 | 4 of 10 | 8 of 22 (36 %) |
+| A2 over today | 3 of 12 | 1 of 10 (p = 0.021) | 4 of 22 (18 %) |
+| B framed over B | 6 of 11 | 2 of 12 (p = 0.039) | 8 of 23 (35 %) |
+| B framed over A | 9 of 11 | 6 of 10 | 15 of 21 (71 %) |
+
+**Inconsistencies of the files with their own design**, a sample's files added up (LOWER IS BETTER; the difference from
+today's on the same samples in brackets):
+
+| arrangement | gpt-oss 120b | Qwen 3.8 27B |
+|---|---|---|
+| today | 1.75 | 3.40 |
+| A | 2.33 [+0.58, −0.86 to +2.03] | 0.70 [−2.70, −5.16 to −0.24] |
+| A2 | 0.83 [−0.92, −1.95 to +0.11] | 0.20 [−3.20, −5.65 to −0.75] |
+| B | 3.17 [+1.42, −0.26 to +3.10] | 1.83 [−1.90, −3.91 to +0.11] |
+| C | 2.17 [+0.42, −1.15 to +1.98] | 0.91 [−2.22, −4.71 to +0.26] |
+| B framed | 3.42 [+1.67, −0.37 to +3.70] | 0.83 [−2.50, −4.59 to −0.41] |
+
+- **What the briefs showed carries to the files.** Content written first gives the richer files on both models (16 of
+  21 pairs against today's), and the arms that hand the brief the design (A, A2) give the poorer ones.
+- **On Qwen every repair leaves fewer inconsistencies than today's arrangement; on gpt-oss only A2 does**, and the
+  concept-first arrangements leave more.
+- **The new frame is withdrawn.** It was to keep B's richness and cut its inconsistencies. On Qwen it cut them (1.83 to
+  0.83) and cost richness against B in 10 of 12 pairs; on gpt-oss it cut nothing (3.42 against 3.17). Two of the three
+  results written beforehand as changing the recommendation occurred: framed inconsistencies on gpt-oss not below
+  B's, and framed against B under 40 % of pairs.
+- **No arrangement is both the richest and the most consistent**, as with the briefs. A2 is the consistent one and the
+  least rich; B is the rich one.
+
+Against the expectation written before any file existed (11:43): B over today at 70 % or more, held (76 %); framed over
+today at 70 % or more, not met (62 %); framed about even with B, wrong (35 %); framed with fewer inconsistencies than B
+on both models, held on Qwen only; A about even with today, below (36 %); framed over A at 65 % or more with A the more
+consistent, held (71 %); C ahead of today and A2 behind A, held (62 % and 18 %).
+
+**What was not measured.** One judge an item; ten to twelve samples a model; data files only, each written on its own
+in one round, where a mission writes all files in a batch first. Whether a richer data file makes a better program.
+
+**Where it went.** The operator, 2026-12-31, after this run: "Agreed, the content brief as a step of its own is the
+next place to go with this". It is planned, not built: `dev/flow_contract/PLAN.md`, the stage that declares model calls.
