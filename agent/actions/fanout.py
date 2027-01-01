@@ -59,7 +59,7 @@ def worker_budget(params: Mapping[str, Any]) -> int | None:
     Each worker sends it as ``max_tokens`` and the pool-fit gate sizes waves
     with it (estimate_draw). A value that is not a positive integer is
     refused."""
-    value = params.get("worker_max_tokens")
+    value = params.get("worker_max_tokens", None)
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:

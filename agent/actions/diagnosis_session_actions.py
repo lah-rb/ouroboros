@@ -2180,7 +2180,6 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
     related = list(ctx.get("related_symbols", []) or [])
     change_spec = ctx.get("change_spec", "") or ""
     target_file = ctx.get("target_file", "") or ""
-    root_cause = ctx.get("root_cause", "") or ""
     working_directory = ctx.get("working_directory", "") or ""
 
     def _passthrough(reason: str, scanned: bool = False) -> StepOutput:
@@ -2207,7 +2206,9 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
         mech_evidence, mech_siblings = await _find_systemic_access_sites(
             effects,
             working_directory,
-            root_cause,
+            # The step does not list the diagnosis's root cause, so a pattern
+            # is looked for in the change alone.
+            "",
             change_spec,
             target_file,
             target_symbol,

@@ -20,8 +20,6 @@ import pytest
 from agent.effects.local import LocalEffects
 from agent.effects.teardown import drain_effects
 from agent.errors import (
-    FlowRuntimeError,
-    MaxStepsExceeded,
     MissingContextError,
     MissingSectionError,
 )
@@ -210,23 +208,12 @@ def test_an_error_is_written_with_its_type_and_step(tmp_path):
         "the cycle",
     )
     got = heard(
-        tmp_path, "agent.runtime", "water", MissingContextError("Step 'dig' needs x")
+        tmp_path,
+        "agent.runtime",
+        "water",
+        MissingContextError(flow="water", step="dig", keys=["x"], there=[]),
     )
     assert (got["flow"], got["step"], got["ends"]) == ("water", "dig", "a sub-flow")
-
-
-@pytest.mark.parametrize(
-    "error, contract",
-    [
-        (MissingContextError("x"), True),
-        (type("UndeclaredReadError", (FlowRuntimeError,), {})("x"), True),
-        (FlowRuntimeError("a formatter failed"), False),
-        (MaxStepsExceeded("x"), False),
-        (ValueError("x"), False),
-    ],
-)
-def test_which_errors_are_of_the_contract(error, contract):
-    assert child.is_contract(error) is contract
 
 
 def test_the_listener_hears_what_the_loop_and_the_runtime_say(tmp_path, monkeypatch):

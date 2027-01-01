@@ -293,7 +293,12 @@ async def test_data_ops_values_are_the_authored_text():
     ops = {"ops": [{"op": "set", "path": "/rooms/0/id", "value": "foyer"}]}
     fx = MockEffects(inference_responses=[json.dumps(ops)], files={"w.yaml": world})
     si = StepInput(
-        params={"target_file_path": "w.yaml", "file_content": world},
+        params={
+            "target_file_path": "w.yaml",
+            "file_content": world,
+            "change_spec": "",
+            "flow_directive": "",
+        },
         context={},
         meta=FlowMeta(flow_name="data_patch", step_id="translate_ops"),
         effects=fx,

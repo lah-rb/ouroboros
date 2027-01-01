@@ -11,10 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import runtime
-from agent.actions.registry import ActionRegistry
 from agent.formatters import get_field
-from agent.models import FlowDefinition, StepInput, StepOutput
+from agent.models import StepInput, StepOutput
 from agent.paths import compiled_flows_path
 from agent.persistence.models import (
     ArchitectureState,
@@ -27,7 +25,7 @@ from agent.persistence.models import (
 )
 from dev.flow_contract import carriers, pairing, runs, statuses, survey
 from dev.flow_contract.fields import Scanner, field_path
-from dev.flow_contract.recorder import ChangeWatch, InputWatch, Recorder
+from dev.flow_contract.recorder import ChangeWatch, Recorder
 from dev.flow_contract.rulings import shared_fields
 from dev.flow_contract.table import (
     build_steps,
@@ -265,38 +263,6 @@ def test_a_served_run_is_read_against_what_its_steps_declare():
         runs.Row("undeclared", "water", "read", "notes", 3, 3),
         runs.Row("missing", "water", "read", "dry", 3, 3),
     ]
-
-
-@pytest.mark.asyncio
-async def test_a_read_of_an_undeclared_key_is_booked():
-    async def look(step_input):
-        step_input.context.get("plants")
-        step_input.context.get("notes")
-        step_input.params.get("limit", 3)
-        return StepOutput()
-
-    registry = ActionRegistry()
-    registry.register("look", look)
-    flow = FlowDefinition(
-        flow="water",
-        context_tier="session_task",
-        entry="read",
-        steps={
-            "read": {
-                "action": "look",
-                "context": {"optional": ["plants"]},
-                "terminal": True,
-                "status": "success",
-            }
-        },
-    )
-    watch = InputWatch()
-    with watch.installed():
-        await runtime.execute_flow(flow, {}, registry)
-    assert set(watch.reads) == {
-        ("water", "read", "context", "notes"),
-        ("water", "read", "param", "limit"),
-    }
 
 
 def test_a_return_is_promised_for_the_endings_that_always_have_it():

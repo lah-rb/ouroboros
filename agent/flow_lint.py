@@ -4,8 +4,9 @@ Operates on flows/compiled.json, the prompt files and the action sources.
 This docstring is the list of rules; each is one ``check_*`` function, run
 by ``lint()``:
 
-  1. Action contract: action code reads context/param keys the step does not
-     declare (WARNING / INFO).
+  1. Undeclared reads: an action asks for a context key its step does not
+     list, or a param the step does not state and the code does not default
+     (ERROR).
   2. Cycle guards: step-graph cycles (resolver and turn edges) with no
      meta.attempt guard, action-level counter, or exit (WARNING).
   3. Publish/consume chains: a required context key nothing in the flow
@@ -102,9 +103,6 @@ def _find_enclosing_action(source: str, pos: int) -> str | None:
 
 
 # What the action scanners look for. Each captures one key name per match.
-#   step_input.context.get("k") / step_input.params.get("k")
-_ACTION_CONTEXT_GET = re.compile(r"step_input\.context\.get\([\"'](\w+)[\"']")
-_ACTION_PARAM_GET = re.compile(r"step_input\.params\.get\([\"'](\w+)[\"']")
 #   a context-based loop counter used as a guard:
 #     selection_turn = int(step_input.context.get("selection_turn", 0)) + 1
 _ACTION_COUNTER = re.compile(r'context\.get\(["\'](\w+)["\'].*\)\s*\+\s*1')
@@ -150,72 +148,56 @@ def _action_name_map() -> dict[str, str]:
     return build_action_registry().name_map()
 
 
-# ── Check 1: Action contract violations ──────────────────────────────
+# ── Check 1: what an action asks its step for ────────────────────────
 
 
-def check_action_contracts(
-    flows: dict,
-    action_name_map: dict[str, str],
-    context_reads: dict[str, set[str]],
-    param_reads: dict[str, set[str]],
-) -> list[LintResult]:
-    """Flag steps where the action reads context/param keys the step doesn't declare.
+def check_step_reads(flows: dict) -> list[LintResult]:
+    """An action asks only for what its step lists: a context key in the step's
+    ``context`` (or made by its pre_compute), a param the step states or the
+    code defaults.
 
-    When _build_step_input filters the accumulator to declared keys only,
-    undeclared reads silently get default values, causing incorrect behavior.
-    """
+    Any other raises when the line runs (agent/step_view.py); this finds
+    the line in the source, in every step that uses the action
+    (agent/step_reads.py)."""
+    from agent.actions.registry import build_action_registry
+    from agent.step_reads import CONTEXT, PARAM, reads_of
+
+    registry = build_action_registry()
+    missing = {
+        CONTEXT: "asks for context key {!r}, which the step does not list "
+        "(list it, or ask step_input.declares({!r}) where only some flows have it)",
+        PARAM: "needs param {!r}, which the step does not state and the code "
+        "does not default",
+    }
     results = []
-
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
             action = step_def.get("action", "")
-            if action in RUNTIME_ACTIONS:
+            if action in RUNTIME_ACTIONS or not registry.has(action):
                 continue
-
-            func_name = action_name_map.get(action, "")
-            if not func_name:
-                continue
-
-            # Check context reads
-            declared_ctx = _declared_context(step_def)
-            action_ctx_reads = context_reads.get(func_name, set())
-            undeclared_ctx = action_ctx_reads - declared_ctx
-            if undeclared_ctx:
+            params = step_def.get("params") or {}
+            listed = {
+                CONTEXT: _declared_context(step_def)
+                | AMBIENT_CONTEXT_KEYS
+                | {p["output_key"] for p in step_def.get("pre_compute") or []},
+                PARAM: set(params),
+            }
+            for read in sorted(
+                reads_of(registry.get(action), params),
+                key=lambda r: (r.kind, r.key, r.where),
+            ):
+                if read.key in listed[read.kind]:
+                    continue
                 results.append(
                     LintResult(
-                        level="WARNING",
+                        level="ERROR",
                         flow=flow_name,
                         step=step_name,
-                        check="action_reads_undeclared_context",
-                        message=(
-                            f"action '{action}' reads context keys "
-                            f"{sorted(undeclared_ctx)} not in step's "
-                            f"context declaration "
-                            f"{sorted(declared_ctx) or '(empty)'}"
-                        ),
+                        check="undeclared_read",
+                        message=f"action '{action}' ({read.where}) "
+                        + missing[read.kind].format(read.key, read.key),
                     )
                 )
-
-            # Check param reads (INFO — params usually have safe defaults)
-            declared_params = set(step_def.get("params", {}).keys())
-            action_param_reads = param_reads.get(func_name, set())
-            undeclared_params = action_param_reads - declared_params
-            if undeclared_params:
-                results.append(
-                    LintResult(
-                        level="INFO",
-                        flow=flow_name,
-                        step=step_name,
-                        check="action_reads_undeclared_param",
-                        message=(
-                            f"action '{action}' reads param keys "
-                            f"{sorted(undeclared_params)} not in step's "
-                            f"params block "
-                            f"{sorted(declared_params) or '(empty)'}"
-                        ),
-                    )
-                )
-
     return results
 
 
@@ -397,7 +379,7 @@ def _step_publishes(step_def: dict, implicit: bool = True) -> set[str]:
 
 
 # `context.get("x")` / `context["x"]` anywhere under agent/. Deliberately
-# broader than _ACTION_CONTEXT_GET (which requires the `step_input.`
+# broad (an action's reads of its own context carry the `step_input.`
 # prefix): for the dead-publish question we only need to know SOMETHING
 # reads the key.
 _PY_CONTEXT_READ_RE = re.compile(
@@ -1885,16 +1867,12 @@ def lint(
 
     # Build introspection data
     action_name_map = _action_name_map()
-    context_reads = _reads_by_action(actions, _ACTION_CONTEXT_GET)
-    param_reads = _reads_by_action(actions, _ACTION_PARAM_GET)
     internal_guards = _reads_by_action(actions, _ACTION_COUNTER)
 
     results: list[LintResult] = []
 
-    # Strategy 1: Action contract violations
-    results.extend(
-        check_action_contracts(flows, action_name_map, context_reads, param_reads)
-    )
+    # Strategy 1: an action asks only for what its step lists
+    results.extend(check_step_reads(flows))
 
     # Strategy 2: Unguarded cycles
     results.extend(check_unguarded_cycles(flows, action_name_map, internal_guards))

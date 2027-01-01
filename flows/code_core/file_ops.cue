@@ -30,7 +30,6 @@ file_ops: #FlowDefinition & {
 	returns: {
 		target_file:       {type: "string", from: "input.target_file_path"}
 		files_changed:     {type: "list",   from: "context.files_changed",       optional: true}
-		write_action:      {type: "string", from: "context.write_action",        optional: true}
 		edit_summary:      {type: "string", from: "context.edit_summary",        optional: true}
 		validation:        {type: "dict",   from: "context.validation_results",  optional: true}
 		bail_reason:       {type: "string", from: "context.bail_reason",         optional: true}

@@ -33,12 +33,9 @@ logger = logging.getLogger(__name__)
 DATA_OPS_PROMPT = load_prompt_text("data_patch/translate")
 
 
-def _param(step_input: StepInput, key: str, default: str = "") -> Any:
-    """params (resolved $refs) first, then context — the established read order."""
-    val = step_input.params.get(key)
-    if val in (None, ""):
-        val = step_input.context.get(key, default)
-    return default if val is None else val
+def _param(step_input: StepInput, key: str) -> Any:
+    val = step_input.params[key]
+    return "" if val is None else val
 
 
 def _coerce_ops(parsed: Any) -> list[DataOp]:

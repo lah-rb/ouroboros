@@ -18,7 +18,6 @@ from typing import Any, Iterator
 from pydantic import BaseModel
 
 from agent.loader import _formatter_registry
-from agent.models import AMBIENT_CONTEXT_KEYS
 from agent.persistence.models import MissionState
 from agent.projections import MATERIALIZER_REGISTRY
 from dev.flow_contract.fields import field_path, record_paths
@@ -245,71 +244,6 @@ def unnamed_changes(static: dict[str, Any], watch: dict[str, Any]) -> list[tuple
         known = {w.path for w in static[unit].writes} if unit in static else set()
         out += [(unit, p) for p in sorted(paths) if p not in known]
     return out
-
-
-class _Watched(dict):
-    """A step's context or params that books the keys asked for in vain."""
-
-    def __init__(self, data: dict, book: Any):
-        super().__init__(data)
-        self._book = book
-
-    def get(self, key, default=None):
-        self._book(key)
-        return super().get(key, default)
-
-    def __getitem__(self, key):
-        self._book(key)
-        return super().__getitem__(key)
-
-    def __contains__(self, key):
-        self._book(key)
-        return super().__contains__(key)
-
-
-class InputWatch:
-    """Reads of context keys and params a step does not declare: today they
-    give the default, silently. The runtime's own reads (the goal of a trace
-    row, the session handle) are not a step's."""
-
-    def __init__(self) -> None:
-        self.steps: set[tuple[str, str]] = set()
-        self.reads: dict[tuple[str, str, str, str], int] = {}
-
-    @contextlib.contextmanager
-    def installed(self) -> Iterator["InputWatch"]:
-        from agent import runtime
-
-        plain = runtime._build_step_input
-
-        def build(step_def, step_name, flow_def, *args, **kwargs):
-            made = plain(step_def, step_name, flow_def, *args, **kwargs)
-            at = (flow_def.flow, step_name)
-            self.steps.add(at)
-            context = step_def.context
-            known = {*context.required, *context.optional, *AMBIENT_CONTEXT_KEYS}
-            known |= {p.output_key for p in step_def.pre_compute}
-            made.context = _Watched(made.context, self._booker(at, "context", known))
-            params = set(step_def.params)
-            made.params = _Watched(made.params, self._booker(at, "param", params))
-            return made
-
-        runtime._build_step_input = build
-        try:
-            yield self
-        finally:
-            runtime._build_step_input = plain
-
-    def _booker(self, at: tuple[str, str], kind: str, known: set[str]):
-        from agent import runtime
-
-        def book(key: Any) -> None:
-            asker = sys._getframe(2).f_code.co_filename
-            if key not in known and asker != runtime.__file__:
-                row = (*at, kind, str(key))
-                self.reads[row] = self.reads.get(row, 0) + 1
-
-        return book
 
 
 def compare(static: dict[str, Any], observed: list[dict]) -> dict[str, list]:

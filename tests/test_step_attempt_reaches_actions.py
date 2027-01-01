@@ -39,13 +39,16 @@ from agent.persistence.models import (
     ModuleSpec,
 )
 from agent.runtime import execute_flow
+from tests.conftest import compiled_flow
 
 DECLARED = ["models.py", "loader.py", "parser.py", "engine.py", "main.py", "extra.py"]
 # Covers 1 of 6 — under the 2/3 floor, so every visit wants to resample.
 ONE_FILE = "```python\n# === FILE: models.py ===\nX = 1\n```\n"
 
 
-def _looping_flow(action_name: str, cap: int) -> FlowDefinition:
+def _looping_flow(
+    action_name: str, cap: int, given: dict | None = None, **lists
+) -> FlowDefinition:
     """One step that re-enters itself until the resolver's visit cap trips.
 
     Mirrors build_structure's shape: the action asks to retry, the resolver
@@ -53,11 +56,13 @@ def _looping_flow(action_name: str, cap: int) -> FlowDefinition:
     """
     return FlowDefinition(
         flow="test_attempt",
+        input={"optional": list(given or {})},
         entry="work",
         steps={
             "work": StepDefinition(
                 action=action_name,
                 description="re-entrant step",
+                **lists,
                 resolver={
                     "type": "rule",
                     "rules": [
@@ -135,15 +140,14 @@ class TestTheBatchLadderTerminatesOnItsOwnCap:
         mission = self._mission(tmp_path)
         fx = MockEffects(mission=mission)
         published: list[dict] = []
+        shipped = compiled_flow("build_structure")["steps"]["slice_and_write"]
+        given = {
+            "mission": mission,
+            "inference_response": ONE_FILE,
+            "inference_tokens_generated": 500,  # cheap -> wants a resample
+        }
 
         async def slice_step(step_input: StepInput) -> StepOutput:
-            step_input.context.update(
-                {
-                    "mission": mission,
-                    "inference_response": ONE_FILE,
-                    "inference_tokens_generated": 500,  # cheap -> wants a resample
-                }
-            )
             out = await action_slice_batch_files(step_input)
             if out.context_updates.get("batch_manifest"):
                 published.append(out.context_updates["batch_manifest"])
@@ -159,8 +163,13 @@ class TestTheBatchLadderTerminatesOnItsOwnCap:
             # Cap the RESOLVER above the action's own cap, so only the
             # action's guard can stop the loop. If it is dead, this hangs
             # until MaxStepsExceeded instead of terminating cleanly.
-            flow_def=_looping_flow("slice_step", cap=BATCH_MAX_ATTEMPTS + 5),
-            inputs={},
+            flow_def=_looping_flow(
+                "slice_step",
+                cap=BATCH_MAX_ATTEMPTS + 5,
+                given=given,
+                **{k: shipped[k] for k in ("context", "publishes")},
+            ),
+            inputs=given,
             action_registry={"slice_step": slice_step, "noop": noop},
             effects=fx,
         )

@@ -116,7 +116,7 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
         if fc.exists:
             content = fc.content or ""
             result: dict = {"file_found": True, "content_bytes": len(content)}
-            if step_input.params.get("size_for_rewrite"):
+            if step_input.params.get("size_for_rewrite", False):
                 # Rewrite's size gate (2026-09-26): a whole-file regeneration
                 # reads the file AND writes it back, so it is sized by the
                 # whole-if-it-fits rule (agent/context_fit.py) with the file's

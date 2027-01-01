@@ -135,11 +135,13 @@ class _FakeWrite:
 
 def _check(kind="", module_statement="", file_content=SRC, target="main.py"):
     si = StepInput(
-        context={
+        params={
             "target_file_path": target,
             "file_content": file_content,
             "diagnosis_kind": kind,
             "module_statement": module_statement,
+            "module_operation": "",
+            "target_symbol": "",
         }
     )
     return asyncio.run(action_check_module_fix(si))
@@ -287,11 +289,12 @@ def test_check_symbol_continue_flag_set_and_cleared():
     assert out.context_updates["module_fix_symbol_continue"] is False
     # Symbol named alongside the module line → multi-part continuation.
     si = StepInput(
-        context={
+        params={
             "target_file_path": "main.py",
             "file_content": SRC,
             "diagnosis_kind": "module_fix",
             "module_statement": "import os",
+            "module_operation": "",
             "target_symbol": "GameEngine.__init__",
         }
     )

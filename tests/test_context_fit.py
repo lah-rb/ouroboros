@@ -235,7 +235,12 @@ async def test_data_patch_shows_the_file_whole_or_by_pointer(n_ctx, whole):
     fx = _Fx(n_ctx, files={"world.json": content})
     await action_translate_data_ops_turn(
         StepInput(
-            params={"target_file_path": "world.json", "change_spec": "rename room_3"},
+            params={
+                "target_file_path": "world.json",
+                "file_content": "",
+                "change_spec": "rename room_3",
+                "flow_directive": "",
+            },
             meta=FlowMeta(flow_name="data_patch", step_id="translate"),
             effects=fx,
         )

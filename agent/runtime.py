@@ -14,17 +14,18 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from agent import paths
 from agent.actions.registry import ActionNotFoundError, ActionRegistry
 from agent.errors import (
+    ContractError,
     FlowRuntimeError,
     MaxStepsExceeded,
     MissingContextError,
     MissingInputError,
-    MissingSectionError,
 )
+from agent.step_view import StepContext, StepParams
 from agent.trace import (
     StepStart,
     StepEnd,
@@ -80,20 +81,6 @@ def init_renderers(prompts_dir: str | Path | None = None) -> None:
     directory = Path(prompts_dir or paths.prompts_dir())
     _prompt_renderer = PromptRenderer(directory)
     _turn_renderer = TurnRenderer(directory)
-
-
-# Called with every step's output before it is merged: (flow, step name,
-# output, the context it is about to be merged into). None in a served
-# mission; a tool installs one (dev/output_contract, the dry run that prices
-# enforcing a step's `publishes`). It only looks: nothing it returns is read.
-MergeObserver = Callable[[FlowDefinition, str, StepOutput, dict[str, Any]], None]
-_merge_observer: MergeObserver | None = None
-
-
-def observe_merges(observer: MergeObserver | None) -> None:
-    """Install ``observer`` at the runtime's merge point; None removes it."""
-    global _merge_observer
-    _merge_observer = observer
 
 
 def _get_prompt_renderer() -> PromptRenderer:
@@ -368,6 +355,7 @@ async def execute_flow(
             # LocalEffects.session_inference — inference turns fired from
             # inside diagnosis/edit actions read the context to emit
             # attributed InferenceCall trace events.
+            declared = dict(step_input.context)
             with step_context(
                 mission_id=_trace_mission_id,
                 cycle=_trace_cycle,
@@ -376,13 +364,13 @@ async def execute_flow(
                 attempt=step_visits[step_name],
                 goal_id=str(
                     inputs.get("goal_id")
-                    or step_input.context.get("goal_id")
+                    or declared.get("goal_id")
                     or _parent_ctx.get("goal_id")
                     or ""
                 ),
                 flow_directive=str(
                     inputs.get("flow_directive")
-                    or step_input.context.get("flow_directive")
+                    or declared.get("flow_directive")
                     or _parent_ctx.get("flow_directive")
                     or ""
                 ),
@@ -454,14 +442,19 @@ async def execute_flow(
                         )
                     try:
                         step_output = await action_fn(step_input)
-                    except MissingSectionError:
-                        # An action that renders its own turn (rewrite_symbol):
-                        # the error already names the flow and the step.
+                    except ContractError:
+                        # It names the flow, the step and the key already.
                         raise
                     except Exception as e:
+                        if step_input.context.refused:
+                            raise step_input.context.refused[0] from e
                         raise FlowRuntimeError(
                             f"Action {step_def.action!r} failed in step {step_name!r}: {e}"
                         ) from e
+                    if step_input.context.refused:
+                        # Caught inside the action, which went on without the
+                        # value: the step failed all the same.
+                        raise step_input.context.refused[0]
 
             # Record execution
             execution.steps_executed.append(step_name)
@@ -470,9 +463,6 @@ async def execute_flow(
                 execution.observations.append(
                     f"[{step_name}] {step_output.observations}"
                 )
-
-            if _merge_observer is not None:
-                _merge_observer(flow_def, step_name, step_output, execution.accumulator)
 
             # Merge context updates into the accumulator
             if step_output.context_updates:
@@ -1120,7 +1110,7 @@ async def _execute_inference_action(
 
     # Call inference with tracing. With an inference session id in the step's
     # context, route through the memoryful session instead of a stateless call.
-    session_id = _session_id(step_input.context)
+    session_id = _session_id(dict(step_input.context))
     # actually_session = did we ROUTE to a memoryful session (which self-emits
     # its own InferenceCall)? Distinct from "session_id is set": when session_id
     # is set but effects lacks session_inference we fall through to run_inference
@@ -1716,7 +1706,7 @@ async def _execute_turn_inference(
 
     # Session routing, as on the legacy path: session inference when a
     # session id is in context, stateless otherwise.
-    session_id = _session_id(step_input.context)
+    session_id = _session_id(dict(step_input.context))
 
     # Session injections — seed prompts and error-correction notices
     # queued by upstream actions (e.g. start_diagnosis_session,
@@ -2096,11 +2086,12 @@ async def _execute_turn_inference(
         # to inject into.
         from agent.session_injections import queue as queue_injection
 
+        held = dict(step_input.context)
         session_id = (
-            step_input.context.get("inference_session_id")
-            or step_input.context.get("diagnosis_session_id")
-            or step_input.context.get("edit_session_id")
-            or step_input.context.get("session_id")
+            held.get("inference_session_id")
+            or held.get("diagnosis_session_id")
+            or held.get("edit_session_id")
+            or held.get("session_id")
         )
         if session_id:
             arg_suffix = ""
@@ -2300,11 +2291,7 @@ def _validate_inputs(flow_def: FlowDefinition, inputs: dict[str, Any]) -> None:
     """
     missing = [key for key in flow_def.input.required if key not in inputs]
     if missing:
-        raise MissingInputError(
-            f"Flow {flow_def.flow!r} requires inputs {missing} "
-            f"but they were not provided. "
-            f"Provided: {list(inputs.keys())}"
-        )
+        raise MissingInputError(flow=flow_def.flow, keys=missing, there=list(inputs))
 
 
 def _build_step_input(
@@ -2316,9 +2303,9 @@ def _build_step_input(
     effects: Any = None,
     attempt: int = 1,
 ) -> StepInput:
-    """Build a StepInput for a step, with filtered context and rendered params.
+    """Build a StepInput for a step: its declared context and rendered params.
 
-    1. Filter the accumulator to only the keys the step declares (required + optional).
+    1. Take the keys the step declares; asking for another raises.
     2. Validate that all required context keys are present.
     3. Merge flow-level and step-level config.
     4. Resolve $ref values in params.
@@ -2337,40 +2324,33 @@ def _build_step_input(
     Raises:
         MissingContextError: If required context keys are missing.
     """
-    # Filter context to declared keys, plus ambient keys (see
-    # AMBIENT_CONTEXT_KEYS in agent/models.py). Ambient keys flow through
+    # The declared keys that are there, plus the ambient ones (see
+    # AMBIENT_CONTEXT_KEYS in agent/models.py); asking for any other raises
+    # (agent/step_view.py). Ambient keys flow through
     # every step without needing declaration — reserved for
     # infrastructure-level cross-step state like session_injections.
     # Required-key validation below is unchanged: ambient status
     # does not let a key satisfy a required declaration.
-    declared_keys = set(step_def.context.required + step_def.context.optional)
-    effective_keys = declared_keys | AMBIENT_CONTEXT_KEYS
-    filtered_context = {
-        key: accumulator[key] for key in effective_keys if key in accumulator
-    }
+    held = {k: accumulator[k] for k in step_def.context_keys() if k in accumulator}
 
     # Validate required context keys
     missing = [key for key in step_def.context.required if key not in accumulator]
     if missing:
         raise MissingContextError(
-            f"Step {step_name!r} requires context keys {missing} "
-            f"but they are not in the accumulator. "
-            f"Available keys: {list(accumulator.keys())}"
+            flow=flow_def.flow, step=step_name, keys=missing, there=list(accumulator)
         )
 
     # Merge config: flow defaults + step overrides
     merged_config = {**flow_def.defaults.config, **step_def.config}
 
-    namespaces = _namespaces(inputs, filtered_context, flow_def.flow, step_name)
+    namespaces = _namespaces(inputs, held, flow_def.flow, step_name)
 
     # Resolve $ref values in params
     rendered_params = resolve_mapping(step_def.params, namespaces)
 
-    return StepInput(
+    step_input = StepInput(
         task=step_def.description,
-        context=filtered_context,
         config=merged_config,
-        params=rendered_params,
         meta=FlowMeta(
             flow_name=flow_def.flow,
             step_id=step_name,
@@ -2397,3 +2377,16 @@ def _build_step_input(
         context_keys=step_def.context_keys(),
         output_keys=step_def.output_keys(),
     )
+    # Set after the model is made: validation would copy them into plain dicts.
+    refused: list[ContractError] = []
+    step_input.context = StepContext(
+        held,
+        declared=step_input.context_keys,
+        flow=flow_def.flow,
+        step=step_name,
+        refused=refused,
+    )
+    step_input.params = StepParams(
+        rendered_params, flow=flow_def.flow, step=step_name, refused=refused
+    )
+    return step_input

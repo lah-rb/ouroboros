@@ -30,16 +30,100 @@ class MaxStepsExceeded(FlowRuntimeError):
     pass
 
 
-class MissingContextError(FlowRuntimeError):
+class ContractError(FlowRuntimeError):
+    """A flow, or an action in it, broke what the flow declares. It fails the
+    cycle as any runtime error does; the loop pauses the mission when the same
+    one comes back at the same step (agent/loop.py)."""
+
+    def __init__(self, message: str, *, flow: str, step: str = "", key: str) -> None:
+        self.flow = flow
+        self.step = step
+        self.key = key
+        super().__init__(message)
+
+    @property
+    def identity(self) -> tuple[str, str, str, str]:
+        """What makes two of them the same error."""
+        return (type(self).__name__, self.flow, self.step, self.key)
+
+
+class UndeclaredReadError(ContractError):
+    """An action asked its context for a key its step does not list."""
+
+    def __init__(self, *, flow: str, step: str, key: str) -> None:
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: the action asks for context key "
+            f"{key!r}, which the step does not list (a shared action asks "
+            f"step_input.declares({key!r}) first)",
+            flow=flow,
+            step=step,
+            key=key,
+        )
+
+
+class UndeclaredParamError(ContractError):
+    """An action needs a param its step does not state."""
+
+    def __init__(self, *, flow: str, step: str, key: str) -> None:
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: the action needs param {key!r}, "
+            f"which the step does not state and the action does not default",
+            flow=flow,
+            step=step,
+            key=key,
+        )
+
+
+class UndeclaredOutputError(ContractError):
+    """A step returned a context key its ``publishes`` does not list."""
+
+    def __init__(self, *, flow: str, step: str, key: str) -> None:
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: returned {key!r}, which its "
+            f"publishes does not list",
+            flow=flow,
+            step=step,
+            key=key,
+        )
+
+
+class UndeclaredInputError(ContractError):
+    """A flow was handed an input it does not declare."""
+
+    def __init__(self, *, flow: str, key: str) -> None:
+        super().__init__(
+            f"Flow {flow!r} was handed {key!r}, which it does not declare as an "
+            f"input",
+            flow=flow,
+            key=key,
+        )
+
+
+class MissingContextError(ContractError):
     """Raised when a step's required context keys are not present in the accumulator."""
 
-    pass
+    def __init__(
+        self, *, flow: str, step: str, keys: list[str], there: list[str]
+    ) -> None:
+        super().__init__(
+            f"Step {step!r} requires context keys {keys} "
+            f"but they are not in the accumulator. Available keys: {there}",
+            flow=flow,
+            step=step,
+            key=", ".join(keys),
+        )
 
 
-class MissingInputError(FlowRuntimeError):
+class MissingInputError(ContractError):
     """Raised when a flow's required inputs are not provided at invocation time."""
 
-    pass
+    def __init__(self, *, flow: str, keys: list[str], there: list[str]) -> None:
+        super().__init__(
+            f"Flow {flow!r} requires inputs {keys} "
+            f"but they were not provided. Provided: {there}",
+            flow=flow,
+            key=", ".join(keys),
+        )
 
 
 class ProjectionError(FlowRuntimeError):
@@ -48,32 +132,32 @@ class ProjectionError(FlowRuntimeError):
     pass
 
 
-class MissingSectionError(FlowRuntimeError):
+class MissingSectionError(ContractError):
     """A turn section marked ``required`` had nothing to show: the value never
     arrived, so the model is not asked (flows/shared/turn.cue #Section)."""
 
     def __init__(self, *, flow: str, step: str, section: str, key: str) -> None:
-        self.flow = flow
-        self.step = step
         self.section = section
-        self.key = key
         super().__init__(
             f"Flow {flow!r}, step {step!r}: required section {section} is empty "
-            f"({key!r} is missing or empty)"
+            f"({key!r} is missing or empty)",
+            flow=flow,
+            step=step,
+            key=key,
         )
 
 
-class MissingReturnError(FlowRuntimeError):
+class MissingReturnError(ContractError):
     """A flow ended without a return it declares as required
     (flows/shared/flow.cue #ReturnField)."""
 
     def __init__(self, *, flow: str, field: str, key: str) -> None:
-        self.flow = flow
         self.field = field
-        self.key = key
         super().__init__(
             f"Flow {flow!r}: required return {field!r} is missing "
-            f"({key!r} resolved to nothing)"
+            f"({key!r} resolved to nothing)",
+            flow=flow,
+            key=key,
         )
 
 

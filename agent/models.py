@@ -658,6 +658,13 @@ class StepInput(BaseModel):
         several flows share asks this before a key only some of them have."""
         return self.context_keys is None or key in self.context_keys
 
+    def adding(self, **held: Any) -> "StepInput":
+        """This input with more in its context, for a part of the action that
+        takes one of its own."""
+        add = getattr(self.context, "adding", None)
+        context = add(held) if add else {**self.context, **held}
+        return self.model_copy(update={"context": context})
+
     def publishes(self, key: str) -> bool:
         """Whether the step lists ``key`` among what it returns. A shared
         action asks this before returning a key only some flows use."""

@@ -102,6 +102,7 @@ def _module_fix(target_symbol: str, statement: str) -> dict:
                     "file_content": F821_SMOKE,
                     "diagnosis_kind": "module_fix",
                     "module_statement": statement,
+                    "module_operation": "",
                     "target_symbol": target_symbol,
                 },
             )

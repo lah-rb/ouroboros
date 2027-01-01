@@ -20,64 +20,44 @@ from agent.effects.mock import MockEffects
 from agent.effects.protocol import HttpResult
 from agent.loader import resolve_mapping
 from agent.models import FlowMeta, StepInput
-from agent.persistence.models import MissionConfig, MissionState
 
 
-def _mission(langs):
-    return MissionState(
-        objective="corpus",
-        status="active",
-        config=MissionConfig(
-            working_directory="/tmp/x", flow_set="scraper_v3", corpus_languages=langs
-        ),
-    )
-
-
-def _si(mission=None, params=None, context=None):
+def _si(params=None, context=None):
     return StepInput(
-        context={**({"mission": mission} if mission else {}), **(context or {})},
-        inputs={},
+        context=context or {},
         params=params or {},
         meta=FlowMeta(flow_name="discover", step_id="t"),
-        effects=None,
     )
+
+
+def _asking(langs):
+    return _si(params={"corpus_languages": langs})
 
 
 def test_default_is_english_only():
-    assert corpus_languages(_si(_mission([]))) == []
+    assert corpus_languages(_asking([])) == []
     assert corpus_languages(_si()) == []
 
 
-def test_languages_come_from_the_mission_flag():
-    assert corpus_languages(_si(_mission(["zh", "es"]))) == ["zh", "es"]
+def test_languages_come_from_the_param_the_intake_hands_on():
+    assert corpus_languages(_asking(["zh", "es"])) == ["zh", "es"]
 
 
 @pytest.mark.parametrize("spelling", ["en", "EN", "eng", "English"])
 def test_english_is_always_stripped(spelling):
     """Listing English would run that pass twice and ask for English papers to
     be translated into English."""
-    assert corpus_languages(_si(_mission([spelling, "de"]))) == ["de"]
+    assert corpus_languages(_asking([spelling, "de"])) == ["de"]
 
 
 def test_codes_are_normalized_and_deduped():
-    got = corpus_languages(_si(_mission([" ZH ", "zh", "Pt"])))
+    got = corpus_languages(_asking([" ZH ", "zh", "Pt"]))
     assert got == ["zh", "pt"]
 
 
 def test_a_string_is_accepted_as_well_as_a_list():
     """Mission YAML and CLI both hand this through as free text."""
-    assert corpus_languages(
-        _si(_mission([]), params={"corpus_languages": "zh, es"})
-    ) == [
-        "zh",
-        "es",
-    ]
-
-
-def test_params_override_the_mission():
-    """So one flow step can scope a pass without changing the mission."""
-    si = _si(_mission(["zh"]), params={"corpus_languages": ["fr"]})
-    assert corpus_languages(si) == ["fr"]
+    assert corpus_languages(_asking("zh, es")) == ["zh", "es"]
 
 
 # ── the cap has to scale, or it defeats the feature ───────────────────

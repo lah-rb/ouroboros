@@ -945,14 +945,8 @@ async def action_check_artifact_oracles(step_input: StepInput) -> StepOutput:
         ("format", action_check_output_format),
         ("profile", action_check_profile_oracle),
     ):
-        sub_input = StepInput(
-            context={**step_input.context, "validation_results": results},
-            inputs=step_input.inputs,
-            params=step_input.params,
-            meta=step_input.meta,
-            effects=effects,
-        )
-        out = await sub(sub_input)
+        part = step_input.adding(validation_results=results)
+        out = await sub(part.model_copy(update={"effects": effects}))
         cu = out.context_updates or {}
         if "validation_results" in cu:
             results = list(cu["validation_results"])

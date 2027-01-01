@@ -1,6 +1,6 @@
 """The dry run that prices enforcing a step's `publishes`
-(dev/output_contract): what an action can return, read from its source; the
-findings over a flow; and the runtime's merge observer, off by default.
+(dev/output_contract): what an action can return, read from its source, and
+the findings over a flow.
 """
 
 import ast
@@ -8,12 +8,8 @@ import json
 
 import pytest
 
-from agent import runtime
-from agent.actions.registry import ActionRegistry
-from agent.effects.mock import MockEffects
-from agent.models import FlowDefinition, StepOutput
+from agent.models import StepOutput
 from dev.output_contract import findings as fnd
-from dev.output_contract.observer import Recorder
 from dev.output_contract.returns import Keys, action_outputs
 
 # ── actions the source walk reads ────────────────────────────────────
@@ -266,79 +262,6 @@ class TestFindings:
             ],
         )
         assert fnd.targets_of(step, keys) == expected
-
-
-# ── the runtime's observer ───────────────────────────────────────────
-
-
-@pytest.fixture
-def observed():
-    seen = []
-    runtime.observe_merges(lambda *a: seen.append(a))
-    yield seen
-    runtime.observe_merges(None)
-
-
-def _registry():
-    registry = ActionRegistry()
-    for name, fn in ACTIONS.items():
-        registry.register(name, fn)
-    return registry
-
-
-async def _run(flow):
-    return await runtime.execute_flow(
-        FlowDefinition.model_validate(flow), {}, _registry(), effects=MockEffects()
-    )
-
-
-class TestObserver:
-    @pytest.mark.asyncio
-    async def test_sees_each_merge_before_it_happens(self, observed):
-        flow = _flow("f", {"one": _step("branches", to="two"), "two": _step("noop")})
-        await _run(flow)
-        assert [(f.flow, step) for f, step, _, _ in observed] == [
-            ("f", "one"),
-            ("f", "two"),
-        ]
-        assert observed[0][2].context_updates["always"] == 1
-
-    @pytest.mark.asyncio
-    async def test_off_by_default_and_changes_nothing(self):
-        assert runtime._merge_observer is None
-        flow = _flow("f", {"one": _step("branches")})
-        plain = await _run(flow)
-        recorder = Recorder({})
-        with recorder.installed():
-            watched = await _run(flow)
-        assert runtime._merge_observer is None
-        # projection_ms is a clock reading, the one field two runs differ in.
-        assert watched.model_dump(exclude={"projection_ms"}) == plain.model_dump(
-            exclude={"projection_ms"}
-        )
-
-    @pytest.mark.asyncio
-    async def test_records_undeclared_and_missing_by_step(self):
-        flow = _flow("f", {"one": _step("branches", ["always", "sometimes"])})
-        recorder = Recorder({"f": flow})
-        with recorder.installed():
-            await _run(flow)
-            await _run(flow)
-        rows = {(r["kind"], r["key"]): r for r in recorder.rows()}
-        assert set(rows) == {
-            ("undeclared", "p"),
-            ("undeclared", "q"),
-            ("missing", "sometimes"),
-        }
-        assert all(r["count"] == 2 and r["shipped"] for r in rows.values())
-
-    @pytest.mark.asyncio
-    async def test_a_flow_a_test_wrote_is_told_from_the_shipped_one(self):
-        flow = _flow("f", {"one": _step("branches")})
-        recorder = Recorder({"f": _flow("f", {"one": _step("noop")})})
-        with recorder.installed():
-            await _run(flow)
-        assert recorder.rows() and not any(r["shipped"] for r in recorder.rows())
 
 
 # ── the shipped flows ────────────────────────────────────────────────

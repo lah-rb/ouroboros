@@ -1664,10 +1664,9 @@ async def action_probe_eval_context(step_input: StepInput) -> StepOutput:
     # What the verdict turn will add to the session: the objective and the
     # evaluator's own prompt. interact's by default; another caller (the
     # quality gate's UX assessment) names its own.
-    objective_key = str(step_input.params.get("objective_key") or "flow_directive")
-    templates = step_input.params.get("templates") or (
-        "personas/interact_evaluator",
-        "interact/evaluate_rules",
+    objective_key = str(step_input.params.get("objective_key", "flow_directive"))
+    templates = step_input.params.get(
+        "templates", ("personas/interact_evaluator", "interact/evaluate_rules")
     )
     parts = [str(step_input.inputs.get(objective_key) or "")]
     for tid in templates:

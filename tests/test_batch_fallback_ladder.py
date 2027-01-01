@@ -401,4 +401,4 @@ def test_the_salvage_keys_reach_every_batch_slicer(flow_name, step_name):
     assert si.context["inference_degenerate"] is True
     assert si.context["inference_request_id"] == "ouro-abc"
     routes_retry = any("retry_batch" in r.condition for r in step.resolver.rules)
-    assert ("inference_tokens_generated" in si.context) == routes_retry
+    assert si.declares("inference_tokens_generated") == routes_retry

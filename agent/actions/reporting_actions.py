@@ -104,7 +104,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
 
     Context optional: files_changed, validation_results, terminal_output,
         edit_summary, diagnosis, bail_reason,
-        inference_response, write_action
+        inference_response
     Params: flow_name (str), status (str)
     Publishes: directive_report
     """
@@ -112,17 +112,21 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     params = step_input.params
     ctx = step_input.context
 
+    def held(key: str, default: Any = "") -> Any:
+        """The value of a key only some of the flows that report have."""
+        return ctx.get(key, default) if step_input.declares(key) else default
+
     flow_name = params.get("flow_name", step_input.meta.flow_name or "unknown")
     status = params.get("status", "success")
 
     # Gather available context for summarization
-    files_changed = ctx.get("files_changed", [])
-    validation_results = ctx.get("validation_results", {})
-    terminal_output = ctx.get("terminal_output", "")
-    edit_summary = ctx.get("edit_summary", "")
-    diagnosis = ctx.get("diagnosis", {})
-    bail_reason = ctx.get("bail_reason", "")
-    edit_failure = str(ctx.get("edit_failure") or ctx.get("subflow_error") or "")
+    files_changed = held("files_changed", [])
+    validation_results = held("validation_results", {})
+    terminal_output = held("terminal_output", "")
+    edit_summary = held("edit_summary", "")
+    diagnosis = held("diagnosis", {})
+    bail_reason = held("bail_reason", "")
+    edit_failure = str(held("edit_failure") or held("subflow_error") or "")
 
     # Build evidence string for inference
     evidence_parts = []
@@ -217,9 +221,9 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # deterministic evaluator publishes the same two keys, so its mechanical
     # summary rides verbatim too. Other flows have no evaluator and keep the
     # inference below.
-    acceptance_vetoed = bool(ctx.get("acceptance_vetoed", False))
-    verdict_headline = str(ctx.get("headline", "") or "").strip()
-    verdict_summary = str(ctx.get("summary", "") or "").strip()
+    acceptance_vetoed = bool(held("acceptance_vetoed", False))
+    verdict_headline = str(held("headline", "") or "").strip()
+    verdict_summary = str(held("summary", "") or "").strip()
     play_test = flow_role(flow_name) == "play_test"
     has_verdict = play_test and bool(verdict_headline and verdict_summary)
     # A LOST verdict: the evaluation turn produced no answer (an over-window
@@ -229,7 +233,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # error, and the sweep retests instead of diagnosing.
     # So is a play test whose terminal never started: nothing ran, so there is
     # no behaviour and no command result to judge.
-    terminal_failure = str(ctx.get("terminal_failure", "") or "").strip()
+    terminal_failure = str(held("terminal_failure", "") or "").strip()
     verdict_lost = (
         play_test
         and status == "failed"
@@ -252,7 +256,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         )
     elif verdict_lost:
         reason = (
-            str(ctx.get("inference_error", "") or "").strip()
+            str(held("inference_error", "") or "").strip()
             or "no parseable answer after the retries"
         )
         summary = (
@@ -360,7 +364,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # Read headline from context — interact's parse_evaluation step publishes
     # it alongside goal_met/summary from the evaluation JSON. Other flows
     # won't have it; default to empty string and propagate whatever's there.
-    headline = ctx.get("headline", "") or ""
+    headline = held("headline", "") or ""
     if verdict_lost and terminal_failure:
         headline = "The terminal did not start; nothing was run"
     # acceptance_vetoed (operator, 2026-08-07): behaviour passed, replay check
@@ -369,18 +373,18 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # Size-gate refusal (FIX_LIST tier_20260924 §11.4): rewrite's too_large
     # terminal publishes it; nothing was written. Rides the report so the
     # sweep can tell a refused dispatch from a failed edit.
-    edit_refused = bool(ctx.get("edit_refused", False))
+    edit_refused = bool(held("edit_refused", False))
     # Rejected conclusion (§20.2): the diagnosis named, again after being
     # told, a target the project does not hold. The refuted target rides the
     # report so the sweep can book the round as an attempt.
-    conclusion_rejected = bool(ctx.get("conclusion_rejected", False))
+    conclusion_rejected = bool(held("conclusion_rejected", False))
     if conclusion_rejected:
-        target_file = target_file or str(ctx.get("target_file", "") or "")
-        target_symbol = target_symbol or str(ctx.get("target_symbol", "") or "")
+        target_file = target_file or str(held("target_file", "") or "")
+        target_symbol = target_symbol or str(held("target_symbol", "") or "")
     # A contradiction the diagnosis stood by (§16.6): appended to the
     # summary AFTER any summarizing, verbatim, because the summary is what
     # the fix directive and the next seed carry.
-    contradiction = str(ctx.get("diagnosis_contradiction", "") or "").strip()
+    contradiction = str(held("diagnosis_contradiction", "") or "").strip()
     if contradiction:
         summary = (
             f"{summary}\n\nThe project's own run disagreed with part of this "
@@ -411,7 +415,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         edit_refused=edit_refused,
         verdict_lost=verdict_lost,
         # A terminal that never started played nothing either.
-        no_turns=bool(ctx.get("no_turns")) or (verdict_lost and bool(terminal_failure)),
+        no_turns=bool(held("no_turns")) or (verdict_lost and bool(terminal_failure)),
         terminal_failure=terminal_failure if verdict_lost else "",
         conclusion_rejected=conclusion_rejected,
     )

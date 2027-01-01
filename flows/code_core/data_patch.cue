@@ -58,7 +58,6 @@ data_patch: #FlowDefinition & {
 		translate_ops: #StepDefinition & {
 			action:      "translate_data_ops_turn"
 			description: "Translate the prose change_spec into structured data ops; dry-run them"
-			context: optional: ["file_content", "file_context"]
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}
 				file_content:      {$ref: "input.file_content", default: ""}

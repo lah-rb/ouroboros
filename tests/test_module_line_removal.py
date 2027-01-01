@@ -120,6 +120,7 @@ def test_an_addition_still_goes_to_the_frame_editor():
                     "diagnosis_kind": "module_fix",
                     "module_statement": "import re",
                     "module_operation": "",
+                    "target_symbol": "",
                 }
             )
         )

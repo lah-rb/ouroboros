@@ -12,21 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-from agent.errors import FlowRuntimeError, MaxStepsExceeded, ProjectionError
-
-#: FlowRuntimeErrors that say nothing of a declaration. The bare class is a formatter or
-#: a resolver that failed.
-NO_CONTRACT = (MaxStepsExceeded, ProjectionError)
-
-
-def is_contract(error: BaseException) -> bool:
-    """Whether a flow or a step broke what it declares. A new error of that kind counts
-    by being a FlowRuntimeError of its own class."""
-    return (
-        isinstance(error, FlowRuntimeError)
-        and type(error) is not FlowRuntimeError
-        and not isinstance(error, NO_CONTRACT)
-    )
+from agent.errors import ContractError
 
 
 class Listener(logging.Handler):
@@ -46,7 +32,7 @@ class Listener(logging.Handler):
             "flow": str(getattr(error, "flow", "") or args[0]),
             "step": str(getattr(error, "step", "") or (named[1] if named else "")),
             "type": type(error).__name__,
-            "contract": is_contract(error),
+            "contract": isinstance(error, ContractError),
             "message": str(error)[:2000],
         }
         with self.faults.open("a") as f:

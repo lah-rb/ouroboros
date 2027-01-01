@@ -519,8 +519,12 @@ def plan_line_removal(
 
 
 # ── Actions ──────────────────────────────────────────────────────────
-def _ctx(step_input, key, default=""):
-    return step_input.params.get(key) or step_input.context.get(key) or default
+def _param(step_input: StepInput, key: str) -> str:
+    return step_input.params[key] or ""
+
+
+def _held(step_input: StepInput, key: str) -> str:
+    return step_input.context.get(key) or ""
 
 
 def _not_module_fix(observation: str, **result) -> StepOutput:
@@ -744,14 +748,14 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
     existing-file edit through it — so the ``kind != "module_fix"`` early-return
     below must stay first and cheap.
     """
-    kind = _ctx(step_input, "diagnosis_kind")
+    kind = _param(step_input, "diagnosis_kind")
     if kind != "module_fix":
         return _not_module_fix("not declared a module fix")
 
-    target = _ctx(step_input, "target_file_path")
-    content = _ctx(step_input, "file_content")
-    stmt = _ctx(step_input, "module_statement").strip()
-    operation = module_operation_of(_ctx(step_input, "module_operation"))
+    target = _param(step_input, "target_file_path")
+    content = _param(step_input, "file_content")
+    stmt = _param(step_input, "module_statement").strip()
+    operation = module_operation_of(_param(step_input, "module_operation"))
     if operation == "remove":
         removal, _, refusal = plan_line_removal(target, content, stmt)
         if removal is LineRemoval.REFUSED:
@@ -822,7 +826,7 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
     # found no definition of the name, sent it to add_symbol, and the model
     # defined it again beside the import (lint-policy probe, F821-smoke: an
     # F811 and a wrapper around a name util does not have).
-    target_symbol = _ctx(step_input, "target_symbol").strip()
+    target_symbol = _param(step_input, "target_symbol").strip()
     bound = statement_bindings(target, code_stmt) or set()
     symbol_continue = bool(target_symbol) and target_symbol.split(".")[0] not in bound
     logger.info(
@@ -852,10 +856,10 @@ async def action_remove_module_line(step_input: StepInput) -> StepOutput:
     """
     from agent.actions.file_ops_actions import EDIT_LINE_REMOVAL, write_edit
 
-    target = _ctx(step_input, "target_file_path")
-    stmt = _ctx(step_input, "module_statement")
+    target = _param(step_input, "target_file_path")
+    stmt = _held(step_input, "module_statement")
     removal, content, reason = plan_line_removal(
-        target, _ctx(step_input, "file_content"), stmt
+        target, _param(step_input, "file_content"), stmt
     )
     if removal is LineRemoval.TAKE_OUT:
         # The model authored none of the new content.
@@ -937,8 +941,8 @@ async def action_next_import_fix(step_input: StepInput) -> StepOutput:
 
 async def action_prepare_frame(step_input: StepInput) -> StepOutput:
     """Build the frame view (bodies → sentinels) + preserve original bodies."""
-    file_path = _ctx(step_input, "target_file_path") or _ctx(step_input, "file_path")
-    content = _ctx(step_input, "file_content")
+    file_path = _held(step_input, "target_file_path")
+    content = _held(step_input, "file_content")
     frame_text, preserved, ok, reason = build_frame(file_path, content)
     if not ok:
         logger.warning("prepare_frame: cannot frame-edit %s (%s)", file_path, reason)
@@ -979,15 +983,17 @@ def _frame_evidence(root_cause: str, change_spec: str) -> str:
 async def action_rewrite_frame_turn(step_input: StepInput) -> StepOutput:
     """Single inference turn: the model edits the frame per the directive."""
     effects = step_input.effects
-    file_path = _ctx(step_input, "target_file_path") or _ctx(step_input, "file_path")
-    frame_text = _ctx(step_input, "frame_text")
-    directive = _ctx(step_input, "module_directive") or _ctx(
+    frame_text = _held(step_input, "frame_text")
+    directive = _held(step_input, "module_directive") or _held(
         step_input, "flow_directive"
     )
     evidence = _frame_evidence(
-        _ctx(step_input, "root_cause"), _ctx(step_input, "change_spec")
+        _held(step_input, "root_cause"), _held(step_input, "change_spec")
     )
-    label, fence = languages.frame_label_and_fence(file_path)
+    # The step is not given the file's path, so the prompt names no language:
+    # every frame is shown as a plain "file". It asked for the path in vain
+    # until 2026-12-31; giving it would change the prompt.
+    label, fence = languages.frame_label_and_fence("")
     prompt = _FRAME_INSTRUCTION.format(
         label=label,
         fence=fence,
@@ -1037,10 +1043,10 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
     from agent.actions.file_ops_actions import EDIT_FRAME, write_edit
 
     effects = step_input.effects
-    file_path = _ctx(step_input, "target_file_path") or _ctx(step_input, "file_path")
-    model_frame = _ctx(step_input, "model_frame")
+    file_path = _held(step_input, "target_file_path")
+    model_frame = _held(step_input, "model_frame")
     preserved = step_input.context.get("preserved_bodies") or {}
-    statement = _ctx(step_input, "module_statement")
+    statement = _held(step_input, "module_statement")
 
     if not model_frame.strip():
         return StepOutput(
@@ -1062,7 +1068,7 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
             )
     out = None
     if ok and effects:
-        shown = set(_ctx(step_input, "frame_text").splitlines())
+        shown = set(_held(step_input, "frame_text").splitlines())
         authored = "\n".join(ln for ln in model_frame.splitlines() if ln not in shown)
         out = await write_edit(effects, EDIT_FRAME, file_path, content, authored)
         if out.guard in ("elision", "syntax"):

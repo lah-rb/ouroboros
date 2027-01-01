@@ -525,18 +525,16 @@ def _title_index(databank: dict) -> dict[str, str]:
 
 
 def corpus_languages(step_input: Any) -> list[str]:
-    """Extra languages this mission collects in — normalized, English removed.
+    """Extra languages this pass collects in — normalized, English removed.
 
-    Reads MissionConfig.corpus_languages, overridable per step via params so a
-    single flow can scope a pass without changing the mission.
+    The step's ``corpus_languages`` param: the intake hands the round the
+    mission's (MissionConfig.corpus_languages).
 
     English is stripped however it is spelled. A mission that listed it would
     run the English pass twice and, downstream, queue English papers to be
     translated into English.
     """
-    mission = getattr(step_input, "context", {}).get("mission")
-    configured = getattr(getattr(mission, "config", None), "corpus_languages", None)
-    raw = step_input.params.get("corpus_languages") or configured or []
+    raw = step_input.params.get("corpus_languages", None) or []
     if isinstance(raw, str):
         raw = raw.replace(",", " ").split()
     out: list[str] = []
@@ -912,7 +910,7 @@ async def action_scholarly_search(step_input: StepInput) -> StepOutput:
             if str(q).strip()
         ]
     aspect_name = str(step_input.params.get("aspect_name") or "")
-    max_per_query = int(step_input.params.get("max_per_query") or 20)
+    max_per_query = int(step_input.params.get("max_per_query", None) or 20)
     # OA-FIRST BY DEFAULT, breadth still reachable. Measured 2026-08-13 on one
     # aspect query: papers holding a retrievable OA location go 22% -> 92% of
     # the returned page under this filter, at a cost of 6% of matching corpus
@@ -920,7 +918,7 @@ async def action_scholarly_search(step_input: StepInput) -> StepOutput:
     # way) — the filter does not beat the publisher wall, it stops us
     # discovering papers that were never going to yield a PDF.
     # Pass oa_only: false for a breadth / citation-graph pass.
-    oa_only = step_input.params.get("oa_only")
+    oa_only = step_input.params.get("oa_only", None)
     oa_only = True if oa_only is None else bool(oa_only)
 
     # MULTILINGUAL FAN-OUT, off unless the mission asks for it. Each extra
@@ -1166,7 +1164,8 @@ async def action_mine_bibliographies(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     try:
         budget = int(
-            step_input.params.get("budget") or knob("OUROBOROS_BIBLIO_MINE_PAPERS")
+            step_input.params.get("budget", None)
+            or knob("OUROBOROS_BIBLIO_MINE_PAPERS")
         )
     except ValueError:
         budget = knob("OUROBOROS_BIBLIO_MINE_PAPERS")
@@ -1269,10 +1268,11 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     min_cites = int(
-        step_input.params.get("min_citations") or knob("OUROBOROS_BIBLIO_MIN_CITES")
+        step_input.params.get("min_citations", None)
+        or knob("OUROBOROS_BIBLIO_MIN_CITES")
     )
     per_round = int(
-        step_input.params.get("per_round") or knob("OUROBOROS_BIBLIO_PER_ROUND")
+        step_input.params.get("per_round", None) or knob("OUROBOROS_BIBLIO_PER_ROUND")
     )
     cap_total = knob("OUROBOROS_BIBLIO_MAX_CANDIDATES")
 
@@ -1316,7 +1316,7 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
     # multiplicity gate. That is the operator's call at stoke time; 2
     # (the accepted-paper bar, no stricter) is the conservative default.
     review_min = int(
-        step_input.params.get("review_min_citations")
+        step_input.params.get("review_min_citations", None)
         or knob("OUROBOROS_BIBLIO_REVIEW_MIN_CITES")
     )
     counts: dict[str, int] = {}
@@ -1600,7 +1600,7 @@ async def action_snowball_expand(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     aspect_name = str(step_input.params.get("aspect_name") or "")
-    min_citations = int(step_input.params.get("min_citations") or 2)
+    min_citations = int(step_input.params.get("min_citations", None) or 2)
     max_expand = int(step_input.params.get("max_expand") or 50)
     existing = list(step_input.context.get("raw_candidates") or [])
 
@@ -2362,7 +2362,7 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     try:
         budget = int(
-            step_input.params.get("budget") or knob("OUROBOROS_OA_RECOVER_PAPERS")
+            step_input.params.get("budget", None) or knob("OUROBOROS_OA_RECOVER_PAPERS")
         )
     except ValueError:
         budget = knob("OUROBOROS_OA_RECOVER_PAPERS")

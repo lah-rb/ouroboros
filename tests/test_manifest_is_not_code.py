@@ -57,13 +57,14 @@ dev = ["ruff>=0.4.0"]
 
 def _si(target: str, stmt: str) -> StepInput:
     return StepInput(
-        context={
+        params={
             "diagnosis_kind": "module_fix",
             "target_file_path": target,
             "module_statement": stmt,
+            "module_operation": "",
+            "target_symbol": "",
             "file_content": _PEP621,
         },
-        params={},
         meta=FlowMeta(flow_name="file_ops", step_id="check_module_fix"),
         effects=None,
     )

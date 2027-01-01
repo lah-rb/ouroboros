@@ -694,9 +694,7 @@ async def action_run_validation_checks_from_env(
     syntax_failed = False
     has_issues = False
 
-    working_dir = getattr(effects, "working_directory", None) or step_input.context.get(
-        "working_directory"
-    )
+    working_dir = getattr(effects, "working_directory", None)
     for file_path in files:
         module_name = _module_name_for(file_path, working_dir)
 

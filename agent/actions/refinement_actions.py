@@ -346,7 +346,7 @@ async def action_scan_project(step_input: StepInput) -> StepOutput:
             manifest[filepath] = f"(error reading: {e})"
     for filepath in name_only:
         manifest[filepath] = _NOT_SCANNED
-    if params.get("name_every_file"):
+    if params.get("name_every_file", False):
         manifest.update(sorted(unread.items()))
         for directory, count in sorted(unentered.items()):
             manifest[directory] = f"({count} files, not listed)"
@@ -527,7 +527,7 @@ async def action_extract_search_queries(step_input: StepInput) -> StepOutput:
     # exactly the native-language phrasings the language pass exists to
     # produce — and it would do so invisibly, leaving a multilingual mission
     # running English-only queries while reporting success.
-    languages = step_input.params.get("corpus_languages") or []
+    languages = step_input.params.get("corpus_languages", None) or []
     if languages:
         max_queries *= 1 + len(languages)
 
@@ -694,10 +694,14 @@ async def action_run_validation_checks(
     if snapshot is not None and not cold:
         raise TypeError("run_validation_checks: a snapshot is for the cold floor")
     effects = step_input.effects
-    strategy_raw = step_input.context.get(
-        "validation_strategy",
-        step_input.context.get("inference_response", ""),
+    # The checks a formatter made of stored criteria, or a model's own reply.
+    asked = (
+        "validation_strategy"
+        if step_input.declares("validation_strategy")
+        and "validation_strategy" in step_input.context
+        else "inference_response"
     )
+    strategy_raw = step_input.context.get(asked, "")
     max_checks = int(step_input.params.get("max_checks", 5))
 
     if not effects:

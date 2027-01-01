@@ -91,6 +91,13 @@ def _opt_int(v: Any) -> int | None:
     return None if v is None else int(v)
 
 
+def _tokens_generated(step_input: StepInput) -> Any:
+    """What the batch's generation cost, on the steps told it (the session
+    walk and the contract builders are not); None when unknown."""
+    key = "inference_tokens_generated"
+    return step_input.context.get(key) if step_input.declares(key) else None
+
+
 def _batch_retry_verdict(
     *,
     resolved: int,
@@ -1182,7 +1189,7 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
                 resolved=0,
                 declared=len(declared),
                 missing=len(declared),
-                tokens=_opt_int(ctx.get("inference_tokens_generated")),
+                tokens=_opt_int(_tokens_generated(step_input)),
                 attempt=step_input.meta.attempt if step_input.meta else 1,
                 truncated=truncated,
                 salvaged=salvaged,
@@ -1302,7 +1309,7 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
         resolved=len(resolved),
         declared=len(declared),
         missing=len(declared) - len(resolved),
-        tokens=_opt_int(ctx.get("inference_tokens_generated")),
+        tokens=_opt_int(_tokens_generated(step_input)),
         attempt=attempt,
         truncated=truncated,
         salvaged=salvaged,
@@ -1598,9 +1605,9 @@ async def action_apply_batch_results(step_input: StepInput) -> StepOutput:
     mission = ctx.get("mission")
     manifest = ctx.get("batch_manifest") or {}
     per_file = ctx.get("batch_check_results") or {}
-    tokens = int(ctx.get("inference_tokens_generated") or 0)
+    tokens = int(_tokens_generated(step_input) or 0)
     # Which batch flow is booking (contract_swarm reuses this action).
-    flow_label = str(step_input.params.get("flow_label") or "build_structure")
+    flow_label = step_input.params.get("flow_label", "build_structure")
 
     if not mission:
         return StepOutput(

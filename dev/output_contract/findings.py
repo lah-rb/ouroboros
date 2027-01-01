@@ -18,12 +18,12 @@ from __future__ import annotations
 import ast
 import json
 import operator
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from agent.flow_lint import (
-    _ACTION_CONTEXT_GET,
     _PY_CONTEXT_READ_RE,
     _condition_keys,
     _flow_input_keys,
@@ -37,6 +37,7 @@ from agent.flow_lint import (
 from agent.models import AMBIENT_CONTEXT_KEYS, RUNTIME_ACTIONS
 from dev.output_contract.returns import AGENT_DIR, Keys, Output, action_outputs
 
+_ACTION_CONTEXT_GET = re.compile(r"step_input\.context\.get\([\"'](\w+)[\"']")
 FAILED_STATUSES = {"failed", "error", "blocked", "aborted", "abandoned", "timeout"}
 
 
@@ -60,7 +61,6 @@ class Finding:
     held: str = ""  # already in the context when the step starts: surely | maybe | no
     verdict: str = ""
     why: str = ""
-    seen_running: int = 0
 
 
 # ── the resolver, three-valued ───────────────────────────────────────

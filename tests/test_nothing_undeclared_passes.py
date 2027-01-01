@@ -10,7 +10,16 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from agent.effects.mock import MockEffects
+from agent.errors import (
+    ContractError,
+    FlowRuntimeError,
+    UndeclaredParamError,
+    UndeclaredReadError,
+)
+from agent.flow_lint import check_step_reads
 from agent.models import FlowDefinition, StepInput, StepOutput
 from agent.runtime import execute_flow
 
@@ -86,3 +95,177 @@ def test_a_shared_action_asks_what_its_step_lists():
 def test_an_input_built_by_hand_lists_nothing_and_refuses_nothing():
     made = StepInput(context={"depth": 1})
     assert made.declares("anything") and made.publishes("anything")
+
+
+# ── what an action asks for ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda context: context.get("soil"),
+        lambda context: context.get("soil", "dry"),
+        lambda context: context["soil"],
+        lambda context: "soil" in context,
+    ],
+    ids=["get", "get with a default", "index", "in"],
+)
+def test_asking_for_an_undeclared_context_key_raises(ask):
+    async def act(step_input):
+        ask(step_input.context)
+        return StepOutput()
+
+    flow = _flow({"context": {"optional": ["depth"]}}, input={"optional": ["soil"]})
+    with pytest.raises(UndeclaredReadError) as e:
+        _run(flow, act, {"soil": "clay"})
+    assert e.value.identity == ("UndeclaredReadError", "dig", "act", "soil")
+    assert isinstance(e.value, ContractError) and isinstance(e.value, FlowRuntimeError)
+    for named in ("dig", "act", "soil", "declares"):
+        assert named in str(e.value)
+
+
+def test_a_declared_key_that_is_absent_reads_as_before():
+    async def act(step_input):
+        context = step_input.context
+        assert context.get("depth") is None and context.get("depth", 3) == 3
+        assert "depth" not in context and dict(context) == {}
+        return StepOutput()
+
+    flow = _flow({"context": {"optional": ["depth"]}})
+    assert _run(flow, act).status == "done"
+
+
+def test_a_param_needs_the_step_to_state_it_or_the_code_to_default_it():
+    async def fine(step_input):
+        assert step_input.params.get("depth") == 2
+        assert step_input.params.get("width", None) is None
+        return StepOutput()
+
+    assert _run(_flow({"params": {"depth": 2}}), fine).status == "done"
+
+    for ask in (lambda p: p.get("width"), lambda p: p["width"]):
+
+        async def act(step_input, ask=ask):
+            ask(step_input.params)
+            return StepOutput()
+
+        with pytest.raises(UndeclaredParamError, match="'width'"):
+            _run(_flow({"params": {"depth": 2}}), act)
+
+
+@pytest.mark.parametrize("then", ["goes on", "fails otherwise"])
+def test_an_action_that_catches_the_refusal_still_fails(then):
+    """Many actions guard a call with ``except Exception``."""
+
+    async def act(step_input):
+        try:
+            step_input.context["soil"]
+        except Exception:
+            if then == "fails otherwise":
+                raise ValueError("no soil") from None
+        return StepOutput()
+
+    with pytest.raises(UndeclaredReadError):
+        _run(_flow({}), act)
+
+
+def test_a_part_of_an_action_gets_the_same_view():
+    async def act(step_input):
+        part = step_input.adding(made=1)
+        assert part.context["made"] == 1 and "made" not in dict(step_input.context)
+        with pytest.raises(UndeclaredReadError):
+            part.context.get("soil")
+        return StepOutput()
+
+    with pytest.raises(UndeclaredReadError):
+        _run(_flow({}), act)
+
+
+# ── the same, before anything runs ───────────────────────────────────
+
+
+def _lint_step(action: str, **step) -> list[str]:
+    flow = _flow({"action": action, **step}) | {"input": step.pop("input", {})}
+    return [r.message for r in check_step_reads({"dig": flow}) if r.level == "ERROR"]
+
+
+def test_lint_names_the_line_that_asks():
+    (soil,) = _lint_step("handle_events", context={"required": ["mission"]})
+    assert "'events'" in soil and "agent/actions/mission_actions.py:" in soil
+    both = {"required": ["mission", "events"]}
+    assert _lint_step("handle_events", context=both) == []
+
+
+def _probe(source: str, params: dict | None = None) -> set[tuple[str, str]]:
+    """The reads of an action written here, as a module of agent/ would be."""
+    import linecache
+    import sys
+    import types
+
+    from agent.step_reads import reads_of
+
+    name = "agent.probe_reads"
+    module = types.ModuleType(name)
+    file = f"<{name}>"
+    linecache.cache[file] = (len(source), None, source.splitlines(True), file)
+    module.__file__ = file
+    sys.modules[name] = module
+    try:
+        exec(compile(source, file, "exec"), module.__dict__)
+        return {(r.kind, r.key) for r in reads_of(module.act, params or {})}
+    finally:
+        del sys.modules[name]
+
+
+@pytest.mark.parametrize(
+    "body, params, found",
+    [
+        ("step_input.context.get('a')", {}, {("context", "a")}),
+        ("ctx = step_input.context or {}; ctx['a']", {}, {("context", "a")}),
+        ("[step_input.context.get(k) for k in ('a', 'b')]", {}, {("context", "a"), ("context", "b")}),
+        ("step_input.context.get(step_input.params.get('k', 'a'))", {"k": "b"}, {("context", "b")}),
+        ("held(step_input, 'a')", {}, {("context", "a")}),
+        ("step_input.params.get('a', 1)", {}, set()),
+        ("step_input.params.get('a')", {}, {("param", "a")}),
+        ("step_input.declares('a') and step_input.context.get('a')", {}, set()),
+        ("step_input.context.get('a') if step_input.declares('a') else 1", {}, set()),
+        ("step_input.params.get('on', False) and step_input.context.get('a')", {}, set()),
+        ("step_input.params.get('on', False) and step_input.context.get('a')", {"on": True}, {("context", "a")}),
+    ],
+)  # fmt: skip
+def test_the_scan_follows_what_the_code_asks(body, params, found):
+    source = (
+        "def held(step_input, key):\n    return step_input.context.get(key)\n\n"
+        f"async def act(step_input):\n    {body}\n"
+    )
+    assert _probe(source, params) == found
+
+
+def test_the_scan_goes_past_a_step_that_returned_for_want_of_the_key():
+    source = (
+        "async def act(step_input):\n"
+        "    if not step_input.declares('a'):\n        return None\n"
+        "    return step_input.context['a']\n"
+    )
+    assert _probe(source) == set()
+
+
+# ── the smoke ────────────────────────────────────────────────────────
+
+
+def test_the_smoke_hears_a_contract_error_inside_a_sub_flow():
+    import logging
+
+    from agent.flow_smoke import ContractWatch
+
+    watch = ContractWatch()
+    logger = logging.getLogger("agent.runtime")
+    error = UndeclaredReadError(flow="dig", step="act", key="soil")
+    logger.addHandler(watch)
+    try:
+        logger.warning("Sub-flow %s failed: %s", "dig", error)
+        logger.warning("Flow %r aborted at step %r: %s", "dig", "act", error)
+        logger.warning("Sub-flow %s failed: %s", "dig", ValueError("x"))
+    finally:
+        logger.removeHandler(watch)
+    assert list(watch.errors) == [error.identity]

@@ -5869,10 +5869,7 @@
         "description": "Translate the prose change_spec into structured data ops; dry-run them",
         "context": {
           "required": [],
-          "optional": [
-            "file_content",
-            "file_context"
-          ]
+          "optional": []
         },
         "params": {
           "target_file_path": {
@@ -7654,11 +7651,6 @@
       "files_changed": {
         "type": "list",
         "from": "context.files_changed",
-        "optional": true
-      },
-      "write_action": {
-        "type": "string",
-        "from": "context.write_action",
         "optional": true
       },
       "edit_summary": {
