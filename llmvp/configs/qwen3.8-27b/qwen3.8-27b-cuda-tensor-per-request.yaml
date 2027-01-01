@@ -13,11 +13,20 @@
 # level does to a mission. This family has two sentences besides off (10 and 50 the brief one, 75 and 100 the xhigh
 # one: formats/qwen38.yaml), so a step that asks 50 would be served the BRIEF sentence here, where the arms had xhigh.
 # A request without an effort gets 100, as under the base.
+#
+# TWO KEYS (corrected the same evening, before the config was ever booted): `per_request` alone only lets a turn
+# open or close its thought; the depth is a sentence in the cached head, and only `reasoning_head_swap` puts the
+# sentence a request asks for there. Without it a request at 10 thinks under the top sentence while the server
+# reports point 10 (the Mac's sixteen-seat config served everything under the brief sentence that way). And on this
+# family a SESSION keeps the head it opens with, because the heads differ in length: a stateless request and a
+# session's first turn are served as asked, a later turn is not. The replay asks every call at 100, so its sessions
+# open on the top head like the stored arm's; the one call it asks at 10 is the charter's, which is stateless.
 extends: qwen3.8-27b-cuda-tensor
 
 model:
   name: "qwen3.8-27b-cuda-tensor-per-request"
   thinking: "per_request"
+  reasoning_head_swap: true
   default_effort: 100  # what the base's policy "on" serves; here only a request that names no effort gets it
 
 knowledge:
