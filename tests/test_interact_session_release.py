@@ -90,7 +90,8 @@ def test_every_path_out_of_the_quality_gates_ux_session_passes_the_close():
     steps = compiled_flows()["quality_gate"]["steps"]
     # Two closes since §6.2: release_ux_session (the assessment did not fit
     # in the session) and end_ux_session (a no-op after the first).
-    closes = ("release_ux_session", "end_ux_session")
+    # And release_unseen, of a session that broke.
+    closes = ("release_ux_session", "end_ux_session", "release_unseen")
     for close in closes:
         assert steps[close]["action"] == "end_inference_session"
     # The session is live from run_ux_verification on; without a close, only
@@ -101,7 +102,6 @@ def test_every_path_out_of_the_quality_gates_ux_session_passes_the_close():
         "choose_ux_eval_mode",
         "evaluate_ux_session",
         "check_ux_assessment",
-        "no_terminal",  # the terminal never started, so no session was opened
     }
     # ...and the same holds for interact's evaluation, by the same reading.
     interact = _interact_steps()

@@ -268,9 +268,14 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             "The session's behaviour was not judged."
         )
     elif flow_role(flow_name) == "edit" and status == "failed" and edit_failure:
-        # Nothing was written: the cause as the write flow stated it, not
-        # re-told by a model.
-        summary = f"Nothing was written: {edit_failure}"
+        # The cause as the write flow stated it, not re-told by a model, and
+        # what is in the workspace for it.
+        written = ", ".join(files_list)
+        summary = (
+            f"The edit stopped after {written} was written: {edit_failure}"
+            if written
+            else f"Nothing was written: {edit_failure}"
+        )
     elif flow_role(flow_name) == "diagnose" and status == "failed" and bail_reason:
         # A diagnosis that ended on a stated reason (a conclusion the project
         # contradicted twice — §16.6/§20.2) reports that reason verbatim: the

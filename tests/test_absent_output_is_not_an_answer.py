@@ -81,8 +81,8 @@ class _DatabankReadFails(MockEffects):
 
 @pytest.mark.parametrize("faulty", [_MissionGone, _DatabankReadFails])
 def test_a_research_gate_that_could_not_run_does_not_complete_the_mission(faulty):
-    """research_gate.load_mission walks on without a mission and the next step
-    raises; so does any action of the gate that fails. The controller gets no
+    """The gate stops without a mission; any action of it that fails raises.
+    The controller gets no
     gate_results, harvest_research_findings reads that as "no issues", and the
     mission is finalized as completed by a gate that checked nothing."""
     mission = _mission(
@@ -102,7 +102,7 @@ def test_a_research_gate_that_could_not_run_does_not_complete_the_mission(faulty
     assert mission.status == "paused"
     (note,) = [n for n in mission.notes if "gate_blocked" in n.tags]
     assert "research_gate" in note.content
-    cause = "requires context keys" if faulty is _MissionGone else "input/output error"
+    cause = "No mission found" if faulty is _MissionGone else "input/output error"
     assert cause in note.content
 
 

@@ -2074,6 +2074,7 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     summary_parts = list(step_input.context.get("edit_summary_parts", []) or [])
     unresolved = list(step_input.context.get("unresolved_symbols", []) or [])
     dropped = list(step_input.context.get("dropped_rewrites", []) or [])
+    stopped = step_input.context.get("failure")  # the step that broke the walk
 
     # Data hops ride their own returns (data_files_changed / data_edit)
     # because the data_patch sub-flow's own `files_changed` return would
@@ -2140,7 +2141,7 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     # 1-symbol batch, and finalize returned success. The TTL bug behind
     # that is fixed in llmvp; this is the part that makes the NEXT such
     # loss visible instead of silent.
-    if (unresolved or dropped) and files_changed and effects:
+    if (unresolved or dropped) and files_changed and effects and not stopped:
         spec = str(step_input.context.get("change_spec") or "").strip()
         try:
             mission = await effects.load_mission()
@@ -2238,6 +2239,8 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
             logger.warning("Failed to end session %s: %s", session_id, e)
 
     told = {"files_changed": files_changed, "edit_summary": edit_summary}
+    if stopped:
+        return StepOutput.failed(stopped.kind, stopped.message, context_updates=told)
     if not files_changed:
         return StepOutput.failed("refused", edit_summary, context_updates=told)
     return StepOutput(

@@ -257,8 +257,9 @@ patch: #FlowDefinition & {
 				{formatter: "format_already_rewritten", output_key: "already_rewritten_block", params: {}},
 			]
 			on_failed: {
-				to:      "write_file"
-				because: "the symbol is left as it was, and what was rewritten before it is written"
+				to:      "finalize"
+				because: "the file is left as it was: half of a change is not written, and no other file is begun"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -376,14 +377,14 @@ patch: #FlowDefinition & {
 				file_context:     {$ref: "context.file_context", default: ""}
 			}
 			on_failed: {
-				to:      "advance_file"
-				because: "the data file is left as it was, and the walk goes on to the next file"
+				to:      "finalize"
+				because: "the data file is left as it was, and no other file is begun"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
-				// Rejoin the walk whatever happened — data_patch books its
-				// outcome into data_edit either way, and the walk may still
-				// hold code files that must not be abandoned.
+				// Rejoin the walk whatever the outcome: data_patch books it into
+				// data_edit, and the walk may still hold code files.
 				rules: [{condition: "true", transition: "advance_file"}]
 			}
 			may_publish: {
@@ -411,11 +412,13 @@ patch: #FlowDefinition & {
 					// dropped_rewrites: resolved symbols whose rewrite produced
 					// nothing. Same silent-wire class as the two above.
 					"dropped_rewrites",
+					// Why the walk stopped short, when it did.
+					"failure",
 				]
 			}
 			on_failed: {
-				to:      "nothing_changed"
-				because: "no file was written, and the ending gives the summary of the walk"
+				to:      "stopped"
+				because: "the walk stopped short or wrote no file, and the ending says which"
 			}
 			resolver: {
 				type: "rule"
@@ -428,8 +431,8 @@ patch: #FlowDefinition & {
 			description: "At least one file was written"
 		}
 
-		nothing_changed: #StepDefinition & _templates.terminal_failure & {
-			description: "The walk ended and no file was written"
+		stopped: #StepDefinition & _templates.terminal_failure & {
+			description: "The walk stopped short, or ended with no file written"
 		}
 
 		// Bail path: the rare case where begin_rewrite can't locate

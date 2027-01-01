@@ -86,15 +86,12 @@ set_env: #FlowDefinition & {
 			description: "Parse tooling config and save to .agent/env.json"
 			context: required: ["inference_response"]
 			on_failed: {
-				to:      "done"
-				because: "the flow ends as if the commands had been stored, and the caller finds none"
+				to:      "failed"
+				because: "no command was stored, and the caller is told why"
 			}
 			resolver: {
 				type: "rule"
-				rules: [
-					{condition: "result.env_saved == true", transition: "done"},
-					{condition: "true", transition: "done"},
-				]
+				rules: [{condition: "true", transition: "done"}]
 			}
 		}
 

@@ -17,6 +17,7 @@ import pytest
 
 import agent.tier.runner as tr
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import CommandResult
 from agent.loop import run_agent
 from agent.persistence.models import (
     GoalRecord,
@@ -67,11 +68,19 @@ def _run(mission, fx, max_cycles=1, entry_inputs=None):
     return fx._state["mission"]
 
 
+#: How m.py is checked, as project_ops stores it.
+_CHECKED = {
+    "files": {".agent/env.json": '{"py": {"syntax": ["true"]}}'},
+    "commands": {"true": CommandResult(0, "", "", "true")},
+}
+
+
 def _parked(tmp_path):
     mission = _mission(tmp_path)
     fx = MockEffects(
         mission=mission,
         inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
+        **_CHECKED,
     )
     return _run(mission, fx, max_cycles=1)
 
@@ -107,6 +116,7 @@ class TestCyclesOfAMissionThatEnds:
         fx = MockEffects(
             mission=mission,
             inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
+            **_CHECKED,
         )
         result, done = _run_to_its_end(mission, fx)
         assert result.status == "completed" and done.status == "completed"
@@ -126,6 +136,7 @@ class TestCyclesOfAMissionThatEnds:
         fx = MockEffects(
             mission=mission,
             inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
+            **_CHECKED,
         )
         parked = _run(mission, fx, max_cycles=1)
         assert (parked.status, parked.cycles_consumed) == ("paused", 1)
@@ -184,6 +195,7 @@ class TestParkBoundary:
         fx = MockEffects(
             mission=on_disk,
             inference_responses=["```python\n# === FILE: m.py ===\nx = 2\n```"] * 6,
+            **_CHECKED,
         )
         resumed = _run(on_disk, fx, max_cycles=1, entry_inputs=inputs)
         goal = resumed.goals[0]

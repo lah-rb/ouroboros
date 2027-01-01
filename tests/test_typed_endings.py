@@ -246,8 +246,8 @@ def test_a_gates_no_is_not_a_failure():
 def test_a_walk_that_wrote_no_file_ends_failed():
     """finalize's step said success over it."""
     steps = compiled_flows()["patch"]["steps"]
-    assert steps["finalize"]["on_failed"]["to"] == "nothing_changed"
-    assert steps["nothing_changed"]["status"] == "failed"
+    assert steps["finalize"]["on_failed"]["to"] == "stopped"
+    assert steps["stopped"]["status"] == "failed"
 
 
 # ── what a flow hands back ───────────────────────────────────────────

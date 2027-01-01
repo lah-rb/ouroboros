@@ -250,6 +250,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "the line was not edited, and the report says so"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -481,6 +482,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "nothing was written, and the report says so with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -589,6 +591,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "the import the new code needs was not added, and the report says so"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -618,6 +621,7 @@ file_ops: #FlowDefinition & {
 			on_failed: {
 				to:      "compile_report_failure"
 				because: "nothing was written, and the report says so with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -732,8 +736,9 @@ file_ops: #FlowDefinition & {
 				mission_id:        {$ref: "input.mission_id"}
 			}
 			on_failed: {
-				to:      "compile_report_success"
-				because: "no checks are known for the file, so the edit is reported as it landed, unchecked"
+				to:      "compile_report_failure"
+				because: "how the file is checked was not found out, and an unchecked edit is not reported as a good one"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"

@@ -1070,9 +1070,10 @@ async def action_persist_validation_env(step_input: StepInput) -> StepOutput:
     # into the repo and shared one env.json across all missions).
     effects = step_input.effects
     if effects is None:
-        return StepOutput(
+        return StepOutput.failed(
+            "contract",
+            "No effects available to persist env config",
             result={"env_saved": False},
-            observations="No effects available to persist env config",
         )
 
     # Merge with existing config if present (working-dir scoped read).

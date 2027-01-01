@@ -1612,18 +1612,26 @@ async def action_note_empty_session(step_input: StepInput) -> StepOutput:
     )
 
 
-async def action_note_gate_without_terminal(step_input: StepInput) -> StepOutput:
-    """A gate had no terminal to run the program in: it ends without a
-    verdict, and its cause parks the mission.
+async def action_note_gate_unseen(step_input: StepInput) -> StepOutput:
+    """A gate that could not run the program, or not to where it could judge:
+    it ends without a verdict, and its cause parks the mission.
 
-    Context: no_terminal (the Failure). Params: command (the program's launch).
+    Context: unseen (the Failure). Params: command (the program's launch).
     Publishes: gate_failure_reason.
     """
-    cause = (
-        f"its terminal did not start: {step_input.context['no_terminal'].message}. "
-        f"Program: `{step_input.params['command']}`. Nothing was run, so nothing "
-        "was judged. `mission resume` runs the gate again."
-    )
+    broke = step_input.context["unseen"]
+    command = step_input.params["command"]
+    if broke.key == "terminal":
+        cause = (
+            f"its terminal did not start: {broke.message}. Program: `{command}`. "
+            "Nothing was run, so nothing was judged."
+        )
+    else:
+        cause = (
+            f"it broke at {broke.flow}.{broke.step}: {broke.message}. Program: "
+            f"`{command}`. Nobody saw it through, so nothing was judged."
+        )
+    cause += " `mission resume` runs the gate again."
     return StepOutput(
         observations=f"{step_input.meta.flow_name}: {cause}",
         context_updates={"gate_failure_reason": cause},

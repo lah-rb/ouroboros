@@ -52,12 +52,9 @@ polish_gate: #FlowDefinition & {
 		terminal_output: {type: "string", from: "context.terminal_output"}
 	}
 	ends: {
-		success: {
-			returns: ["polish_findings", "triaged_findings", "triage_failure", "experience_summary"]
-			may_return: {
-				terminal_output: "the session broke before it ended"
-			}
-		}
+		success: returns: ["polish_findings", "triaged_findings", "triage_failure", "experience_summary", "terminal_output"]
+		// The consumer's session broke: nobody can say what it was like.
+		unconfirmed: returns: ["triage_failure"]
 	}
 
 	input: {
@@ -163,8 +160,9 @@ polish_gate: #FlowDefinition & {
 				launch_command: {$ref: "input.architecture_run_command", default: "python main.py"}
 			}
 			on_failed: {
-				to:      "prepare_questionnaire"
-				because: "a session that broke is asked about like one that ended"
+				to:      "release_unseen"
+				because: "nobody used the product to the end, so there is no one to question"
+				cause:   "unseen"
 			}
 			resolver: {
 				type: "rule"
@@ -375,11 +373,11 @@ polish_gate: #FlowDefinition & {
 			action:      "inference"
 			description: "Route each finding to a direct fix, a documentation remedy or a design pass, with its pass description"
 			context: {
-				required: ["polish_findings", "project_manifest", "shipped_docs", "questionnaire_answers", "experience_summary"]
+				// terminal_output: the consumer's session (consumer_run); then
+				// their answers (record_answer) and their reflection
+				// (summarize_experience).
+				required: ["polish_findings", "project_manifest", "shipped_docs", "questionnaire_answers", "experience_summary", "terminal_output"]
 				optional: [
-					// The consumer's session (consumer_run), their answers
-					// (record_answer) and their reflection (summarize_experience).
-					"terminal_output",
 					// Set by route_findings when it asks again: what was wrong
 					// with the previous reply.
 					"triage_note",
@@ -514,6 +512,19 @@ polish_gate: #FlowDefinition & {
 			description: "The consumer's terminal did not start"
 			context: required: ["no_terminal"]
 			params: cause: {$ref: "context.no_terminal.message"}
+		}
+		release_unseen: #StepDefinition & _templates.close_session & {
+			_next:       "session_broke"
+			description: "Release the session of a consumer who did not get to the end"
+			context: optional: ["inference_session_id"]
+		}
+		session_broke: #StepDefinition & {
+			action:      "polish_session_broke"
+			description: "The consumer's session broke: say why, file nothing"
+			context: required: ["unseen"]
+			terminal: true
+			status:   "unconfirmed"
+			publishes: ["triage_failure"]
 		}
 	}
 

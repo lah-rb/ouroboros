@@ -41,8 +41,9 @@ def copies(monkeypatch, tmp_path_factory):
 @pytest.fixture
 def start(monkeypatch, tmp_path, capsys):
     """Make a two-file mission with a profile and start it, the model
-    answering every turn with one small file: (its directory, what is
-    printed). ``ran`` holds every command that reached the machine."""
+    answering every turn with one small file, and that it knows no checks for
+    it: (its directory, what is printed). ``ran`` holds every command that reached the machine.
+    """
     monkeypatch.delenv("OURO_FLOW_SET", raising=False)
     work = tmp_path / "work"
     work.mkdir()
@@ -51,6 +52,13 @@ def start(monkeypatch, tmp_path, capsys):
     class Model(FakeInferenceClient):
         def __init__(self, **_):
             super().__init__(text="```python\nTONES = 7\n```")
+
+        async def run_inference(self, prompt, *args, **kw):
+            said = await super().run_inference(prompt, *args, **kw)
+            asked = f"{kw.get('static_prefix')}{prompt}"
+            if "environment detection module" in asked:  # no checks for a .py
+                said.text = '```json\n{"py": {}}\n```'
+            return said
 
         async def cache_health(self):
             return {}

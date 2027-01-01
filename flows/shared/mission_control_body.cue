@@ -728,8 +728,9 @@ _mission_control: {
 				task_profile:             {$ref: "context.mission.config.task_profile", default: ""}
 			}
 			on_failed: {
-				to:      "harvest_quality_findings"
-				because: "a gate that broke is filed as a gate that failed, as a goal to repair"
+				to:      "quality_blocked"
+				because: "a gate that broke says nothing of the program: no goal is filed, and the mission waits with the cause"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -739,18 +740,22 @@ _mission_control: {
 					// run. At the default ceiling the ladder exhausts on the next
 					// pass and completes exactly as it did before.
 					{condition: "result.status == 'success'", transition: "mark_quality_verified"},
-					// The gate could not run the program: park, naming the cause.
-					{condition: "result.status == 'blocked'", transition: "quality_blocked"},
+					// Nobody saw the program: park, naming the cause.
+					{condition: "result.status == 'unconfirmed'", transition: "quality_blocked"},
 					{condition: "true", transition: "harvest_quality_findings"},
 				]
 			}
 			may_publish: {
-				quality_results: "the gate had no terminal to run in"
+				quality_results: "the gate had nothing to judge"
 				gate_failure_reason: "the gate passed, or its findings say it"
 			}
 		}
 
-		quality_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "quality_gate"}
+		quality_blocked: #StepDefinition & _templates.gate_blocked & {
+			params: gate: "quality_gate"
+			_requires: ["mission"]
+			context: optional: ["failure", "gate_failure_reason"]
+		}
 
 		mark_quality_verified: #StepDefinition & {
 			action:      "mark_quality_verified"
@@ -804,8 +809,11 @@ _mission_control: {
 				]
 			}
 			// terminal_output: the consumer's session, for the goals proposed from it.
-			publishes: ["polish_findings", "experience_summary", "triaged_findings", "triage_failure"]
+			publishes: ["triage_failure"]
 			may_publish: {
+				polish_findings: "the consumer's session broke, so nobody was asked"
+				experience_summary: "the consumer's session broke, so nobody was asked"
+				triaged_findings: "the consumer's session broke, so nobody was asked"
 				terminal_output: "no consumer used the product"
 			}
 		}

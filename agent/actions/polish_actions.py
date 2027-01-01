@@ -219,6 +219,16 @@ async def action_polish_entry_not_run(step_input: StepInput) -> StepOutput:
     return out
 
 
+async def action_polish_session_broke(step_input: StepInput) -> StepOutput:
+    """End a polish entry whose consumer's session broke, saying why. The
+    harvest books the entry, files nothing and tells the operator.
+
+    Context: unseen (the Failure). Publishes: triage_failure.
+    """
+    cause = f"the consumer's session broke: {step_input.context['unseen'].message}"
+    return StepOutput(observations=cause, context_updates={"triage_failure": cause})
+
+
 # ── questionnaire queue ───────────────────────────────────────────────
 
 

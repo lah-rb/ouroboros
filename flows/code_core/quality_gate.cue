@@ -49,7 +49,8 @@ quality_gate: #FlowDefinition & {
 				gate_failure_reason: "the findings say it"
 			}
 		}
-		blocked: returns: ["gate_failure_reason"]
+		// Nobody saw the program run, so there is no verdict.
+		unconfirmed: returns: ["gate_failure_reason"]
 	}
 
 	projections: {
@@ -81,7 +82,7 @@ quality_gate: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.file_count > 0", transition: "cross_file_check"},
-					{condition: "true", transition: "pass_empty"},
+					{condition: "true", transition: "no_files"},
 				]
 			}
 		}
@@ -309,14 +310,13 @@ quality_gate: #FlowDefinition & {
 				stop_on_error:     true
 			}
 			on_failed: {
-				to:      "summarize"
-				because: "the verdict is written without having seen the program start"
+				to:      "unseen"
+				because: "nothing ran: there is no output for a verdict to judge"
+				cause:   "unseen"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					// Nothing ran: there is no output for the verdict to judge.
-					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "no_terminal", cause: "no_terminal"},
 					// If startup fails, skip UX verification — no point exploring broken code
 					// status == 'success' says the startup command completed; if the
 					// program runs but crashes the explorer simply reports the crash (a
@@ -403,13 +403,13 @@ quality_gate: #FlowDefinition & {
 				// safeguards (stuck_detected, process_exited).
 			}
 			on_failed: {
-				to:      "choose_ux_eval_mode"
-				because: "the assessment is written from what the session left, which may be nothing"
+				to:      "release_unseen"
+				because: "the tester's session broke, and what it left is no account of the program"
+				cause:   "unseen"
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.failed == true and result.failure.key == 'terminal'", transition: "no_terminal", cause: "no_terminal"},
 					{condition: "true", transition: "choose_ux_eval_mode"},
 				]
 			}
@@ -625,7 +625,7 @@ quality_gate: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.tokens_generated > 0", transition: "evaluate_results"},
-					{condition: "true", transition: "pass_empty"},
+					{condition: "true", transition: "no_verdict"},
 				]
 			}
 			publishes: ["inference_response"]
@@ -663,8 +663,8 @@ quality_gate: #FlowDefinition & {
 		// first line launches, the rest are stdin); a judge turn reads
 		// the transcript and confirms or refutes. Only survivors reach
 		// the harvester. Modeled on patch.cue's cross-file queue loop.
-		// Fail-safe throughout: probe/judge infrastructure failures KEEP
-		// the claim (degrade to pre-feature behavior, never silently pass).
+		// A judge that gives no answer KEEPS the claim; a probe that could not
+		// run is the tool's failure and no word on the claim: no verdict.
 
 		prepare_finding_verification: #StepDefinition & {
 			action:      "prepare_finding_verification"
@@ -726,8 +726,9 @@ quality_gate: #FlowDefinition & {
 				stop_on_error: false
 			}
 			on_failed: {
-				to:      "record_probe_error"
-				because: "a finding whose probe broke is kept as unproved"
+				to:      "unseen"
+				because: "the terminal broke, which says nothing of the finding"
+				cause:   "unseen"
 			}
 			resolver: {
 				type: "rule"
@@ -804,16 +805,13 @@ quality_gate: #FlowDefinition & {
 			}
 		}
 
-		// Probe infra failed (PTY no-start / judge gave no answer) — keep
-		// the claim, tagged inconclusive. Infra failure is not refutation.
+		// The judge gave no answer: keep the claim, tagged inconclusive.
 		record_probe_error: #StepDefinition & {
 			action:      "record_finding_verification"
-			description: "Probe could not run or judge gave no answer — keep claim unverified"
+			description: "The judge gave no answer: keep the claim unverified"
 			context: {
-				required: ["verification_queue", "inference_response", "verified_findings", "refuted_findings"]
-				optional: [
-					"terminal_output", "launch_command",
-				]
+				required: ["verification_queue", "inference_response", "verified_findings", "refuted_findings", "terminal_output"]
+				optional: ["launch_command"]
 			}
 			params: {
 				probe_failed: true
@@ -880,20 +878,31 @@ quality_gate: #FlowDefinition & {
 			description: "Project has quality issues needing attention"
 		}
 
-		// The gate could not run the program at all. No verdict: the controller
-		// parks the mission with this cause (quality_blocked).
-		no_terminal: #StepDefinition & {
-			action:      "note_gate_without_terminal"
-			description: "The gate's terminal did not start: say why, give no verdict"
-			context: required: ["no_terminal"]
+		// The program did not run, or not to where the gate could judge it. The
+		// controller parks the mission with this cause (quality_blocked), and
+		// with that of a gate that failed.
+		unseen: #StepDefinition & {
+			action:      "note_gate_unseen"
+			description: "Nobody saw the program: say why, give no verdict"
+			context: required: ["unseen"]
 			params: command: {$ref: "input.architecture_run_command", default: ""}
 			terminal: true
-			status:   "blocked"
+			status:   "unconfirmed"
 			publishes: ["gate_failure_reason"]
 		}
 
-		pass_empty: #StepDefinition & _templates.terminal_failure & {
-			description: "No files to check or could not plan checks"
+		release_unseen: #StepDefinition & _templates.close_session & {
+			_next:       "unseen"
+			description: "Release the session of a tester who did not get to the end"
+			context: optional: ["inference_session_id"]
+		}
+
+		no_files: #StepDefinition & _templates.terminal_failure & {
+			description: "The workspace holds no file to check"
+		}
+
+		no_verdict: #StepDefinition & _templates.terminal_failure & {
+			description: "The turn that gives the verdict brought no answer"
 		}
 	}
 

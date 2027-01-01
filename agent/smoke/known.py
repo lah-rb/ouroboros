@@ -7,9 +7,6 @@ BREAKS: dict[tuple[str, str], str] = {
     ("curate_paper", "ingest_review"): (
         "no session opens: the action raises, and the loop books a failed cycle"
     ),
-    ("research_gate", "coverage_check"): (
-        "no mission: load_mission fails and its one rule goes on without it"
-    ),
     ("interact", "evaluate_deterministic"): (
         "run_commands broke: interact goes on to judge an output there is none of"
     ),

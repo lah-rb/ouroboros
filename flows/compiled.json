@@ -11458,7 +11458,8 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "the line was not edited, and the report says so"
+          "because": "the line was not edited, and the report says so",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
@@ -11692,7 +11693,8 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "nothing was written, and the report says so with the cause"
+          "because": "nothing was written, and the report says so with the cause",
+          "cause": "failure"
         },
         "publishes": [
           "files_changed",
@@ -11900,7 +11902,8 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "the import the new code needs was not added, and the report says so"
+          "because": "the import the new code needs was not added, and the report says so",
+          "cause": "failure"
         },
         "publishes": [],
         "terminal": false,
@@ -11965,7 +11968,8 @@
         },
         "on_failed": {
           "to": "compile_report_failure",
-          "because": "nothing was written, and the report says so with the cause"
+          "because": "nothing was written, and the report says so with the cause",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
@@ -12167,8 +12171,9 @@
           ]
         },
         "on_failed": {
-          "to": "compile_report_success",
-          "because": "no checks are known for the file, so the edit is reported as it landed, unchecked"
+          "to": "compile_report_failure",
+          "because": "how the file is checked was not found out, and an unchecked edit is not reported as a good one",
+          "cause": "failure"
         },
         "publishes": [],
         "terminal": false,
@@ -16327,7 +16332,7 @@
               "transition": "mark_quality_verified"
             },
             {
-              "condition": "result.status == 'blocked'",
+              "condition": "result.status == 'unconfirmed'",
               "transition": "quality_blocked"
             },
             {
@@ -16337,12 +16342,13 @@
           ]
         },
         "on_failed": {
-          "to": "harvest_quality_findings",
-          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+          "to": "quality_blocked",
+          "because": "a gate that broke says nothing of the program: no goal is filed, and the mission waits with the cause",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
-          "quality_results": "the gate had no terminal to run in",
+          "quality_results": "the gate had nothing to judge",
           "gate_failure_reason": "the gate passed, or its findings say it"
         },
         "terminal": false,
@@ -16381,10 +16387,12 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "gate_failure_reason"
+            "mission"
           ],
-          "optional": []
+          "optional": [
+            "failure",
+            "gate_failure_reason"
+          ]
         },
         "params": {
           "gate": "quality_gate"
@@ -16479,12 +16487,12 @@
           "cause": "failure"
         },
         "publishes": [
-          "polish_findings",
-          "experience_summary",
-          "triaged_findings",
           "triage_failure"
         ],
         "may_publish": {
+          "polish_findings": "the consumer's session broke, so nobody was asked",
+          "experience_summary": "the consumer's session broke, so nobody was asked",
+          "triaged_findings": "the consumer's session broke, so nobody was asked",
           "terminal_output": "no consumer used the product"
         },
         "terminal": false,
@@ -17580,8 +17588,9 @@
           ]
         },
         "on_failed": {
-          "to": "write_file",
-          "because": "the symbol is left as it was, and what was rewritten before it is written"
+          "to": "finalize",
+          "because": "the file is left as it was: half of a change is not written, and no other file is begun",
+          "cause": "failure"
         },
         "publishes": [
           "rewrite_queue",
@@ -17714,8 +17723,9 @@
           ]
         },
         "on_failed": {
-          "to": "advance_file",
-          "because": "the data file is left as it was, and the walk goes on to the next file"
+          "to": "finalize",
+          "because": "the data file is left as it was, and no other file is begun",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
@@ -17760,7 +17770,8 @@
             "data_edit",
             "data_hop_files",
             "data_hop_edits",
-            "dropped_rewrites"
+            "dropped_rewrites",
+            "failure"
           ]
         },
         "params": {},
@@ -17791,8 +17802,8 @@
           ]
         },
         "on_failed": {
-          "to": "nothing_changed",
-          "because": "no file was written, and the ending gives the summary of the walk"
+          "to": "stopped",
+          "because": "the walk stopped short or wrote no file, and the ending says which"
         },
         "publishes": [
           "files_changed",
@@ -17813,9 +17824,9 @@
         "terminal": true,
         "status": "success"
       },
-      "nothing_changed": {
+      "stopped": {
         "action": "noop",
-        "description": "The walk ended and no file was written",
+        "description": "The walk stopped short, or ended with no file written",
         "context": {
           "required": [],
           "optional": []
@@ -18166,11 +18177,14 @@
           "polish_findings",
           "triaged_findings",
           "triage_failure",
-          "experience_summary"
-        ],
-        "may_return": {
-          "terminal_output": "the session broke before it ended"
-        }
+          "experience_summary",
+          "terminal_output"
+        ]
+      },
+      "unconfirmed": {
+        "returns": [
+          "triage_failure"
+        ]
       }
     },
     "projections": {},
@@ -18366,8 +18380,9 @@
           ]
         },
         "on_failed": {
-          "to": "prepare_questionnaire",
-          "because": "a session that broke is asked about like one that ended"
+          "to": "release_unseen",
+          "because": "nobody used the product to the end, so there is no one to question",
+          "cause": "unseen"
         },
         "publishes": [
           "terminal_output",
@@ -18621,10 +18636,10 @@
             "project_manifest",
             "shipped_docs",
             "questionnaire_answers",
-            "experience_summary"
+            "experience_summary",
+            "terminal_output"
           ],
           "optional": [
-            "terminal_output",
             "triage_note"
           ]
         },
@@ -18853,6 +18868,46 @@
         "publishes": [],
         "terminal": true,
         "status": "failed"
+      },
+      "release_unseen": {
+        "action": "end_inference_session",
+        "description": "Release the session of a consumer who did not get to the end",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "session_broke"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "session_broke": {
+        "action": "polish_session_broke",
+        "description": "The consumer's session broke: say why, file nothing",
+        "context": {
+          "required": [
+            "unseen"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [
+          "triage_failure"
+        ],
+        "terminal": true,
+        "status": "unconfirmed"
       }
     },
     "entry": "scan_project"
@@ -19858,7 +19913,7 @@
           "gate_failure_reason": "the findings say it"
         }
       },
-      "blocked": {
+      "unconfirmed": {
         "returns": [
           "gate_failure_reason"
         ]
@@ -19933,7 +19988,7 @@
             },
             {
               "condition": "true",
-              "transition": "pass_empty"
+              "transition": "no_files"
             }
           ]
         },
@@ -20283,11 +20338,6 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.failed == true and result.failure.key == 'terminal'",
-              "transition": "no_terminal",
-              "cause": "no_terminal"
-            },
-            {
               "condition": "result.status == 'success'",
               "transition": "check_boot_liveness"
             },
@@ -20298,8 +20348,9 @@
           ]
         },
         "on_failed": {
-          "to": "summarize",
-          "because": "the verdict is written without having seen the program start"
+          "to": "unseen",
+          "because": "nothing ran: there is no output for a verdict to judge",
+          "cause": "unseen"
         },
         "publishes": [
           "terminal_output"
@@ -20414,19 +20465,15 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.failed == true and result.failure.key == 'terminal'",
-              "transition": "no_terminal",
-              "cause": "no_terminal"
-            },
-            {
               "condition": "true",
               "transition": "choose_ux_eval_mode"
             }
           ]
         },
         "on_failed": {
-          "to": "choose_ux_eval_mode",
-          "because": "the assessment is written from what the session left, which may be nothing"
+          "to": "release_unseen",
+          "because": "the tester's session broke, and what it left is no account of the program",
+          "cause": "unseen"
         },
         "publishes": [
           "terminal_output",
@@ -20788,7 +20835,7 @@
             },
             {
               "condition": "true",
-              "transition": "pass_empty"
+              "transition": "no_verdict"
             }
           ]
         },
@@ -20924,8 +20971,9 @@
           ]
         },
         "on_failed": {
-          "to": "record_probe_error",
-          "because": "a finding whose probe broke is kept as unproved"
+          "to": "unseen",
+          "because": "the terminal broke, which says nothing of the finding",
+          "cause": "unseen"
         },
         "publishes": [
           "terminal_output"
@@ -21052,16 +21100,16 @@
       },
       "record_probe_error": {
         "action": "record_finding_verification",
-        "description": "Probe could not run or judge gave no answer \u2014 keep claim unverified",
+        "description": "The judge gave no answer: keep the claim unverified",
         "context": {
           "required": [
             "verification_queue",
             "inference_response",
             "verified_findings",
-            "refuted_findings"
+            "refuted_findings",
+            "terminal_output"
           ],
           "optional": [
-            "terminal_output",
             "launch_command"
           ]
         },
@@ -21271,12 +21319,12 @@
         "terminal": true,
         "status": "rejected"
       },
-      "no_terminal": {
-        "action": "note_gate_without_terminal",
-        "description": "The gate's terminal did not start: say why, give no verdict",
+      "unseen": {
+        "action": "note_gate_unseen",
+        "description": "Nobody saw the program: say why, give no verdict",
         "context": {
           "required": [
-            "no_terminal"
+            "unseen"
           ],
           "optional": []
         },
@@ -21291,11 +21339,47 @@
           "gate_failure_reason"
         ],
         "terminal": true,
-        "status": "blocked"
+        "status": "unconfirmed"
       },
-      "pass_empty": {
+      "release_unseen": {
+        "action": "end_inference_session",
+        "description": "Release the session of a tester who did not get to the end",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "unseen"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false
+      },
+      "no_files": {
         "action": "noop",
-        "description": "No files to check or could not plan checks",
+        "description": "The workspace holds no file to check",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
+      },
+      "no_verdict": {
+        "action": "noop",
+        "description": "The turn that gives the verdict brought no answer",
         "context": {
           "required": [],
           "optional": []
@@ -22864,18 +22948,14 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.env_saved == true",
-              "transition": "done"
-            },
-            {
               "condition": "true",
               "transition": "done"
             }
           ]
         },
         "on_failed": {
-          "to": "done",
-          "because": "the flow ends as if the commands had been stored, and the caller finds none"
+          "to": "failed",
+          "because": "no command was stored, and the caller is told why"
         },
         "publishes": [],
         "terminal": false
@@ -28533,7 +28613,7 @@
               "transition": "mark_quality_verified"
             },
             {
-              "condition": "result.status == 'blocked'",
+              "condition": "result.status == 'unconfirmed'",
               "transition": "quality_blocked"
             },
             {
@@ -28543,12 +28623,13 @@
           ]
         },
         "on_failed": {
-          "to": "harvest_quality_findings",
-          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+          "to": "quality_blocked",
+          "because": "a gate that broke says nothing of the program: no goal is filed, and the mission waits with the cause",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
-          "quality_results": "the gate had no terminal to run in",
+          "quality_results": "the gate had nothing to judge",
           "gate_failure_reason": "the gate passed, or its findings say it"
         },
         "terminal": false,
@@ -28587,10 +28668,12 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "gate_failure_reason"
+            "mission"
           ],
-          "optional": []
+          "optional": [
+            "failure",
+            "gate_failure_reason"
+          ]
         },
         "params": {
           "gate": "quality_gate"
@@ -28685,12 +28768,12 @@
           "cause": "failure"
         },
         "publishes": [
-          "polish_findings",
-          "experience_summary",
-          "triaged_findings",
           "triage_failure"
         ],
         "may_publish": {
+          "polish_findings": "the consumer's session broke, so nobody was asked",
+          "experience_summary": "the consumer's session broke, so nobody was asked",
+          "triaged_findings": "the consumer's session broke, so nobody was asked",
           "terminal_output": "no consumer used the product"
         },
         "terminal": false,
@@ -31063,7 +31146,7 @@
               "transition": "mark_quality_verified"
             },
             {
-              "condition": "result.status == 'blocked'",
+              "condition": "result.status == 'unconfirmed'",
               "transition": "quality_blocked"
             },
             {
@@ -31073,12 +31156,13 @@
           ]
         },
         "on_failed": {
-          "to": "harvest_quality_findings",
-          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+          "to": "quality_blocked",
+          "because": "a gate that broke says nothing of the program: no goal is filed, and the mission waits with the cause",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
-          "quality_results": "the gate had no terminal to run in",
+          "quality_results": "the gate had nothing to judge",
           "gate_failure_reason": "the gate passed, or its findings say it"
         },
         "terminal": false,
@@ -31117,10 +31201,12 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "gate_failure_reason"
+            "mission"
           ],
-          "optional": []
+          "optional": [
+            "failure",
+            "gate_failure_reason"
+          ]
         },
         "params": {
           "gate": "quality_gate"
@@ -31215,12 +31301,12 @@
           "cause": "failure"
         },
         "publishes": [
-          "polish_findings",
-          "experience_summary",
-          "triaged_findings",
           "triage_failure"
         ],
         "may_publish": {
+          "polish_findings": "the consumer's session broke, so nobody was asked",
+          "experience_summary": "the consumer's session broke, so nobody was asked",
+          "triaged_findings": "the consumer's session broke, so nobody was asked",
           "terminal_output": "no consumer used the product"
         },
         "terminal": false,
@@ -33593,7 +33679,7 @@
               "transition": "mark_quality_verified"
             },
             {
-              "condition": "result.status == 'blocked'",
+              "condition": "result.status == 'unconfirmed'",
               "transition": "quality_blocked"
             },
             {
@@ -33603,12 +33689,13 @@
           ]
         },
         "on_failed": {
-          "to": "harvest_quality_findings",
-          "because": "a gate that broke is filed as a gate that failed, as a goal to repair"
+          "to": "quality_blocked",
+          "because": "a gate that broke says nothing of the program: no goal is filed, and the mission waits with the cause",
+          "cause": "failure"
         },
         "publishes": [],
         "may_publish": {
-          "quality_results": "the gate had no terminal to run in",
+          "quality_results": "the gate had nothing to judge",
           "gate_failure_reason": "the gate passed, or its findings say it"
         },
         "terminal": false,
@@ -33647,10 +33734,12 @@
         "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
         "context": {
           "required": [
-            "mission",
-            "gate_failure_reason"
+            "mission"
           ],
-          "optional": []
+          "optional": [
+            "failure",
+            "gate_failure_reason"
+          ]
         },
         "params": {
           "gate": "quality_gate"
@@ -33745,12 +33834,12 @@
           "cause": "failure"
         },
         "publishes": [
-          "polish_findings",
-          "experience_summary",
-          "triaged_findings",
           "triage_failure"
         ],
         "may_publish": {
+          "polish_findings": "the consumer's session broke, so nobody was asked",
+          "experience_summary": "the consumer's session broke, so nobody was asked",
+          "triaged_findings": "the consumer's session broke, so nobody was asked",
           "terminal_output": "no consumer used the product"
         },
         "terminal": false,
@@ -41287,20 +41376,33 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.mission == None",
+              "transition": "no_mission"
+            },
+            {
               "condition": "true",
               "transition": "coverage_check"
             }
           ]
-        },
-        "on_failed": {
-          "to": "coverage_check",
-          "because": "without a mission the next step stops the gate"
         },
         "publishes": [
           "mission",
           "events"
         ],
         "terminal": false
+      },
+      "no_mission": {
+        "action": "stop_without_mission",
+        "description": "No mission in persistence: stop, naming the cause",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "terminal": true,
+        "status": "failed"
       },
       "coverage_check": {
         "action": "check_aspect_coverage",
