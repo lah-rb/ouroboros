@@ -7,7 +7,7 @@ run it again.
 
 **Where things stand (2026-12-31, evening, `4ddeeedd`).** The stack this plan builds on holds r107, the defect repairs of
 `r108-fixes`, the goal admission step, the deletion of the dead fields (`DEAD_FIELDS.md`) and the repaired dry run. S0 is
-done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`); S1c is next. Section 1 keeps the numbers measured before S0, which the plan was priced
+done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`), and S1c on top of that (branch `s1c-smoke`); S2 is next. Section 1 keeps the numbers measured before S0, which the plan was priced
 on; sections 2.10, 5 and 6 say what r107 changed. The same tools since:
 
 | | `759c0e76` | r107, `a46a99f1` | `4ddeeedd` |
@@ -552,7 +552,9 @@ the 281 that nothing has run, 99 are in three controllers that share one body wi
 - One smoke run for each way out of a step: every menu option and every rule, with a reply made to take it.
 - Smoke fails when a sub-flow fails without a rule for it. Today four failures pass.
 
-I expect this to bring smoke to most steps outside the drains, but have not measured it.
+*Done (S1c, `agent/smoke/`).* Smoke runs all 282 units (156 before), 770 of 777 steps (304 before) and 1,031 of the 1,143
+ways out of them, in 27 seconds (2 before). The states are made by code, not stored files, so a change of the mission
+record cannot leave them behind.
 
 ## 4. How a served mission stays safe
 
@@ -611,26 +613,27 @@ got to the step does not matter. Only S6 needs a mission driven from its first s
 A mission's history keeps its whole workspace at every step. A state can be copied into a new directory and the real
 controller run from there for a fixed time; the guidance replay does this for single play tests, and restored 214 of 215
 with the very directive that had been sent. A fresh start and four stored ones reach the whole ladder. Of the 404 steps
-a `code_core` mission can run, the stages S1a to S6 change 305; this is how many the stored Qwen run reached:
+a `code_core` mission can run, the stages S1a to S6 change 302 (with S1a's and S1b's own lists in place of the dry run's); this is how many the stored
+Qwen run reached:
 
-| what is run | minutes | of the 305 (higher is better) | S1b | S2 | S3b | S5 | S6 |
+| what is run | minutes | of the 302 (higher is better) | S1b | S2 | S3b | S5 | S6 |
 |---|---|---|---|---|---|---|---|
-| from nothing, ceiling `functional`, as planned | 150 | 119 | 101 of 260 | 11 of 33 | 54 of 127 | 56 of 133 | 27 of 63 |
-| from nothing to an hour past the first gate | 330 | 150 | 128 | 15 | 68 | 73 | 37 |
-| from nothing to an hour past the first polish round | 456 | 186 | 160 | 18 | 80 | 85 | 40 |
-| **the segments: four of 45 minutes, one of 20** | **200** | **178** | 154 | 17 | 76 | 81 | 36 |
-| every arm ever stored, together | | 240 | 204 | 30 | 99 | 104 | 47 |
+| from nothing, ceiling `functional`, as planned | 150 | 115 | 84 of 234 | 11 of 33 | 54 of 127 | 56 of 133 | 27 of 63 |
+| from nothing to an hour past the first gate | 330 | 145 | 108 | 15 | 68 | 73 | 37 |
+| from nothing to an hour past the first polish round | 456 | 179 | 136 | 18 | 80 | 85 | 40 |
+| **the segments: four of 45 minutes, one of 20** | **200** | **171** | 130 | 17 | 76 | 80 | 35 |
+| every arm ever stored, together | | 228 | 172 | 29 | 98 | 103 | 47 |
+| smoke, without a model (S1c) | 0.5 | 300 | 232 | 33 | 127 | 132 | 62 |
 
 *The segments:* a fresh mission (design, build, set-up, first tests); before the first diagnosis (repairs); before the
 first gate (gate, harvest, quality sweep); before the first polish round (consumer, triage, replan); before the first
 escalation. They miss 8 steps of the full 456 minutes, 7 of them the survey.
 
-*How firm.* Which steps S1a and S1b change is from the dry run on r107, the rest from today's flows. (Since then
-each stage wrote down its own in `dev/seam_checks/changed.json`; S1b changed 234 steps, not 260.) The counts are of
-what one run did in those minutes; another run takes other branches. In that run nine windows of 45 minutes around a
-gate reached 92 to 124 of the 305 steps, and eight around a polish round 78 to 121. So I expect a check to come within a
-quarter of the table. For gpt-oss-120b no step list is stored. 65 of the 305 steps have never been run by any arm: S1c
-has to give them a fixture, no served check will.
+*How firm.* Which steps S1a and S1b changed is from the stages themselves, the rest from the flows
+(`dev/seam_checks/changed.json`). The counts are of what one run did in those minutes; another run takes other branches. In that run nine windows of 45 minutes around a
+gate reached 92 to 124 of the steps (305 then), and eight around a polish round 78 to 121. So I expect a check to come within a
+quarter of the table. For gpt-oss-120b no step list is stored. 74 of the 302 steps have never been run by any arm;
+smoke runs 72 of them since S1c. The two left are `file_ops`'s report of a patch that bailed.
 
 *What it needs:* a small tool, 2 to 3 agent-hours, most of it there in the guidance replay: restore, replace the old
 path, start with a wall clock, and compare the steps and errors with the last check's. *The states:* copies of the
@@ -754,7 +757,9 @@ required key may be missing on a path where something failed earlier, where its 
 those (`python -m dev.flow_contract tables` counts them). `dev/output_contract` is deleted.
 Exit: no `required` key without a proof, no `optional` one on every path or none. Removes: the ad hoc failure spellings.
 
-**S1c. Smoke reaches further.** Section 3. Exit: no unit without a run; smoke fails on an unannounced failure.
+**S1c. Smoke reaches further.** Done (section 3): `ouroboros.py smoke` fails on a unit without a run, on an exception
+that no step states, and on a failure that no rule takes. `agent/smoke/known.py` holds the 47 that pass for now: 2 such
+exceptions, and the 45 steps S2 gives a rule, each with the step its failure goes to today.
 
 **S2. Typed endings.** `ends`, `Failure`, per-ending returns. First every catch-all caller gets an `on_failed` to the
 target it has now, so the merge changes no route; then each is reviewed.
@@ -925,7 +930,6 @@ The first three are part of r107.
 
 - Which of the 417 absent outputs happen after a failure in served missions: the traces hold keys, not failures.
 - The whole suite under the recorder. The README has the command; it needs a quiet window.
-- How far S1c raises smoke's reach.
 - How long both models take once a request's effort is followed, and how far gpt-oss-120b gets beyond two hours.
 - Tools that edit `mission.json` directly, and writes nothing has run: 59 of the 222 pairs of unit and written field
   were not seen to change.

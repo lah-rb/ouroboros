@@ -152,8 +152,8 @@ values always win. See `agent/loader.py` for merge logic.
 live verification via `mission create --mission_config <config>` (configs in `missions/`).
 
 Live verification is the only real test for feature work touching flows, actions, or
-prompts — smoke tests load flows and begin execution without inference, which catches
-structural regressions but not semantic ones.
+prompts — the smoke runs every flow on made-up answers, which catches a broken route
+or contract but not a wrong decision.
 
 ---
 
