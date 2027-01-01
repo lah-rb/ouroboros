@@ -535,3 +535,78 @@ through its own identity checks on a tiny random model of this architecture, on 
   last turns, 100 to 10, 25,298 and 58,598.
 - **Its limit:** every stored history was WRITTEN at the top level. The drops are real cases; in a raise the old, brief level is only in the head and not in the earlier answers, so a splice is flattered there.
   Brief histories come with the first missions served by request.
+
+## 10. How far back the recurrent layers reach: a price from the model file (2026-12-31)
+
+The operator: "Thinking about the hybrid arcitectures, is it possible to estimate the gate decay from the info provided in the gguf headers? If so, we can probably calculate the
+expected reach back. We might be able to go shorter, but this might work to price the max."
+
+**Yes as a prior, and not from the header alone:** the keys give the geometry, and two small unquantized tensors in each recurrent block give the decay. `recurrent_reach.py prior MODEL.gguf`
+reads them and loads no model.
+
+### The recurrence, as llama.cpp computes it (tree `plain-b13358` @ `4f72ceabe`)
+
+- Each token: `S <- exp(g) S`, then `S <- S + beta k (v - S'k)'` with `k` of length one (`ggml/src/ggml-cpu/ops.cpp:11509-11534`).
+- **Qwen** (arch qwen35; qwen3next and Flash-Next's qwen4exp the same): `g = ssm_a * softplus(alpha.x + ssm_dt.bias)`, one gate a head (`src/models/qwen35.cpp:424-428`). `ssm_a` is stored as
+  `-exp(A_log)` (`conversion/qwen.py:477-478`). `x` is the block's input behind its RMS norm (`qwen35.cpp:179`).
+- **Kimi K3.1** is Kimi Delta Attention: the same recurrence with another gate, `g = -5 * sigmoid(-ssm_a * (F_b F_a x + ssm_dt.bias))`, and one for each of the 128 key dimensions of each of 96 heads
+  (`src/models/kimi-k31.cpp:443-462`; the -5 is the header's `kda.gate_lower_bound`; `conversion/kimi_k3.py:288-295`).
+- Checked by number too: on a tiny random qwen35, the first block's gate worked by hand from the file equals what the graph computed (`test_recurrent_reach.py`).
+
+With the input's term at zero a gate has a time constant of `-1/g` tokens, and under 1 % of what it held is left after 4.6 of them.
+
+### Qwen 3.8 27B (UD-IQ4_XS): 2,304 gates in 48 blocks, read at 1,200 tokens a second
+
+Time constants, tokens: median 37, 90 % 1,457, 99 % 3,713, longest 26,159 (blocks 1, 0 and 33 have one over 10,000). "Drawn" is the same with the input's term given the size it has for an input in no
+particular direction, averaging nothing (median 21, 90 % 552, 99 % 1,480, longest 10,894).
+
+| tail of N | read in | state older than the tail, mean | gates that still hold 1 % of it | the same two, drawn |
+|---|---|---|---|---|
+| 512 | 0.4 s | 17.1 % | 38.4 % | 8.5 % / 30.0 % |
+| 2,048 | 1.7 s | 5.5 % | 23.7 % | 1.3 % / 12.6 % |
+| 8,192 | 6.8 s | 0.5 % | 7.0 % | 0.06 % / 0.5 % |
+| 16,384 | 13.7 s | 0.1 % | 1.1 % | 0.02 % / 0.1 % |
+| **6,713** (drawn 2,544) | 5.6 s (2.1) | 0.8 % | 10 % | |
+| **17,104** (drawn 6,818) | **14.3 s** (5.7) | 0.09 % | 1 % | |
+| 120,466 (drawn 50,169) | 100 s (42) | 0 | none | |
+
+**So the maximum worth trying is about 17,000 tokens, 14 s**, against 21 s for the whole history at the median session and 70 at one in ten. All gates is no target: it is longer than nine sessions in ten.
+The canary's arms (512 to 16,384) span the curve.
+
+### Kimi K3.1 Pro (mix-d): 847,872 gates in 69 of 93 blocks, read at 30 tokens a second
+
+Time constants: median 43, 90 % 1,178, 99 % 20,351; some never forget (block 0 above all). The input's term is small here and "drawn" changes little.
+
+| tail of N | read in | state older than the tail, mean | gates that still hold 1 % of it |
+|---|---|---|---|
+| 128 | 4 s | 27.9 % | 57.3 % |
+| 512 | 17 s | 14.1 % | 34.8 % |
+| 2,048 | 68 s | 6.0 % | 18.0 % |
+| 8,192 | 273 s | 2.1 % | 7.6 % |
+| 5,426 | 181 s | 2.9 % | 10 % |
+| 93,778 | 52 min | 0.3 % | 1 % |
+
+Half the gates are as quick as Qwen's; the slow tenth is far slower, and a tail never reaches the last of it by decay. That agrees in direction with the Kimi screen, where a tail of 2,048 took the level and still stood farther
+from a reread than the splice did; the splice keeps those slow gates' content.
+
+**Flash-Next** (qwen4exp) carries the same tensors and the same formula (`src/models/qwen4exp.cpp:1410-1414`). Its file is on the Mac, so it was not read here. **Inkling 2 Mini** has no decay gate: a short convolution.
+
+### What the prior leaves out, and which way each errs
+
+| left out | its size | the true reach is |
+|---|---|---|
+| the input's own term in the gate | The file bounds it at 93 (median gate, \|alpha x norm\| times the root of the width) against a bias of -3.2, which bounds nothing. An input in no particular direction gives 1.3, the "drawn" figures. Its real mean needs activations. | on the delta rule shorter, if it averages nothing (softplus is convex); either way, if it does not |
+| the erasure along each token's own key (`beta`) | not in the file | shorter |
+| the blocks below | In the tail a block's input comes from blocks whose state is still wrong, so a quick gate is fed wrong values until the slow ones below it settle. Block 0 and 1 hold two of the three slowest. | longer |
+| the attention layers' rows from before the tail, 16 of 64 layers (Kimi 24 of 93) | They stay the old head's for good, whatever N. | not priced by any gate |
+| what a lost share costs | A slow gate may hold what matters most, or nothing. | unknown: recall and the judged answers say |
+
+### The measurements that replace it
+
+1. **The state itself:** `splice_parts.py reach` builds each state and sets its recurrent matrices beside the exact reread's, a distance for each block and head. Reading only, no generation. In the first recurrent block the input is the
+   same in both, so there it is the gates and the erasure alone. For the five stored cases, N of 0 to 32,768: about 20 minutes.
+2. **The decay really applied:** `gate_reader.cpp` reads the gates and `beta` off the graph along a whole stored session, in one pass, and `recurrent_reach.py gates` multiplies them up over the last N tokens and sets them beside the prior.
+   The five sessions are 276,000 tokens: 4 minutes at the config's read speed, and slower by what the callback costs, which is not measured.
+
+Neither needs a change in the llama.cpp tree: the state comes through the PARTIAL sequence state, the gate is a named tensor. Both passed on tiny models on the CPU; neither has run on the 27B. The gate reader takes a model that
+fits the cards, so not Kimi as it is streamed.
