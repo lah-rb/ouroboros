@@ -733,8 +733,8 @@ async def action_run_validation_checks(
         # opposite verdicts on the same evidence: none.
         #
         # Measured cost — the 2026-08-11 quality gate, which then had a model
-        # plan its checks. It proposed py_compile and pytest; the strategy did not parse into checks; this
-        # branch returned an empty PASS; and summarize, reading an empty
+        # plan its checks. It proposed py_compile and pytest; the strategy did
+        # not parse into checks; this branch returned an empty PASS; and summarize, reading an empty
         # validation_results, reasoned verbatim "No validation results given
         # ... Not exercised but implemented? Assume exists. So pass." gate_pass
         # then fired on an artifact whose own suite was 4/12 RED, whose win

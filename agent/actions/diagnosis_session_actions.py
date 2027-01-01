@@ -1369,8 +1369,8 @@ async def _refute_target_symbol(
     2027-01-01). A verdict that edits no file (retest, project_ops) names one
     as evidence and is not asked.
 
-    Of a symbol it refutes only what the file itself can state: the name is not among its
-    definitions AND appears nowhere in its text. A name the file mentions
+    Of a symbol it refutes only what the file itself can state: the name is
+    not among its definitions AND appears nowhere in its text. A name the file mentions
     without defining — a method it calls that does not exist, an instance
     attribute — is a legitimate thing to fix and is left alone, as is a
     symbol a resolved trace showed, a target that is not a plain name, and a

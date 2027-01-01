@@ -25,9 +25,9 @@ ever before, but it has no concrete shape yet. Just a few pontial shapes tucked 
 YAGNI violation today." So no stage builds a comparison with the last accepted flows, a list of widenings or a closed
 set of contract files, and S5 does not wait. The question comes back when a local model editing flows has a shape.
 
-`FIELD_RULINGS.md` has a ruling for every shared field, before S3, and since 2026-12-31 every one has his answer. Open:
-what to do with test guidance (`GOAL_MARKS.md`; a replay that withholds it is waiting to run), and the ruling of two
-fields S3 found a second writer of, `environment_verified` and `tests_verified`. Proposed for both: once set, they stay.
+`FIELD_RULINGS.md` has a ruling for every shared field, before S3, and since 2026-12-31 every one has his answer. Test
+guidance is dropped since 2027-01-01, on what the replay showed (`dev/guidance_replay/`). Open: the ruling of two fields S3
+found a second writer of, `environment_verified` and `tests_verified`. Proposed for both: once set, they stay.
 
 **What clears a counter: answered (2026-12-31).** He had asked whether trigger spots calling something like
 `clear(id, trigger, why)` would be over-abstracting. The advice: each counter declares what clears it; the operation

@@ -27,7 +27,7 @@ names, which loading ignores.
 | `check_findings[]`, all fields | kept: alive |
 | `notes[].id` | kept: **alive, this audit was wrong about it** (section E) |
 | `regression_check_failed`, `search_findings_source`, `last_completed_at` | kept until their replacements are built |
-| `reports[].test_guidance` | kept, waiting for the guidance work: "note it, if it looks useful as that work is implemented keep it otherwise drop it" |
+| `reports[].test_guidance` | deleted with the goal's own field and all that read it (2027-01-01): "Consider deletion approved" |
 | the mission's `schema_version` | kept: a check at load will read it |
 | `principles` | kept, and not yet wired to any prompt (his words below) |
 | `config.effects_profile` | kept; repaired elsewhere (below) |
@@ -352,8 +352,7 @@ goal.test_guidance."
 
 **Kind: rot** in the sense of no reader ever; by intent, a record for people. The goal's field does not cover that:
 each diagnosis overwrites it, so the report in the archive is the only field that says what guidance each round gave.
-What to do with test guidance is still open (`GOAL_MARKS.md`); this field should wait for that. **Deleting it
-touches** the writer, the declaration and the comment.
+It went on 2027-01-01 with the goal's field, when he dropped test guidance.
 
 ### `pending_warnings[].timestamp`: DEAD, rot
 

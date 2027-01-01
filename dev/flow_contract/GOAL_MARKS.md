@@ -5,7 +5,8 @@ we are rethinking the schema more coheasively I think these should be audited." 
 
 **Ruled, 2026-12-31: "agreed".** The three marks become the two records `completed` and `reopened`, and the status
 follows from them. Nothing is built yet. How saved missions are treated is ruled as well (below), and how a counter is
-cleared. Open: what to do with test guidance; the last section says what the stored runs show about it.
+cleared. Test guidance (reader 5) is gone since 2027-01-01: "Consider deletion approved", after a replay that withheld
+it (`dev/guidance_replay/`). What is said of it below is the record of why.
 
 **Where the numbers come from.** The logs of the five runs in which the regression sweep did anything (GLM-5.3-Flash
 once, muse three times, Qwen 3.8 with its open polish run), replayed goal by goal: 194 reopenings by the sweep, 169
@@ -129,7 +130,7 @@ for it, and notes are archived. And "complete" stops hiding three different thin
 **What cannot be derived today**, so the two records are needed: the reports are gone after a reopening, and a check in
 `acceptance_checks` keeps its command, never its last result.
 
-**Still his to decide:** the guidance (reader 5). Two sections below are about it.
+**The guidance (reader 5)** is dropped (2027-01-01). Two sections below are about it.
 
 ## The goal's other marks
 
