@@ -48,7 +48,11 @@ def test_the_rendered_prompt_carries_the_programs_name_and_save_path(
     prompt = real_turn_renderer.render(
         _plan_setup().turn,
         namespaces={
-            "input": {"setup_focus": ""},
+            "input": {
+                "setup_focus": "",
+                "working_directory": "/w",
+                "flow_directive": "",
+            },
             "context": {
                 "project_listing": listing,
                 "setup_brief": "Run: python main.py",
@@ -69,7 +73,11 @@ def test_markdown_files_get_the_four_backtick_fence(real_turn_renderer):
     prompt = real_turn_renderer.render(
         _plan_setup().turn,
         namespaces={
-            "input": {"setup_focus": ""},
+            "input": {
+                "setup_focus": "",
+                "working_directory": "/w",
+                "flow_directive": "",
+            },
             "context": {"project_listing": "- main.py", "setup_brief": "Project: x"},
             "meta": {},
         },

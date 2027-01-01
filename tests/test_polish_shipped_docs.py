@@ -20,6 +20,7 @@ import pytest
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from tests._admission_script import then_admitted
+from tests.conftest import blanks
 
 # The arm's README, as it shipped (the workspace's README.md, unchanged since
 # 2026-12-20 23:29).
@@ -97,7 +98,7 @@ def _render(step_name: str, accumulator: dict, inputs: dict | None = None) -> st
     flow = load_compiled_flow("polish_gate")
     step = flow.steps[step_name]
     si = _build_step_input(step, step_name, flow, accumulator, inputs or {})
-    namespaces = {"input": dict(inputs or {}), "context": dict(si.context), "meta": {}}
+    namespaces = blanks(input=inputs or {}, context=si.context)
     namespaces["context"].update(run_pre_compute(step.pre_compute, namespaces))
     return PromptRenderer(str(REPO_ROOT / "prompts")).render(
         step.prompt_template.template, namespaces

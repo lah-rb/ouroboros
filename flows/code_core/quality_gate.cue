@@ -53,9 +53,8 @@ quality_gate: #FlowDefinition & {
 
 
 	input: {
-		required: ["working_directory", "mission_id"]
+		required: ["working_directory", "mission_id", "mission_objective"]
 		optional: [
-			"mission_objective",
 			"architecture_run_command",   // interactive launch (probes, UX charter)
 			"architecture_smoke_command", // non-interactive startup check
 			"architecture",

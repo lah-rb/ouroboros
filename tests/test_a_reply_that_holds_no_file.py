@@ -108,6 +108,7 @@ def _run(flow: str, reply: str, path: str, content: str, **inputs):
                     "change_spec": "c",
                     "mode": "fix",
                     "working_directory": ".",
+                    "validation_errors": "",
                     "file_path": path,
                     "target_file_path": path,
                     "file_content": content,

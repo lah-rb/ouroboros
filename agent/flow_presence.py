@@ -453,6 +453,19 @@ class Presence:
         required = (self.flows[flow].get("input") or {}).get("required") or []
         return {*required, *(v for v, spec in views.items() if spec["required"])}
 
+    def placeholders(self, flow: str, name: str) -> tuple[set[str], set[str]]:
+        """What a prompt of the step can show, as (references proved on every
+        path on which nothing failed, those proved on all of them)."""
+        step, reach = self.flows[flow]["steps"][name], self.flow(flow)
+        held = reach.any.get(name) or Reach(set(), set())
+        made = {item["output_key"] for item in step.get("pre_compute") or []}
+        given = {f"input.{key}" for key in self._given(flow)}
+
+        def shown(sure: set[str]) -> set[str]:
+            return given | {f"context.{key}" for key in sure | made}
+
+        return shown(reach.clean.get(name, held).sure), shown(held.sure)
+
     def lost_returns(self, flow: str) -> Iterator[tuple[str, str]]:
         """(end, field) for every required return an end of the flow lacks."""
         returns = self.flows[flow].get("returns") or {}

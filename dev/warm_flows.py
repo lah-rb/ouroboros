@@ -43,11 +43,8 @@ class _Blank(dict):
     """Render namespace that yields '' for any missing key (the dynamic vars
     don't matter — we only need the invariant static prefix)."""
 
-    def __missing__(self, key):  # dict access: ns["context"]["task_spec"]
-        return ""
-
-    def __getattr__(self, key):  # attribute access: context.task_spec
-        return self.get(key, "")
+    def get(self, key, default=None):
+        return super().get(key, "")
 
 
 def _enumerate_cached_steps(compiled: dict):

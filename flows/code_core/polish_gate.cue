@@ -63,8 +63,8 @@ polish_gate: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["working_directory", "mission_id"]
-		optional: ["architecture_run_command", "architecture", "mission_goals"]
+		required: ["working_directory", "mission_id", "architecture_run_command"]
+		optional: ["architecture", "mission_goals"]
 	}
 
 	defaults: config: temperature: "t*0.5"

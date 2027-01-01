@@ -296,7 +296,8 @@ interact: #FlowDefinition & {
 				sections: [
 					{type: "role", template:          "personas/charter_author", required: true},
 					{type: "problem", template:       "interact/test_objective_bounded", required: true},
-					{type: "context_files", template: "interact/project_and_code_structure", required: true},
+					{type: "context_files", template: "interact/project_and_code_structure", required: true
+						may_lack: "context.repo_map_formatted": "the workspace is empty"},
 					// interaction_brief is domain knowledge (launch hints,
 					// world data, command vocab) — stretches `dependencies`
 					// slightly per Site #8's decision; reopens if a second
@@ -350,7 +351,8 @@ interact: #FlowDefinition & {
 				sections: [
 					{type: "role", template:          "personas/charter_author", required: true},
 					{type: "problem", template:       "interact/test_objective_bounded", required: true},
-					{type: "context_files", template: "interact/project_and_code_structure", required: true},
+					{type: "context_files", template: "interact/project_and_code_structure", required: true
+						may_lack: "context.repo_map_formatted": "the workspace is empty"},
 					{type: "dependencies", ref:       {$ref: "context.interaction_brief"}, required: true},
 					{type: "evidence",
 						ref:   {$ref: "context.world_pulls_block"},

@@ -19,7 +19,7 @@ import yaml
 
 from agent.actions import charters as ch
 from agent.loader import REF_PATTERN, PromptRenderer
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, blanks
 
 PROMPTS = REPO_ROOT / "prompts"
 TEMPLATES = ("curator/review_paper", "curator/review_data", "curator/pack_data")
@@ -30,7 +30,7 @@ def _sections(template: str) -> list[dict]:
 
 
 def _render(template: str, context: dict) -> str:
-    ns = {"input": {}, "context": context, "meta": {}}
+    ns = blanks(context=context)
     return PromptRenderer(PROMPTS).render(template, ns)
 
 

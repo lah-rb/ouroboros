@@ -154,6 +154,12 @@ package ouroboros
 	required?:     true
 	absent_means?: string & !=""
 
+	// The placeholders of its text that may have no value, by their path
+	// ("context.k", "input.k"), each with what that means, in the words of
+	// absent_means. They render as nothing. Any other placeholder without a
+	// value fails the step; an empty text is a value.
+	may_lack?: {[=~"^(context|input)\\."]: string & !=""}
+
 	// "tail": fit this section to the serving model's window at render
 	// time — the runtime measures the rest of the prompt, reserves the
 	// output, keeps the most recent part of this content that fits, and
@@ -166,6 +172,7 @@ package ouroboros
 		ref?:      _|_
 		template?: _|_
 		literal?:  _|_
+		may_lack?: _|_
 		fit?:      _|_
 	}
 

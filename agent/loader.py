@@ -22,13 +22,13 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Container
 
 import yaml
 from pydantic import ValidationError
 
 from agent import paths
-from agent.errors import FlowRuntimeError, MissingReturnError
+from agent.errors import FlowRuntimeError, MissingPlaceholderError, MissingReturnError
 from agent.models import FlowDefinition, is_flow
 
 # ── Loading compiled.json ───────────────────────────────────────────
@@ -123,14 +123,32 @@ def resolve_path(path: str, namespaces: dict[str, Any]) -> Any:
 REF_PATTERN = re.compile(r"\{((?:input|context|meta)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}")
 
 
-def substitute(text: str, namespaces: dict[str, Any]) -> str:
+def substitute(
+    text: str,
+    namespaces: dict[str, Any],
+    *,
+    section: str,
+    may_lack: Container[str] = (),
+) -> str:
     """Replace each ``{namespace.path}`` reference (REF_PATTERN) in ``text``
-    with the str() of its value, or "" when the path resolves to None. No
-    expressions, filters or calls."""
+    with the str() of its value. One that resolves to None renders as "" when
+    ``may_lack`` names it and raises MissingPlaceholderError, naming
+    ``section``, when it does not. No expressions, filters or calls."""
 
     def _replacer(match: re.Match) -> str:
-        value = resolve_path(match.group(1), namespaces)
-        return "" if value is None else str(value)
+        key = match.group(1)
+        value = resolve_path(key, namespaces)
+        if value is not None:
+            return str(value)
+        if key in may_lack:
+            return ""
+        meta = namespaces.get("meta") or {}
+        raise MissingPlaceholderError(
+            flow=str(meta.get("flow_name", "")),
+            step=str(meta.get("step_id", "")),
+            section=section,
+            key=key,
+        )
 
     return REF_PATTERN.sub(_replacer, text)
 
@@ -289,8 +307,11 @@ class PromptRenderer:
     list, rendered top to bottom and joined with blank lines. Each section:
 
       content    text; ``{input.X}``, ``{context.X}``, ``{meta.X}`` (dotted
-                 paths) are replaced by regex substitution, a missing value
-                 rendering as ""; other braces pass through
+                 paths) are replaced by regex substitution; other braces
+                 pass through
+      may_lack   the references in it that may have no value, each with what
+                 that means, and then render as ""; any other one without a
+                 value fails the render (MissingPlaceholderError)
       when       optional dotted path; the section renders only if it is truthy
       cache      ``true`` on the leading sections marks the static head that
                  render_with_cache_split returns separately
@@ -396,7 +417,12 @@ class PromptRenderer:
             condition_value = resolve_path(section["when"], namespaces)
             if not condition_value:
                 return None
-        return substitute(section.get("content", ""), namespaces)
+        return substitute(
+            section.get("content", ""),
+            namespaces,
+            section=f"{section.get('id', '')!r}",
+            may_lack=section.get("may_lack") or {},
+        )
 
 
 # ── Verbatim prompt text (for plain action code) ─────────────────────

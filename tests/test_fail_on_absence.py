@@ -30,7 +30,7 @@ from agent.loader import assemble_returns
 from agent.models import FlowDefinition, Section, TurnDefinition
 from agent.runtime import _fit_step_keys, _fit_tail_sections, execute_flow
 from agent.turn_renderer import TurnRenderer
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, blanks
 
 _GO = {"type": "instruction", "literal": "go", "required": True}
 
@@ -151,7 +151,8 @@ def test_a_required_template_that_renders_to_nothing_fails():
     """patch/change_spec is nothing but `{input.change_spec}`."""
     section = {"type": "problem", "template": "patch/change_spec", "required": True}
     with pytest.raises(MissingSectionError) as e:
-        _render(section)
+        turn = TurnDefinition.model_validate(_turn(section))
+        TurnRenderer(REPO_ROOT / "prompts").render(turn, blanks())
     assert e.value.key == "patch/change_spec"
 
 

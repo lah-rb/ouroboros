@@ -36,7 +36,7 @@ from agent.flow_lint import (
     step_transitions,
 )
 from agent.loader import FlowLoadError, PromptRenderer, load_compiled
-from tests.conftest import REPO_ROOT, load_compiled_flow
+from tests.conftest import REPO_ROOT, blanks, load_compiled_flow
 
 
 def _rule(target: str, condition: str = "true") -> dict:
@@ -353,7 +353,7 @@ def test_refine_queries_sees_the_query_history():
     assert step_input.context.get("prior_queries") == history
     rendered = PromptRenderer(REPO_ROOT / "prompts").render(
         step.prompt_template.template,
-        {"input": {}, "context": step_input.context, "meta": {}},
+        blanks(context=step_input.context),
     )
     assert history in rendered
 

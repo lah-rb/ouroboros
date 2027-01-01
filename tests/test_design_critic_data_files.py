@@ -21,7 +21,7 @@ from agent.persistence.models import (
     DataShapeContract,
     ModuleSpec,
 )
-from tests.conftest import REPO_ROOT, compiled_flow
+from tests.conftest import REPO_ROOT, blanks, compiled_flow
 
 STRUCTURE = "notebooks: list of {id, title}; notes: list of {id, notebook, text, tags}"
 DESIGN = {
@@ -67,7 +67,7 @@ def test_the_critic_is_shown_both_kinds_of_file(form):
     blueprint = _blueprint(source)
     static, dynamic = PromptRenderer(REPO_ROOT / "prompts").render_with_cache_split(
         "design_and_plan/critique_coherence",
-        {"context": {"blueprint_summary": blueprint}, "input": {}, "meta": {}},
+        blanks(context={"blueprint_summary": blueprint}),
     )
     assert blueprint in static + dynamic
 

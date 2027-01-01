@@ -73,6 +73,8 @@ def test_dynamic_title_substitutes_in_rendered_prompt(
                 "target_file_content": "class User: pass\n",
                 "file_excerpts": "### related.py\n...",
                 "architecture_spec": "## Architecture\nPattern.",
+                "requested_symbols_block": "",
+                "data_contract_block": "",
             },
             "meta": {},
         },

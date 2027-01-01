@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import compiled_flows
+from tests.conftest import blanks, compiled_flows
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = ROOT / "prompts"
@@ -50,7 +50,7 @@ def test_every_template_prompt_renders_and_splits_exactly(tid):
     from agent.loader import PromptRenderer
 
     renderer = PromptRenderer(PROMPTS)
-    namespaces = {"input": {}, "context": {}, "meta": {}}
+    namespaces = blanks()
     full = renderer.render(tid, namespaces)
     assert full.strip()
     static, dynamic = renderer.render_with_cache_split(tid, namespaces)

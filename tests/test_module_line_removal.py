@@ -168,7 +168,13 @@ def test_the_rewrite_is_shown_the_line():
             "change_spec": CHANGE,
             "module_directive": directive,
         },
-        "context": {"target_file_content": FEATURE},
+        "context": {
+            "target_file_content": FEATURE,
+            "file_excerpts": "",
+            "architecture_spec": "",
+            "requested_symbols_block": "",
+            "data_contract_block": "",
+        },
         "meta": {},
     }
     title = next(

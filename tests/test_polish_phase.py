@@ -17,6 +17,7 @@ from agent.flow_sets import FLOW_SETS, PHASE_RANKS, evaluate_phases
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from tests._admission_script import then_admitted
+from tests.conftest import blanks
 
 CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
@@ -728,11 +729,7 @@ def test_the_brief_writer_is_told_how_the_product_starts():
 
     text = PromptRenderer(str(REPO_ROOT / "prompts")).render(
         "polish_gate/write_brief",
-        {
-            "input": {"architecture_run_command": "python main.py --play"},
-            "context": {},
-            "meta": {},
-        },
+        blanks(input={"architecture_run_command": "python main.py --play"}),
     )
     assert "python main.py --play" in text
 

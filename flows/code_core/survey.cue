@@ -204,7 +204,8 @@ survey: #FlowDefinition & {
 				sections: [
 					{type: "role", template:          "personas/charter_author", required: true},
 					{type: "problem", template:       "interact/test_objective_bounded", required: true},
-					{type: "context_files", template: "interact/project_and_code_structure", required: true},
+					{type: "context_files", template: "interact/project_and_code_structure", required: true
+						may_lack: "context.repo_map_formatted": "the workspace is empty"},
 					{type: "target_entity",
 						ref:   {$ref: "context.survey_goal_list"},
 						title: "Goals to exercise",

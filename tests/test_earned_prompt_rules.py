@@ -73,7 +73,12 @@ from agent.projections import _recent_issues
 from agent.renderers import render_batch_blueprint, render_data_contracts
 from agent.runtime import _menu_rejection_note
 from agent.turn_renderer import TurnRenderer
-from tests.conftest import REPO_ROOT, load_compiled_flow, warn_if_earned_rule_gone
+from tests.conftest import (
+    REPO_ROOT,
+    blanks,
+    load_compiled_flow,
+    warn_if_earned_rule_gone,
+)
 
 pytestmark = [
     pytest.mark.filterwarnings("always::tests.conftest.EarnedPromptRuleWarning"),
@@ -126,7 +131,9 @@ class Turn:
             return None
         if turn is None:
             return None
-        return TurnRenderer(REPO_ROOT / "prompts").render(turn, self.namespaces)
+        return TurnRenderer(REPO_ROOT / "prompts").render(
+            turn, blanks(**self.namespaces)
+        )
 
 
 @dataclass(frozen=True)

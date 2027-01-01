@@ -1196,3 +1196,17 @@ def warn_if_earned_rule_gone(
             stacklevel=2,
         )
     return wrong
+
+
+class Blanks(dict):
+    """A prompt's namespace for a test of some of its text: every value not
+    given is an empty one."""
+
+    def get(self, key, default=None):
+        value = super().get(key)
+        return "" if value is None else value
+
+
+def blanks(**spaces) -> dict:
+    """Namespaces of a render, each with an empty value for what is not given."""
+    return {name: Blanks(spaces.get(name, {})) for name in ("input", "context", "meta")}

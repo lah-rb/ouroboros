@@ -2197,10 +2197,10 @@
         "action": "inference",
         "description": "Put the situation + question to the supervising boss model",
         "context": {
-          "required": [],
-          "optional": [
+          "required": [
             "escalation_choice_arg"
-          ]
+          ],
+          "optional": []
         },
         "params": {},
         "prompt_template": {
@@ -4256,10 +4256,10 @@
         "file_content",
         "symbol_table",
         "flow_directive",
-        "target_symbol"
+        "target_symbol",
+        "change_spec"
       ],
       "optional": [
-        "change_spec",
         "mode",
         "file_context",
         "working_directory",
@@ -4311,10 +4311,10 @@
             "symbol_table",
             "target_symbol",
             "flow_directive",
-            "current_symbol"
+            "current_symbol",
+            "change_spec"
           ],
           "optional": [
-            "change_spec",
             "file_context",
             "mode",
             "validation_errors"
@@ -9953,7 +9953,10 @@
             {
               "type": "context_files",
               "template": "interact/project_and_code_structure",
-              "required": true
+              "required": true,
+              "may_lack": {
+                "context.repo_map_formatted": "the workspace is empty"
+              }
             },
             {
               "type": "dependencies",
@@ -10048,7 +10051,10 @@
             {
               "type": "context_files",
               "template": "interact/project_and_code_structure",
-              "required": true
+              "required": true,
+              "may_lack": {
+                "context.repo_map_formatted": "the workspace is empty"
+              }
             },
             {
               "type": "dependencies",
@@ -13451,10 +13457,10 @@
     "input": {
       "required": [
         "working_directory",
-        "mission_id"
+        "mission_id",
+        "architecture_run_command"
       ],
       "optional": [
-        "architecture_run_command",
         "architecture",
         "mission_goals"
       ]
@@ -15061,10 +15067,10 @@
     "input": {
       "required": [
         "working_directory",
-        "mission_id"
+        "mission_id",
+        "mission_objective"
       ],
       "optional": [
-        "mission_objective",
         "architecture_run_command",
         "architecture_smoke_command",
         "architecture",
@@ -17109,11 +17115,11 @@
         "goal_id",
         "target_file_path",
         "flow_directive",
-        "working_directory"
+        "working_directory",
+        "validation_errors"
       ],
       "optional": [
         "file_context",
-        "validation_errors",
         "change_spec",
         "module_directive"
       ]
@@ -18093,7 +18099,10 @@
             {
               "type": "context_files",
               "template": "interact/project_and_code_structure",
-              "required": true
+              "required": true,
+              "may_lack": {
+                "context.repo_map_formatted": "the workspace is empty"
+              }
             },
             {
               "type": "target_entity",
@@ -30135,13 +30144,13 @@
     "input": {
       "required": [
         "aspect_name",
+        "aspect_description",
+        "have_count",
+        "coverage_target",
         "working_directory"
       ],
       "optional": [
-        "aspect_description",
         "seed_queries",
-        "coverage_target",
-        "have_count",
         "corpus_languages"
       ]
     },

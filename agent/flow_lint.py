@@ -13,7 +13,9 @@ ERROR:
   3. What is declared arrives: an output a return lacks, a required key a path
      does not deliver, an optional one every path or none does (ERROR, see
      check_presence); parallel branches that are missing, tail-call, or use
-     mission-mutating actions (ERROR / WARNING).
+     mission-mutating actions (ERROR / WARNING). A placeholder of a prompt that
+     may have no value and whose section does not say so (ERROR, see
+     check_placeholders).
   3a. Declared context: a pre_compute $ref to an undeclared context key
      (ERROR); a prompt_template context_key the step neither declares nor
      computes, so it renders empty (WARNING).
@@ -61,9 +63,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
 from pydantic import ValidationError
 
 from agent.flow_presence import calls_of, load_presence
+from agent.loader import REF_PATTERN
 from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
@@ -808,6 +812,84 @@ def check_presence(flows: dict) -> list[LintResult]:
                     f"required return '{field_name}' has no value on every path "
                     f"ending here, so the flow would fail at its end",
                 )
+            )
+    return found
+
+
+def _placeholder_sections(step_def: dict, prompts_dir: Path):
+    """(name, its placeholders, its may_lack) for every section of the step's
+    prompt. A placeholder the section's own ``when`` names is not among them:
+    without it the section is not there. Nor are those of a template picked at
+    run time (only the runtime sees them)."""
+    turn = step_def.get("turn") or {}
+    old = (step_def.get("prompt_template") or {}).get("template")
+    for section in turn.get("sections") or []:
+        text = f"{section.get('literal') or ''}{section.get('title') or ''}"
+        if isinstance(section.get("template"), str):
+            text += str(_prompt_file(prompts_dir, section["template"]).get("content"))
+        name = section_label(section.get("type", ""), section.get("title"))
+        yield name, set(REF_PATTERN.findall(text)), section.get("may_lack") or {}
+    for section in (
+        (_prompt_file(prompts_dir, old).get("sections") or []) if old else []
+    ):
+        refs = set(REF_PATTERN.findall(section.get("content") or ""))
+        name = f"{section.get('id', '')!r} of {old}"
+        yield name, refs - {section.get("when")}, section.get("may_lack") or {}
+
+
+def _prompt_file(prompts_dir: Path, template: str) -> dict:
+    """A prompt file, or {} without one (check_prompt_conventions reports it)."""
+    path = prompts_dir / f"{template}.yaml"
+    return (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
+
+
+def check_placeholders(flows: dict, prompts_dir: Path) -> list[LintResult]:
+    """Every placeholder of a step's prompt has a value on every path on which
+    nothing failed, or its section says in ``may_lack`` what its absence means:
+
+      placeholder_unproved    one that is neither (the render would fail)
+      may_lack_unneeded       a ``may_lack`` entry that names no placeholder of
+                              the section, states no reason, or is there on every
+                              path to every step that renders it
+    """
+    found: list[LintResult] = []
+    presence = load_presence(flows)
+    # A may_lack entry -> [a flow and step that render it, whether it is needed].
+    stated: dict[tuple, list] = {}
+    for flow_name, flow_def in presence.flows.items():
+        for step_name, step_def in flow_def["steps"].items():
+            clean, always = presence.placeholders(flow_name, step_name)
+            for name, refs, may_lack in _placeholder_sections(step_def, prompts_dir):
+                # The key a dotted path starts from is what a path can prove.
+                keys = {ref: ".".join(ref.split(".")[:2]) for ref in refs}
+                for ref in sorted(refs - set(may_lack)):
+                    if keys[ref] not in clean:
+                        found.append(
+                            LintResult(
+                                "ERROR",
+                                flow_name,
+                                step_name,
+                                "placeholder_unproved",
+                                f"{{{ref}}} in section {name} has no value on some "
+                                f"path: say in the section's may_lack what that "
+                                f"means, or see that it is always there",
+                            )
+                        )
+                # A prompt file is one text for every step that renders it.
+                owner = (flow_name, step_name) if step_def.get("turn") else None
+                for ref, reason in may_lack.items():
+                    at = stated.setdefault(
+                        (owner, name, ref), [flow_name, step_name, False]
+                    )
+                    at[2] |= ref in refs and keys[ref] not in always and bool(reason)
+    for (_, name, ref), (flow_name, step_name, needed) in stated.items():
+        if not needed:
+            message = (
+                f"may_lack of section {name} names '{ref}', which the section does "
+                f"not show or every path delivers, or gives no reason: drop it"
+            )
+            found.append(
+                LintResult("ERROR", flow_name, step_name, "may_lack_unneeded", message)
             )
     return found
 
@@ -1730,6 +1812,7 @@ def lint_flows(
 
     # Strategy 3: what is declared arrives
     results.extend(check_presence(flows))
+    results.extend(check_placeholders(flows, prompts))
     # Parallel-branch ownership contract (branch flows exist, end terminal,
     # avoid mission-mutating actions)
     results.extend(check_parallel_branches(flows))

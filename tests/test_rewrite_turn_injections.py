@@ -156,6 +156,8 @@ async def test_wrapper_turns_send_the_relative_temperature(step_name):
         effects,
         session_id,
         kind_instruction_template="patch/rewrite_function_instruction",
+        already_rewritten_block="",
+        call_graph_block="",
     ).model_copy(
         update={
             "turn": step.turn,

@@ -251,6 +251,10 @@ class Section(BaseModel):
     title: str | None = None
     required: Literal[True] | None = None
     absent_means: str | None = None
+    # The {context.x} / {input.x} placeholders of its text that may have no
+    # value, each with what that means; they render as "". Any other one
+    # without a value fails the step.
+    may_lack: dict[str, str] = Field(default_factory=dict)
     # "tail": the runtime fits this ref-sourced section to the serving
     # model's window before rendering — keeps the most recent part that fits
     # beside the rest of the prompt (measured) and the output reserve, and
@@ -262,6 +266,9 @@ class Section(BaseModel):
         fault = section_absence_fault(self.required, self.absent_means)
         if fault:
             raise ValueError(f"{self.label} {fault}")
+        for key, reason in self.may_lack.items():
+            if not reason.strip():
+                raise ValueError(f"{self.label} gives no reason in may_lack for {key}")
         return self
 
     @property

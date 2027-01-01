@@ -390,7 +390,7 @@ escalate: #FlowDefinition & {
 		do_consult: #StepDefinition & {
 			action:      "inference"
 			description: "Put the situation + question to the supervising boss model"
-			context: optional: ["escalation_choice_arg"]
+			context: required: ["escalation_choice_arg"]
 			prompt_template: {
 				template:     "escalate/boss_consult"
 				// A CONSULT: fold_consult folds the reply into the escalation session

@@ -153,6 +153,9 @@ SAMPLE_INPUTS: dict[str, object] = {
     "failure_evidence": "[FAIL] syntax: main.py\n  stderr: SyntaxError",
     "expected_outcome": "The validation checks pass for main.py.",
     "change_spec": "Write the tasks to todo.json as a JSON list.",
+    "validation_errors": "main.py:1: SyntaxError: invalid syntax",
+    "mission_objective": "Build a simple TODO app with Python",
+    "architecture_run_command": "python main.py",
     "file_context": {
         "target_file": "main.py",
         "objective": "Build a simple TODO app with Python",
@@ -162,6 +165,9 @@ SAMPLE_INPUTS: dict[str, object] = {
     "paper_keys": ["doi_10.1000_x.1"],
     "paper_key": "doi_10.1000_x.1",
     "aspect_name": "grain boundaries",
+    "aspect_description": "How grain boundaries carry current",
+    "have_count": 3,
+    "coverage_target": 10,
 }
 
 # Flows whose input shapes must fit together: patch edits a symbol the

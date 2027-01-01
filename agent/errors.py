@@ -197,6 +197,22 @@ class MissingSectionError(ContractError):
         )
 
 
+class MissingPlaceholderError(ContractError):
+    """A prompt's placeholder had no value, and its section does not name it in
+    ``may_lack`` (flows/shared/turn.cue #Section), so the model is not asked."""
+
+    def __init__(self, *, flow: str, step: str, section: str, key: str) -> None:
+        self.section = section
+        super().__init__(
+            f"Flow {flow!r}, step {step!r}: {{{key}}} in section {section} has no "
+            f"value (one that may be absent belongs in the section's may_lack, "
+            f"with what that means)",
+            flow=flow,
+            step=step,
+            key=key,
+        )
+
+
 class MissingReturnError(ContractError):
     """A flow ended without a return it declares as required
     (flows/shared/flow.cue #ReturnField)."""

@@ -30,7 +30,9 @@ menu_compound, and the envelopes of json_document and code (prose has
 none). Content comes from a ref, a template file, a literal, or a template
 named by a ref. A section with nothing to show fails the render when it is
 `required` (MissingSectionError) and is left out when it states
-`absent_means`; every section declares one of the two.
+`absent_means`; every section declares one of the two. A placeholder with no
+value fails the render too (MissingPlaceholderError), unless its section names
+it in `may_lack`.
 """
 
 from __future__ import annotations
@@ -189,7 +191,7 @@ class TurnRenderer:
         elif section.template is not None:
             content = self._render_template_section(section, namespaces)
         elif section.literal is not None:
-            content = substitute(section.literal, namespaces)
+            content = self._fill(section.literal, section, namespaces)
         else:
             raise TurnRenderError(
                 f"Content-bearing section {section.type!r} has no source "
@@ -200,7 +202,7 @@ class TurnRenderer:
             return None
 
         if section.title:
-            title = substitute(section.title, namespaces)
+            title = self._fill(section.title, section, namespaces)
             return f"## {title}\n{content}"
         return content
 
@@ -277,12 +279,14 @@ class TurnRenderer:
         else:
             template_id = template_spec
 
-        return self._render_template(str(template_id), namespaces)
+        template = self._load_template(str(template_id))
+        return self._fill(template.get("content", ""), section, namespaces)
 
-    def _render_template(self, template_id: str, namespaces: dict[str, Any]) -> str:
-        template = self._load_template(template_id)
-        content = template.get("content", "")
-        return substitute(content, namespaces)
+    @staticmethod
+    def _fill(text: str, section: Section, namespaces: dict[str, Any]) -> str:
+        return substitute(
+            text, namespaces, section=section.label, may_lack=section.may_lack
+        )
 
     def _load_template(self, template_id: str) -> dict:
         """Load a turn-format template file. Cached after first load."""

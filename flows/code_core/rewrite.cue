@@ -50,10 +50,9 @@ rewrite: #FlowDefinition & {
 
 
 	input: {
-		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "working_directory"]
+		required: ["mission_id", "goal_id", "target_file_path", "flow_directive", "working_directory", "validation_errors"]
 		optional: [
 			"file_context",
-			"validation_errors",
 			// The diagnosis's change for this file, when one was dispatched.
 			"change_spec",
 			// The module-level line this rewrite is for (file_ops: a line to

@@ -9,7 +9,7 @@ back to ('', full).
 from __future__ import annotations
 
 from agent.loader import PromptRenderer
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, blanks
 
 
 def _ns():
@@ -39,7 +39,7 @@ def test_template_without_cache_sections_yields_empty_static():
     # ordered too, this fails loudly — repoint to another uncached template.)
     r = PromptRenderer(REPO_ROOT / "prompts")
     static, dynamic = r.render_with_cache_split(
-        "ops/reground_completion_criteria", _ns()
+        "ops/reground_completion_criteria", blanks()
     )
     assert static == ""
-    assert dynamic == r.render("ops/reground_completion_criteria", _ns())
+    assert dynamic == r.render("ops/reground_completion_criteria", blanks())

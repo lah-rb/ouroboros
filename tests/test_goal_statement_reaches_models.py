@@ -49,7 +49,7 @@ from agent.persistence.models import (
     MissionState,
 )
 from agent.turn_renderer import TurnRenderer
-from tests.conftest import load_compiled_flow
+from tests.conftest import blanks, load_compiled_flow
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -184,17 +184,16 @@ def test_the_charter_author_evaluator_and_check_derivation_read_it(guided):
     goal = _goal(test_guidance=GUIDANCE if guided else "")
     directive = _functional_retest_directive(goal, after="fix")
     flow = load_compiled_flow("interact")
-    namespaces = {
-        "input": {"flow_directive": directive},
-        "context": {
+    namespaces = blanks(
+        input={"flow_directive": directive},
+        context={
             "eval_objective": strip_test_guidance({"source": directive}, {}),
             "eval_session_tail": "(transcript)",
             "terminal_output": "(transcript)",
             "session_tail": "(transcript)",
             "interaction_brief": "Project: x",
         },
-        "meta": {},
-    }
+    )
     turns = TurnRenderer(ROOT / "prompts")
     rendered = {
         step: turns.render(flow.steps[step].turn, namespaces)

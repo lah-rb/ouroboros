@@ -318,10 +318,10 @@ _LITERALS = [
         id="literal_substitutes_namespace_ref",
     ),
     pytest.param(
-        "Path: [{input.missing}]",
-        {},
+        "Path: [{input.path}]",
+        {"path": ""},
         ["Path: []"],
-        id="literal_missing_value_substitutes_empty",
+        id="literal_empty_value_substitutes_empty",
     ),
     # JSON-like braces must NOT be substituted — the regex requires a
     # namespace prefix followed by a dot.

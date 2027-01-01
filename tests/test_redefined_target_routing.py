@@ -166,7 +166,13 @@ def test_the_rewrite_is_given_the_diagnosis_change():
             "validation_errors": "feature.py:14: F811 Redefinition of unused `other`",
             "change_spec": CHANGE,
         },
-        "context": {"target_file_content": STUB_WINS},
+        "context": {
+            "target_file_content": STUB_WINS,
+            "file_excerpts": "",
+            "architecture_spec": "",
+            "requested_symbols_block": "",
+            "data_contract_block": "",
+        },
         "meta": {},
     }
     title = next(

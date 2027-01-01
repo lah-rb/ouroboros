@@ -43,9 +43,8 @@ add_symbol: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["file_path", "file_content", "symbol_table", "flow_directive", "target_symbol"]
+		required: ["file_path", "file_content", "symbol_table", "flow_directive", "target_symbol", "change_spec"]
 		optional: [
-			"change_spec",
 			"mode",
 			"file_context",
 			"working_directory",
@@ -84,11 +83,8 @@ add_symbol: #FlowDefinition & {
 			action:      "inference"
 			description: "Generate the body of a new symbol matching the change_spec"
 			context: {
-				required: ["file_content", "file_path", "symbol_table", "target_symbol", "flow_directive", "current_symbol"]
-				optional: [
-					"change_spec",
-					"file_context", "mode", "validation_errors",
-				]
+				required: ["file_content", "file_path", "symbol_table", "target_symbol", "flow_directive", "current_symbol", "change_spec"]
+				optional: ["file_context", "mode", "validation_errors"]
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: new symbol body — dev/REASONING_DEPTH_POLICY_2026-08-16.md

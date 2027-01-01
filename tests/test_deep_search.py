@@ -238,6 +238,7 @@ async def test_the_seed_and_the_reflect_prompt_state_the_budget_the_gate_enforce
     rendered = substitute(
         load_prompt_text("deep_search/reflect_instruction"),
         {"context": {"search_round": 1, "search_budget": budget}},
+        section="instruction",
     )
     assert "{context." not in rendered and re.findall(r"\d+", rendered) == [
         "1",

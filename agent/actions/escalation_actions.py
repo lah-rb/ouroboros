@@ -164,25 +164,28 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
     # The consult prompt reads escalation_choice_arg (normally the model's
     # own question from the work menu); under force we synthesize the
     # question from the evidence the invoker passed.
-    force_consult = bool(step_input.params.get("force_consult", False))
-    if force_consult:
+    queue_injection(updates, step_input.context, "\n".join(parts))
+    if step_input.params.get("force_consult", False):
         updates["escalation_choice_arg"] = (
             "This is a repeated escalation for the same failure — prior "
             "self-recovery attempts did not resolve it. Given the evidence "
             "above: is the premise of these repair attempts wrong, and what "
             "should the next concrete action be?"
         )
-    queue_injection(updates, step_input.context, "\n".join(parts))
-    logger.info(
-        "Escalation session started for %s: %s%s",
-        invoking,
-        session_id,
-        " (boss consult forced)" if force_consult else "",
-    )
+        logger.info(
+            "Escalation session started for %s: %s (boss consult forced)",
+            invoking,
+            session_id,
+        )
+        return StepOutput(
+            result={"session_started": True, "force_consult": True},
+            observations=f"Escalation opened for {invoking} — boss consult forced",
+            context_updates=updates,
+        )
+    logger.info("Escalation session started for %s: %s", invoking, session_id)
     return StepOutput(
-        result={"session_started": True, "force_consult": force_consult},
-        observations=f"Escalation opened for {invoking}"
-        + (" — boss consult forced" if force_consult else ""),
+        result={"session_started": True, "force_consult": False},
+        observations=f"Escalation opened for {invoking}",
         context_updates=updates,
     )
 

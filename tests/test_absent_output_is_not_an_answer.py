@@ -183,7 +183,15 @@ def test_a_polish_entry_that_could_not_run_says_why(case, said):
         files={} if case == "no product" else {"main.py": "print(1)\n"},
         inference_responses=["nothing usable" if case == "no brief" else brief],
     )
-    result = _run("polish_gate", {"working_directory": "/w", "mission_id": "m"}, fx)
+    result = _run(
+        "polish_gate",
+        {
+            "working_directory": "/w",
+            "mission_id": "m",
+            "architecture_run_command": "python m.py",
+        },
+        fx,
+    )
     assert said in result.context.get("triage_failure", "")
     assert not {"ask_question", "conclude"} & set(result.steps_executed)
 
